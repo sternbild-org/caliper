@@ -9,7 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { f32, mockApp, ORIGIN, PAGE_CANVAS, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
+import { f32, mockApp, ORIGIN, PAGE_CANVAS, pageState, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
   type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
 import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
@@ -746,9 +746,11 @@ end }
     const tl = steady.widgets.find((w) => w.kind === 'canvas' && w.label === 'speech_timeline');
     expect(tl, 'speech_timeline canvas widget reported').toBeDefined();
     const box = await canvasOrigin(page);
-    const trackX0 = 24;
-    const trackW = Math.max(100, tl!.rect[2] - 48);
-    const trackY = 148;
+    // The script draws the track in units of the draw.
+    const { unit } = (await pageState(page)).page;
+    const trackX0 = 24 * unit;
+    const trackW = Math.max(100 * unit, tl!.rect[2] - 48 * unit);
+    const trackY = 148 * unit;
     const startFrac = Math.min(1, Math.max(0, pausedPos / 3.0));
     const targetFrac = 0.6;
     const startX = box.left + tl!.rect[0] + trackX0 + startFrac * trackW;

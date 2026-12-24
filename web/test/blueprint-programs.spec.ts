@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  columnSlot, f64, mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
+  columnSlot, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
   type Json, type MockApp,
 } from './blueprint-mock.js';
+import { onePixelPerUnit, sliderPlace } from './page-units.js';
 import { attachUiPiece, bindUiFixtureSlots } from './ui-snapshot.js';
 import { REPO, shotPath } from '../../tests/support/browser/util.js';
 
@@ -959,7 +960,10 @@ test('each panel title shows the step of its data', async ({ page }, info) => {
     },
   }), args);
   let reply = at('no-step');
-  await openProgramPage(page, instrument, (args) => reply(args), 640, 480);
+  await openProgramPage(page, instrument, (args) => reply(args), 600, 480);
+  // Equal texts have equal pixels only when each title starts at a whole pixel.
+  const unit = await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page?.unit, undefined, { timeout: 0 });
+  await onePixelPerUnit(page, await unit.jsonValue());
   const drawn = async (version: string, step: number | null) => {
     // A suspended piece can still publish its frame of the previous data.
     await page.waitForFunction((step) => (window as any).caliperBlueprint.debugState().page.uiPieces?.evidence?.shownStep === step,
@@ -1568,9 +1572,8 @@ return { draw = draw }
       .find((widget: Json) => widget.label === '##step').rect;
     return { x, y: y + h / 2, w };
   });
-  // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
-  const grab = Math.max((slider.w - 4) / retainedSteps.length, 8);
-  const at = (step: number) => slider.x + 2 + grab / 2 + (slider.w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+  const { unit } = (await pageState(page)).page;
+  const at = sliderPlace(slider, unit, retainedSteps.length);
   // The page reads a press and the next move in two script frames, and a frame that started before them can end after them.
   const moveTo = async (step: number, title: string) => {
     const before = await observer.evaluate(({ frames }) => frames.length);
@@ -1579,7 +1582,7 @@ return { draw = draw }
     letGo();
     const seen = await page.waitForFunction(({ observed: { frames }, before, x }) =>
       frames.slice(before).find(({ drawn }) => Math.abs(drawn[5] - x) < 2),
-    { observed: observer, before, x: at(step) - slider.x }, { timeout: 0 });
+    { observed: observer, before, x: (at(step) - slider.x) / unit }, { timeout: 0 });
     expect((await seen.jsonValue() as { drawn: number[] }).drawn[4], `${title}: handle after the move to step ${step}`).toBe(step);
   };
 
@@ -1731,9 +1734,7 @@ return { draw = draw }
   });
   try {
     const [x, y, w, h] = await (await page.waitForFunction(({ seen }) => seen.slider.length && seen.slider, observer, { timeout: 0 })).jsonValue() as number[];
-    // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
-    const grab = Math.max((w - 4) / retainedSteps.length, 8);
-    const at = (step: number) => x + 2 + grab / 2 + (w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+    const at = sliderPlace({ x, w }, (await pageState(page)).page.unit, retainedSteps.length);
     await page.mouse.move(at(40), y + h / 2);
     await page.mouse.down();
     pressed = true;

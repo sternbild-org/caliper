@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { appSideMissing, recordParityMetrics, REPO, shotPath } from '../../tests/support/browser/util.js';
 import {
-  applySnapshot, areaPixels, capturePageFrame, comparePictures, MODULE_FILES, moreFrames, openSessionPage, pageStats,
+  applySnapshot, capturePageFrame, comparePictures, MODULE_FILES, moreFrames, openSessionPage, pageStats,
   regionsOf, sideBySide, sizeArea, summarize, WASM, withSessionPage, type Json,
 } from './session-page.js';
 
@@ -179,7 +179,7 @@ test("the MNIST dashboard shows a paused run in Caliper Web as in the app", { ta
     const layoutApp = Object.fromEntries((facts.layout as Json[]).map((l) => [l.id, rect(l.rect)]));
     const layoutWeb = Object.fromEntries((st.layout as Json[]).map((l) => [l.id, rect(l.rect)]));
     expect(layoutWeb, `${name}: the layout of the panels and controls`).toEqual(layoutApp);
-    const web = await areaPixels(page, W, H);
+    const { web } = await capturePageFrame(page, null, W, H);
     const { names, kinds, region } = regionsOf(W, H,
       (facts.layout as Json[]).map((l) => ({ name: l.id, kind: l.control ? 'control' : 'panel', rect: l.rect })));
     const c = comparePictures(W, H, appPx, web, region, names);

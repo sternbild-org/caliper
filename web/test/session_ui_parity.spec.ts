@@ -57,7 +57,7 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
   const move = async (x: number, y: number, steps = 1) => {
     const box = (await page.locator('#c').boundingBox())!;
     const st = await pageStats(page);
-    await page.mouse.move(box.x + st.area[0] + x, box.y + st.area[1] + y, { steps });
+    await page.mouse.move(box.x + (st.area[0] + x) * st.unit, box.y + (st.area[1] + y) * st.unit, { steps });
   };
   const click = async ({ x, y, shift }: { x: number; y: number; shift?: boolean }) => {
     await move(x, y);

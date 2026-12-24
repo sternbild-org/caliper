@@ -51,6 +51,8 @@ interface PageInfo {
   replacing?: boolean;
   terminalCover?: boolean;
   run?: string;
+  /** The CSS pixels of one unit of the draw. */
+  unit: number;
 }
 
 interface SessionHandle {
@@ -499,6 +501,8 @@ export class BlueprintPage {
       if (this.reads.signal.aborted) return null;
       handle.setPageConnection(this.status);
       handle.setPageInputEnabled(false);
+      const drawn = handle.pageInfo();
+      if (drawn) document.documentElement.style.setProperty('--caliper-unit', String(drawn.unit));
       return handle;
     } catch (error) {
       if (this.reads.signal.aborted) return null;

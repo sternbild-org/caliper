@@ -236,7 +236,9 @@ function assertReadOnly(app: MockApp): void {
 async function canvasOrigin(page: Page) {
   const box = await page.locator(PAGE_CANVAS).boundingBox();
   if (!box) throw new Error('Missing session canvas');
-  return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
+  // A script has its places in units of the draw, and one of them is `unit` CSS pixels.
+  const { unit } = (await pageState(page)).page;
+  return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height, unit: unit as number };
 }
 
 async function clipPanel(page: Page, panel: string) {
@@ -1618,8 +1620,9 @@ return { draw = draw }
     expect(afterOutsideDrag.states.pad_clicks).toBe(0);
 
     // 2. Shift-click inside pad canvas.
-    const padClickX = canvasBox.left + padW!.rect[0] + 150;
-    const padClickY = canvasBox.top + padW!.rect[1] + 60;
+    const { unit } = canvasBox;
+    const padClickX = canvasBox.left + padW!.rect[0] + 150 * unit;
+    const padClickY = canvasBox.top + padW!.rect[1] + 60 * unit;
     await pacedClick(page, 'interact', padClickX, padClickY, consoleLines, { shift: true });
     const afterShiftClick = await waitUiStats(page, 'interact', {
       minFrames: afterOutsideDrag.frames + 2,
@@ -1640,8 +1643,8 @@ return { draw = draw }
     expect(padTopAfterWheel).toBe(padTopBeforeWheel);
 
     // 4. Click 28x28 ui.image at center of texel (14, 10) -> selected_tex = 10 * 28 + 14 = 294.
-    const digClickX = canvasBox.left + digitW!.rect[0] + 43;
-    const digClickY = canvasBox.top + digitW!.rect[1] + 31;
+    const digClickX = canvasBox.left + digitW!.rect[0] + 43 * unit;
+    const digClickY = canvasBox.top + digitW!.rect[1] + 31 * unit;
     await pacedClick(page, 'interact', digClickX, digClickY, consoleLines);
     const afterDigit = await waitUiStats(page, 'interact', {
       minFrames: afterWheel.frames + 2,
@@ -1651,8 +1654,8 @@ return { draw = draw }
     expect(afterDigit.states.selected_tex).toBe(294);
 
     // 5. Click cell (row = 1, col = 2) in Confusion plot -> picked_cell = 6.
-    const cellPx = Number(initial.states.cell_px);
-    const cellPy = Number(initial.states.cell_py);
+    const cellPx = Number(initial.states.cell_px) * unit;
+    const cellPy = Number(initial.states.cell_py) * unit;
     await pacedClick(page, 'interact', canvasBox.left + cellPx, canvasBox.top + cellPy, consoleLines);
     const afterPlotClick = await waitUiStats(page, 'interact', {
       minFrames: afterDigit.frames + 2,
@@ -1662,9 +1665,9 @@ return { draw = draw }
     expect(afterPlotClick.states.picked_cell).toBe(6);
 
     // 6. Drag plot.drag_line_x("thresh") from x = 1.5 toward x = 2.8.
-    const threshPx = Number(initial.states.thresh_px);
-    const threshPy = Number(initial.states.thresh_py);
-    const threshTargetPx = Number(initial.states.thresh_target_px);
+    const threshPx = Number(initial.states.thresh_px) * unit;
+    const threshPy = Number(initial.states.thresh_py) * unit;
+    const threshTargetPx = Number(initial.states.thresh_target_px) * unit;
     await page.mouse.move(canvasBox.left + threshPx, canvasBox.top + threshPy);
     const beforeThreshDrag = await waitUiStats(page, 'interact', { minFrames: afterPlotClick.frames + 1, expectErrorCard: false }, consoleLines);
     await page.mouse.down();
@@ -1829,10 +1832,11 @@ return { draw = draw }
     const vecW = init.widgets.find((w) => w.kind === 'canvas' && w.label === 'vec_box');
     expect(vecW, 'vec_box canvas widget reported').toBeDefined();
 
-    const cbox = await canvasOrigin(page);
+    const { left, top, unit } = await canvasOrigin(page);
+    const at = (x: number, y: number) => [left + vecW!.rect[0] + x * unit, top + vecW!.rect[1] + y * unit] as const;
 
     // 1. Click center of evenodd hole (70, 70): misses donut_ring and hits back_plate underneath.
-    await pacedClick(page, 'vec', cbox.left + vecW!.rect[0] + 70, cbox.top + vecW!.rect[1] + 70, consoleLines);
+    await pacedClick(page, 'vec', ...at(70, 70), consoleLines);
     const afterHole = await waitUiStats(page, 'vec', {
       minFrames: init.frames + 2,
       expectErrorCard: false,
@@ -1841,7 +1845,7 @@ return { draw = draw }
     expect(afterHole.states.picked_shape).toBe('back_plate');
 
     // 2. Click on filled rim of donut_ring (30, 30): hits donut_ring.
-    await pacedClick(page, 'vec', cbox.left + vecW!.rect[0] + 30, cbox.top + vecW!.rect[1] + 30, consoleLines);
+    await pacedClick(page, 'vec', ...at(30, 30), consoleLines);
     const afterRim = await waitUiStats(page, 'vec', {
       minFrames: afterHole.frames + 2,
       expectErrorCard: false,
@@ -1849,17 +1853,12 @@ return { draw = draw }
     }, consoleLines);
     expect(afterRim.states.picked_shape).toBe('donut_ring');
 
-    // 3. Drag knob inside translate(140, 20) + scale(2.0): canvas (260, 100) -> (310, 130) (+50, +30 px = +25, +15 local).
-    const startX = cbox.left + vecW!.rect[0] + 260;
-    const startY = cbox.top + vecW!.rect[1] + 100;
-    const endX = cbox.left + vecW!.rect[0] + 310;
-    const endY = cbox.top + vecW!.rect[1] + 130;
-
-    await page.mouse.move(startX, startY);
+    // 3. Drag knob inside translate(140, 20) + scale(2.0): canvas (260, 100) -> (310, 130) (+50, +30 units = +25, +15 local).
+    await page.mouse.move(...at(260, 100));
     const hoveredKnob = await waitUiStats(page, 'vec', { minFrames: afterRim.frames + 2, expectErrorCard: false }, consoleLines);
     await page.mouse.down();
     const pressedKnob = await waitUiStats(page, 'vec', { minFrames: hoveredKnob.frames + 2, expectErrorCard: false }, consoleLines);
-    await page.mouse.move(endX, endY, { steps: 5 });
+    await page.mouse.move(...at(310, 130), { steps: 5 });
     const draggedKnob = await waitUiStats(page, 'vec', {
       minFrames: pressedKnob.frames + 2,
       expectErrorCard: false,

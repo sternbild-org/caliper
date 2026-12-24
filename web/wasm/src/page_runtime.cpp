@@ -2,6 +2,7 @@
 // draws the instrument of this window from the mirror of the app's session (blueprint_mirror.h), which the
 // snapshots of page.snapshot fill.
 #include "page_runtime.h"
+#include "web_input.h"
 #include "web_interface_engine.h"
 
 #include "compute/live/audio_gate.h"
@@ -279,7 +280,7 @@ json page_info(Page& p) {
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
             {"loadReason", p.starting ? "" : p.mirror.load_reason()}, {"readout", readout_info(p)},
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
-            {"terminalCover", g_submitted_terminal}};
+            {"terminalCover", g_submitted_terminal}, {"unit", input_unit_size().x}};
     if (caliper_audio::enabled()) {
         const auto cur = p.runtime.asked_cursor().value_or(p.mirror.history().cursor());
         info["snapshotPending"] = snapshot_pending(p);
@@ -408,8 +409,15 @@ void sync_notices(Page& p, const std::map<std::string, cb::SnapshotNotice>& now)
     p.notices = now;
 }
 
+// A place of the draw in CSS pixels, as the events of the browser and the regions of a picture of the page have it.
+std::array<float, 4> css_rect(float x, float y, float w, float h) {
+    const auto unit = input_unit_size();
+    return {x * unit.x, y * unit.y, w * unit.x, h * unit.y};
+}
+
 json rect_json(float x, float y, float w, float h) {
-    return {{"x", x}, {"y", y}, {"w", w}, {"h", h}};
+    const auto rect = css_rect(x, y, w, h);
+    return {{"x", rect[0]}, {"y", rect[1]}, {"w", rect[2]}, {"h", rect[3]}};
 }
 
 json rect_json(const ImRect& rect) {
@@ -427,7 +435,8 @@ json pick_mask_stats(const caliper_host::BlueprintRuntime& runtime, std::string_
 
 json ui_stats(const caliper_ui::UiPanelDrawOutput& out) {
     json widgets = json::array(), guard = json::object();
-    for (const auto& w : out.widgets) widgets.push_back({{"kind", w.kind}, {"label", w.label}, {"rect", w.rect}});
+    for (const auto& w : out.widgets) widgets.push_back({{"kind", w.kind}, {"label", w.label},
+                                                      {"rect", css_rect(w.rect[0], w.rect[1], w.rect[2], w.rect[3])}});
     for (const auto& [name, usage] : out.guard_usage)
         guard[name] = {{"used", usage.used}, {"limit", usage.limit}, {"ratio", usage.ratio}};
     const char* state = out.stopped ? "stopped" : out.running ? "held" : out.error_card ? "error" :
@@ -483,8 +492,10 @@ void add_scene_stats(Page& p, const std::string& id, json& item, std::map<std::s
     if (p.runtime.scene_gesture(id, &down, &pick_pending))
         item["sceneGesture"] = {{"down", down}, {"pickPending", pick_pending}};
     json labels = json::array();
-    for (const auto& label : p.runtime.scene_labels(id))
-        labels.push_back({{"text", label.text}, {"x0", label.x0}, {"y0", label.y0}, {"x1", label.x1}, {"y1", label.y1}});
+    for (const auto& label : p.runtime.scene_labels(id)) {
+        const auto box = css_rect(label.x0, label.y0, label.x1, label.y1);   // two corners scale as a size does
+        labels.push_back({{"text", label.text}, {"x0", box[0]}, {"y0", box[1]}, {"x1", box[2]}, {"y1", box[3]}});
+    }
     item["labels"] = std::move(labels);
     if (const auto* scene = p.runtime.scene_view_of(id)) {
         const auto camera = scene->effective_camera();
@@ -1087,7 +1098,7 @@ std::string page_runtime_stats() {
                   {"snapshotPending", snapshot_pending(p)},
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
-                  {"covered", g_submitted_cover}, {"area", {p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight()}},
+                  {"covered", g_submitted_cover}, {"area", css_rect(p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight())},
                   {"bars", std::move(bars)}, {"status", p.status_items},
                   {"panels", std::move(panels)}, {"controls", std::move(controls)}, {"uiPieces", std::move(ui_pieces)}});
     return stats.dump();

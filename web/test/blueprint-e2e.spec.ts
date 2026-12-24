@@ -26,6 +26,7 @@ import {
   CALIPER_WINDOW_SIZE,
 } from '../../sdk/js/env.gen.js';
 import { PAGE_CANVAS, pageState, settled, shownPanels, type Json } from './blueprint-mock.js';
+import { inUnits } from './page-units.js';
 import { REPO, WEB } from '../../tests/support/browser/util.js';
 
 const BIN = process.env.CALIPER_BIN ?? '';
@@ -151,11 +152,13 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
     ]);
     expect(panels[0].title).toBe('Loss and accuracy');
     expect(panels[2].title).toBe('run42_metrics');
-    const [, , w, h] = s.page.area;
-    const split = Math.round((h - 1) * 0.65);
-    expect(w).toBe(1440);
-    expect(s.page.layout.map((p: Json) => p.rect)).toEqual([
-      { x: 0, y: 0, w: 720, h: split }, { x: 721, y: 0, w: 719, h: split },
+    const { area: [, top, w, areaHeight], layout } = inUnits(s.page);
+    // blueprint_layout.cpp rounds the edges of the area to whole units.
+    const h = Math.round(top + areaHeight) - top;
+    const half = Math.round((w - 1) / 2), split = Math.round((h - 1) * 0.65);
+    expect(w * s.page.unit).toBeCloseTo(1440);
+    expect(layout.map((p: Json) => p.rect)).toEqual([
+      { x: 0, y: 0, w: half, h: split }, { x: half + 1, y: 0, w: w - half - 1, h: split },
       { x: 0, y: split + 1, w, h: h - split - 1 },
     ]);
     if (!DATA) {
@@ -181,7 +184,7 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
       for (const [w, h] of [[2560, 1440], [1440, 900]]) {
         await page.setViewportSize({ width: w, height: h });
         await expect.poll(() => page.locator(PAGE_CANVAS).boundingBox()).toMatchObject({ x: 0, y: 0, width: w, height: h });
-        await expect.poll(async () => (await pageState(page)).page.area[2]).toBe(w);
+        await expect.poll(async () => (await pageState(page)).page.area[2]).toBeCloseTo(w);
         await settled(page, 3);
         await page.screenshot({ path: path.join(SHOTS, `web-dashboard-${w}x${h}.png`) });
       }

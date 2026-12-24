@@ -1099,7 +1099,7 @@ void start() {
     if (!g.cfg.page_feed && !g.cfg.ui_feed && !g.cfg.session_feed) {
         caliper_web::apply_page_style(!g.cfg.header);
     }
-    caliper_web::input_install();
+    caliper_web::input_install(g.cfg.session_feed);
 
     auto r = std::make_unique<WebGpuRenderer>(g.instance, g.adapter, g.device, "!canvas");
     if (!r->init(nullptr)) return fail("WebGPU renderer init failed");

@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { ColorStats, DELTA_E_JND, pixelDeltaE, sameColor } from './color.js';
-import { decodePng, REPO } from '../../tests/support/browser/util.js';
+import { REPO } from '../../tests/support/browser/util.js';
+import { inUnits, onePixelPerUnit } from './page-units.js';
 
 export type Json = Record<string, any>;
 
@@ -73,9 +74,9 @@ export async function applySnapshot(page: Page, envelope: string): Promise<void>
   expect(took, "the module page takes the app's answer").toBe(1);
 }
 
-/** The module page's own facts (Module.caliperStats.page). */
+/** The module page's own facts (Module.caliperStats.page), with its places in units. */
 export async function pageStats(page: Page): Promise<Json> {
-  return page.evaluate(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}'));
+  return inUnits(await page.evaluate(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}')));
 }
 
 /** Waits until the module has drawn `n` more frames. */
@@ -84,37 +85,29 @@ export async function moreFrames(page: Page, n: number): Promise<void> {
   await page.waitForFunction(([s, k]) => (((globalThis as any).M.caliperStats ?? {}).frames ?? 0) >= s + k, [start, n]);
 }
 
-/** Sizes the canvas so that the instrument's area is `w` by `h`: the bars keep their heights. */
+/**
+ * Sizes the canvas so that the instrument's area is `w` by `h` units: the bars keep their heights. The app tools draw one
+ * pixel for each unit. The page draws at the default Interface Size of the app, thus the display gets the density that
+ * gives the canvas one pixel for each unit too.
+ */
 export async function sizeArea(page: Page, w: number, h: number): Promise<void> {
   await moreFrames(page, 2);
-  const st = await pageStats(page);
+  const { unit, area } = await pageStats(page);
   const box = await page.locator('#c').boundingBox();
-  const bars = (box?.height ?? 0) - st.area[3];
+  const bars = (box?.height ?? 0) / unit - area[3];
+  await onePixelPerUnit(page, unit);
   await page.evaluate(([cw, ch]) => {
     const c = document.getElementById('c') as HTMLCanvasElement;
     c.style.width = `${cw}px`;
     c.style.height = `${ch}px`;
-  }, [w, h + bars]);
-  await page.waitForFunction(([aw, ah]) => {
-    const s = JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}');
-    return s.area && s.area[2] === aw && s.area[3] === ah;
-  }, [w, h]);
-}
-
-/** The instrument's area of the canvas, `w` by `h` RGBA8, top row first. */
-export async function areaPixels(page: Page, w: number, h: number): Promise<Uint8Array> {
-  const st = await pageStats(page);
-  const shot = decodePng(await page.locator('#c').screenshot());
-  const [ax, ay] = [Math.round(st.area[0]), Math.round(st.area[1])];
-  const out = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) out.set(shot.data.subarray(((y + ay) * shot.width + ax) * 4, ((y + ay) * shot.width + ax + w) * 4), y * w * 4);
-  return out;
+  }, [w * unit, (h + bars) * unit]);
+  await expect.poll(async () => (await pageStats(page)).area.slice(2)).toEqual([w, h]);
 }
 
 type Draws = Record<string, { step: number; draws: number; instances: number }>;
 
-/** Read the pixels and diagnostics from the same published draw. */
-export async function capturePageFrame(page: Page, target: { draws: Draws } | { panel: string }, width: number, height: number) {
+/** Read the pixels and diagnostics from the same published draw: the next one, or the next one that has the target. */
+export async function capturePageFrame(page: Page, target: { draws: Draws } | { panel: string } | null, width: number, height: number) {
   const shot = await page.evaluate(({ target, width, height }) => new Promise<{ pixels: string; stats: Json }>((resolve, reject) => {
     const stats = (globalThis as any).M.caliperStats;
     const source = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -140,7 +133,9 @@ export async function capturePageFrame(page: Page, target: { draws: Draws } | { 
         const frame = last.frames as number;
         if (frame === previousFrame) return;
         let matched: boolean;
-        if ('panel' in target) {
+        if (!target) {
+          matched = true;
+        } else if ('panel' in target) {
           // A held draw reuses the picture but does not issue new widget or canvas calls.
           const piece = last.uiPieces?.[target.panel];
           if (piece?.stopped) return stopped(piece);
@@ -164,7 +159,7 @@ export async function capturePageFrame(page: Page, target: { draws: Draws } | { 
         previousFrame = frame;
         if (!matched) return;
 
-        const [x, y] = last.area.map(Math.round);
+        const [x, y] = last.area.map((place: number) => Math.round(place / last.unit));
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(source, x, y, width, height, 0, 0, width, height);
         const rgba = ctx.getImageData(0, 0, width, height).data;
@@ -176,7 +171,7 @@ export async function capturePageFrame(page: Page, target: { draws: Draws } | { 
       },
     });
   }), { target, width, height });
-  return { web: new Uint8Array(Buffer.from(shot.pixels, 'base64')), stats: shot.stats };
+  return { web: new Uint8Array(Buffer.from(shot.pixels, 'base64')), stats: inUnits(shot.stats) };
 }
 
 export function encodePng(width: number, height: number, rgba: Uint8Array): Buffer {

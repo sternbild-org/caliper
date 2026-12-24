@@ -103,7 +103,8 @@ constexpr float tracking    = tokens::tracking::ui_label; // em tracking for upp
 }  // namespace metric
 
 // The desktop uses half levels of VS Code's 1.2^level scale.
-// The app owns this choice. Other ImGui contexts keep their own metrics.
+// The app owns this choice. The instrument page of the browser draws at the default, because it mirrors the app window.
+// Other ImGui contexts keep their own metrics.
 struct DesktopZoom {
     static constexpr int minimum = 0;
     static constexpr int default_steps = 2;

@@ -6,6 +6,7 @@ import {
   mockApp, openBlueprint, pageState, panelData, rng, settled, shownPanels, snapshot, tableSlot, tensorSlot,
   waitForBlueprintDraw, type Json, type MockApp,
 } from './blueprint-mock.js';
+import { inUnits } from './page-units.js';
 import { instrumentList } from './command-results.js';
 import { REPO, shotPath } from '../../tests/support/browser/util.js';
 import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
@@ -72,16 +73,24 @@ test.describe('WebGPU Instrument Page', () => {
       ['attention', 'Mean attention of layer 0', '48×48  0 … 1'],
       ['rows', 'run42_metrics', '1,000 of 4,000 rows'],
     ]);
-    const [left, top, w, h] = s.page.area;
-    const split = Math.round((h - 1) * 0.65);
-    expect(s.page.layout.map((p: Json) => p.rect)).toEqual([
-      { x: 0, y: 0, w: 720, h: split }, { x: 721, y: 0, w: 719, h: split },
+    // The page draws at the default Interface Size of the app (sternbild::DesktopZoom), which is larger than one CSS pixel
+    // for each unit. The place of the pointer in the next tests has the same factor.
+    expect(s.page.unit).toBeGreaterThan(1);
+    const { area: [left, top, w, areaHeight], layout } = inUnits(s.page);
+    // blueprint_layout.cpp rounds the edges of the area to whole units.
+    const h = Math.round(top + areaHeight) - top;
+    const half = Math.round((w - 1) / 2), split = Math.round((h - 1) * 0.65);
+    expect(layout.map((p: Json) => p.rect)).toEqual([
+      { x: 0, y: 0, w: half, h: split }, { x: half + 1, y: 0, w: w - half - 1, h: split },
       { x: 0, y: split + 1, w, h: h - split - 1 },
     ]);
     const px = await canvasPixels(page);
-    expect(px.at(left + 720, top + 250).slice(0, 3)).toEqual([...TOKENS.rule]);
-    expect(px.at(left + 300, top + split).slice(0, 3)).toEqual([...TOKENS.rule]);
-    expect(px.at(left + 400, top + 3).slice(0, 3)).toEqual([...TOKENS.plate]);
+    // The first pixel with its center in the unit at this place of the area.
+    const at = (x: number, y: number) =>
+      px.at(Math.ceil((left + x) * s.page.unit - 0.5), Math.ceil((top + y) * s.page.unit - 0.5)).slice(0, 3);
+    expect(at(half, 210)).toEqual([...TOKENS.rule]);
+    expect(at(250, split)).toEqual([...TOKENS.rule]);
+    expect(at(330, 3)).toEqual([...TOKENS.plate]);
     const [series, heat] = shownPanels(s);
     // One cell of the 48 by 48 map has the value 1 and 1,128 cells have the value 0. A cell covers more than 20
     // pixels here. A line crosses its plot, which is more than 500 pixels wide.
@@ -178,9 +187,10 @@ test.describe('WebGPU Instrument Page', () => {
     await mockApp(page, { snapshots: { st: snapshot('st', blueprint, { frame: { panels } }) }, requests: [] });
     await openBlueprint(page, 'st');
     const s = await settled(page, 4);
-    const heights = s.page.layout.map((leaf: Json) => leaf.rect.h);
-    expect(heights.reduce((a: number, b: number) => a + b, 0) + 3).toBe(s.page.area[3]);
-    // blueprint_layout.cpp rounds the running edges to whole pixels, thus equal shares differ by one pixel at most.
+    const { area: [, top, , h], layout } = inUnits(s.page);
+    const heights = layout.map((leaf: Json) => leaf.rect.h);
+    expect(heights.reduce((a: number, b: number) => a + b, 0) + 3).toBe(Math.round(top + h) - top);
+    // blueprint_layout.cpp rounds the running edges to whole units, thus equal shares differ by one unit at most.
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
     expect(shownPanels(s).map((p) => [p.title, p.state])).toEqual([
       ['run/attn', 'Source offline'], ['step', 'No data'], ['d', 'Mismatched data'], ['run42_metrics', 'Query error'],
@@ -188,7 +198,11 @@ test.describe('WebGPU Instrument Page', () => {
     await openBlueprint(page, 'gone');
     await expect(page.getByRole('heading', { name: 'Missing instrument' })).toBeVisible();
     expect(shownPanels(await pageState(page))).toEqual([]);
-    await expect(page.locator('#status')).toHaveText('connected');
+    const status = page.locator('#status');
+    await expect(status).toHaveText('connected');
+    // Beside a notice, the HTML status bar has the height of the drawn one.
+    const [, areaTop, , areaHeight] = s.page.area;
+    expect((await status.boundingBox())!.height).toBeCloseTo(page.viewportSize()!.height - areaTop - areaHeight, 1);
   });
 
   test('Lock Layout and panel close operate locally on the canvas', async ({ page }) => {
