@@ -1002,6 +1002,12 @@ UiPanelDrawOutput UiLivePanel::draw(ImVec2 min, ImVec2 max, const UiFrameInput& 
             out.commands_queued = out.commands.size();
         }
     }
+    if (out.source_gate.unavailable && !out.partial_frame && !stopped) {
+        // A panel without its data shows the waiting state alone. A draw that the panel cannot keep leaves the frame.
+        shown_ = {};
+        scan_.clear();
+        input_.release();
+    }
     if (!diagnostic.ok()) {
         out.error = diagnostic;
         out.error_card = true;
@@ -1010,7 +1016,7 @@ UiPanelDrawOutput UiLivePanel::draw(ImVec2 min, ImVec2 max, const UiFrameInput& 
         out.widgets = shown_.output.widgets;
         out.shown_step = shown_.output.shown_step;
         out.loading = !stopped && (!shown_.pixels.valid() || !out.source_gate.complete() || out.held_mark);
-        out.empty_state = !stopped && out.source_gate.unavailable;
+        out.empty_state = !stopped && out.source_gate.unavailable && !shown_.pixels.valid();
         out.stopped = stopped;
         out.running = busy() && display.FrameCount > start_frame_;
         if (out.running) out.elapsed_ms = std::chrono::duration<double, std::milli>(UiClock::now() - start_).count();

@@ -2591,6 +2591,56 @@ end }
     }
 }
 
+TEST_CASE("ui_piece: a panel shows its waiting state alone when its data is gone") {
+    using namespace caliper_ui;
+    for (const auto mode : {UiPanelHost::Mode::Synchronous, UiPanelHost::Mode::Live}) {
+        CAPTURE(mode == UiPanelHost::Mode::Live);
+        PanelSurface surface;
+        UiPanelHost host{mode};
+        host.set_piece("gone", "gone", R"luau(
+return { draw = function(_ctx: UiContext)
+  ui.button("Step " .. tostring(cursor.get().step))
+  canvas.begin("mark", 60, 40)
+  canvas.rect_filled(0, 0, 50, 30, 0xFF228844)
+  canvas.finish()
+end }
+)luau", {});
+        const auto look = sternbild_ui_look();
+        UiFrameInput input;
+        const auto reply = [&](std::int64_t step, caliper::SourceState state) {
+            input.cursor = {step, 1, 9, /*live=*/false};
+            input.bound_sources = {{"value", "value", state,
+                                    state == caliper::SourceState::ready ? std::optional(step) : std::nullopt}};
+            ++input.source_revision;
+        };
+        const auto draw = [&] {
+            surface.begin({3, 3}, false);
+            ++input.frame;
+            auto out = host.draw({12, 12}, {300, 250}, input, look);
+            surface.end();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            return out;
+        };
+        const auto shows = [](std::int64_t step) { return [step](const auto& out) { return out.shown_step == step; }; };
+        reply(2, caliper::SourceState::ready);
+        draw_live_until(draw, shows(2));
+        CHECK(drew_color(0xFF228844u));
+        // A detach takes the data away, and no draw runs.
+        reply(2, caliper::SourceState::unavailable);
+        const auto gone = draw_live_until(draw, [](const auto& out) { return !out.running; });
+        CHECK(gone.empty_state);
+        CHECK_FALSE(gone.kept_last_good_frame);
+        CHECK_FALSE(gone.shown_step.has_value());
+        CHECK(gone.widgets.empty());
+        CHECK_FALSE(drew_color(0xFF228844u));
+        // The next run draws its first frame.
+        reply(1, caliper::SourceState::ready);
+        const auto back = draw_live_until(draw, shows(1));
+        CHECK_FALSE(back.empty_state);
+        CHECK(back.widgets.front().label == "Step 1");
+    }
+}
+
 TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound body") {
     using namespace caliper_ui;
     PanelSurface surface;
@@ -2624,6 +2674,7 @@ TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound b
     CHECK(refused.source_gate.missing == "View Frame Cache Unavailable");
     CHECK_FALSE(refused.published);
     CHECK(refused.kept_last_good_frame);
+    CHECK_FALSE(refused.empty_state);
     CHECK(refused.shown_step == 1);
     CHECK(drew_color(look.text));
 }

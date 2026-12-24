@@ -3286,6 +3286,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             impl_->shown_input.reset();
             impl_->shown_scene_sources.reset();
             impl_->shown_step.reset();
+            out.shown_step.reset();
             impl_->input.release();
         }
         out.widgets.clear();
