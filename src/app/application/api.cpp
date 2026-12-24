@@ -31,7 +31,7 @@ namespace caliper_app {
 
 // Caliper API (--api): listens until cleanup(). A failure to start is
 // said on stderr and in Activity, and the app runs without it.
-void CaliperApp::start_api(const caliper_host::CommandLine& cl) {
+void CaliperApp::start_api(const caliper_host::CommandLine& cl, caliper_host::AppApi::StartedBy by) {
     std::string why;
     // The command endpoints serve the builder session's command layer; a
     // command opens the default workspace on first use. Set before the
@@ -43,7 +43,7 @@ void CaliperApp::start_api(const caliper_host::CommandLine& cl) {
         renderer_->window_capture_supported()
             ? std::string()
             : caliper_host::WindowCaptures::unsupported(renderer_->name());
-    if (!api_.start(cl, capture_unavailable, caliper::app_data_location(), std::cout, &why)) {
+    if (!api_.start(cl, capture_unavailable, caliper::app_data_location(), by, std::cout, &why)) {
         caliper_host::StderrLine() << "[api] not started: " << why;
         landing_.log("api not started", why);
         api_.set_command_gateway(nullptr);
@@ -69,7 +69,7 @@ bool CaliperApp::start_api_here(ApiUser user, std::string* started) {
     if (!api_.running()) {
         caliper_host::CommandLine c = cl_;
         c.api_port = 0;
-        start_api(c);
+        start_api(c, caliper_host::AppApi::StartedBy::app);
         if (api_.running()) {
             api_started_here_ = true;
             *started = api_address();

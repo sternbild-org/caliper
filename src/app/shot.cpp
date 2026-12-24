@@ -374,7 +374,7 @@ int run_shot(const CommandLine& cl) {
         std::string why;
         // The API file goes into the data folder above, so a shot without
         // CALIPER_DATA_DIR never replaces the running app's api.json.
-        if (!s.api->start(cl, "", data_root.string(), std::cout, &why))
+        if (!s.api->start(cl, "", data_root.string(), AppApi::StartedBy::person, std::cout, &why))
             return fail("cannot start " + std::string(caliper_names::kProductHttpApiTitle) + ": " + why);
         stop.emplace(std::vector<int>{SIGINT, SIGTERM});
     }

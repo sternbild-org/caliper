@@ -1735,6 +1735,16 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
                              "/v0 with the session token from " + token_file + " (agents read " + api_file +
                              ", whose commands are reviewed)";
     CHECK_MESSAGE(p.text.find(line) != std::string::npos, p.text);
+    // The second line names the file that holds the link of the browser viewer.
+    const Json* viewer_url = api.find("blueprint_url");
+    std::string viewer;
+    if (viewer_url) {
+        const std::string link = "[api] Instruments in a browser: the link is blueprint_url in " + api_file + "\n";
+        while (p.text.find("[api] Instruments in a browser") == std::string::npos && !p.eof) p.read_some(-1);
+        CHECK(p.text.find(link) != std::string::npos);
+        viewer = viewer_url->as_string().substr(viewer_url->as_string().find("token=") + 6);
+        CHECK(caliper_net::valid_token(viewer));
+    }
     CHECK(person != token);
     CHECK(api_text.find(person) == std::string::npos);
 
@@ -1885,8 +1895,11 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK(fs::exists(out_png));
     CHECK_FALSE(fs::exists(api_file));
     CHECK(open_socket(port) == (api_sock)-1);
-    CHECK(p.text.find(token) == std::string::npos);    // the API file's token is never printed
-    CHECK(p.text.find(person) == std::string::npos);   // nor the person's, on standard output or error
+    // The complete standard output and error hold no token: not the API file's
+    // two, and not the person's.
+    CHECK(p.text.find(token) == std::string::npos);
+    CHECK(p.text.find(person) == std::string::npos);
+    if (!viewer.empty()) CHECK(p.text.find(viewer) == std::string::npos);
 
     // A token file that other users can read is refused, as serve's
     // --token-file is, and the shot exits before it serves.
@@ -2087,9 +2100,52 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
     CHECK(open_socket(port) == (api_sock)-1);
     CHECK(p.text.find("the window became visible") == std::string::npos);
-    // Without --api-token-file, the token that the app made is on its start
-    // line once, and nowhere else in its standard output and error.
-    CHECK(p.text.find(person, p.text.find(person) + 1) == std::string::npos);
+    CHECK(p.text.find(person) == std::string::npos);   // never in its standard output or error
+}
+
+// A person who asks for the API at a terminal and gives no file for the token
+// gets the token and the browser link on the two start lines, and only there.
+TEST_CASE("api: the hidden app serves without a token file, and it prints the token that it made on its start lines only") {
+    if (!std::getenv("CALIPER_TEST_CALIPER_EXE")) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_app_hidden");
+        return;
+    }
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
+    TempDir t("app-own-token");
+    const std::string data = t.str("data");
+    fs::create_directories(t.str("user-instruments"));
+    Proc p;
+    REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0"},
+                    {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
+                     "CALIPER_WINDOW_SIZE=640x400"}));
+    // A failure message never holds the output of this app, which has tokens.
+    const bool served = p.read_until("(agents read ");
+    if (!served && !caliper_test::app_renderer_ready(p.text, p.wait())) return;
+    REQUIRE(served);
+    const std::string api_file = (fs::path(data) / "api.json").string();
+    std::ifstream af(api_file);
+    const Json api = parse_json(std::string((std::istreambuf_iterator<char>(af)), std::istreambuf_iterator<char>()));
+    const std::string first = "[api] Caliper API on " + api.find("url")->as_string() + " with the session token ";
+    const size_t at = p.text.find(first);
+    REQUIRE(at != std::string::npos);
+    const std::string person = p.text.substr(at + first.size(), p.text.find(' ', at + first.size()) - at - first.size());
+    CHECK(caliper_net::valid_token(person));
+    uint64_t port = 0;
+    REQUIRE(api.find("port")->get_u64(&port));
+    CHECK(http((uint16_t)port, "GET", "/v0/info", bearer(person)).status == 200);
+    std::string viewer;
+    if (const Json* link = api.find("blueprint_url")) {
+        viewer = link->as_string().substr(link->as_string().find("token=") + 6);
+        while (p.text.find("&instrument=<id>\n") == std::string::npos && !p.eof) p.read_some(-1);
+        CHECK(p.text.find("[api] Instruments in a browser at " + link->as_string() + "&instrument=<id>\n") != std::string::npos);
+    }
+    REQUIRE(p.stop());
+    CHECK(p.wait() == 0);
+    // Each token is there once, and the API file's token for outside agents not at all.
+    CHECK(p.text.find(person, at + first.size() + 1) == std::string::npos);
+    if (!viewer.empty()) CHECK(p.text.find(viewer, p.text.find(viewer) + 1) == std::string::npos);
+    CHECK(p.text.find(api.find("token")->as_string()) == std::string::npos);
 }
 
 // A relative --api-token-file names a file in the folder that the command
@@ -2147,6 +2203,13 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
 
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
-    CHECK(p.text.find(person) == std::string::npos);   // never in its standard output or error
+    // The complete standard output and error hold no token: not the person's,
+    // and not the two of the API file, which the second line names.
+    CHECK(p.text.find(person) == std::string::npos);
+    CHECK(p.text.find(api.find("token")->as_string()) == std::string::npos);
+    if (const Json* link = api.find("blueprint_url")) {
+        CHECK(p.text.find("[api] Instruments in a browser: the link is blueprint_url in " + api_file + "\n") != std::string::npos);
+        CHECK(p.text.find(link->as_string().substr(link->as_string().find("token=") + 6)) == std::string::npos);
+    }
 }
 #endif

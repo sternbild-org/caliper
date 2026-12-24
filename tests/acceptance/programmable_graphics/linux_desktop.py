@@ -55,9 +55,6 @@ class NativeLog:
         try:
             with output, path.open("w") as log:
                 for line in output:
-                    # Omit the browser link because it carries a token.
-                    if line.startswith("[api] Instruments in a browser"):
-                        continue
                     log.write(line)
                     log.flush()
                     line = line.rstrip("\n")

@@ -79,7 +79,7 @@ public:
     void choose_launch_workspace(const caliper_host::CommandLine& cl);
     bool initialize();
     void start_session(const caliper_host::CommandLine& cl);
-    void start_api(const caliper_host::CommandLine& cl);
+    void start_api(const caliper_host::CommandLine& cl, caliper_host::AppApi::StartedBy by);
     void attach_at_start(const std::string& link);
     void run(const caliper_host::StopRequest& stop);
     void cleanup();

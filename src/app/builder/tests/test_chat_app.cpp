@@ -175,36 +175,36 @@ TEST_CASE("chat app: the agent needs approval for a panel and loses private API 
     REQUIRE(log.find(started) != std::string::npos);
     const auto start = log.find(started) + started.size();
     CHECK(log.substr(start, log.find('\n', start) - start) != "80");
-    CHECK(log.find("[api] Caliper API on http://127.0.0.1:") != std::string::npos);   // the line --api prints
+    CHECK(log.find("[api] Caliper API on http://127.0.0.1:") != std::string::npos);
     CHECK(log.find("0.0.0.0") == std::string::npos);
     CHECK(log.find("[chat] Caliper API stopped on 127.0.0.1:") != std::string::npos);
     CHECK_FALSE(fs::exists(data / "api.json"));
     // The agent reached Caliper with a token of its own, origin agent, in an
-    // API file of its own, which went when its session ended; the person's
-    // token, printed on the start line, is in none of what the agent was given
-    // (its API file, the app's api.json, its environment), and api.json holds
-    // a token for outside agents, not the person's and not the agent's.
+    // API file of its own, which went when its session ended. api.json holds
+    // a token for outside agents, not the agent's. The app started the API
+    // itself, thus its complete output holds none of these tokens and names no
+    // session token.
     {
-        const std::string mark = "with the session token ";
-        const size_t at = log.find(mark);
-        REQUIRE(at != std::string::npos);
-        size_t e = at + mark.size();
-        while (e < log.size() && (std::isalnum((unsigned char)log[e]) || log[e] == '_' || log[e] == '-')) ++e;
-        const std::string person = log.substr(at + mark.size(), e - at - mark.size());
+        CHECK(log.find("session token") == std::string::npos);
         // caliper_net::random_token() makes each token: 32 characters of
         // base64url from 24 random bytes (src/protocol/net/hub.h).
         const size_t token_chars = 32;
-        REQUIRE(person.size() == token_chars);
         const json agent_file = json::parse(read_file(gates / "api-seen.json"), nullptr, false);
         const json api_file = json::parse(read_file(gates / "api-json-seen.json"), nullptr, false);
         REQUIRE(agent_file.is_object());
         REQUIRE(api_file.is_object());
         const std::string agent_token = agent_file["token"];
         CHECK(agent_token.size() == token_chars);
-        CHECK(agent_token != person);
-        CHECK(agent_token != api_file["token"].get<std::string>());
-        CHECK(api_file["token"].get<std::string>() != person);
-        CHECK(read_file(gates / "env-seen.txt").find(person) == std::string::npos);
+        const std::string outside_token = api_file["token"];
+        CHECK(outside_token.size() == token_chars);
+        CHECK(agent_token != outside_token);
+        CHECK(log.find(outside_token) == std::string::npos);
+        if (api_file.contains("blueprint_url")) {
+            const std::string link = api_file["blueprint_url"];
+            const std::string viewer_token = link.substr(link.find("token=") + 6);
+            CHECK(viewer_token.size() == token_chars);
+            CHECK(log.find(viewer_token) == std::string::npos);
+        }
         CHECK(read_file(gates / "env-seen.txt").find(agent_token) == std::string::npos);
         const std::string agent_path = read_file(gates / "api-seen-path.txt");
         CHECK(agent_path.find("api-agent-") != std::string::npos);

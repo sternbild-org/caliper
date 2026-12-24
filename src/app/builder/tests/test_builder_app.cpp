@@ -100,15 +100,6 @@ std::string query_value(const std::string& url, const std::string& key) {
     return {};
 }
 
-// The token after `mark` in `text`, as the API's start line prints it.
-std::string token_after(const std::string& text, const std::string& mark) {
-    const size_t at = text.find(mark);
-    if (at == std::string::npos) return {};
-    size_t e = at + mark.size();
-    while (e < text.size() && (std::isalnum((unsigned char)text[e]) || text[e] == '_' || text[e] == '-')) ++e;
-    return text.substr(at + mark.size(), e - at - mark.size());
-}
-
 // A workspace with a saved dashboard, run42-dashboard, of one series panel
 // over a CSV table, built by a command script that opens it at the start.
 void saved_dashboard(const std::string& root) {
@@ -169,7 +160,7 @@ static void start_api(caliper_host::AppApi& api, const std::string& name) {
     cl.api_port = 0;
     std::ostringstream out;
     std::string err;
-    REQUIRE_MESSAGE(api.start(cl, "this test draws no frame", fresh_dir(name), out, &err), err);
+    REQUIRE_MESSAGE(api.start(cl, "this test draws no frame", fresh_dir(name), caliper_host::AppApi::StartedBy::app, out, &err), err);
 }
 
 static std::vector<std::string> g_opened;   // the links that the test's opener was handed
@@ -436,6 +427,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     const std::string base = "http://127.0.0.1:";
     int port = 0;
     std::string token, session;
+    std::vector<std::string> file_tokens;   // the tokens of the API file
     if (!url.empty()) {
         REQUIRE(url.rfind(base, 0) == 0);
         port = std::atoi(url.c_str() + base.size());
@@ -472,6 +464,8 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
         const json api_file = json::parse(read_text(root + "/data/api.json"), nullptr, false);
         REQUIRE(api_file.is_object());
         CHECK(api_file.value("port", 0) == port);
+        const std::string viewer_url = api_file.value("blueprint_url", std::string());
+        file_tokens = {api_file.value("token", std::string()), query_value(viewer_url, "token")};
         CHECK(api_file.value("token", std::string()) != token);
         CHECK(api_file.value("token", std::string()) != session);
         CHECK(api_file.value("blueprint_url", std::string()).find(token) == std::string::npos);
@@ -491,16 +485,19 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     REQUIRE_FALSE(url.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
-    // The API was started for the browser, on loopback, with the line --api
-    // prints; the person's session token is on that line and not in the link.
+    // The API was started for the browser, on loopback. The app started it
+    // itself, thus the complete output names the API file and holds no token.
     CHECK(run.err.find("[browser] Caliper API started on 127.0.0.1:" + std::to_string(port)) != std::string::npos);
-    const std::string person = token_after(run.out, "with the session token ");
-    CHECK(person.size() == 32);   // caliper_net::random_token(), as above
-    CHECK(person != token);
-    CHECK(url.find(person) == std::string::npos);
-    // The tokens are never written to standard error or into Activity's lines.
-    CHECK(run.err.find(token) == std::string::npos);
-    if (!session.empty()) CHECK(run.err.find(session) == std::string::npos);
+    CHECK(run.out.find("[api] Caliper API on http://127.0.0.1:" + std::to_string(port)) != std::string::npos);
+    CHECK(run.out.find("[api] Instruments in a browser: the link is blueprint_url in ") != std::string::npos);
+    CHECK(run.out.find("session token") == std::string::npos);
+    // Neither is a token on standard error, which has Activity's lines.
+    REQUIRE(file_tokens.size() == 2);
+    for (const std::string& secret : {token, session, file_tokens[0], file_tokens[1]}) {
+        REQUIRE(secret.size() == 32);   // caliper_net::random_token(), as above
+        CHECK(run.out.find(secret) == std::string::npos);
+        CHECK(run.err.find(secret) == std::string::npos);
+    }
 
     // Without the hook a hidden app opens nothing, says so, and starts no API.
     std::filesystem::remove(link_file);

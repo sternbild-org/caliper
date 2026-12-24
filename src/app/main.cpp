@@ -168,7 +168,7 @@ int main(int argc, char** argv) {
     // hidden app takes Ctrl+C.
     const caliper_host::SignalStop stop(hidden ? std::vector<int>{SIGTERM, SIGINT} : std::vector<int>{SIGTERM});
     app.start_session(cl);
-    if (caliper_host::api_wanted(cl)) app.start_api(cl);
+    if (caliper_host::api_wanted(cl)) app.start_api(cl, caliper_host::AppApi::StartedBy::person);
     if (!cl.url.empty()) app.attach_at_start(cl.url);
 
     app.run(stop.request());
