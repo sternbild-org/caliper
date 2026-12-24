@@ -8,13 +8,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { open, second, state } from './pages.js';
 import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
-import { drawn, roundTrip, shotPath } from '../../../tests/support/browser/util.js';
+import { drawn, shotPath } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
-
-// Two pages of WebAssembly views on the software adapter are slow to start
-// while other tests run.
-test.beforeEach(({}, info) => test.slow(info.project.name === 'swiftshader'));
 
 test.describe('linked selection', () => {
   let prod: Producer;
@@ -57,17 +53,17 @@ test.describe('linked selection', () => {
       });
       // A rectangle around the right-hand points (rows 3 and 9 of the space "test").
       await shiftDrag(page, await at(page, 'p', 0.8, -0.02), await at(page, 'p', 1.2, 1.02), true);
-      await roundTrip.poll(() => prod.events.filter((e) => e.type === 'select').at(-1)?.detail ?? null)
+      await expect.poll(() => prod.events.filter((e) => e.type === 'select').at(-1)?.detail ?? null)
         .toEqual({ indices: [1, 3], row_ids: [3, 9], space: 'test', items: [3, 9] });
       // The producer's SELECTION comes back to every view that maps the space, on both pages.
       const want = { space: 'test', axis: 'points', items: [3, 9] };
-      await roundTrip.poll(async () => (await state(page, 'p')).linked).toEqual(want);
-      await roundTrip.poll(async () => (await state(page, 'h')).linked).toEqual({ space: 'test', axis: 'rows', items: [3, 9] });
-      await roundTrip.poll(async () => (await state(other.page, 'h')).linked).toEqual({ space: 'test', axis: 'rows', items: [3, 9] });
-      await roundTrip.poll(async () => (await state(other.page, 'p')).selected).toBe(2);
+      await expect.poll(async () => (await state(page, 'p')).linked).toEqual(want);
+      await expect.poll(async () => (await state(page, 'h')).linked).toEqual({ space: 'test', axis: 'rows', items: [3, 9] });
+      await expect.poll(async () => (await state(other.page, 'h')).linked).toEqual({ space: 'test', axis: 'rows', items: [3, 9] });
+      await expect.poll(async () => (await state(other.page, 'p')).selected).toBe(2);
       expect((await state(page, 'ha')).linked).toBeNull();   // its rows are not in a space
       // The details of the items under the view the selection was made in.
-      await roundTrip.poll(async () => (await state(page, 'p')).details).toBe('itemlabelscore330.005910.044');
+      await expect.poll(async () => (await state(page, 'p')).details).toBe('itemlabelscore330.005910.044');
       expect((await state(page, 'h')).details).toBeNull();
       // The single selection broadcasts one SELECTION to p and one to h, the two views that map "test".
       expect(await events.evaluate((r) => [...r].sort())).toEqual(['h', 'p']);
@@ -77,8 +73,8 @@ test.describe('linked selection', () => {
       // A shift-click clears it everywhere.
       const c = await at(page, 'p', 0.5, 0.5);
       await shiftDrag(page, c, c);
-      await roundTrip.poll(async () => (await state(other.page, 'h')).linked?.items ?? null).toEqual([]);
-      await roundTrip.poll(async () => (await state(page, 'p')).details).toBeNull();
+      await expect.poll(async () => (await state(other.page, 'h')).linked?.items ?? null).toEqual([]);
+      await expect.poll(async () => (await state(page, 'p')).details).toBeNull();
     } finally {
       await other.close();
     }
@@ -94,7 +90,7 @@ test.describe('linked selection', () => {
     const from = await at(page, 's', 300.2, 500), to = await at(page, 's', 340.8, 500);
     const xStart = Math.ceil(from.x), xEnd = Math.floor(to.x);
     await shiftDrag(page, { x: xStart, y: from.y }, { x: xEnd, y: to.y });
-    await roundTrip.poll(async () => (await state(page, 's')).linked?.axis ?? null).toBe('steps');
+    await expect.poll(async () => (await state(page, 's')).linked?.axis ?? null).toBe('steps');
     const l = (await state(page, 's')).linked!;
     expect(l.space).toBe('step');
     // Series selection maps drag endpoints [xStart, xEnd] via area/window to [ceil(d0x), floor(d1x) + 1)

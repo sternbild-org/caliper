@@ -75,7 +75,6 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
     if (name != "cursor.set") return CommandOutput::fail(not_implemented(name));
 
     const CursorState before = history.cursor();
-    CursorState wanted = before;
     const bool has_live = args.contains("live") && args["live"].is_boolean();
     const bool has_step = args.contains("step") && args["step"].is_number_integer();
     const bool has_playing = args.contains("playing") && args["playing"].is_boolean();
@@ -84,7 +83,6 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
         if (!s.is_number() || s.get<double>() < 0.1 || s.get<double>() > 1000.0)
             return CommandOutput::fail(
                 Error(caliper_codes::kCommandInvalidArgs, "speed must be a number from 0.1 to 1000.", "args.speed"));
-        wanted.speed = s.get<double>();
     }
     // A step past the signed range would wrap to a negative one.
     if (has_step && args["step"].is_number_unsigned() &&
@@ -92,13 +90,7 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
         return CommandOutput::fail(
             Error(caliper_codes::kCommandInvalidArgs, "step is a whole number in the signed 64-bit range.",
                   "args.step"));
-    if (has_step) wanted.step = args["step"].get<std::int64_t>();
-    if (has_playing) wanted.playing = args["playing"].get<bool>();
-    // A step or play holds the view unless live says otherwise; live = true
-    // wins over both.
-    if (has_step || (has_playing && wanted.playing)) wanted.live = false;
-    if (has_live) wanted.live = args["live"].get<bool>();
-    if (wanted.live) wanted.playing = false;
+    const CursorState wanted = cursor_wanted(before, args);
     const bool moves = has_step || has_playing || (has_live && !wanted.live);
     if (moves && !wanted.live && history.kept_steps().empty()) return CommandOutput::fail(no_history());
     const CursorState c = history.set_cursor(wanted);

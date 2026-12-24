@@ -6,6 +6,7 @@
 // a path outside the build folder.
 #include <core/commands/command.h>
 #include <core/commands/command_table.h>
+#include <core/platform/subprocess.h>
 #include <core/commands/schema.h>
 #include <core/session/session.h>
 #include <core/blueprint/format.h>
@@ -34,6 +35,26 @@ namespace session_test {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
+
+#ifndef _WIN32
+// The stand-in host reports API publication on stderr and each approval on stdout.
+inline std::string host_line(caliper_builder::acp::Process& host, bool diagnostic = false) {
+    std::string line;
+    for (;;) {
+        char byte;
+        std::size_t got;
+        const auto status = diagnostic ? host.read_stderr(&byte, 1, &got, -1) : host.read_stdout(&byte, 1, &got, -1);
+        REQUIRE(status == caliper_builder::acp::IoStatus::ok);
+        if (byte == '\n') return line;
+        line += byte;
+    }
+}
+
+inline void wait_for_api_file(caliper_builder::acp::Process& host, const std::string& path) {
+    while (host_line(host, true).find(path) == std::string::npos) {}
+    REQUIRE(fs::exists(path));
+}
+#endif
 
 // A new, empty folder <build>/test-tmp/<name>, returned as a canonical path.
 inline std::string fresh_dir(const std::string& name) {
@@ -116,7 +137,7 @@ inline json ok(caliper_builder::Session& s, const std::string& name, json args =
 inline std::string err(caliper_builder::Session& s, const std::string& name, json args = json::object(),
                        caliper_builder::CommandOrigin origin = caliper_builder::CommandOrigin::ui) {
     auto r = invoke(s, name, std::move(args), origin);
-    INFO(name << " answered " << (r.ok ? r.result.dump() : r.error.message));
+    INFO(name << " answered " << (r.ok ? r.result().dump() : r.error.message));
     CHECK_FALSE(r.ok);
     return r.error.code;
 }

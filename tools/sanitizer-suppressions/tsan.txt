@@ -45,8 +45,8 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 # Stale Shadow of Released Memory
 #
 # ThreadSanitizer on macOS can keep the access history of a freed heap block. The measured cases
-# are blocks of 256 KiB and 1 MiB, and a block of 2 MiB shows no report. The kernel or a system
-# framework can map memory at the same address later, without an interceptor of the runtime.
+# are blocks of 160 KiB, 256 KiB and 1 MiB, and a block of 2 MiB shows no report. The kernel or a
+# system framework can map memory at the same address later, without an interceptor of the runtime.
 # That memory inherits the history. Examples are the contents of a shared-storage MTLBuffer and
 # the processor array of host_processor_info. ThreadSanitizer then reports the first access by
 # another thread as a data race with a write of the earlier owner. The two accesses are to
@@ -67,18 +67,35 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 #   - Job 146218221309: the feed provider reads the processor load array that the kernel mapped
 #     with host_processor_info (sample_loop, feed_provider_mac.mm:242).
 #
+# A second earlier owner is the symbol table of the string compression in DuckDB. It is one heap
+# block of 156,192 bytes (libfsst::SymbolTable, third_party/duckdb/third_party/fsst/libfsst.hpp).
+# CI evidence: four warnings in job 158933833078, caliper_app_live_drop. The receiver thread writes
+# the statistics of a snapshot into a slot buffer (NetSourceImpl::on_snapshot,
+# live_net_source.mm:2156). The previous access is a write of 8 bytes by the main thread in
+# libfsst::buildSymbolTable (libfsst.cpp:64), during the checkpoint at the close of the session.
+# The addresses are 0, 0x10, 0x20 and 0x30 bytes into a page. No warning has a "Location is heap
+# block" line, and no frame is common to both stacks.
+# The other explanation is a write into a slot buffer that is already released. Two facts are
+# against it, and they support a false report but do not prove it. In job 158933833141, the same
+# test passed at the same commit with AddressSanitizer, which reports a write into released Metal
+# memory only if nothing mapped that memory again. In the code, on_snapshot holds the owner of the
+# slot buffer during the write.
+#
 # Scope: race_top matches only the top frame of a stack, and in each warning the DuckDB function
 # is the top frame of the previous access. Thus a report whose two top frames are Caliper
 # functions still fails the job. The entries hide two kinds of real fault. One is a race between
 # one of these two functions and any other code. The other is a wild Caliper read or write into
 # the live rows of a sort. A wild access shows a "Location is heap block" line, which a
-# suppression cannot test.
+# suppression cannot test. The entry for buildSymbolTable hides the same two kinds of fault for the
+# symbol table: a race between this function and any other code, and a wild Caliper access to a
+# live symbol table.
 # TSan accepts no suppression by address. Thus another earlier owner needs its own entry with the
 # same evidence: unrelated stacks, no location line, and new memory that the system mapped.
-# The evidence is for macOS only. tools/sanitize.sh loads this file on every platform, thus a
-# ThreadSanitizer lane on Linux must first move these entries to a file for macOS.
+# The evidence is for macOS only, and tools/sanitize.sh loads this file only there. The entries
+# for Linux are in tsan-linux.txt.
 race_top:duckdb::TupleDataSortKeyScatter
 race_top:duckdb::SortedRun::Sink
+race_top:libfsst::buildSymbolTable
 
 # errno of an Ended Thread
 #

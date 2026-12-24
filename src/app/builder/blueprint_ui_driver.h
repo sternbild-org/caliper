@@ -73,7 +73,7 @@
 //                        cards 0 fails at once if any card waits
 //   click <item> [fx fy] a click on a named rectangle such as "page:home",
 //                        "page:detach" on the live page, a control on the blueprint page
-//                        (BlueprintPage::item_rect: "page:browser", "page:run-again") or of the
+//                        (BlueprintPage::item_rect: "page:browser", "page:run") or of the
 //                        builder pane (BuilderPane::item_rect:
 //                        "source:table:metrics", "run:12" (a run of
 //                        metrics in Sources), "runs:all" (its Show all),
@@ -104,7 +104,7 @@
 //                        above 1 is points from the item's left or top edge,
 //                        so that a drag of n points moves one point a frame)
 //   release [item fx fy] lets go of a held drag, optionally at a new point
-//   pen ready            waits for a live Digit Canvas replay
+//   pen ready            waits for a live Digit Canvas replay without a cover
 //   pen live|finished|scrub|off
 //                        labels a display interval for Metal readback
 //   selection <path>     writes the page's selection as JSON to <path>
@@ -255,6 +255,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <map>
 #include <optional>
 
@@ -323,10 +324,10 @@ public:
     }
     void shot_failed(const std::string& why) { error_ = "shot failed: " + why; }
 
-    enum class MnistLaunch { initial, again };
+    enum class MnistLaunch { open, run };
     bool take_mnist_launch(MnistLaunch action) {
         // A named press reaches the launch callback without a mouse release.
-        const auto name = action == MnistLaunch::initial ? "demo-launch:mnist" : "page:run-again";
+        const auto name = action == MnistLaunch::open ? "demo-launch:mnist" : "page:run";
         if (press_.take_accepted(name)) return true;
         if (!mnist_click_ || mnist_click_->action != action || !mnist_click_->release_event ||
             !ImGui::GetIO().MouseReleased[ImGuiMouseButton_Left]) return false;
@@ -441,13 +442,11 @@ public:
             }
         }
         if (s.verb == "pen" && s.arg == "ready") {
+            // The page names the pad only when no cover lies over the instrument.
             const auto* runtime = page.stroke_runtime();
-            if (runtime && runtime->stroke_frame("draw_pad")) {
-                const auto pad = runtime->ui_panel_output("draw_pad");
-                draw_.pad_ready = pad && std::any_of(pad->widgets.begin(), pad->widgets.end(), [](const auto& widget) {
-                    return widget.kind == "canvas" && widget.label == "digit_pad";
-                });
-            }
+            float pad[4];
+            draw_.pad_ready = runtime && runtime->stroke_frame("draw_pad") &&
+                              page.item_rect("ui:draw_pad:digit_pad", pad);
         }
         if (s.verb == "catalog") {
             // A live page can open before the first source publication.
@@ -475,7 +474,7 @@ public:
             draw_.draft_chips = chat->draft_chips();
             if (what == "item") draw_.chat_item = chat->has_item(a, b == "-" ? std::string() : b, c);
 #if CALIPER_WITH_BUILDER
-            // Compare the chat with the pane before the next drain.
+            // Submit one page at a time. The next drain reads this conversation.
             if (what == "get" && !settle_ && draw_.chat_state != "none" && !draw_.command_jobs)
                 if (auto* session = app.session()) read_chat(*session, *chat, !a.empty());
 #endif
@@ -805,8 +804,8 @@ public:
             io.AddMouseButtonEvent(0, true);
             mnist_click_.reset();
             if (ctx.InputEventsNextEventId != event) {
-                if (page_ == "landing" && name == "demo-launch:mnist") mnist_click_ = MnistClick{MnistLaunch::initial};
-                if (page_ == "blueprint" && name == "page:run-again") mnist_click_ = MnistClick{MnistLaunch::again};
+                if (page_ == "landing" && name == "demo-launch:mnist") mnist_click_ = MnistClick{MnistLaunch::open};
+                if (page_ == "blueprint" && name == "page:run") mnist_click_ = MnistClick{MnistLaunch::run};
             }
             mouse_down_ = true;
             return record_edge(before_press, true);
@@ -962,8 +961,14 @@ public:
                 return void(error_ = "pen needs the builder");
 #endif
             }
-            if (s.arg == "off") pen_phase_.clear();
-            else if (s.arg == "live" || s.arg == "finished" || s.arg == "scrub") {
+            if (s.arg == "off") {
+                // The renderer armed the copy of this frame before the input batch.
+                // End that frame before the next step can act.
+                if (!pen_phase_.empty()) {
+                    pen_phase_.clear();
+                    return;
+                }
+            } else if (s.arg == "live" || s.arg == "finished" || s.arg == "scrub") {
                 // The renderer arms the copy before the next input batch.
                 // Keep one frame of the pad before the script can press it.
                 if (pen_phase_ != s.arg) {
@@ -1336,35 +1341,48 @@ private:
     };
 
 #if CALIPER_WITH_BUILDER
-    // The `chat get` step: chat.get from the origin ui until no page is left,
-    // each item kept by its serial (a reset page starts again), then compared
-    // with the pane's items and header in this same frame, where nothing can
-    // change them between the pages.
+    // Save the pane state before the drain. The agent can change it in the frame
+    // that takes the reply. Each page continues after the last item stamp.
+    struct ChatPages {
+        std::future<caliper_builder::CommandResult> reply;
+        std::map<std::uint64_t, nlohmann::json> read;
+        std::vector<ChatItem> items;
+        nlohmann::json header;
+        std::uint64_t stamp = 0;
+        std::uint64_t since = 0;
+    } pages_;
+
     void read_chat(caliper_builder::Session& session, ChatPane& pane, bool save) {
         const SideChat* sc = chat_pane_chat(pane);
         if (!sc) return void(error_ = "chat get: the chat is not made");
-        std::map<std::uint64_t, nlohmann::json> read;
-        nlohmann::json header;
-        std::uint64_t since = 0, stamp = 0;
-        for (size_t page = 0;; ++page) {
-            if (page > sc->items().size()) return void(error_ = "chat get: the pages do not end");
+        auto submit = [&] {
             caliper_builder::CommandInvocation inv;
             inv.name = "chat.get";
-            inv.args = {{"since", since}};
+            inv.args = {{"since", pages_.since}};
             inv.origin = caliper_builder::CommandOrigin::ui;
-            const caliper_builder::CommandResult r = session.invoke(std::move(inv));
-            if (!r.ok) return void(error_ = "chat get: " + r.error.code + ": " + r.error.message);
-            if (r.result.value("reset", false)) {
-                if (page > 0) return void(error_ = "chat get: a later page was a reset");
-                read.clear();
-            }
-            for (const nlohmann::json& it : r.result["items"]) read[it["serial"].get<std::uint64_t>()] = it;
-            header = r.result["header"];
-            stamp = r.result["stamp"].get<std::uint64_t>();
-            if (!r.result.value("more", false)) break;
-            since = r.result["items"].back()["stamp"].get<std::uint64_t>();
+            pages_.items = sc->items();
+            pages_.header = chat_header_to_json(sc->header());
+            pages_.stamp = sc->stamp();
+            pages_.reply = session.queue().submit(std::move(inv));
+        };
+        if (!pages_.reply.valid()) return submit();
+        if (pages_.reply.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        const auto r = pages_.reply.get();
+        if (!r.ok) return void(error_ = "chat get: " + r.error.code + ": " + r.error.message);
+        if (r.result().value("reset", false) && pages_.since)
+            return void(error_ = "chat get: a later page was a reset");
+        auto& read = pages_.read;
+        const auto& entries = r.result().at("items");
+        for (const auto& it : entries) read[it["serial"].get<std::uint64_t>()] = it;
+        if (r.result().value("more", false)) {
+            if (entries.empty() || entries.back().at("stamp").get<std::uint64_t>() <= pages_.since)
+                return void(error_ = "chat get: the next page does not advance");
+            pages_.since = entries.back().at("stamp").get<std::uint64_t>();
+            return submit();
         }
-        const std::vector<ChatItem>& items = sc->items();
+        const auto& header = r.result().at("header");
+        const auto stamp = r.result().at("stamp").get<std::uint64_t>();
+        const auto& items = pages_.items;
         if (read.size() != items.size())
             return void(error_ = "chat get: read " + std::to_string(read.size()) + " items, the pane has " +
                                  std::to_string(items.size()));
@@ -1373,8 +1391,8 @@ private:
             if (got == read.end() || got->second != chat_item_to_json(it))
                 return void(error_ = "chat get: item " + std::to_string(it.serial) + " differs from the pane's");
         }
-        if (header != chat_header_to_json(sc->header())) return void(error_ = "chat get: the header differs from the pane's");
-        if (stamp != sc->stamp()) return void(error_ = "chat get: the stamp differs from the pane's");
+        if (header != pages_.header) return void(error_ = "chat get: the header differs from the pane's");
+        if (stamp != pages_.stamp) return void(error_ = "chat get: the stamp differs from the pane's");
         auto& result = draw_.chat_read.emplace();
         if (save) {
             nlohmann::json out = {{"header", header}, {"stamp", stamp}, {"items", nlohmann::json::array()}};
@@ -1383,6 +1401,7 @@ private:
         }
         result.summary = "chat get: " + std::to_string(items.size()) + " items and the header equal the pane's, stamp " +
              std::to_string(stamp) + ", state " + header.value("state", std::string());
+        pages_ = {};
     }
 #endif
 

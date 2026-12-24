@@ -38,9 +38,7 @@
 #include <cstring>
 #include <iostream>
 #include <set>
-#include <stdexcept>
 #include <string>
-#include <thread>
 
 #ifndef _WIN32
 #include <csignal>
@@ -150,11 +148,8 @@ int main(int argc, char** argv) {
         session_options.before_checkpoint_publish = [arm = checkpoint_barrier] {
             if (std::ifstream(arm).good()) {
                 std::ofstream(arm + ".ready").put('1');
-                const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);  // test hang guard
-                while (std::ifstream(arm).good()) {
-                    if (std::chrono::steady_clock::now() >= end) throw std::runtime_error("Checkpoint barrier timed out.");
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
+                // The test kills this host while the writer waits at the publication barrier.
+                std::ifstream(arm + ".resume").get();
             }
         };
     }
@@ -207,6 +202,7 @@ int main(int argc, char** argv) {
 
     std::set<std::string> announced;
     session.queue().start_headless([&] {
+        session.publish_frame();
         for (const PendingApproval& p : session.registry().pending_approvals()) {
             if (!announced.insert(p.approval).second) continue;
             nlohmann::json line{{"approval", p.approval},

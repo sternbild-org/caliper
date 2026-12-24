@@ -1633,8 +1633,7 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::LoadStage* work, bool held) {
     const auto* run_stage = caliper_host::ViewLoading::panel_run_stage();
     const bool prefer_run_stage = run_stage != nullptr && (!work || work->id == caliper::LoadStageId::frame);
-    const auto* run = gate.unavailable ? caliper_host::LoadingRun::snapshot() : nullptr;
-    const caliper::RunPhase phase = run ? caliper::run_phase(run->attached, run->state) : caliper::RunPhase::none;
+    const caliper::RunPhase phase = gate.unavailable ? caliper_host::LoadingRun::phase() : caliper::RunPhase::none;
     const bool active_launch =
         gate.unavailable && !gate.fault && phase != caliper::RunPhase::ended && prefer_run_stage && run_stage->active_run;
     if (work) caliper_host::ViewLoading::observe(*work, held);
@@ -1763,6 +1762,27 @@ void draw_ui_held_mark(ImVec2 rect_min, ImVec2 rect_max, std::int64_t shown_step
     const ImVec4 clip(a.x, a.y, b.x - pad_x, b.y);
     dl->AddText(font, size, ImVec2(a.x + 2.0f * pad_x + 2.0f * dot, a.y + pad_y),
                 look.secondary ? look.secondary : sternbild::col::secondary, text.c_str(), nullptr, 0.0f, &clip);
+    dl->PopClipRect();
+}
+
+void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const caliper::SourceGate& gate,
+                        std::optional<std::int64_t> drawn_step, const ImRect& content, const ImRect& clip,
+                        const UiLookColors& look, ImDrawList* dl) {
+    if (!out.shown_step) return;
+    if (!input.page_cursor) {
+        const auto step = ui_cursor_step(input);
+        // A frame that was drawn for this cursor can have older data, when its sources have no newer step.
+        if (!step || step == out.shown_step ||
+            (step == drawn_step && gate.complete() && gate.step == out.shown_step)) return;
+    }
+    out.held_mark = out.marked_other_step = true;
+    // Complete sources of an earlier snapshot still wait for the snapshot of the cursor.
+    out.held_stage = input.page_cursor && gate.complete()
+        ? caliper::LoadStage{caliper::LoadStageId::sources, "Receiving sources"}
+        : caliper::source_load_stage(gate);
+    if (input.held_mark_in_chrome) return;
+    dl->PushClipRect(clip.Min, clip.Max, false);
+    draw_ui_held_mark(content.Min, content.Max, *out.shown_step, out.held_stage, look, dl);
     dl->PopClipRect();
 }
 
@@ -2449,6 +2469,8 @@ struct UiPanelHost::Impl::PanelFrame {
     std::optional<UiFrameInput> input;
     std::function<void(std::string_view)> source_read;
     std::vector<caliper::BoundSource> bound_sources;
+    // The step of the snapshot at the start of this frame, or none for a live run.
+    std::optional<std::int64_t> source_step;
     std::optional<caliper::SourceGate> waiting_gate;
     bool has_external_sources = false;
     bool retainable = true;
@@ -2636,6 +2658,8 @@ struct UiPanelHost::Impl::PanelFrame {
         if (input->scene_delegate_hook)
             backend->set_scene_delegate_hook(&input->scene_delegate_hook);
         backend->plot3d_store = &host.context->plots3d;
+        backend->slider_edits = &host.context->slider_edits;
+        host.context->slider_edits.next_frame(input->page_cursor ? ui_page_step(*input) : std::nullopt);
         backend->set_table_font(table_font ? table_font : ImGui::GetFont());
         if (host.scene_provider) {
             const auto heap = host.vm->current_memory_bytes() + host.scene_provider->key_mask_memory();
@@ -3222,10 +3246,8 @@ UiPanelDrawOutput UiPanelHost::draw(
     Impl::PanelFrame frame;
 #endif
     const auto current_snapshot = make_dispatch_snapshot(input);
-    const auto held_step = resuming ? ui_cursor_step(*frame.input) : current_snapshot.cursor_step;
-    const auto after_cursor = [&](std::optional<std::int64_t> step) {
-        return current_snapshot.cursor_step && step && *step > *current_snapshot.cursor_step;
-    };
+    const auto source_step = ui_cursor_step(input);
+    if (!resuming) frame.source_step = source_step;
     auto& bound_sources = frame.bound_sources;
     if (!resuming) bound_sources = input.bound_sources;
     auto& has_external_sources = frame.has_external_sources;
@@ -3240,15 +3262,16 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
     auto check_sources = [&] {
         caliper_load::Span span{"gate.decision", input.panel_id};
-        return caliper::source_gate(bound_sources, held_step);
+        // A displayed snapshot is complete at its own step, also when the cursor is now before it.
+        return caliper::source_gate(bound_sources, frame.waiting_gate ? std::nullopt : frame.source_step);
     };
     out.source_gate = check_sources();
     out.shown_step = impl_->shown_step;
-    // A retained frame of another step is marked from its first held frame when a placed cursor asks
-    // for another step. While a live run is followed the frame stays unmarked: a newer step that is
-    // still arriving is the normal flow, and sources of mixed cadence would toggle a mark per step.
-    auto held_on_other_step = [&](const caliper::SourceGate&, std::int64_t shown) {
-        return input.snapshot_pending || (current_snapshot.cursor_step && *current_snapshot.cursor_step != shown);
+    auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
+        mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
+    };
+    auto shown_cursor_step = [&] {
+        return impl_->shown_input ? ui_cursor_step(*impl_->shown_input) : std::nullopt;
     };
     auto hold_frame = [&](const caliper::LoadStage* scan = nullptr) {
         out.kept_last_good_frame = !out.source_gate.unavailable &&
@@ -3275,29 +3298,16 @@ UiPanelDrawOutput UiPanelHost::draw(
         out.commands.clear();
         out.commands_queued = 0;
         if (out.kept_last_good_frame) {
-            ImDrawList* overlay = host_dl;
-            const ImVec2 mark_clip_min = body_clip.Min;
-            const ImVec2 mark_clip_max = body_clip.Max;
             if (scan) {
                 out.held_mark = true;
                 out.held_stage = *scan;
-                if (overlay) {
-                    overlay->PushClipRect(mark_clip_min, mark_clip_max, false);
-                    draw_ui_recompute_bar(content_min, content_max, *scan, look, overlay);
-                    if (!input.held_mark_in_chrome && impl_->shown_step)
-                        draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, overlay);
-                    overlay->PopClipRect();
-                }
-            } else if (impl_->shown_step &&
-                       (out.held_mark = held_on_other_step(out.source_gate, *impl_->shown_step))) {
-                out.held_stage = input.snapshot_pending
-                    ? caliper::LoadStage{caliper::LoadStageId::sources, "Receiving sources"}
-                    : caliper::source_load_stage(out.source_gate);
-                if (!input.held_mark_in_chrome && overlay) {
-                    overlay->PushClipRect(mark_clip_min, mark_clip_max, false);
-                    draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, overlay);
-                    overlay->PopClipRect();
-                }
+                host_dl->PushClipRect(body_clip.Min, body_clip.Max, false);
+                draw_ui_recompute_bar(content_min, content_max, *scan, look, host_dl);
+                if (!input.held_mark_in_chrome && impl_->shown_step)
+                    draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, host_dl);
+                host_dl->PopClipRect();
+            } else {
+                mark_other_step(out.source_gate, shown_cursor_step());
             }
         }
         finish_child_scope();
@@ -3306,19 +3316,12 @@ UiPanelDrawOutput UiPanelHost::draw(
         else
             caliper_host::ViewLoading::observe(out.source_gate, true);
     };
-    if (input.snapshot_pending && !resuming) {
-        out.source_gate = {};
-        hold_frame();
-        return out;
-    }
-    // A candidate owns its textures until the uploads complete. No script runs while it waits.
-    const bool pending_run_or_cursor_changed =
-        current_snapshot.run != impl_->pending_run || current_snapshot.cursor_step != impl_->pending_cursor_step;
+    // A candidate owns its textures until the uploads complete. No script runs while it waits. A newer snapshot
+    // waits too: each complete snapshot is shown in its order, and the input that the candidate read takes effect.
+    const bool pending_run_changed = current_snapshot.run != impl_->pending_run;
     if (impl_->pending_frame.valid() && (!impl_->pending_frame.belongs_to(parent.imgui) ||
-        out.source_gate.unavailable || pending_run_or_cursor_changed ||
-        after_cursor(impl_->pending_output.source_gate.step) ||
-        (out.source_gate.complete() && out.source_gate.step != impl_->pending_output.source_gate.step))) {
-        // A destination change, run switch, or cursor move can invalidate an outstanding upload.
+        out.source_gate.unavailable || pending_run_changed)) {
+        // A destination change or a run switch invalidates an outstanding upload.
         impl_->pending_frame.clear();
         impl_->clear_pending_upload();
         impl_->image_pool.discard_pending();
@@ -3326,7 +3329,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         impl_->pending_scene_sources.reset();
         impl_->pending_output = {};
         impl_->uploads_done = {};
-        if (pending_run_or_cursor_changed) {
+        if (pending_run_changed) {
             impl_->scan_writes.clear();
             impl_->active_scan.clear();
         }
@@ -3342,7 +3345,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             const auto popup = out.source_gate.unavailable || host_child->Hidden
                 ? UiPiecePopup::None : project_popup(impl_->last_good_frame, popup_rects);
             impl_->input.update_popup_hits(popup_rects, popup);
-            impl_->input.collect_hold(*parent.imgui, *impl_->context->imgui);
+            impl_->input.dismiss_popups(*parent.imgui, *impl_->context->imgui);
         }
 #ifdef __EMSCRIPTEN__
         else if (browser) {
@@ -3358,6 +3361,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             impl_->pending_frame.clear();
             impl_->shown_input = std::move(impl_->pending_input);
             impl_->shown_scene_sources = std::move(impl_->pending_scene_sources);
+            const auto current_gate = out.source_gate;
             out = std::move(impl_->pending_output);
             // Keep display edits made while the frame waited. Compare against
             // pre-overlay display states and keep staged scan writes separate.
@@ -3399,12 +3403,15 @@ UiPanelDrawOutput UiPanelHost::draw(
                 impl_->pending_mask_captures.clear();
                 impl_->scene_provider->set_key_spaces(nullptr);
             }
+            if (!out.cursor_writes.empty()) impl_->context->slider_edits.publish();
             impl_->clear_pending_upload();
             impl_->shown_step = out.source_gate.step;
             impl_->shown_revision = impl_->pending_revision;
             out.shown_step = impl_->shown_step;
             present(impl_->last_good_frame, true);
             if (!impl_->last_good_frame.cacheable()) impl_->last_good_frame.clear();
+            // The cursor or its snapshot can move on while the frame waits.
+            mark_other_step(current_gate, shown_cursor_step());
             finish_child_scope();
             out.frames = ++impl_->frames;
 #ifdef __EMSCRIPTEN__
@@ -3455,10 +3462,16 @@ UiPanelDrawOutput UiPanelHost::draw(
             adjusted_input->source_revision = source_input->source_revision;
             adjusted_input->bound_sources = source_input->bound_sources;
             bound_sources = adjusted_input->bound_sources;
+            if (!input.cursor.live) {
+                // The script reads the step of the displayed snapshot, and the sliders keep the step of the person.
+                if (!adjusted_input->page_cursor) adjusted_input->page_cursor = input.cursor;
+                adjusted_input->cursor.step = source_input->cursor.step;
+                adjusted_input->cursor.live = source_input->cursor.live;
+            }
             out.source_gate = check_sources();
         }
-        if (impl_->active_scan.active() &&
-            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input))) {
+        if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(*adjusted_input)) ||
+            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input)))) {
             impl_->scan_writes.clear();
             impl_->active_scan.clear();
         }
@@ -3522,11 +3535,11 @@ UiPanelDrawOutput UiPanelHost::draw(
         backend.reset();
     };
     // A newly built caller input can change while the private frame is held.
-    const auto dispatch_snapshot =
+    const auto dispatch_snapshot = make_dispatch_snapshot(*active_input,
 #ifdef __EMSCRIPTEN__
-        browser ? make_dispatch_snapshot(*active_input, frame.display_states) :
+        browser ? frame.display_states :
 #endif
-        current_snapshot;
+        input.states);
     auto finish_piece_frame = [&](UiPieceReplay* replay = nullptr) {
         const bool visible = frame.finish(parent.imgui, replay);
         parent.restore();
@@ -3605,9 +3618,8 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 #endif
 
-    // Keep an older slice private once the cursor moves or its snapshot is pending.
-    if (resuming && (input.snapshot_pending || dispatch_snapshot.run != current_snapshot.run ||
-                     dispatch_snapshot.cursor_step != current_snapshot.cursor_step)) {
+    // A slice of another run stays private. A slice of an earlier step is shown in its order, before the next one starts.
+    if (resuming && dispatch_snapshot.run != current_snapshot.run) {
         impl_->scan_writes.clear();
         impl_->active_scan.clear();
         if (backend) {
@@ -3616,8 +3628,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         }
         finish_piece_frame();
         impl_->image_pool.end_frame(true, false);
-        out.source_gate = input.snapshot_pending ? caliper::SourceGate{} :
-            caliper::source_gate(input.bound_sources, current_snapshot.cursor_step);
+        out.source_gate = caliper::source_gate(input.bound_sources, source_step);
         hold_frame();
         return out;
     }
@@ -3881,12 +3892,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         host_dl->PopClipRect();
     }
 
-    if (waiting_gate && impl_->shown_step && held_on_other_step(*waiting_gate, *impl_->shown_step)) {
-        out.held_mark = true;
-        out.held_stage = caliper::source_load_stage(*waiting_gate);
-        if (!input.held_mark_in_chrome)
-            draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, host_dl);
-    }
+    mark_other_step(waiting_gate ? *waiting_gate : out.source_gate, frame.source_step);
 
     finish_child_scope();
     impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/cacheable);
@@ -3902,6 +3908,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     out.pick_writes = std::move(res.pick_writes);
     out.hover_pick = std::move(res.hover_pick);
     out.hover_writes = std::move(res.hover_writes);
+    if (!res.cursor_writes.empty()) impl_->context->slider_edits.publish();
     out.cursor_writes = std::move(res.cursor_writes);
     out.audio_actions = std::move(res.audio_actions);
     out.commands = std::move(res.commands);

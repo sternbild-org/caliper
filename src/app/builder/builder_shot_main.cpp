@@ -37,6 +37,7 @@
 #include "app/builder/builder_pane.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/blueprint_shot_frame.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include "core/stores/export_service.h"
@@ -233,27 +234,20 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
             ob.text = cb::blueprint::to_toml(ob.blueprint);
             open_ = std::move(ob);
         }
-        cb::CommandResult run(cb::CommandInvocation inv) override {
-            cb::CommandResult r;
-            if (inv.name == "catalog.list") {
-                r.ok = true;
-                r.result = {{"entries", json::array()}, {"truncated", false}};
-            }
-            return r;
+        std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+            return submit(std::move(edits.front()));   // This port refuses all edits.
         }
         std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
             std::promise<cb::CommandResult> p;
             cb::CommandResult r;
             if (inv.name == "piece.list") {
-                r.ok = true;
-                r.result = {{"pieces", json::array()}};
+                r = cb::CommandResult::success(inv.id, {{"pieces", json::array()}});
             }
             p.set_value(std::move(r));
             return p.get_future();
         }
         std::optional<cb::OpenBlueprint> open_blueprint() const override { return open_; }
         cb::blueprint::SourceResolver resolver() const override { return {}; }
-        uint64_t catalog_revision() const override { return 1; }
         uint64_t version() const override { return 1; }
         bool can_undo() const override { return false; }
         bool can_redo() const override { return false; }
@@ -317,6 +311,7 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
                 sternbild::status_item(text);
                 std::snprintf(text, sizeof text, "%zu programs", open->blueprint.programs.size());
                 sternbild::status_item(text);
+                pane.error_status_item();
             }
         }
         sternbild::status_bar_end();
@@ -422,11 +417,7 @@ int main(int argc, char** argv) {
     // A capture depends on the command result. Drive the headless queue
     // on worker notifications until the pane can consume the end.
     auto finish_commands = [&] {
-        session->queue().drain();
-        while (session->has_command_jobs()) {
-            session->queue().wait_for_work();
-            session->queue().drain();
-        }
+        publish_shot_frame(*session);
         pane.update();
     };
     if (!pane.drop_files(files)) return fail("drop: " + pane.error().code + ": " + pane.error().message);
@@ -438,11 +429,9 @@ int main(int argc, char** argv) {
     std::string why;
     std::unique_ptr<BlueprintOffscreen> canvas = BlueprintOffscreen::create(width, height, text_scale, &why);
     if (!canvas) return fail("cannot draw offscreen: " + why);
-    SessionPanelSource source(*session);
     std::unique_ptr<BlueprintRuntime> runtime;
     canvas->with_context([&] {
         runtime = std::make_unique<BlueprintRuntime>(canvas->textures());
-        runtime->set_source(&source);
         ImGui::GetIO().ConfigInputTrickleEventQueue = true;
     });
     const std::string workspace_name = fs::path(workspace).filename().string();
@@ -451,7 +440,8 @@ int main(int argc, char** argv) {
     // One frame of a page in build mode: the page bar with Home, the blueprint's
     // title and the pane's items, the status bar, then the work area.
     auto frame = [&](const ImRect&) {
-        session->queue().drain();
+        const auto snapshot = publish_shot_frame(*session);
+        runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
         // The canvas's own window goes behind the page's windows, which, like
         // the app's, do not come to the front on focus and so open at the back.
         ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
@@ -497,6 +487,7 @@ int main(int argc, char** argv) {
                               open->blueprint.sources.size());
                 sternbild::status_item(text);
                 if (open->dirty) sternbild::status_item("unsaved");
+                pane.error_status_item();
             }
         }
         sternbild::status_bar_end();

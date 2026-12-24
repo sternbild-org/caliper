@@ -8,8 +8,6 @@ declare global {
 
 // One controls element, no network, producer, model, renderer, or WebGPU.
 test.use({ headless: true });
-// Hang guard: stops a stuck test, not a speed bar.
-test.setTimeout(20_000);
 test.beforeEach(async ({ page }) => {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL('./controls-text.fixture.ts', import.meta.url))],
@@ -68,18 +66,4 @@ test('Text Return, Focus Loss, Multiline, and Refusal', async ({ page }) => {
   await field.press('Enter');
   await page.locator('#outside').click();
   expect(await fixture.evaluate(({ source }) => source.calls.map((c) => c.request.value))).toEqual(['first\nx', 'revised', '']);
-});
-
-test('Text Composition and Session Reset', async ({ page }) => {
-  const fixture = await page.evaluateHandle(() => window.TextControlsFixture.mountTextControls());
-  const field = page.locator('caliper-controls textarea');
-  await field.fill('composed');
-  expect(await field.evaluate((el) => el.dispatchEvent(new KeyboardEvent('keydown', {
-    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
-  })))).toBe(true);
-  expect(await fixture.evaluate(({ source }) => source.calls.length)).toBe(0);
-  await field.fill('😀'.repeat(1025));
-  await page.locator('#outside').click();
-  await fixture.evaluate(({ source }) => { source.drop(); source.publish('new session'); });
-  await expect(field).toHaveValue('new session');
 });

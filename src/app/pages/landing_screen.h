@@ -169,7 +169,7 @@ public:
         // Python feature readiness. Empty leaves the Demos table empty.
         std::vector<DemoEntry> demos;
         // Launch a ready built-in demo by demo.id (materializes its workspace,
-        // switches workspace, opens its default instrument, and starts [run]).
+        // switches workspace and opens its default instrument). It starts no run.
         std::function<void(const std::string& demo_id)> launch_demo;
         std::function<void(const std::string& demo_id)> update_demo;
         // Install a missing Python feature (e.g. "examples") in the background.

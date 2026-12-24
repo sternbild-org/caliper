@@ -575,7 +575,7 @@ bool build_workspace(const std::string& root, Workspace* w, std::string* problem
     w->session->queue().start_headless();
     CommandResult imported = w->invoke("data.import", {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}}});
     if (!imported.ok) return *problem = "data.import: " + imported.error.message, false;
-    for (const auto& l : imported.result.value("loaders", json::array())) {
+    for (const auto& l : imported.result().value("loaders", json::array())) {
         const std::string path = l.value("path", "");
         w->loaders[path.find("run42") != std::string::npos ? "run42_metrics" : "attn_weights"] = l;
     }

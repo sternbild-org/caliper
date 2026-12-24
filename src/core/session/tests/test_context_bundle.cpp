@@ -110,7 +110,20 @@ TEST_CASE("a panel's bundle holds its fragment, its sources' entries and samples
     ContextBundleOptions options;
     options.preview = "widget-curves";
     ok(*d.s, "preview.begin", {{"id", "widget-curves"}, {"panel", "curves"}});
-    const ContextBundle b = build_context_bundle(*d.s, panel_target("curves"), options);
+    auto& queue = d.s->queue();
+    queue.bind_to_current_thread([](auto) { return true; });
+    auto receive = [&] {
+        auto read = read_context_bundle(*d.s, panel_target("curves"), options);
+        REQUIRE_FALSE(read());
+        std::optional<ContextBundle> result;
+        while (!result) {
+            queue.wait_for_work();
+            queue.drain();
+            result = read();
+        }
+        return std::move(*result);
+    };
+    const ContextBundle b = receive();
     REQUIRE_MESSAGE(b.error.ok(), b.error.message);
     CHECK(b.cuts.empty());
     CHECK_FALSE(b.over_budget);
@@ -159,7 +172,7 @@ TEST_CASE("a panel's bundle holds its fragment, its sources' entries and samples
     // embedded context off, the parts are text blocks.
     options.vision = false;
     options.embedded_context = false;
-    const ContextBundle blind = build_context_bundle(*d.s, panel_target("curves"), options);
+    const ContextBundle blind = receive();
     REQUIRE(blind.error.ok());
     CHECK_FALSE(blind.has_image);
     CHECK_FALSE(has(blind.scope, "panel.render"));
@@ -468,7 +481,9 @@ TEST_CASE("the app and the sidecar derive the same scope for every kind of targe
     acp::SpawnOptions spawn;
     spawn.argv = {python, "-I", "-c", code, builder, python_src};
     spawn.env = {{"PYTHONDONTWRITEBYTECODE", "1"}, {"PYTHONPATH", python_src}};
-    const acp::RunResult run = acp::run_process(spawn, {});
+    acp::RunLimits limits;
+    limits.timeout_ms = -1;
+    const acp::RunResult run = acp::run_process(spawn, limits);
     INFO(run.err);
     REQUIRE(run.error.ok());
     REQUIRE(run.status.success());

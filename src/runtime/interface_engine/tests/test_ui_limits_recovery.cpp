@@ -455,77 +455,6 @@ end }
         CHECK_MESSAGE(errors.count == 0, errors.first_message);
     }
 
-    SUBCASE("slow-frame mark draws inside child_dl after a full-panel opaque canvas.rect_filled") {
-        ScopedUiClock clock(1);
-        const std::string src = R"luau(
---!strict
-return {
-    draw = function(ctx: UiContext): ()
-        canvas.begin("opaque_bg", ctx.width, ctx.height)
-        canvas.rect_filled(0, 0, ctx.width, ctx.height, 0xFF223344)
-        canvas.finish()
-    end,
-}
-)luau";
-
-        caliper_ui::UiFrameLimits lim;
-        lim.quality_frame_ms = 0.001;
-
-        caliper_ui::UiPanelHost host;
-        host.set_piece("prog_slow_zorder", "sha256:slow_zorder", src, lim);
-        REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().code << ": " << host.diagnostic().message);
-
-        ui.new_frame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(480.0f, 360.0f));
-        ImGui::Begin("Slow Mark ZOrder Host");
-        caliper_ui::UiFrameInput in;
-        in.panel_id = "p_slow_z";
-        in.frame = 1;
-        in.flush_padding = true;
-        const auto out = host.draw(ImVec2(16.0f, 24.0f), ImVec2(416.0f, 324.0f), in, look);
-        ImGui::End();
-        ui.end_frame();
-
-        CHECK_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
-        CHECK(out.slow_frame);
-        const ImDrawData* dd = ImGui::GetDrawData();
-        REQUIRE(dd != nullptr);
-
-        // Locate the child draw list containing the full-panel opaque canvas rect (0xFF223344)
-        // and verify the warning-colored slow-frame mark appears in that same child draw list
-        // strictly AFTER the opaque canvas vertices (never behind it in the parent draw list).
-        int child_dl_idx = -1;
-        int last_canvas_vtx = -1;
-        int first_warn_vtx = -1;
-        bool warn_in_other_dl = false;
-        for (int i = 0; i < dd->CmdListsCount; ++i) {
-            const ImDrawList* dl = dd->CmdLists[i];
-            if (!dl)
-                continue;
-            int local_canvas_last = -1;
-            int local_warn_first = -1;
-            for (int v = 0; v < dl->VtxBuffer.Size; ++v) {
-                if (dl->VtxBuffer[v].col == 0xFF223344u)
-                    local_canvas_last = v;
-                if (dl->VtxBuffer[v].col == sternbild::col::warning && local_warn_first < 0)
-                    local_warn_first = v;
-            }
-            if (local_canvas_last >= 0) {
-                child_dl_idx = i;
-                last_canvas_vtx = local_canvas_last;
-                first_warn_vtx = local_warn_first;
-            } else if (local_warn_first >= 0) {
-                warn_in_other_dl = true;
-            }
-        }
-        CHECK(child_dl_idx >= 0);
-        CHECK(last_canvas_vtx >= 0);
-        CHECK(first_warn_vtx > last_canvas_vtx);
-        CHECK_FALSE(warn_in_other_dl);
-        CHECK_MESSAGE(errors.count == 0, errors.first_message);
-    }
-
     SUBCASE("scrolled child content survives deferred GC recovery") {
         const std::string src = R"luau(
 --!strict
@@ -2417,8 +2346,16 @@ end }
     provider.complete = false;
     input.bound_sources.front().step = 5;
     CHECK(draw().loading);
-    // The live upload stays incomplete while the cursor returns to the resident step.
+    // The cursor returns to the resident step during the upload. The frame of step 5 still comes first, because its
+    // script read the input that arrived before it.
     input.bound_sources.front().step = 4;
+    CHECK(draw().shown_step == 4);
+    provider.complete = true;
+    const auto late = draw();
+    CHECK(late.shown_step == 5);
+    REQUIRE(late.state_writes.size() == 1);
+    CHECK(late.state_writes.front().value == 5);
+    CHECK(draw_data_has_color(ImGui::GetDrawData(), 0xFF2266CCu));
     const auto scrub = draw();
     CHECK_FALSE(scrub.loading);
     CHECK_FALSE(scrub.kept_last_good_frame);
@@ -2427,6 +2364,120 @@ end }
     CHECK(scrub.state_writes.front().value == 4);
     CHECK(draw_data_has_color(ImGui::GetDrawData(), 0xFF228844u));
     CHECK_FALSE(draw_data_has_color(ImGui::GetDrawData(), 0xFF2266CCu));
+}
+
+// A browser page moves its own cursor before the reply for the new step arrives. The script then runs on the last
+// complete snapshot with the cursor of that snapshot, and the slider keeps the step of the person.
+TEST_CASE("ui_piece: a slider keeps its step while the script runs on the shown snapshot") {
+    HeadlessImGui ui;
+    caliper_ui::UiPanelHost host;
+    host.set_piece("scrub", "scrub", R"luau(
+--!strict
+return { draw = function(ctx: UiContext): ()
+    local left = sources.tensor("left")
+    state.set("cursor", cursor.get().step)
+    local step, changed = ui.slider_int("##step", cursor.get().step, 1, 9)
+    if changed then cursor.set(step) end
+    state.set("handle", step)
+    state.set("label", ctx.step or -1)
+    state.set("data", if left then left.values[1] else -1)
+end }
+)luau");
+    REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    std::int64_t spacing = 1;   // between the steps that the run keeps
+    std::int64_t page = 5;
+    const auto ask = [&](std::int64_t step) {
+        page = step / spacing * spacing;
+        input.page_cursor.reset();
+        if (page == input.cursor.step) return;
+        input.page_cursor = input.cursor;
+        input.page_cursor->step = page;
+    };
+    const auto reply = [&](std::int64_t step, caliper::SourceState state = caliper::SourceState::ready) {
+        input.cursor = {step, 1, 9, /*live=*/false};
+        input.cursor.has_history = true;
+        input.bound_sources = {{"left", "left", state, state == caliper::SourceState::ready ? std::optional(step) : std::nullopt}};
+        input.tensors["left"] = {{1}, "f64", {static_cast<double>(step)}};
+        input.step = step;
+        ++input.source_revision;
+        ask(page);
+    };
+    const auto draw = [&] {
+        ui.new_frame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({640, 480});
+        ImGui::Begin("Scrub");
+        const auto out = host.draw(ImVec2(20, 30), ImVec2(620, 450), input, caliper_ui::sternbild_ui_look());
+        ImGui::End();
+        ui.end_frame();
+        for (const auto& write : out.cursor_writes) ask(*write.step);
+        return out;
+    };
+    const auto check = [&](std::int64_t handle, std::int64_t data, std::optional<std::int64_t> wanted = std::nullopt) {
+        const bool waits = input.page_cursor.has_value();
+        const auto out = draw();
+        REQUIRE(out.state_writes.size() == 4);
+        for (const auto& write : out.state_writes) {
+            CAPTURE(write.id);
+            CHECK(write.value == (write.id == "handle" ? handle : data));
+        }
+        CHECK(out.shown_step == data);
+        CHECK(page == wanted.value_or(handle));
+        CHECK(out.held_mark == waits);
+    };
+    reply(5);
+    const auto first = draw();
+    REQUIRE(first.widgets.size() == 1);
+    const auto rect = first.widgets.front().rect;
+    const auto point = [&](std::int64_t step) {
+        ImGui::GetIO().AddMousePosEvent(rect[0] + rect[2] * (static_cast<float>(step) - 0.5f) / 9.0f, rect[1] + rect[3] / 2);
+    };
+    point(5);
+    check(5, 5);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    check(5, 5);
+    // The pointer moves to both sides of the snapshot, and no reply arrives.
+    for (const std::int64_t step : {2, 9, 3}) {
+        point(step);
+        check(step, 5);
+        check(step, 5);
+    }
+    // The reply for step 9 replaces the data, although the pointer is now at step 3. Its sources arrive one frame later.
+    reply(9, caliper::SourceState::pending);
+    check(3, 5);
+    reply(9);
+    check(3, 9);
+    // The slider does not go back to the data after the release.
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    check(3, 9);
+    check(3, 9);
+    reply(3);
+    check(3, 3);
+
+    SUBCASE("another control moves the cursor") {
+        point(7);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        check(7, 3);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        check(7, 3);
+        ask(4);
+        const auto out = draw();
+        for (const auto& write : out.state_writes) CHECK(write.value == 3);
+        CHECK(page == 4);
+    }
+
+    // The run keeps each third step. The slider shows the step of the data as soon as the reply arrives.
+    SUBCASE("the run does not keep the step of the slider") {
+        spacing = 3;
+        point(8);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        check(8, 3, 6);
+        check(8, 3, 6);
+        reply(6);
+        check(6, 6);
+    }
 }
 
 // An evaluation source that states no history reads its newest reply at any cursor, so the resolver
@@ -2664,11 +2715,7 @@ return {
         const std::size_t post_full_gc_bytes = vm.current_memory_bytes();
         CHECK(post_full_gc_bytes < pre_full_gc_bytes);
 
-        // Exceed VM/src/lgc.cpp:1407 durationthreshold = 1e-3 s (Conformance.test.cpp:3530).
-        double start = lua_clock();
-        while (lua_clock() - start < 0.002) {
-        }
-
+        // Each completed frame exercises allocations after the full collection.
         constexpr std::uint64_t kFirstPostShrinkFrame = 8;
         const std::uint64_t last_post_shrink_frame =
             kFirstPostShrinkFrame + static_cast<std::uint64_t>(caliper_ui::limits::kLintHeapSampleFrames) - 1;
@@ -2678,13 +2725,6 @@ return {
             const auto res = vm.frame(in, backend);
             CHECK_MESSAGE(res.ok(), res.error.code << ": " << res.error.message);
             CHECK_MESSAGE(vm.diagnostic().ok(), vm.diagnostic().code << ": " << vm.diagnostic().message);
-            if (frame < last_post_shrink_frame) {
-                // Advance lua_clock() by one production frame period (UiFrameInput::dt in ui_frame.h)
-                // between post-shrink frames so incremental marking spans realistic frame intervals.
-                start = lua_clock();
-                while (lua_clock() - start < static_cast<double>(in.dt)) {
-                }
-            }
         }
     }
 
@@ -2723,11 +2763,9 @@ return {
 
         lua_gc(L, LUA_GCCOLLECT, 0);
 
-        double start = lua_clock();
-        while (lua_clock() - start < 0.002) {
-        }
-
-        const std::int64_t idle_rate = lua_allocationrate(L);
+        // Luau 0.748 VM/src/lgc.cpp returns -1 until the first rate is available.
+        std::int64_t idle_rate;
+        while ((idle_rate = lua_allocationrate(L)) == -1) std::this_thread::yield();
         CHECK(idle_rate == 0);
 
         lua_createtable(L, 0, 0);

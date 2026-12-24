@@ -3,6 +3,8 @@
 #include <imgui_internal.h>
 
 #include <memory>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace caliper_ui {
@@ -16,10 +18,39 @@ struct UiPieceReplayData;
 
 enum class UiPiecePopup { None, Measuring, Visible, Clipped };
 
+// ImGui builds the final lists after the host finishes its draw. A capture
+// needs the selected pieces and the origin of any split host list.
+struct UiReplayCapture {
+    bool active = false;
+    std::unordered_set<const ImDrawList*> pieces;
+    std::unordered_map<const ImDrawList*, const ImDrawList*> fragments;
+    std::vector<const ImDrawList*> controls;
+};
+
+// The draw callbacks that only set the state of the renderer, such as the filter of the next images.
+// An app without the builder does not link the interface engine, but its page capture needs this table.
+enum class RendererOp { None, Reset, Nearest, Linear };
+inline RendererOp renderer_op(const ImGuiPlatformIO& platform, ImDrawCallback callback) {
+    if (!callback)
+        return RendererOp::None;
+    if (callback == platform.DrawCallback_ResetRenderState
+#ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
+        || callback == ImDrawCallback_ResetRenderState
+#endif
+    )
+        return RendererOp::Reset;
+    if (callback == platform.DrawCallback_SetSamplerNearest)
+        return RendererOp::Nearest;
+    if (callback == platform.DrawCallback_SetSamplerLinear)
+        return RendererOp::Linear;
+    return RendererOp::None;
+}
+
 class UiPieceReplay {
 public:
     // Display controls sit above the piece and below the host popup windows.
     static ImDrawList* control_draw_list();
+    static std::shared_ptr<UiReplayCapture> capture_draw_lists();
 
     // Track a private list whose vertex colors can change until the parent Render().
     // The token expires at the next private frame or context shutdown.
@@ -49,6 +80,7 @@ public:
         ImVec2 origin;
         ImRect clip, surface;
         int command = -1;
+        bool selected = false;
         bool visible() const;
     };
     static Anchor reserve(ImGuiWindow* window, ImVec2 origin, ImRect clip, ImRect surface);

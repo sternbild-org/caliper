@@ -3,6 +3,7 @@
 // blueprint part and frame part, leaves out a part whose version the page has, reads at the page's own
 // held cursor, and reads a saved instrument that is not open as panel.data does, with nothing beyond it.
 #include <compute/programs/pieces.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/panel_data.h>
 #include <core/session/panel_snapshot.h>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <map>
 
 #include "core/session/tests/helpers.h"
 #include "core/session/tests/parquet_writer.h"
@@ -46,6 +48,16 @@ id = "rows"
 primitive = "table"
 bind = { rows = "metrics" }
 )toml";
+
+// kInstrument with its chart on a source of the run, thus the chart waits for data.
+std::string live_instrument() {
+    std::string text = kInstrument;
+    const std::string bind = R"(x = "metrics.step", y = ["metrics.loss", "metrics.accuracy"])";
+    const auto at = text.find(bind);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, bind.size(), R"(y = "loss")");
+    return text + "[[source]]\nid = \"loss\"\ncatalog = \"live:loss\"\n";
+}
 
 struct Fixture {
     std::string ws;
@@ -81,7 +93,15 @@ struct Fixture {
         }
         ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
     }
+    void finish_reads() {
+        while (s->has_command_jobs()) {
+            s->queue().wait_for_work();
+            s->queue().drain();
+        }
+    }
     PageSnapshot snapshot(json args) {
+        s->publish_frame();
+        finish_reads();
         const json r = ok(*s, "page.snapshot", std::move(args));
         PageSnapshotDecode d = page_snapshot_from_json(json::parse(r.dump()));
         REQUIRE_MESSAGE(d.ok(), d.why);
@@ -226,14 +246,14 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
     f.load_state = "paused";
     f.load_shaders = caliper::LoadUnits{1, 3};
     f.notices = {{"digits", {"run.eval", Error("run.not_attached", "No script is attached.", "run")}}};
+    f.run_attachment = "train.py/17/42/1/2";
     s.frame = f;
 
     json encoded = page_snapshot_json(s);
     CHECK_FALSE(encoded["frame"]["run_state"].contains("script"));
-    CHECK_FALSE(encoded["frame"]["run_state"].contains("why_not"));
-    // A response from an older host can still contain these fields.
+    CHECK(encoded["frame"]["run_state"]["why_not"] == rs.why_not);
+    // A response from an older host can still contain the script.
     encoded["frame"]["run_state"]["script"] = rs.script;
-    encoded["frame"]["run_state"]["why_not"] = rs.why_not;
     const PageSnapshotDecode d = page_snapshot_from_json(json::parse(encoded.dump()));
     REQUIRE_MESSAGE(d.ok(), d.why);
     const PageSnapshot& b = d.snapshot;
@@ -280,7 +300,8 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
     CHECK(run_state_snapshot_json(*g.run_state) == run_state_snapshot_json(rs));
     CHECK(g.run_state->params[0].min == std::optional<double>(0.0));
     CHECK(g.run_state->script.empty());
-    CHECK(g.run_state->why_not.empty());
+    CHECK(g.run_state->why_not == rs.why_not);
+    CHECK(g.run_attachment == "train.py/17/42/1/2");
     CHECK(g.progress == f.progress);
     CHECK(g.load_state == "paused");
     REQUIRE(g.load_shaders);
@@ -341,6 +362,8 @@ TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that
     const PageSnapshot held = f.snapshot({{"instrument", "run42"}, {"known_blueprint", first.blueprint_version}, {"cursor_step", 5}});
     REQUIRE(held.frame);
     CHECK(held.frame->page_step == std::optional<std::int64_t>(5));
+    REQUIRE(held.frame->shown.size() == held.frame->panels.size());
+    CHECK(held.frame->shown.front()->data() == held.frame->panels.front());
     CHECK(held.frame_version != moved.frame_version);
     CHECK(ok(*f.s, "cursor.get")["cursor"]["live"] == true);
 
@@ -352,6 +375,167 @@ TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that
     CHECK(edited.blueprint_version != first.blueprint_version);
     CHECK(edited.blueprint_text);
     CHECK(edited.frame);
+}
+
+TEST_CASE("a page waits only for visible panels without complete data") {
+    PageFrame frame;
+    auto data = std::make_shared<PanelData>();
+    data->panel = "display";
+    frame.shown = {std::make_shared<ShownPanel>(ShownPanel::loading("next", {})),
+                   std::make_shared<ShownPanel>(ShownPanel::held(data, {}, {}, {}))};
+    CHECK_FALSE(frame.waiting_for_sources({"display"}));
+    CHECK(frame.waiting_for_sources({"next"}));
+    CHECK(frame.waiting_for_sources({"next", "display"}));
+}
+
+TEST_CASE("page.snapshot keeps a piece refusal until its next reply or a new run") {
+    Fixture f("page_snapshot_notice");
+    const auto before = f.snapshot(json::object());
+    f.s->note_page_command("rows", "run.pause", Error("run.not_attached", "No script is attached."));
+    const auto refused = f.snapshot({{"known_frame", before.frame_version}});
+    REQUIRE(refused.frame);
+    CHECK(refused.frame->notices.at("rows").command == "run.pause");
+    // A value that the piece writes in each draw ends only a refusal of the same command.
+    f.s->note_page_command("rows", "state.set", {}, true);
+    CHECK(f.snapshot(json::object()).frame->notices.at("rows").command == "run.pause");
+    f.s->note_page_command("rows", "run.pause", {});
+    const auto cleared = f.snapshot({{"known_frame", refused.frame_version}});
+    REQUIRE(cleared.frame);
+    CHECK(cleared.frame->notices.empty());
+    CHECK_FALSE(refused.frame->notices.empty());
+    f.s->note_page_command("rows", "run.pause", Error("run.not_attached", "No script is attached."));
+    f.s->history().select_run("next");
+    CHECK(f.snapshot(json::object()).frame->notices.empty());
+}
+
+TEST_CASE("page.snapshot keeps the displayed instrument while the Builder reads a staged draft") {
+    Fixture f("page_snapshot_draft");
+    const auto first = f.snapshot(json::object());
+    const auto before = f.s->frame_snapshot();
+    REQUIRE(before->editor.document);
+    CHECK(before->editor.page == before->page);
+    ok(*f.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    const auto draft = f.s->publish_frame();
+    REQUIRE(draft->editor.document);
+    REQUIRE(draft->editor.page);
+    CHECK(draft->editor.document->blueprint.instrument.title == "Draft");
+    CHECK(draft->editor.page->panels.empty());
+    CHECK(draft->editor.page != draft->page);
+    CHECK(f.snapshot(json::object()).blueprint_version == first.blueprint_version);
+    CHECK(before->editor.document->blueprint.instrument.title == "Run 42");
+}
+
+TEST_CASE("a window file does not replace the document or its command notices") {
+    Fixture f("page_snapshot_file");
+    const auto first = f.snapshot(json::object());
+    auto file = std::make_shared<const blueprint::Blueprint>();
+    f.s->show_window_file(file);
+    f.s->note_page_command("rows", "run.pause", Error("run.not_attached", "No script is attached."));
+    f.s->queue().drain();
+    const auto held = f.s->publish_frame();
+    REQUIRE(held->file.frame);
+    CHECK(held->file.frame->notices.empty());
+    CHECK(held->page->notices.count("rows") == 1);
+    CHECK(f.snapshot(json::object()).blueprint_version == first.blueprint_version);
+    file.reset();
+    CHECK_FALSE(f.s->publish_frame()->file.frame);
+    CHECK(held->file.frame->panels.empty());
+}
+
+TEST_CASE("page.snapshot follows a publication until a change, a disconnect or session close") {
+    Fixture f("page_snapshot_follow");
+    const PageSnapshot first = f.snapshot({{"follow", true}});
+    const auto wait = [&](const PageSnapshot& at) {
+        auto result = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", at.frame_version},
+                                                    {"known_blueprint", at.blueprint_version}});
+        REQUIRE(result.ok);
+        REQUIRE(result.deferred);
+        Error error;
+        CHECK_FALSE(result.deferred->try_write(error));
+        CHECK_FALSE(error);
+        CHECK_FALSE(result.deferred->ready());
+        return result;
+    };
+
+    const auto reader = wait(first);
+    const auto dropped = wait(first);
+    dropped.deferred->cancel();
+    REQUIRE(dropped.deferred->ready());
+    CHECK(command_result_to_json(dropped)["error"]["code"] == "command.shutdown");
+    f.s->publish_frame();
+    CHECK_FALSE(reader.deferred->ready());
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const auto next = f.s->publish_frame();
+    REQUIRE(reader.deferred->ready());
+    const json answer = command_result_value(reader);
+    CHECK(answer["frame_version"] == next->frame_version);
+    CHECK(answer["frame"]["states"]["level"] == 0.75);
+    CHECK_FALSE(answer.contains("blueprint"));
+
+    const auto held = f.snapshot({{"cursor_step", 5}});
+    const auto same = f.snapshot({{"cursor_step", 5}, {"known_frame", held.frame_version}, {"follow", true}});
+    CHECK_FALSE(same.frame);
+    const auto closing = wait(f.snapshot(json::object()));
+    f.s.reset();
+    REQUIRE(closing.deferred->ready());
+    CHECK(command_result_to_json(closing)["error"]["code"] == "command.shutdown");
+}
+
+TEST_CASE("page.snapshot with known_completed answers after a command that changes nothing on the page") {
+    Fixture f("page_snapshot_completed");
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const PageSnapshot first = f.snapshot(json::object());
+    CHECK(first.completed == f.s->queue().completed());
+    const auto follow = [&](std::uint64_t known) {
+        auto result = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                    {"known_blueprint", first.blueprint_version},
+                                                    {"known_completed", known}});
+        REQUIRE(result.deferred);
+        return result;
+    };
+    const auto held = follow(first.completed);
+    // A client that does not state its number waits for a change of the page.
+    const auto plain = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                      {"known_blueprint", first.blueprint_version}});
+    REQUIRE(plain.deferred);
+    Error error;
+    CHECK_FALSE(held.deferred->try_write(error));
+    CHECK_FALSE(plain.deferred->try_write(error));
+    // A read does not end the wait.
+    ok(*f.s, "blueprint.get");
+    f.s->publish_frame();
+    CHECK_FALSE(held.deferred->ready());
+
+    const auto same = f.s->frame_snapshot()->page;
+    const auto result = invoke(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    CHECK(result.completed == first.completed + 1);
+    CHECK_FALSE(held.deferred->ready());   // The frame that includes the command is not published yet.
+    const auto next = f.s->publish_frame();
+    CHECK(next->page == same);
+    CHECK(next->completed >= result.completed);
+    REQUIRE(held.deferred->ready());
+    const auto answer = page_snapshot_from_json(command_result_value(held));
+    REQUIRE_MESSAGE(answer.ok(), answer.why);
+    CHECK(answer.snapshot.completed == result.completed);
+    CHECK(answer.snapshot.open_in_app);
+    CHECK(answer.snapshot.frame_version == first.frame_version);
+    CHECK(answer.snapshot.blueprint_version == first.blueprint_version);
+    CHECK_FALSE(answer.snapshot.frame);
+    CHECK_FALSE(answer.snapshot.blueprint_text);
+    CHECK_FALSE(plain.deferred->ready());
+
+    // The next request states the old number when the command ended before it. It answers at once.
+    const auto late = follow(first.completed);
+    REQUIRE(late.deferred->ready());
+    CHECK(command_result_value(late)["completed"] == result.completed);
+    const auto waits = follow(result.completed);
+    CHECK_FALSE(waits.deferred->try_write(error));
+    // A change of the page answers both forms.
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.5}});
+    f.s->publish_frame();
+    REQUIRE(waits.deferred->ready());
+    REQUIRE(plain.deferred->ready());
+    CHECK(command_result_value(waits)["frame"]["states"]["level"] == 0.5);
 }
 
 TEST_CASE("page.snapshot sends a replacement at the same step for a source used only in bound text") {
@@ -373,12 +557,20 @@ options = { format = "Loss {loss:.2f}", fields = { loss = "live_scalar" } }
     REQUIRE(first.frame->kept_values.size() == 1);
     CHECK(first.frame->kept_values[0].value.element(0) == 1.75);
 
+    const auto follow = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version}});
+    REQUIRE(follow.deferred);
+    Error error;
+    CHECK_FALSE(follow.deferred->try_write(error));
+    CHECK_FALSE(error);
+    CHECK_FALSE(follow.deferred->ready());
     history.append("live:metric.scalar", 5, f32_tensor({1}, {0.25f}));
     const PageSnapshot changed = f.snapshot({{"known_blueprint", first.blueprint_version},
                                              {"known_frame", first.frame_version}});
     CHECK_FALSE(changed.blueprint_text);
     CHECK(changed.frame_version != first.frame_version);
     REQUIRE(changed.frame);
+    REQUIRE(follow.deferred->ready());
+    CHECK(command_result_value(follow)["frame_version"] == changed.frame_version);
     CHECK(changed.frame->cursor.step == first.frame->cursor.step);
     CHECK(changed.frame->kept_steps == first.frame->kept_steps);
     REQUIRE(changed.frame->kept_values.size() == 1);
@@ -443,6 +635,18 @@ TEST_CASE("page.snapshot reads the live edge while the app cursor stays held") {
     const PageSnapshot same = f.snapshot({{"instrument", "run42"}, {"cursor_step", nullptr},
                                           {"known_frame", live.frame_version}});
     CHECK_FALSE(same.frame);
+
+    // One second of playback at three steps per second reaches the next retained step.
+    // Repeated reads from other clients do not supply playback time.
+    ok(*f.s, "cursor.set", {{"playing", true}, {"speed", 3}});
+    const auto advanced = f.s->publish_frame(1.0);
+    REQUIRE(advanced->page);
+    CHECK(advanced->page->cursor.step == 5);
+    CHECK(f.s->publish_frame() == advanced);
+    const auto other = f.snapshot(json::object());
+    REQUIRE(other.frame);
+    CHECK(other.frame->cursor.step == 5);
+    CHECK(history.cursor().step == 5);
 }
 
 TEST_CASE("page.snapshot sends an interior retained step change at a held cursor") {
@@ -470,8 +674,18 @@ TEST_CASE("page.snapshot sends an interior retained step change at a held cursor
     REQUIRE(first.frame->resources[0].at);
     CHECK(first.frame->resources[0].at->step == 1);
 
+    CHECK(first.frame->resource_frames.empty());
+    const auto before = f.s->publish_frame()->page;
+    const auto& kept = before->resource_frames.at("moving/points");
+    REQUIRE(kept->size() == 1);
+    CHECK(kept->front().step == 4);
+
     // The one-version ring replaces an interior step, beyond the page's held cursor.
     publish("moving", 1, 5);
+    const auto after = f.s->publish_frame()->page;
+    CHECK(kept->front().step == 4);
+    CHECK(after->resource_frames.at("moving/points")->front().step == 5);
+    CHECK(after->resource_frames.at("anchors/points") == before->resource_frames.at("anchors/points"));
     const PageSnapshot changed = f.snapshot({{"cursor_step", 1}, {"known_blueprint", first.blueprint_version},
                                              {"known_frame", first.frame_version}});
     CHECK(changed.frame_version != first.frame_version);
@@ -494,7 +708,13 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     Fixture f("page_snapshot_saved");
     ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
     ok(*f.s, "blueprint.new", {{"title", "Other"}});
-    const PageSnapshot saved = f.snapshot({{"instrument", "run42"}});
+    const auto loading = f.snapshot({{"instrument", "run42"}});
+    REQUIRE(loading.frame);
+    REQUIRE_FALSE(loading.frame->panels.empty());
+    CHECK(loading.frame->panels.front()->error.code == "resolve.busy");
+    CHECK(loading.frame->waiting_for_sources({"curves"}));
+    f.finish_reads();
+    const PageSnapshot saved = f.snapshot({{"instrument", "run42"}, {"known_frame", loading.frame_version}});
     CHECK_FALSE(saved.open_in_app);
     CHECK(saved.instrument == "run42");
     REQUIRE(saved.blueprint_text);
@@ -505,6 +725,10 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     const PageFrame& fr = *saved.frame;
     // Each panel's data is what panel.data gives for the same saved instrument.
     REQUIRE(fr.panels.size() == parsed.blueprint.panels.size());
+    REQUIRE(fr.shown.size() == fr.panels.size());
+    CHECK_FALSE(fr.waiting_for_sources({"curves", "rows"}));
+    const auto known = f.snapshot({{"instrument", "run42"}, {"known_frame", saved.frame_version}, {"follow", true}});
+    CHECK_FALSE(known.frame);
     for (std::size_t i = 0; i < fr.panels.size(); ++i) {
         const std::string& id = parsed.blueprint.panels[i].id;
         CAPTURE(id);
@@ -547,7 +771,9 @@ namespace {
 
 struct ScriptRun final : RunControl {
     RunState st;
+    json progress;
     RunState state() override { return st; }
+    json progress_state() override { return progress; }
     Error set_param(const std::string&, const json&) override { return {}; }
     Error run_action(const std::string&) override { return {}; }
     Error pause(RunPauseOp, std::int64_t) override { return {}; }
@@ -588,10 +814,171 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     runner.runs = {ended};
     f.s->set_model_runner(&runner);
     snap = f.snapshot(json::object());
-    f.s->set_model_runner(nullptr);
-    f.s->set_run_control(nullptr);
     REQUIRE(snap.frame);
     CHECK(snap.frame->load_state == "finished");
+    // The shipped demo before its first run: only the app knows this state, and panel.data gives the text of the panel.
+    runner.runs.clear();
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    snap = f.snapshot(json::object());
+    REQUIRE(snap.frame);
+    CHECK(snap.frame->load_state == caliper::kRunNotStarted);
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    const json gate = ok(*f.s, "panel.data", {{"panel", "curves"}})["source_gate"];
+    CHECK(gate["title"] == "Waiting for Data");
+    CHECK(gate["detail"] == "Select Run, and the views fill with live data.");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no line of its output") {
+    Fixture f("page_snapshot_failure");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;
+    ListedRuns runner;
+    f.s->set_run_control(&run);
+    f.s->set_model_runner(&runner);
+    const auto load = [&] {
+        const PageSnapshot snap = f.snapshot(json::object());
+        REQUIRE(snap.frame);
+        CHECK(page_snapshot_json(snap).dump().find("private line") == std::string::npos);
+        return std::pair{snap.frame->load_state, snap.frame->load_reason};
+    };
+    const auto gate = [&] {
+        const json reply = ok(*f.s, "panel.data", {{"panel", "curves"}});
+        CHECK(reply.dump().find("private line") == std::string::npos);
+        return std::pair{reply["source_gate"]["title"].get<std::string>(), reply["source_gate"]["detail"].get<std::string>()};
+    };
+    // The only run of the list failed before the app attached to it.
+    RunEntry failed;
+    failed.id = "train-1";
+    failed.state = "failed";
+    failed.exit_code = 3;
+    failed.exit_failure = "The script ended with exit code 3";
+    failed.last_line = "private line";
+    runner.runs = {failed};
+    const std::string why = "The script ended with exit code 3. The output is in runs/train-1/output.log.";
+    CHECK(load() == std::pair<std::string, std::string>{"failed", why});
+    CHECK(gate() == std::pair<std::string, std::string>{"Run Failed", why});
+
+    // The run that a press of the page asked for. Its end with no error is not a failure.
+    runner.runs.clear();
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, why);
+    CHECK(load() == std::pair<std::string, std::string>{"restart_failed", why});
+    CHECK(gate() == std::pair<std::string, std::string>{"Run Failed", why});
+    f.s->set_page_run_transition(Session::PageRunTransition::failed);
+    CHECK(load() == std::pair<std::string, std::string>{"restart_failed", ""});
+    CHECK(gate().first == "Waiting for Data");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("panel.data with a known version answers again when the run that the panel waits for starts or fails") {
+    Fixture f("panel_data_known_run");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ListedRuns runner;
+    f.s->set_model_runner(&runner);
+    json last = ok(*f.s, "panel.data", {{"panel", "curves"}});
+    const auto next = [&] {
+        last = ok(*f.s, "panel.data", {{"panel", "curves"}, {"known", last["version"]}});
+        return last["unchanged"] == false;
+    };
+    CHECK_FALSE(next());
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    REQUIRE(next());
+    CHECK(last["source_gate"]["detail"] == "Select Run, and the views fill with live data.");
+    CHECK_FALSE(next());
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, "The run did not start.");
+    REQUIRE(next());
+    CHECK(last["source_gate"]["title"] == "Run Failed");
+    CHECK_FALSE(next());
+    // The state stays the same, and only the reason differs.
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, "Caliper App did not attach to the run.");
+    REQUIRE(next());
+    CHECK(last["source_gate"]["detail"] == "Caliper App did not attach to the run.");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+}
+
+TEST_CASE("page.snapshot: an attached script that ended without a last message has the state of the runner's list") {
+    Fixture f("page_snapshot_attached_end");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;
+    run.st.attached = true;
+    run.st.state = "running";   // the last state that the script sent
+    ListedRuns runner;
+    RunEntry entry;
+    entry.id = "train-1";
+    entry.attached = true;
+    entry.state = "running";
+    f.s->set_run_control(&run);
+    f.s->set_model_runner(&runner);
+    const auto load = [&] {
+        runner.runs = {entry};
+        const PageSnapshot snap = f.snapshot(json::object());
+        REQUIRE(snap.frame);
+        return std::pair{snap.frame->load_state, snap.frame->load_reason};
+    };
+    const auto title = [&] { return ok(*f.s, "panel.data", {{"panel", "curves"}})["source_gate"]["title"]; };
+    CHECK(load() == std::pair<std::string, std::string>{"running", ""});
+    CHECK(title() == "Waiting for Data");
+    entry.exit_code = 0;
+    entry.state = "exited";
+    CHECK(load() == std::pair<std::string, std::string>{"exited", ""});
+    CHECK(title() == "Source Unavailable");
+    entry.exit_code = 3;
+    entry.exit_failure = "The script ended with exit code 3";
+    entry.state = "failed";
+    CHECK(load() == std::pair<std::string, std::string>{
+        "failed", "The script ended with exit code 3. The output is in runs/train-1/output.log."});
+    CHECK(title() == "Source Unavailable");
+    // The script reported its end itself, and that state stands.
+    run.st.state = "finished";
+    CHECK(load() == std::pair<std::string, std::string>{"finished", ""});
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("page.snapshot: the reason of a failed run travels as text, and a frame of an earlier app has none") {
+    PageSnapshot snap;
+    snap.frame.emplace();
+    snap.frame->load_state = "failed";
+    snap.frame->load_reason = "The run did not start.";
+    json sent = page_snapshot_json(snap);
+    CHECK(sent["frame"]["load"]["reason"] == "The run did not start.");
+    CHECK(page_snapshot_from_json(sent).snapshot.frame->load_reason == "The run did not start.");
+    sent["frame"]["load"].erase("reason");
+    const PageSnapshotDecode earlier = page_snapshot_from_json(sent);
+    REQUIRE(earlier.ok());
+    CHECK(earlier.snapshot.frame->load_reason.empty());
+}
+
+TEST_CASE("the frame version follows the visible run state and progress independently") {
+    ScriptRun run;
+    Fixture f("page_snapshot_progress");
+    run.st.attached = true;
+    run.st.state = "running";
+    run.st.step = 1;
+    run.progress = {{"done", 0}};
+    f.s->set_run_control(&run);
+    const auto first = f.snapshot(json::object());
+    REQUIRE(first.frame);
+    run.st.script = "private.py";
+    CHECK_FALSE(f.snapshot({{"known_frame", first.frame_version}}).frame);
+
+    run.progress["done"] = 1;
+    const auto progress = f.snapshot({{"known_frame", first.frame_version}});
+    REQUIRE(progress.frame);
+    CHECK(progress.frame->progress == run.progress);
+    CHECK_FALSE(f.snapshot({{"known_frame", progress.frame_version}}).frame);
+
+    run.st.step = 2;
+    const auto step = f.snapshot({{"known_frame", progress.frame_version}});
+    REQUIRE(step.frame);
+    REQUIRE(step.frame->run_state);
+    CHECK(step.frame->run_state->step == 2);
+    f.s->set_run_control(nullptr);
 }
 
 TEST_CASE("page.snapshot carries only the run parameters and actions that the blueprint's controls bind") {
@@ -633,6 +1020,52 @@ bind = "action:save"
     CHECK(st.params[0].name == "lr");
     REQUIRE(st.actions.size() == 1);
     CHECK(st.actions[0].name == "save");
+}
+
+namespace {
+
+struct AttachedRun final : RunControl {
+    RunState st;
+    std::string attachment = "train.py/17/42/1/2";
+    RunState state() override { return st; }
+    Error set_param(const std::string&, const json&) override { return {}; }
+    Error run_action(const std::string&) override { return {}; }
+    Error pause(RunPauseOp, std::int64_t) override { return {}; }
+    std::string control_session() const override { return attachment; }
+};
+
+}  // namespace
+
+// A control of the person's browser window sends the attachment that it showed, and shows why it
+// cannot act as the app window does (PageFrame::run_attachment). A viewer gets neither, because both
+// are the host's: the attachment names the script's process.
+TEST_CASE("page.snapshot gives the run's attachment and refusal reason to the person's windows only") {
+    Fixture f("page_snapshot_attachment");
+    AttachedRun run;
+    run.st.attached = true;
+    run.st.state = "running";
+    run.st.why_not = "The script announced no control.";
+    f.s->set_run_control(&run);
+    const PageSnapshot person = f.snapshot(json::object());
+    REQUIRE(person.frame);
+    CHECK(person.frame->run_attachment == run.attachment);
+    REQUIRE(person.frame->run_state);
+    CHECK(person.frame->run_state->why_not == run.st.why_not);
+
+    const json raw = ok(*f.s, "page.snapshot", json::object(), CommandOrigin::viewer);
+    const PageSnapshotDecode viewer = page_snapshot_from_json(json::parse(raw.dump()));
+    REQUIRE_MESSAGE(viewer.ok(), viewer.why);
+    REQUIRE(viewer.snapshot.frame);
+    CHECK(viewer.snapshot.frame->run_attachment.empty());
+    REQUIRE(viewer.snapshot.frame->run_state);
+    CHECK(viewer.snapshot.frame->run_state->why_not.empty());
+
+    // A new attachment is a new frame, though the run state is the same.
+    run.attachment = "train.py/17/43/1/2";
+    const PageSnapshot next = f.snapshot({{"known_frame", person.frame_version}});
+    REQUIRE(next.frame);
+    CHECK(next.frame->run_attachment == run.attachment);
+    f.s->set_run_control(nullptr);
 }
 
 TEST_CASE("page.snapshot carries only the published resources of approved draw and UI programs") {
@@ -795,4 +1228,30 @@ TEST_CASE("page.snapshot versions distinguish workspaces with the same run and i
     REQUIRE_MESSAGE(decoded.ok(), decoded.why);
     REQUIRE(decoded.snapshot.frame);
     CHECK(decoded.snapshot.frame->workspace_generation.empty());
+}
+
+TEST_CASE("the published annotation keeps the newest evaluation beside the held step") {
+    Fixture f("page_snapshot_annotation");
+    ok(*f.s, "source.add", {{"id", "metric"}, {"catalog", "live:metric.loss"}});
+    ok(*f.s, "source.add", {{"id", "score"}, {"catalog", "live:eval.score"}});
+    ok(*f.s, "source.add", {{"id", "recorded"}, {"catalog", "live:eval.score"}, {"history", 2}});
+    ok(*f.s, "annotation.set",
+       {{"panel", "curves"}, {"annotation", {{"id", "floor"}, {"kind", "threshold"}, {"axis", "x"}, {"value", 0.5},
+                                          {"text", "Now {now:.0f}  Then {then:.0f}"},
+                                          {"fields", {{"now", "score"}, {"then", "recorded"}}}}}});
+    auto& history = f.s->history();
+    history.append_view("live:metric.loss", 10, f32_tensor({1}, {0.5f}));
+    history.append_view("live:eval.score", 10, f32_tensor({1}, {1.0f}));
+    CursorState hold;
+    hold.live = false;
+    hold.step = 10;
+    REQUIRE(history.set_cursor(hold).step == 10);
+    history.append_view("live:metric.loss", 20, f32_tensor({1}, {0.25f}));
+    history.append_view("live:eval.score", 20, f32_tensor({1}, {2.0f}));
+    const auto page = f.snapshot(json::object());
+    REQUIRE(page.frame);
+    CHECK(page.frame->cursor.step == 10);
+    std::map<std::string, double> displayed;
+    for (const auto& field : page.frame->kept_values) displayed[field.source] = field.value.element(0);
+    CHECK(displayed == std::map<std::string, double>{{"recorded", 1.0}, {"score", 2.0}});
 }

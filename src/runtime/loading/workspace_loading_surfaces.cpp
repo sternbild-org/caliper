@@ -19,13 +19,15 @@ namespace cb = caliper_builder;
 namespace {
 
 const char* run_title(std::string_view state) {
+    if (state == caliper::kRunNotStarted) return "Run Not Started";
     if (state == "starting") return "Starting Run";
     if (state == "running") return "Run Live";
     if (state == "pausing") return "Pausing Run";
     if (state == "paused") return "Run Paused";
     if (state == "stepping") return "Run Stepping";
     if (state == "finished") return "Run Finished";
-    if (state == "exited" || state == "failed") return "Run Ended";
+    if (state == "failed") return caliper::kRunFailedTitle;
+    if (state == "exited") return "Run Ended";
     return "Run Connected";
 }
 
@@ -52,9 +54,12 @@ std::optional<LoadProgress::Durations> ProjectLoading::end(bool complete) {
     return durations;
 }
 
-std::optional<LoadSurface> ProjectLoading::run_status(const std::string& state, bool attached) {
+std::optional<LoadSurface> ProjectLoading::run_status(const std::string& state, bool attached,
+                                                      const std::string& failure) {
     had_attachment_ |= attached;
     starting_ = state == "starting";
+    run_failed_ = state == "failed" && !attached;
+    if (state == "failed" && !failure.empty()) return LoadSurface{caliper::kRunFailedTitle, failure, 0, 0, false, true};
     if (auto action = run_action(state)) return action;
     if (!attached && !notice_.empty() && (state.empty() || state == "none"))
         return LoadSurface{notice_title_, notice_, 0, 0, false, true};
@@ -175,10 +180,10 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
     ImGui::PopStyleColor();
 }
 
-void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const RunReadout* run, const char* hint) {
+void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const RunReadout* run) {
     using namespace sternbild;
     if (run && run->state != "connected" && status && status->title != run_title(run->state)) status = nullptr;
-    if (!status && !run && !hint) return;
+    if (!status && !run) return;
     const float pad = std::min(metric::pad, area.GetWidth() * 0.25f);
     const float width = area.GetWidth() - 2.0f * pad;
     if (width < 1.0f || area.GetHeight() < 1.0f) return;
@@ -210,15 +215,6 @@ void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const RunRea
         field.at = ImVec2(area.Min.x + pad + x, area.Min.y + vertical_pad + y);
         x += size.x + gap;
         row_height = std::max(row_height, size.y);
-    }
-    if (hint) {
-        const ImVec2 size = ImGui::CalcTextSize(hint);
-        if (x + size.x <= width)
-            fields.push_back({hint, col::secondary, ImVec2(area.Min.x + pad + x, area.Min.y + vertical_pad + y)});
-    }
-    if (fields.empty()) {
-        ImGui::PopFont();
-        return;
     }
     auto* draw = ImGui::GetWindowDrawList();
     const float bottom = std::min(area.Max.y, area.Min.y + y + row_height + 2.0f * vertical_pad);

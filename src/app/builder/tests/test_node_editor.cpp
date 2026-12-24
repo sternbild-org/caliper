@@ -8,6 +8,7 @@
 #include "app/builder/node_editor_edit.h"
 #include "app/builder/node_editor_layout.h"
 #include "app/builder/node_editor_model.h"
+#include "app/pages/page_capture.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/env_gen.h"
@@ -137,26 +138,14 @@ public:
         ++version_;
     }
 
-    cb::CommandResult run(cb::CommandInvocation inv) override {
-        if (inv.name == "catalog.list") {
-            cb::CommandResult r;
-            r.ok = true;
-            r.result = {{"entries", json::array()}, {"truncated", false}};
-            return r;
-        }
-        ++mutating_calls;
-        cb::CommandResult r;
-        r.ok = false;
-        r.error = cb::Error("test.readonly", "Read-only port refused command " + inv.name, "");
-        return r;
+    std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+        return submit(std::move(edits.front()));   // This port refuses all edits.
     }
-
     std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
         std::promise<cb::CommandResult> p;
         cb::CommandResult r;
         if (inv.name == "piece.list") {
-            r.ok = true;
-            r.result = piece_list_result_;
+            r = cb::CommandResult::success(inv.id, piece_list_result_);
         } else {
             ++mutating_calls;
             r.ok = false;
@@ -168,7 +157,6 @@ public:
 
     std::optional<cb::OpenBlueprint> open_blueprint() const override { return open_; }
     blueprint::SourceResolver resolver() const override { return {}; }
-    uint64_t catalog_revision() const override { return 1; }
     uint64_t version() const override { return version_; }
     bool can_undo() const override { return false; }
     bool can_redo() const override { return false; }
@@ -227,7 +215,7 @@ struct HeadlessImGui {
         ImGui::SetCurrentContext(prev);
     }
 
-    void draw_frame(BuilderPane& pane, bool run_keys = false) {
+    void draw_frame(BuilderPane& pane, bool run_keys = false, PageCapture* capture = nullptr) {
         ImGuiIO& io = ImGui::GetIO();
         ImGui::NewFrame();
         if (run_keys) pane.keys(false);
@@ -237,7 +225,7 @@ struct HeadlessImGui {
         ImGui::Begin("##headless_builder_pane", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoScrollWithMouse);
-        pane.draw(area, *runtime, look);
+        pane.draw(area, *runtime, look, nullptr, capture);
         ImGui::End();
         ImGui::Render();
     }
@@ -279,6 +267,30 @@ TEST_CASE("node_editor: Graph is available in Build mode by default") {
     CHECK(pane.graph_mode());
     CHECK(pane.item_rect("graph:canvas", &graph_canvas));
     CHECK(pane.sent().empty());
+}
+
+TEST_CASE("node_editor: a page capture has the graph and not the rest of Build") {
+    ScopedEnvVar unset_gate(caliper_env::kNodeEditor, std::nullopt);
+    BuilderPane pane(std::make_unique<ReadOnlyMemoryPort>(parse_file(mnist_path("class_separation"))));
+    pane.set_build_mode(true);
+    pane.set_graph_mode(true);
+    HeadlessImGui ui;
+    ui.draw_frame(pane);
+    PageCapture capture;
+    ui.draw_frame(pane, false, &capture);
+    BlueprintRect r;
+    REQUIRE(pane.item_rect("graph:canvas", &r));
+    // The edge of a shape can pass the canvas by one pixel.
+    const ImRect canvas(r.x - 1, r.y - 1, r.right() + 1, r.bottom() + 1);
+    int graph = 0, rest = 0;
+    for (const auto* list : capture.compose(*ImGui::GetDrawData())->CmdLists)
+        for (const auto& cmd : list->CmdBuffer) {
+            const bool clipped = canvas.Contains(ImRect(cmd.ClipRect));
+            for (unsigned i = cmd.IdxOffset; i < cmd.IdxOffset + cmd.ElemCount; ++i)
+                ++(clipped || canvas.Contains(list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[i]].pos) ? graph : rest);
+        }
+    CHECK(graph > 0);
+    CHECK(rest == 0);
 }
 
 TEST_CASE("node_editor: explicit CALIPER_NODE_EDITOR gate and option precedence") {
@@ -1504,7 +1516,7 @@ SessionGraphRig open_session_rig(const std::string& name, bool with_mnist_pieces
                                        rig.data + "/bad_i32.safetensors"}},
                                      {"run", true}});
         REQUIRE_MESSAGE(imp.ok, imp.error.code << ": " << imp.error.message);
-        REQUIRE(imp.result["refused"].empty());
+        REQUIRE(imp.result()["refused"].empty());
     }
 
     BuilderPane::Options po;

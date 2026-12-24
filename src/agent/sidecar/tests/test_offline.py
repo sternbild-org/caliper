@@ -34,16 +34,13 @@ class ProxyTrap:
         self.sock.listen(8)
         self.port = self.sock.getsockname()[1]
         self.connections = 0
-        self._stop = False
-        threading.Thread(target=self._serve, daemon=True).start()
+        self.stop, self.signal = socket.socketpair()
+        self.thread = threading.Thread(target=self._serve)
+        self.thread.start()
 
     def _serve(self) -> None:
-        self.sock.settimeout(0.2)
-        while not self._stop:
-            try:
-                conn, _ = self.sock.accept()
-            except (TimeoutError, OSError):
-                continue
+        while self.stop not in select.select([self.sock, self.stop], [], [])[0]:
+            conn, _ = self.sock.accept()
             self.connections += 1
             conn.close()
 
@@ -63,7 +60,9 @@ class ProxyTrap:
         return f"http://127.0.0.1:{self.port}"
 
     def close(self) -> None:
-        self._stop = True
+        self.signal.close()
+        self.thread.join()
+        self.stop.close()
         self.sock.close()
 
 
@@ -273,7 +272,7 @@ attempt("getaddrinfo bytes", lambda: socket.getaddrinfo(b"models.invalid", 443))
 attempt("getaddrinfo int", lambda: socket.getaddrinfo(12345, 443))
 attempt("gethostbyname", lambda: socket.gethostbyname("models.invalid"))
 attempt("gethostbyname_ex", lambda: socket.gethostbyname_ex(b"models.invalid"))
-attempt("create_connection", lambda: socket.create_connection(("models.invalid", 443), timeout=2))
+attempt("create_connection", lambda: socket.create_connection(("models.invalid", 443)))
 # Loopback passes the guard and reaches the (recording) socket API.
 attempt("loopback", lambda: tcp().connect((b"127.0.0.1", 9)))
 attempt("loopback name", lambda: socket.getaddrinfo("localhost", 9))
@@ -284,7 +283,7 @@ print(json.dumps({"refused": refused, "reached": reached}))
 def test_the_socket_guard_refuses_every_host_off_loopback():
     # In a child process, since the guard patches the socket module for good.
     run = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(PYTHON_DIR)!r})\n" + GUARD_CHILD],
-                         capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
+                         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
     assert run.returncode == 0, run.stderr
     doc = json.loads(run.stdout.strip().splitlines()[-1])
     assert doc["refused"] == ["str", "bytes", "bytearray", "bytes name", "non-ascii bytes", "int host", "connect_ex",

@@ -1,18 +1,11 @@
-// The blueprint runtime tests of annotations, legends and bound texts
-// (design/instrument-interface.md, Annotations and Markers).
-//
-// The bound text helpers are checked without a GPU. The cases of the suite
-// "gpu" draw into the offscreen canvas: a series panel with each kind of
-// annotation, the item labels of a scene whose anchors fall within two
-// pixels, and the layout shares at two window sizes. With
-// CALIPER_BLUEPRINT_TEST_DUMP=<folder> each image is kept as a PNG, to look at.
+// Headless bound text checks use the current evaluation or its retained value.
+// The test owns all sources and reads the result on the frame thread.
+// The case of the suite "gpu" draws the layout shares into the offscreen canvas.
+// With CALIPER_BLUEPRINT_TEST_DUMP=<folder> each image is kept as a PNG, to look at.
 #include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 
-#include "runtime/scene/label_layout.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
-#include "runtime/live/scene_overlays.h"
-#include "runtime/scene/labels.h"
 
 #include "core/stores/export_service.h"
 
@@ -22,6 +15,7 @@
 #include <doctest/doctest.h>
 
 #include <core/session/blueprint_edit.h>
+#include <core/session/page_snapshot.h>
 
 #include <cstdlib>
 #include <map>
@@ -49,11 +43,6 @@ caliper_builder::blueprint::Reference ref(caliper_builder::blueprint::Reference:
     return r;
 }
 
-// Counts the pixels near the accent of the house look in a rectangle.
-int accent_pixels(const Image& img, int x0, int y0, int x1, int y1) {
-    return img.count(near(house_blueprint_look().accent, 40), x0, y0, x1, y1).n;
-}
-
 }  // namespace
 
 TEST_CASE("a bound text reads its references' defaults without a session, and a dash for a missing value") {
@@ -76,6 +65,67 @@ TEST_CASE("a bound text reads its references' defaults without a session, and a 
     caliper_builder::blueprint::BoundText bad;
     bad.format = "{nope";
     CHECK(blueprint_bound_text_string(bad, host, {}).empty());
+}
+
+TEST_CASE("a histogram annotation reads the cursor, controls, picks and kept data from one frame") {
+    namespace cb = caliper_builder;
+    using Kind = cb::blueprint::Reference::Kind;
+    cb::blueprint::Blueprint bp;
+    cb::blueprint::Control gain;
+    gain.id = "gain";
+    gain.bind = "param:gain";
+    bp.controls.push_back(gain);
+    cb::PageFrame frame;
+    frame.cursor.step = 17;
+    frame.states["range"] = {2, 9};
+    frame.controls["width"] = 0.5;
+    frame.picks["points"].entity = "cloud";
+    frame.run_state.emplace();
+    frame.run_state->attached = true;
+    cb::RunParam param;
+    param.name = "gain";
+    param.value = 1;
+    param.pending = 2;
+    frame.run_state->params.push_back(param);
+    auto sample = cb::TensorData::allocate(cb::DType::f32, {1});
+    REQUIRE(sample.error.ok());
+    *reinterpret_cast<float*>(sample.tensor.mutable_data()) = 0.25f;
+    frame.kept_values.push_back({"loss", 17, sample.tensor});
+
+    std::vector<cb::CommandInvocation> commands;
+    const BlueprintFrameInput host{bp, frame, commands};
+    cb::blueprint::BoundText label;
+    label.fields["step"] = ref(Kind::state, "cursor", 0, "step");
+    label.fields["right"] = ref(Kind::state, "range", 0, "hi");
+    label.fields["gain"] = ref(Kind::control, "gain", 0);
+    label.fields["width"] = ref(Kind::control, "width", 0);
+    label.fields["picked"] = ref(Kind::selection, "points", "", "entity");
+    label.fields["missing"] = ref(Kind::state, "absent", 3);
+    label.fields["loss"] = std::string("loss");
+    const auto values = blueprint_bound_text_values(label, host);
+    CHECK(values.at("step") == 17);
+    CHECK(values.at("right") == 9);
+    CHECK(values.at("gain") == 2);
+    CHECK(values.at("width") == 0.5);
+    CHECK(values.at("picked") == "cloud");
+    CHECK(values.at("missing") == 3);
+    CHECK(values.at("loss") == 0.25);
+    label.format = "Step {step:d}  Loss {loss:.2f}  Value {value:d}";
+    CHECK(blueprint_bound_text_string(label, host, {{"value", 9}}) == "Step 17  Loss 0.25  Value 9");
+}
+
+TEST_CASE("a plot click from the published frame puts one command in the outbox") {
+    namespace cb = caliper_builder;
+    const cb::blueprint::Blueprint bp;
+    const cb::PageFrame frame;
+    std::vector<cb::CommandInvocation> commands;
+    const BlueprintFrameInput input{bp, frame, commands};
+    AnnotationInput(input).pick("bins", "peak", 1.25, 3.0);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front().name == "annotation.pick");
+    CHECK(commands.front().source_panel == "bins");
+    CHECK(commands.front().origin == cb::CommandOrigin::ui);
+    CHECK(commands.front().args == json{{"panel", "bins"}, {"id", "peak"}, {"x", 1.25}, {"y", 3.0}});
 }
 
 // A bound text field reads an evaluation source by the rule of the resolver:
@@ -155,142 +205,6 @@ TEST_CASE("a bound evaluation text reads the live reply when its raw history exc
 }
 
 TEST_SUITE("gpu") {
-
-TEST_CASE("annotations: a series panel draws a band, a threshold, a marker and labels that do not overlap") {
-    if (!canvas()) return;
-    // Three labels at almost one point of the curve, the case that drew
-    // labels on top of each other, beside a band, a threshold and a marker.
-    const caliper_builder::blueprint::Blueprint s = parse(
-        "caliper_blueprint = 4\n[[source]]\nid = \"w\"\ncatalog = \"tensor:w\"\n"
-        "[[panel]]\nid = \"p\"\nprimitive = \"series\"\ntitle = \"Loss\"\nbind = { y = \"w\" }\n"
-        "[[panel.annotation]]\nid = \"window\"\nkind = \"band\"\naxis = \"x\"\nrange = [20.0, 45.0]\ntext = \"Window\"\n"
-        "[[panel.annotation]]\nid = \"floor\"\nkind = \"threshold\"\naxis = \"y\"\nvalue = 30.0\ntext = \"Floor {f:.1f}\"\n"
-        "fields = { f = { state = \"floor\", default = 30.0 } }\n"
-        "[[panel.annotation]]\nid = \"now\"\nkind = \"marker\"\nat = [70.0, 70.0]\ntext = \"Step {s:d}\"\n"
-        "fields = { s = { state = \"cursor\", field = \"step\", default = 70 } }\n"
-        "[[panel.annotation]]\nid = \"a\"\nkind = \"label\"\nat = [55.0, 55.0]\ntext = \"layer 4\"\n"
-        "[[panel.annotation]]\nid = \"b\"\nkind = \"label\"\nat = [55.5, 55.5]\ntext = \"layer 5\"\n"
-        "[[panel.annotation]]\nid = \"c\"\nkind = \"label\"\nat = [56.0, 55.0]\ntext = \"layer 6\"\n");
-    std::vector<float> y(100);
-    for (int i = 0; i < 100; ++i) y[i] = (float)i;
-    BlueprintOffscreen* c = canvas();
-    BlueprintColorKey key;
-    key.reset(s);
-    BlueprintPanelView view;
-    view.data = prepare_panel(s, s.panels[0], data({f32("y", "w", {100}, y)}, caliper_builder::blueprint::Primitive::series));
-    view.key = &key;
-    BlueprintLiveHost host;
-    view.blueprint_panel = &s.panels[0];
-    view.instruments = &host;
-    BlueprintPanelFrame frame;
-    const Image img = render(640, 400, [&](const ImRect& area) {
-        frame = draw_blueprint_panel(view, area, c->look(), c->textures());
-        draw_panel_overlays(s.panels[0], frame.content, c->look(), host);
-    });
-    c->with_context([&] { c->textures().release(view.texture); });
-    dump(img, "annot-series");
-    const int x0 = (int)frame.content.Min.x, y0 = (int)frame.content.Min.y;
-    const int x1 = (int)frame.content.Max.x, y1 = (int)frame.content.Max.y;
-    // The marks are in the accent: the band's edges, the threshold and the ring.
-    const int accent = accent_pixels(img, x0, y0, x1, y1);
-    CHECK_MESSAGE(accent > 400, accent);
-    // Text shows near the three close labels.
-    const int text = img.count(bright, x0, y0, x1, y1).n;
-    CHECK_MESSAGE(text > 60, text);
-}
-
-TEST_CASE("annotations: the item labels of a scene whose anchors fall within two pixels do not overlap") {
-    if (!canvas()) return;
-    // The anchors that a scene gives for three items drawn almost on one
-    // pixel, and two items apart from them.
-    std::vector<caliper_scene::LabelAnchor> anchors;
-    const auto add = [&](float x, float y, const char* text) {
-        caliper_scene::LabelAnchor a;
-        a.x = x;
-        a.y = y;
-        a.item = anchors.size();
-        a.depth = 1.0f + 0.01f * (float)anchors.size();
-        a.text = text;
-        anchors.push_back(a);
-    };
-    add(300, 200, "blocks.4.attn");
-    add(301, 201, "blocks.5.attn");
-    add(302, 200, "blocks.6.attn");
-    add(140, 120, "embed");
-    add(520, 320, "head");
-    const BlueprintLook look = house_blueprint_look();
-    const Image img = render(640, 400, [&](const ImRect& area) {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(area.Min, area.Max, look.deep);
-        // The items, as the scene draws them under the overlay.
-        for (const auto& a : anchors) dl->AddCircleFilled(ImVec2(area.Min.x + a.x, area.Min.y + a.y), 4.0f, look.line);
-        caliper_live_views::SceneOverlayInput in;
-        in.draw = dl;
-        in.origin = area.Min;
-        in.labels = &anchors;
-        in.ink = look.text;
-        in.shade = IM_COL32(0, 0, 0, 160);
-        caliper_live_views::draw_scene_overlays(in);
-    });
-    dump(img, "annot-scene-labels");
-    // Some text near the three close items.
-    CHECK(img.count(bright, 220, 150, 420, 260).n > 50);
-}
-
-TEST_CASE("annotations: the item labels of a scene keep off the view's own texts") {
-    if (!canvas()) return;
-    // Labelled items crowd the places of the selection count (top right) and
-    // the scale bar (bottom right), as in the app's scene window.
-    std::vector<caliper_scene::LabelAnchor> anchors;
-    const auto add = [&](float x, float y, const char* text) {
-        caliper_scene::LabelAnchor a;
-        a.x = x;
-        a.y = y;
-        a.item = anchors.size();
-        a.depth = 1.0f + 0.01f * (float)anchors.size();
-        a.text = text;
-        anchors.push_back(a);
-    };
-    for (int i = 0; i < 6; ++i) {
-        add(564.0f + 12.0f * (float)i, 32.0f + 3.0f * (float)(i % 2), ("p1" + std::to_string(i)).c_str());
-        add(540.0f + 14.0f * (float)i, 396.0f, ("p2" + std::to_string(i)).c_str());
-    }
-    const BlueprintLook look = house_blueprint_look();
-    const LabelRect count{560, 6, 632, 26}, bar{500, 352, 632, 392};
-    const std::vector<LabelRect> keep = {count, bar};
-    for (const bool kept : {false, true}) {
-        const Image img = render(640, 400, [&](const ImRect& area) {
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(area.Min, area.Max, look.deep);
-            // The two texts' places, in the accent colour, under the labels.
-            for (const LabelRect& r : keep)
-                dl->AddRect(ImVec2(area.Min.x + r.x0, area.Min.y + r.y0), ImVec2(area.Min.x + r.x1, area.Min.y + r.y1),
-                            look.accent);
-            std::vector<LabelRect> screen;
-            for (const LabelRect& r : keep)
-                screen.push_back({area.Min.x + r.x0, area.Min.y + r.y0, area.Min.x + r.x1, area.Min.y + r.y1});
-            for (const auto& a : anchors) dl->AddCircleFilled(ImVec2(area.Min.x + a.x, area.Min.y + a.y), 3.0f, look.line);
-            caliper_live_views::SceneOverlayInput in;
-            in.draw = dl;
-            in.origin = area.Min;
-            in.labels = &anchors;
-            in.ink = look.text;
-            in.shade = IM_COL32(0, 0, 0, 160);
-            if (kept) in.keep_clear = &screen;
-            caliper_live_views::draw_scene_overlays(in);
-        });
-        dump(img, kept ? "annot-scene-keep-clear" : "annot-scene-keep-clear-without");
-        // Without the rectangles, labels cover them; with them, no label text lies inside.
-        const auto bright_inside = [&](const LabelRect& r) {
-            return img.count(bright, (int)r.x0 + 1, (int)r.y0 + 1, (int)r.x1 - 1, (int)r.y1 - 1).n;
-        };
-        const int inside = bright_inside(count) + bright_inside(bar);
-        if (kept)
-            CHECK(inside == 0);
-        else
-            CHECK(inside > 0);
-    }
-}
 
 TEST_CASE("annotations: the layout shares at 2560 by 1440 and at 1440 by 900") {
     if (!canvas()) return;

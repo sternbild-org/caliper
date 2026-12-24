@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_live.h"
-#include "core/session/retained_evaluation.h"
+#include "core/session/evaluation_frame.h"
 
 #include <core/commands/command.h>
 #include <core/session/history.h>
@@ -22,6 +22,7 @@ struct Bindings {
     using Lane = caliper_builder::AcceptedEvaluations::Lane;
     Lane full, scores;
     bool combined = false;
+    std::string owner;   // the evaluation owner of the blueprint: one workspace and one instrument
     std::string pad, evidence;
     std::map<std::string, std::string> programs;
 
@@ -53,8 +54,16 @@ Selection match(Parent full, const caliper_builder::TensorData& frame);
 // The first submission transfers that baseline to the run.
 class History {
 public:
+    using Submit = std::function<void(caliper_builder::EvaluationChange)>;
     History(const Bindings& group, caliper_builder::StepHistorySource& source)
-        : source_(source), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
+        : source_(&source), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
+    History(const Bindings& group, Submit submit)
+        : submit_(std::move(submit)), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+              std::optional<caliper_builder::CursorState> asked = {}) {
+        frame_ = std::move(frame);
+        asked_ = std::move(asked);
+    }
     void refresh(const Bindings& bindings, caliper_builder::DataSources* sources = nullptr);
     bool claim(const std::string& run, const Selection& current = {});
     void accept(Selection pair);
@@ -62,7 +71,17 @@ public:
     Selection at(std::int64_t cursor, const Selection& current = {}) const;
 
 private:
-    caliper_builder::StepHistorySource& source_;
+    friend class Controller;
+    // A local replay owns its history. A session page receives only a
+    // published input and a sink for accepted pairs.
+    caliper_builder::StepHistorySource* source_ = nullptr;
+    std::shared_ptr<const caliper_builder::EvaluationFrame> frame_;
+    std::optional<caliper_builder::CursorState> asked_;
+    Submit submit_;
+    std::string run() const;
+    caliper_builder::CursorState cursor() const;
+    std::optional<caliper_builder::RetainedEvaluation> read(const std::string& id, std::int64_t step,
+                                                            caliper_builder::DataSources* sources) const;
     using Ring = std::map<std::int64_t, caliper_builder::TensorData>;
     Ring parents_, children_;
     caliper_builder::AcceptedEvaluations baseline_;
@@ -88,23 +107,43 @@ struct Request {
     Receipt receipt;
 };
 
+// The drawing of one instrument. A controller ends at each attachment, each new run and each change of
+// the open blueprint, thus the runtime keeps the drawing and gives it to the next controller.
+struct Ink {
+    std::vector<float> pixels;
+    int square = 6;
+    std::string result;   // the accepted evaluation of these pixels at this square, or empty
+};
+
 class Controller {
 public:
-    Controller(Bindings group, caliper_builder::StepHistorySource& source)
-        : bindings(std::move(group)), source_(source), history_(bindings, source) {}
+    Controller(Bindings group, caliper_builder::StepHistorySource& source, std::optional<Ink> ink = {});
+    Controller(Bindings group, History::Submit submit, std::optional<Ink> ink = {});
+    // `asked`: the cursor that the window asked for and that the frame does not include.
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+              std::optional<caliper_builder::CursorState> asked = {}) {
+        history_.bind(std::move(frame), std::move(asked));
+    }
     ~Controller();
     const Bindings bindings;
+    // `run_step` is the step that the attached run states, and none before its first step.
     bool begin(caliper_builder::DataSources* sources,
-               int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt);
+               int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt,
+               std::optional<std::int64_t> run_step = {});
+    // The drawing to keep, and none before the first edit.
+    std::optional<Ink> ink() const;
     void prepare(caliper_ui::UiFrameInput& input, bool previous,
                  const caliper_builder::ValueStore* store = nullptr) const;
-    void intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
-                const caliper_builder::ValueStore* store = nullptr);
+    // Removes the inputs of the group from `out`. True when it took one of them.
+    // `target` is the target class of the window in this draw, for a page that has no value store.
+    bool intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
+                const caliper_builder::ValueStore* store = nullptr, std::optional<int> target = {});
     void accept_input(bool followed);
     void fail(const std::string& panel);
     std::optional<Request> submit(const std::string& panel);
     void admitted(std::shared_ptr<caliper_builder::EvaluationWatch> watch);
     void deferred(const std::optional<caliper_builder::EvaluationRoute>& blocked);
+    caliper_builder::Error notice() const;
     const std::string& problem() const { return problem_; }
     std::uint64_t revision() const { return revision_; }
     std::uint64_t gesture() const { return gesture_; }
@@ -123,8 +162,13 @@ public:
     using Placements = std::map<std::string, caliper_ui::UiLivePanel::Placement>;
     bool ready(const Placements& places) const;
     void stage(Placements& places, caliper_builder::DataSources* sources = nullptr);
-    bool same_cursor(const caliper_builder::CursorState& cursor) const;
+    // The cursor did not change since begin(), or since the edit that it took.
+    bool same_cursor() const;
+    bool live() const { return cursor_.live; }
+    // The shown result does not belong to the current drawing yet. A new evaluation of the same
+    // drawing at a newer step is no such wait: the shown result stays correct for its step.
     bool updating() const;
+    bool preparing() const { return current != wanted && !(received_ && ink_answered()); }
     std::string work_id() const {
         if (bindings.combined) return displayed_id();
         return work_ ? work_->id : std::string{};
@@ -161,9 +205,15 @@ private:
     void accept_scores();
     void revoke_scores();
     bool needs_scores() const;
+    void restore(caliper_builder::DataSources* sources);
+    void adopt(std::optional<Ink> ink);
+    bool routed(const caliper_builder::DataSources* sources) const;
+    caliper_builder::EvaluationRoute route(caliper_builder::DataSources* sources) const;
+    bool ink_answered() const;
+    bool step_due() const;
+    std::int64_t newest_step() const;
     void change_square(int square);
     void replace();
-    caliper_builder::StepHistorySource& source_;
     History history_;
     Parent work_;
     Selection live_, shown_, next_;
@@ -180,6 +230,9 @@ private:
     int square_ = 6;
     std::optional<int> local_target_;
     std::int64_t scored_latest_ = -1;
+    std::optional<std::int64_t> run_step_;
+    std::optional<std::string> restored_;   // Ink::result of the drawing that the first draw restores
+    bool connected_ = true;
     bool writable_ = false, missing_ = false, pad_stopped_ = false, evidence_stopped_ = false;
     bool need_full_ = false, has_ink_ = false, previous_ = false;
     double full_retry_ = 1, scores_retry_ = 1;

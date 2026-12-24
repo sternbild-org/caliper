@@ -469,7 +469,7 @@ function installRunAgainTrace({ instrument, original }) {
   return document;
 }
 
-function runAgainBoundary(page) {
+function runAgainBoundary() {
   let arm;
   let dispatch;
   let checked;
@@ -483,6 +483,8 @@ function runAgainBoundary(page) {
   const pattern = '**/v0/commands/page.snapshot';
   const route = async (intercept) => {
     if (!first) {
+      // Let the page load. Its first follow waits for a new frame.
+      if (!intercept.request().postDataJSON().follow) return intercept.continue();
       first = intercept.request();
       arm(first);
       await sent;
@@ -496,7 +498,7 @@ function runAgainBoundary(page) {
   return { pattern, route, armed, next, dispatch, checked };
 }
 
-async function runAgain(page, instrument, original, messages, emit, verify, verifySession, captures) {
+async function runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures) {
   const sameDocument = await page.evaluateHandle(installRunAgainTrace, { instrument, original });
   const traceResult = async (key) => {
     const result = await verify(page.evaluate((name) => window.caliperRunAgainTrace[name], key));
@@ -512,14 +514,10 @@ async function runAgain(page, instrument, original, messages, emit, verify, veri
     row.generation === before.generation;
   if (!validDraw(before, original)) throw new Error('The old run did not submit both Class Separation panels');
   await page.screenshot({ path: path.join(captures, 'browser-before-run-again.png'), timeout: 0 });
-  const boundary = runAgainBoundary(page);
   let extraPage = false;
   const markExtraPage = () => { extraPage = true; };
   page.context().on('page', markExtraPage);
-  await page.route(boundary.pattern, boundary.route);
   try {
-    // The page issues one read at a time. Any request already dispatched
-    // finishes before this intercepted request can reach the route handler.
     const request = await verify(boundary.armed);
     const baseline = await page.evaluate(() => {
       const version = window.caliperBlueprint.debugState().page.snapshots;
@@ -704,10 +702,14 @@ async function main() {
     const stopped = waitForStoppedPage(page);
     const verify = (operation) => Promise.race([operation, stopped, crashed]);
     if (mode === 'session') await page.addInitScript(installDisplayTrace);
+    // Register before navigation. By the first draw the page can already
+    // have its one outstanding follow at the server, waiting for Run Again.
+    const boundary = mode === 'run-again' ? runAgainBoundary() : null;
+    if (boundary) await page.route(boundary.pattern, boundary.route);
     const response = await verify(page.goto(url, { timeout: 0 }));
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
-      result = await runAgain(page, instrument, original, messages, emit, verify, verifySession, captures);
+      result = await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures);
     } else if (mode === 'read-only') {
       result = await readOnlyPad(page, instrument, captures, writes, verify);
     } else if (mode === 'not-open') {

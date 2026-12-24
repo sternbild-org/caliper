@@ -40,9 +40,16 @@ inline bool mentions_on_demand_catalog(std::string_view text) {
     return text.find(kOnDemandCatalogPrefix) != std::string_view::npos;
 }
 
-// What the page knows of the run that supplies the sources: no run attached, a run that goes on (starting, running or
-// paused), or a run that ended (finished, exited or failed).
-enum class RunPhase { none, live, ended };
+// What the page knows of the run that supplies the sources: no run attached, the run of the shipped demo that the
+// person did not start yet, a run that goes on (starting, running or paused), or a run that ended (finished, exited
+// or failed).
+enum class RunPhase { none, not_started, live, ended };
+
+// The state name of RunPhase::not_started. A run reports each other state itself, and only the app knows this one.
+inline constexpr char kRunNotStarted[] = "not_started";
+
+// The title of a run that failed, in the run bar and in each panel that waits for that run.
+inline constexpr char kRunFailedTitle[] = "Run Failed";
 
 // The phase of the run that an attached script gives: an attached run that has not ended is live, also before its
 // first step (state none), and a run that is not attached is none.
@@ -91,7 +98,7 @@ inline SourceGate source_gate(const std::vector<BoundSource>& sources, std::opti
     return out;
 }
 
-// A source without data yet waits for the run: "Waiting for Data" while no run is attached or the run goes on.
+// A source without data yet waits for the run: "Waiting for Data" before a run starts, and while the run goes on.
 // "Source Unavailable" stays for a fault and for a run that ended without the source.
 inline const char* source_gate_title(const SourceGate& gate, RunPhase phase = RunPhase::none) {
     if (!gate.unavailable) return "View Loading";
@@ -109,6 +116,8 @@ inline std::string source_gate_detail(const SourceGate& gate, RunPhase phase = R
     if (gate.unavailable) {
         if (gate.fault || phase == RunPhase::ended) return "No data for the source " + gate.missing + ".";
         if (phase == RunPhase::live) return "No data for the source " + gate.missing + " yet.";
+        // The app owns the run of the shipped demo, and the page bar has the control that starts it.
+        if (phase == RunPhase::not_started) return "Select Run, and the views fill with live data.";
         return "Run your script with Python, and Caliper App attaches to it.";
     }
     if (gate.complete()) return std::to_string(gate.ready) + " of " + std::to_string(gate.total) + " sources are ready.";

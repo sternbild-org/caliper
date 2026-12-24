@@ -37,6 +37,7 @@ add_library(caliper_builder_session STATIC
     panel_snapshot.cpp
     page_snapshot.cpp
     session_page_snapshot.cpp
+    shown_panel.cpp
     program_commands.cpp
     piece_commands.cpp
     piece_library.cpp
@@ -103,7 +104,7 @@ endif()
 add_executable(caliper-builder-host api_stand_in_main.cpp)
 target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
 
-caliper_builder_add_tests(session
+caliper_builder_add_tests(session KEEP_MAC
     SOURCES
         tests/test_control_edit.cpp
         tests/test_events.cpp
@@ -127,6 +128,7 @@ caliper_builder_add_tests(session
         tests/test_panel_data_viewer.cpp
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
+        tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
         "${_caliper_repo_root}/tests/commands/test_command_server.cpp"
         tests/test_acceptance.cpp
@@ -140,6 +142,7 @@ caliper_builder_add_tests(session
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session caliper_builder_session_host caliper_builder_acp caliper_builder_duckdb caliper_builder_mcp)
 if(TARGET caliper_builder_session_tests)
+    target_include_directories(caliper_builder_session_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests/support")
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)
     # The HTTP acceptance test runs the stand-in host as a child process.

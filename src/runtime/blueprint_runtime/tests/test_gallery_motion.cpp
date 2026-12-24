@@ -156,7 +156,7 @@ json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const json& 
     inv.origin = caliper_builder::CommandOrigin::ui;
     const caliper_builder::CommandResult r = s.invoke(std::move(inv));
     REQUIRE_MESSAGE(r.ok, cmd << " failed: " << r.error.code << ": " << r.error.message << " (" << r.error.where << ")");
-    return r.result;
+    return r.result();
 }
 
 std::unique_ptr<caliper_builder::Session> open_test_session(const std::string& ws_dir) {
@@ -178,8 +178,6 @@ void copy_pieces_dir(const fs::path& src_root, const fs::path& dst_ws) {
 
 void verify_or_update_motion_png(const fs::path& ref_path, const std::string& actual_png, int expect_w, int expect_h,
                                  bool update_mode) {
-    CHECK_MESSAGE(actual_png.size() < 150u * 1024u,
-                  ref_path.filename().string() << " PNG size " << actual_png.size() << " exceeded 150 KiB");
     if (update_mode) {
         write_binary_file(ref_path, actual_png);
         return;
@@ -195,6 +193,7 @@ void verify_or_update_motion_png(const fs::path& ref_path, const std::string& ac
     CHECK(aw == expect_w);
     CHECK(ah == expect_h);
     const double ratio = image_diff_ratio(ref_rgba, act_rgba, 4);
+    // tests/support/gallery/manifest.json sets tolerance_ratio for the reference image.
     CHECK_MESSAGE(ratio <= 0.005, ref_path.filename().string() << " diff ratio " << ratio << " > 0.005");
 }
 

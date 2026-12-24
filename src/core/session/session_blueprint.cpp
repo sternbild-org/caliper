@@ -142,6 +142,9 @@ CommandOutput Session::Impl::no_open_blueprint() {
 
 CommandOutput Session::Impl::blueprint_new(const CommandContext& ctx) {
     std::lock_guard<std::mutex> lock(doc_mutex);
+    const auto expected = ctx.invocation.expected_document;
+    if (expected && *expected != (doc ? doc->id : 0))
+        return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
     Document next;
     next.id = next_doc++;
     next.blueprint = new_blueprint_from_args(ctx.invocation.args);
@@ -1111,16 +1114,20 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         text_fields = resolve_bound_text_fields(s, *panel->options.bound_text, in, run_control.load(), &sources);
         generation ^= std::hash<std::string>{}(text_fields.dump());
     }
+    RunState attached_run;
+    if (RunControl* rc = run_control.load()) attached_run = rc->state();
+    const PageRun awaited = page_run(attached_run);
+    const caliper::RunPhase phase = awaited.state == caliper::kRunNotStarted
+        ? caliper::RunPhase::not_started : caliper::run_phase(attached_run.attached, awaited.state);
+    // No panel waits for a run that failed with no script attached, as on the app's page (ProjectLoading::run_failed()).
+    const std::string failure = attached_run.attached ? std::string() : awaited.failure;
+    // The source gate of the reply says what the panel waits for, thus the run goes into the version with the data.
+    generation ^= std::hash<std::string>{}(std::to_string(static_cast<int>(phase)) + "\n" + failure);
     const std::string version = panel_data_version(s, id, revision, generation);
     if (str_arg(args, "known") == version) return CommandOutput::ok(panel_data_unchanged(s, id, version));
-    caliper::RunPhase phase = caliper::RunPhase::none;
-    if (RunControl* rc = run_control.load()) {
-        const RunState rs = rc->state();
-        phase = caliper::run_phase(rs.attached, rs.state);
-    }
-    json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, phase);
+    json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, phase, failure);
+    r["version"] = version;
     if (is_ui) {
-        r["version"] = version;
         if (r["data"].is_object()) {
             r["data"]["ui_piece"] = std::move(ui_piece);
             if (!programs.is_null()) r["data"]["programs"] = std::move(programs);
@@ -1130,13 +1137,11 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
             if (in.run_state) r["data"]["run_state"] = *in.run_state;
         }
     } else if (!programs.is_null()) {
-        r["version"] = version;
         if (r["data"].is_object()) {
             r["data"]["programs"] = std::move(programs);
             r["data"]["cursor_info"] = std::move(cursor_info);
         }
     } else if (is_bound_text) {
-        r["version"] = version;
         if (r["data"].is_object()) r["data"]["fields"] = std::move(text_fields);
     }
     return CommandOutput::ok(std::move(r));

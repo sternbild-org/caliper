@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 import torch
 
-from caliper.interp import _index
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._feature_labels import label_graph_nodes
 from caliper.interp._graph import Graph, TOKEN_CAP

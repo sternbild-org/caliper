@@ -89,6 +89,8 @@ A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
 Only a headless caller can wait for the queue.
+A headless client with a separate drain thread waits for each reply in the context bundle.
+The window reads the replies in later frames.
 The frame can make an immediate call if the command needs no readback.
 Such a call takes the next turn and leaves the waiting work of the other clients to the drain, because two clients have no common order.
 Thus a command of an agent cannot stop an edit of the person.
@@ -113,7 +115,9 @@ After that it requests the end of each open command job, thus the worker starts 
 A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
 A job past its commit point keeps its worker legs, because the drain does no file access.
 The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.
-The event seals the ring. The app draws frames until that event, then it releases the workspace.
+The event seals the ring and releases each reader that waits. The queue is shut down when that drain is done.
+This order has a reason: a thread that finds the queue shut down can release the session, thus the readers must have the end before that.
+The app draws frames until the queue is shut down, then it releases the workspace.
 The next workspace opens its files only after the previous session releases its lock.
 A thread outside the session sequence submits the close and waits for the owner.
 [Owners and Ends](owners-and-ends.md) lists each owner and its end statement.
@@ -121,9 +125,16 @@ A thread outside the session sequence submits the close and waits for the owner.
 The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.
 The renderer returns the pixels or reports a failure.
-Then the drain answers the capture and resumes with the next item.
+The drain gives the pixels to the transport and resumes with the next item.
+The transport writes the PNG and the base64 text. Each capture keeps the pixels of its own barrier.
+A renderer failure or an encoder failure gives one refusal to that client.
 For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
+
+For an [instrument capture](../agents/http-api.md#get-v0capturepng), the frame thread marks the vertices of the page.
+Each piece reserves space on the page before the renderer receives its draw lists.
+The display keeps that selection when it adds the lists of the piece.
+The capture omits window controls and approval marks, even when they share a draw list with a panel.
 
 The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.pause`.
 A Luau slider that is bound to a value or to a state submits `control.set`.
@@ -189,6 +200,22 @@ The drain moves the writer into the input tuple when it grants the claim.
 A query gets a separate read connection.
 The app can accept other commands and draw the open document during the job.
 
+The session reads the first loader catalog when it opens the workspace.
+After a change, the writer reads the recipes and source descriptions on its worker thread.
+The drain publishes both lists when it applies the reply.
+The catalog, blueprint checks and approval rules read this version without a database query.
+
+`catalog.sample` starts a read job without a resource claim.
+The job reads the selected provider and returns the sample in its end event.
+The drain discards a loader sample if the loader catalog changed during the read.
+
+A frame requests a read job for each new table query, stored tensor or metric.
+A read uses its own store handle and needs no resource claim.
+The session and private cursors share the same inputs before the resolver applies the cursor.
+Each reply belongs to one document, run, catalog revision and source generation.
+A later revision cannot use that reply.
+Each panel keeps its previous data during the read or shows the loading bar until the first result.
+
 ### Resource Claims
 
 A resource is a thing that two pieces of work cannot use together.
@@ -225,7 +252,27 @@ A job has one commit point, before its first change that a second party can see.
 After that point the request answers `requested: false`, and the job reports its real outcome.
 A job that no worker took ends on the drain in the turn of the cancellation: a job that waits for its claims, and a granted job whose leg still waits for the worker.
 
-Rendered instruments read resolved data from `Session` on two display paths. In the app, `BlueprintRuntime` checks panel generations and resolves changed panels on the frame thread. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
+Caliper Web decodes the published frame in a browser session. The module keeps panel data when its generation and the catalog revision stay the same. The phase, wait and display options come from the new frame. A window keeps its own tab choice.
+
+After the drain, the frame thread updates the live catalog and the programs. It sets the run transition and calls `Session::publish_frame` before the draw. Only the app supplies elapsed time for playback. Audio playback uses the audio clock. Thus the immutable snapshot of the instrument includes the live data for this frame. The snapshot shares each part that did not change with the snapshot before it, and a frame with no change is the same object. It gives each panel of a moved panel kind as loading, settled or held. The snapshot supplies heatmaps, images, tables, histograms, series, point plots and text.
+
+Rendered instruments read resolved data on two display paths. In the app, `BlueprintRuntime` takes heatmaps, images, tables, histograms, series, point plots, text, scenes and pieces from the frame snapshot. The session resolves every tab. Each window chooses its own tab. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. For a page that follows the app cursor, the answer is the published frame snapshot. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
+
+The controls of the open instrument read their values, limits and run state from the same frame. A run command carries the attachment of the script that the frame shows. The session refuses the command if another script replaces that script before the next drain.
+
+A piece reads the state variables, parameter values, resources, picks and cursor of the same frame. A piece can submit `state.set`, `selection.input`, `selection.set`, `cursor.step` and `cursor.set`. The next drain applies the changes. A window keeps its own hover and upload state.
+
+The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
+
+The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
+
+Caliper App and Caliper Web use the same draw order for the status strip, instrument and page cover. Each window checks the source phase of its visible panels in the frame. It also waits for its own GPU uploads and first draw. A panel in a hidden tab does not delay the cover.
+
+The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. The app and browser read them from the same frame.
+
+A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
+
+Bound text and plot annotations read the cursor, values, picks and run parameters from the published frame. A series draws its cursor line at the same step. A click puts `annotation.pick` in the command queue after the draw. The next drain sends the pick event with the annotation id and plot coordinates. The panel keeps its selection.
 
 ## Hosted Runs and Interpretability RPC
 
@@ -273,7 +320,7 @@ The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/app
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
-Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` uses a separate PNG encoder thread to keep `capture.frame` off the hub and frame loops. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
+Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` encodes raw PNG requests on its own thread. The snapshot encoder writes the results of `page.snapshot` and `capture.frame`. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
 
@@ -291,7 +338,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |
 | Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | The worker legs of granted jobs: queries, imports, loaders, instrument files, piece scans or removal, and history records with SQL or file access | Claims on the drain, queue reply and job end |
 | Wire hub thread | `Hub` (`src/protocol/net/hub.cpp`) | Asynchronous `poll(2)` over WebSocket streams and HTTP endpoints | Single-thread socket owner, thread-safe `respond()` and `stop()` |
-| Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` and `capture.frame` | Mutex-guarded capture queue, answers through `Hub::respond()` |
+| Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` | Mutex-guarded capture queue, answers through `Hub::respond()` |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | Child process monitor, `RunConnection` I/O, log rotation, series retention | One mutex over run table, `RunConnection` on runner thread |
 | Network source thread | `NetSource` (`src/runtime/live/live_net_source.mm`) | Viewer WebSocket I/O, copies into 4-slot Metal ring, scene queue | Short mutex for slot indices and inbound queues |
 | ACP I/O threads | `AcpClient` (`src/agent/acp/jsonrpc.cpp`, `acp_client.cpp`) | Agent stdio reader, writer, and stderr capture | Bounded thread-safe `AcpEvent` queue polled on frame thread |

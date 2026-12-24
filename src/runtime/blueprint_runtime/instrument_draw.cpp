@@ -9,13 +9,13 @@ namespace caliper_host {
 
 InstrumentDraw draw_instrument(BlueprintRuntime& runtime, ProjectLoading& load, ImRect area,
                                const BlueprintLook& look, const std::optional<LoadSurface>& status,
-                               const LoadFacts& facts, bool group_panel_loading) {
+                               const LoadFacts& facts, bool group_panel_loading, const InstrumentWindow& window) {
     const ImRect full_area = area;
-    ProjectLoading::strip(area, status ? &*status : nullptr, nullptr);
-    // One page cover replaces all panel surfaces until the instrument is ready.
-    const bool page_cover = runtime.page_covered();
-    ViewLoading loading(true, page_cover);
-    runtime.draw(area, look);
+    const bool page_cover = !window.building && runtime.page_covered();
+    ProjectLoading::strip(area, status ? &*status : nullptr, window.readout);
+    ViewLoading loading(!window.building, page_cover);
+    if (window.content) window.content(area, loading);
+    else runtime.draw(area, look);
     const bool waiting = loading.gate() && !loading.gate()->complete();
     if (waiting) runtime.collect_loading_sources();
     // A browser slice can yield before publication, and a texture can still await upload
@@ -28,23 +28,29 @@ InstrumentDraw draw_instrument(BlueprintRuntime& runtime, ProjectLoading& load, 
         }
         return false;
     };
-    if (runtime.page_covered() || (group_panel_loading && (waiting || pending_ui()))) {
+    if (!window.building && (runtime.page_covered() || (group_panel_loading && (waiting || pending_ui())))) {
         // A panel can wait for its first frame before it reports a specific stage.
-        const caliper::LoadStage stage =
+        caliper::LoadStage stage =
             loading.stage().value_or(caliper::LoadStage{caliper::LoadStageId::frame, "Waiting for the first frame"});
+        // A panel with a busy loader has no source states to report. Its page still waits for sources.
+        if (stage.id == caliper::LoadStageId::frame && runtime.waiting_for_sources())
+            stage = {caliper::LoadStageId::sources, "Receiving sources"};
         const LoadSurface surface = load.report(stage, facts, status);
         // A stopped run replaces the status strip. A pause can still allow evaluation.
-        ProjectLoading::cover(surface.stopped ? full_area : area, surface);
+        const bool replace_strip = surface.stopped && !window.readout && !window.guide;
+        ProjectLoading::cover(replace_strip ? full_area : area, surface, window.guide);
         return surface.stopped && !surface.can_evaluate
             ? InstrumentDraw::terminal_cover : InstrumentDraw::loading_cover;
     }
     // Keep the cover until linked panels can read the final scan result.
     if (page_cover || group_panel_loading)
         if (const auto surface = load.settle_scan()) {
-            ProjectLoading::cover(area, *surface);
+            ProjectLoading::cover(area, *surface, window.guide);
             return InstrumentDraw::loading_cover;
         }
-    (void)load.end(!loading.has_status());
+    const bool complete = !window.building && !loading.has_status();
+    if (window.finish) window.finish(complete);
+    else (void)load.end(complete);
     return InstrumentDraw::instrument;
 }
 

@@ -1,29 +1,19 @@
-// The blueprint runtime tests of the transport control and the cursor line
-// (design/instrument-interface.md, Transport Control): a headless ImGui
-// context with the mouse and the keys driven through its input queue, a
-// step history with kept steps and a recorder of events. The suite "gpu"
-// draws a held transport beside a paused run, and a held series with its
-// cursor line, on the offscreen canvas.
+// A headless frame drives the transport. The local history and event recorder
+// report the cursor state and the events that each action emits.
 #include <doctest/doctest.h>
 
-#include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
-
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
-#include "core/stores/export_service.h"
-#include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 
 #include <core/session/events.h>
 #include <core/session/history.h>
-#include <core/session/run_control.h>
 #include <core/session/values.h>
 #include <core/blueprint/format.h>
 
 #include "implot.h"
 
-#include <cstdlib>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace cb = caliper_builder;
@@ -44,14 +34,6 @@ struct Recorder final : cb::EventSink {
         for (const auto& e : events) out.push_back(e.fields.value("change", ""));
         return out;
     }
-};
-
-struct PausedRun final : cb::RunControl {
-    cb::RunState run;
-    cb::RunState state() override { return run; }
-    cb::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-    cb::Error run_action(const std::string&) override { return {}; }
-    cb::Error pause(cb::RunPauseOp, std::int64_t) override { return {}; }
 };
 
 const char* kBlueprint =
@@ -132,14 +114,6 @@ struct Ui {
 
 const ImRect kRow(0, 10, 700, 40);   // the buttons are 30 high: "<" is x 0 to 30
 
-// A pixel of the accent's warm hue, also where antialiasing blends a thin
-// line or a glyph into the ground: red well above blue. The ground, the
-// bright text and the blue series line all fail it.
-bool warm(uint32_t p) {
-    const int r = int(p & 0xff), b = int((p >> 16) & 0xff);
-    return r > 90 && r - b > 40;
-}
-
 }  // namespace
 
 TEST_CASE("blueprint transport: the buttons hold, step, play and go live, and each move adds one cursor event") {
@@ -185,6 +159,72 @@ TEST_CASE("blueprint transport: the keys step, go to the first step and go live,
     CHECK(s.history.cursor().live);
 }
 
+// A host that submits the person's commands, as the app and the person's browser window do: the
+// session has one cursor, thus each move goes to the outbox as the cursor that the person wants, and
+// the transport moves no cursor of its own.
+TEST_CASE("blueprint transport: with a session host, the buttons and keys send cursor commands and move nothing") {
+    State s;
+    Ui ui;
+    std::vector<cb::CommandInvocation> outbox;
+    cb::PageFrame frame;
+    frame.cursor = s.history.cursor();
+    frame.kept_steps = s.history.kept_steps();
+    BlueprintLiveHost host;
+    host.frame = &frame;
+    host.commands = &outbox;
+    const blueprint::Control& t = s.blueprint.controls.front();
+    auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
+    auto keys = [&] { return caliper_host::handle_transport_keys(s.blueprint, host); };
+    CHECK(ui.click(15, 25, draw) == 1);   // "<" from the live step
+    CHECK(ui.click(50, 25, draw) == 1);   // the cursor is still live: hold
+    CHECK(ui.key(ImGuiKey_Home, keys) == 1);
+    CHECK(ui.key(ImGuiKey_End, keys) == 0);   // the cursor is still live
+    CHECK(s.history.cursor().live);
+    CHECK(s.events.events.empty());
+    std::vector<std::pair<std::string, nlohmann::json>> sent;
+    for (const auto& inv : outbox) {
+        CHECK(inv.origin == cb::CommandOrigin::ui);
+        CHECK(inv.source_panel == "time");
+        CHECK_FALSE(inv.control_attachment);
+        sent.push_back({inv.name, inv.args});
+    }
+    CHECK(sent == std::vector<std::pair<std::string, nlohmann::json>>{
+                      {"cursor.step", {{"count", -1}}},
+                      {"cursor.set", {{"live", false}, {"playing", false}}},
+                      {"cursor.set", {{"step", 10}, {"live", false}, {"playing", false}}}});
+}
+
+TEST_CASE("blueprint transport: a second press starts from the cursor that the window asked for") {
+    State s;
+    Ui ui;
+    std::vector<cb::CommandInvocation> outbox;
+    cb::PageFrame frame;
+    frame.cursor = s.history.cursor();
+    frame.kept_steps = s.history.kept_steps();
+    REQUIRE(frame.cursor.live);
+    BlueprintLiveHost host;
+    host.frame = &frame;
+    host.commands = &outbox;
+    const blueprint::Control& t = s.blueprint.controls.front();
+    auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
+    auto keys = [&] { return caliper_host::handle_transport_keys(s.blueprint, host); };
+    // The person held the page, and the frame is still live.
+    host.asked_cursor = frame.cursor;
+    host.asked_cursor->live = false;
+    CHECK(ui.click(50, 25, draw) == 1);   // play
+    CHECK(ui.key(ImGuiKey_End, keys) == 1);
+    REQUIRE(outbox.size() == 2);
+    CHECK(outbox[0].args == nlohmann::json{{"playing", true}});
+    CHECK(outbox[1].args == nlohmann::json{{"live", true}});
+    // The person went live, and the frame still holds step 10.
+    host.asked_cursor->live = true;
+    frame.cursor.live = false;
+    frame.cursor.step = 10;
+    CHECK(ui.key(ImGuiKey_End, keys) == 0);
+    CHECK(ui.click(50, 25, draw) == 1);   // hold
+    CHECK(outbox.back().args == nlohmann::json{{"live", false}, {"playing", false}});
+}
+
 TEST_CASE("blueprint transport: play moves the cursor once a frame at its speed and goes live at the newest step") {
     State s;
     BlueprintLiveHost host = s.host();
@@ -200,66 +240,3 @@ TEST_CASE("blueprint transport: play moves the cursor once a frame at its speed 
     CHECK(s.history.cursor().live);
     CHECK(s.events.events.empty());   // play and live moves add no event
 }
-
-TEST_SUITE("gpu") {
-TEST_CASE("blueprint transport: a held transport beside a paused run, and a held series with its cursor line") {
-    caliper_host::BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c) return;
-    State s;
-    PausedRun run;
-    run.run.attached = true;
-    run.run.state = "paused";
-    run.run.step = 50;
-    BlueprintLiveHost host = s.host();
-    host.run = &run;
-    cb::CursorState want = s.history.cursor();
-    want.live = false;
-    want.step = 30;
-    s.history.set_cursor(want);
-    const BlueprintLook look = c->look();
-    const blueprint::Control& t = s.blueprint.controls.front();
-    const float row = caliper_host::blueprint_control_height(t, look);
-    const int w = 720, h = (int)row;
-    const blueprint_test::Image bar = blueprint_test::render(w, h, [&](const ImRect& area) {
-        caliper_host::draw_blueprint_control(t, area, look, host);
-    });
-    REQUIRE(bar.w == w);
-    const char* dir = std::getenv(caliper_env::kBlueprintTestDump);
-    if (dir && *dir)
-        caliper_host::export_write_png_atomic(std::string(dir) + "/transport-held-paused.png", bar.px.data(),
-                                              (uint32_t)w, (uint32_t)h);
-    // The held step is drawn in the accent colour right of the buttons, and the
-    // buttons in bright text.
-    CHECK(bar.count(warm, w / 3, 0, w, h).n > 20);
-    CHECK(bar.count(blueprint_test::bright).n > 0);
-
-    // A series of the steps 0 to 50 with the cursor held at 30.
-    std::vector<double> xs, ys;
-    for (int i = 0; i <= 50; ++i) {
-        xs.push_back(i);
-        ys.push_back(1.0 / (1.0 + 0.1 * i));
-    }
-    blueprint::Panel loss;
-    loss.id = "loss";
-    loss.primitive = blueprint::Primitive::series;
-    const int pw = 480, ph = 300;
-    const blueprint_test::Image plot = blueprint_test::render(pw, ph, [&](const ImRect& area) {
-        ImGui::SetCursorScreenPos(area.Min);
-        if (ImPlot::BeginPlot("##loss", area.GetSize(), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
-            ImPlot::SetupAxesLimits(0, 50, 0, 1.1, ImPlotCond_Always);
-            ImPlot::PlotLine("loss", xs.data(), ys.data(), (int)xs.size());
-            caliper_host::draw_cursor_line(loss, host);
-            ImPlot::EndPlot();
-        }
-    });
-    REQUIRE(plot.w == pw);
-    if (dir && *dir)
-        caliper_host::export_write_png_atomic(std::string(dir) + "/series-cursor-line.png", plot.px.data(),
-                                              (uint32_t)pw, (uint32_t)ph);
-    // The line is a vertical run of accent pixels three fifths along the plot.
-    const auto line = plot.count(warm);
-    REQUIRE(line.n > 100);
-    CHECK(line.cx > 0.45 * pw);
-    CHECK(line.cx < 0.75 * pw);
-}
-}  // TEST_SUITE("gpu")

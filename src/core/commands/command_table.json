@@ -982,9 +982,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": false,
-      "name": "catalog.sample",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "columns": {
@@ -1256,7 +1254,23 @@
         ],
         "type": "object"
       },
-      "summary": "Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing."
+      "mutates": false,
+      "name": "catalog.sample",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "Returns a job ID. Follow job events with events.wait for the result or failure. Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing."
     },
     {
       "agents": true,
@@ -9793,7 +9807,7 @@
             "type": "boolean"
           },
           "version": {
-            "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change.",
+            "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint, the catalog or the state of the run change.",
             "type": "string"
           }
         },
@@ -9809,7 +9823,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing."
+      "summary": "Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint, the catalog or the state of the run change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing."
     },
     {
       "agents": true,
@@ -11410,7 +11424,7 @@
         "type": "object"
       },
       "barrier": true,
-      "brief": "Captures the current Caliper App window frame and returns it as a PNG image.",
+      "brief": "Returns the current instrument page as a PNG image.",
       "destructive": false,
       "effect": "read",
       "examples": [
@@ -11423,26 +11437,34 @@
         "additionalProperties": false,
         "properties": {
           "height": {
-            "description": "The image's height in pixels.",
+            "description": "The image height in pixels.",
             "type": "integer"
           },
           "png_base64": {
             "description": "The PNG image, base64-encoded.",
             "type": "string"
           },
+          "unsettled": {
+            "description": "IDs of panels that need data or show an earlier result.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "width": {
-            "description": "The image's width in pixels.",
+            "description": "The image width in pixels.",
             "type": "integer"
           }
         },
         "required": [
           "png_base64",
           "width",
-          "height"
+          "height",
+          "unsettled"
         ],
         "type": "object"
       },
-      "summary": "Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing."
+      "summary": "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates."
     },
     {
       "agents": true,
@@ -15872,7 +15894,7 @@
             "type": "integer"
           },
           "events": {
-            "description": "Matching events in sequence order. The limit applies to changes because a snapshot must be complete.",
+            "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -25075,6 +25097,10 @@
             ],
             "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."
           },
+          "follow": {
+            "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once.",
+            "type": "boolean"
+          },
           "instrument": {
             "description": "The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it.",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -25084,6 +25110,12 @@
             "description": "The version of the blueprint part you have, from an earlier answer.",
             "maxLength": 64,
             "type": "string"
+          },
+          "known_completed": {
+            "description": "The completed field of your last answer. With follow, the request also answers when the session completed a later command.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "known_frame": {
             "description": "The version of the frame part you have, from an earlier answer.",
@@ -25167,9 +25199,14 @@
             "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open.",
             "type": "string"
           },
+          "completed": {
+            "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "frame": {
             "additionalProperties": true,
-            "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. notices: the refusal of the last command that a piece of each panel sent.",
+            "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. notices: the refusal of the last command that a piece of each panel sent.",
             "required": [
               "catalog_revision",
               "panels",
@@ -25205,11 +25242,12 @@
           "instrument",
           "open_in_app",
           "blueprint_version",
-          "frame_version"
+          "frame_version",
+          "completed"
         ],
         "type": "object"
       },
-      "summary": "Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. Each part has a version; pass the versions you have as known_blueprint and known_frame, and a part that did not change is left out. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing."
+      "summary": "Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing."
     },
     {
       "agents": false,
@@ -25255,7 +25293,124 @@
         ],
         "type": "object"
       },
-      "summary": "Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it."
+      "summary": "Starts the close of the session. Each later command answers command.shutdown, except a read of events that still come. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The annotation that the person clicked.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "panel": {
+            "description": "The panel that contains the annotation.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "x": {
+            "description": "The horizontal position in data units.",
+            "type": "number"
+          },
+          "y": {
+            "description": "The vertical position in data units.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "panel",
+          "id",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "brief": "Reports a click on a plot annotation.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "id": "peak",
+          "panel": "loss",
+          "x": 5,
+          "y": 1.25
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "annotation.pick",
+      "result": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Sends one pick event with the annotation id and the position in plot coordinates. The panel keeps its selection."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "The event fields from the displayed frame."
+          },
+          "kind": {
+            "description": "The type of selection event.",
+            "enum": [
+              "pick",
+              "select"
+            ],
+            "type": "string"
+          },
+          "panel": {
+            "description": "The panel that received the input.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "view": {
+            "description": "The name of the stream.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "panel",
+          "kind",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "brief": "Reports the selection from the displayed panel.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "fields": {
+            "entity": "terrain",
+            "index": 3
+          },
+          "kind": "pick",
+          "panel": "world"
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "selection.input",
+      "result": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Records the fields of a pick from the displayed frame. A later source update cannot change the pick."
     }
   ],
   "version": 0

@@ -819,7 +819,7 @@ def stock_session(args, work: Path, captures: Path):
     ui = "; ".join([
         "patience event", *setup, "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist",
-        "page blueprint", "tab class_separation", f"wait-file {work / 'started'}", "cards 0",
+        "page blueprint", "tab class_separation", "press page:run", f"wait-file {work / 'started'}", "cards 0",
         f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
     ])
     env.update(CALIPER_AGENT_OFFLINE="1", CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1",
@@ -877,6 +877,9 @@ def main(args) -> dict:
         s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, 45)
         s.call("instrument_open", {"id": "stroke_evidence"})
         s.call("state_set", {"id": "stamp_digit", "value": 7})
+        # The pad answers a stamp with -1. After that, the digit stays while another instrument is open.
+        s.until("the digit on the pad",
+                lambda: s.call("state_get", {"ids": ["stamp_digit"]})["states"][0]["value"] == -1, 45)
         s.call("instrument_open", {"id": "class_separation"})
         left_step = s.run_step(rid)
         s.until("training after Class Separation closed", lambda: s.run_step(rid) >= left_step + 12, 45)
@@ -889,8 +892,8 @@ def main(args) -> dict:
         for instrument in ("class_separation", "stroke_evidence", "decision_boundary", "digit_occlusion", "spatial_robustness"):
             s.call("instrument_open", {"id": instrument})
             if instrument == "stroke_evidence":
-                s.call("state_set", {"id": "stamp_digit", "value": 7})
-                early_values[instrument] = wait_stroke_evidence_result(s)
+                # The pad kept the digit, and the paused model gives it one result.
+                early_values[instrument] = wait_stroke_evidence_result(s, history_step)
             if instrument == "decision_boundary":
                 s.call("state_set", {"id": "morph_alpha", "value": .35})
                 def early_decision_boundary_ready():

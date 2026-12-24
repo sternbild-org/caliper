@@ -312,7 +312,8 @@ TEST_CASE("progress_watchdog: non-positive silence_ms disables expiry and huge v
 }
 
 TEST_CASE("progress_watchdog: concurrent touch and inspection are thread-safe") {
-    ProgressWatchdog wd(5000);  // real steady_clock_ns
+    // Hold the clock fixed. The writers compete on progress counts, independent of elapsed time.
+    ProgressWatchdog wd(kDefaultSilenceMs, [] { return int64_t{0}; });
     constexpr int kWriters = 4;
     constexpr int kTouchesPerWriter = 5000;
     std::atomic<bool> stop_readers{false};

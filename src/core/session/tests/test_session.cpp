@@ -20,6 +20,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -853,7 +854,7 @@ TEST_CASE("a file job reads the document after the preceding rename has its repl
         queue.drain();
         auto result = reply.get();
         REQUIRE_MESSAGE(result.ok, result.error.message);
-        return result.result;
+        return result.result();
     };
     turn(rename);
     const auto rows = turn(list).at("instruments");
@@ -1196,7 +1197,7 @@ TEST_CASE("running a Python loader asks every origin but the person's own, per i
     const auto approved = f.s->follow_job(f.s->registry().approve(again.approval));
     INFO(approved.error.code << ": " << approved.error.message);
     REQUIRE(approved.ok);
-    CHECK(approved.result["outputs"][0]["id"] == "tensor:py_w");
+    CHECK(approved.result()["outputs"][0]["id"] == "tensor:py_w");
     CHECK(ok(*f.s, "catalog.sample", {{"id", "tensor:py_w"}})["slice"]["values"] == json{1.0, 2.0, 3.0});
     // The same invocation sent again asks again.
     CHECK(invoke(*f.s, "loader.run", {{"id", "py"}}, kMcp).error.code == "command.needs_approval");
@@ -1335,14 +1336,15 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     Fixture f("capture-order");
     struct CaptureHost : FakeHost {
         CommandOutput capture_frame() override {
-            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1}});
+            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1},
+                                      {"unsettled", json::array()}});
         }
     };
     f.s->set_host(std::make_shared<CaptureHost>());
     auto& q = f.s->queue();
     bool ready = false;
     std::vector<std::string> snapshot;
-    q.bind_to_current_thread([&] {
+    q.bind_to_current_thread([&](auto) {
         if (snapshot.empty()) {
             const auto open = f.s->open_blueprint();
             for (const auto& source : open->blueprint.sources)
@@ -1380,7 +1382,7 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     std::thread right([&] {
         turn.wait();
         b = add("right");
-        cancel = submit("job.cancel", waiting.result);
+        cancel = submit("job.cancel", waiting.result());
         capture = submit("capture.frame");
         later = add("later");
     });
@@ -1388,13 +1390,13 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     right.join();
     CommandInvocation read;
     read.name = "blueprint.get";
-    CHECK(q.invoke(read).result.at("open") == false); // A frame does not pump the backlog.
+    CHECK(q.invoke(read).result().at("open") == false); // A frame does not pump the backlog.
     CHECK(q.drain() == 4); // The blueprint, both earlier edits and the cancellation.
-    REQUIRE(cancel.get().result.at("requested") == true);
+    REQUIRE(cancel.get().result().at("requested") == true);
     REQUIRE(create.get().ok);
     REQUIRE(a.get().ok);
     REQUIRE(b.get().ok);
-    const auto id = waiting.result.at("job").get<std::uint64_t>();
+    const auto id = waiting.result().at("job").get<std::uint64_t>();
     const auto jobs = f.s->events().snapshot({{EventKind::job}, {}, id});
     REQUIRE_FALSE(jobs.events.empty());
     CHECK(jobs.events.back().fields.at("state") == "cancelled");
@@ -1419,7 +1421,7 @@ TEST_CASE("each registered undo record preserves its fields through JSON text") 
         "caliper_loader = 0\n[loader]\nid = \"m\"\n[input]\npath = \"data/metrics.csv\"\n[[output]]\nname = \"m\"\n";
     auto visible = [&] {
         const auto loader = invoke(*f.s, "loader.describe", {{"id", "m"}});
-        return json{ok(*f.s, "blueprint.get"), loader.ok ? loader.result.at("text") : json(nullptr),
+        return json{ok(*f.s, "blueprint.get"), loader.ok ? loader.result().at("text") : json(nullptr),
                     fs::exists(f.ws + "/instruments/copy"), fs::exists(f.ws + "/instruments/moved")};
     };
     std::vector<json> checkpoints{visible()};
@@ -1637,21 +1639,22 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
     SUBCASE("a compacted blueprint group survives a restart") {
         SessionOptions options;
         options.registry.history.max_merged = 1;  // Make two grouped edits exceed the keyed merge limit.
+        std::promise<void> first_write;
+        std::once_flag first_only;
+        options.before_checkpoint_publish = [&] {
+            std::call_once(first_only, [&] { first_write.set_value(); });
+        };
         f.reopen(options);
         const auto before = f.s->open_blueprint()->text;
         ok(*f.s, "source.add", {{"id", "one"}, {"sql", "SELECT 1"}}, kUi, "sources");
         const auto first = f.s->registry().history_snapshot();
-        const auto manifest = f.ws + "/session/state.json";
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);  // Hang guard.
-        while (json::parse(read_text(manifest)).at("undo").back().at("group") != "sources") {
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        // The writer took the first group. The next edit cannot replace that pending request.
+        first_write.get_future().get();
         ok(*f.s, "source.add", {{"id", "two"}, {"sql", "SELECT 2"}}, kUi, "sources");
         CHECK(first.undo_stack().back().count() == 1);
         const auto after = f.s->open_blueprint()->text;
         const auto bytes = f.s->registry().history_snapshot().bytes();
-        f.reopen(options);
+        f.reopen();
         const auto restored = f.s->registry().history_snapshot();
         REQUIRE(restored.can_undo());
         CHECK(restored.undo_stack().back().records.size() == 1);
@@ -1668,7 +1671,7 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         SessionOptions options;
         options.before_checkpoint_publish = [&] {
             reached.set_value();
-            gate.wait_for(std::chrono::seconds(20));  // hang guard
+            gate.wait();
         };
         f.s.reset();
         f.s = open_session(f.ws, options);
@@ -1678,7 +1681,7 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         add.args = {{"id", "rows"}, {"sql", "SELECT 1"}};
         auto reply = f.s->queue().submit(add);
         CHECK(f.s->queue().drain() == 1);
-        CHECK(reached.get_future().wait_for(std::chrono::seconds(20)) == std::future_status::ready);
+        reached.get_future().get();
         CHECK(reply.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
         CHECK(f.s->open_blueprint()->blueprint.find_source("rows") != nullptr);
         release.set_value();
@@ -1699,17 +1702,13 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         fs::create_directory(manifest);
         const json args = {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Retry'\n"}};
         ok(*f.s, "blueprint.set_text", args);
-        REQUIRE(reported.wait_for(std::chrono::seconds(20)) == std::future_status::ready);
         CHECK(reported.get().code == caliper_codes::kSessionStateWrite);
         CHECK(f.s->open_blueprint()->text.find("Retry") != std::string::npos);
         fs::remove(manifest);
         fs::rename(previous, manifest);
         ok(*f.s, "blueprint.set_text", args);  // The identical edit must retry the failed write.
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-        while (json::parse(read_text(manifest.string())).at("undo").size() != 2) {
-            REQUIRE(std::chrono::steady_clock::now() < end);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        f.s.reset();  // Join the writer before inspecting its last publication.
+        CHECK(json::parse(read_text(manifest.string())).at("undo").size() == 2);
         f.reopen();
         CHECK(f.s->open_blueprint()->text.find("Retry") != std::string::npos);
         return;

@@ -17,6 +17,7 @@
 // --blueprint and no workspace draws each panel's state.
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/blueprint_shot_frame.h"
 
 #include "core/stores/export_service.h"
 
@@ -171,12 +172,13 @@ int main(int argc, char** argv) {
 
     // The data: a session over the workspace, which resolves each panel.
     std::unique_ptr<caliper_builder::Session> session;
-    std::unique_ptr<SessionPanelSource> source;
+    std::shared_ptr<const blueprint::Blueprint> file;
     if (!workspace.empty()) {
         auto opened = caliper_builder::Session::open(workspace);
         if (opened.error) return fail("cannot open the workspace " + workspace + ": " + opened.error.message);
         session = std::move(opened.session);
-        source = std::make_unique<SessionPanelSource>(*session);
+        file = std::make_shared<const blueprint::Blueprint>(parsed.blueprint);
+        session->show_window_file(file);
     }
     caliper_builder::ValueStore local_values;
     caliper_builder::StepHistory local_history;
@@ -208,10 +210,10 @@ int main(int argc, char** argv) {
         std::unique_ptr<BlueprintRuntime> runtime;
         canvas->with_context([&] {
             runtime = std::make_unique<BlueprintRuntime>(canvas->textures());
-            runtime->set_source(source.get());
-            runtime->set_instrument_state(
-                session ? &session->values() : &local_values,
-                session ? &session->history() : &local_history);
+            if (session) {
+                const auto frame = publish_shot_frame(*session);
+                runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
+            } else runtime->set_instrument_state(&local_values, &local_history);
             if (auto layer = canvas->scene_layer()) runtime->set_scene_layer(std::move(layer));
             runtime->set_blueprint(parsed.blueprint);
             runtime->tabs() = tabs;

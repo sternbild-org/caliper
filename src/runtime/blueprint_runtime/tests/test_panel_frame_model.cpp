@@ -1,9 +1,10 @@
-// The panel frame model at the host: each data panel's stored state in its scope (the run
-// identity, the instrument and the panel id) and the page cover of the instrument scope. The page
-// opens in the first frame in which no visible data panel is Loading and never covers again in
-// that scope; explicit states are answers; a busy loader never keeps the old scope's frame.
-// Test suite "gpu": the ctest entry caliper_blueprint_runtime_gpu.
+// Worker publication must preserve the correct frame across a panel edit or a
+// change of run. The offscreen host owns the textures on the frame thread.
+// The page cover of an instrument scope opens in the first frame in which no
+// visible data panel is Loading, and it does not cover again in that scope.
+// The cases of a published frame need no GPU. The other cases are in the suite "gpu".
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/loading/view_loading.h"
 
@@ -11,16 +12,20 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 
 #include <compute/programs/pieces.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
 #include <core/session/resolve.h>
 #include <core/session/values.h>
 
 #include <doctest/doctest.h>
+#include <implot.h>
+#include <implot3d.h>
 
-#include <chrono>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 using namespace caliper_host;
 using namespace blueprint_test;
@@ -95,6 +100,7 @@ struct Page {
     BlueprintRuntime& rt;
     int openings = 0;
     bool was_covered = true;
+    // One frame: the page opens in the first frame in which no visible data panel is Loading.
     Image frame(int w = 960, int h = 600) {
         const Image img = render(w, h, [&](const ImRect& area) {
             ViewLoading loading(true, rt.page_covered());
@@ -136,9 +142,319 @@ split = "vertical"
 children = ["live", "empty", { split = "horizontal", children = ["lr", "pause"] }]
 )";
 
+// A page with one UI panel and one source, drawn without a GPU. Each frame draws a published snapshot of the session.
+struct PublishedPage {
+    struct Contexts {
+        ImGuiContext* imgui = ImGui::CreateContext();
+        ImPlotContext* plot = ImPlot::CreateContext();
+        ImPlot3DContext* plot3d = ImPlot3D::CreateContext();
+        ~Contexts() {
+            ImPlot3D::DestroyContext(plot3d);
+            ImPlot::DestroyContext(plot);
+            ImGui::DestroyContext(imgui);
+        }
+    } contexts;
+    BlueprintTextures textures;
+    BlueprintRuntime rt;
+    std::shared_ptr<caliper_builder::PageBlueprint> document = std::make_shared<caliper_builder::PageBlueprint>();
+
+    PublishedPage(const std::string& luau, bool live_pieces) : rt(textures, live_pieces) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = io.LogFilename = nullptr;
+        io.DisplaySize = ImVec2(640, 400);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+        document->resolved = parse(R"(caliper_blueprint = 4
+[[source]]
+id = "live"
+catalog = "live:act"
+[[panel]]
+id = "main"
+primitive = "ui"
+bind = { values = "live" }
+[[panel]]
+id = "other"
+primitive = "ui"
+bind = { values = "live" }
+[layout]
+split = "vertical"
+children = ["main"]
+)");
+        const auto piece = inline_piece("reader", luau);
+        add_ui_program(document->resolved, piece, "main", piece.hash);
+        rt.set_blueprint(document->resolved);
+    }
+    static std::shared_ptr<const PanelData> value(std::int64_t step) { return value(step, static_cast<float>(step)); }
+    static std::shared_ptr<const PanelData> value(std::int64_t step, float number) {
+        PanelData d = data({f32("values", "live", {1}, {number})}, blueprint::Primitive::ui, "main");
+        d.sources = {{"values", "live", caliper::SourceState::ready, step}};
+        return std::make_shared<const PanelData>(std::move(d));
+    }
+    // The output of the script, or none while the panel draws a state in its place.
+    std::optional<caliper_ui::UiPanelDrawOutput> draw(caliper_builder::ShownPanel shown, std::int64_t step) {
+        return draw(std::move(shown), caliper_builder::CursorState{step, 1, 9, /*live=*/false});
+    }
+    std::optional<caliper_ui::UiPanelDrawOutput> draw(caliper_builder::ShownPanel shown, const caliper_builder::CursorState& cursor) {
+        auto frame = std::make_shared<caliper_builder::PageFrame>();
+        frame->cursor = cursor;
+        frame->kept_steps = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+        frame->shown.push_back(std::make_shared<const caliper_builder::ShownPanel>(std::move(shown)));
+        rt.set_frame_snapshot(document, frame);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+        ImGui::Begin("Page", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        rt.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), BlueprintLook{});
+        ImGui::End();
+        ImGui::Render();
+        for (auto* texture : ImGui::GetPlatformIO().Textures) {
+            if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates) {
+                texture->SetTexID(reinterpret_cast<ImTextureID>(texture));
+                texture->SetStatus(ImTextureStatus_OK);
+            } else if (texture->Status == ImTextureStatus_WantDestroy) {
+                texture->SetTexID(ImTextureID_Invalid);
+                texture->SetStatus(ImTextureStatus_Destroyed);
+            }
+        }
+        const auto output = rt.ui_panel_output("main");
+        if (!output) return std::nullopt;
+        REQUIRE_MESSAGE(output->error.ok(), output->error.message);
+        return *output;
+    }
+};
+
 }  // namespace
 
+// The session drains its commands within a budget for each frame, thus a published frame can be one commit behind
+// the person. The script then still reads one step, and the slider does not go back to that step.
+TEST_CASE("frame model: a step slider keeps the step of the person while the published frame is one commit behind") {
+    PublishedPage page(R"luau(
+--!strict
+return { draw = function(ctx: UiContext): ()
+    local values = sources.tensor("values")
+    local shown = cursor.get().step
+    local step, changed = ui.slider_int("##step", shown, 1, 9)
+    if changed then cursor.set(step) end
+    state.set("handle", step)
+    state.set("cursor", shown)
+    state.set("label", ctx.step or -1)
+    state.set("data", if values then values.values[1] else -1)
+end }
+)luau", /*live_pieces=*/true);
+    std::int64_t committed = 5;
+    std::uint64_t completed = 0;
+    std::vector<caliper_builder::CommandInvocation> waiting;
+    std::vector<std::int64_t> steps;   // of the commands that the session got
+    std::map<std::string, json> seen;
+    // Draws until the script has a frame. The command of a frame reaches the session after the next publication.
+    const auto draw = [&] {
+        for (;;) {
+            page.rt.frame_includes(completed);
+            const auto out = page.draw(caliper_builder::ShownPanel::settled(PublishedPage::value(committed), {}), committed);
+            for (const auto& command : std::exchange(waiting, page.rt.take_control_commands())) {
+                if (command.name != "cursor.set") continue;
+                steps.push_back(committed = command.args.at("step").get<std::int64_t>());
+                auto answer = caliper_builder::CommandResult::success("", json::object());
+                answer.completed = ++completed;
+                page.rt.note_command_answer(command.source_panel, command.window_command, &answer);
+            }
+            REQUIRE(out);
+            if (!out->published) continue;
+            for (const auto& write : out->state_writes) seen[write.id] = write.value;
+            return *out;
+        }
+    };
+    const auto check = [&](std::int64_t handle) {
+        seen.clear();
+        draw();
+        CAPTURE(json(seen).dump());
+        REQUIRE(seen.size() == 4);
+        CHECK(seen["handle"] == handle);
+        CHECK(seen["label"] == seen["cursor"]);
+        CHECK(seen["data"] == seen["cursor"]);
+    };
+    const auto first = draw();
+    REQUIRE(first.widgets.size() == 1);
+    const auto rect = first.widgets.front().rect;
+    ImGuiIO& io = ImGui::GetIO();
+    const auto point = [&](std::int64_t step) {
+        io.AddMousePosEvent(rect[0] + rect[2] * (static_cast<float>(step) - 0.5f) / 9.0f, rect[1] + rect[3] / 2);
+    };
+    point(5);
+    check(5);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    check(5);
+    for (const std::int64_t step : {2, 9, 3}) {
+        point(step);
+        check(step);
+    }
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    for (int i = 0; i < 4; ++i) check(3);
+    CHECK(seen["data"] == 3);
+    CHECK(steps == std::vector<std::int64_t>{2, 9, 3});
+}
+
+// A click in the other panel can wait in the queue, thus the frame has no pick for it.
+TEST_CASE("frame model: a piece that clears every selection names each panel, also one without a pick in the published frame") {
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    ui.text("clear")
+    picks.select({ clear = true })
+end }
+)luau", /*live_pieces=*/false);
+    REQUIRE(page.draw(caliper_builder::ShownPanel::settled(PublishedPage::value(5), {}), 5));
+    std::map<std::string, json> cleared;
+    for (const auto& command : page.rt.take_control_commands()) {
+        REQUIRE(command.name == "selection.set");
+        cleared[command.args.at("panel").get<std::string>()] = command.args.at("clear");
+    }
+    CHECK(cleared == std::map<std::string, json>{{"main", true}, {"other", true}});
+}
+
+// Play holds the live step that sounds. The run goes on, thus a frame of the next step can come before that request.
+TEST_CASE("frame model: sound plays on while the published frame does not include the step that Play holds") {
+    EnvGuard audio(caliper_env::kAudio), backend(caliper_env::kAudioBackend);
+    audio.set("1");
+    backend.set("null");
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    ui.text(tostring(audio.duration("values")))
+    if cursor.get().live and not audio.playing() then audio.play("values") end
+end }
+)luau", /*live_pieces=*/false);
+    const auto clip = [](std::int64_t step) {
+        auto slot = f32("values", "live", {16000 * step, 1}, std::vector<float>(static_cast<std::size_t>(16000 * step), 0.25f));
+        slot.tensor.set_sample_rate_hz(16000);
+        slot.step = step;
+        PanelData d = data({std::move(slot)}, blueprint::Primitive::ui, "main");
+        d.sources = {{"values", "live", caliper::SourceState::ready, step}};
+        return std::make_shared<const PanelData>(std::move(d));
+    };
+    const auto third = clip(3), fourth = clip(4);
+    const auto draw = [&](const std::shared_ptr<const PanelData>& panel, const caliper_builder::CursorState& cursor) {
+        REQUIRE(page.draw(caliper_builder::ShownPanel::settled(panel, {}), cursor));
+    };
+    draw(third, {3, 1, 3, /*live=*/true});
+    REQUIRE(page.rt.audio_playing());
+    const auto held = page.rt.take_control_commands();
+    REQUIRE(held.size() == 1);
+    CHECK(held.front().args == json{{"step", 3}, {"playing", false}});
+    draw(fourth, {4, 1, 4, /*live=*/true});
+    CHECK(page.rt.audio_playing());
+    CHECK(page.rt.take_control_commands().empty());
+    // The frame that includes the request has the same clip again.
+    auto answer = caliper_builder::CommandResult::success("", json::object());
+    answer.completed = 1;
+    page.rt.note_command_answer(held.front().source_panel, held.front().window_command, &answer);
+    page.rt.frame_includes(1);
+    draw(third, {3, 1, 4, /*live=*/false});
+    CHECK(page.rt.audio_playing());
+    // Another step stops the sound.
+    draw(fourth, {4, 1, 4, /*live=*/false});
+    CHECK_FALSE(page.rt.audio_playing());
+    page.rt.shutdown_audio();
+}
+
+// The frame stays at step 5 and includes none of the requests. The window compares each request with the cursor that
+// it already asked for. The page keeps the steps 1 to 9.
+TEST_CASE("frame model: a window sends no request for the cursor that it already asked for") {
+    PublishedPage page(R"luau(
+local requests: { () -> () } = {
+    function() cursor.step(1) end,
+    function() cursor.set(5) end,              -- the step of the frame, and not of the window
+    function() cursor.set(5) end,              -- sends nothing
+    function() cursor.set(12) end,             -- the nearest kept step is 9
+    function() cursor.set(9) end,              -- sends nothing
+    function() cursor.set({ speed = 2 }) end,  -- keeps step 9
+    function() cursor.step(1) end,             -- a move is a new request at the last step too
+}
+return { draw = function(_ctx: UiContext): ()
+    local values = sources.tensor("values")
+    if not values then return end
+    ui.text(tostring(values.values[1]))
+    requests[values.values[1]]()
+end }
+)luau", /*live_pieces=*/false);
+    json sent = json::array();
+    std::vector<caliper_builder::CommandInvocation> commands;
+    for (int request = 1; request <= 7; ++request) {
+        const auto shown = PublishedPage::value(5, static_cast<float>(request));
+        REQUIRE(page.draw(caliper_builder::ShownPanel::settled(shown, {}), 5));
+        for (auto& command : page.rt.take_control_commands()) {
+            sent.push_back({command.name, command.args});
+            commands.push_back(std::move(command));
+        }
+    }
+    CHECK(sent == json::array({{"cursor.step", {{"count", 1}}},
+                               {"cursor.set", {{"step", 5}, {"live", false}, {"playing", false}}},
+                               {"cursor.set", {{"step", 12}, {"live", false}, {"playing", false}}},
+                               {"cursor.set", {{"speed", 2.0}}},
+                               {"cursor.step", {{"count", 1}}}}));
+    REQUIRE(page.rt.asked_cursor());
+    CHECK(page.rt.asked_cursor()->step == 9);
+    CHECK(page.rt.asked_cursor()->speed == 2.0);
+    // An answer of an earlier command ends nothing. The frame that includes the last one supplies the cursor again.
+    std::uint64_t completed = 0;
+    for (const auto& command : commands) {
+        page.rt.frame_includes(completed);
+        CHECK(page.rt.asked_cursor());
+        auto answer = caliper_builder::CommandResult::success("", json::object());
+        answer.completed = ++completed;
+        page.rt.note_command_answer(command.source_panel, command.window_command, &answer);
+    }
+    page.rt.frame_includes(completed);
+    CHECK_FALSE(page.rt.asked_cursor());
+}
+
+// A busy loader names no sources. A panel without data then waits, and it does not report an unavailable source.
+TEST_CASE("frame model: a UI panel without data waits while the loader is busy") {
+    using caliper_builder::ShownPanel;
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    local values = sources.tensor("values")
+    if values then ui.text(tostring(values.values[1])) end
+end }
+)luau", /*live_pieces=*/false);
+    CHECK_FALSE(page.draw(ShownPanel::loading("main", {{}, /*loader_busy=*/true}), 1));
+    REQUIRE(page.rt.prepared("main"));
+    CHECK(page.rt.prepared("main")->state.kind == PanelStateKind::waiting);
+    // A panel that shows data keeps the sources of its data.
+    const auto shown = PublishedPage::value(1);
+    const auto settled = page.draw(ShownPanel::settled(shown, {}), 1);
+    REQUIRE(settled);
+    CHECK_FALSE(settled->loading);
+    const auto held = page.draw(ShownPanel::held(shown, {}, {}, {{}, /*loader_busy=*/true}), 1);
+    REQUIRE(held);
+    CHECK_FALSE(held->empty_state);
+    CHECK(held->source_gate.complete());
+}
+
 TEST_SUITE("gpu") {
+
+TEST_CASE("frame model: a private viewer draws published panels with its local cursor") {
+    namespace cb = caliper_builder;
+    BlueprintOffscreen* c = canvas();
+    if (!c) return;
+    auto document = std::make_shared<cb::PageBlueprint>();
+    document->resolved = parse(kTwoControls);
+    auto frame = std::make_shared<cb::PageFrame>();
+    for (const auto& panel : {arrived("live", 1), empty_series("empty")})
+        frame->shown.push_back(std::make_shared<const cb::ShownPanel>(
+            cb::ShownPanel::settled(std::make_shared<const PanelData>(panel), {})));
+    cb::ValueStore values;
+    cb::StepHistory history;
+    std::unique_ptr<BlueprintRuntime> rt;
+    c->with_context([&] { rt = std::make_unique<BlueprintRuntime>(c->textures()); });
+    rt->set_instrument_state(&values, &history);
+    rt->set_blueprint(document->resolved);
+    rt->set_frame_snapshot(document, frame, true);
+    Page page{c, *rt};
+    page.frame();
+    CHECK(rt->prepared("live")->state.ready());
+    CHECK(rt->prepared("empty")->state.kind == PanelStateKind::empty);
+    CHECK_FALSE(rt->page_covered());
+    c->with_context([&] { rt.reset(); });
+}
 
 TEST_CASE("frame model: with two controls, an empty panel and a panel that waits for each live step, the page opens once") {
     BlueprintOffscreen* c = canvas();
@@ -329,15 +645,12 @@ end }
     rt->set_blueprint(bp);
     Page page{c, *rt};
     const auto next_publication = [&] {
-        // Use the GPU fixture's hang guard while the live piece draws.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         for (;;) {
             auto image = page.frame();
             const auto output = rt->ui_panel_output("main");
             REQUIRE(output);
             REQUIRE_MESSAGE(output->error.ok(), output->error.message);
             if (output->published) return image;
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
         }
     };
     REQUIRE(next_publication().count(near(0xffbe9628u)).n > 0);

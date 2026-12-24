@@ -44,12 +44,13 @@ def ui_script(comparison, work):
     script = [
         "patience event", "setup until offered", "setup skip cli", "setup install python",
         "setup until done", "setup install feature examples", "setup until done", "setup dismiss",
-        "click section:demos", "click demo:mnist", "click demo-launch:mnist", "page blueprint",
+        "press section:demos", "press demo:mnist", "press demo-launch:mnist", "page blueprint",
+        "press page:run",
     ]
     if comparison == "solo":
         script += ["tabs stroke_evidence"]
     else:
-        script += [f"tabs {','.join(STOCK_TABS)}", "tab class_separation", "cards 0", "click tab:stroke_evidence"]
+        script += [f"tabs {','.join(STOCK_TABS)}", "tab class_separation", "cards 0", "press tab:stroke_evidence"]
     script += ["tab stroke_evidence", "pen ready", f"touch {work / 'booted'}"]
     panel = "panel:draw_pad"
     a, b, c = [f"{panel} {x} {y}" for x, y in DRAG_POINTS]
@@ -59,15 +60,19 @@ def ui_script(comparison, work):
             f"wait-file {work / (phase + '-go')}", "pen ready", f"pen {phase}",
             f"drag {a} to {b} then {c} steps {DRAG_STEPS} hold",
             f"release {panel} {release_x} {release_y}", "leave",
-            f"wait-file {work / (phase + '-settled')}", "pen off",
+            f"wait-file {work / (phase + '-settled')}",
         ]
         if phase == "live":
+            # The scrub capture starts on the next frame. The model evaluates the ink at each newer
+            # step, thus a gap would hide a request.
             script += ["pen scrub", f"touch {work / 'scrub-ready'}", f"wait-file {work / 'scrub-done'}",
-                       "pen off", "click ui:draw_pad:Clear", "leave"]
+                       "pen off", "press ui:draw_pad:Clear"]
             if comparison == "stock":
-                script += ["click tab:class_separation", "tab class_separation",
-                           "click tab:stroke_evidence", "tab stroke_evidence", "pen ready"]
+                script += ["press tab:class_separation", "tab class_separation",
+                           "press tab:stroke_evidence", "tab stroke_evidence", "pen ready"]
             script += [f"touch {work / 'finished-ready'}"]
+        else:
+            script += ["pen off"]
     return "; ".join([*script, "quit"])
 
 
@@ -182,7 +187,7 @@ class Trace:
     def marker(self, name):
         return self.until(name, lambda: (self.work / name).is_file())
 
-    def stroke(self, phase, *, retained=None):
+    def stroke(self, phase):
         (self.work / f"{phase}-go").touch()
         expected = "running" if phase == "live" else "finished"
 
@@ -200,7 +205,7 @@ class Trace:
             raise ProofError(f"{phase}: pointer motion did not run on the expected stock model state")
 
         initial = frames[0]["submitted"]
-        revisions, requests, first = check_lane(frames, initial, up, retained=retained)
+        revisions, requests, first = check_lane(frames, initial, up)
         if not any(tail <= revisions[requests[identity]["revision"]]["frame"]
                    and has_tail_ink(revisions[requests[identity]["revision"]])
                    and frame["frame"] < last_move for identity, frame in first.items()):
@@ -213,9 +218,13 @@ class Trace:
                 return None
             if frame["run_state"] != expected or not frame["cursor_live"]:
                 raise ProofError(f"{phase}: the model left the required state before settlement")
-            if frame["active"] or frame["waiting"] is not None:
+            # During the run, the next evaluation of the same ink can already be active.
+            shown = next((row["active"]["revision"] for row in reversed(frames)
+                          if row["active"] and row["active"]["id"] == frame["displayed"]), None)
+            if frame["waiting"] is not None or frame["active"] and (
+                    phase == "finished" or shown != frame["revision"]):
                 return None
-            if frame["revision"] <= before_release["revision"] or not frame["displayed"]:
+            if frame["revision"] <= before_release["revision"] or shown != frame["revision"]:
                 raise ProofError(f"{phase}: release ink did not settle")
             return frame
 
@@ -279,25 +288,28 @@ def control_scrub(trace, session, live_final):
             break
     session.call("cursor_set", {"step": step})
 
-    def at_cursor(live, result, position):
+    def at_cursor(live):
         rows = trace.rows.get("scrub", [])
-        for frame in rows:
-            if frame["submitted"] != live_final["submitted"] or frame["active"]:
-                raise ProofError("the control scrub sent another evaluation")
-            shown_result(frame)
-        if rows:
-            frame = rows[-1]
-            if (frame["cursor_live"] is live and (live or frame["cursor_step"] == position)
-                    and frame["displayed"] == result and not frame["sources"]["draw_pad"]["held"]):
-                return frame
-        return None
+        check_held_cursor(rows)
+        if not rows or rows[-1]["cursor_live"] is not live or rows[-1]["sources"]["draw_pad"]["held"]:
+            return None
+        frame = rows[-1]
+        shown = shown_result(frame)
+        if live:
+            return frame if shown[1] >= shown_result(live_final)[1] else None
+        return frame if frame["cursor_step"] == step and shown == (identity, step) else None
 
-    held = trace.until("the retained result at the held cursor", lambda: at_cursor(False, identity, step))
+    held = trace.until("the retained result at the held cursor", lambda: at_cursor(False))
     session.call("cursor_set", {"live": True})
-    restored = trace.until("the settled result after return to live",
-                           lambda: at_cursor(True, live_final["displayed"], None))
+    restored = trace.until("the result of the ink after return to live", lambda: at_cursor(True))
     (trace.work / "scrub-done").touch()
     return held, restored
+
+
+def check_held_cursor(rows):
+    for before, frame in zip(rows, rows[1:]):
+        if not before["cursor_live"] and not frame["cursor_live"] and before["submitted"] != frame["submitted"]:
+            raise ProofError(f"frame {frame['frame']}: the held cursor sent another evaluation")
 
 
 def readback_path(captures, frame):
@@ -330,9 +342,9 @@ def timing_records(path):
     return records
 
 
-def verify(captures, trace, bounds, scrub, *, stock_return=False):
+def verify(captures, trace, bounds, scrub):
     timings = timing_records(captures / "load.tsv")
-    training_results = {}
+    training_results, training_requests = {}, {}
     report = {}
     with (captures / "pen.f32").open("rb") as tensors:
         def read(entry):
@@ -348,14 +360,10 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
 
         for phase, (press, tail, last_move, up, final) in bounds.items():
             frames = trace.rows[phase]
-            retained = bounds["live"][-1] if stock_return and phase == "finished" else None
-            revisions, requests, first = check_lane(frames, frames[0]["submitted"], retained=retained)
+            revisions, requests, first = check_lane(frames, frames[0]["submitted"])
             indexed = {frame["frame"]: frame for frame in frames}
             readbacks = []
             samples, eval_timings, verified = [], {}, {}
-            if retained and frames[0]["displayed"]:
-                identity = retained["displayed"]
-                verified[identity] = training_results[identity]
             queued = {identity for identity, stages in timings.items()
                       if any(frames[0]["input_ns"] <= e["start_ns"] <= frames[-1]["submit_ns"]
                              for e in stages.get("pen.queue", []))}
@@ -367,13 +375,11 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
                 if frame["frame"] < press and any(frame["raw"]):
                     raise ProofError(f"{phase}: the pad changed before the press")
                 pad = pad_replay(frame, pad, settled=frame["frame"] >= final["frame"])
-                if frame["frame"] > final["frame"] and (
-                    identity != final["displayed"] or frame["revision"] != final["revision"] or frame["active"]
-                ):
+                # During the run, the settled ink gets a result at each newer step. check_lane checks the step.
+                if frame["frame"] > final["frame"] and (frame["revision"] != final["revision"] or (
+                        phase == "finished" and (identity != final["displayed"] or frame["active"]))):
                     raise ProofError(f"{phase}: a settled display changed before the capture ended")
                 request = requests.get(identity)
-                if identity and not request:
-                    request = verified[identity][0]
                 sample = check_display(image_for(captures, frame), frame, request, read, verified, pad)
                 readbacks.append(frame["image"])
                 if first.get(identity) is frame:
@@ -409,9 +415,11 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
                 eval_timings[identity] = row
             motion = motion_pair(samples, tail, last_move, press)
             settled_id = final["displayed"]
-            if settled_id != next(reversed(requests)) or settled_id not in verified:
-                raise ProofError(f"{phase}: newest admitted result did not settle")
+            if settled_id not in verified:
+                raise ProofError(f"{phase}: the settled result has no checked display")
             request = requests[settled_id]
+            if phase == "finished" and (settled_id != next(reversed(requests)) or request["step"] != STOCK_STEPS):
+                raise ProofError(f"{phase}: the last result is not of the final model step")
             if request["revision"] != final["revision"]:
                 raise ProofError(f"{phase}: the release revision did not reach the displayed result")
             check_input(final["raw"], request["input"])
@@ -419,7 +427,7 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
             for index, number in enumerate(motion, 1):
                 image_for(captures, indexed[number]).save(captures / f"{phase}-motion-{index}.png")
             if phase == "live":
-                training_results = verified
+                training_results, training_requests = verified, requests
                 live_pad = pad
             report[phase] = {
                 "press_frame": press, "tail_frame": tail, "last_move_frame": last_move,
@@ -435,19 +443,34 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
 
         live_final = bounds["live"][-1]
         pad = live_pad
-        previous = None
+        previous = trace.rows["live"][-1]
+        live_step = shown_result(previous)[1]
+        check_held_cursor([previous, *trace.rows["scrub"]])
         for frame in trace.rows["scrub"]:
-            if previous and frame["frame"] != previous["frame"] + 1:
+            if frame["frame"] != previous["frame"] + 1:
                 raise ProofError("display trace has a gap during the control scrub")
             previous = frame
-            if frame["submitted"] != live_final["submitted"] or frame["active"] or frame["waiting"] is not None:
-                raise ProofError("the control scrub sent another evaluation")
+            if frame["waiting"] is not None:
+                raise ProofError("the control scrub lost the result of the live ink")
             if frame["raw"] != live_final["raw"] or frame["revision"] != live_final["revision"]:
                 raise ProofError("the control scrub changed the live ink")
+            active = frame["active"]
+            if active and active["id"] not in training_requests:
+                if active["revision"] != live_final["revision"]:
+                    raise ProofError("the control scrub sent other ink")
+                check_input(frame["raw"], active["input"])
+                training_requests[active["id"]] = dict(active)
+            identity, step = shown_result(frame)
             pad = pad_replay(frame, pad)
             held = not pad["cursor_live"]
-            selected = scrub[0] if held else live_final
-            request = training_results[selected["displayed"]][0]
+            if identity not in training_requests or held and identity != scrub[0]["displayed"]:
+                raise ProofError("the control scrub displayed another result")
+            request = training_requests[identity]
+            request.setdefault("step", step)
+            if not held:
+                if step < live_step or request["revision"] != live_final["revision"]:
+                    raise ProofError("the return to live did not display the newest result of the live ink")
+                live_step = step
             check_display(image_for(captures, frame), frame, request, read, training_results, pad)
             if (frame is scrub[0] and not held) or (frame is scrub[1] and held):
                 raise ProofError("the control scrub did not display the requested pad")
@@ -519,14 +542,12 @@ def drive(args, device):
             if not any(f"device {device}, torch " in line and "mode app" in line for line in run_log):
                 raise ProofError("the stock trainer did not report app mode on the selected GPU")
             report["device"] = device
-            stock_return = args.comparison == "stock"
-            finished = trace.stroke("finished", retained=live[-1] if stock_return else None)
+            finished = trace.stroke("finished")
             trace.until("the hidden app to exit", lambda: app.poll() is not None)
             if app.wait() != 0:
                 raise ProofError("the isolated app did not exit cleanly")
             trace.drain()
-            report["proof"] = verify(captures, trace, {"live": live, "finished": finished}, scrub,
-                                     stock_return=stock_return)
+            report["proof"] = verify(captures, trace, {"live": live, "finished": finished}, scrub)
             (captures / "results.json").write_text(json.dumps(report, indent=2) + "\n")
     except Fail:
         raise ProofError("a private MCP session command failed") from None

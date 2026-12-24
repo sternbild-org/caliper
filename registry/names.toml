@@ -574,6 +574,13 @@ source = "sdk/instrument/testing/caliper/fixture_host.h defines the fixture host
 status = "active"
 copies = []
 
+[terms.frame_snapshot]
+term = "frame snapshot"
+summary = "The immutable object that the session publishes after the command drain. It holds the instrument page and the last journal sequence number that the frame includes. See [Data Flow and Threads](../development/data-flow-and-threads.md)."
+source = "src/core/session/frame_snapshot.h defines the frame snapshot."
+status = "active"
+copies = []
+
 [terms.frame_watchdog]
 term = "frame watchdog"
 summary = "The timer in Caliper App on the frame call of each library instrument. If three consecutive frames take more than about 250 ms, the app raises a flag on the instrument page. The flag points long work to background jobs. The watchdog does not stop the instrument."
@@ -704,6 +711,13 @@ copies = []
 term = "session"
 summary = "The state of one open workspace in Caliper App."
 source = "Decided vocabulary. `caliper_builder::Session` and `session/state.json` already give the word this meaning, and a script process that streams is a run."
+status = "active"
+copies = []
+
+[terms.shown_panel]
+term = "shown panel"
+summary = "A panel in a frame snapshot. It waits for data, shows complete data or an explicit state, or holds the last complete data during an update."
+source = "src/core/session/shown_panel.h defines the shown panel."
 status = "active"
 copies = []
 
@@ -987,7 +1001,7 @@ names = [
     "EmbedViewOptions", "view_tensor", "remove_view", "view_info", "view_readback", "view_remove",
     "HAVE_VIEWS", "VIEW_FLAG_RAW", "VIEW_FLAG_WAIT_GPU",
     "CALIPER_VIEWS_DEBUG", "CALIPER_VIEWS_REFERENCE", "CALIPER_VIEWS_COMPAT",
-    "CALIPER_REQUIRE_WEB_VIEWS", "CALIPER_GFX_SCENE_VIEW_BENCH",
+    "CALIPER_REQUIRE_WEB_VIEWS",
     "live_view_resize_hysteresis_px", "live_view_max_target_px", "live_view_hover_budget",
     "live_view_click_slop_px",
     "###caliper.view.",

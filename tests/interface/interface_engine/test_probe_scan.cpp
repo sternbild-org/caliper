@@ -87,7 +87,7 @@ struct Probe {
     int next_id = 1;  // first position of the next request that a reply answers
 
     explicit Probe(bool observe_measures = false) {
-        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/4/ui.luau");
+        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/5/ui.luau");
         if (observe_measures) {
             const auto entry = source.find("local function measure_scan(");
             REQUIRE(entry != std::string::npos);
@@ -455,7 +455,7 @@ TEST_CASE("probe scan: a panel that cannot evaluate sends nothing and shows no l
     CHECK_FALSE(p.backend.shows("Loading"));
     CHECK_FALSE(p.backend.shows("Awaiting"));
     CHECK_FALSE(p.backend.shows("Top-1 Change"));
-    CHECK(p.input.states.at("sr_scan_digits") == 0);
+    CHECK_FALSE(p.input.states.contains("sr_scan_digits"));
     CHECK(p.backend.shows("Read-only view: model evaluation is unavailable."));
 }
 

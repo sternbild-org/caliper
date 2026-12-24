@@ -44,7 +44,6 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 #include "../support/mcp_connection.h"
 #include "../support/test_wait.h"
@@ -115,8 +114,6 @@ int open_socket(uint16_t port) {
         ::close(fd);
         return -1;
     }
-    timeval tv{20, 0};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     return fd;
 }
 
@@ -190,23 +187,13 @@ std::string approval_id(int fd) {
     return env.at("error").at("approval").get<std::string>();
 }
 
-bool wait_for(const std::function<bool()>& done, int ms = 10000) {
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-    while (std::chrono::steady_clock::now() < end) {
-        if (done()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    return done();
-}
-
 // HELLO as a viewer on the stream; true once WELCOME arrives.
 bool viewer_handshake(uint16_t port, std::string* why) {
     caliper_net::Client c;
     if (!c.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + kToken, why)) return false;
     bool open = false;
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (std::chrono::steady_clock::now() < end) {
-        for (auto& e : c.poll(10)) {
+    for (;;) {
+        for (auto& e : c.poll(-1)) {
             using T = caliper_net::Event::Type;
             if (e.type == T::Closed) {
                 *why = "closed: " + e.reason;
@@ -230,8 +217,6 @@ bool viewer_handshake(uint16_t port, std::string* why) {
             }
         }
     }
-    *why = "no WELCOME within 10 s";
-    return false;
 }
 
 // ---- the app: the API server, a session and a frame thread ----------------------------------
@@ -285,7 +270,6 @@ struct SessionApp {
                     else server->reply(c.ticket, 404, caliper_api::error_json("not in this test"));
                 }
                 session->queue().drain();
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
             session->queue().shutdown(caliper_builder::End(caliper_builder::EndReason::shutdown, "The test closed the queue.")); // Only the frame can apply the last job reply.
         });
@@ -304,20 +288,14 @@ struct SessionApp {
     uint16_t port() const { return server->port(); }
     friend uint16_t port_of(const SessionApp& a) { return a.server->port(); }
 
-    // The approval the registry waits on for `name`, once it is there.
+    // The command response already identifies an approval. Read the registry on its owner thread.
     std::string pending_approval(const std::string& name, const std::string& origin) {
-        std::string id;
-        wait_for([&] {
-            for (const auto& p : session->registry().pending_approvals()) {
-                if (p.invocation.name == name &&
-                    caliper_builder::command_origin_name(p.invocation.origin) == origin) {
-                    id = p.approval;
-                    return true;
-                }
-            }
-            return false;
+        return caliper_test::on_drain(*session, [&] {
+            for (const auto& p : session->registry().pending_approvals())
+                if (p.invocation.name == name && caliper_builder::command_origin_name(p.invocation.origin) == origin)
+                    return p.approval;
+            return std::string{};
         });
-        return id;
     }
 };
 
@@ -544,13 +522,15 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
     CHECK(as_viewer("panel.data", {{"instrument", "dash"}, {"panel", "note"}}, "X-Caliper-Origin: viewer\r\n").status == 200);
     CHECK(as_viewer("panel.data", {{"instrument", "dash"}, {"panel", "note"}}, "X-Caliper-Origin: api\r\n").status == 400);
 
-    // Nothing else: other commands, other endpoints and the stream.
-    for (const char* name : {"panel.remove", "blueprint.set_text", "instrument.save", "data.query", "capture.frame",
-                             "history.undo"}) {
+    // The command reaches the session. The server fixture has no window for the PNG route.
+    CHECK(as_viewer("capture.frame", json::object()).status == 200);
+    CHECK(read_response(send_request(port, "GET", "/v0/capture.png", viewer)).status == 404);
+    // Other commands, endpoints and the stream remain private.
+    for (const char* name : {"panel.remove", "blueprint.set_text", "instrument.save", "data.query", "history.undo"}) {
         CAPTURE(name);
         CHECK(as_viewer(name, json::object()).status == 403);
     }
-    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/capture.png", "/v0/approvals/ap-1"}) {
+    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/approvals/ap-1"}) {
         CAPTURE(path);
         CHECK(read_response(send_request(port, "GET", path, viewer)).status == 403);
     }
@@ -558,10 +538,11 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
     caliper_net::Client c;
     std::string why;
     bool refused = !c.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + o.viewer_token, &why);
-    if (!refused) {
-        for (int i = 0; i < 200 && !refused; ++i)
-            for (auto& e : c.poll(10))
-                if (e.type == caliper_net::Event::Type::Closed) refused = true;
+    while (!refused) {
+        for (const auto& event : c.poll(-1)) {
+            REQUIRE(event.type != caliper_net::Event::Type::Open);
+            if (event.type == caliper_net::Event::Type::Closed) refused = true;
+        }
     }
     CHECK(refused);
 
@@ -683,6 +664,82 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
     CHECK(app.session->open_blueprint()->blueprint.panels.size() == 1);
 }
 
+namespace {
+
+// A run that a browser control acts on: its attachment and the values it receives.
+struct AttachedRun final : caliper_builder::RunControl {
+    std::mutex lock;
+    std::vector<std::pair<std::string, json>> sent;
+    caliper_builder::RunState state() override {
+        caliper_builder::RunState s;
+        s.attached = true;
+        s.control = true;
+        s.state = "running";
+        caliper_builder::RunParam lr;
+        lr.name = "lr";
+        lr.type = "number";
+        lr.value = 0.01;
+        s.params.push_back(lr);
+        return s;
+    }
+    caliper_builder::Error set_param(const std::string& name, const json& value) override {
+        std::lock_guard<std::mutex> g(lock);
+        sent.push_back({name, value});
+        return {};
+    }
+    std::string control_session() const override { return "train.py/17/42/1/2"; }
+    caliper_builder::Error run_action(const std::string&) override { return {}; }
+    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+};
+
+json control_command(uint16_t port, const std::string& name, const json& args, const std::string& context) {
+    const std::string body = args.dump();
+    const std::string extra = bearer("ui") + "Content-Type: application/json\r\nContent-Length: " +
+                              std::to_string(body.size()) + "\r\n" + context;
+    const Response r = read_response(send_request(port, "POST", "/v0/commands/" + name, extra, body));
+    INFO(r.status << " " << r.body);
+    REQUIRE(r.status == 200);
+    return r.value();
+}
+
+}  // namespace
+
+// A control in the browser window gives its command the context that the app
+// window gives (api_server.h, THE COMMAND LAYER): the command layer refuses a
+// value for a run that the control did not show, keeps a drag value out of the
+// journal and records the release with the control's id.
+TEST_CASE("api commands: a browser control acts on the run that it showed, as a control of the app window") {
+    AttachedRun run;
+    SessionApp app;
+    const uint16_t port = app.port();
+    caliper_test::on_drain(*app.session, [&] { app.session->set_run_control(&run); });
+    open_browser_session(app);
+    const std::string panel = "X-Caliper-Source-Panel: lr%20slider\r\n";
+    const json lr{{"name", "lr"}, {"value", 0.02}};
+
+    const json stale = control_command(port, "run.set_param", lr, panel + "X-Caliper-Control-Attachment: train.py%2F17%2F41%2F1%2F2\r\n");
+    CHECK(error_code(stale) == "run.not_attached");
+    const std::string shown = "X-Caliper-Control-Attachment: train.py%2F17%2F42%2F1%2F2\r\n";
+    CHECK(control_command(port, "run.set_param", lr, panel + shown + "X-Caliper-Parameter-Drag: 1\r\n")["ok"] == true);
+    CHECK(control_command(port, "run.set_param", lr, panel + shown)["ok"] == true);
+    {
+        std::lock_guard<std::mutex> g(run.lock);
+        CHECK(run.sent.size() == 2);
+    }
+    // The refusal and the release have a journal entry, and the drag value has none.
+    const auto journal = caliper_builder::read_journal(app.session->workspace() + "/journal/commands.jsonl");
+    std::vector<caliper_builder::JournalEvent> set;
+    for (const auto& e : journal.events)
+        if (e.name == "run.set_param") set.push_back(e);
+    REQUIRE(set.size() == 2);
+    CHECK_FALSE(set[0].ok);
+    CHECK(set[0].error == "run.not_attached");
+    CHECK(set[1].ok);
+    CHECK(set[1].origin == caliper_builder::CommandOrigin::ui);
+    CHECK(set[1].client == "browser");
+    caliper_test::on_drain(*app.session, [&] { app.session->set_run_control(nullptr); });
+}
+
 // page.snapshot (core/session/page_snapshot.h): the browser session and the viewer token read
 // the snapshot of the open instrument, written on the encoder's thread, and a name that is not saved is
 // refused as panel.data refuses it.
@@ -723,6 +780,17 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
                                                        body));
     REQUIRE(viewer.status == 200);
     CHECK(viewer.value()["result"]["frame_version"] == r["frame_version"]);
+    // A held read must leave the encoder and the drain free for a second reader and an edit.
+    const auto held = send_command(port, "page.snapshot", {{"follow", true}, {"known_frame", r["frame_version"]}},
+                                   "ui", "", "");
+    CHECK(command(port, "page.snapshot", json::object(), "ui")["result"]["frame_version"] == r["frame_version"]);
+    REQUIRE(command(port, "panel.patch", {{"id", "note"}, {"patch", {{"title", "New"}}}})["ok"] == true);
+    caliper_test::on_drain(*app.session, [&] { app.session->publish_frame(); });
+    const auto changed = read_response(held);
+    REQUIRE(changed.status == 200);
+    REQUIRE(changed.value()["ok"] == true);
+    CHECK(changed.value()["result"]["frame_version"] != r["frame_version"]);
+    CHECK(changed.value()["result"]["blueprint"]["text"].get<std::string>().find("New") != std::string::npos);
     // An agent is not shown the page's own read.
     CHECK(error_code(command(port, "page.snapshot", json::object(), "mcp")) == "command.not_allowed");
 }
@@ -1063,9 +1131,9 @@ TEST_CASE("api commands: events.wait is a long poll that the server holds until 
     // The call holds a thread of its own, so the frame thread keeps serving
     // other commands while it waits.
     std::future<Response> held = std::async(std::launch::async, [port] {
-        return read_response(send_command(port, "events.wait", {{"kinds", {"pick"}}, {"timeout_s", 30}}, "mcp", "", ""));
+        return read_response(send_command(port, "events.wait", {{"kinds", {"pick"}}, {"follow", true}}, "mcp", "", ""));
     });
-    REQUIRE(wait_for([&] { return ring.waiting(caliper_builder::EventKind::pick) > 0; }));
+    while (ring.waiting(caliper_builder::EventKind::pick) == 0) std::this_thread::yield();
     CHECK(command(port, "blueprint.new", json::object(), "mcp")["ok"] == true);
     CHECK(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::timeout);
     caliper_builder::Event pick;
@@ -1082,6 +1150,50 @@ TEST_CASE("api commands: events.wait is a long poll that the server holds until 
     CHECK(env["result"]["events"][0]["kind"] == "pick");
     CHECK(env["result"]["events"][0]["panel"] == "world");
     CHECK(ring.waiting() == 0);
+}
+
+TEST_CASE("api commands: a client that closes its waiting request gives the place back") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
+    REQUIRE(command(port, "state.create", {{"id", "level"}, {"type", "number"}, {"default", 0.5}})["ok"] == true);
+    open_browser_session(app);
+    const auto must_wait = [&](int fd) {
+        // The answer of a later command shows that the session has the waiting request.
+        REQUIRE(command(port, "cursor.get", json::object())["ok"] == true);
+        char byte = 0;
+        REQUIRE(::recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) < 0);
+    };
+
+    SUBCASE("events.wait") {
+        caliper_builder::EventRing& ring = app.session->events();
+        const json args = {{"kinds", {"pick"}}, {"follow", true}};
+        for (std::size_t i = 0; i <= caliper_builder::kMaxEventWaits; ++i) {
+            const int fd = send_command(port, "events.wait", args, "ui", "", "");
+            while (ring.waiting(caliper_builder::EventKind::pick) == 0) std::this_thread::yield();
+            must_wait(fd);
+            // Some clients send a line end after the body. It belongs to no request.
+            REQUIRE(::send(fd, "\r\n", 2, 0) == 2);
+            ::close(fd);
+            while (ring.waiting(caliper_builder::EventKind::pick) != 0) std::this_thread::yield();
+        }
+    }
+    SUBCASE("page.snapshot") {
+        const json known = command(port, "page.snapshot", json::object(), "ui")["result"]["frame_version"];
+        const json args = {{"follow", true}, {"known_frame", known}};
+        for (std::size_t i = 0; i <= caliper_api::Options().max_commands; ++i) {
+            const int fd = send_command(port, "page.snapshot", args, "ui", "", "");
+            must_wait(fd);
+            ::close(fd);
+        }
+        const int held = send_command(port, "page.snapshot", args, "ui", "", "");
+        must_wait(held);
+        REQUIRE(command(port, "state.set", {{"id", "level"}, {"value", 0.75}})["ok"] == true);
+        caliper_test::on_drain(*app.session, [&] { app.session->publish_frame(); });
+        const json answer = read_response(held).value();
+        REQUIRE(answer["ok"] == true);
+        CHECK(answer["result"]["frame_version"] != known);
+    }
 }
 
 TEST_CASE("api commands: an api call gets command.needs_approval at once and reads the outcome later") {
