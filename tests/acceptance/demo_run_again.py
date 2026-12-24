@@ -293,7 +293,8 @@ def drive(args: argparse.Namespace) -> dict:
             f"touch {work / 'run1_running_checked'}",
             f"wait-file {work / 'run1_paused'}", "item page:run absent",
             f"touch {work / 'run1_paused_checked'}", "press tab:stroke_evidence", "tab stroke_evidence",
-            f"wait-file {work / 'digit_evaluated'}", "press tab:class_separation", "tab class_separation",
+            f"touch {work / 'digit_shown'}", f"wait-file {work / 'digit_evaluated'}",
+            "press tab:class_separation", "tab class_separation",
         ]
         browser_steps = []
         replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run absent"]
@@ -498,6 +499,8 @@ def drive(args: argparse.Namespace) -> dict:
         wait_marker(work / "run1_paused_checked", app, app_log, "run1_paused_checked", suite_deadline)
 
         # The digit is older than the failed run, and the paused model gives it its first evidence.
+        # Before the tab changes, the open instrument has no pad.
+        wait_marker(work / "digit_shown", app, app_log, "digit_shown", suite_deadline)
         digit = s.until("evidence of the digit in the paused run", lambda: stroke_evidence_result(s),
                         limit=remaining_s("evidence of the digit"))
         ink = digit.values["eval_input"][1]
