@@ -1202,12 +1202,16 @@ TEST_CASE("programs: a page draws the entities of its own programs in a live sce
     CHECK_FALSE(view->tree().drawable(view->tree().find("shapes/near")));
     REQUIRE(view->tree().drawable(view->tree().find("shapes/near-0123456789ab")));
 
+    // The pick reads the picture. A shape shows only after the device has compiled its program.
+    const auto points = [&] { return view->shape_runtimes().at(0)->status().state; };
+    REQUIRE(view->shape_runtimes().size() == 1);
+    while (points() == caliper_draw::DrawState::waiting || points() == caliper_draw::DrawState::compiled) draw();
+    REQUIRE(points() == caliper_draw::DrawState::running);
+    draw();
     REQUIRE(rt->pick_scene("world", 0.5f, 0.5f));
-    std::vector<caliper_builder::CommandInvocation> sent;
-    for (int k = 0; k < 8 && sent.empty(); ++k) {
-        draw();
-        sent = rt->take_control_commands();
-    }
+    do draw();
+    while (rt->has_pending_scene_pick());
+    const std::vector<caliper_builder::CommandInvocation> sent = rt->take_control_commands();
     REQUIRE(sent.size() == 1);
     CHECK(sent[0].name == "selection.input");
     CHECK(sent[0].args.at("fields").at("entity") == "shapes/near");
