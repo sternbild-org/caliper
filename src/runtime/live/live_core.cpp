@@ -647,6 +647,8 @@ int attach_url_impl(CaliperCore* core, const std::string& url) {
         return 0;
     }
     std::string err;
+    caliper_live::StreamUrl link;
+    if (caliper_live::parse_stream_url(url, &link, &err)) core->stream_token = link.token;
     std::unique_ptr<caliper_live::NetSource> net =
         caliper_live::open_net_source(url, core->renderer->native_device(), &err, core->live_retention,
                                       core->live_producer_runs);

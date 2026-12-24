@@ -162,6 +162,15 @@ static void view_path(const char* name, std::string* path, int* imported) {
     *imported = 0;
 }
 
+// A text that the script chose, as this program prints it and shows it in its title. A text that holds the
+// token of the stream becomes the fallback, or the address of the stream without one.
+static std::string shown_text(const char* chosen, const char* fallback = "") {
+    const std::string text = chosen ? chosen : "";
+    const auto* net = dynamic_cast<const caliper_live::NetSource*>(caliper_live_stream(g_core));
+    return net && !text.empty() ? net->display_text(text, fallback) : text;
+}
+static constexpr const char* kPrivateText = "(private)";   // in place of the name or the error of a view
+
 static void print_stats(double t) {
     // Per-view counters first: the overall status call below resets the window.
     CaliperLiveStatus st = live_status(0);
@@ -184,10 +193,11 @@ static void print_stats(double t) {
         std::snprintf(buf, sizeof buf,
                       " %s:upd=%llu,seq=%llu,skipped=%llu,dropped=%llu,path=%s,imported=%d,copies=%llu,"
                       "copy_bytes=%llu%s%s",
-                      vs.name, (unsigned long long)vs.window_updates, (unsigned long long)vs.seq,
+                      shown_text(vs.name, kPrivateText).c_str(), (unsigned long long)vs.window_updates,
+                      (unsigned long long)vs.seq,
                       (unsigned long long)vs.skipped, (unsigned long long)vs.client_dropped, path.c_str(),
                       imported, (unsigned long long)vc.total.copies, (unsigned long long)vc.total.bytes,
-                      vs.error[0] ? ",error=" : "", vs.error);
+                      vs.error[0] ? ",error=" : "", shown_text(vs.error, kPrivateText).c_str());
         per += buf;
     }
     // The core's copies per frame and the renderer's frame statistics over the
@@ -309,14 +319,6 @@ static void dump_views() {
 // The stream link without its query (the token), for messages.
 static std::string url_display(const std::string& url) { return url.substr(0, url.find('?')); }
 
-// The session or the script of the attachment, as this program prints it and shows it in its title. A text that
-// holds the token of the stream becomes the address of the stream.
-static std::string shown_name(const char* name) {
-    const std::string text = name ? name : "";
-    const auto* net = dynamic_cast<const caliper_live::NetSource*>(caliper_live_stream(g_core));
-    return net && !text.empty() ? net->display_text(text) : text;
-}
-
 // Attach to --url or --session. 1 ok.
 static int attach_requested() {
     if (!g_opt.url.empty()) return caliper_core_live_attach_url(g_core, g_opt.url.c_str());
@@ -327,7 +329,7 @@ static int attach_requested() {
 static void print_received() {
     const CaliperLiveStatus st = live_status(0);
     std::fprintf(stderr, "[caliper-viewer] received session=%s script=%s pid=%d alive=%d views=%d updates=%llu\n",
-                 shown_name(st.session).c_str(), shown_name(st.script).c_str(), st.client_pid, st.client_alive, st.views,
+                 shown_text(st.session).c_str(), shown_text(st.script).c_str(), st.client_pid, st.client_alive, st.views,
                  (unsigned long long)st.updates);
     static const char* kKind[] = {"none", "heatmap", "image", "points", "series", "histogram"};
     for (int i = 0; i < st.views; ++i) {
@@ -335,9 +337,9 @@ static void print_received() {
         vs.struct_size = sizeof vs;
         if (!caliper_core_live_view_status(g_core, i, &vs)) continue;
         std::fprintf(stderr, "[caliper-viewer] received view=%s kind=%s updates=%llu seq=%llu series=%llu%s%s\n",
-                     vs.name, vs.kind <= 5 ? kKind[vs.kind] : "?", (unsigned long long)vs.updates,
-                     (unsigned long long)vs.seq, (unsigned long long)vs.series_total, vs.error[0] ? " error=" : "",
-                     vs.error);
+                     shown_text(vs.name, kPrivateText).c_str(), vs.kind <= 5 ? kKind[vs.kind] : "?",
+                     (unsigned long long)vs.updates, (unsigned long long)vs.seq, (unsigned long long)vs.series_total,
+                     vs.error[0] ? " error=" : "", shown_text(vs.error, kPrivateText).c_str());
     }
 }
 
@@ -562,7 +564,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     char b[256];
     if (st.attached) {
         std::snprintf(b, sizeof b, "%s: %s (%d)%s", viewer_title.c_str(),
-                      shown_name(st.script && st.script[0] ? st.script : st.session).c_str(),
+                      shown_text(st.script && st.script[0] ? st.script : st.session).c_str(),
                       st.client_pid, !st.client_alive ? " - session ended" : (st.pending ? " - starting" : ""));
     } else {
         std::snprintf(b, sizeof b, "%s: live sessions", viewer_title.c_str());

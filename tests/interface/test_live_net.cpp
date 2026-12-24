@@ -275,10 +275,10 @@ public:
     }
 
     // "world" (add_scene): a scene of the protocol 3.2 draft, 3-D with +z up.
-    void add_scene() {
+    void add_scene(const std::string& name = "world") {
         Json v = Json::object();
         v.set("id", 7);
-        v.set("name", "world");
+        v.set("name", name);
         v.set("kind", CALIPER_NET_KIND_SCENE);
         v.set("sources", Json::array());
         Json sc = Json::object();
@@ -1271,12 +1271,8 @@ TEST_CASE("live/net: a scene view's error clears once an update applies again") 
 // A scene view the core refuses for good (its name is taken by an embed v1.2 view) stops its
 // subscription: the source unsubscribes and drops what still arrives, rather than queueing it
 // until the queue's bound and subscribing again, over and over.
-TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queueing its messages") {
-    std::string no_gpu;
-    CaliperCore* core = net_core(320, 240, &no_gpu);
-    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
-    CoreGuard guard{core};
-    // An embed v1.2 view named "world", from the host's CPU memory.
+// An embed v1.2 view from the host's CPU memory. A stream cannot open a scene with its name.
+static void add_host_view(CaliperCore* core, const std::string& name) {
     std::vector<float> px(4 * 4, 0.5f);
     CaliperTensor t{};
     t.struct_size = sizeof t;
@@ -1289,10 +1285,18 @@ TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queue
     t.device = CALIPER_DEV_CPU;
     CaliperViewDesc vd{};
     vd.struct_size = sizeof vd;
-    vd.name = "world";
+    vd.name = name.c_str();
     vd.tensor = &t;
     vd.vmax = 1.0f;
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1, caliper_core_last_error(core));
+}
+
+TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queueing its messages") {
+    std::string no_gpu;
+    CaliperCore* core = net_core(320, 240, &no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
+    CoreGuard guard{core};
+    add_host_view(core, "world");
     FakeProducer p;
     p.add_scene();
     p.start();
@@ -2709,6 +2713,19 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         p.call([&](FakeProducer& f) { f.send(e); });
         REQUIRE(poll_until(core, [&] { return log.has("the server reported a stream error"); }));
         CHECK_FALSE(log.has(missing));
+    }
+    SUBCASE("the name of a view contains the token") {
+        const std::string name = "view-" + p.token;
+        add_host_view(core, name);   // the core refuses the scene and logs the reason
+        p.auto_attach = true;
+        p.views = Json::array();
+        p.add_scene(name);
+        p.start();
+        REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
+        REQUIRE(poll_until(core, [&] {
+            return std::string(view_status(core, name).error).find("taken") != std::string::npos;
+        }));
+        CHECK(log.has("live: message (private)"));
     }
     SUBCASE("session status and display names through Detach") {
         std::string logged_id, app_name;

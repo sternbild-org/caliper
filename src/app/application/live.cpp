@@ -195,7 +195,7 @@ void CaliperApp::attach_session_now(const std::string& token) {
     if (!make_room_for(token, &previous)) return;
     const int i = sessions_.find(token);
     const caliper_live::SessionEntry* e = i >= 0 ? &sessions_.sessions()[(size_t)i] : nullptr;
-    std::string script = e && !e->script.empty() ? e->script : token;
+    const std::string script = live_display_text(e ? e->script : std::string(), token);
     std::string err;
 #if CALIPER_WITH_BUILDER
     providers_.connect(*session_, live_, program_host_, token);
@@ -211,7 +211,7 @@ void CaliperApp::attach_session_now(const std::string& token) {
 #endif
     caliper_live_views::set_look(live_.core(), house_view_look());
     const auto& st = live_.status();
-    live_script_ = st.script.empty() ? script : st.script;
+    live_script_ = live_display_text(st.script, script);
     live_pid_ = st.pid ? st.pid : (e ? e->pid : 0);
     frame_tick_t_ = 0.0;
     page_ = AppPage::Live;
@@ -329,8 +329,13 @@ void CaliperApp::autoattach() {
     if (!caliper_live::can_attach(e)) return;
     autoattach_pid_ = 0;
     const std::string token = e.session;
-    caliper_host::StderrLine() << "[autoattach] " << token;
-    landing_.log("autoattach", token);
+    // The script chose this ID, and no attached stream gives its display text yet.
+    caliper_live::StreamUrl link;
+    std::string error;
+    caliper_live::parse_stream_url(e.stream_url, &link, &error);
+    const std::string shown = caliper_net::holds_token(token, link.token) ? link.display : token;
+    caliper_host::StderrLine() << "[autoattach] " << shown;
+    landing_.log("autoattach", shown);
     if (!e.stream_url.empty()) attach_stream(e.stream_url);   // a caliper.serve() stream
     else attach_session(token);
 }
@@ -577,7 +582,8 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
 std::string CaliperApp::live_display_text(const std::string& text, const std::string& fallback) const {
     if (auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(live_.core())))
         return net->display_text(text, fallback);
-    return text.empty() ? fallback : text;
+    // A session on this machine has no token of its own, and its script can name a link of a stream.
+    return text.empty() || caliper_net::holds_token(text, {}) ? fallback : text;
 }
 
 // What the live page's controls did (live_controls.h), one stderr line

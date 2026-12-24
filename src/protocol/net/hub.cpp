@@ -727,12 +727,6 @@ bool valid_token(const std::string& t) {
     return true;
 }
 
-bool holds_token(const std::string& text, const std::string& token) {
-    return (!token.empty() && text.find(token) != std::string::npos) ||
-           text.find("?" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos ||
-           text.find("&" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos;
-}
-
 std::string random_token() {
     uint8_t b[24];
     secure_random(b, sizeof b);

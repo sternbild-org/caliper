@@ -144,7 +144,7 @@ struct HubOptions {
     int shutdown_timeout_ms = 10000;   // peer close only, after queued output drains
 
     // Session changes and connection close codes (the CLI prints them).
-    // Null for silence. Excludes tokens (holds_token()) and peer close reasons. Runs on the hub thread.
+    // Null for silence. Excludes tokens (wire.h, holds_token()) and peer close reasons. Runs on the hub thread.
     std::function<void(const std::string&)> log;
 
     // For a server that embeds the hub. The stream is upgraded at
@@ -279,9 +279,6 @@ private:
 
 // A session token by the protocol's rule: 22 to 128 of [A-Za-z0-9_-].
 bool valid_token(const std::string& t);
-// Whether a text repeats this token or holds the token parameter of a link. A script or a peer gives such a
-// text, for example the name of the script. No program prints it, logs it or puts it into a window title.
-bool holds_token(const std::string& text, const std::string& token);
 // 32 characters of base64url from 24 bytes of the system's secure random
 // source (the strength of Python's secrets.token_urlsafe(24)).
 std::string random_token();

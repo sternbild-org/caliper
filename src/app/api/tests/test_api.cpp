@@ -225,7 +225,7 @@ bool viewer_handshake(const std::string& url, std::string* role, std::string* wh
 struct TinyProducer {
     caliper_net::Client c;
     bool open = false, welcomed = false, closed = false;
-    std::string script = "tiny.py";
+    std::string script = "tiny.py", view = "heat";
     int subscribes = 0;
     std::map<uint32_t, Json> subs;   // sub -> resolved data view
     uint64_t seq = 0;
@@ -269,7 +269,7 @@ struct TinyProducer {
                 Json sources = Json::array();
                 sources.push(src);
                 heat.set("id", 1);
-                heat.set("name", "heat");
+                heat.set("name", view);
                 heat.set("kind", (int)CALIPER_NET_KIND_HEATMAP);
                 heat.set("sources", sources);
                 views.push(heat);
@@ -300,7 +300,7 @@ struct TinyProducer {
         for (const auto& kv : subs) {
             wire::Snapshot s;
             s.sub = kv.first;
-            s.view = "heat";
+            s.view = view;
             s.seq = seq;
             s.kind = CALIPER_NET_KIND_HEATMAP;
             s.data_view = kv.second;
@@ -1906,6 +1906,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     if (const char* viewer = std::getenv(caliper_env::kTestViewerExe); viewer && *viewer) {
         TinyProducer prod;
         prod.script = "run-" + person + ".py";   // a script can repeat the token in its name
+        prod.view = "heat-" + person;            // and in the name of a view
         REQUIRE(prod.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person));
         while (!prod.welcomed && !prod.closed) prod.pump(10);
         REQUIRE(prod.welcomed);
@@ -1916,7 +1917,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         Proc v;
         REQUIRE(v.start(viewer, {"--headless", "--url", "-", "--stats", "--data-dir", t.str("viewer-data"), "--dump-dir", dump},
                         {}, "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person + "\n"));
-        const std::string heat = dump + "/heat.json";
+        const std::string heat = dump + "/" + prod.view + ".json";
         while (!fs::exists(heat) && !v.exited() && !prod.closed) {
             prod.pump(5);
             v.read_some(0);
@@ -1932,9 +1933,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         CHECK(v.text.find(person) == std::string::npos);
         CHECK(v.text.find("received session=tiny-producer script=ws://127.0.0.1:" + std::to_string(port) + "/v3/stream ") !=
               std::string::npos);
-        const size_t at = v.text.find("received view=heat kind=heatmap updates=");
-        REQUIRE_MESSAGE(at != std::string::npos, v.text);
-        CHECK(std::atoi(v.text.c_str() + at + std::strlen("received view=heat kind=heatmap updates=")) > 0);
+        const std::string received = "received view=(private) kind=heatmap updates=";
+        const size_t at = v.text.find(received);
+        REQUIRE(at != std::string::npos);
+        CHECK(std::atoi(v.text.c_str() + at + received.size()) > 0);
         CHECK(prod.subscribes >= 1);
         // A bad link fails the viewer, and nothing it prints repeats the token. This token opens nothing.
         const std::string marker = "private_link_fixture_0123456789";

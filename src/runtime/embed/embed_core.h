@@ -148,10 +148,11 @@ struct CaliperCore {
         uint64_t frames = 0, window_frames = 0;
     } copy_stats;
 
-    void log(int level, const std::string& msg) {
-        if (log_fn) log_fn(userdata, level, msg.c_str());
-        else std::fprintf(stderr, "[embed] %s\n", msg.c_str());
-    }
+    // The token of the last attached stream, which no log line holds. A script chooses the names of its
+    // views and its session ID, and a line can repeat them.
+    std::string stream_token;
+
+    void log(int level, const std::string& msg);
     void fail(const std::string& why) { last_error = why; log(2, why); }
 };
 

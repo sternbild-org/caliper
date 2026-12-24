@@ -39,6 +39,8 @@ _GPU_SUITES = frozenset({
     "test_scene_app.py",
     "test_scene_events.py",
     "test_scene_pieces_app.py",
+    # A hidden-app suite for each renderer of the app.
+    "test_stream_list_app.py",
 })
 _GPU_CASES = frozenset({
     ("test_watch.py", "test_watch_registers_produces_and_removes"),
