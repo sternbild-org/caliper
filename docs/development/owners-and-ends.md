@@ -85,7 +85,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Stream in shared memory | The script | The removal of its row from the control table and of its segment name | A killed script removes nothing. The next session list removes the names when the owner is proved dead. |
 | Stream discovery record | The script (`StreamFile` in `sdk/python/caliper/_net.py`) | The removal of the file | A reader lists a record only while its owner lives: by the owner lock on Linux, by the process ID and the start time on macOS. |
 | Viewer attachment to a run | The person through `app.detach` in the app window or the browser session | A `run` event with `attached` false and `end` normal. The network source sends BYE `normal` with 1000. | The frame thread releases the views and joins the source. The script continues. |
-| Event stream of a session | The session | The `session` event. A reader that waited before the close reads each job end and this event. A read after it answers `command.shutdown`. | None |
+| Event stream of a session | The session | The `session` event. From the start of the close until the release of the session, a reader whose filter takes this event gets each job end and this event in one answer. A read after it answers `command.shutdown`. A bounded read answers at its time with the events of that moment. | None |
 
 ## Connections
 

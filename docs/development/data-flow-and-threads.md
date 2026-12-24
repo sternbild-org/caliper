@@ -113,7 +113,9 @@ After that it requests the end of each open command job, thus the worker starts 
 A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
 A job past its commit point keeps its worker legs, because the drain does no file access.
 The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.
-The event seals the ring. The app draws frames until that event, then it releases the workspace.
+The event seals the ring and releases each reader that waits. The queue is shut down when that drain is done.
+This order has a reason: a thread that finds the queue shut down can release the session, thus the readers must have the end before that.
+The app draws frames until the queue is shut down, then it releases the workspace.
 The next workspace opens its files only after the previous session releases its lock.
 A thread outside the session sequence submits the close and waits for the owner.
 [Owners and Ends](owners-and-ends.md) lists each owner and its end statement.
