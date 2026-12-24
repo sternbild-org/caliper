@@ -5,6 +5,7 @@
 #include "app/builder/chat_pane.h"
 #include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
+#include "app/pages/page_capture.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stream_attach.h"
 #include "compute/live/live_source.h"
@@ -348,7 +349,7 @@ void CaliperApp::wait_for_frame_tick() {
 // under the same page bar and status bar. Home goes to the landing with
 // the session still attached; Detach ends the attachment. Both act after
 // the frame.
-void CaliperApp::draw_live_page() {
+void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
     const auto& st = live_.status();
     bool go_back = false;
     bool detach = false;
@@ -482,28 +483,32 @@ void CaliperApp::draw_live_page() {
     // shows through on this page (and the reverse). The views tile the
     // work area the bars leave this frame.
     const ImRect area = caliper_host::work_area();
-    caliper_host::dock_space_over_work_area(ImGui::GetID("caliper_live_dockspace"),
-                                            ImGuiDockNodeFlags_PassthruCentralNode);
-    // The selection's details take a pane at the right edge while a
-    // selection has them; the views tile what is left.
-    float views_w = area.GetWidth();
-    if (rc && rc->details()) {
-        const float pane_w = std::floor(std::min(380.0f, area.GetWidth() * 0.4f));
-        views_w -= pane_w;
-        ImGui::SetNextWindowPos(ImVec2(area.Min.x + views_w, area.Min.y));
-        ImGui::SetNextWindowSize(ImVec2(pane_w, area.GetHeight()));
-        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                                       ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("##caliper_live_selection", nullptr, flags)) {
-            const caliper_live::LinkedSelection* sel = rc->details();
-            sternbild::pane_header("Selection", sel->space.c_str(), nullptr, false);
-            caliper_live::draw_selection_details(*rc, look);
+    {
+        // What the script shows. The launch log, the bars, the tray and the chat stay out of a page capture.
+        caliper_host::PageCapture::Scope content(capture);
+        caliper_host::dock_space_over_work_area(ImGui::GetID("caliper_live_dockspace"),
+                                                ImGuiDockNodeFlags_PassthruCentralNode);
+        // The selection's details take a pane at the right edge while a
+        // selection has them; the views tile what is left.
+        float views_w = area.GetWidth();
+        if (rc && rc->details()) {
+            const float pane_w = std::floor(std::min(380.0f, area.GetWidth() * 0.4f));
+            views_w -= pane_w;
+            ImGui::SetNextWindowPos(ImVec2(area.Min.x + views_w, area.Min.y));
+            ImGui::SetNextWindowSize(ImVec2(pane_w, area.GetHeight()));
+            const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                           ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                                           ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
+            if (ImGui::Begin("##caliper_live_selection", nullptr, flags)) {
+                const caliper_live::LinkedSelection* sel = rc->details();
+                sternbild::pane_header("Selection", sel->space.c_str(), nullptr, false);
+                caliper_live::draw_selection_details(*rc, look);
+            }
+            ImGui::End();
         }
-        ImGui::End();
+        live_.draw(area.Min.x, area.Min.y, views_w, area.GetHeight(),
+                   ImGui::GetIO().DisplayFramebufferScale.x);
     }
-    live_.draw(area.Min.x, area.Min.y, views_w, area.GetHeight(),
-               ImGui::GetIO().DisplayFramebufferScale.x);
     caliper_alive::draw_host_launch_log_overlay(area);
 
     if (detach) pending_detach_ = true;
