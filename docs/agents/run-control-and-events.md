@@ -105,7 +105,7 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. A move of the cursor by play or by a new live step adds no event.
 
-A `pick`, `select`, `control` or `state` event names in `instrument` the instrument of its panel, control or state, because two shown instruments can use the same IDs. The key is absent for a blueprint without a saved instrument, for a parameter, action or pause of the run, and for a live view outside a blueprint.
+A `pick`, `select`, `control` or `state` event names in `instrument` the instrument of its panel, control or state, because two shown instruments can use the same IDs. The key is absent for a blueprint without a saved instrument, for a parameter, action or pause of the run, and for a stream outside a blueprint.
 
 A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. The session also reports each accepted parameter, action or pause command from an agent, an outside client or a viewer.
 

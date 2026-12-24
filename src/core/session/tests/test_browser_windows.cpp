@@ -22,15 +22,15 @@ namespace {
 std::string instrument(const std::string& title, const std::string& source, double level) {
     return "caliper_blueprint = 4\n[instrument]\ntitle = \"" + title + "\"\n[[source]]\nid = \"data\"\ncatalog = \"" +
            source + "\"\n[[state]]\nid = \"level\"\ntype = \"number\"\ndefault = " + std::to_string(level) +
-           "\nmin = 0.0\nmax = 1.0\n[[panel]]\nid = \"chart\"\nprimitive = \"series\"\nbind = { y = \"data\" }\n";
+           "\nmin = 0.0\nmax = 1.0\n" + panel_text("chart", "series", "y = \"data\"");
 }
 
 // Two instruments with the same input and panel IDs. Only the start values differ.
 std::string inputs(const std::string& title, double level) {
     return "caliper_blueprint = 4\n[instrument]\ntitle = \"" + title + "\"\n[[state]]\nid = \"level\"\ntype = \"number\"\n"
            "default = " + std::to_string(level) + "\nmin = 0.0\nmax = 1.0\n[[control]]\nid = \"gain\"\nkind = \"slider\"\n"
-           "bind = \"value\"\noptions = { min = 0, max = 10, value = 2 }\n[[panel]]\nid = \"world\"\nprimitive = \"scene\"\n"
-           "bind = { scene = \"live:model\" }\n";
+           "bind = \"value\"\noptions = { min = 0, max = 10, value = 2 }\n" +
+           panel_text("world", "scene", "scene = \"live:model\"");
 }
 
 // A run that keeps the arguments of each evaluation.
