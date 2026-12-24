@@ -44,12 +44,12 @@ import numpy as np
 
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data
-from mnist_exemplars import decode_values
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
 from app_wait import AppWaits
+from panel_values import decode_values
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))

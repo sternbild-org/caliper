@@ -30,7 +30,7 @@ import numpy as np
 from agent_instrument import Fail, Mcp, ROOT, Session
 from platforms.desktop import AppLog, NoGpu, check_gpu
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
-from mnist_exemplars import decode_values
+from panel_values import decode_values
 from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
