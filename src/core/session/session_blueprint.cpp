@@ -142,6 +142,9 @@ CommandOutput Session::Impl::no_open_blueprint() {
 
 CommandOutput Session::Impl::blueprint_new(const CommandContext& ctx) {
     std::lock_guard<std::mutex> lock(doc_mutex);
+    const auto expected = ctx.invocation.expected_document;
+    if (expected && *expected != (doc ? doc->id : 0))
+        return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
     Document next;
     next.id = next_doc++;
     next.blueprint = new_blueprint_from_args(ctx.invocation.args);

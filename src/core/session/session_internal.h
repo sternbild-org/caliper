@@ -178,7 +178,19 @@ struct PreviewEntry {
     Error conflict;
 };
 
+struct PreviewPage;
+struct PageInputs;
+struct PageUpdates;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
+struct PageCursor;
+
+// The blueprint that the window of the app shows: the open one, or while a staged one waits for its
+// check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
+struct ShownDocument {
+    std::shared_ptr<const Document> doc;
+    const blueprint::Blueprint* blueprint = nullptr;
+    std::optional<std::string> instrument;
+};
 
 struct Session::Impl {
     // Declared first, so that it outlives the journal that feeds it.
@@ -199,7 +211,7 @@ struct Session::Impl {
     std::unique_ptr<caliper_workspace::WorkspaceLock> checkpoint_owner;
     std::unique_ptr<LoaderStore> store;
     std::shared_ptr<LoaderCatalogProvider> provider;
-    std::unique_ptr<Catalog> catalog;
+    std::shared_ptr<Catalog> catalog;
     DataSources sources;  // of the kinds the app serves
     std::unique_ptr<CommandJournal> journal;
     mutable std::mutex host_mutex;
@@ -268,6 +280,8 @@ struct Session::Impl {
     // and the note of the invocation the policy decided last, which the
     // registry asks for next.
     mutable std::mutex perm_mutex;
+    mutable std::shared_ptr<const FramePermissions> permission_frame;
+    std::shared_ptr<const FramePermissions> read_permissions() const;
     AgentPermissionsFile perms;
     AgentPermissionsFile saved;  // what the file holds, as last read or written
     std::string save_error;      // why the last save failed; "" after a successful one
@@ -334,12 +348,37 @@ struct Session::Impl {
     static bool instrument_saved(const std::filesystem::path& root, const std::string& id);
     static std::string default_save_id(const std::filesystem::path& root, const Document& d);
     CommandOutput panel_render(const CommandContext& ctx);
-    // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the app's
-    // panel notices (Session::set_page_notices).
+    // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the
+    // panel notices of the instrument page (Session::note_page_command).
     CommandOutput page_snapshot(const CommandContext& ctx);
     CommandOutput saved_page_snapshot(const CommandContext& ctx);
-    std::shared_ptr<PageSnapshotCache> page_snapshots;
-    std::function<std::map<std::string, SnapshotNotice>()> page_notices;
+    ShownDocument shown_document();
+    void select_document(PageSnapshotCache& cache, const ShownDocument& shown);
+    PageRead read_page(PageSnapshotCache& cache, const ShownDocument& shown, const PageCursor& page,
+                       std::shared_ptr<PageInputs>& slots, const FrameGraph* graph = nullptr);
+    // The frame snapshot (frame_snapshot.h): the reading of the shown instrument at the cursor of the
+    // session, with what it keeps between frames, and the last published object. Session sequence only.
+    std::shared_ptr<const FrameSnapshot> publish_frame();
+    std::weak_ptr<PageUpdates> page_updates;
+    void end_page_updates();
+    std::shared_ptr<PageSnapshotCache> published_pages, staged_pages;
+    std::shared_ptr<PageInputs> staged_inputs;
+    // Only the local preview.diff selects a page. Closing or replacing that
+    // version releases the selection without extending the preview's idle period.
+    std::weak_ptr<const blueprint::Blueprint> window_file;
+    std::shared_ptr<PageSnapshotCache> file_pages;
+    std::shared_ptr<PageInputs> file_inputs;
+    std::weak_ptr<const Preview> window_preview;
+    std::shared_ptr<PageSnapshotCache> preview_pages;
+    std::shared_ptr<PageInputs> preview_inputs;
+    std::shared_ptr<const PreviewPage> publish_preview(const ShownDocument& shown, const FrameGraph& graph);
+    std::shared_ptr<const EvaluationFrame> evaluations_of(const PageRead& page);
+    std::shared_ptr<const FrameSnapshot> published;
+    std::shared_ptr<PageSnapshotCache> page_snapshots, saved_pages;
+    std::shared_ptr<PageInputs> page_inputs, saved_inputs;
+    std::map<std::string, SnapshotNotice> page_notices;
+    std::uint64_t notice_document = 0;
+    std::string notice_run, notice_attachment;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);
     CommandOutput events_wait(const CommandContext& ctx);
@@ -368,14 +407,13 @@ struct Session::Impl {
     struct LoaderWork;
     CommandOutput loader_job(const CommandContext&, CommandOutput (LoaderWork::*)(const CommandInvocation&), bool);
     static nlohmann::json run_outputs(const RunResult& r);
-    std::map<std::string, std::vector<std::string>> outputs_by_loader();
     CommandOutput catalog_list(const CommandContext& ctx);
     CommandOutput catalog_describe(const CommandContext& ctx);
     CommandOutput catalog_sample(const CommandContext& ctx);
     CommandOutput data_query(const CommandContext& ctx);
     static UndoRecord made_loaders_undo(std::vector<MadeLoader> made);
     CommandOutput data_import(const CommandContext& ctx);
-    nlohmann::json loader_summary(const LoaderRecord& r,
+    nlohmann::json loader_summary(const StoreWriter::LoaderGet& got,
                                   const std::map<std::string, std::vector<std::string>>& outputs);
     CommandOutput loader_list(const CommandContext& ctx);
     CommandOutput loader_describe(const CommandContext& ctx);
@@ -440,6 +478,8 @@ struct Session::Impl {
     bool runs_python(const CommandInvocation& inv);
     bool python_approved(const CommandInvocation& inv);
     bool is_bound(const std::string& key);
+    bool offers_rules(const CommandInvocation& parked);
+    std::shared_ptr<const FrameApprovals> read_approvals();
     bool python_pending(const std::string& key);
     std::string rule_agent(AgentPrincipal who) const;
     AgentMode mode_of(AgentPrincipal who) const;

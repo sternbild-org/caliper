@@ -9,7 +9,7 @@ namespace caliper_host {
 
 bool handle_instrument_keys(const caliper_builder::blueprint::Blueprint& blueprint, BlueprintLiveHost& host) {
     (void)blueprint;
-    if (host.values && host.history) host.values->set_cursor(host.history->cursor());
+    if (!host.frame && host.values && host.history) host.values->set_cursor(host.history->cursor());
     return false;
 }
 

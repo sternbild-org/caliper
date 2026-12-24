@@ -141,12 +141,12 @@ CommandResult send(Session& s, const std::string& name, json args, CommandOrigin
 // the person, and returns the result.
 json approved(Session& s, const std::string& name, json args, CommandOrigin origin = CommandOrigin::ui) {
     const CommandResult r = send(s, name, std::move(args), origin, "");
-    INFO(name << " answered " << (r.ok ? r.result.dump() : r.error.code + ": " + r.error.message));
+    INFO(name << " answered " << (r.ok ? r.result().dump() : r.error.code + ": " + r.error.message));
     REQUIRE(r.error.code == "command.needs_approval");
     const CommandResult done = s.registry().approve(r.approval);
     INFO(name << " after approval: " << done.error.code << ": " << done.error.message);
     REQUIRE(done.ok);
-    return done.result;
+    return done.result();
 }
 
 // A managed run that runs, as the fake runner lists it.
@@ -302,7 +302,7 @@ TEST_CASE("runner commands: approval.decide approves or denies a start's card, f
 
     const CommandResult decided = send(*f.s, "approval.decide", approve, CommandOrigin::ui, "");
     REQUIRE(decided.ok);
-    CHECK(decided.result == approve);
+    CHECK(decided.result() == approve);
     f.s->queue().drain();
     CHECK(f.runner.starts.size() == 1);
     const std::optional<CommandResult> outcome = f.s->queue().approval_outcome(parked.approval);
@@ -383,14 +383,14 @@ TEST_CASE("runner commands: the side chat's commands run from origin ui only, th
     // result passes its schema (open_session checks results).
     CommandResult r = send(*f.s, "chat.get", {{"since", 2}}, CommandOrigin::ui, "");
     REQUIRE(r.ok);
-    CHECK(r.result["items"][0]["text"] == "hi");
+    CHECK(r.result()["items"][0]["text"] == "hi");
     r = send(*f.s, "chat.send", {{"text", "hi"}}, CommandOrigin::ui, "");
     REQUIRE(r.ok);
-    CHECK(r.result == json{{"state", "running"}});
+    CHECK(r.result() == json{{"state", "running"}});
     r = send(*f.s, "chat.cancel", json::object(), CommandOrigin::ui, "");
-    CHECK(r.result == json{{"state", "cancelling"}});
+    CHECK(r.result() == json{{"state", "cancelling"}});
     r = send(*f.s, "chat.answer", {{"item", 4}, {"option", "allow"}}, CommandOrigin::ui, "");
-    CHECK(r.result == json{{"item", 4}, {"answer", "Allow"}});
+    CHECK(r.result() == json{{"item", 4}, {"answer", "Allow"}});
     r = send(*f.s, "chat.answer", {{"item", 4}, {"option", "never"}}, CommandOrigin::ui, "");
     CHECK(r.error.code == "acp.unknown_option");
     CHECK(r.error.where == "args.option");

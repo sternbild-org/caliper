@@ -137,7 +137,8 @@ def test_capture_comes_back_as_an_image(run_agent, caliper):
     shown = next(u for u in updates if u["sessionUpdate"] == "tool_call_update" and u["toolCallId"] == "toolu_cap"
                  and u.get("status") == "completed")
     assert any(c["type"] == "content" and c["content"]["type"] == "image" for c in shown["content"])
-    assert caliper.calls[0]["path"] == "/v0/capture.png"
+    assert json.loads(results[0]["content"][0]["text"])["unsettled"] == ["plot"]
+    assert caliper.calls[0]["path"] == "/v0/commands/capture.frame"
 
 
 def test_cache_fields_across_two_turns(run_agent, tmp_path):

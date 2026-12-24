@@ -86,7 +86,7 @@ TEST_CASE("invocations submitted from several threads run in order on the draini
         for (int i = 0; i < kEach; ++i) {
             const CommandResult r = futures[t][i].get();
             REQUIRE(r.ok);
-            CHECK(r.result["n"] == t * 1000 + i);
+            CHECK(r.result()["n"] == t * 1000 + i);
         }
         // Each thread's invocations ran in the order it submitted them.
         for (const int n : ran)
@@ -137,7 +137,7 @@ TEST_CASE("an approval request returns its ID before a decision from another thr
     ui.join();
     CHECK(deletes == 0);
     queue.drain();
-    CHECK(answer.get().result.at("deleted") == true);
+    CHECK(answer.get().result().at("deleted") == true);
     CHECK(deletes == 1);
     CHECK(queue.approval_outcome(asked.approval)->ok);
     auto late = queue.deny(asked.approval);
@@ -200,6 +200,37 @@ TEST_CASE("each reply of a worker reaches the drain while another thread waits f
 
     queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
     CHECK(legs == 0);
+}
+
+TEST_CASE("the queue numbers each completed command except a read") {
+    CommandRegistry registry;
+    CommandQueue* drain = nullptr;
+    std::uint64_t seen = 0;
+    const auto look = [&](const CommandContext&) {
+        seen = drain->completed();
+        return CommandOutput::ok(json::object());
+    };
+    REQUIRE(registry.add(descriptor("toy.noop"), look).ok());
+    CommandQueue queue(registry);
+    drain = &queue;
+    auto first = queue.submit(inv("toy.noop"));
+    auto refused = queue.submit(inv("toy.missing"));
+    // events.wait has the effect `read` in the command table, also when this registry refuses it.
+    auto read = queue.submit(inv("events.wait"));
+    auto last = queue.submit(inv("toy.noop"));
+    CHECK(queue.completed() == 0);
+    queue.drain(1);
+    CHECK(seen == 0);   // The number grows at the end of the command.
+    CHECK(queue.completed() == 1);
+    queue.drain();
+    CHECK(first.get().completed == 1);
+    const auto failure = refused.get();
+    CHECK_FALSE(failure.ok);
+    CHECK(failure.completed == 2);
+    CHECK(read.get().completed == 0);
+    CHECK(last.get().completed == 3);
+    CHECK(seen == 2);
+    CHECK(queue.completed() == 3);
 }
 
 TEST_CASE("peek tells what drain runs next without running it") {

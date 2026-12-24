@@ -842,6 +842,7 @@ effect = "read"
 mutates = false
 destructive = false
 frame_thread = false
+job = "always"
 brief = "Reads sample rows or tensor slice values and summary statistics from a catalog source."
 summary = """\
     Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up \
@@ -2233,16 +2234,25 @@ examples = ['''{}''']
 [[commands]]
 name = "capture.frame"
 effect = "read"
+callers = ["viewer", "session"]
 mutates = false
 destructive = false
 frame_thread = true
 # All clients can read the frame at this barrier.
 barrier = true
-brief = "Captures the current Caliper App window frame and returns it as a PNG image."
+brief = "Returns the current instrument page as a PNG image."
 summary = """\
-    Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before \
-    any later command. It changes nothing."""
-result = '''{"$use": "png"}'''
+    Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the \
+    content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame \
+    after all earlier commands and before any later command. The unsettled list names panels that still need data \
+    or show an earlier result in this frame. The command does not wait for updates."""
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["png_base64", "width", "height", "unsettled"],
+  "properties": {
+    "png_base64": {"type": "string", "description": "The PNG image, base64-encoded."},
+    "width": {"type": "integer", "description": "The image width in pixels."},
+    "height": {"type": "integer", "description": "The image height in pixels."},
+    "unsettled": {"type": "array", "items": {"type": "string"}, "description": "IDs of panels that need data or show an earlier result."}}}'''
 examples = ['''{}''']
 
 # control (design/instruments.md)
@@ -3853,10 +3863,13 @@ summary = """\
     Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open \
     blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its \
     states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the \
-    cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. Each part has \
-    a version; pass the versions you have as known_blueprint and known_frame, and a part that did not change is \
-    left out. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the \
-    latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, \
+    cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each \
+    panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the \
+    versions you have as known_blueprint and known_frame. The response omits each part that did not change. With \
+    follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for \
+    session close. With known_completed too, it also answers after each later command, without the frame part when \
+    the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows \
+    the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, \
     open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, \
     without values, picks, cursor, resources or run. It changes nothing."""
 args = '''
@@ -3865,16 +3878,19 @@ args = '''
     "instrument": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it."},
     "known_blueprint": {"type": "string", "maxLength": 64, "description": "The version of the blueprint part you have, from an earlier answer."},
     "known_frame": {"type": "string", "maxLength": 64, "description": "The version of the frame part you have, from an earlier answer."},
+    "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once."},
+    "known_completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The completed field of your last answer. With follow, the request also answers when the session completed a later command."},
     "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
       "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false,
-  "required": ["instrument", "open_in_app", "blueprint_version", "frame_version"],
+  "required": ["instrument", "open_in_app", "blueprint_version", "frame_version", "completed"],
   "properties": {
     "instrument": {"type": "string", "description": "The open instrument's id; empty for an unsaved blueprint."},
     "open_in_app": {"type": "boolean", "description": "Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument."},
     "blueprint_version": {"type": "string", "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open."},
     "frame_version": {"type": "string", "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open."},
+    "completed": {"type": "integer", "minimum": 0, "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number."},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {
@@ -3919,3 +3935,46 @@ result = '''
   "properties": {
     "closing": {"type": "boolean", "description": "True when this command started the close. False when a close was already in progress."}}}'''
 examples = ['''{}''']
+
+# The click and the selection of the person in the page.
+[[commands]]
+name = "annotation.pick"
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Reports a click on a plot annotation."
+summary = """\
+    Sends one pick event with the annotation id and the position in plot coordinates. The panel keeps its selection."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["panel", "id", "x", "y"],
+  "properties": {
+    "panel": {"$use": "id", "description": "The panel that contains the annotation."},
+    "id": {"$use": "id", "description": "The annotation that the person clicked."},
+    "x": {"type": "number", "description": "The horizontal position in data units."},
+    "y": {"type": "number", "description": "The vertical position in data units."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
+examples = ['''{"panel": "loss", "id": "peak", "x": 5, "y": 1.25}''']
+
+[[commands]]
+name = "selection.input"
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Reports the selection from the displayed panel."
+summary = """\
+    Records the fields of a pick from the displayed frame. A later source update cannot change the pick."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["panel", "kind", "fields"],
+  "properties": {
+    "panel": {"$use": "id", "description": "The panel that received the input."},
+    "kind": {"type": "string", "enum": ["pick", "select"], "description": "The type of selection event."},
+    "view": {"type": "string", "description": "The name of the stream."},
+    "fields": {"description": "The event fields from the displayed frame."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
+examples = ['''{"panel": "world", "kind": "pick", "fields": {"entity": "terrain", "index": 3}}''']

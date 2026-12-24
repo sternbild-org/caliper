@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace caliper_builder {
 
@@ -84,9 +85,12 @@ public:
     CommandQueue& operator=(const CommandQueue&) = delete;
 
     std::future<CommandResult> submit(CommandInvocation invocation);
+    // A window gesture with several immediate edits occupies one queue position.
+    // Each edit goes through the registry. A refusal rolls back the gesture.
+    std::future<CommandResult> submit_edits(std::vector<CommandInvocation> edits);
     // A headless owner runs the earlier work first. A frame takes the next turn, but not for its own readback.
     CommandResult invoke(CommandInvocation invocation);
-    void bind_to_current_thread(std::function<bool()> frame_ready = {});
+    void bind_to_current_thread(std::function<bool(CommandOrigin)> frame_ready = {});
     // A headless server with blocking clients needs an independent drain.
     void start_headless(std::function<void()> after_drain = {});
     // A token is available only inside a queue item on this sequence.
@@ -94,12 +98,18 @@ public:
     void check_sequence() const;
     // A local job wait reads the drain's records and can pump its replies.
     bool can_follow_job() const;
+    // A blocking client can wait for a reply only if a separate thread owns the drain.
+    bool has_independent_drain() const;
     // The caller can subscribe when it submits, before a fast job can finish.
     std::future<CommandResult> submit_following(CommandInvocation invocation);
     void post_reply(std::function<void()> reply);
     void job_ended(std::uint64_t job, const CommandResult& result);
     // A headless drain has no frame clock. Wait for work between replies.
     void wait_for_work();
+    // The number of the last completed command that is not a read (CommandResult::completed). A read does
+    // not count, because page.snapshot is a read and would end its own wait. Only the drain changes it, and
+    // the session reads it on the same sequence.
+    std::uint64_t completed() const { return completed_; }
     // Checkpoint only after a whole item, including its history and follow-ups.
     void on_applied(std::function<void(const DrainToken&)> applied) { applied_ = std::move(applied); }
     void on_close(CloseSteps steps) { steps_ = std::move(steps); }
@@ -136,6 +146,7 @@ private:
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;
+        std::vector<CommandInvocation> edits;
         std::string approval;
         std::promise<CommandResult> promise;
         bool follow = false;
@@ -159,12 +170,13 @@ private:
     DrainToken token_;
     std::thread headless_;
     bool draining_ = false;
-    std::function<bool()> frame_ready_;
+    std::function<bool(CommandOrigin)> frame_ready_;
     std::deque<Item> items_;
     // Each condition has its own variable, thus a wakeup cannot go to a thread that waits for the other.
     std::condition_variable work_changed_;   // An item waits, or the queue is shut down.
     std::condition_variable close_changed_;  // The queue is shut down.
     std::function<void(const DrainToken&)> applied_;
+    std::uint64_t completed_ = 0;
     CloseSteps steps_;
     // Only the drain resolves a job. A submission can have one local follower.
     std::map<std::uint64_t, std::promise<CommandResult>> followers_;

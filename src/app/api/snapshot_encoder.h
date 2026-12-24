@@ -1,9 +1,8 @@
 #pragma once
 // ============================================================================
 // snapshot_encoder.h: the writer of deferred command results (caliper_builder::DeferredResult), which
-// page.snapshot gives so that the frame thread never writes the browser's instrument page snapshot as
-// JSON. One long-lived thread writes them, off the frame thread and off the hub's thread, which carries
-// the live streams.
+// page.snapshot and capture.frame give to the transport. One thread writes page JSON and encodes
+// captured pixels. Each capture has its own slot because its pixels belong to one barrier.
 //
 // The writer keeps one slot for each browser session: at most one write running and one waiting. A
 // newer result of the same session replaces the waiting one, and the request that waited for the
@@ -54,7 +53,7 @@ private:
     std::shared_ptr<State> state_;
 };
 
-// The slot of an invocation: its browser session, else a slot of its own.
+// Only page snapshots of the same browser session share a slot.
 std::string snapshot_slot(const caliper_builder::CommandInvocation& invocation);
 
 }  // namespace caliper_api

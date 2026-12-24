@@ -37,6 +37,7 @@ add_library(caliper_builder_session STATIC
     panel_snapshot.cpp
     page_snapshot.cpp
     session_page_snapshot.cpp
+    shown_panel.cpp
     program_commands.cpp
     piece_commands.cpp
     piece_library.cpp
@@ -127,6 +128,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_panel_data_viewer.cpp
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
+        tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
         "${_caliper_repo_root}/tests/commands/test_command_server.cpp"
         tests/test_acceptance.cpp

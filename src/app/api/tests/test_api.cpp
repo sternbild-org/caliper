@@ -630,6 +630,8 @@ struct FakePending final : caliper_api::PendingCommand {
     std::string text;
     bool ready() override { return release->load(); }
     std::string envelope() override { return text; }
+    std::uint64_t completed() const override { return number; }
+    std::uint64_t number = 0;
 };
 
 // Records what reaches the command layer and answers each command with its
@@ -656,6 +658,7 @@ struct FakeGateway final : caliper_api::CommandGateway {
         env.set("result", result);
         p->text = env.dump();
         std::lock_guard<std::mutex> g(mu);
+        p->number = r.name == "events.wait" ? 0 : requests.size() + 1;
         requests.push_back(std::move(r));
         threads.push_back(std::this_thread::get_id());
         return p;
@@ -856,9 +859,15 @@ TEST_CASE("api: the viewer token passes only the blueprint page and the page's r
         CAPTURE(path);
         CHECK(check(req("POST", path, {as_viewer, json, len}), kToken, true, vt).status == 403);
     }
-    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/capture.png", "/v0/commands", "/v0/approvals/ap-1"}) {
+    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/approvals/ap-1"}) {
         CAPTURE(path);
         CHECK(check(req("GET", path, {as_viewer}), kToken, true, vt).status == 403);
+    }
+    for (const auto& request : {req("GET", "/v0/capture.png", {as_viewer}),
+                                req("POST", "/v0/commands/capture.frame", {as_viewer, json, len})}) {
+        const auto capture = check(request, kToken, true, vt);
+        CHECK(capture.status == 0);
+        CHECK(capture.origin == "viewer");
     }
     // The session token's commands run as api, a claim of viewer included.
     const auto auth = std::make_pair(std::string("authorization"), "Bearer " + kToken);
@@ -886,7 +895,7 @@ TEST_CASE("api: the viewer token passes only the blueprint page and the page's r
 namespace {
 
 const std::string kLaunch = "api_launch_code-0123456789abcdefgh";    // the link's launch code
-const std::string kSession = "api_session_token-0123456789abcdef";   // the browser session token
+const std::string kSession = "api_session_token-0123456789abcdef";   // the browser access token
 const std::string kAsset = "api_asset_token-0123456789abcdefghi";     // its asset token
 
 // The commands of the app's own instrument page, Runs panel, project tabs and
@@ -984,7 +993,7 @@ TEST_CASE("api: the launch code opens only the page and its exchange") {
                 with_viewer).status == 403);
 }
 
-TEST_CASE("api: the browser session token runs only the commands of the person's own instrument page, Runs panel, tabs and cards") {
+TEST_CASE("api: the browser access token runs only the commands of the person's own instrument page, Runs panel, tabs and cards") {
     using caliper_api::check;
     const caliper_api::TokenTable t = browser_tokens();
     const auto as_session = std::make_pair(std::string("authorization"), "Bearer " + kSession);
@@ -1002,10 +1011,16 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
     for (const char* name : {"blueprint.set_text", "blueprint.new", "panel.create", "layout.lock", "camera.save",
                              "instrument.save", "instrument.remove", "loader.run", "data.import", "data.query",
                              "catalog.sample", "piece.save", "history.undo", "history.list", "intervene.set",
-                             "trace.run", "patch.sweep", "capture.frame", "app.launch", "app.stop_instrument",
+                             "trace.run", "patch.sweep", "app.launch", "app.stop_instrument",
                              "review.status", "camera.set", "provenance.approve"}) {
         CAPTURE(name);
         CHECK(check(req("POST", std::string("/v0/commands/") + name, {as_session, json, len}), t, true).status == 403);
+    }
+    for (const auto& request : {req("GET", "/v0/capture.png", {as_session}),
+                                req("POST", "/v0/commands/capture.frame", {as_session, json, len})}) {
+        const auto capture = check(request, t, true);
+        CHECK(capture.status == 0);
+        CHECK(capture.origin == "ui");
     }
     // It reads a card's outcome and the page, and ends its session.
     CHECK(check(req("GET", "/v0/approvals/ap-1", {as_session}), t, true).status == 0);
@@ -1014,7 +1029,7 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
     CHECK(end.status == 0);
     CHECK(end.session_credential == kSession);
     CHECK(check(req("POST", "/v0/session", {as_session}), t, true).status == 403);
-    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/capture.png", "/v0/commands", "/v0/blueprint/caliper-views.js"}) {
+    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/blueprint/caliper-views.js"}) {
         CAPTURE(path);
         CHECK(check(req("GET", path, {as_session}), t, true).status == 403);
     }
@@ -1031,6 +1046,44 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
     }
     CHECK(check(req("GET", "/v0/blueprint?token=" + kAsset), t, true).status == 403);
     CHECK(check(req("POST", "/v0/commands/panel.data", {{"authorization", "Bearer " + kAsset}, json, len}), t, true).status == 403);
+}
+
+TEST_CASE("api: only a browser session can send the context of a control") {
+    using caliper_api::check;
+    const caliper_api::TokenTable t = browser_tokens();
+    const auto as_session = std::make_pair(std::string("authorization"), "Bearer " + kSession);
+    const auto as_api = std::make_pair(std::string("authorization"), "Bearer " + kToken);
+    const auto json = std::make_pair(std::string("content-type"), std::string("application/json"));
+    const auto len = std::make_pair(std::string("content-length"), std::string("2"));
+    const std::pair<std::string, std::string> panel{"x-caliper-source-panel", "lr%20slider"};
+    const std::pair<std::string, std::string> drag{"x-caliper-parameter-drag", "1"};
+    const std::pair<std::string, std::string> attachment{"x-caliper-control-attachment", "train.py%2F17%2F42%2F1%2F2"};
+
+    const caliper_api::Verdict v =
+        check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, panel, drag, attachment}), t, true);
+    CHECK(v.status == 0);
+    CHECK(v.source_panel == "lr slider");
+    CHECK(v.parameter_drag);
+    CHECK(v.control_attachment == std::optional<std::string>("train.py/17/42/1/2"));
+    // The release of a drag has no drag header, and a command with no context has none.
+    const caliper_api::Verdict release = check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, panel}), t, true);
+    CHECK(release.status == 0);
+    CHECK_FALSE(release.parameter_drag);
+    CHECK_FALSE(release.control_attachment);
+
+    // A drag value has no journal entry until its release, thus no other
+    // token gets the context: it learns that with 400.
+    for (const auto& h : {panel, drag, attachment}) {
+        CAPTURE(h.first);
+        const caliper_api::Verdict other = check(req("POST", "/v0/commands/run.set_param", {as_api, json, len, h}), t, true);
+        CHECK(other.status == 400);
+        CHECK(other.message.find("requires a browser access token") != std::string::npos);
+        CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, h, h}), t, true).status == 400);
+    }
+    CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, {"x-caliper-parameter-drag", "yes"}}), t, true)
+              .status == 400);
+    CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, {"x-caliper-source-panel", "lr%zz"}}), t, true)
+              .status == 400);
 }
 
 TEST_CASE("api: the browser session's tokens are refused with the Origin of any page but the server's own") {
@@ -1317,6 +1370,19 @@ TEST_CASE("api: each token stands for a connection of its own, which no request 
     CHECK(std::set<std::string>(seen.begin(), seen.end()).size() == seen.size());
 }
 
+TEST_CASE("api: the answer of a command carries its number beside the envelope") {
+    FakeApp app(caliper_api::Options{});
+    auto gw = std::make_shared<FakeGateway>();
+    app.server->set_command_gateway(gw);
+    Response set = post_command(app.port(), "state.set", "{}");
+    CHECK(set.status == 200);
+    CHECK(set.headers["x-caliper-completed"] == "1");
+    CHECK(set.body.find("completed") == std::string::npos);
+    // A command with no number has no header.
+    CHECK(post_command(app.port(), "events.wait", "{}").headers.count("x-caliper-completed") == 0);
+    app.server->set_command_gateway(nullptr);
+}
+
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {
     caliper_api::Options o;
     o.mcp_token = "api_mcp_token-0123456789abcdefghij";
@@ -1531,7 +1597,9 @@ struct ScriptedRenderer final : caliper_host::HostRenderer {
     }
     void window_hints() override {}
     bool window_capture_supported() const override { return supported; }
-    bool window_capture_request() override {
+    bool page_only = false;
+    bool window_capture_request(PageDraw page) override {
+        page_only = bool(page);
         if (!supported) return false;
         ++requests;
         return true;
@@ -1558,16 +1626,17 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     auto fail = [&](uint64_t t, int status, const std::string& why) {
         answers.emplace_back(t, std::to_string(status) + ": " + why);
     };
-    // Two calls of one frame arm one read-back.
-    caps.add(1);
-    caps.add(2);
-    caps.before_frame(r, fail);
+    auto page = []() -> ImDrawData* { return nullptr; };
+    // The same frame can receive requests from two audiences.
+    caps.add(1, caliper_api::CaptureContent::window);
+    caps.add(2, caliper_api::CaptureContent::window);
+    caps.add(3, caliper_api::CaptureContent::page);
+    caps.before_frame(r, fail, page);
     CHECK(r.requests == 1);
     caps.after_frame(r, done, fail);   // still copying: nothing answered, nothing waited for
     CHECK(answers.empty());
-    // A call while that copy is in flight waits for the next read-back.
-    caps.add(3);
-    caps.before_frame(r, fail);
+    CHECK_FALSE(r.page_only);
+    caps.before_frame(r, fail, page);
     CHECK(r.requests == 1);
     r.next = caliper_host::HostRenderer::WindowCapture::Ready;
     caps.after_frame(r, done, fail);
@@ -1575,8 +1644,9 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     CHECK(answers[0] == std::make_pair(uint64_t(1), std::string("3x2")));
     CHECK(answers[1] == std::make_pair(uint64_t(2), std::string("3x2")));
     CHECK(caps.pending() == 1);
-    caps.before_frame(r, fail);
+    caps.before_frame(r, fail, page);
     CHECK(r.requests == 2);
+    CHECK(r.page_only);
     r.next = caliper_host::HostRenderer::WindowCapture::Failed;
     caps.after_frame(r, done, fail);
     REQUIRE(answers.size() == 3);
@@ -1585,8 +1655,8 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     CHECK(caps.pending() == 0);
     // A renderer that cannot read its window back answers 501 with the reason.
     r.supported = false;
-    caps.add(4);
-    caps.before_frame(r, fail);
+    caps.add(4, caliper_api::CaptureContent::page);
+    caps.before_frame(r, fail, page);
     REQUIRE(answers.size() == 4);
     CHECK(answers[3].second == "501: " + caliper_host::WindowCaptures::unsupported("scripted"));
     CHECK(answers[3].second.find("caliper shot --api") != std::string::npos);
@@ -1824,7 +1894,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
 // (--hidden: no Dock icon, no menu bar, no focus) and Caliper API on, with
 // its data folder, user instruments folder and window size set for the test. A
 // client reads the token from the API file and uses every endpoint; the
-// capture is the frame the hidden window presents, read back on the GPU. SIGTERM
+// capture shows only the instrument in the hidden window. SIGTERM
 // closes the app normally. Without a GPU device the app does not start, and the
 // run is reported as skipped.
 namespace {
@@ -1892,25 +1962,34 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     };
     CHECK(status_of("ai.caliperapp.hello-world") == "READY");
 
-    // A capture: the frame the hidden window presents, at its framebuffer's
-    // size (640 x 400 points, one or two pixels per point), not one colour.
-    auto capture = [&](std::vector<uint8_t>* px) {
+    // The API file token permits only instrument content. The image keeps the
+    // framebuffer size (640 x 400 points, one or two pixels per point).
+    auto capture = [&](bool instrument) {
         Response r = http(port, "GET", "/v0/capture.png?token=" + token);
         REQUIRE_MESSAGE(r.status == 200, r.body);
         CHECK(r.headers["content-type"] == "image/png");
         int w = 0, h = 0;
-        REQUIRE(decode_png(r.body, &w, &h, px));
+        std::vector<uint8_t> px;
+        REQUIRE(decode_png(r.body, &w, &h, &px));
         CHECK(((w == 640 && h == 400) || (w == 1280 && h == 800)));
         std::unordered_set<uint32_t> colours;
         for (size_t i = 0; i < (size_t)w * (size_t)h; ++i) {
             uint32_t c;
-            std::memcpy(&c, px->data() + 4 * i, 4);
+            std::memcpy(&c, px.data() + 4 * i, 4);
             colours.insert(c);
         }
-        CHECK(colours.size() > 1);
+        if (instrument) {
+            CHECK(colours.size() > 1);
+            const auto* center = px.data() + 4 * ((h / 2) * w + w / 2);
+            CHECK(center[0] == 0);
+            CHECK(center[1] == 255);
+            CHECK(center[2] == 0);
+        } else {
+            CHECK(colours.size() == 1);  // Only the background is visible.
+        }
+        return px;
     };
-    std::vector<uint8_t> landing, page;
-    capture(&landing);
+    const auto landing = capture(false);
 
     // Launch the hello_world fixture: the window then shows its page.
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
@@ -1939,9 +2018,6 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         });
     };
     REQUIRE(reaches("ai.caliperapp.hello-world", "ACTIVE"));
-    capture(&page);
-    CHECK(page.size() == landing.size());
-    CHECK(page != landing);
 
     // The stream's handshake on the protocol's path, with the person's token
     // from the start line and with the API file's, which watches it.
@@ -1957,7 +2033,6 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(viewer_handshake("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token, &role, &why),
                   why);
 
-#ifdef __APPLE__
     // A library fault ends its process. The API reports the fault and accepts a new launch.
     const std::string throwing = "ai.caliperapp.test.throwing";
     const auto launch = [&](const std::string& id) {
@@ -1970,9 +2045,9 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(reason == "crashed in frame(): C++ exception: throwing_instrument.frame");
     // Replace only this app's copy. The rebuilt library keeps the descriptor
     // and draws successfully where the original always throws.
-    const auto replacement = fs::path(fixtures) / "replacement.dylib";
-    fs::copy_file(build_dir / "test-rebuilt/libthrowing.dylib", replacement);
-    fs::rename(replacement, fs::path(fixtures) / "libthrowing.dylib");
+    const auto replacement = fs::path(fixtures) / "replacement";
+    fs::copy_file(build_dir / "test-rebuilt" / CALIPER_TEST_THROWING_LIBRARY, replacement);
+    fs::rename(replacement, fs::path(fixtures) / CALIPER_TEST_THROWING_LIBRARY);
     const std::string closing = caliper_api::error_json("The previous instrument process is still closing.");
     Response restart;
     const bool finished = poll_until([&] {
@@ -1987,7 +2062,9 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(status->as_string() == "PENDING");
     REQUIRE(reaches(throwing, "ACTIVE"));
     REQUIRE_MESSAGE(p.read_until("The rebuilt instrument drew its first frame."), p.text);
-#endif
+    const auto page = capture(true);
+    CHECK(page.size() == landing.size());
+    CHECK(page != landing);
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
     // API file goes, nothing listens, no layout was written.
