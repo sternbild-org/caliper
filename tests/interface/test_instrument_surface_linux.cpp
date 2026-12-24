@@ -260,6 +260,20 @@ void wait_acquired(SlotReader& reader) {
 
 } // namespace
 
+TEST_CASE("linux renderer: a pass waits one tick of 60 Hz for the image of its window") {
+    static std::vector<uint64_t> waits;
+    waits.clear();
+    gfx::VulkanDevice device;
+    device.vk.vkAcquireNextImageKHR = [](VkDevice, VkSwapchainKHR, uint64_t timeout, VkSemaphore, VkFence, uint32_t*) {
+        waits.push_back(timeout);
+        return VK_TIMEOUT;
+    };
+    const caliper_host::linux_vk::Targets targets(device);
+    uint32_t image = 0;
+    CHECK(targets.acquire(VK_NULL_HANDLE, &image) == VK_TIMEOUT);
+    CHECK(waits == std::vector<uint64_t>{1'000'000'000 / 60});
+}
+
 TEST_CASE("instrument surface: close retires an acquire without a window draw") {
     enum Event { Submitted, FenceWait, DeviceWait, DestroyFence, DestroyPool, DestroyImage };
     static std::vector<Event> events;

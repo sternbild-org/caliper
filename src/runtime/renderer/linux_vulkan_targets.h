@@ -166,6 +166,14 @@ public:
         return true;
     }
 
+    // The next image of the window. A compositor gives no image to a window that it does not show. The wait of one
+    // tick, as in CaliperApp::wait_for_frame_tick, then gives the pass its pace. The pass still runs the commands and
+    // publishes the frame, thus the wait is not longer than one tick.
+    static constexpr uint64_t kImageWaitNs = 1'000'000'000 / 60;
+    VkResult acquire(VkSemaphore acquired, uint32_t* index) const {
+        return vk.vkAcquireNextImageKHR(d.device, swapchain, kImageWaitNs, acquired, VK_NULL_HANDLE, index);
+    }
+
     void prepare_page() {
         if (!color.image) make_color();
     }
