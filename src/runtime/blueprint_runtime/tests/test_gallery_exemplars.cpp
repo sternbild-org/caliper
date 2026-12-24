@@ -316,6 +316,7 @@ TEST_CASE("gallery: the digit tag of Class Separation stays inside the plot and 
     auto host = std::make_shared<ReplaySessionHost>(c, &s, ws);
     s.set_host(host);
     // Every seventh digit puts the tag at another place of the plot, near each of its edges and corners among them.
+    // The source of make_synthetic_mnist_source() holds 512 probe digits.
     for (const auto size : {std::pair{960, 600}, std::pair{1440, 900}}) {
         for (int digit = 0; digit < 512; digit += 7) {
             CAPTURE(size.first);

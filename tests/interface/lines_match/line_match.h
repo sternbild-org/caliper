@@ -425,7 +425,8 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
     d.params = params.data();
     d.param_types = param_types.data();
     d.param_count = params.size();
-    d.time_limit_ms = piece.derive->time_ms.value_or(4.0);
+    // caliper_producer_derive_desc uses zero for an absent time limit. GPU Programs specifies 64 MiB by default.
+    d.time_limit_ms = piece.derive->time_ms.value_or(0.0);
     d.memory_limit_bytes = std::uint64_t(piece.derive->memory_mb.value_or(64)) << 20;
     std::uint32_t program = 0;
     if (caliper_producer_compile_derive(rt, &d, &program, &e) != CALIPER_PRODUCER_OK) return fail("compile_derive");

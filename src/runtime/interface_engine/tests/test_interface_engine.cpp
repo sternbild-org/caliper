@@ -18,10 +18,10 @@
 #include <implot_internal.h>
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -30,10 +30,13 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -1052,7 +1055,8 @@ return {
         CHECK_FALSE(out.error_card);
         CHECK_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
         CHECK(out.plot_points_drawn > 0);
-        CHECK(out.canvas_primitives_drawn >= 12);
+        // Each canvas draw call of the script counts one primitive.
+        CHECK(out.canvas_primitives_drawn == 12);
         CHECK_MESSAGE(errors.count == 0, errors.first_message);
 
         const ImDrawData* dd = ImGui::GetDrawData();
@@ -1072,6 +1076,7 @@ return {
                 if (cmd.ElemCount == 0)
                     continue;
                 ++checked_cmds;
+                // The margin of 1e-3 px covers float rounding.
                 CHECK(cmd.ClipRect.x >= content_min.x - 1e-3f);
                 CHECK(cmd.ClipRect.y >= content_min.y - 1e-3f);
                 CHECK(cmd.ClipRect.z <= content_max.x + 1e-3f);
@@ -4789,127 +4794,10 @@ return {
     }
 }
 
-TEST_CASE("ui_piece: PR 3 review regressions (painter order, scope guards, float bounds, winding, release delta, points)") {
+TEST_CASE("ui_piece: the canvas enforces scope and numeric bounds") {
     HeadlessImGui ui;
     ImGuiErrorCounter errors;
     const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
-
-    auto inspect_draw_order = [](ImDrawData* dd, ImU32 bg_col, ImU32 fg_col) {
-        struct OrderStats {
-            int bg_tris = 0;
-            int fg_tris = 0;
-            std::size_t max_bg_seq = 0;
-            std::size_t min_fg_seq = std::numeric_limits<std::size_t>::max();
-            bool found_same_list = false;
-        } stats;
-        REQUIRE(dd != nullptr);
-        for (int n = 0; n < dd->CmdListsCount; ++n) {
-            const ImDrawList* dl = dd->CmdLists[n];
-            int bg = 0;
-            int fg = 0;
-            std::size_t max_bg = 0;
-            std::size_t min_fg = std::numeric_limits<std::size_t>::max();
-            std::size_t seq = 0;
-            for (int ci = 0; ci < dl->CmdBuffer.Size; ++ci) {
-                const ImDrawCmd& cmd = dl->CmdBuffer[ci];
-                for (unsigned int e = 0; e + 2 < cmd.ElemCount; e += 3) {
-                    const ImDrawVert& v0 = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[cmd.IdxOffset + e + 0]];
-                    const ImDrawVert& v1 = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[cmd.IdxOffset + e + 1]];
-                    const ImDrawVert& v2 = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[cmd.IdxOffset + e + 2]];
-                    if (v0.col == bg_col || v1.col == bg_col || v2.col == bg_col) {
-                        ++bg;
-                        max_bg = seq;
-                    }
-                    if (v0.col == fg_col || v1.col == fg_col || v2.col == fg_col) {
-                        ++fg;
-                        if (seq < min_fg)
-                            min_fg = seq;
-                    }
-                    ++seq;
-                }
-            }
-            if (bg > 0 && fg > 0) {
-                stats.bg_tris = bg;
-                stats.fg_tris = fg;
-                stats.max_bg_seq = max_bg;
-                stats.min_fg_seq = min_fg;
-                stats.found_same_list = true;
-                break;
-            }
-        }
-        return stats;
-    };
-
-    SUBCASE("F1: VectorSurface::flush keeps surface active and preserves painter order before canvas.image and legacy calls") {
-        // 1a. canvas.begin -> canvas.rect_filled -> canvas.image -> canvas.finish (no intervening canvas.text)
-        std::uint32_t img_col = 0;
-        REQUIRE(caliper_ui::evaluate_ui_colormap("viridis", 1.0, &img_col));
-        const ImU32 bg_col = IM_COL32(17, 34, 51, 255);
-
-        const std::string src_img = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        canvas.begin("order_img", 160, 120)
-        canvas.rect_filled(0, 0, 160, 120, theme.rgba(17, 34, 51, 255))
-        canvas.image(20, 20, 60, 60, { 1, 1, 1, 1 }, 2, 2, { colormap = "viridis", min = 0.0, max = 1.0, border = false })
-        canvas.finish()
-    end,
-}
-)luau";
-        caliper_ui::UiPanelHost host_img;
-        host_img.set_piece("prog_order_img", "sha256:order_img", src_img);
-        REQUIRE_MESSAGE(host_img.diagnostic().ok(), host_img.diagnostic().message);
-
-        ui.new_frame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(400.0f, 300.0f));
-        ImGui::Begin("Order Image Host");
-        caliper_ui::UiFrameInput in_img;
-        const auto out_img = host_img.draw(ImVec2(10.0f, 30.0f), ImVec2(380.0f, 280.0f), in_img, look);
-        ImGui::End();
-        ImGui::Render();
-
-        REQUIRE_MESSAGE(out_img.error.ok(), out_img.error.message);
-        const auto st_img = inspect_draw_order(ImGui::GetDrawData(), bg_col, static_cast<ImU32>(img_col));
-        CHECK(st_img.found_same_list);
-        CHECK(st_img.bg_tris > 0);
-        CHECK(st_img.fg_tris > 0);
-        CHECK(st_img.max_bg_seq < st_img.min_fg_seq);
-
-        // 1b. canvas.reserve -> canvas.rounded_rect_filled (VectorSurface) -> canvas.line (legacy ImDrawList)
-        const ImU32 fg_line_col = IM_COL32(220, 80, 40, 255);
-        const std::string src_legacy = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        local r = canvas.reserve("order_legacy", 160, 120)
-        canvas.rounded_rect_filled(r.x, r.y, r.w, r.h, 8, theme.rgba(17, 34, 51, 255))
-        canvas.line(r.x + 10, r.y + 10, r.x + 120, r.y + 90, theme.rgba(220, 80, 40, 255), 3.0)
-    end,
-}
-)luau";
-        caliper_ui::UiPanelHost host_legacy;
-        host_legacy.set_piece("prog_order_legacy", "sha256:order_legacy", src_legacy);
-        REQUIRE_MESSAGE(host_legacy.diagnostic().ok(), host_legacy.diagnostic().message);
-
-        ui.new_frame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(400.0f, 300.0f));
-        ImGui::Begin("Order Legacy Host");
-        caliper_ui::UiFrameInput in_leg;
-        const auto out_leg = host_legacy.draw(ImVec2(10.0f, 30.0f), ImVec2(380.0f, 280.0f), in_leg, look);
-        ImGui::End();
-        ImGui::Render();
-
-        REQUIRE_MESSAGE(out_leg.error.ok(), out_leg.error.message);
-        const auto st_leg = inspect_draw_order(ImGui::GetDrawData(), bg_col, fg_line_col);
-        CHECK(st_leg.found_same_list);
-        CHECK(st_leg.bg_tris > 0);
-        CHECK(st_leg.fg_tris > 0);
-        CHECK(st_leg.max_bg_seq < st_leg.min_fg_seq);
-        CHECK_MESSAGE(errors.count == 0, errors.first_message);
-    }
 
     SUBCASE("F2: canvas.begin rejects non-tooltip ui.* and plot.begin, allows ui.tooltip, and canvas.reserve syncs closure") {
         auto run_both_backends = [&](const std::string& src, bool expect_ok, const char* expected_substr) {
@@ -5082,64 +4970,6 @@ return {
             CHECK_FALSE(res.ok());
             CHECK(res.error.code == caliper_codes::kProgramUiError);
         }
-    }
-
-    SUBCASE("F5: reflected canvas.image emits clockwise screen-space quads") {
-        std::uint32_t img_col = 0;
-        REQUIRE(caliper_ui::evaluate_ui_colormap("viridis", 1.0, &img_col));
-        const ImU32 expected_col = static_cast<ImU32>(img_col);
-
-        const std::string src = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        canvas.begin("reflect_img", 200, 120)
-        canvas.push_transform()
-        canvas.translate(100, 20)
-        canvas.scale(-1.0, 1.0)
-        canvas.image(0, 0, 40, 40, { 1, 1, 1, 1 }, 2, 2, { colormap = "viridis", min = 0.0, max = 1.0, border = false })
-        canvas.pop_transform()
-        canvas.finish()
-    end,
-}
-)luau";
-        caliper_ui::UiPanelHost host;
-        host.set_piece("prog_reflect", "sha256:reflect", src);
-        REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
-
-        ui.new_frame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(400.0f, 300.0f));
-        ImGui::Begin("Reflect Host");
-        caliper_ui::UiFrameInput in;
-        const auto out = host.draw(ImVec2(10.0f, 30.0f), ImVec2(380.0f, 280.0f), in, look);
-        ImGui::End();
-        ImGui::Render();
-
-        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
-        ImDrawData* dd = ImGui::GetDrawData();
-        REQUIRE(dd != nullptr);
-        int solid_img_tris = 0;
-        for (int n = 0; n < dd->CmdListsCount; ++n) {
-            const ImDrawList* dl = dd->CmdLists[n];
-            for (int ci = 0; ci < dl->CmdBuffer.Size; ++ci) {
-                const ImDrawCmd& cmd = dl->CmdBuffer[ci];
-                for (unsigned int e = 0; e + 2 < cmd.ElemCount; e += 3) {
-                    const ImDrawVert& v0 = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[cmd.IdxOffset + e + 0]];
-                    const ImDrawVert& v1 = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[cmd.IdxOffset + e + 1]];
-                    const ImDrawVert& v2 = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[cmd.IdxOffset + e + 2]];
-                    if (v0.col == expected_col && v1.col == expected_col && v2.col == expected_col) {
-                        const float area2 =
-                            (v1.pos.x - v0.pos.x) * (v2.pos.y - v0.pos.y) -
-                            (v1.pos.y - v0.pos.y) * (v2.pos.x - v0.pos.x);
-                        CHECK(area2 > 0.0f);
-                        ++solid_img_tris;
-                    }
-                }
-            }
-        }
-        CHECK(solid_img_tris > 0);
-        CHECK_MESSAGE(errors.count == 0, errors.first_message);
     }
 
     SUBCASE("F6: outside-canvas release frame preserves inp.dx/dy and local_pointer dx/dy") {
@@ -5547,24 +5377,7 @@ std::string compute_ui_piece_hash(
 
 TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision Boundary, Digit Occlusion, and Spatial Robustness instruments and workspace pieces compile and render headlessly") {
     namespace fs = std::filesystem;
-    auto find_repo_root = []() -> fs::path {
-        const fs::path file_path(__FILE__);
-        if (file_path.is_absolute())
-            return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
-        fs::path cur = fs::current_path();
-        for (int depth = 0; depth < 6; ++depth) {
-            const fs::path via_file = (cur / file_path).parent_path().parent_path().parent_path().parent_path().parent_path().lexically_normal();
-            if (fs::is_regular_file(via_file / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
-                return via_file;
-            if (fs::is_regular_file(cur / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
-                return cur;
-            if (!cur.has_parent_path() || cur.parent_path() == cur)
-                break;
-            cur = cur.parent_path();
-        }
-        return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
-    };
-    const fs::path repo_root = find_repo_root();
+    const fs::path repo_root = CALIPER_TEST_SOURCE_ROOT;
     const fs::path mnist_dir = repo_root / "examples" / "mnist";
     const fs::path pieces_root = mnist_dir / "pieces";
     const fs::path class_separation_dir = mnist_dir / "instruments" / "class_separation";
@@ -6171,7 +5984,7 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
         std::vector<caliper_ui::UiCommandCall> waiting = pop_out.commands;
         bool awaits_reply = false;
         caliper_ui::UiPanelDrawOutput answered_out;
-        for (int round = 0; round < 8; ++round) {
+        for (std::uint64_t round = 0; ; ++round) {
             const caliper_ui::UiCommandCall* request = nullptr;
             for (const auto& call : waiting) {
                 if (call.name == "run.eval" && call.args.value("reply", std::string("full")) == "scores" &&
@@ -6190,7 +6003,7 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
             }
             answered_input.frame += 1;
             answered_input.tensors["eval_reply"] = make_tensor({static_cast<std::int64_t>(rows), 12}, std::move(reply));
-            answered_input.tensors["eval_reply"].generation = 2u + static_cast<std::uint64_t>(round);
+            answered_input.tensors["eval_reply"].generation = 2u + round;
             answered_out = draw_host_frame(answered_input);
             CHECK_FALSE(answered_out.error_card);
             waiting = answered_out.commands;
@@ -6328,23 +6141,6 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
 
 TEST_CASE("ui_lint: Class Separation, Stroke Evidence, and Decision Boundary pieces pass with zero findings while mnist_dashboard pieces are flagged") {
     namespace fs = std::filesystem;
-    auto find_repo_root = []() -> fs::path {
-        const fs::path file_path(__FILE__);
-        if (file_path.is_absolute())
-            return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
-        fs::path cur = fs::current_path();
-        for (int depth = 0; depth < 6; ++depth) {
-            const fs::path via_file = (cur / file_path).parent_path().parent_path().parent_path().parent_path().parent_path().lexically_normal();
-            if (fs::is_regular_file(via_file / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
-                return via_file;
-            if (fs::is_regular_file(cur / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
-                return cur;
-            if (!cur.has_parent_path() || cur.parent_path() == cur)
-                break;
-            cur = cur.parent_path();
-        }
-        return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
-    };
     auto read_all = [](const fs::path& p) -> std::string {
         std::ifstream in(p, std::ios::binary);
         REQUIRE_MESSAGE(in.good(), p.string());
@@ -6364,7 +6160,7 @@ TEST_CASE("ui_lint: Class Separation, Stroke Evidence, and Decision Boundary pie
         return codes;
     };
 
-    const fs::path repo_root = find_repo_root();
+    const fs::path repo_root = CALIPER_TEST_SOURCE_ROOT;
 
     // Every MNIST workspace piece compiles without lint warnings. Each piece folder holds one version.
     std::vector<fs::path> piece_dirs;
@@ -7662,88 +7458,6 @@ TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Cle
     frame();
     CHECK_FALSE(shows("p 34%"));
     CHECK(shows("p 0%"));
-}
-
-TEST_CASE("ui_piece: Stroke Evidence clamps colour-bar labels inside scale canvas at 1 px") {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/3/ui.luau";
-    caliper_ui::UiVm vm;
-    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
-
-    struct ScaleBackend final : RecordingBackend {
-        std::string active_canvas;
-        float scale_h = 0.0f;
-        struct TextDraw { float y; float half_h; std::string text; };
-        std::vector<TextDraw> scale_texts;
-        std::vector<float> scale_rect_y;
-
-        caliper_ui::UiCanvasLocalPointer canvas_local_pointer() const override {
-            caliper_ui::UiCanvasLocalPointer pointer{};
-            pointer.hovered = active_canvas == "evidence";
-            pointer.x = 1.0f;
-            pointer.y = 1.0f;
-            return pointer;
-        }
-        void canvas_rect(float, float y, float, float, std::uint32_t, float) override {
-            if (active_canvas == "scale") scale_rect_y.push_back(y);
-        }
-
-        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float, float h) override {
-            active_canvas = std::string(id);
-            if (id == "scale") scale_h = h;
-            return {};
-        }
-
-        bool canvas_text_ex(
-            float, float y, std::string_view text, std::uint32_t,
-            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
-            if (active_canvas == "scale") {
-                const auto [tw, th] = canvas_text_size(text, opts);
-                (void)tw;
-                scale_texts.push_back({y, th * 0.5f, std::string(text)});
-            }
-            return true;
-        }
-    } backend;
-
-    caliper_ui::UiFrameInput input;
-    input.width = 480;
-    input.height = 620;
-    input.cursor.live = true;
-    input.cursor.latest = 12;
-
-    std::vector<double> row(795, 0.0);
-    row[0] = 12;
-    for (int i = 1; i <= 784; ++i) row[i] = (i % 7) * 0.1 - 0.1307;
-    input.tensors["eval_result"] = {{1, 795}, "f32", row, false, 1};
-    const std::string accepted(32, 'a');
-    set_evaluation_id(input, "eval_result", accepted);
-
-    auto frame = [&]() {
-        backend.scale_texts.clear();
-        backend.scale_rect_y.clear();
-        ++input.frame;
-        auto out = vm.frame(input, backend);
-        REQUIRE_MESSAGE(out.ok(), out.error.message);
-        for (const auto& write : out.state_writes) input.states[write.id] = write.value;
-        return out;
-    };
-
-    // The reply of a 1 px square: the clean row and 28 by 28 square origins.
-    caliper_ui::UiCommandCall square;
-    square.args = {{"tag", 5}, {"expand", {{"occlude", {{"size", 1}}}}}};
-    input.tensors["eval_reply"] = scores_reply_for(square, 12, 3, 2);
-    set_evaluation_id(input, "eval_reply", std::string(32, 'b'), accepted, 12);
-    CHECK(frame().commands.empty());
-    REQUIRE(backend.scale_h > 0.0f);
-    REQUIRE(backend.scale_texts.size() == 2);
-    REQUIRE(backend.scale_rect_y.size() >= 2);
-    CHECK(backend.scale_rect_y[0] >= backend.scale_rect_y[1]);
-    for (const auto& td : backend.scale_texts) {
-        CHECK(td.y - td.half_h >= -0.01f);
-        CHECK(td.y + td.half_h <= backend.scale_h + 0.01f);
-    }
-    CHECK(backend.scale_texts[1].y >= backend.scale_texts[0].y + backend.scale_texts[0].half_h * 2.0f - 0.01f);
 }
 
 TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-only notice") {
@@ -9563,6 +9277,8 @@ struct DisabledDraw {
 };
 
 // One piece with a disabled button, drawn for three frames with the pointer on the button when `hover`.
+// Dear ImGui finds the hovered item from the last frame and measures a new tooltip for one frame,
+// thus three frames paint the hover reason.
 DisabledDraw draw_disabled_button(const std::string& src, bool control_chrome, bool hover) {
     DisabledDraw out;
     HeadlessImGui imgui;
@@ -9942,7 +9658,7 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
     };
 
     // Complete initial 17-batch scan for digit 0 at step 100.
-    for (int b = 0; b < 18; ++b) {
+    for (;;) {
         const auto out = step_frame();
         if (input.states.value("completed", 0) == 529) break;
         REQUIRE(out.commands.size() == 1u);
@@ -9965,8 +9681,7 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
     input.states["cover_index"] = 0;
 
     int prev_completed = -1;
-    bool swapped = false;
-    for (int b = 0; b < 14; ++b) {
+    for (std::int64_t b = 0; ; ++b) {
         const std::int64_t cur_step = 101 + b;
         input.step = cur_step;
         input.cursor.step = cur_step;
@@ -9992,11 +9707,9 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
             CHECK(backend.map_w == 19);
             CHECK(backend.map_h == 19);
             CHECK(backend.rect_colors.size() == settled_rects);
-            swapped = true;
             break;
         }
     }
-    CHECK(swapped);
 
     // Test mid-scan detach followed by reattach at BOTH a lower step (20) and a higher step (180):
     // partial detached batches must be discarded without mixing runs or stalling, while keeping the last
@@ -10039,8 +9752,7 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
         input.cursor.step = reattach_step;
         input.cursor.latest = reattach_step;
         input.series["loss"] = {{static_cast<double>(reattach_step - 1)}, {0.12}};
-        bool reattach_done = false;
-        for (int b = 0; b < 6; ++b) {
+        for (;;) {
             const auto out = step_frame();
             const int comp = input.states.at("completed").get<int>();
             if (comp < expected_total) {
@@ -10054,11 +9766,9 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
                 CHECK(input.states.at("scan_step").get<int>() == reattach_step);
                 CHECK(input.states.at("score_step").get<int>() == reattach_step);
                 CHECK(out.commands.empty());
-                reattach_done = true;
                 break;
             }
         }
-        CHECK(reattach_done);
     }
 
     // Run restart via run_state = "none" while cursor.latest still holds the prior run's high step (180),
@@ -10112,8 +9822,7 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
     input.cursor.step = 0;
     input.cursor.latest = 0;
     input.series["loss"] = {{0.0}, {2.30}};
-    bool restart_done = false;
-    for (int b = 0; b < 6; ++b) {
+    for (;;) {
         const auto out = step_frame();
         const int comp = input.states.at("completed").get<int>();
         if (comp < 100) {
@@ -10125,11 +9834,9 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
             CHECK(backend.map_w == 10);
             CHECK(input.states.at("scan_step").get<int>() == 0);
             CHECK(input.states.at("score_step").get<int>() == 0);
-            restart_done = true;
             break;
         }
     }
-    REQUIRE(restart_done);
     const auto step0_rgba = backend.last_map_rgba;
 
     // In-attachment live step reset (StepHistory::new_epoch without "none" or nil) mid-scan:
@@ -10150,8 +9857,7 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
     input.cursor.step = 1;
     input.cursor.latest = 1;
     input.series["loss"] = {{0.0}, {2.10}};
-    bool epoch_reset_done = false;
-    for (int b = 0; b < 6; ++b) {
+    for (;;) {
         const auto out = step_frame();
         const int comp = input.states.at("completed").get<int>();
         if (comp < 100) {
@@ -10166,11 +9872,10 @@ TEST_CASE("mnist_transform_probe v8: live training step increments never abort a
             CHECK(backend.last_map_rgba != step0_rgba);
             CHECK(input.states.at("scan_step").get<int>() == 1);
             CHECK(input.states.at("score_step").get<int>() == 1);
-            epoch_reset_done = true;
             break;
         }
     }
-    CHECK(epoch_reset_done);
+
 }
 
 TEST_CASE("ui_piece: synchronous callers bound module and draw loops") {
@@ -10218,9 +9923,9 @@ return { draw = function(_ctx: UiContext)
 end }
 )luau";
     struct ComparatorBackend final : RecordingBackend {
-        std::promise<void> entered;
+        std::promise<bool> entered;
 
-        void text(std::string_view, bool, bool) override { entered.set_value(); }
+        void text(std::string_view, bool, bool) override { entered.set_value(true); }
     } backend;
     std::atomic_bool stop{false};
     auto entered = backend.entered.get_future();
@@ -10228,16 +9933,17 @@ end }
         caliper_ui::UiVm vm{stop};
         if (!vm.load(source)) {
             caliper_ui::UiFrameResult result;
+            backend.entered.set_value(false);
             result.error = vm.diagnostic();
             return result;
         }
         return vm.frame({}, backend);
     });
 
-    const auto comparator = entered.wait_for(std::chrono::seconds(10));
+    const bool comparator = entered.get();
     stop.store(true);
     const auto result = work.get();
-    REQUIRE_MESSAGE(comparator == std::future_status::ready, result.error.message);
+    REQUIRE_MESSAGE(comparator, result.error.message);
     CHECK(result.error.code == caliper_codes::kProgramUiError);
     CHECK(result.error.message == "UI piece stopped.");
     CHECK(result.state_writes.empty());

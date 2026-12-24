@@ -41,8 +41,10 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         CALIPER_RUNNER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/runner-test-tmp")
     set_target_properties(caliper_runner_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_runner COMMAND caliper_runner_tests)
-    set_tests_properties(caliper_runner PROPERTIES LABELS "builder" TIMEOUT 0 COST 42
+    # The runs with Torch ask it for its accelerator, which opens the device.
+    set_tests_properties(caliper_runner PROPERTIES LABELS "builder" TIMEOUT 0 COST 42 RESOURCE_LOCK gpu
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_runner")
+    caliper_headless_test(caliper_runner_tests TESTS caliper_runner)
 
     # Two hidden apps, each with a managed run of the stand-in (tests/interface/test_app_route.cpp).
     if(TARGET caliper_app_route_tests AND _runner_python)

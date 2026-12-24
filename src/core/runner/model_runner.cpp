@@ -1430,10 +1430,9 @@ void ModelRunner::shutdown() {
     if (state_->thread.joinable()) state_->thread.join();
 }
 
-bool ModelRunner::wait_for(const std::function<bool(const std::vector<cb::RunEntry>&)>& done,
-                           std::optional<int> timeout_ms) {
+bool ModelRunner::wait_for(const std::function<bool(const std::vector<cb::RunEntry>&)>& done, int timeout_ms) {
     RunnerState& s = *state_;
-    const auto until = Clock::now() + std::chrono::milliseconds(timeout_ms.value_or(0));
+    const auto until = Clock::now() + std::chrono::milliseconds(timeout_ms);
     for (;;) {
         std::vector<cb::RunEntry> entries;
         std::uint64_t seen = 0;
@@ -1444,9 +1443,12 @@ bool ModelRunner::wait_for(const std::function<bool(const std::vector<cb::RunEnt
         }
         // Without the lock: `done` may read the runner, such as its sources.
         if (done(entries)) return true;
+        if (timeout_ms < 0 && std::all_of(entries.begin(), entries.end(), [](const auto& run) {
+                return finished(run.state);
+            })) return false;
         std::unique_lock<std::mutex> lock(s.m);
         const auto changed = [&] { return s.changes != seen; };
-        if (!timeout_ms) {
+        if (timeout_ms < 0) {
             s.changed.wait(lock, changed);
         } else if (!s.changed.wait_until(lock, until, changed)) {
             lock.unlock();

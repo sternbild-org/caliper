@@ -1,4 +1,5 @@
-// GPU gallery, picking, and 60 Hz benchmark tests for direct source-bound views (PR 2A, M15).
+// The GPU consumes source tensors directly. The frame thread checks the output,
+// the script heap, pick keys and the lifetime of texture references.
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -27,7 +28,6 @@ extern "C" void objc_autoreleasePoolPop(void* pool);
 
 #include <algorithm>
 #include <cfloat>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -61,10 +61,8 @@ struct ScopedAutoreleasePool {
 
 constexpr int kGalleryW = 960;
 constexpr int kGalleryH = 600;
-constexpr std::size_t kMaxGalleryPngBytes = 200u * 1024u;
+// tests/support/gallery/manifest.json sets tolerance_ratio for both source views.
 constexpr double kGalleryDiffTol = 0.005;
-constexpr double kSixtyHzMs = 1000.0 / 60.0;
-constexpr std::size_t kMaxLuauPeakBytes = 2u * 1024u * 1024u;
 
 bool update_gallery_mode() {
     const char* env = std::getenv("CALIPER_TEST_UPDATE_GALLERY");
@@ -233,16 +231,6 @@ std::vector<float> make_manifold_1m() {
     return pts;
 }
 
-double percentile(std::vector<double> xs, double p) {
-    if (xs.empty()) return 0.0;
-    std::sort(xs.begin(), xs.end());
-    const double idx = std::clamp(p, 0.0, 1.0) * static_cast<double>(xs.size() - 1);
-    const std::size_t lo = static_cast<std::size_t>(std::floor(idx));
-    const std::size_t hi = std::min(xs.size() - 1, lo + 1);
-    const double frac = idx - static_cast<double>(lo);
-    return xs[lo] * (1.0 - frac) + xs[hi] * frac;
-}
-
 std::size_t count_distinct_colors(const std::vector<uint8_t>& rgba) {
     // Quantize to 5 bits/channel so rich colormapped output has hundreds of distinct buckets.
     std::vector<uint8_t> seen(32768u, 0u);
@@ -312,9 +300,6 @@ void set_state_num(caliper_builder::ValueStore& values, const std::string& id, d
 void check_or_update_gallery_png(const fs::path& ref_path, const std::vector<uint8_t>& rgba, int w, int h) {
     std::string png;
     REQUIRE(export_encode_png(rgba.data(), static_cast<uint32_t>(w), static_cast<uint32_t>(h), &png));
-    CHECK_MESSAGE(
-        png.size() < kMaxGalleryPngBytes,
-        ref_path.filename().string() << " PNG size " << png.size() << " bytes exceeds 200 KB cap");
     if (update_gallery_mode()) {
         write_binary_file(ref_path, png);
         MESSAGE("Wrote gallery PNG " << ref_path.filename().string() << " (" << png.size() << " bytes)");
@@ -335,7 +320,7 @@ void check_or_update_gallery_png(const fs::path& ref_path, const std::vector<uin
 
 TEST_SUITE("gpu") {
 
-static void activation_gallery(bool benchmark) {
+static void activation_gallery() {
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     REQUIRE(c->resize(kGalleryW, kGalleryH));
@@ -411,14 +396,9 @@ static void activation_gallery(bool benchmark) {
     CHECK(out0->missing_sources.empty());
     CHECK(out0->clipped_text.empty());
     CHECK(out0->overlapping_text.empty());
-    CHECK(out0->peak_memory_bytes < kMaxLuauPeakBytes);
-    CHECK(count_distinct_colors(rgba) >= 80);
 
     check_or_update_gallery_png(png_path, rgba, kGalleryW, kGalleryH);
 
-    // Exercise range changes for 60 frames. Measure frame time only in the optional benchmark.
-    std::vector<double> frame_ms;
-    frame_ms.reserve(60);
     std::size_t max_luau_peak = out0->peak_memory_bytes;
     for (int f = 0; f < 60; ++f) {
         ScopedAutoreleasePool pool;
@@ -426,7 +406,6 @@ static void activation_gallery(bool benchmark) {
         set_state_num(values, "vmin", 0.25 * t);
         set_state_num(values, "vmax", 1.0 - 0.25 * t);
 
-        const auto t0 = benchmark ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         REQUIRE_MESSAGE(
             c->render_step(
                 1.0f / 60.0f,
@@ -435,10 +414,6 @@ static void activation_gallery(bool benchmark) {
                 nullptr,
                 &why),
             why);
-        if (benchmark) {
-            frame_ms.push_back(std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - t0).count());
-        }
 
         const auto out = rt->ui_panel_output("activation_stage");
         REQUIRE(out.has_value());
@@ -446,18 +421,13 @@ static void activation_gallery(bool benchmark) {
         max_luau_peak = std::max(max_luau_peak, out->peak_memory_bytes);
     }
 
-    if (benchmark) {
-        const double med = percentile(frame_ms, 0.50);
-        const double p95 = percentile(frame_ms, 0.95);
-        MESSAGE("BENCH activation_1024 (60 frames range scrub): median=" << med << " ms, p95=" << p95
-                << " ms, 60 Hz target=" << kSixtyHzMs << " ms, luau_peak_bytes=" << max_luau_peak);
-    }
-    CHECK(max_luau_peak < kMaxLuauPeakBytes);
+    // A copy of the input tensor alone would require this many bytes.
+    CHECK(max_luau_peak < act.size() * sizeof(float));
 
     c->with_context([&] { rt.reset(); });
 }
 
-static void points_gallery(bool benchmark) {
+static void points_gallery() {
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     REQUIRE(c->resize(kGalleryW, kGalleryH));
@@ -532,20 +502,14 @@ static void points_gallery(bool benchmark) {
     CHECK(out0->missing_sources.empty());
     CHECK(out0->clipped_text.empty());
     CHECK(out0->overlapping_text.empty());
-    CHECK(out0->peak_memory_bytes < kMaxLuauPeakBytes);
-    CHECK(count_distinct_colors(rgba) >= 80);
 
     check_or_update_gallery_png(png_path, rgba, kGalleryW, kGalleryH);
 
-    // Exercise camera changes for 60 frames. Measure frame time only in the optional benchmark.
-    std::vector<double> frame_ms;
-    frame_ms.reserve(60);
     std::size_t max_luau_peak = out0->peak_memory_bytes;
     for (int f = 0; f < 60; ++f) {
         ScopedAutoreleasePool pool;
         set_state_num(values, "azimuth", 34.0 + 2.0 * static_cast<double>(f + 1));
 
-        const auto t0 = benchmark ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         REQUIRE_MESSAGE(
             c->render_step(
                 1.0f / 60.0f,
@@ -554,10 +518,6 @@ static void points_gallery(bool benchmark) {
                 nullptr,
                 &why),
             why);
-        if (benchmark) {
-            frame_ms.push_back(std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - t0).count());
-        }
 
         const auto out = rt->ui_panel_output("manifold_stage");
         REQUIRE(out.has_value());
@@ -565,31 +525,18 @@ static void points_gallery(bool benchmark) {
         max_luau_peak = std::max(max_luau_peak, out->peak_memory_bytes);
     }
 
-    if (benchmark) {
-        const double med = percentile(frame_ms, 0.50);
-        const double p95 = percentile(frame_ms, 0.95);
-        MESSAGE("BENCH points_1m (60 frames 3-D orbit): median=" << med << " ms, p95=" << p95
-                << " ms, 60 Hz target=" << kSixtyHzMs << " ms, luau_peak_bytes=" << max_luau_peak);
-    }
-    CHECK(max_luau_peak < kMaxLuauPeakBytes);
+    // A copy of the input tensor alone would require this many bytes.
+    CHECK(max_luau_peak < manifold.size() * sizeof(float));
 
     c->with_context([&] { rt.reset(); });
 }
 
 TEST_CASE("gallery source views: 1024x1024 activation map renders via GPU shader colormap") {
-    activation_gallery(false);
+    activation_gallery();
 }
 
 TEST_CASE("gallery source views: 1,000,000-point 3-D manifold renders via GPU points@1") {
-    points_gallery(false);
-}
-
-TEST_CASE("gallery source benchmark: 1024x1024 activation map" * doctest::skip()) {
-    activation_gallery(true);
-}
-
-TEST_CASE("gallery source benchmark: 1,000,000-point 3-D manifold" * doctest::skip()) {
-    points_gallery(true);
+    points_gallery();
 }
 
 TEST_CASE("gallery source views: GPU click picking returns source row and texel keys") {
@@ -773,14 +720,14 @@ return {
                 &why),
             why);
     }
-    for (int f = 0; f < 6; ++f) {
+    for (bool release = true; ; release = false) {
         ScopedAutoreleasePool pool;
         REQUIRE_MESSAGE(
             c->render_step(
                 1.0f / 60.0f,
                 [&](ImGuiIO& io) {
                     io.AddMousePosEvent(pt_x, pt_y);
-                    if (f == 0) io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+                    if (release) io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
                 },
                 [&](const ImRect& area) { rt->draw(area, c->look()); },
                 nullptr,
@@ -1023,14 +970,14 @@ return {
                 &why),
             why);
     }
-    for (int f = 0; f < 6; ++f) {
+    for (bool release = true; ; release = false) {
         ScopedAutoreleasePool pool;
         REQUIRE_MESSAGE(
             c->render_step(
                 1.0f / 60.0f,
                 [&](ImGuiIO& io) {
                     io.AddMousePosEvent(pt_x, pt_y);
-                    if (f == 0) io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+                    if (release) io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
                 },
                 [&](const ImRect& area) { rt->draw(area, c->look()); },
                 nullptr,

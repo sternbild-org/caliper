@@ -146,8 +146,15 @@ def test_an_unreachable_server_leaves_everything_unknown():
 
 
 def test_the_probe_png_is_one_colour():
-    png = solid_png((1, 2, 3), 4)
-    assert png.startswith(b"\x89PNG") and len(png) < 200
+    import io
+
+    from PIL import Image
+
+    color = (1, 2, 3)
+    with Image.open(io.BytesIO(solid_png(color, 4))) as image:
+        assert image.format == "PNG"
+        assert image.size == (4, 4)
+        assert image.convert("RGB").getextrema() == tuple((v, v) for v in color)
 
 
 # ---- the Claude API through the stubbed transport ---------------------------------------------------
@@ -308,7 +315,7 @@ def run_probe_cli(*args: str, env_extra: dict | None = None) -> tuple[int, dict 
     env["CALIPER_AGENT_OFFLINE"] = "1"
     env.update(env_extra or {})
     run = subprocess.run([sys.executable, "-P", "-m", "caliper.agent", "probe", *args],
-                         capture_output=True, text=True, env=env, timeout=120)
+                         capture_output=True, text=True, env=env)
     doc = json.loads(run.stdout) if run.stdout.strip() else None
     return run.returncode, doc, run.stderr
 
@@ -494,28 +501,16 @@ def test_a_claude_session_reports_the_cached_context_length(run_agent, tmp_path)
 
 
 class _ChunkedSseStream(httpx2.AsyncByteStream):
-    """Single-use async byte stream yielding SSE chunks with configurable delay or stall."""
+    """Each chunk advances the probe clock by half of a silence interval."""
 
-    def __init__(self, payloads: list[bytes], *, interval_s: float = 0.0, stall_after: int | None = None,
-                 stall_s: float = 2.0) -> None:
-        self._payloads = payloads
-        self._interval_s = interval_s
-        self._stall_after = stall_after
-        self._stall_s = stall_s
-        self._index = 0
+    def __init__(self, payloads, advance):
+        self.payloads = payloads
+        self.advance = advance
 
     async def __aiter__(self):
-        while self._index < len(self._payloads):
-            index = self._index
-            self._index += 1
-            if self._stall_after is not None and index == self._stall_after:
-                await asyncio.sleep(self._stall_s)
-            elif index > 0 and self._interval_s > 0.0:
-                await asyncio.sleep(self._interval_s)
-            yield self._payloads[index]
-
-    async def aclose(self) -> None:
-        self._index = len(self._payloads)
+        for chunk in self.payloads:
+            self.advance()
+            yield chunk
 
 
 def _sse_tool_chunks(model: str, *, thinking_steps: int = 8) -> list[bytes]:
@@ -537,13 +532,9 @@ def _sse_tool_chunks(model: str, *, thinking_steps: int = 8) -> list[bytes]:
     return out
 
 
-class _SlowOrStallingTransport(httpx2.AsyncBaseTransport):
-    """Custom httpx2 AsyncBaseTransport exercising _stream_chat's ProgressWatchdog directly."""
-
-    def __init__(self, *, interval_s: float = 0.0, stall_after: int | None = None, stall_s: float = 2.0) -> None:
-        self._interval_s = interval_s
-        self._stall_after = stall_after
-        self._stall_s = stall_s
+class _ProbeTransport(httpx2.AsyncBaseTransport):
+    def __init__(self, advance):
+        self.advance = advance
 
     async def handle_async_request(self, request):
         if request.method == "GET" and request.url.path == "/v1/models":
@@ -554,8 +545,7 @@ class _SlowOrStallingTransport(httpx2.AsyncBaseTransport):
             )
         if request.method == "POST" and request.url.path == "/v1/chat/completions":
             payloads = _sse_tool_chunks("slow-model", thinking_steps=18)
-            stream = _ChunkedSseStream(payloads, interval_s=self._interval_s,
-                                       stall_after=self._stall_after, stall_s=self._stall_s)
+            stream = _ChunkedSseStream(payloads, self.advance)
             return httpx2.Response(200, headers={"content-type": "text/event-stream"},
                                    stream=stream, request=request)
         return httpx2.Response(404, json={"error": {"message": "not found"}}, request=request)
@@ -565,13 +555,19 @@ class _SlowOrStallingTransport(httpx2.AsyncBaseTransport):
 
 
 def test_slow_streaming_model_succeeds_past_silence_window(monkeypatch):
-    monkeypatch.setenv("CALIPER_PROBE_SILENCE_S", "0.5")
-    transport = _SlowOrStallingTransport(interval_s=0.035)
-    started = time.monotonic()
+    from caliper.agent import probe as module
+
+    now = 0.0
+    watchdog = module.ProgressWatchdog(module.PROBE_SILENCE_S, clock=lambda: now)
+    monkeypatch.setattr(module, "ProgressWatchdog", lambda silence: watchdog)
+
+    def advance():
+        nonlocal now
+        now += watchdog.silence_s / 2
+
     r = asyncio.run(probe_openai_compatible("http://127.0.0.1:1/v1", "slow-model", None,
-                                            transport=transport, vision=False))
-    elapsed = time.monotonic() - started
-    assert elapsed >= 0.6
+                                            transport=_ProbeTransport(advance), vision=False))
+    assert now > watchdog.silence_s
     assert r.tools.value is True
     assert r.tools.source == "probe"
     assert r.quirks["reasoning_field"] == "reasoning"
@@ -579,13 +575,21 @@ def test_slow_streaming_model_succeeds_past_silence_window(monkeypatch):
 
 
 def test_stalling_stream_times_out_with_probe_timeout(monkeypatch):
-    monkeypatch.setenv("CALIPER_PROBE_SILENCE_S", "0.2")
-    transport = _SlowOrStallingTransport(interval_s=0.0, stall_after=1, stall_s=2.5)
-    started = time.monotonic()
+    from caliper.agent import probe as module
+
+    now = 0.0
+    watchdog = module.ProgressWatchdog(module.PROBE_SILENCE_S, clock=lambda: now)
+    monkeypatch.setattr(module, "ProgressWatchdog", lambda silence: watchdog)
+
+    def stalled(stage):
+        nonlocal now
+        # The next read starts at the silence limit, with no progress after the last token.
+        if stage == "token":
+            now += watchdog.silence_s
+
+    monkeypatch.setattr(module, "_emit_progress", stalled)
     r = asyncio.run(probe_openai_compatible("http://127.0.0.1:1/v1", "slow-model", None,
-                                            transport=transport, vision=False))
-    elapsed = time.monotonic() - started
-    assert elapsed < 2.0
+                                            transport=_ProbeTransport(lambda: None), vision=False))
     assert r.tools.value is None
     assert any(e["capability"] == "tools" and e["code"] == "probe.timeout" for e in r.errors)
 
@@ -635,10 +639,8 @@ def test_slow_and_stalling_loopback_http_server(monkeypatch):
             try:
                 for idx, payload in enumerate(payloads):
                     if mode["stall"] and idx == 1:
-                        stop_stall.wait(timeout=4.0)
+                        stop_stall.wait()
                         return
-                    if idx > 0:
-                        time.sleep(0.035)
                     self.wfile.write(payload)
                     self.wfile.flush()
             except OSError:
@@ -649,23 +651,15 @@ def test_slow_and_stalling_loopback_http_server(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        monkeypatch.setenv("CALIPER_PROBE_SILENCE_S", "0.5")
-
-        # Continuous token streaming every 35 ms for > 600 ms succeeds over real loopback TCP.
-        started = time.monotonic()
         r = asyncio.run(probe_openai_compatible(base_url, "slow-model", None, vision=False))
-        elapsed = time.monotonic() - started
-        assert elapsed >= 0.6
         assert r.tools.value is True
         assert r.errors == []
 
-        # Silent stall over real loopback TCP records probe.timeout.
+        # The server withholds the next chunk until the client reports probe.timeout.
+        # This is the product silence setting for the request.
         monkeypatch.setenv("CALIPER_PROBE_SILENCE_S", "0.2")
         mode["stall"] = True
-        started = time.monotonic()
         r_stall = asyncio.run(probe_openai_compatible(base_url, "slow-model", None, vision=False))
-        elapsed = time.monotonic() - started
-        assert elapsed < 3.0
         assert r_stall.tools.value is None
         assert any(e["capability"] == "tools" and e["code"] == "probe.timeout" for e in r_stall.errors)
     finally:

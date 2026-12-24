@@ -71,11 +71,11 @@ struct Harness {
 
     void send(const json& j) { server->handle_line(j.dump()); }
 
-    // The response with this id, waiting up to 10 s for it.
+    // Keep unrelated replies for the requests that own them.
     json wait_id(const json& id) {
         std::unique_lock<std::mutex> g(mu);
         json found;
-        cv.wait_for(g, std::chrono::seconds(10), [&] {
+        cv.wait(g, [&] {
             for (const auto& m : out)
                 if (m.contains("id") && m["id"] == id && !m.contains("method")) {
                     found = m;

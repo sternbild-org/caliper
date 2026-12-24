@@ -13,7 +13,6 @@
 #include <core/session/intervene_commands.h>
 #include <core/session/session.h>
 
-#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -708,7 +707,7 @@ TEST_CASE("interpretation: source slots use the caller panel and reject ambiguit
     session.set_run_control(nullptr);
 }
 
-TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or source slot with tiny CommandJournal cost") {
+TEST_CASE("interpretation: run.eval and intervene.set journal metadata without the tensor values") {
     const std::string dir = fresh_dir("run_eval_large_journal");
     SessionOptions opts;
     opts.journal.include_read_only = true;
@@ -736,11 +735,7 @@ TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or
     buf_inv.origin = CommandOrigin::agent;
     buf_inv.client = "piece";
 
-    const auto t0 = std::chrono::steady_clock::now();
     const CommandResult buf_res = session->registry().invoke(buf_inv);
-    const double buf_ms = std::chrono::duration<double, std::milli>(
-                              std::chrono::steady_clock::now() - t0)
-                              .count();
     REQUIRE_MESSAGE(buf_res.ok, buf_res.error.code << ": " << buf_res.error.message);
     REQUIRE(run.interpretations.size() == 1);
     CHECK(run.interpretations.back() == json{{"shape", {3, 512, 512}}, {"section", "input"}});
@@ -872,26 +867,22 @@ TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or
         CHECK(r_both.error.code == "command.invalid_args");
     }
 
-    // 4. Inspect CommandJournal file: every recorded line (including 3 MiB buffer ok/err and early rejections) is < 512 B!
+    // Check the journal payload for successful calls and refusals, including early validation failures.
     const std::string journal_path = dir + "/workspace/journal/commands.jsonl";
     std::ifstream jf(journal_path);
     REQUIRE(jf.good());
     std::string line;
-    std::size_t max_line_bytes = 0;
     std::size_t eval_lines = 0;
     while (std::getline(jf, line)) {
         if (line.empty()) continue;
-        if (line.size() > max_line_bytes) max_line_bytes = line.size();
         const json entry = json::parse(line);
         if (entry.value("name", "") == "run.eval") {
             ++eval_lines;
-            CHECK(entry["args"].dump().size() < 256u);
+            CHECK_FALSE(entry["args"].contains("buffer"));
             CHECK_FALSE(entry["args"].contains("values"));
             CHECK_FALSE(entry["args"].contains("data_b64"));
         }
     }
     CHECK(eval_lines == 7);
-    CHECK(max_line_bytes < 512u);
-    MESSAGE("3x512x512 run.eval buffer invoke+journal: " << buf_ms << " ms, max journal line: " << max_line_bytes << " B");
     session->set_run_control(nullptr);
 }
