@@ -55,7 +55,7 @@ test.describe('Page Bars', () => {
     await openBlueprint(link, instrument);
     const viewer = await drawn(link, 'f1');
     expect(viewer.page.status).toEqual(['WEBGPU', 'connected', 'running · step 12 · 41.7 steps/s',
-      `instrument ${instrument}`, '2 panels', '1 source']);
+      '2 panels', '1 source']);
     expect(viewer.page.bars['page:title']).toBeDefined();
     await link.screenshot({ path: shotPath(info, 'bars-viewer') });
   });

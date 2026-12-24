@@ -535,7 +535,6 @@ std::string draw_bars(Page& p) {
     status.push_back(run_item(p));
     caliper_ui::InstrumentFacts facts;
     if (g_project) facts.workspace = g_project->workspace;
-    if (!p.person) facts.instrument = p.mirror.instrument();
     if (current) {
         const auto unsaved = [&](const cb::PageTab& tab) { return tab.id == p.mirror.instrument() && tab.unsaved; };
         facts.shown = {blueprint->panels.size(), blueprint->sources.size(), blueprint->instrument.layout_locked.value_or(false),

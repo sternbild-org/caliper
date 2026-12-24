@@ -147,8 +147,7 @@ StatusItem allow_all_item(std::string agents);      // PageProject::allow_all
 
 // What the status bar says about the instrument of its window.
 struct InstrumentFacts {
-    std::string workspace;    // the name of its folder, empty for a window that does not get it
-    std::string instrument;   // the ID, only for a window without the tab row that names it
+    std::string workspace;   // the name of its folder, empty for a window that does not get it
     struct Shown {
         std::size_t panels = 0, sources = 0;
         bool layout_locked = false, unsaved = false;

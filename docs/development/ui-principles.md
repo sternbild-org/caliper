@@ -41,7 +41,7 @@ In a narrow window, each item of the status bar shows whole or not at all, becau
 
 1. The count of the sources, or of the views on the Live page
 2. The count of the panels
-3. The workspace, the process of the script on the Live page, or the instrument of a viewer link
+3. The workspace, or the process of the script on the Live page
 4. The renderer
 5. The device
 6. The fact that the layout is locked

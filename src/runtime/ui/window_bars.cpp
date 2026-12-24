@@ -318,7 +318,6 @@ void add_instrument_items(std::vector<StatusItem>& items, const InstrumentFacts&
     if (!facts.workspace.empty()) items.push_back({StatusFact::workspace, "workspace " + facts.workspace});
     if (!facts.shown) return;
     const auto count = [](std::size_t n, const char* one) { return std::to_string(n) + ' ' + one + (n == 1 ? "" : "s"); };
-    if (!facts.instrument.empty()) items.push_back({StatusFact::workspace, "instrument " + facts.instrument});
     items.push_back({StatusFact::panels, count(facts.shown->panels, "panel")});
     items.push_back({StatusFact::sources, count(facts.shown->sources, "source")});
     if (facts.shown->layout_locked) items.push_back({StatusFact::layout, "layout locked"});
