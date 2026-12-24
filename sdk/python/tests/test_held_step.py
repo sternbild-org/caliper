@@ -6,6 +6,7 @@ other end than its last step. The tests wait only on messages and on the loop th
 """
 from __future__ import annotations
 
+import asyncio
 import threading
 import types
 
@@ -17,7 +18,7 @@ pytest.importorskip("websockets")
 import caliper  # noqa: E402
 from caliper import _wire as w  # noqa: E402
 # The fixtures of the two senders and the controls, and the viewer of the controls tests.
-from test_net_controls import CAPS, Viewer, ctl, make_server, mode, run, server, until  # noqa: E402,F401
+from test_net_controls import CAPS, Viewer, ctl, make_server, mode, run, server  # noqa: E402,F401
 
 STEPS = 8
 PAUSE = 3                      # the step whose data the script has sent when it pauses itself
@@ -163,7 +164,7 @@ def test_a_pause_in_the_hold_of_a_paced_run_has_the_step_of_the_data(server, ctl
             with _Script(ctl, lambda script: _watch(script, pace=1e9)):
                 await v.expect(w.Views, lambda m: "loss" in {x["name"] for x in m.views})
                 await v.send(w.Subscribe(1, "loss", 1))
-                await until(inside.is_set)               # a pause before the hold would hold the checkpoint
+                await asyncio.to_thread(inside.wait)     # a pause before the hold would hold the checkpoint
                 for step, op in ((0, {"op": "pause"}), (1, {"op": "step", "count": 1})):
                     assert (await v.control(**op)).status == "ok"
                     held = await v.state(lambda m, s=step: m.run["state"] == "paused" and m.run["step"] >= s)
