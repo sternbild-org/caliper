@@ -79,14 +79,11 @@ __all__ = [
 ]
 
 import asyncio
-import base64
 import json
-import posixpath
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import Any
 
-from pydantic_ai import Agent, BinaryContent, UsageLimitExceeded, UsageLimits
+from pydantic_ai import Agent, UsageLimitExceeded, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import (ModelAPIError, RunCancelled, ToolFailed,
                                     UnexpectedModelBehavior)
@@ -102,7 +99,7 @@ from caliper._codes_gen import (
 
 from .acp import Connection, PeerClosed, RpcError
 from . import _commands_gen as commands
-from .caliper_api import CaliperApi, ToolOutput, follow_job
+from .caliper_api import CaliperApi, follow_job
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 from ._pane_events import AcpSink, describe_call, pane_text, text_content, title
 from .keyguard import scrub
@@ -116,7 +113,7 @@ from ._turn_history import close_tool_calls, unrun_commands, without_unfinished_
 from .schema import drop_null_optionals, validate
 from .tools import PREVIEW_ARG, ToolSpec, acp_tool_kind
 from .toolset import CaliperToolset, invalid_json
-from .udiff import apply_unified_diff
+from ._tool_result import diff_content, report
 from .inline_chat import (HANDOFF_KINDS, MAX_HANDOFF_REASON, WIDGET_MAX_TOKENS,
                      WIDGET_MAX_TOOL_CALLS)
 
@@ -188,13 +185,6 @@ def build_agent(tools: list[ToolSpec], system_prompt: str, extra_toolsets: list 
         defer_model_check=True,
         name="caliper-agent",
     )
-
-
-def _diff_path(cwd: str, relative: str) -> str:
-    """An absolute path under the session's folder for a blueprint diff."""
-    rel = PurePosixPath(relative.replace("\\", "/"))
-    parts = [p for p in rel.parts if p not in ("", ".", "..", "/")]
-    return posixpath.join(cwd, *parts) if parts else posixpath.join(cwd, "open.blueprint.toml")
 
 
 # ---- the turn ------------------------------------------------------------------------------------
@@ -460,14 +450,7 @@ class TurnRunner:
             before = self._edit_bases.pop(args["approval"], None)
             previewable = before is not None
         out = await follow_job(self._api, out)
-        await self._report(call_id, out, before, previewable)
-        # Workspace data could hold a secret; the model never sees one.
-        text = scrub(out.text)
-        if not out.ok:
-            raise ToolFailed(text)
-        if out.png is not None:
-            return [text, BinaryContent(data=out.png, media_type="image/png")]
-        return text
+        return await report(sink, self._api, self.session, call_id, out, before, previewable)
 
     async def _app_reviews(self) -> tuple[bool, bool]:
         """Whether Caliper itself holds this sidecar's blueprint edits and its destructive
@@ -511,13 +494,7 @@ class TurnRunner:
                 and out.result.get("diff"):
             self.widget_edits += 1
             self.widget_edit_names.append(command.name)
-        await self._report(call_id, out, before, edit)
-        text = scrub(out.text)
-        if not out.ok:
-            raise ToolFailed(text)
-        if out.png is not None:
-            return [text, BinaryContent(data=out.png, media_type="image/png")]
-        return text
+        return await report(sink, self._api, self.session, call_id, out, before, edit)
 
     async def handoff(self, args: dict, ctx: Any) -> str:
         """The `handoff` tool: records why the request belongs to the side chat; the
@@ -548,22 +525,11 @@ class TurnRunner:
         return {"preview": widget.preview, "edits": self.widget_edits, "handoff": self.handoff_info,
                 "limit": self.limit_reached}
 
-    def _diff_content(self, before: tuple[str, str] | None, diff: str | None) -> dict | None:
-        """The change as an ACP diff (old and new text), else as the unified diff in a text block."""
-        if not isinstance(diff, str) or diff == "":
-            return None
-        if before is not None:
-            after = apply_unified_diff(before[0], diff)
-            if after is not None:
-                return {"type": "diff", "path": _diff_path(self.session.cwd, before[1]), "oldText": before[0],
-                        "newText": after}
-        return text_content(pane_text("```diff\n" + diff.rstrip("\n") + "\n```"))
-
     async def _ask(self, call_id: str, command, args: dict, before: tuple[str, str] | None,
                    preview_diff: str | None) -> str:
         """Sends session/request_permission; returns allowed, rejected or cancelled."""
         content = [text_content(describe_call(command.name, args))]
-        shown = self._diff_content(before, preview_diff)
+        shown = diff_content(self.session.cwd, before, preview_diff)
         if shown is not None:
             content.insert(0, shown)
         if command.destructive:
@@ -593,30 +559,3 @@ class TurnRunner:
         if kind == "allow_once":
             return "allowed"
         return "rejected"
-
-    async def _report(self, call_id: str, out: ToolOutput, before, previewable: bool) -> None:
-        content: list[dict] = []
-        if out.ok and previewable and before is not None:
-            result = out.result if isinstance(out.result, dict) else {}
-            if "response" in result:
-                # Only the approved edit can supply a diff. A denial must
-                # never show unrelated changes made during review.
-                diff = result["response"].get("result", {}).get("diff", "")
-            else:
-                diff = result.get("diff")
-            shown = self._diff_content(before, diff) if isinstance(diff, str) else None
-            if shown is None and not isinstance(diff, str):
-                # An app whose commands return no diff: compare the blueprint before and after.
-                widget = self.session.widget
-                after = await self._api.blueprint_text(widget.preview if widget is not None else "")
-                if after is not None and after[0] != before[0]:
-                    shown = {"type": "diff", "path": _diff_path(self.session.cwd, after[1]),
-                             "oldText": before[0], "newText": after[0]}
-            if shown is not None:
-                content.append(shown)
-        content.append(text_content(pane_text(out.text)))
-        if out.png is not None:
-            content.append({"type": "content", "content": {"type": "image", "mimeType": "image/png",
-                                                           "data": base64.b64encode(out.png).decode("ascii")}})
-        raw = out.result if out.ok else {"error": out.error_code}
-        self._sink.finish(call_id, "completed" if out.ok else "failed", content, raw_output=raw)
