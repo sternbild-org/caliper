@@ -589,7 +589,7 @@ return {
     draw = function(_ctx: UiContext): ()
         draws += 1
         if draws == 1 then
-            cmd.run("run.set_param", { name = "lr", value = 0.1 })
+            cmd.run("panel.data", { panel = "nowhere" })
         end
         state.set("draws", draws)
     end,
@@ -627,7 +627,7 @@ primitive = "ui"
     };
     // The queue refuses the command of the first draw before it takes the values of the later draws.
     while (draw() < 10) {}
-    CHECK(page.stroke_runtime()->panel_notice("main").find("run.set_param") != std::string::npos);
+    CHECK(page.stroke_runtime()->panel_notice("main").find("panel.data was refused") == 0);
 }
 
 // The reply of one evaluation, in the form that the wrapper of the model sends.
