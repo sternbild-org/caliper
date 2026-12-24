@@ -81,9 +81,9 @@ The viewer subscribes to every view with its default data view. If the script st
 
 ## Desktop MNIST Demo Over SSH
 
-The Mac displays the bundled MNIST project. The Spark trains the model on CUDA and uses Vulkan for the instrument programs. The instruments send evaluation requests to the same model, even after the last step.
+The Mac displays the bundled MNIST project. The Spark trains the model on CUDA and runs the instrument programs as CUDA kernels. The instruments send evaluation requests to the same model, even after the last step.
 
-Use the same Caliper version on both computers. Install [the Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) without `--demos mnist`. The wheel must include `caliper._producer`. CUDA and Vulkan must use the same GPU.
+Use the same Caliper version on both computers. Install [the Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) without `--demos mnist`. The wheel must include `caliper._producer`.
 
 In a private terminal on the Spark, start the producer with the desktop demo settings. The private run directory holds the checkpoints and stream link. The pace gives you time to use the controls during the run.
 
