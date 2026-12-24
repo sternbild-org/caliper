@@ -148,6 +148,10 @@ struct PageSession {
             app.frame();
         }
     }
+    caliper_builder::CommandResult answer(std::future<caliper_builder::CommandResult>& result) {
+        frames_until([&] { return result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+        return result.get();
+    }
     void scan(const std::function<void()>& sequence) {
         auto& session = *app.session();
         finish_jobs();
@@ -170,9 +174,8 @@ struct PageSession {
     }
     void open(const std::string& id) {
         REQUIRE(page.request_open(app, id));
-        app.frame();
         std::string error;
-        REQUIRE(page.request_answered(&error));
+        frames_until([&] { return page.request_answered(&error); });
         REQUIRE_MESSAGE(error.empty(), error);
         REQUIRE(page.take_open(app));
         page.enter(app);
@@ -223,8 +226,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     query.name = "data.query";
     query.args = {{"sql", "SELECT * FROM private_job_marker"}};
     auto receipt = session.queue().submit(std::move(query));
-    fixture.app.frame();
-    REQUIRE(receipt.get().ok);
+    REQUIRE(fixture.answer(receipt).ok);
     fixture.finish_jobs();
     auto jobs = events.jobs();
     JobsTray tray;
@@ -248,7 +250,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     request.connection = "second";
     request.name = "capture.frame";
     auto result = session.queue().submit(std::move(request));
-    fixture.app.frame();
+    fixture.frames_until([&] { return requested.has_value(); });
     REQUIRE(requested == caliper_api::CaptureContent::page);
     PageCapture capture;
     ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray, false, nullptr, false, &capture); });
@@ -274,8 +276,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     CHECK_FALSE(contains(*page, approval));
     CHECK_FALSE(contains(*page, below));
     fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
-    fixture.app.frame();
-    CHECK(result.get().ok);
+    CHECK(fixture.answer(result).ok);
 }
 
 TEST_CASE("a second connection reads why a run failed, and no line of its output") {
@@ -297,10 +298,6 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
         request.connection = "second";
         request.name = name;
         return session.queue().submit(std::move(request));
-    };
-    const auto answer = [&](std::future<cb::CommandResult>& result) {
-        fixture.frames_until([&] { return result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
-        return result.get();
     };
     // The triangles of the window, and those of the capture that the second connection gets.
     struct Picture { std::vector<float> window, content; };
@@ -347,9 +344,9 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     fixture.frames_until([&] { return requested.has_value(); });
     CHECK(requested == caliper_api::CaptureContent::page);
     fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
-    CHECK(answer(capture).ok);
+    CHECK(fixture.answer(capture).ok);
     auto listed = submit("run.list");
-    const auto list = answer(listed);
+    const auto list = fixture.answer(listed);
     REQUIRE(list.ok);
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
@@ -731,8 +728,7 @@ TEST_CASE("press driver: the save publishes the tab before the dialog releases t
     auto& app = fixture.app;
     auto& page = fixture.page;
     REQUIRE(page.request_new(app, "Run 42"));
-    app.frame();
-    REQUIRE(page.request_answered(nullptr));
+    fixture.frames_until([&] { return page.request_answered(nullptr); });
     REQUIRE(page.take_new());
     page.enter(app);
     InstrumentLoader loader({}, (ws / "data").string());
@@ -1254,7 +1250,8 @@ TEST_CASE("blueprint page: a press that leaves a field keeps its edit while an a
             draw();
         }
         REQUIRE_MESSAGE(driver.error().empty(), driver.error());
-        app.frame();
+        // The reads of the agent wait in front of the command of the press.
+        fixture.frames_until([&] { return !app.session()->queue().peek(); });
         fixture.finish_jobs();
         draw();
     };
