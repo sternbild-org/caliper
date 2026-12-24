@@ -57,6 +57,7 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_piece_check.cpp
     ${_engine}/ui_colormap.cpp
     ${_engine}/ui_backend.cpp
+    ${_engine}/ui_raw_source.cpp
     ${_engine}/ui_vm.cpp
     ${_engine}/ui_vm_widgets.cpp
     ${_engine}/ui_vm_graphics.cpp)

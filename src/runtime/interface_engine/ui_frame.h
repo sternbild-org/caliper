@@ -5,6 +5,7 @@
 #include "core/source_gate.h"
 #include "runtime/draw/pick_mask.h"
 #include "runtime/interface_engine/ui_limits.h"
+#include "runtime/interface_engine/ui_raw_source.h"
 
 #include <nlohmann/json.hpp>
 
@@ -66,42 +67,6 @@ struct UiResourceData {
     // The number of packed values for each field. Zero marks a field absent from a row.
     std::vector<std::uint32_t> field_components = {};
 };
-
-enum class UiRawDType : std::uint8_t {
-    u8,
-    i8,
-    u16,
-    i16,
-    u32,
-    i32,
-    u64,
-    i64,
-    f16,
-    f32,
-    f64,
-    boolean,
-};
-
-// Zero-Luau-copy source view passed straight from host tensor/resource/table storage
-// to C++ GPU view bindings without entering the Luau VM heap.
-struct UiRawSource {
-    std::string source_id;
-    std::int64_t step = 0;
-    std::uint64_t serial = 0;
-    UiRawDType dtype = UiRawDType::f32;
-    std::vector<std::int64_t> shape;
-    const std::uint8_t* data = nullptr;
-    std::size_t byte_len = 0;
-    std::uint32_t row_stride = 0;
-    std::vector<std::string> column_names;
-    std::vector<std::uint32_t> field_offsets;
-    std::vector<UiRawDType> field_dtypes;
-    const nlohmann::json* table_rows = nullptr;
-    void* external_texture = nullptr;
-    std::shared_ptr<const void> owner;
-};
-
-using UiSourceResolver = std::function<bool(std::string_view slot, UiRawSource* out)>;
 
 struct UiStateWrite {
     std::string id;
@@ -320,22 +285,6 @@ struct UiFrameInput {
     UiCursorInfo cursor;
     UiAudioInfo audio;
 };
-
-// Resolves a zero-Luau-copy raw source slot from UiFrameInput.
-bool resolve_ui_raw_source(const UiFrameInput& input, std::string_view slot, UiRawSource* out);
-std::size_t ui_raw_dtype_size(UiRawDType dtype);
-bool ui_raw_dtype_is_float(UiRawDType dtype);
-double ui_raw_read_scalar(const std::uint8_t* ptr, UiRawDType dtype);
-bool parse_ui_source_image_dims(
-    const UiRawSource& src,
-    bool scalar_only,
-    int* out_w,
-    int* out_h,
-    int* out_channels,
-    bool* out_chw,
-    std::string* out_err = nullptr,
-    std::uint64_t* out_side = nullptr,
-    std::uint64_t* out_texels = nullptr);
 
 // Converts a structured UiPickData record to/from JSON fields for UiPickWrite / hover payloads.
 nlohmann::json ui_pick_data_to_json(const UiPickData& pick);
