@@ -188,12 +188,14 @@ export function waitForBlueprintDraw(page: Page, request: {
     };
 
     // A disconnect or a stopped renderer can leave the page without another submission.
+    // A notice that replaces a visible notice changes only the heading.
     const failure = new MutationObserver((changes) => {
-      if (changes.some(({ target }) => !(target as HTMLElement).hidden)) wake(false);
+      if (changes.some(({ type, target }) => type === 'childList' || !(target as HTMLElement).hidden)) wake(false);
     });
     try {
       for (const id of ['notice', 'disconnect'])
         failure.observe(document.getElementById(id)!, { attributeFilter: ['hidden'] });
+      failure.observe(document.getElementById('heading')!, { childList: true });
 
       let submitted = false;
       let previous: Json = {};
