@@ -113,7 +113,7 @@ from .toolset import CaliperToolset, invalid_json
 from ._tool_result import report
 from ._tool_review import ToolReview
 from .inline_chat import (HANDOFF_KINDS, MAX_HANDOFF_REASON, WIDGET_MAX_TOKENS,
-                     WIDGET_MAX_TOOL_CALLS)
+                          WIDGET_MAX_TOOL_CALLS, WidgetSpec)
 
 MAX_REQUESTS_PER_TURN = 50
 # What the pane shows when the model declines a request. A refusal can be a
@@ -134,6 +134,95 @@ def widget_limit_text(max_requests: int, edits: list[str], pending: list[str]) -
     count = "1 edit" if len(edits) == 1 else f"{len(edits)} edits"
     return (f"The change is not finished: the agent stopped at its limit of {limit} after {count} "
             f"({', '.join(edits)}){before}. Accept applies the edits shown, or Refine lets it finish.")
+
+
+class InlineTurn:
+    """Track the preview edits, handoff and limit result for one inline chat turn."""
+
+    def __init__(self, session: SessionState, api: CaliperApi, sink: AcpSink) -> None:
+        self.session = session
+        self._api = api
+        self._sink = sink
+        # A widget session's outcome: the edits that stacked on its preview this
+        # turn, and the handoff the model asked for.
+        self.widget_edits = 0
+        self.widget_edit_names: list[str] = []   # the commands of those edits, in order
+        self.handoff_info: dict | None = None
+        self.limit_reached = False
+
+    def options(self, settings: dict) -> tuple[UsageLimits, dict]:
+        limits = UsageLimits(request_limit=self.session.widget_max_requests, tool_calls_limit=WIDGET_MAX_TOOL_CALLS)
+        settings = {**settings, "max_tokens": min(int(settings.get("max_tokens") or WIDGET_MAX_TOKENS),
+                                                  WIDGET_MAX_TOKENS)}
+        return limits, settings
+
+    def reach_limit(self, pending: list[str] | None = None) -> None:
+        self.limit_reached = True
+        if self.session.widget is not None and pending is not None:
+            # The card's reply says that the change is not finished, what it
+            # holds, and the edit that was next where the reply named one.
+            text = widget_limit_text(self.session.widget_max_requests, self.widget_edit_names, pending)
+            self._sink.status("limit", text, max_requests=self.session.widget_max_requests,
+                              max_tool_calls=WIDGET_MAX_TOOL_CALLS, edits=list(self.widget_edit_names),
+                              next=pending[0] if pending else None)
+            self._sink.message(("\n\n" if self._sink.reply_text else "") + text)
+
+    async def run_tool(self, widget: WidgetSpec, spec: ToolSpec, args: dict, call_id: str, group: str) -> Any:
+        """One call of a widget session: inside the scope only, with the preview's
+        header, and an edit without `dry_run`, so it stacks on the preview."""
+        sink = self._sink
+        command = spec.command
+        if command.name not in widget.scope:
+            # The session's agent offers only the scope's tools; this guards the
+            # call path itself, whatever the model names.
+            sink.finish(call_id, "failed", [text_content("Not run: the command is outside this target's scope.")])
+            raise ToolFailed(json.dumps({"error": {
+                "code": AGENT_OUT_OF_SCOPE,
+                "message": f"{command.name} is not one of this widget session's tools. Use the handoff tool when "
+                           "the request needs more than this target."}}))
+        if self.handoff_info is not None:
+            sink.finish(call_id, "failed", [text_content("Not run: the request was handed to the side chat.")])
+            raise ToolFailed("Not run: the request was handed to the side chat.")
+        args = {k: v for k, v in args.items() if k != PREVIEW_ARG}
+        edit = command.previewable
+        before = await self._api.blueprint_text(widget.preview) if edit else None
+        sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "in_progress"})
+        out = await self._api.call(command.name, args, group, widget.preview)
+        out = await follow_job(self._api, out)
+        if out.ok and edit and isinstance(out.result, dict) and out.result.get("applied") is True \
+                and out.result.get("diff"):
+            self.widget_edits += 1
+            self.widget_edit_names.append(command.name)
+        return await report(sink, self._api, self.session, call_id, out, before, edit)
+
+    async def handoff(self, args: dict, ctx: Any) -> str:
+        """The `handoff` tool: records why the request belongs to the side chat; the
+        turn ends after this reply's calls."""
+        call_id = ctx.tool_call_id or ""
+        sink = self._sink
+        sink.tool_started(call_id, "handoff")
+        kind = args.get("kind")
+        reason = args.get("reason")
+        if kind not in HANDOFF_KINDS or not isinstance(reason, str) or not reason.strip() or set(args) - {
+                "kind", "reason"}:
+            problem = f"kind must be one of {', '.join(HANDOFF_KINDS)} and reason one sentence"
+            sink.finish(call_id, "failed", [text_content(f"Not run: {problem}")])
+            raise ToolFailed(invalid_json(args, problem))
+        reason = scrub(" ".join(reason.split()))[:MAX_HANDOFF_REASON]
+        self.handoff_info = {"kind": kind, "reason": reason}
+        sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "title": "Ask in chat",
+                     "kind": "other", "rawInput": {"kind": kind, "reason": reason}})
+        sink.finish(call_id, "completed", [text_content(reason)], raw_output=self.handoff_info)
+        sink.status("handoff", f"This request belongs in the side chat: {reason}", category=kind, reason=reason)
+        return "Handed to the side chat; the person can ask there. The turn ends now."
+
+    def widget_outcome(self) -> dict | None:
+        """The `_meta.caliper.widget` of the prompt's answer, for a widget session."""
+        widget = self.session.widget
+        if widget is None:
+            return None
+        return {"preview": widget.preview, "edits": self.widget_edits, "handoff": self.handoff_info,
+                "limit": self.limit_reached}
 
 
 @dataclass
@@ -193,7 +282,6 @@ class TurnRunner:
                  tools: dict[str, ToolSpec], session: SessionState, usage_log: str | None = None) -> None:
         self._provider = provider
         self._agent = agent
-        self._api = api
         self._tools = tools
         self.session = session
         self._usage_log = usage_log
@@ -205,12 +293,7 @@ class TurnRunner:
         self.cancel_requested = False
         self._group = ""
         self._review = ToolReview(conn, api, session, self._sink)
-        # A widget session's outcome: the edits that stacked on its preview this
-        # turn, and the handoff the model asked for.
-        self.widget_edits = 0
-        self.widget_edit_names: list[str] = []   # the commands of those edits, in order
-        self.handoff_info: dict | None = None
-        self.limit_reached = False
+        self.inline = InlineTurn(session, api, self._sink)
 
     # ---- cancellation ------------------------------------------------------------------------------
 
@@ -243,9 +326,7 @@ class TurnRunner:
         messages: list[ModelMessage] = before
         settings = self._provider.model_settings(s.settings, strict=s.strict, role=self.session.role)
         if s.widget is not None:
-            limits = UsageLimits(request_limit=s.widget_max_requests, tool_calls_limit=WIDGET_MAX_TOOL_CALLS)
-            settings = {**settings, "max_tokens": min(int(settings.get("max_tokens") or WIDGET_MAX_TOKENS),
-                                                      WIDGET_MAX_TOKENS)}
+            limits, settings = self.inline.options(settings)
         else:
             limits = UsageLimits(request_limit=MAX_REQUESTS_PER_TURN)
         try:
@@ -278,7 +359,7 @@ class TurnRunner:
                         async with node.stream(run.ctx) as tool_stream:
                             async for event in tool_stream:
                                 self._sink.on_tool_event(event)
-                        if self.handoff_info is not None:
+                        if self.inline.handoff_info is not None:
                             break  # the request goes to the side chat; no further request
                 messages = run.all_messages()
             s.keep(messages)
@@ -299,16 +380,8 @@ class TurnRunner:
             pending = unrun_commands(sent, self._tools)
             s.close_calls(sent, "Not run: the turn reached its limit of model requests.")
             self._sink.fail_open_calls("Not run: the turn reached its limit.")
-            self.limit_reached = True
-            if s.widget is not None:
-                # The card's reply says that the change is not finished, what it
-                # holds, and the edit that was next where the reply named one.
-                text = widget_limit_text(s.widget_max_requests, self.widget_edit_names, pending)
-                self._sink.status("limit", text, max_requests=s.widget_max_requests,
-                                  max_tool_calls=WIDGET_MAX_TOOL_CALLS, edits=list(self.widget_edit_names),
-                                  next=pending[0] if pending else None)
-                self._sink.message(("\n\n" if self._sink.reply_text else "") + text)
-            else:
+            self.inline.reach_limit(pending)
+            if s.widget is None:
                 self._sink.status("limit", f"The turn stopped after {MAX_REQUESTS_PER_TURN} model requests.")
             return "max_turn_requests"
         except NoTools:
@@ -322,7 +395,7 @@ class TurnRunner:
             s.close_calls(without_unfinished_reply(sent),
                                          "Not run: the conversation no longer fits the model's context.")
             self._sink.fail_open_calls("Not run: the conversation no longer fits the model's context.")
-            self.limit_reached = True
+            self.inline.reach_limit()
             self.request.say_context_full(model_id, exc)
             # A limit, as a reply cut off at the output limit: the chat and the
             # ⌘K prompt show LIMIT, not a finished turn.
@@ -393,64 +466,6 @@ class TurnRunner:
             sink.finish(call_id, "failed", [text_content(f"Not run: {problem}")])
             raise ToolFailed(invalid_json(args, problem))
         if self.session.widget is not None:
-            return await self._run_widget_tool(spec, args, call_id)
+            return await self.inline.run_tool(self.session.widget, spec, args, call_id, group)
 
         return await self._review.run_tool(command, args, call_id, group, self.cancel)
-
-    async def _run_widget_tool(self, spec: ToolSpec, args: dict, call_id: str) -> Any:
-        """One call of a widget session: inside the scope only, with the preview's
-        header, and an edit without `dry_run`, so it stacks on the preview."""
-        sink = self._sink
-        widget = self.session.widget
-        command = spec.command
-        if command.name not in widget.scope:
-            # The session's agent offers only the scope's tools; this guards the
-            # call path itself, whatever the model names.
-            sink.finish(call_id, "failed", [text_content("Not run: the command is outside this target's scope.")])
-            raise ToolFailed(json.dumps({"error": {
-                "code": AGENT_OUT_OF_SCOPE,
-                "message": f"{command.name} is not one of this widget session's tools. Use the handoff tool when "
-                           "the request needs more than this target."}}))
-        if self.handoff_info is not None:
-            sink.finish(call_id, "failed", [text_content("Not run: the request was handed to the side chat.")])
-            raise ToolFailed("Not run: the request was handed to the side chat.")
-        args = {k: v for k, v in args.items() if k != PREVIEW_ARG}
-        edit = command.previewable
-        before = await self._api.blueprint_text(widget.preview) if edit else None
-        sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "in_progress"})
-        out = await self._api.call(command.name, args, self._group, widget.preview)
-        out = await follow_job(self._api, out)
-        if out.ok and edit and isinstance(out.result, dict) and out.result.get("applied") is True \
-                and out.result.get("diff"):
-            self.widget_edits += 1
-            self.widget_edit_names.append(command.name)
-        return await report(sink, self._api, self.session, call_id, out, before, edit)
-
-    async def handoff(self, args: dict, ctx: Any) -> str:
-        """The `handoff` tool: records why the request belongs to the side chat; the
-        turn ends after this reply's calls (`run`)."""
-        call_id = ctx.tool_call_id or ""
-        sink = self._sink
-        sink.tool_started(call_id, "handoff")
-        kind = args.get("kind")
-        reason = args.get("reason")
-        if kind not in HANDOFF_KINDS or not isinstance(reason, str) or not reason.strip() or set(args) - {
-                "kind", "reason"}:
-            problem = f"kind must be one of {', '.join(HANDOFF_KINDS)} and reason one sentence"
-            sink.finish(call_id, "failed", [text_content(f"Not run: {problem}")])
-            raise ToolFailed(invalid_json(args, problem))
-        reason = scrub(" ".join(reason.split()))[:MAX_HANDOFF_REASON]
-        self.handoff_info = {"kind": kind, "reason": reason}
-        sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "title": "Ask in chat",
-                     "kind": "other", "rawInput": {"kind": kind, "reason": reason}})
-        sink.finish(call_id, "completed", [text_content(reason)], raw_output=self.handoff_info)
-        sink.status("handoff", f"This request belongs in the side chat: {reason}", category=kind, reason=reason)
-        return "Handed to the side chat; the person can ask there. The turn ends now."
-
-    def widget_outcome(self) -> dict | None:
-        """The `_meta.caliper.widget` of the prompt's answer, for a widget session."""
-        widget = self.session.widget
-        if widget is None:
-            return None
-        return {"preview": widget.preview, "edits": self.widget_edits, "handoff": self.handoff_info,
-                "limit": self.limit_reached}

@@ -113,4 +113,4 @@ class HandoffToolset(AbstractToolset[Any]):
                                         args_validator=self._validator)}
 
     async def call_tool(self, name: str, tool_args: dict[str, Any], ctx, tool: ToolsetTool[Any]) -> Any:
-        return await ctx.deps.runner.handoff(tool_args, ctx)
+        return await ctx.deps.runner.inline.handoff(tool_args, ctx)
