@@ -186,7 +186,7 @@ panel = "pool_inspector"
 [[program]]
 id = "dense_layers_ui"
 title = "Dense Layers & Profile"
-piece = { from = "workspace", hash = "sha256:9a6148ec190e215bae843fb52d20b4284a45596f2560c5b312f95da7e506aacb", name = "dense_layer_response", version = 4 }
+piece = { from = "workspace", hash = "sha256:baeba483dc2bc22ba499618079b208dcfbae30069930633649cf5b266896789c", name = "dense_layer_response", version = 5 }
 panel = "dense_layers"
 
 [[program]]

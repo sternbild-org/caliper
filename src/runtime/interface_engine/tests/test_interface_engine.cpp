@@ -7098,7 +7098,7 @@ TEST_CASE("ui_piece: Draw layer panels state the step of the shown result and ke
         {"conv_layer_maps", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_probs", 10}}},
         {"pool_and_channel_detail", "4", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
                                             {"conv1_filters", 288}, {"eval_probs", 10}}},
-        {"dense_layer_response", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
+        {"dense_layer_response", "5", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
                                          {"eval_fc1", 128}, {"eval_fc1_pre", 128}, {"eval_fc2", 10}, {"eval_probs", 10}}},
     };
     const std::string accepted(32, 'a');
@@ -7615,9 +7615,80 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
         CHECK(evaluated[i] == static_cast<float>((centered[i] - 0.1307) / 0.3081));
 }
 
+TEST_CASE("ui_piece: dense_layer_response keeps the texts of a layer inside its card at each panel width") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/dense_layer_response/5/ui.luau";
+    struct CardBackend final : RecordingBackend {
+        struct Text { std::string card, text; float x, y, right; };
+        float width = 0;
+        bool in_flow = false, press = false;
+        std::string card;
+        float card_right = 0;
+        std::vector<Text> texts;
+        std::pair<float, float> avail_size() override { return {width, 500.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            auto in = RecordingBackend::canvas_begin(id, w, h);
+            in_flow = id == "layer_flow";
+            in.clicked.left = in_flow && press;
+            return in;
+        }
+        std::string canvas_finish() override { return in_flow ? "card_conv2" : ""; }
+        bool canvas_rect_filled_ex(float x, float, float w, float, std::uint32_t, const caliper_ui::UiCanvasFillOptions& opts,
+                                   bool, std::string*) override {
+            if (in_flow && !opts.id.empty()) {
+                card = opts.id;
+                card_right = x + w;
+            }
+            return true;
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            if (!in_flow) return true;
+            const float right = x + canvas_text_size(text, opts).first;
+            CHECK_MESSAGE(right <= std::min(card_right, width), card << ": " << text);
+            for (const auto& other : texts)
+                if (other.card == card && other.y == y) CHECK_MESSAGE(other.right <= x, other.text << " and " << text);
+            texts.push_back({card, std::string(text), x, y, right});
+            return true;
+        }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.tensors["eval_result"] = {{1, 795}, "f32", std::vector<double>(795, 0.0)};
+    // The longest value: each unit is active, and one class has the full probability.
+    input.tensors["eval_conv1"] = {{21632}, "f32", std::vector<double>(21632, 0.5)};
+    input.tensors["eval_probs"] = {{10}, "f32", {0, 0, 0, 1, 0, 0, 0, 0, 0, 0}};
+    input.tensors["eval_fc2"] = {{10}, "f32", {-1.0, 0.2, 0.5, 3.1, -0.4, 0.1, -0.8, 0.7, -0.2, 0.0}};
+    for (const auto& [slot, _] : input.tensors) set_evaluation_id(input, slot, std::string(32, 'a'));
+    for (const float width : {160.0f, 230.0f, 330.0f, 900.0f}) {
+        CAPTURE(width);
+        backend.width = width;
+        // A piece reads the card under the pointer from the frame before.
+        caliper_ui::UiFrameResult out;
+        for (const bool press : {false, true}) {
+            backend.press = press;
+            backend.texts.clear();
+            ++input.frame;
+            out = vm.frame(input, backend);
+            REQUIRE_MESSAGE(out.ok(), out.error.message);
+        }
+        std::set<std::string> shown;
+        for (const auto& text : backend.texts) shown.insert(text.card + " " + text.text);
+        for (const char* text : {"card_conv1 act 100%", "card_pool1 act 0%", "card_fc2 p 100%"})
+            CHECK_MESSAGE(shown.count(text), text);
+        // The narrowest panel has no room for the shapes.
+        for (const char* text : {"card_conv1 32x26x26", "card_conv2 64x24x24", "card_pool1 64x12x12", "card_fc1 128"})
+            CHECK_MESSAGE(shown.count(text) == (width > 200 ? 1 : 0), text);
+        REQUIRE(out.state_writes.size() == 1);
+        CHECK(out.state_writes[0].id == "selected_layer");
+        CHECK(out.state_writes[0].value == "conv2");
+    }
+}
+
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/dense_layer_response/4/ui.luau";
+        / "examples/mnist/pieces/dense_layer_response/5/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
 
@@ -7861,7 +7932,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
         CHECK(has_text(backend, kReadOnly));
     }
     // Frozen layer panels show the read-only notice without waiting text.
-    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/4/ui.luau", "dense_layer_response/4/ui.luau"}) {
+    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/4/ui.luau", "dense_layer_response/5/ui.luau"}) {
         caliper_ui::UiVm vm;
         REQUIRE_MESSAGE(vm.load(read_text_file(root / piece)), vm.diagnostic().message);
         RecordingBackend backend;

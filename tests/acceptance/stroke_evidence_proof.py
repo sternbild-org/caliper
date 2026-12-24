@@ -490,7 +490,7 @@ def bar_pixels(image, frame, name, rect, values):
     space_1, space_2, small, row = 4, 8, 14, 21
     dense = name == "fc2_logits"
     if dense:
-        # dense_layer_response/4 uses different scales on either side of zero.
+        # dense_layer_response/5 uses different scales on either side of zero.
         pos, neg = max(0.5, max(values)), max(0.5, -min(values))
         zero = space_2 + max(1, h - space_2 - row) * min(0.72, max(0.28, pos / (pos + neg)))
         start, end = 1, h - 14

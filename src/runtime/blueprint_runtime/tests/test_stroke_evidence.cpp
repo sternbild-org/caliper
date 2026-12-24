@@ -140,6 +140,17 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     const auto group = Bindings::from(bp).value();
     REQUIRE(group.combined);
     CHECK_FALSE(Bindings::from(instrument())->combined);
+    // A saved workspace keeps its pins, thus an earlier version with the same bindings stays valid.
+    const auto accepts = [&](const char* name, std::uint32_t version) {
+        auto pinned = bp;
+        for (auto& program : pinned.programs)
+            if (program.piece->name == name) program.piece->version = version;
+        return Bindings::from(pinned).has_value();
+    };
+    CHECK_FALSE(accepts("dense_layer_response", 3));
+    CHECK(accepts("dense_layer_response", 4));
+    CHECK(accepts("dense_layer_response", 5));
+    CHECK_FALSE(accepts("dense_layer_response", 6));
     auto mixed = bp;
     --mixed.programs.back().piece->version;
     CHECK_FALSE(Bindings::from(mixed));
