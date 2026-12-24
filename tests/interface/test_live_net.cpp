@@ -795,6 +795,7 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
         in.live_session = st.session ? st.session : "";
         in.read_network_attachment(core);
         host.sync(in);
+        host.show(in);
     };
 
     auto first_hello = std::make_shared<std::promise<void>>();
@@ -919,6 +920,7 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
         in.live_rate = LoadingRun::rate();
         in.read_network_attachment(attachment.core());
         host.sync(in);
+        host.show(in);
         return host.heartbeat().has_step ? std::optional(host.heartbeat().step) : std::nullopt;
     };
     int connection = 1;

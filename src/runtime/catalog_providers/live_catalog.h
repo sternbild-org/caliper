@@ -184,6 +184,13 @@ public:
     // name): its step stamp, else the run's step when it arrived; nullopt
     // before the first snapshot or when neither was known.
     std::optional<std::int64_t> step(const std::string& id) const;
+    // What the last update() brought of the view of this name, for the marks and the age of its data. The columns of the
+    // probe can bring a step before its snapshot, thus the updates of the view do not count each new copy.
+    struct Received {
+        std::uint64_t count = 0;            // the data that arrived so far, each step of the probe one time
+        std::optional<std::int64_t> step;   // of the newest copy, or of the newest snapshot of a view without a copy
+    };
+    std::optional<Received> received(const std::string& view) const;
     // The names of a live view's dims, one per dim of its shape, from the
     // stream's payload axes; empty for an id that is not a view, a view
     // without a payload yet, or one whose axes do not match its shape.
@@ -282,6 +289,8 @@ private:
         std::uint64_t wanted_until = 0;     // written by readers
         // frame thread only
         std::uint64_t updates_seen = 0;
+        std::uint64_t updates_counted = 0;   // of updates_seen, in `received`
+        Received received;
         std::uint64_t copied_updates = 0;
         std::shared_ptr<SeriesTrack> series;   // a stamped series' record for the step history
         std::uint64_t copied_at = 0;
@@ -330,6 +339,7 @@ private:
     };
     Probe probe_;
     void refresh_probe();  // Caller holds mutex_.
+    void count_received();  // Caller holds mutex_.
     struct Evaluations;
     std::shared_ptr<Evaluations> evaluations_;
     Options options_;

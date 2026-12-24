@@ -38,6 +38,10 @@ namespace caliper_builder {
 class Session;
 }  // namespace caliper_builder
 
+namespace caliper_host {
+class LiveCatalog;
+}  // namespace caliper_host
+
 namespace caliper_live {
 class Attachment;
 }  // namespace caliper_live
@@ -64,7 +68,25 @@ struct ObservedLiveView {
     std::optional<caliper_live::SnapshotLoss> snapshot_loss;
 };
 
-struct AliveHostFrameInput {
+// What AliveHost::show() reads.
+struct ShownFrameInput {
+    caliper_builder::Session* session = nullptr;
+    // Live stream attachment (when non-null, stream state and views are read from it).
+    const caliper_live::Attachment* live = nullptr;
+    std::string live_url;
+    std::string live_session;                // when live == nullptr (headless unit tests)
+    // The step of the attached run, from the readout that the run bar shows (caliper_host::LoadingRun::step()).
+    std::optional<std::int64_t> live_step;
+    std::string attached_managed_run_id;
+    std::vector<caliper_builder::ProgramStatus> program_statuses;
+    // Optional fallback dispatched evaluations keyed by RunControls eval lane key
+    // ("owned:<52-hex>", "<key>", or "") when live == nullptr (headless unit tests).
+    std::map<std::string, caliper_live::RunControls::EvalDispatch> in_flight_eval_requests;
+    // The session can receive approvals before the first chat opens.
+    const caliper_host::ChatReadout* side_chat = nullptr;
+};
+
+struct AliveHostFrameInput : ShownFrameInput {
     std::int64_t steady_now_ns = 0;
     std::int64_t wall_now_ns = 0;
     std::string renderer_name;
@@ -79,36 +101,23 @@ struct AliveHostFrameInput {
     std::string managed_run_id;
     std::string managed_run_state;
     std::string managed_run_error;
-    std::string attached_managed_run_id;
     std::string load_log_path;
 
-    // Live stream attachment (when non-null, stream state and views are read from it).
-    const caliper_live::Attachment* live = nullptr;
-    std::string live_url;
     std::optional<caliper_live::NetSource::AttachmentState> net_attachment;
     std::string net_problem;
     void read_network_attachment(CaliperCore* core);
-    // The step of the attached run, from the readout that the run bar shows (caliper_host::LoadingRun::step()).
-    std::optional<std::int64_t> live_step;
     std::optional<double> live_rate;
+    // The copies that the frame publishes. The marks and the ages follow them, and not the stream, which can be newer.
+    const caliper_host::LiveCatalog* copies = nullptr;
 
     // Optional fallback live stream inputs used when live == nullptr (headless unit tests).
     bool attached = false;
     bool producer_alive = false;
     bool live_pending = false;
-    std::string live_session;
     std::string live_run_state;
     std::vector<ObservedLiveView> live_views;
-    // Optional fallback dispatched evaluations keyed by RunControls eval lane key
-    // ("owned:<52-hex>", "<key>", or "") when live == nullptr (headless unit tests).
-    std::map<std::string, caliper_live::RunControls::EvalDispatch> in_flight_eval_requests;
 
-    // Session, the tabs of its project, GPU programs, and side chat.
-    caliper_builder::Session* session = nullptr;
-    std::vector<AliveTabSpec> tabs;
-    std::vector<caliper_builder::ProgramStatus> program_statuses;
-    // The session can receive approvals before the first chat opens.
-    const caliper_host::ChatReadout* side_chat = nullptr;
+    std::vector<AliveTabSpec> tabs;   // of the project
 };
 
 class AliveHost {
@@ -118,7 +127,11 @@ public:
     AliveHost(const AliveHost&) = delete;
     AliveHost& operator=(const AliveHost&) = delete;
 
+    // Each function runs one time in each frame. sync() reads the run, the connection and the data that arrived, before
+    // the frame is published, because the marks of the tabs and the late panels are a part of the publication.
     void sync(const AliveHostFrameInput& input);
+    // show() reads what the published frame shows: the step of the run, the panels of each window and the approvals.
+    void show(const ShownFrameInput& input);
     void reset();
 
     bool has_synced() const { return has_synced_; }
@@ -164,6 +177,10 @@ private:
         std::chrono::steady_clock::time_point arrived{};    // the same time in the clock of the encoder of Caliper API
     };
 
+    struct BoundPanel {
+        std::string key, instrument, panel;   // `key` as FreshnessTracker has it
+    };
+
     struct CachedTabSources {
         std::uint64_t mtime_ticks = 0;
         bool has_mtime = false;
@@ -187,6 +204,7 @@ private:
     std::string last_live_session_;
 
     HeartbeatTracker heartbeat_;
+    HeartbeatInput heartbeat_in_;       // from sync(), complete in show()
     HeartbeatSnapshot heartbeat_snap_;
     ConnectionPillModel connection_pill_;
     FreshnessTracker freshness_;
@@ -198,7 +216,7 @@ private:
     std::map<std::string, ObservedViewStamp, std::less<>> view_stamps_;
     std::map<std::string, std::uint64_t, std::less<>> series_history_updates_;
     std::map<std::string, EvalRequestWatch> eval_watches_;
-    std::vector<std::string> last_bound_panel_ids_;   // the keys of the bound panels
+    std::vector<BoundPanel> bound_panels_;             // of the pages that a window shows
     std::map<std::string, LateSource> late_sources_;   // by the key of the bound panel
     std::map<std::string, caliper_builder::LatePanels> late_panels_;
     std::map<std::tuple<std::string, std::string, std::string>, CachedTabSources> tab_source_cache_;

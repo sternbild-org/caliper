@@ -488,6 +488,52 @@ function installRunAgainTrace({ instrument, original }) {
   return document;
 }
 
+/** Each answer of page.snapshot from now on, in the order of the answers. */
+function recordAnswers(page) {
+  const answers = [];
+  const read = (response) => {
+    if (response.url().endsWith('/v0/commands/page.snapshot') && response.ok()) answers.push(response.json());
+  };
+  page.on('response', read);
+  return { stop: () => page.off('response', read), all: () => Promise.all(answers) };
+}
+
+/**
+ * Two facts of each answer: a newer copy of a source comes with a newer version of the tab, which gives the tab its dot,
+ * and the age in a panel title belongs to a step that the panel shows.
+ */
+function checkArrivals(answers, instrument) {
+  let version;
+  let before = {};
+  let newer = 0;
+  for (const { result } of answers) {
+    // An answer omits the tabs that the page already has.
+    const tab = result?.tabs?.find((t) => t.id === instrument)?.data_version ?? version;
+    const frame = result?.instrument === instrument && result.frame;
+    if (frame) {
+      const steps = {};
+      const copies = {};
+      for (const { panel, sources, slots } of frame.panels) {
+        steps[panel] = sources.map((source) => source.step);
+        // A slot with steps has a window over the kept steps. The others have the copy of their source.
+        for (const slot of slots) if (!slot.steps && slot.snapshot_step !== undefined) copies[slot.source] = slot.snapshot_step;
+      }
+      const shown = { run: frame.run, copies };
+      const rose = before.run === shown.run
+        ? Object.keys(copies).filter((source) => copies[source] > before.copies[source]) : [];
+      if (rose.length && tab === version)
+        throw new Error(`New data came without a new version of its tab: ${JSON.stringify({ rose, before, shown, version })}`);
+      if (rose.length) newer += 1;
+      for (const [panel, late] of Object.entries(frame.late ?? {}))
+        if (!steps[panel]?.includes(late.step))
+          throw new Error(`The age of a panel belongs to another step: ${JSON.stringify({ panel, late, steps })}`);
+      before = shown;
+    }
+    version = tab;
+  }
+  if (!newer) throw new Error('The run brought no newer data to the page');
+}
+
 function runAgainBoundary() {
   let arm;
   let dispatch;
@@ -536,6 +582,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
   let extraPage = false;
   const markExtraPage = () => { extraPage = true; };
   page.context().on('page', markExtraPage);
+  const answers = recordAnswers(page);
   try {
     const request = await verify(boundary.armed);
     const baseline = await page.evaluate(() => {
@@ -589,6 +636,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     }, replacement.index);
     if (trace.stepBehind)
       throw new Error(`The run bar of the page was behind the kept steps: ${JSON.stringify(trace.stepBehind)}`);
+    checkArrivals(await answers.all(), instrument);
     if (extraPage || !trace.images.cover || !trace.images.replacement ||
         !trace.rows.slice(first.index, replacement.index).every(covered) ||
         !await page.evaluate((doc) => doc === document, sameDocument))
@@ -608,6 +656,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     boundary.dispatch();
     boundary.checked();
     page.context().off('page', markExtraPage);
+    answers.stop();
     await page.unroute(boundary.pattern, boundary.route).catch(() => {});
     await sameDocument.dispose().catch(() => {});
   }

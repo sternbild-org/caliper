@@ -999,6 +999,7 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
     if (made.empty() && series.empty()) {
         std::lock_guard<std::mutex> lock(mutex_);
         refresh_probe();
+        count_received();
         return;
     }
     const std::map<std::string, std::string> notes = keep_steps(made, steps, series);
@@ -1018,6 +1019,27 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
         ++copies_;
     }
     refresh_probe();
+    count_received();
+}
+
+void LiveCatalog::count_received() {
+    for (auto& [name, v] : views_) {
+        const auto step = v.copy.valid() ? v.copy_step : v.step;
+        if (name == kProbeLogits && !probe_.ids.empty()) {
+            // The columns and the snapshot of a step bring the same data, in either order.
+            if (step != v.received.step) ++v.received.count;
+        } else if (v.updates_seen != v.updates_counted) {
+            v.received.count += v.updates_seen > v.updates_counted ? v.updates_seen - v.updates_counted : 1;
+        }
+        v.updates_counted = v.updates_seen;
+        v.received.step = step;
+    }
+}
+
+std::optional<LiveCatalog::Received> LiveCatalog::received(const std::string& view) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = views_.find(view);
+    return it == views_.end() ? std::nullopt : std::optional(it->second.received);
 }
 
 CatalogEntry LiveCatalog::entry_of(const View& v) const {

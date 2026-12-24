@@ -1308,6 +1308,28 @@ TEST_CASE("probe columns supplement ordinary logits without a replay barrier") {
         CHECK(catalog.read(id, {}).tensor.element(0) == 7);
         CHECK(kept_steps_of(history, "probe") == std::vector<std::int64_t>{0, 7});
     }
+    SUBCASE("the received data has the step of the copy, and each step counts one time") {
+        const auto received = [&](std::int64_t step, std::uint64_t count) {
+            const auto data = catalog.received(name);
+            REQUIRE(data);
+            CHECK(data->step == step);
+            CHECK(data->step == catalog.step(id));
+            CHECK(data->count == count);
+        };
+        ordinary(7);
+        received(7, 1);
+        // The columns bring step 9 before the poll has its snapshot. The view has no update yet.
+        for (int c = 0; c < 10; ++c) send(c, 0, {9, 9}, {9, 9});
+        const std::vector<float> values(20, 7.f);
+        auto same = frame(name, 8, values, 7);
+        same.shape = {2, 10};
+        catalog.apply(true, "session", {same});
+        received(9, 2);
+        ordinary(9);
+        received(9, 2);
+        ordinary(10);
+        received(10, 3);
+    }
     SUBCASE("a rejected batch stays rejected across a smaller chunk of the same offer") {
         send(0, 0, {0, 0, 1, 1, 2, 2}, {0, 0, 1, 1, 2, 2});
         catalog.set_probe_offer("session", 2, offer);

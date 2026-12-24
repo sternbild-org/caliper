@@ -1,6 +1,7 @@
 #include "app/alive/alive_host.h"
 
 #include "app/alive/alive_ui.h"
+#include "runtime/catalog_providers/live_catalog.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
@@ -253,6 +254,7 @@ void AliveHost::reset() {
     last_live_session_.clear();
 
     heartbeat_.reset();
+    heartbeat_in_ = {};
     heartbeat_snap_ = {};
     connection_pill_ = {};
     freshness_.clear();
@@ -263,7 +265,7 @@ void AliveHost::reset() {
     view_stamps_.clear();
     series_history_updates_.clear();
     eval_watches_.clear();
-    last_bound_panel_ids_.clear();
+    bound_panels_.clear();
     late_sources_.clear();
     late_panels_.clear();
     tab_source_cache_.clear();
@@ -318,7 +320,6 @@ void AliveHostFrameInput::read_network_attachment(CaliperCore* core) {
 }
 
 void AliveHost::sync(const AliveHostFrameInput& in) {
-    const auto frame = in.session ? in.session->window_frame() : nullptr;
     const std::int64_t steady_now = in.steady_now_ns > 0 ? in.steady_now_ns : now_steady_ns();
     const std::int64_t wall_now =
         (in.wall_now_ns != 0 && in.wall_now_ns != kStampAbsent) ? in.wall_now_ns : now_wall_ns();
@@ -391,15 +392,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     std::vector<ObservedLiveView> live_views;
     if (core) {
         caliper_live::Source* src = caliper_live_stream(core);
-        std::map<std::string, std::int64_t> view_step_map;
-        if (core->live_views) {
-            for (const auto& v : core->live_views->views) {
-                if (!v || v->name.empty()) continue;
-                if (v->step != INT64_MIN) {
-                    view_step_map[v->name] = v->step;
-                }
-            }
-        }
         for (int i = 0;; ++i) {
             CaliperLiveViewStatus vs{};
             vs.struct_size = sizeof(vs);
@@ -407,12 +399,11 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             if (!vs.name || !vs.name[0]) continue;
             ObservedLiveView obs;
             obs.name = vs.name;
-            obs.updates = vs.updates > 0 ? vs.updates : vs.seq;
-            obs.client_dropped = vs.client_dropped;
-            const auto sit = view_step_map.find(obs.name);
-            if (sit != view_step_map.end()) {
-                obs.step = sit->second;
+            if (const auto data = in.copies ? in.copies->received(obs.name) : std::nullopt) {
+                obs.updates = data->count;
+                obs.step = data->step.value_or(kStampAbsent);
             }
+            obs.client_dropped = vs.client_dropped;
             if (src) {
                 const uint64_t vkey = caliper_live_view_key(core, vs.name);
                 if (vkey != 0) {
@@ -438,7 +429,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         view_stamps_.clear();
         series_history_updates_.clear();
         eval_watches_.clear();
-        last_bound_panel_ids_.clear();
+        bound_panels_.clear();
     };
 
     const bool workspace_changed = !last_workspace_dir_.empty() && !in.workspace_dir.empty() &&
@@ -505,7 +496,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             view_stamps_.clear();
             series_history_updates_.clear();
             eval_watches_.clear();
-            last_bound_panel_ids_.clear();
+            bound_panels_.clear();
         }
     }
     if (!in.workspace_dir.empty()) {
@@ -541,19 +532,9 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             view_stamps_.clear();
             series_history_updates_.clear();
             eval_watches_.clear();
-            last_bound_panel_ids_.clear();
+            bound_panels_.clear();
         }
         saw_producer_alive_in_session_ = true;
-    }
-
-    // Whether the kept steps are those of the attached run.
-    bool history_matches_current_run = false;
-    if (frame) {
-        const auto& history = *frame->graph;
-        const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
-            : !in.live_url.empty() ? caliper_live::stream_run(in.live_url, live_session) : live_session;
-        // The name of a run has its session or its managed run, thus the steps of an earlier run do not count.
-        history_matches_current_run = attached && !attached_run.empty() && history.run == attached_run;
     }
 
     if (!is_remote_stream && !eff_load_log_path.empty() &&
@@ -638,7 +619,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     hb.now_ns = steady_now;
     hb.launch_active = launch_active;
     hb.launch_stage = launch_active ? launch_log_.active_stage_label() : std::string();
-    heartbeat_snap_ = heartbeat_.update(hb);
+    heartbeat_in_ = std::move(hb);
 
     const bool conn_ended =
         !producer_alive && !launch_active && !net_reconnecting &&
@@ -772,6 +753,47 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
     }
 
+    // What the browser pages show of a late source, for the panels of the last published frame. The app window evaluates
+    // its own panels in each draw.
+    late_panels_.clear();
+    std::map<std::string, LateSource> late;
+    if (in.session && in.session->has_browser_window())
+        for (const BoundPanel& panel : bound_panels_) {
+            const ViewFreshness vf = freshness_.evaluate(panel.key, wall_now, run_ctx_);
+            if (!vf.is_behind || vf.step == kStampAbsent || vf.arrived_ns == kStampAbsent) continue;
+            // The distance between the two clocks moves a little in each frame, and each new value is a new version
+            // of the page. Thus data that arrived at one time keeps the first value.
+            LateSource& source = late[panel.key];
+            if (const auto before = late_sources_.find(panel.key);
+                before != late_sources_.end() && before->second.arrived_ns == vf.arrived_ns)
+                source = before->second;
+            else
+                source = {vf.arrived_ns, std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::nanoseconds(std::max<std::int64_t>(0, wall_now - vf.arrived_ns)))};
+            late_panels_[panel.instrument][panel.panel] = {vf.step, source.arrived};
+        }
+    late_sources_ = std::move(late);
+}
+
+void AliveHost::show(const ShownFrameInput& in) {
+    const auto frame = in.session ? in.session->window_frame() : nullptr;
+    const bool attached = heartbeat_in_.attached;
+    const std::int64_t wall_now = last_wall_now_ns_;
+    const auto control_step = run_ctx_.checkpoint_step;
+    if (heartbeat_in_.has_step && in.live_step) run_ctx_.run_step = heartbeat_in_.step = *in.live_step;
+    heartbeat_snap_ = heartbeat_.update(heartbeat_in_);
+
+    // Whether the kept steps are those of the attached run.
+    bool history_matches_current_run = false;
+    if (frame && attached) {
+        const std::string live_session = in.live ? in.live->status().session : in.live_session;
+        const auto& history = *frame->graph;
+        const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
+            : !in.live_url.empty() ? caliper_live::stream_run(in.live_url, live_session) : live_session;
+        // The name of a run has its session or its managed run, thus the steps of an earlier run do not count.
+        history_matches_current_run = !attached_run.empty() && history.run == attached_run;
+    }
+
     // Map open blueprint panels to their bound live source rhythms and stamps.
     const caliper_live::RunControls* live_rc = (in.live && attached) ? in.live->controls() : nullptr;
     auto query_eval_in_flight = [&](const std::string& eval_key) -> const caliper_live::RunControls::EvalDispatch* {
@@ -817,13 +839,13 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             if (shown.blueprint)
                 pages.push_back({*shown.blueprint, shown.evaluations.get(), shown.frame->cursor.live, "page:" + id + "/"});
     }
-    const std::vector<std::string> bound_before = std::exchange(last_bound_panel_ids_, {});
+    const std::vector<BoundPanel> bound_before = std::exchange(bound_panels_, {});
     for (const BoundPage& shown : pages)
         for (const auto& panel : shown.page.resolved.panels)
-            if (!panel.id.empty()) last_bound_panel_ids_.push_back(shown.prefix + panel.id);
-    for (const std::string& key : bound_before)
-        if (std::find(last_bound_panel_ids_.begin(), last_bound_panel_ids_.end(), key) == last_bound_panel_ids_.end())
-            freshness_.bind_panel_sources(key, {});
+            if (!panel.id.empty()) bound_panels_.push_back({shown.prefix + panel.id, shown.page.instrument, panel.id});
+    for (const BoundPanel& before : bound_before)
+        if (std::none_of(bound_panels_.begin(), bound_panels_.end(), [&](const auto& now) { return now.key == before.key; }))
+            freshness_.bind_panel_sources(before.key, {});
 
     for (const BoundPage& shown : pages) {
         const bool app_window = shown.prefix.empty();
@@ -917,9 +939,8 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
                     continue;
                 }
 
-                // Merge StepHistory and Catalog stamps directly into the single canonical
-                // view_stamps_[source_key] entry so wire observations and blueprint queries
-                // never ping-pong or overwrite paused wall-clock shifts across frames.
+                // The step of the received data is the step of its copy. A kept step or the time of the catalog completes
+                // a record that has none. The history can be newer than the copy, thus it never replaces that step.
                 bool canonical_changed = false;
                 // The graph has the kept steps of the instrument of the app window alone.
                 if (app_window && history_matches_current_run && shown.live_cursor) {
@@ -931,8 +952,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
                     };
                     for (const auto& sid : rs.source_ids) observe(sid);
                     if (!hist_step) observe(rs.wire_catalog_id);
-                    if (hist_step.has_value() &&
-                        (srec.step == kStampAbsent || *hist_step > srec.step)) {
+                    if (hist_step.has_value() && srec.step == kStampAbsent) {
                         srec.step = *hist_step;
                         srec.wall_ns = wall_now;
                         canonical_changed = true;
@@ -962,28 +982,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
     }
     set_panel_header_freshness_fn(attached ? &AliveHost::query_singleton_panel_freshness : nullptr);
-
-    // What the browser pages show of a late source. The app window evaluates its own panels in each draw.
-    late_panels_.clear();
-    std::map<std::string, LateSource> late;
-    if (in.session && in.session->has_browser_window())
-        for (const BoundPage& shown : pages)
-            for (const auto& panel : shown.page.resolved.panels) {
-                const std::string key = shown.prefix + panel.id;
-                const ViewFreshness vf = freshness_.evaluate(key, wall_now, run_ctx_);
-                if (!vf.is_behind || vf.step == kStampAbsent || vf.arrived_ns == kStampAbsent) continue;
-                // The distance between the two clocks moves a little in each frame, and each new value is a new version
-                // of the page. Thus data that arrived at one time keeps the first value.
-                LateSource& source = late[key];
-                if (const auto before = late_sources_.find(key);
-                    before != late_sources_.end() && before->second.arrived_ns == vf.arrived_ns)
-                    source = before->second;
-                else
-                    source = {vf.arrived_ns, std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                        std::chrono::nanoseconds(std::max<std::int64_t>(0, wall_now - vf.arrived_ns)))};
-                late_panels_[shown.page.instrument][panel.id] = {vf.step, source.arrived};
-            }
-    late_sources_ = std::move(late);
 
     // 5. Agent Presence from side chat + pending command approvals.
     const std::vector<caliper_builder::PendingApproval> empty;

@@ -115,6 +115,7 @@ private:
     void on_close_request();
 
     void sync_alive_host();
+    void show_alive_host();
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);

@@ -27,6 +27,7 @@ namespace caliper_runner { class ModelRunner; }
 namespace caliper_host {
 
 class AppSession;
+class LiveCatalog;
 struct MetricsRunSnapshot;
 
 class AppProviders {
@@ -53,6 +54,8 @@ public:
     // empty for any other source and for a view whose axes carry none.
     std::vector<std::string> dim_names(const std::string& catalog_id) const;
     std::shared_ptr<const MetricsRunSnapshot> metrics_runs() const;
+    // The live views as the last frame() copied them. Null without a session.
+    const LiveCatalog* live_views() const;
 
     struct Impl;
 

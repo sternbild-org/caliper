@@ -95,6 +95,8 @@ std::shared_ptr<const MetricsRunSnapshot> AppProviders::metrics_runs() const {
     return metrics ? metrics->run_snapshot() : nullptr;
 }
 
+const LiveCatalog* AppProviders::live_views() const { return impl_->providers.live.get(); }
+
 void AppProviders::close(AppSession& session) {
     Impl& im = *impl_;
     if (im.retention) im.retention->close();
@@ -122,6 +124,7 @@ void AppProviders::refresh_retention(caliper_live::AppProgramHost&) {}
 void AppProviders::restore(const std::string&) {}
 std::vector<std::string> AppProviders::dim_names(const std::string&) const { return {}; }
 std::shared_ptr<const MetricsRunSnapshot> AppProviders::metrics_runs() const { return {}; }
+const LiveCatalog* AppProviders::live_views() const { return nullptr; }
 
 #endif
 

@@ -575,8 +575,9 @@ TEST_CASE("status bar: it shows what the agent does") {
     } chat;
     caliper_alive::AliveHostFrameInput in;
     in.side_chat = &chat;
+    caliper_alive::alive_host().sync(in);
     const auto draw = [&] {
-        caliper_alive::alive_host().sync(in);
+        caliper_alive::alive_host().show(in);
         ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
     };
     float rect[4] = {};
@@ -1029,6 +1030,131 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     draw();
     CHECK(page.instrument_id() == "meter_copy");
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("tab row: data that the window drew gives no dot after the person leaves its tab") {
+    namespace fs = std::filesystem;
+    const fs::path ws = blueprint_test::fresh_dir("tab-dot-arrival");
+    write_live_panel(ws, "loss");
+    write_instrument(ws, "meter", "Meter");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((fs::path(app.workspace()) / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    prompt.instruments.mark_tabs(app, {}, {});
+    fixture.finish_jobs();
+
+    caliper_alive::AliveHostFrameInput in;
+    in.workspace_dir = app.workspace();
+    in.tabs = {{"board", (ws / "instruments/board/board.blueprint.toml").string()},
+               {"meter", (ws / "instruments/meter/meter.blueprint.toml").string()}};
+    in.attached = in.producer_alive = true;
+    in.live_session = "run";
+    // One frame of the app: the providers copied `updates` arrivals of the source of the board, and the window draws them.
+    const auto frame = [&](std::uint64_t updates) {
+        in.live_views = {{"loss", updates, static_cast<std::int64_t>(updates)}};
+        caliper_alive::alive_host().sync(in);
+        prompt.instruments.mark_tabs(app, {}, {});
+        app.session()->publish_frame();
+        caliper_alive::alive_host().show(in);
+        ui.frame([&] { fixture.page.draw(app, "headless", nullptr, false, &prompt); });
+    };
+    // The width of a tab has the room of its marks. ImGui measures a name in one draw and lays it out in the next.
+    const auto width = [&](std::uint64_t updates) {
+        for (int i = 0; i < 3; ++i) frame(updates);
+        float rect[4] = {};
+        REQUIRE(fixture.page.item_rect("tab:board", rect));
+        return rect[2];
+    };
+    const float plain = width(1);
+    CHECK(width(2) == plain);   // the board is open
+
+    // The last data arrives, and the person leaves the tab in the next frame.
+    frame(3);
+    fixture.open("meter");
+    CHECK(width(3) == plain);
+    CHECK(width(4) > plain);   // data that the window did not draw
+    caliper_alive::alive_host().reset();
+}
+
+TEST_CASE("tab row: an answer to a browser page counts the arrivals that it holds") {
+    namespace fs = std::filesystem;
+    const fs::path ws = blueprint_test::fresh_dir("tab-dot-answer");
+    write_live_panel(ws, "loss");
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    auto& session = *app.session();
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((fs::path(app.workspace()) / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    prompt.instruments.mark_tabs(app, {}, {});
+    fixture.finish_jobs();
+    const auto live = std::make_shared<LiveCatalog>();
+    REQUIRE(session.data_sources().set(caliper_builder::CatalogKind::live, live));
+
+    caliper_alive::AliveHostFrameInput in;
+    in.workspace_dir = app.workspace();
+    in.tabs = {{"board", (ws / "instruments/board/board.blueprint.toml").string()}};
+    in.attached = in.producer_alive = true;
+    in.live_session = "run";
+    // The poll of a frame claims the data. The providers copy it later in the frame, and the marks follow the copies.
+    const auto poll = [&](std::uint64_t updates) {
+        in.live_views = {{"loss", updates, static_cast<std::int64_t>(4 * updates)}};
+    };
+    const auto rest_of_frame = [&] {
+        const auto& view = in.live_views.front();
+        const float value = static_cast<float>(view.step);
+        LiveCatalog::ViewFrame data;
+        data.name = view.name;
+        data.kind = CALIPER_LIVE_KIND_HEATMAP;
+        data.updates = view.updates;
+        data.has_payload = true;
+        data.dtype = caliper_builder::DType::f32;
+        data.shape = {1};
+        data.data = reinterpret_cast<const std::uint8_t*>(&value);
+        data.payload_bytes = sizeof value;
+        data.step = view.step;
+        live->apply(true, "run", {data});
+        caliper_alive::alive_host().sync(in);
+        prompt.instruments.mark_tabs(app, {}, {});
+        session.publish_frame();
+        caliper_alive::alive_host().show(in);
+    };
+    struct Answer {
+        std::int64_t step;
+        std::uint64_t version;
+        bool operator==(const Answer& o) const { return step == o.step && version == o.version; }
+    };
+    const auto answer = [&] {
+        caliper_builder::CommandInvocation request;
+        request.name = "page.snapshot";
+        request.args = {{"instrument", "board"}, {"window", "w"}};
+        request.origin = caliper_builder::CommandOrigin::ui;
+        request.client = request.connection = "browser";
+        const auto result = session.invoke(std::move(request));
+        REQUIRE_MESSAGE(result.ok, result.error.message);
+        const auto page = nlohmann::json::parse(caliper_builder::command_result_value(result).dump());
+        return Answer{page.at("frame").at("panels").at(0).at("slots").at(0).at("snapshot_step").get<std::int64_t>(),
+                      page.at("tabs").at(0).at("data_version").get<std::uint64_t>()};
+    };
+    poll(1);
+    rest_of_frame();
+    const Answer first = answer();
+    CHECK(first.step == 4);
+
+    poll(2);
+    CHECK(answer() == first);   // the request comes between the poll and the copies
+    rest_of_frame();
+    CHECK(answer() == Answer{8, first.version + 1});
+    caliper_alive::alive_host().reset();
 }
 
 // A workspace with the instrument "board", which has one ui panel "main" with this script. `data` has its sources and

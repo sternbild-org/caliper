@@ -362,6 +362,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
                                            demo_state, std::move(failure), &step_rate_);
+        // The providers copied the data of this frame. A command of the next frame that publishes before them has this
+        // data and what follows from it here: the marks of the tabs and the late panels.
+        sync_alive_host();
         std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
         if (auto* s = session_->session()) {
             using Transition = caliper_builder::Session::PageRunTransition;
@@ -413,7 +416,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             note_failed_jobs(views);
             jobs_tray_.begin_frame(std::move(views), glfwGetTime());
         }
-        sync_alive_host();
+        show_alive_host();
 
         const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live ||
                                                 (page_ == AppPage::Blueprint && ui_driver_->blueprint_step()));
@@ -952,6 +955,7 @@ void CaliperApp::sync_alive_host() {
     in.device = &caliper_host::device_info();
     in.workspace_dir = workspace_dir_;
     in.build_mode = (page_ == AppPage::Blueprint && blueprint_page_ && blueprint_page_->build_mode());
+    in.copies = providers_.live_views();
     // A remote producer is already up. No local launch or log belongs to this session.
     in.attached_managed_run_id = live_managed_run_;
     const bool external_stream =
@@ -1066,8 +1070,22 @@ void CaliperApp::sync_alive_host() {
     }
     const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
     in.program_statuses = frame ? frame->graph->programs : program_host_.status();
-    in.side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr;
     caliper_alive::alive_host().sync(in);
+#endif
+}
+
+void CaliperApp::show_alive_host() {
+#if CALIPER_WITH_BUILDER && defined(CALIPER_WITH_ALIVE) && CALIPER_WITH_ALIVE
+    caliper_alive::ShownFrameInput in;
+    in.session = session_ ? session_->session() : nullptr;
+    in.live = &live_;
+    in.live_url = live_url_;
+    in.live_step = caliper_host::LoadingRun::step();
+    in.attached_managed_run_id = live_managed_run_;
+    const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
+    in.program_statuses = frame ? frame->graph->programs : program_host_.status();
+    in.side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr;
+    caliper_alive::alive_host().show(in);
 #endif
 }
 
