@@ -796,8 +796,9 @@ def test_unknown_methods_and_bad_requests(run_agent):
 
 
 def test_prompt_turn_imports():
-    from caliper.agent import _context_estimate, loop
+    from caliper.agent import _context_estimate, _provider_errors, loop
 
     assert loop.RequestSize is _context_estimate.RequestSize
     assert loop.estimate_prompt_tokens is _context_estimate.estimate_prompt_tokens
     assert loop.request_size is _context_estimate.request_size
+    assert loop.classify is _provider_errors.classify

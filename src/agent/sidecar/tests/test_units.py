@@ -22,7 +22,8 @@ from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 from anthropic.lib._parse._transform import transform_schema
 
 from caliper.agent.claude import (NO_SERVER_FALLBACK, SERVER_SIDE_FALLBACKS, claude_settings, model_ids)
-from caliper.agent.loop import classify, close_tool_calls
+from caliper.agent._provider_errors import classify
+from caliper.agent.loop import close_tool_calls
 from caliper.agent.openai_compat import BaseUrlError, check_base_url, refusal_kind
 from caliper.agent.provider import AgentError
 from caliper.agent.schema import MAX_DEPTH, validate

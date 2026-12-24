@@ -83,7 +83,6 @@ import base64
 import json
 import logging
 import posixpath
-import random
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
@@ -91,26 +90,16 @@ from typing import Any
 
 from pydantic_ai import Agent, BinaryContent, RetryModelRequest, UsageLimitExceeded, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.exceptions import (ModelAPIError, ModelAuthenticationError, ModelConnectionError, ModelNotFoundError,
-                                    ModelQuotaExceededError, ModelRateLimitError, ModelRequestRejectedError,
-                                    ModelServerError, ModelTimeoutError, ModelUnavailableError, RunCancelled,
-                                    ToolFailed, UnexpectedModelBehavior)
+from pydantic_ai.exceptions import (ModelAPIError, ModelRequestRejectedError, RunCancelled, ToolFailed,
+                                    UnexpectedModelBehavior)
 from pydantic_ai.messages import (CompactionPart, FunctionToolResultEvent, ModelMessage, ModelRequest, ModelResponse,
                                   PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta, ThinkingPart,
                                   ThinkingPartDelta, ToolCallPart, ToolReturnPart)
 
 from caliper._codes_gen import (
-    AGENT_API_ERROR,
-    AGENT_BAD_REQUEST,
-    AGENT_BILLING,
     AGENT_DENIED,
-    AGENT_FORBIDDEN,
-    AGENT_INTERNAL,
-    AGENT_KEY_REJECTED,
     AGENT_MODEL_ERROR,
-    AGENT_MODEL_UNAVAILABLE,
     AGENT_OUT_OF_SCOPE,
-    AGENT_REQUEST_TOO_LARGE,
     AGENT_RETRIES_EXHAUSTED,
     AGENT_STREAM_INTERRUPTED,
     COMMAND_NEEDS_APPROVAL,
@@ -123,7 +112,8 @@ from .caliper_api import CaliperApi, ToolOutput, follow_job
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 from .keyguard import scrub
 from .openai_compat import refusal_kind
-from .provider import AgentError, Provider, Retry, Settings, TurnUsage
+from ._provider_errors import backoff, classify, error_message
+from .provider import AgentError, Provider, Settings, TurnUsage
 from .schema import drop_null_optionals, validate
 from .tools import PREVIEW_ARG, ToolSpec, acp_tool_kind
 from .toolset import CaliperToolset, invalid_json
@@ -137,8 +127,7 @@ MAX_REQUESTS_PER_TURN = 50
 MAX_PANE_TEXT = 4096
 MAX_ATTEMPTS = 5
 MAX_RETRY_AFTER_S = 60.0
-MAX_BACKOFF_S = 30.0
-MAX_ERROR_TEXT = 500
+
 
 # What the pane shows when the model declines a request. A refusal can be a
 # false positive (machine learning in the physical sciences touches chemistry,
@@ -395,80 +384,6 @@ def usage_counts(response: ModelResponse) -> dict:
         "cache_creation_input_tokens": int(details.get("cache_creation_input_tokens", usage.cache_write_tokens) or 0),
         "cache_read_input_tokens": int(details.get("cache_read_input_tokens", usage.cache_read_tokens) or 0),
     }
-
-
-# ---- errors --------------------------------------------------------------------------------------
-
-
-def _error_message(error: BaseException) -> str:
-    """The provider's own error message, scrubbed and bounded."""
-    body = getattr(error, "body", None)
-    message = None
-    if isinstance(body, dict):
-        err = body.get("error")
-        if isinstance(err, dict) and isinstance(err.get("message"), str):
-            message = err["message"]
-        elif isinstance(body.get("message"), str):
-            message = body["message"]
-    if message is None:
-        message = getattr(error, "message", None) or str(error)
-    return scrub(str(message)).strip()[:MAX_ERROR_TEXT]
-
-
-def classify(error: BaseException, service: str, model_id: str) -> Retry:
-    """A Retry for a failure worth another attempt; raises AgentError for one that is not.
-
-    The order follows Pydantic AI's error categories: authentication, quota,
-    the status errors that retrying cannot fix, then rate limits, unavailable
-    and server errors, and connection errors.
-    """
-    status = getattr(error, "status_code", None)
-    detail = _error_message(error)
-    if isinstance(error, ModelAuthenticationError) or status == 401:
-        raise AgentError(AGENT_KEY_REJECTED,
-                         f"{service} did not accept the API key (HTTP 401). "
-                         "Check or replace the key in the agent pane's settings.", rpc_code=-32000,
-                         data={"http_status": 401})
-    if isinstance(error, ModelQuotaExceededError) or status == 402:
-        raise AgentError(AGENT_BILLING, f"{service} refused the request for billing reasons: {detail}",
-                         data={"http_status": status})
-    if status == 403:
-        raise AgentError(AGENT_FORBIDDEN, f"{service} refused the request for this key (HTTP 403): {detail}",
-                         data={"http_status": 403})
-    if isinstance(error, ModelNotFoundError) or status == 404:
-        raise AgentError(AGENT_MODEL_UNAVAILABLE,
-                         f"The model {model_id} is not available (HTTP 404): {detail}", data={"http_status": 404})
-    if status == 413:
-        raise AgentError(AGENT_REQUEST_TOO_LARGE,
-                         "The conversation is too large for one request (HTTP 413). Start a new session.",
-                         data={"http_status": 413})
-    retry_after = getattr(error, "retry_after", None)
-    if isinstance(error, ModelRateLimitError) or status == 429:
-        return Retry("rate_limit", "is rate limited (HTTP 429)", 429, retry_after)
-    if isinstance(error, (ModelUnavailableError, ModelServerError)) or status in (408, 409) or (
-            isinstance(status, int) and status >= 500):
-        what = f"answered HTTP {status}" if status else "reported an error"
-        kind = getattr(error, "provider_error_type", None)
-        if getattr(error, "in_stream", False) and kind:
-            what = f"reported {kind} during the reply"
-        return Retry("server", what, status, retry_after)
-    if isinstance(error, ModelTimeoutError):
-        return Retry("connection", "did not answer in time")
-    if isinstance(error, ModelConnectionError):
-        return Retry("connection", "could not be reached")
-    if isinstance(error, ModelRequestRejectedError) or status == 400:
-        raise AgentError(AGENT_BAD_REQUEST, f"{service} refused the request (HTTP 400): {detail}",
-                         data={"http_status": 400})
-    if isinstance(error, ModelAPIError):
-        raise AgentError(AGENT_API_ERROR, f"{service} answered with an error: {detail}",
-                         data={"http_status": status})
-    raise AgentError(AGENT_INTERNAL, f"The request failed: {type(error).__name__}: {detail}")
-
-
-def _backoff(kind: str, attempt: int, scale: float) -> float:
-    base = {"connection": 1.0, "server": 2.0, "rate_limit": 5.0}.get(kind, 2.0)
-    delay = min(MAX_BACKOFF_S, base * (2 ** (attempt - 1)))
-    return delay * random.uniform(0.75, 1.25) * scale
 
 
 # ---- the turn ------------------------------------------------------------------------------------
@@ -791,7 +706,7 @@ class TurnRunner:
         if isinstance(error, AgentError):
             raise error
         status = getattr(error, "status_code", None)
-        message = _error_message(error)
+        message = error_message(error)
         rejected = isinstance(error, ModelRequestRejectedError) or status == 400
         if rejected and "strict" in message.lower() and s.strict and not any(
                 isinstance(m, ModelResponse) for m in request_context.messages):
@@ -822,7 +737,7 @@ class TurnRunner:
             raise AgentError(AGENT_RETRIES_EXHAUSTED,
                              f"{provider.name} {retry.text}; Caliper tried {attempt} times. Try again later.",
                              retryable=True, data={"http_status": retry.http_status, "attempts": attempt})
-        delay = retry.delay if retry.delay is not None else _backoff(retry.kind, attempt, provider.backoff_scale)
+        delay = retry.delay if retry.delay is not None else backoff(retry.kind, attempt, provider.backoff_scale)
         delay = min(max(0.0, delay), MAX_RETRY_AFTER_S)
         self._sink.status("retry", f"{provider.name} {retry.text}. Retrying in {delay:.0f} s "
                                    f"(attempt {attempt + 1} of {MAX_ATTEMPTS}).",

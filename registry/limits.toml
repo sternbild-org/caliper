@@ -5623,7 +5623,7 @@ derive = { rule = "exponential_backoff", cap = "30 s", retry_after_cap = "60 s",
 copies = [
     { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ATTEMPTS = 5$' },
     { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_RETRY_AFTER_S = 60\.0$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
 ]
 
 [limit.agent_provider_http_timeout_s]
@@ -6434,12 +6434,12 @@ copies = [
 
 [limit.agent_error_max_chars]
 summary = "Maximum characters retained in model error summaries by Caliper AI."
-source = "Bounds scrubbed provider error text in `sdk/python/caliper/agent/loop.py` and `sdk/python/caliper/agent/ollama_native.py`."
+source = "Bounds scrubbed provider error text in `sdk/python/caliper/agent/_provider_errors.py` and `sdk/python/caliper/agent/ollama_native.py`."
 status = "active"
 class = "input_safety"
 value = 500
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
     { file = "sdk/python/caliper/agent/ollama_native.py", pattern = '^MAX_ERROR_CHARS = (?P<value>\d+)$' },
 ]
 
