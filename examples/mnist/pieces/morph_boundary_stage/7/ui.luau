@@ -87,6 +87,7 @@ local curve_version = 0
 local curve_exact = false
 local recomputing_curve = false
 local last_run_state: string? = nil
+local last_run = ""
 local last_live_latest = -1
 local detached = false
 local shown_slot_a = -1
@@ -559,7 +560,8 @@ local function recompute_work_cosines_and_flips(): ()
 end
 
 -- Only a window that evaluates writes the results of a scan. A window without them would replace the results of
--- the other one. The choice of a flip is an input, thus each window writes it.
+-- the other one. The choice of a flip is an input, thus each window writes it. The run comes after the values, thus
+-- an old flip never shows with a new run.
 local evaluates = false
 local function publish_flip_states(): ()
 	state.set("flip_count", #flips)
@@ -577,6 +579,7 @@ local function publish_flip_states(): ()
 		state.set("flip_prob", 0.0)
 		state.set("flip_slope", 0.0)
 	end
+	state.set("flip_run", last_run)
 end
 
 local function build_refinement_alphas(n_points: number): { number }
@@ -1004,6 +1007,50 @@ return {
 		local evaluable = ctx.can_evaluate
 		evaluates = evaluable
 
+		-- A result belongs to a run, thus the curve and the flips of another run go, also stored ones that another
+		-- window wrote.
+		local run = ctx.run or ""
+		if run ~= last_run then
+			last_run = run
+			request = nil
+			prep = nil
+			samples = {}
+			flips = {}
+			work_samples = {}
+			work_flips = {}
+			selected_flip_idx = 1
+			flip_img_alpha = -1.0
+			scored_alpha = -1.0
+			scored_step = -1
+			scored_matches_active = false
+			curve_step = -1
+			work_curve_step = -1
+			curve_version += 1
+			curve_exact = false
+			recomputing_curve = false
+			shown_has_film = false
+			staging_film_ready = false
+			shown_slot_a = -1
+			shown_slot_b = -1
+			shown_mode = ""
+			active_slot_a = -1
+			active_slot_b = -1
+			active_mode = ""
+			active_rescan = -1
+			live_due = false
+			last_live_latest = -1
+		end
+		local stored_run = state_typed.str("flip_run", "")
+		if evaluable and stored_run ~= "" and stored_run ~= run then
+			state.set("flip_alpha", -1.0)
+			state.set("flip_count", 0)
+			state.set("flip_from", -1)
+			state.set("flip_to", -1)
+			state.set("flip_prob", 0.0)
+			state.set("flip_slope", 0.0)
+			state.set("flip_run", "")
+		end
+
 		local run_state = ctx.run_state
 		if run_state ~= last_run_state then
 			if run_state == nil or run_state == "none" then
@@ -1018,33 +1065,6 @@ return {
 					work_curve_step = -1
 				end
 				detached = false
-			end
-			if run_state == "none" then
-				samples = {}
-				flips = {}
-				work_samples = {}
-				work_flips = {}
-				selected_flip_idx = 1
-				flip_img_alpha = -1.0
-				scored_alpha = -1.0
-				scored_step = -1
-				scored_matches_active = false
-				curve_step = -1
-				work_curve_step = -1
-				curve_version += 1
-				curve_exact = false
-				recomputing_curve = false
-				shown_has_film = false
-				staging_film_ready = false
-				shown_slot_a = -1
-				shown_slot_b = -1
-				shown_mode = ""
-				active_slot_a = -1
-				active_slot_b = -1
-				active_mode = ""
-				active_rescan = -1
-				live_due = false
-				last_live_latest = -1
 			end
 			last_run_state = run_state
 		end
@@ -1077,7 +1097,6 @@ return {
 		if pair_changed then
 			-- Keep the previous complete curve, flip chimera, filmstrip and probability bars on screen while
 			-- the new input prepares and scans, then replace them in one frame when the scan finishes.
-			local has_prior = (#samples >= 2) or (scored_alpha >= 0)
 			local input_altered = (slot_a ~= active_slot_a) or (slot_b ~= active_slot_b) or (mode ~= active_mode)
 			active_slot_a = slot_a
 			active_slot_b = slot_b
@@ -1117,14 +1136,6 @@ return {
 			adopt_generation = -1
 			adopt_result = nil
 			restart_scan()
-			if evaluable and not has_prior then
-				state.set("flip_alpha", -1.0)
-				state.set("flip_count", 0)
-				state.set("flip_from", -1)
-				state.set("flip_to", -1)
-				state.set("flip_prob", 0.0)
-				state.set("flip_slope", 0.0)
-			end
 		else
 			if cur_alpha ~= last_cur_alpha then
 				write_morphed(cur_alpha, mode, img_cur, 0, false)

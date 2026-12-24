@@ -80,7 +80,7 @@ struct Backend final : caliper_ui::UiBackend {
 };
 
 std::string read_piece() {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/3/ui.luau";
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/4/ui.luau";
     std::ifstream in(path, std::ios::binary);
     REQUIRE_MESSAGE(in.good(), path.string());
     std::ostringstream ss;
@@ -420,7 +420,11 @@ TEST_CASE("landscape: a new run before its first step drops the job and the show
     h.complete({7, 8});
     REQUIRE(h.backend.shows("wrong 55 of 775 grid points"));
     const auto before = h.sent.size();
-    h.input.run_state = "none";
+    h.input.run_state = "none";  // the state also shows while the same run reconnects
+    h.frame();
+    CHECK(h.backend.shows("wrong 55 of 775 grid points"));
+    CHECK(h.sent.size() == before);
+    h.input.run = "second";
     h.frame();
     CHECK_MESSAGE(!h.backend.shows("of 775 grid points"), h.backend.all_texts());
     CHECK(h.backend.shows("Digit 0  label 3"));

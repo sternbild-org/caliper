@@ -105,6 +105,7 @@ local frame_shown: Frame? = nil
 local next_tag = math.random(1, TAG_MAX)
 local last_latest_sent = -1
 local last_run_state: string? = nil
+local last_run = ""
 local detached = false -- a run was attached and is gone (run state nil after it was not)
 
 local pages: { TensorData } = {}
@@ -553,10 +554,17 @@ return {
 			job = nil
 		end
 
-		-- A request gets no reply when the run detaches (run state nil) or a new run starts (run state none, before
-		-- its first step). Those facts end the job, as a front end of the Jupyter kernel protocol drops its pending
-		-- requests when the kernel restarts; a new run is also a new input, so the frame of the old run goes too.
-		-- No request is sent again because of time alone.
+		-- A result belongs to a run, thus the job and the frame of another run go.
+		local run = ctx.run or ""
+		if run ~= last_run then
+			last_run = run
+			job, frame_shown = nil, nil
+			last_latest_sent = -1
+			stored_key = ""
+		end
+		-- A request gets no reply when the run detaches (run state nil) or when its connection is lost or new (run
+		-- state none). Those facts end the job, as a front end of the Jupyter kernel protocol drops its pending
+		-- requests when the kernel restarts. No request is sent again because of time alone.
 		-- After a run detaches (run state nil after it was not), nothing can answer, so nothing is sent until a run
 		-- attaches again, and then the shown frame is refreshed on its model. A host that evaluates with no run at
 		-- all (the offscreen check with an evaluation of its own) never had a run state and sends as usual.
@@ -572,10 +580,6 @@ return {
 					last_latest_sent = -1
 				end
 				detached = false
-			end
-			if run_state == "none" then
-				frame_shown = nil
-				last_latest_sent = -1
 			end
 			last_run_state = run_state
 		end
@@ -1057,8 +1061,9 @@ return {
 			end
 		end
 		-- Only a window that evaluates writes the results. A window without them would replace the results of the
-		-- other one.
+		-- other one. The run comes after the values, thus old values never show with a new run.
 		local evaluates = ctx.can_evaluate
+		local stored_run = state_typed.str("sr_land_run", "")
 		if evaluates and frame ~= nil then
 			-- The values that the measures panel shows for the transform on screen, with the digit they belong to.
 			state.set("sr_digit", frame.digit)
@@ -1075,10 +1080,11 @@ return {
 			state.set("sr_worst_angle", ANGLES[wa + 1])
 			state.set("sr_step_lo", frame.step_lo)
 			state.set("sr_step_hi", frame.step_hi)
-		elseif evaluates then
-			-- No result of this digit yet: the measures panel shows none of the old digit's values.
+			state.set("sr_land_run", run)
+		elseif evaluates and stored_run ~= "" and stored_run ~= run then
 			state.set("sr_digit", -1)
 			state.set("sr_wrong", -1)
+			state.set("sr_land_run", "")
 		end
 		-- The up-down shifts of this digit's volume that have their scores, for the progress here and in the
 		-- measures panel. A job only moves on to its next request, thus the count never moves back within one job.

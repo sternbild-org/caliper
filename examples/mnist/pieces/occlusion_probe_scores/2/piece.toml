@@ -1,7 +1,7 @@
 name = "occlusion_probe_scores"
-version = 1
+version = 2
 description = "Linked probe coordinates, cover dimensions, and retained class scores for Digit Occlusion"
-hash = "sha256:73ba021824c4adbd98972fd7af000e646205d8d9187085dd13013dc1a29c29ac"
+hash = "sha256:08d0b2400555555549e210e57e9074a34815d6a819f5d0be4aeb5879f254af04"
 
 [ui]
 frame_ms = 8
