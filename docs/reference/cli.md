@@ -173,8 +173,8 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | Command | Meaning |
 |---|---|
 | `caliper demo [list] [--json]` | Lists every built-in and external demo with its status and location. Creates nothing in the app-data folder. |
-| `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo into `<app_data>/demos/<id>/` after explicit license acceptance. |
-| `caliper demo remove <id> [--json]` | Deletes `<app_data>/demos/<id>/` to remove the repository, virtual environment, and cached models and return disk space. |
+| `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo in `<runtime>/demos/<id>/` after you accept the license. |
+| `caliper demo remove <id> [--json]` | Deletes the external demo folder `<runtime>/demos/<id>/`. |
 | `caliper demo update [<id>] [--accept-license] [--no-models] [--json]` | Moves one installed external demo to the commit that the active Caliper version pins. Updates every installed external demo when you omit `<id>`. |
 
 `caliper demo` accepts three options:
@@ -185,9 +185,13 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | `--no-models` | Stops after repository checkout and environment setup, before model downloads start. Applies to `install` and `update` and takes no value. |
 | `--json` | Prints the command result as a single JSON object on standard output. Takes no value. |
 
-Caliper splits demos into built-in demos and external demos. Built-in demos such as `mnist` ship inside Caliper App, and their Python dependencies live in the `examples` feature (`caliper setup examples`). External demos such as `circuit-trace` and `stable-diffusion` come from separate repositories and install on demand into `<app_data>/demos/<id>/`. On macOS, that folder is `~/Library/Application Support/Caliper/demos/<id>/`, and `CALIPER_DATA_DIR` moves `<app_data>` ([App-Data Folder](folders-and-environment.md#app-data-folder)).
+Caliper App includes built-in demos such as `mnist`. The `examples` feature supplies their Python dependencies (`caliper setup examples`). To find external demos such as `circuit-trace` and `stable-diffusion`, go to **Demos** on **Home**.
 
-Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it. As a result, `caliper demo remove <id>` deletes `<app_data>/demos/<id>/`, removes every demo file, and returns all disk space.
+Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime (`<runtime>`) can be part of the installation, for example `<prefix>/share/caliper/`, or the [app-data folder](folders-and-environment.md#app-data-folder). Caliper App keeps the workspace in `<app_data>/demos/<id>/workspace/`. The variable `CALIPER_DATA_DIR` moves the app-data folder.
+
+Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it.
+
+`caliper demo remove <id>` deletes the repository, virtual environment and cached models. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
 
 External demos require explicit license acceptance before installation or update starts. In an interactive terminal, `caliper demo` displays the license notice and asks for confirmation before it downloads code or weights. Pass `--accept-license` in scripts or CI to accept the terms without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. `caliper demo update` moves an installed external demo to the commit that the active Caliper version pins.
 
