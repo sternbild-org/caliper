@@ -94,7 +94,7 @@ InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instru
 // bar under it.
 void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
                                const char* renderer_name, int running, Result& result) {
-    // The instrument bar shows Home, the instrument's name and any watchdog warning.
+    // The page bar shows Home and the instrument's name.
     if (begin_page_bar()) {
         result.home = caliper_ui::pressed("page:home", sternbild::key_button("", "Home"));
         result.home_rect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -102,18 +102,12 @@ void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
         ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
         ImGui::TextUnformatted(loader.at(instrument).manifest.name.c_str());
         ImGui::PopStyleColor();
-        if (watchdog_.flagged()) {
-            ImGui::Separator();
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::bronze);
-            ImGui::TextUnformatted("slow: long work belongs in background jobs");
-            ImGui::PopStyleColor();
-        }
         ImGui::EndMainMenuBar();
     }
 
     // Status bar (VS Code): the same persistent strip as the landing's, so
     // the machine is always in the same place; facts only, as there (Home is
-    // in the instrument bar above). Like the menu bar it is a viewport side bar,
+    // in the page bar above). Like the menu bar it is a viewport side bar,
     // drawn before the dock space that fills what it leaves.
     sternbild::status_bar_begin();
     ::draw_host_status_items(renderer_name);
@@ -125,6 +119,8 @@ void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
             std::snprintf(jobs, sizeof jobs,
                           running == 1 ? "%d job running" : "%d jobs running", running);
         sternbild::status_item(jobs);
+        if (watchdog_.flagged())
+            sternbild::status_item("slow: long work belongs in background jobs", sternbild::col::bronze);
     }
     sternbild::status_bar_end();
 }
