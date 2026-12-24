@@ -83,7 +83,7 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
+Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos-release` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
 
 ### Old Tests
 
@@ -122,6 +122,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
 | CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
+| CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
 
 Run `npm ci` and `npm run typecheck` at the repository root.
 The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
@@ -177,7 +178,7 @@ CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
 tools/sanitize.sh "$PWD" asan test-cpu
 ```
 
-The `Sanitizers` workflow runs `asan-all` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow runs two parallel shards for each sanitizer on macOS. The `main` shard runs the CPU suites and the general GPU suites, while the `blueprint` shard runs the serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 
 On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
 
@@ -213,7 +214,7 @@ LeakSanitizer reports five allocations at the exit of each process that starts t
 
 The [reach table](ci.md#reach-of-checks) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
 
-On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
+On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
 
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
@@ -547,7 +548,7 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 | `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
 | `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
 
-The `macos` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
+The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
 
 ## Hosted Runs Acceptance
 
@@ -559,9 +560,11 @@ The test waits for events and published state. It uses the `hosted_runs` and `ac
 
 The ctest entry `caliper_gpu_programs_acceptance` (`tests/acceptance/gpu_programs/driver.py`) is the GPU programs acceptance test. It starts the hidden app with no script and `caliper-mcp` as a child, and it runs `sdk/python/caliper/examples/mnist.py` as a managed run. The WGSL sources of the programs are the files `grid.wgsl`, `heat.wgsl`, `writer.wgsl` and `slow.wgsl` in `tests/acceptance/gpu_programs/`. The piece `grid_material` that the agent writes is the manifest `material_piece.json` with the files `material_derive.wgsl` and `material_draw.wgsl`. The file `tests/acceptance/gpu_programs/transcript.jsonl` sends the steps through Caliper MCP tools.
 
-The agent adds a geometry program over the weight `fc1.weight` and a pixels program over `fc2.weight`. Then it writes the piece `grid_material`, whose derive half places a point for each of the first 512 values of `fc1.weight` where the geometry program places it, and whose draw half colors each point from orange to yellow by its value. Its first version has a typo in its draw half: `piece.update` must refuse it with `program.compile_failed` and a message that names `draw.wgsl`. The corrected version goes into the workspace, and `program.create` places it in the scene panel with `fc1.weight` bound. Both halves must compile, the derive half must run in the script and the draw half must draw a resource version. Both must stay inside their budgets: the instance must still run, with a cadence `every` of at least 1 and the memory of each half within its limit. The driver takes a capture of the empty scene, one with the geometry, one with the image panel and one with the piece, and it compares them by counts of pixels, not by eye. The geometry must change at least 300 pixels of the empty scene. The piece must give at least 50 yellow pixels in the lower left quarter of the frame, and at least ten times the count of the capture before it. A program that declares the model tensor writable must fail with `program.writes_input` and must not appear in `program.status`. A program over its `time_ms` must give a `program` event of change `warned` with the code `program.slow_pass`. It must continue to run and draw with an `every` above its `every_min`, while the step of the run keeps growing. Later, an image panel shows the view of the program `slow`, and the capture `slow-badge` shows the Slow badge with the median pass time of the program on that panel. `program.status` must report a cadence `every` of at least 1, a last pass time and the memory in use. Then the test waits up to 90 seconds until the measured `overhead_share` of the geometry program reaches its target of 0.04, the budget of the cadence. A share above 0.04 after the wait gives a warning, and a share above 0.08 fails. The test does not assert a value of N.
+The agent adds a geometry program over the weight `fc1.weight` and a pixels program over `fc2.weight`. Then it writes the piece `grid_material`, whose derive half places a point for each of the first 512 values of `fc1.weight` where the geometry program places it, and whose draw half colors each point from orange to yellow by its value. Its first version has a typo in its draw half: `piece.update` must refuse it with `program.compile_failed` and a message that names `draw.wgsl`. The corrected version goes into the workspace, and `program.create` places it in the scene panel with `fc1.weight` bound. Both halves must compile, the derive half must run in the script and the draw half must draw a resource version. Both must stay inside their budgets: the instance must still run, with a cadence `every` of at least 1 and the memory of each half within its limit. The driver takes a capture of the empty scene, one with the geometry, one with the image panel and one with the piece, and it compares them by counts of pixels, not by eye. The geometry must change at least 300 pixels of the empty scene. The piece must give at least 50 yellow pixels in the lower left quarter of the frame, and at least ten times the count of the capture before it. A program that declares the model tensor writable must fail with `program.writes_input` and must not appear in `program.status`. A program over its `time_ms` must give a `program` event of change `warned` with the code `program.slow_pass`. It must continue to run and draw with an `every` above its `every_min`, while the step of the run keeps growing. Later, an image panel shows the view of the program `slow`, and the capture `slow-badge` shows the Slow badge with the median pass time of the program on that panel. `program.status` must report a cadence `every` of at least 1, a last pass time and the memory in use. Then the test waits until the geometry program has a new measurement of its `overhead_share` from the passes after this step. A share above its target of 0.04, the budget of the cadence, gives a warning. A share that is missing or invalid fails. The test does not assert a value of N.
 
 A toggle bound to `intervene:fc1` is clicked through `CALIPER_TEST_BLUEPRINT_UI`, which waits for files that the driver writes. The mean of five losses while the toggle is on must be above three times the mean before it, and the mean after its release must be below half of the mean while it was on. The driver takes the SHA-256 of the app, of `caliper-mcp`, and of each file of Caliper Py before and after, and the lists must be equal. Last, no process that the driver started may be alive, by its pid. The test waits on events and published state, never for a fixed time.
+
+The driver stops the run with `run_stop`, and the length of the run must not decide the result. Thus the driver computes this length from the steps of the transcript. It counts each pass that a step waits for as the largest `every` of a program (`limit.program_every_max` in `registry/limits.toml`), and it adds the training steps of the other waits. When a new kind of step waits for a pass or for training steps, add it to `steps_of_waits` in the driver. The driver and the CTest entry have no time limit. A wait that never gets its fact writes a notice with its state. If the wait needs a further training step, it fails at the end of the run with a text that names the finished run.
 
 The entry has the labels `gpu_programs` and `acceptance`. It needs NumPy, the native sender, `caliper._producer` and the WGSL compiler library. Set `CALIPER_BUILD_PYTHON=ON` to build the producer module. Set `CALIPER_WGSL_FROM_SOURCE=ON` to build the compiler library with Rust.
 
@@ -720,7 +723,7 @@ The runner subprocess suite `src/core/runner/tests/test_inference_entry.py` chec
 
 ## Device Adapter Conformance
 
-Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. A registered pool must reject a stale allocation generation. An adapter without a pool must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
+Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. Registered storage must accept a tensor only while the device maps its memory. An adapter without registered storage must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
 
 A separate build adds one adapter folder and one registry row for a private device kind. The production generator supplies its enum, device table and folder list. Both builds use the same lookup and conformance code. A request without a device kind must fail when two adapters match. The same checks prove that the `host` adapter retains an alias and the test adapter keeps a copy.
 
@@ -820,7 +823,7 @@ A CTest label selects a specific group:
 - `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, `caliper_theme_colors_script`, `caliper_device_names` and `caliper_device_names_script`.
 - `builder`: Builder module suites and app-session tests.
 - `interp`: Interpretability piece contract, layout, hover, and GPU tests.
-- `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`), and on Linux the CUDA kernels on the processor (`caliper_wgsl_host`).
+- `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`), and on Linux the CUDA kernels on the processor (`caliper_wgsl_host`) and on the GPU (`caliper_wgsl_devices`).
 
 For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphics suites. To test external instrument builds against an installed Caliper SDK, run `tools/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]`. To check on macOS that Windows translation units include no macOS-only or POSIX-only headers, run `python3 tools/check_windows_includes.py --build cmake-build-release`. CI runs the full matrix on macOS and Windows. See [CI](ci.md).
 
@@ -834,6 +837,19 @@ For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphic
 - **Control:** the same texts run without the bounds check. A sanitizer must report each program in the list `controls` of `expected.json`. If one of them gives no report, the inputs no longer reach beyond its buffers, and the clean run proves nothing.
 
 When you add a program, add it to `programs.toml`. The test writes the programs with a report to `reports.json` in its output folder. If the new program is there, add it to `controls`.
+
+## Kernel Comparison on the GPU
+
+`caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. The kernels must also give the results of `expected.json` and must not change an input.
+
+Integers must have equal bytes. Numbers of the type `f32` follow the accuracy that WGSL permits:
+
+- Two values can differ by five units in the last place, because WGSL permits an error of 2.5 units in each division.
+- Two values can differ by 2^-11, the permitted error of `sin` and `cos`.
+- A value below the normal range is equal to zero. The depth piece tests such a value against zero, thus its inputs hold none.
+- Two NaN values are equal.
+
+The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Four kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. The test compares these four kernels with their host form, which is the same text on the processor, by the same rule.
 
 ## Chat Captures
 

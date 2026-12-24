@@ -160,6 +160,11 @@ HostApi load_host() {
     resolve(lib, h.cuDeviceGetLuid, "cuDeviceGetLuid");
     resolve(lib, h.cuStreamCreate, "cuStreamCreate");
     resolve(lib, h.cuStreamDestroy, "cuStreamDestroy_v2");
+    resolve(lib, h.cuEventElapsedTime, "cuEventElapsedTime");
+    resolve(lib, h.cuModuleLoadData, "cuModuleLoadData");
+    resolve(lib, h.cuModuleUnload, "cuModuleUnload");
+    resolve(lib, h.cuModuleGetFunction, "cuModuleGetFunction");
+    resolve(lib, h.cuLaunchKernel, "cuLaunchKernel");
     if (h.cuInit(0) != CUDA_SUCCESS) return {};
     h.ok = true;
     return h;

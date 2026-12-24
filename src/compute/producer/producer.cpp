@@ -1,6 +1,6 @@
 // The producer interface (caliper_producer.h) of a build without a producer
-// runtime. producer.mm is the runtime on Metal, and producer_vulkan.cpp is the
-// runtime on Vulkan. CMakeLists.txt of this folder selects one of the three.
+// runtime. producer.mm is the runtime on Metal, and producer_cuda.cpp is the
+// runtime on CUDA. CMakeLists.txt of this folder selects one of the three.
 // Here each call that would run on a device answers CALIPER_PRODUCER_UNSUPPORTED.
 #include "compute/producer/caliper_producer.h"
 
@@ -18,7 +18,7 @@ caliper_producer_status unsupported(caliper_producer_error* error) {
         error->line = 0;
         error->column = 0;
         static const char kText[] = "This build has no producer runtime, thus it runs no GPU program. "
-                                     "A macOS build has one. A Linux build has one when it includes Vulkan, "
+                                     "A macOS build has one. A Linux build has one when it includes "
                                      "the runtime WGSL compiler and the program sandbox.";
         error->message = static_cast<char*>(std::malloc(sizeof kText));
         if (error->message) std::memcpy(error->message, kText, sizeof kText);

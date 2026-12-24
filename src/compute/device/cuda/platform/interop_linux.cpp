@@ -1,5 +1,4 @@
-// Linux shares memory through the Vulkan allocation pool. It has no
-// native image handle to pair with the CUDA driver.
+// Linux has no native image handle to pair with the CUDA driver.
 #include "compute/device/device_adapter.h"
 
 namespace caliper::device {

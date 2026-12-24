@@ -20,6 +20,7 @@ import re
 import struct
 import subprocess
 import sys
+import tomllib
 import zlib
 from pathlib import Path
 
@@ -50,10 +51,42 @@ APPROVALS = (["approve blueprint.new mcp", "approve run.start mcp", "approve run
              + ["approve panel.create mcp"] * 3 + ["approve source.add mcp"] * 2
              + ["approve piece.update mcp"] * 2 + ["approve program.create mcp"] * 5)
 LOSS = re.compile(r"step (\d+) loss ([0-9.eE+-]+)")
+LOSSES = 5                       # the losses of one mean
+ON_STEPS, OFF_STEPS = 10, 30     # the steps between a change of the ablation and the losses after it
+# The share comes from the last nine cycles between two passes (docs/agents/gpu-programs.md, Cadence). The first
+# of these ten passes closes the open cycle, thus the nine cycles all come after the step that waits for them.
+SHARE_PASSES = 10
 
 
 class Fail(Exception):
     pass
+
+
+def steps_of_waits(steps, log_every):
+    """The most training steps that the waits of the transcript can need.
+
+    A program runs at least once in `limit.program_every_max` steps, thus each pass that a step waits for counts
+    as so many steps. A slow program gets its warning after `limit.program_paced_samples` passes.
+    """
+    limits = tomllib.loads((ROOT / "registry" / "limits.toml").read_text(encoding="utf-8"))["limit"]
+    passes = more = 0
+    for s in steps:
+        if "steps_grow" in s:
+            more += 2                       # the first step and one after it
+        elif "wait_program" in s:
+            passes += s["wait_program"]["runs"]
+        elif "passes" in s:
+            passes += s["passes"]["more"]
+        elif "wait_panel_data" in s:
+            passes += 1
+        elif "share_target" in s.get("status_fields", {}):
+            passes += SHARE_PASSES
+        elif "slow_pass" in s:
+            passes += limits["program_paced_samples"]["value"] + 1
+            more += s["slow_pass"]["steps_after"]
+        elif "toggle" in s:
+            more += s["toggle"].get("min_step", 0) + ON_STEPS + OFF_STEPS + 3 * LOSSES * log_every
+    return passes * limits["program_every_max"]["value"] + more
 
 
 class Mcp:
@@ -213,7 +246,7 @@ class Check(AppWaits):
                 out.append((int(m.group(1)), float(m.group(2))))
         return out
 
-    def loss_after(self, step, count=5):
+    def loss_after(self, step, count=LOSSES):
         """The first `count` losses that the run printed after `step`, once it printed them."""
         seen = {}
 
@@ -282,18 +315,18 @@ class Check(AppWaits):
         min_step = w.get("min_step", 0)
         if min_step > 0:
             self.until(f"run reaches step {min_step} before ablation", lambda: self.step_of_run() >= min_step, trains=True)
-        base = self.loss_after(self.step_of_run(), 5)
+        base = self.loss_after(self.step_of_run())
         m.body("intervene_set", {"point": w["point"], "op": "ablate"})
         on = self.event("the ablation applied", {"kind": "run", "change": "intervene", "point": w["point"],
                                                   "op": "ablate"}, trains=True)
         on_step = on.get("step") or self.step_of_run()
-        during = self.loss_after(on_step + 10, 5)
+        during = self.loss_after(on_step + ON_STEPS)
         self.capture(w["capture"])
         m.body("intervene_clear", {"point": w["point"]})
         off = self.event("the ablation cleared", {"kind": "run", "change": "intervene", "point": w["point"],
                                                    "op": None}, trains=True)
         off_step = off.get("step") or self.step_of_run()
-        after = self.loss_after(off_step + 30, 5)
+        after = self.loss_after(off_step + OFF_STEPS)
         mean = lambda xs: sum(v for _, v in xs) / len(xs)
         res = {"mean_before": mean(base), "mean_during": mean(during), "mean_after": mean(after),
                "on_step": on_step, "off_step": off_step}
@@ -484,11 +517,8 @@ class Check(AppWaits):
             if not mem or mem <= 0 or (limit and mem > limit):
                 raise Fail(f"{name}: memory in use {mem!r} against the limit {limit!r}")
             if "share_target" in w:
-                # The share comes from the last nine cycles between two passes (docs/agents/gpu-programs.md,
-                # Cadence). The first of these ten passes closes the open cycle, thus the nine cycles all come
-                # after this step. targets.overhead_share warns on a miss and fails only on a missing or
-                # invalid share.
-                self.passes(w["id"], 10)
+                # targets.overhead_share warns on a miss and fails only on a missing or invalid share.
+                self.passes(w["id"], SHARE_PASSES)
                 st = self.status(w["id"]) or {}
                 failure = targets.overhead_share(w["id"], st.get("overhead_share"), w["share_target"])
                 if failure:
@@ -551,6 +581,11 @@ def run(a):
     decisions = work / "approvals.txt"
     decisions.write_text("\n".join(APPROVALS) + "\n")
     steps = [json.loads(l) for l in Path(a.transcript).read_text().splitlines() if l.strip()]
+    # The step `stop` ends the run, thus its length must be enough for every wait before that step. The example
+    # ends at the first of its two limits, and an epoch has at least one step.
+    run_args = next(s for s in steps if s.get("tool") == "run_start")["arguments"]["args"]
+    run_steps = steps_of_waits(steps, int(run_args[run_args.index("--log-every") + 1]))
+    run_args += ["--steps", str(run_steps), "--epochs", str(run_steps)]
     procs = []
     own = set()
     check = None
@@ -569,6 +604,7 @@ def run(a):
         check.app, check.mcp_path = a.app, a.mcp
         own.update(p.pid for p in procs)   # the app and caliper-mcp end too
         check.result["processes"] = sorted(own)
+        check.result["run_steps"] = run_steps
         for s in steps:
             check.step(s)
         return check.result
