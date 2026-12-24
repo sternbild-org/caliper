@@ -428,7 +428,8 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     const std::string link_file = root + "/link.txt", done = root + "/done";
     saved_dashboard(root);
     caliper_test::BlueprintApp app(app_options(exe, root,
-        "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + done + "; quit",
+        "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + done +
+        "; browser note none; press bar:lock; browser note the browser also shows the unsaved changes; quit",
         {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
     const auto url = browser_link(app, link_file, 1);
     // The link: the blueprint page on loopback, for this dashboard.

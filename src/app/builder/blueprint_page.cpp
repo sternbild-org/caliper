@@ -84,7 +84,7 @@ bool any_popup_open() {
 }
 constexpr const char* kRunLabel = "Run";
 constexpr const char* kRunAgainLabel = "Run Again";
-constexpr const char* kBrowserNote = "the browser shows the open instrument";
+constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
 // scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
@@ -846,8 +846,7 @@ struct BlueprintPage::Impl {
         browser_why = open_in_browser(saved_id);
         if (browser_why.empty()) browser_given = saved_id;
     }
-    // The saved instrument identifies the link. The app session follows the displayed blueprint,
-    // including unsaved changes.
+    // The page of the link draws the open blueprint while the app window has it, thus also its unsaved changes.
     std::string browser_note() const {
         return dirty && !saved_id.empty() && browser_given == saved_id ? kBrowserNote : std::string();
     }

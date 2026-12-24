@@ -132,7 +132,7 @@ Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to 
 
 ## Browser Preview
 
-Click **Open in browser** to open the preview in your default browser. Caliper Web opens the instrument of the app window. The page draws an open instrument with its unsaved changes. The controls of the page act on the same session as the ones of the app window. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
+Click **Open in browser** to open the preview in your default browser. Caliper Web opens the instrument of the app window. The page draws an open instrument with its unsaved changes, and the status bar of the app window then says so. The controls of the page act on the same session as the ones of the app window. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
 The page has the tab row of the app window, with the same marks on the tabs. Each window keeps its own tab, thus a tab that you select in the page does not change the app window. When the app window changes its tab, the page keeps its instrument. The address of the page names the instrument, and a page without one shows the instrument of the app window.
 

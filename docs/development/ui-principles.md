@@ -46,7 +46,7 @@ In a narrow window, each item of the status bar shows whole or not at all, becau
 5. The device
 6. The fact that the layout is locked
 7. The address of Caliper API with the open instrument
-8. The note on what the browser page shows
+8. The note that the browser page also shows the unsaved changes
 9. The measurements of a page, such as the frame rate of the Live page or the count of jobs
 10. The agent
 11. The connection

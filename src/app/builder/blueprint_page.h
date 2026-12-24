@@ -274,8 +274,8 @@ public:
     // The input driver reads the page only after a complete draw of the current document.
     bool layout_settled(const SavePrompt* prompt) const;
     // What the page says about Open in browser in its status bar: that
-    // the browser shows the saved dashboard, once a link was given out while
-    // the open blueprint has unsaved changes; "" otherwise. For the input driver.
+    // the browser also shows the unsaved changes, once a link was given out for
+    // the open instrument and it has such changes; "" otherwise. For the input driver.
     std::string browser_note() const;
     // One more fact, such as the app's note that a demo script was changed; "" for none. The status bar shows `title`,
     // and the tooltip there holds the note. The page notice in the panels' place shows both.
