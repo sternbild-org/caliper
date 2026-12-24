@@ -79,6 +79,11 @@ struct BarAction {
     bool primary = false;  // the filled button
     bool on = false;       // the bronze outline of an open pane or a mode
 };
+// Draws one action at `place`. True when this frame has its press.
+bool draw_bar_action(const BarAction& action, ImRect& place);
+float bar_action_width(const BarAction& action);
+// Lock Layout. Only a window that shows an instrument has it enabled.
+BarAction lock_layout_action(bool locked, bool enabled);
 
 // Content that its owner draws in the bar, such as the command input. `room` is the width that it has.
 struct BarContent {
@@ -135,6 +140,21 @@ struct StatusItem {
     float width = 0.0f;          // of an item that its owner draws ...
     std::function<ImRect()> draw = {};   // ... in place of the text
 };
+
+StatusItem renderer_item(std::string name);         // "Metal" of the app window, "WebGPU" of a browser page
+StatusItem allow_all_item(std::string agents);      // PageProject::allow_all
+
+// What the status bar says about the instrument of its window.
+struct InstrumentFacts {
+    std::string workspace;    // the name of its folder, empty for a window that does not get it
+    std::string instrument;   // the ID, only for a window without the tab row that names it
+    struct Shown {
+        std::size_t panels = 0, sources = 0;
+        bool layout_locked = false, unsaved = false;
+    };
+    std::optional<Shown> shown;   // absent before the window has a blueprint
+};
+void add_instrument_items(std::vector<StatusItem>& items, const InstrumentFacts& facts);
 
 // Draws the items in their order in one status bar. Each item shows whole or not at all, because a cut fact can state
 // another one. The place of an item does not depend on StatusFact.

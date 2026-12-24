@@ -17,7 +17,10 @@
 #include "runtime/live/live_views_scene.h"
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/workspace_loading.h"
+#include "runtime/embed/embed_core.h"
+#include "runtime/ui/run_heartbeat.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/interface_engine/ui_imgui.h"   // draw_ui_loading_state
 
@@ -32,6 +35,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -131,6 +135,14 @@ struct PageAudio {
 
 std::uint64_t g_page_serial = 0;
 
+// What the person changed in the layout of one instrument in this window. The app and its file do not get it, and it
+// stays until the blueprint changes or the page loads again.
+struct LocalLayout {
+    std::string blueprint;   // the version of the blueprint that it belongs to
+    bool locked = false;
+    std::set<std::string> closed;
+};
+
 struct Page {
     Page(CaliperCore* host, std::string id, bool person_window)
         : core(host), instrument(std::move(id)), person(person_window), serial(++g_page_serial) {}
@@ -156,11 +168,14 @@ struct Page {
     std::map<std::string, cb::SnapshotNotice> notices;
     std::string answer = "connecting";   // the last answer's state: ok, or the refusal's code
     Connection connection = Connection::connecting;
-    bool layout_locked = false;
-    std::set<std::string> closed;
+    std::map<std::string, LocalLayout> layouts;   // by instrument
+    LocalLayout* layout = &layouts[""];           // the one of the shown instrument
+    caliper_alive::HeartbeatTracker heartbeat;
     std::string close_request;
     std::map<std::string, ImRect> close_buttons;
-    std::optional<ImRect> lock_button;
+    // What the bars of the last draw have: the place of each control, and the text of each status item.
+    caliper_ui::BarItems bar_items;
+    std::vector<std::string> status_items;
     // Facts for Module.caliperStats.page.
     std::uint64_t snapshots = 0, frames_applied = 0, blueprints = 0, refused = 0;
     std::uint64_t completed = 0;   // the last command that the shown frame includes (FrameSnapshot::completed)
@@ -172,6 +187,9 @@ struct Page {
 };
 std::unique_ptr<Page> g_page;
 std::unique_ptr<Page> g_replacement;
+// The project of the app, which only a window of the person gets. It stays while a page of another workspace loads.
+std::shared_ptr<const cb::PageProject> g_project;
+std::string g_project_version;
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
 
@@ -225,7 +243,7 @@ std::string page_title(const Page& p) {
 std::size_t panel_count(const Page& p) {
     if (const auto& blueprint = p.mirror.blueprint())
         return std::count_if(blueprint->panels.begin(), blueprint->panels.end(),
-                             [&](const bp::Panel& panel) { return !p.closed.count(panel.id); });
+                             [&](const bp::Panel& panel) { return !p.layout->closed.count(panel.id); });
     return 0;
 }
 
@@ -247,7 +265,7 @@ bool snapshot_pending(Page& p) { return p.mirror.panels().frame_held() || p.runt
 json page_info(Page& p) {
     const auto& blueprint = p.mirror.blueprint();
     json info{{"answer", p.answer}, {"hasBlueprint", blueprint.has_value()}, {"instrument", p.mirror.instrument()},
-            {"title", page_title(p)}, {"displayed", p.mirror.displayed()}, {"layoutLocked", p.layout_locked},
+            {"title", page_title(p)}, {"displayed", p.mirror.displayed()}, {"layoutLocked", p.layout->locked},
             {"panelCount", panel_count(p)}, {"sourceCount", blueprint ? blueprint->sources.size() : 0},
             {"progress", p.mirror.displayed() ? p.mirror.run().progress_state() : json()},
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
@@ -263,7 +281,7 @@ json page_info(Page& p) {
         if (p.mirror.displayed() && blueprint) {
             for (const auto& panel : blueprint->panels) {
                 auto it = p.audio.panels.find(panel.id);
-                if (it == p.audio.panels.end() || p.closed.count(panel.id)) continue;
+                if (it == p.audio.panels.end() || p.layout->closed.count(panel.id)) continue;
                 for (const auto& entry : it->second) sources[entry.second.name] = entry.second.description;
             }
         }
@@ -291,6 +309,12 @@ std::optional<bp::LayoutNode> prune_closed(bp::LayoutNode node, const std::set<s
     return node;
 }
 
+void show_open_panels(Page& p) {
+    if (p.layout->closed.empty()) return p.runtime.clear_layout_override();
+    auto root = cb::effective_layout(*p.mirror.blueprint());
+    p.runtime.set_layout_override(root ? prune_closed(std::move(*root), p.layout->closed) : std::nullopt);
+}
+
 json close_error(const char* code, const std::string& message, const char* where) {
     return {{"ok", false}, {"error", {{"code", code}, {"message", message}, {"where", where}}}};
 }
@@ -299,24 +323,23 @@ json close_leaf(Page& p, const std::string& id, bool control) {
     const auto& blueprint = p.mirror.blueprint();
     const auto* panel = !control && blueprint ? blueprint->find_panel(id) : nullptr;
     const auto* widget = control && blueprint ? blueprint->find_control(id) : nullptr;
-    if ((!panel && !widget) || p.closed.count(id))
+    if ((!panel && !widget) || p.layout->closed.count(id))
         return close_error(control ? caliper_codes::kControlNotFound : caliper_codes::kPanelNotFound,
                            "The blueprint has no " + std::string(control ? "control " : "panel ") + id + ".", "args.id");
-    if (p.layout_locked)
+    if (p.layout->locked)
         return close_error(caliper_codes::kLayoutLocked,
                            "The instrument's layout is locked. Unlock Lock Layout first.", "instrument.layout_locked");
     if (!(panel ? panel->closable : widget->closable).value_or(true))
         return close_error(control ? caliper_codes::kControlNotClosable : caliper_codes::kPanelNotClosable,
                            "The " + std::string(control ? "control " : "panel ") + id + " is not closable.", "args.id");
-    p.closed.insert(id);
-    auto root = cb::effective_layout(*blueprint);
-    p.runtime.set_layout_override(root ? prune_closed(std::move(*root), p.closed) : std::nullopt);
+    p.layout->closed.insert(id);
+    show_open_panels(p);
     return {{"ok", true}};
 }
 
 void draw_close_button(Page& p, const caliper_host::BlueprintPanelFrame& frame) {
     const auto* panel = p.mirror.blueprint()->find_panel(frame.id);
-    if (!panel || p.layout_locked || !panel->closable.value_or(true) ||
+    if (!panel || p.layout->locked || !panel->closable.value_or(true) ||
         (p.mirror.displayed() && p.runtime.page_covered())) return;
     // A narrow or headerless panel gives its only available button to Stop or Restart.
     if (const auto ui = p.runtime.ui_panel_output(frame.id);
@@ -475,7 +498,7 @@ json program_stats(const Page& p, const std::map<std::string, json>& drawn) {
     if (!blueprint) return programs;
     for (const cb::ProgramStatus& st : p.runtime.draw_program_status()) {
         const auto* program = blueprint->find_program(st.id);
-        if (!program || !program->panel || p.closed.count(*program->panel)) continue;
+        if (!program || !program->panel || p.layout->closed.count(*program->panel)) continue;
         json item = {{"id", st.id}, {"panel", *program->panel}, {"state", st.state}};
         if (const auto presented = drawn.find(st.id); presented != drawn.end()) item.update(presented->second);
         if (st.draw) {
@@ -518,12 +541,85 @@ std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument
 }
 
 // The step in the title of a data panel, for an attached run as in the app window. The app window reads it from its
-// freshness records, which also give the age of a late source. The page has no records, thus it reads the drawn data.
+// freshness records. The page has no records, thus it reads the drawn data. The records also find each late source,
+// and the frame gives the step and the arrival of its data. That age is right only for a panel that shows this step.
 std::optional<caliper_alive::PanelHeaderFreshness> data_panel_step(std::string_view panel) {
     if (!g_page || !drawing_page().mirror.run().state().attached) return std::nullopt;
-    const auto step = drawing_page().runtime.data_step(std::string(panel));
+    const Page& p = drawing_page();
+    const std::string id(panel);
+    const auto step = p.runtime.data_step(id);
     if (!step) return std::nullopt;
-    return caliper_alive::PanelHeaderFreshness{"step " + std::to_string(*step), {}, false};
+    std::optional<std::int64_t> late_seconds;
+    if (const auto& frame = p.mirror.frame_snapshot().page) {
+        if (const auto late = frame->late.find(id); late != frame->late.end() && late->second.step == *step)
+            late_seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() -
+                                                                            late->second.arrived).count();
+    }
+    return caliper_alive::panel_step_title(*step, late_seconds);
+}
+
+// The run item of the status bar. The app window reads the run from its connection with the script, and the page reads
+// the run bar of the frame. The launch log opens only in the app window, thus the item takes no click here.
+caliper_ui::StatusItem run_item(Page& p) {
+    const auto& readout = p.mirror.readout();
+    caliper_alive::HeartbeatInput in;
+    in.attached = p.mirror.run().state().attached;
+    if (p.starting) {
+        in.run_state = "starting";
+    } else if (readout) {
+        in.run_state = readout->state;
+        in.producer_alive = caliper::run_phase(in.attached, readout->state) == caliper::RunPhase::live;
+        in.has_step = readout->step.has_value();
+        in.step = readout->step.value_or(0);
+        in.rate = readout->rate;
+    }
+    in.now_ns = static_cast<std::int64_t>(emscripten_get_now() * 1e6);
+    const auto shown = p.heartbeat.update(in);
+    caliper_ui::StatusItem item{caliper_ui::StatusFact::run, shown.summary_text, {}, "alive:status-heartbeat"};
+    item.width = caliper_alive::status_heartbeat_width(shown);
+    item.draw = [shown] { return caliper_alive::draw_status_heartbeat(shown); };
+    return item;
+}
+
+// The bars of the app window, for the controls and the facts that this window has.
+void draw_bars(Page& p) {
+    using caliper_ui::StatusFact;
+    auto& items = p.bar_items;
+    items.clear();
+    p.status_items.clear();
+    const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
+    const bool ready = blueprint && !p.waiting && !g_replacement;
+    const caliper_ui::BarAction lock = caliper_ui::lock_layout_action(p.layout->locked, ready);
+    caliper_ui::PageBarInput bar;
+    bar.title = page_title(p);
+    bar.group = {caliper_ui::bar_action_width(lock), [&](float, bool) {
+        if (caliper_ui::draw_bar_action(lock, items[lock.name])) p.layout->locked = !p.layout->locked;
+    }};
+    caliper_ui::draw_page_bar(bar, items);
+
+    std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
+    if (g_project && !g_project->allow_all.empty()) status.push_back(caliper_ui::allow_all_item(g_project->allow_all));
+    switch (p.connection) {
+        case Connection::connecting: status.push_back({StatusFact::connection, "connecting"}); break;
+        case Connection::connected: status.push_back({StatusFact::connection, "connected"}); break;
+        case Connection::offline:
+            status.push_back({StatusFact::connection, "offline", {}, {}, sternbild::col::bronze});
+            break;
+    }
+    status.push_back(run_item(p));
+    caliper_ui::InstrumentFacts facts;
+    if (g_project) facts.workspace = g_project->workspace;
+    if (!p.person) facts.instrument = p.mirror.instrument();
+    if (blueprint) {
+        const auto unsaved = [&](const cb::PageTab& tab) { return tab.id == p.mirror.instrument() && tab.unsaved; };
+        facts.shown = {panel_count(p), blueprint->sources.size(), p.layout->locked,
+                       g_project && std::any_of(g_project->tabs.begin(), g_project->tabs.end(), unsaved)};
+    }
+    caliper_ui::add_instrument_items(status, facts);
+    sternbild::status_bar_begin();
+    caliper_ui::draw_status_items(status, items);
+    sternbild::status_bar_end();
+    for (const auto& item : status) p.status_items.push_back(item.text);
 }
 
 }  // namespace
@@ -533,6 +629,8 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
     g_submitted_cover = true;
     g_submitted_terminal = false;
     g_sent.clear();
+    g_project.reset();
+    g_project_version.clear();
     g_page = make_page(core, instrument, person);
 }
 
@@ -584,6 +682,7 @@ std::string page_runtime_request() {
             }
         }
     }
+    if (!g_project_version.empty()) args["known_tabs"] = g_project_version;
     if (!p.person && !p.drop_override) {
         if (const std::optional<std::int64_t> step = p.mirror.page_step()) args["cursor_step"] = *step;
         else if (p.mirror.page_live()) args["cursor_step"] = nullptr;
@@ -621,6 +720,10 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         return false;
     }
     const auto& snapshot = decoded.snapshot;
+    if (snapshot.project) {
+        g_project = snapshot.project;
+        g_project_version = snapshot.tabs_version;
+    }
     const auto* frame = snapshot.frame ? &*snapshot.frame : nullptr;
     const bool starting = snapshot.displayed && frame && frame->load_state == "starting";
     const bool restart_failed = frame && frame->load_state == "restart_failed";
@@ -681,10 +784,12 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         p.load = caliper_host::ProjectLoading{};
         p.group_loading = had_blueprint;
         const auto& blueprint = p.mirror.blueprint();
-        p.closed.clear();
-        p.layout_locked = blueprint && blueprint->instrument.layout_locked.value_or(false);
-        p.runtime.clear_layout_override();
+        p.layout = &p.layouts[p.mirror.instrument()];
+        if (p.layout->blueprint != p.mirror.blueprint_version())
+            *p.layout = {{}, blueprint && blueprint->instrument.layout_locked.value_or(false), {}};
+        show_open_panels(p);
     }
+    p.layout->blueprint = p.mirror.blueprint_version();
     if (applied.blueprint || applied.reload_pieces) {
         const auto& blueprint = p.mirror.blueprint();
         if (blueprint) p.runtime.set_blueprint(*blueprint);
@@ -713,39 +818,9 @@ void page_runtime_draw() {
     const double t0 = emscripten_get_now();
     const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
     p.close_buttons.clear();
-    p.lock_button.reset();
     p.covered = true;
     p.terminal_cover = false;
-    if (sternbild::page_bar_begin()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-        ImGui::TextUnformatted(page_title(p).c_str());
-        ImGui::PopStyleColor();
-        if (blueprint && !p.waiting && !g_replacement) {
-            ImGui::MenuItem("Lock Layout", nullptr, &p.layout_locked);
-            p.lock_button = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", p.layout_locked ? "Unlock layout" : "Lock layout and prevent closing components");
-        }
-        ImGui::EndMainMenuBar();
-    }
-    sternbild::status_bar_begin();
-    switch (p.connection) {
-        case Connection::connecting: sternbild::status_item("connecting"); break;
-        case Connection::connected: sternbild::status_item("connected"); break;
-        case Connection::offline: sternbild::status_item("offline", sternbild::col::bronze); break;
-    }
-    if (blueprint) {
-        sternbild::status_item(("instrument " + p.mirror.instrument()).c_str());
-        const std::size_t panels = panel_count(p), sources = blueprint->sources.size();
-        sternbild::status_item((std::to_string(panels) + (panels == 1 ? " panel" : " panels")).c_str());
-        sternbild::status_item((std::to_string(sources) + (sources == 1 ? " source" : " sources")).c_str());
-        if (p.layout_locked) sternbild::status_item("layout locked");
-    }
-    if (p.mirror.displayed()) {
-        const std::string progress = cb::format_progress_status(p.mirror.run().progress_state());
-        if (!progress.empty()) sternbild::status_item(progress.c_str());
-    }
-    sternbild::status_bar_end();
+    draw_bars(p);
 
     // The instrument over the work area that the bars leave, as the app's blueprint page draws it.
     const ImRect area = caliper_host::work_area();
@@ -853,12 +928,12 @@ std::string page_runtime_stats() {
                                                     &p.mirror.history(), &*blueprint};
         const cb::RunState run = instruments.run->state();
         for (const bp::Panel& panel : blueprint->panels) {
-            if (p.closed.count(panel.id)) continue;
+            if (p.layout->closed.count(panel.id)) continue;
             const auto* prepared = p.runtime.prepared(panel.id);
             json item = {{"notice", p.runtime.panel_notice(panel.id)},
                          {"phase", static_cast<int>(p.runtime.panel_phase(panel.id))}, {"prepared", prepared != nullptr},
                          {"title", prepared ? prepared->title : caliper_host::blueprint_panel_title(*blueprint, panel)},
-                         {"primitive", bp::to_string(panel.primitive)}, {"closable", !p.layout_locked && panel.closable.value_or(true)},
+                         {"primitive", bp::to_string(panel.primitive)}, {"closable", !p.layout->locked && panel.closable.value_or(true)},
                          {"state", prepared && !prepared->state.ready() ? json(prepared->state.label) : json()},
                          {"info", prepared ? prepared->info : ""}};
             if (prepared && panel.primitive == bp::Primitive::series) {
@@ -879,7 +954,7 @@ std::string page_runtime_stats() {
                 item["rect"] = rect_json(rect->second);
             if (const auto rect = links.panel_content_rects.find(panel.id); rect != links.panel_content_rects.end())
                 item["contentRect"] = rect_json(rect->second);
-            if (const auto rect = p.close_buttons.find(panel.id); rect != p.close_buttons.end() && !p.layout_locked)
+            if (const auto rect = p.close_buttons.find(panel.id); rect != p.close_buttons.end() && !p.layout->locked)
                 item["closeButton"] = rect_json(rect->second);
             if (const auto pick = p.mirror.values().last_pick(panel.id)) picks[panel.id] = cb::pick_snapshot_json(*pick);
             if (item.contains("contentRect")) {
@@ -907,11 +982,11 @@ std::string page_runtime_stats() {
         }
         const auto refusals = p.runtime.command_refusals();
         for (const bp::Control& control : blueprint->controls) {
-            if (p.closed.count(control.id)) continue;
+            if (p.layout->closed.count(control.id)) continue;
             if (const auto rect = links.control_rects.find(control.id); rect != links.control_rects.end()) {
                 json item = {{"title", control.title.value_or(control.id)}, {"kind", bp::control_kind_name(control.kind)},
                              {"value", p.mirror.values().control_value(control.id)},
-                             {"closable", !p.layout_locked && control.closable.value_or(true)}, {"rect", rect_json(rect->second)}};
+                             {"closable", !p.layout->locked && control.closable.value_or(true)}, {"rect", rect_json(rect->second)}};
                 if (control.kind == bp::ControlKind::button) {
                     const auto why = caliper_host::blueprint_run_control_disabled_reason(instruments, run);
                     item["text"] = caliper_host::blueprint_button_label(control, run);
@@ -941,6 +1016,8 @@ std::string page_runtime_stats() {
         tabs.push_back({{"path", t.path}, {"active", t.active}, {"labels", t.labels},
                         {"bar", rect_json(t.bar.x, t.bar.y, t.bar.w, t.bar.h)}});
 
+    json bars = json::object();
+    for (const auto& [name, rect] : p.bar_items) bars[name] = rect_json(rect);
     json cursor = cb::cursor_json(p.mirror.history().cursor());
     cursor["keptSteps"] = p.mirror.history().kept_steps();
     stats.update({{"states", std::move(states)}, {"picks", std::move(picks)}, {"pickMasks", pick_mask_stats(p.runtime)},
@@ -952,7 +1029,7 @@ std::string page_runtime_stats() {
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
                   {"covered", g_submitted_cover}, {"area", {p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight()}},
-                  {"layoutLockButton", p.lock_button ? rect_json(*p.lock_button) : json()},
+                  {"bars", std::move(bars)}, {"status", p.status_items},
                   {"panels", std::move(panels)}, {"controls", std::move(controls)}, {"uiPieces", std::move(ui_pieces)}});
     return stats.dump();
 }
@@ -985,7 +1062,7 @@ std::string page_runtime_action(const char* text) {
     const json action = text ? json::parse(text, nullptr, false) : json();
     const std::string kind = string_field(action, "kind");
     if (g_page && kind == "layout-lock" && action.contains("locked") && action["locked"].is_boolean()) {
-        g_page->layout_locked = action["locked"].get<bool>();
+        g_page->layout->locked = action["locked"].get<bool>();
         return json{{"ok", true}}.dump();
     }
     if (g_page && (kind == "close-panel" || kind == "close-control")) {

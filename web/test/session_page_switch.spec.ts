@@ -267,7 +267,7 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await openBlueprint(page, instrument);
     await waitForDraw(page, 'first', false);
     const canvas = page.locator('#canvas');
-    const lock = (await pageState(page)).page.layoutLockButton;
+    const lock = (await pageState(page)).page.bars['bar:lock'];
     // Begin a real captured gesture. The loss must cancel it before the release.
     const box = (await canvas.boundingBox())!;
     await page.mouse.move(box.x + lock.x + lock.w / 2, box.y + lock.y + lock.h / 2);

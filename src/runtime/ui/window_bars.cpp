@@ -7,7 +7,9 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <utility>
 
 namespace caliper_ui {
 
@@ -212,29 +214,48 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
     return request;
 }
 
+bool draw_bar_action(const BarAction& a, ImRect& place) {
+    const bool native = a.primary ? sternbild::solid_button(a.label.c_str())
+                                  : sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled,
+                                                          a.note.empty() ? nullptr : a.note.c_str());
+    const bool now = pressed(a.name, native, a.enabled);
+    place = last_item();
+    if (a.on) ImGui::GetWindowDrawList()->AddRect(place.Min, place.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
+    return now;
+}
+
+float bar_action_width(const BarAction& a) {
+    return a.primary ? sternbild::solid_button_size(a.label.c_str()).x : sternbild::key_button_width(a.label.c_str());
+}
+
+BarAction lock_layout_action(bool locked, bool enabled) {
+    BarAction action{"bar:lock", "Lock Layout"};
+    if (enabled) action.note = locked ? "Layout is locked. Click to unlock." : "Lock layout and prevent closing components";
+    action.enabled = enabled;
+    action.on = locked;
+    return action;
+}
+
 PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     PageBarRequest out;
     if (!sternbild::page_bar_begin()) return out;
+    bool empty = true;   // a separator stands only between two parts of the bar
+    const auto next_part = [&] {
+        if (!std::exchange(empty, false)) ImGui::Separator();
+    };
     const auto button = [&](const BarAction& a, bool in_popup) {
-        const bool native = a.primary ? sternbild::solid_button(a.label.c_str())
-                                      : sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled,
-                                                              a.note.empty() ? nullptr : a.note.c_str());
-        const bool now = pressed(a.name, native, a.enabled);
-        const ImRect rect = items[a.name] = last_item();
+        const bool now = draw_bar_action(a, items[a.name]);
         if (in.drawn) in.drawn(a.name);
-        if (a.on) ImGui::GetWindowDrawList()->AddRect(rect.Min, rect.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
         if (!now) return;
         if (in_popup) ImGui::CloseCurrentPopup();
         out.action = a.name;
     };
-    const auto width = [](const BarAction& a) {
-        return a.primary ? sternbild::solid_button_size(a.label.c_str()).x : sternbild::key_button_width(a.label.c_str());
-    };
     const float gap = ImGui::GetStyle().ItemSpacing.x;
+    if (!in.leading.empty()) next_part();
     for (const auto& action : in.leading) button(action, false);
 
     float actions_width = in.actions.empty() ? 0.0f : -gap;
-    for (const auto& action : in.actions) actions_width += width(action) + gap;
+    for (const auto& action : in.actions) actions_width += bar_action_width(action) + gap;
     const float overflow_width = sternbild::key_button_width("Actions");
     const float group_width = in.group ? in.group->width + 2.0f * gap : 0.0f;
     const float command_width = in.command_input ? in.command_input->width + gap : 0.0f;
@@ -248,18 +269,18 @@ PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     const bool title_fits = (in.actions.empty() && !in.group) ||
         ImGui::GetCursorPosX() + ImGui::CalcTextSize(in.title.c_str()).x + 3.0f * gap < right - group_space;
     if (!in.title.empty() && !in.command_input && title_fits) {
-        ImGui::Separator();
+        next_part();
         ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
         ImGui::TextUnformatted(in.title.c_str());
         items["page:title"] = last_item();
         ImGui::PopStyleColor();
     }
     if (in.command_input) {
-        ImGui::Separator();
+        next_part();
         in.command_input->draw(right - group_space - ImGui::GetCursorPosX() - gap, false);
     }
     if (in.group && !merge_group) {
-        ImGui::Separator();
+        next_part();
         in.group->draw(right - ImGui::GetCursorPosX() - gap, false);
     }
     if (!in.actions.empty() && right > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(right);
@@ -281,6 +302,26 @@ PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     }
     ImGui::EndMainMenuBar();
     return out;
+}
+
+StatusItem renderer_item(std::string name) {
+    for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return {StatusFact::renderer, std::move(name)};
+}
+
+StatusItem allow_all_item(std::string agents) {
+    return {StatusFact::permission, std::move(agents), {}, {}, sternbild::col::bronze};
+}
+
+void add_instrument_items(std::vector<StatusItem>& items, const InstrumentFacts& facts) {
+    if (!facts.workspace.empty()) items.push_back({StatusFact::workspace, "workspace " + facts.workspace});
+    if (!facts.shown) return;
+    const auto count = [](std::size_t n, const char* one) { return std::to_string(n) + ' ' + one + (n == 1 ? "" : "s"); };
+    if (!facts.instrument.empty()) items.push_back({StatusFact::workspace, "instrument " + facts.instrument});
+    items.push_back({StatusFact::panels, count(facts.shown->panels, "panel")});
+    items.push_back({StatusFact::sources, count(facts.shown->sources, "source")});
+    if (facts.shown->layout_locked) items.push_back({StatusFact::layout, "layout locked"});
+    if (facts.shown->unsaved) items.push_back({StatusFact::unsaved, "unsaved"});
 }
 
 void draw_status_items(const std::vector<StatusItem>& items, BarItems& drawn) {

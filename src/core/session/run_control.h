@@ -226,10 +226,6 @@ public:
     virtual nlohmann::json progress_state();
 };
 
-// Formats active or error progress into a single Status-row string with elapsed time,
-// or returns empty when the run is ready/idle.
-std::string format_progress_status(const nlohmann::json& progress, double now_epoch_s = -1.0);
-
 // Live elapsed seconds for an active progress payload, using wall time since started_at
 // when available and falling back to elapsed_s. Negative when no active elapsed time applies.
 double progress_elapsed_seconds(const nlohmann::json& progress, double now_epoch_s = -1.0);

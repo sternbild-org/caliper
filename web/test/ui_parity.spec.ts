@@ -1063,7 +1063,7 @@ end }
       const stop = held.widgets.find(w => w.kind === 'button' && w.label === 'Stop')!;
       expect(close).toBeDefined();
       expect(stop.rect[0] + stop.rect[2], 'Stop ends before Close').toBeLessThanOrEqual(close.x);
-      const lock: Rect = state.page.layoutLockButton;
+      const lock: Rect = state.page.bars['bar:lock'];
       const origin = await canvasOrigin(page);
       await page.mouse.click(origin.left + lock.x + lock.w / 2, origin.top + lock.y + lock.h / 2, { delay: 40 });
       await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);

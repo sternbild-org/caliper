@@ -373,24 +373,7 @@ std::string chord(const char* key, bool shift = false) {
 #endif
 }
 
-struct BarItem {
-    const char* name;
-    std::string key;
-    const char* label;
-};
-
 constexpr float kBarGap = 6.0f;
-
-std::vector<BarItem> bar_items(bool build) {
-    std::vector<BarItem> items = {{"bar:build", "", "Build"}, {"bar:lock", "", "Lock Layout"}};
-    if (build) {
-        items.push_back({"bar:text", "", "Text"});
-        items.push_back({"bar:undo", chord("Z"), "Undo"});
-        items.push_back({"bar:redo", chord("Z", true), "Redo"});
-        items.push_back({"bar:save", chord("S"), "Save"});
-    }
-    return items;
-}
 
 }  // namespace
 
@@ -410,28 +393,24 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
     if (!draw_) draw_ = std::make_unique<Draw>();
     update();
     clear_page_bar_items();
-    const auto items = bar_items(build_);
+    using caliper_ui::BarAction;
+    std::vector<BarAction> items = {{"bar:build", "Build"}, caliper_ui::lock_layout_action(layout_locked(), open_.has_value())};
+    items.front().on = build_;
+    if (build_) {
+        items.push_back({"bar:text", "Text"});
+        items.back().on = text_open_;
+        items.push_back({"bar:undo", "Undo", chord("Z"), "", can_undo()});
+        items.push_back({"bar:redo", "Redo", chord("Z", true), "", can_redo()});
+        items.push_back({"bar:save", "Save", chord("S"), "", open_.has_value()});
+    }
     float width = kBarGap * static_cast<float>(items.size() - 1);
-    for (const auto& item : items) width += sternbild::key_button_width(item.label);
+    for (const auto& item : items) width += caliper_ui::bar_action_width(item);
     const bool compact = width > max_width;
-    const auto draw_item = [&](const BarItem& it, bool in_popup) {
-        bool enabled = true, on = false;
-        const char* detail = nullptr;
-        const std::string name = it.name;
-        if (name == "bar:build") on = build_;
-        else if (name == "bar:lock") {
-            on = layout_locked();
-            enabled = open_.has_value();
-            if (enabled) detail = on ? "Layout is locked. Click to unlock." : "Lock layout and prevent closing components";
-        } else if (name == "bar:text") on = text_open_;
-        else if (name == "bar:undo") enabled = can_undo();
-        else if (name == "bar:redo") enabled = can_redo();
-        else if (name == "bar:save") enabled = open_.has_value();
-        const bool clicked = caliper_ui::pressed(name,
-                sternbild::key_button(it.key.c_str(), it.label, enabled, detail), enabled);
-        const ImRect r(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-        draw_->item(it.name, r);
-        if (on) ImGui::GetWindowDrawList()->AddRect(r.Min, r.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
+    const auto draw_item = [&](const BarAction& it, bool in_popup) {
+        const std::string& name = it.name;
+        ImRect place;
+        const bool clicked = caliper_ui::draw_bar_action(it, place);
+        draw_->item(name, place);
         if (!clicked) return;
         if (in_popup) ImGui::CloseCurrentPopup();
         if (name == "bar:build") set_build_mode(!build_);

@@ -229,7 +229,7 @@ test.describe('WebGPU Instrument Page', () => {
       page.evaluate(([id, action]) => (window as any).caliperBlueprint[action](id), [id, action]);
     expect(await close('fixed', 'closePanel')).toMatchObject({ ok: false, error: { code: 'panel.not_closable' } });
     expect(await close('gain', 'closeControl')).toMatchObject({ ok: false, error: { code: 'control.not_closable' } });
-    await clickCanvas(page, s.page.layoutLockButton);
+    await clickCanvas(page, s.page.bars['bar:lock']);
     await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);
     await expect.poll(async () => (await pageState(page)).page.panels.temp.closable).toBe(false);
     await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeUndefined();
@@ -238,7 +238,7 @@ test.describe('WebGPU Instrument Page', () => {
     frameVersion = 'f2';
     await expect.poll(async () => (await pageState(page)).page.frameVersion).toBe('f2');
     expect((await pageState(page)).layoutLocked).toBe(true);
-    await clickCanvas(page, s.page.layoutLockButton);
+    await clickCanvas(page, s.page.bars['bar:lock']);
     await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(false);
     await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeDefined();
     await clickCanvas(page, (await pageState(page)).page.panels.temp.closeButton);
@@ -247,7 +247,7 @@ test.describe('WebGPU Instrument Page', () => {
     await expect.poll(async () => (await pageState(page)).page.frameVersion).toBe('f3');
     expect(shownPanels(await pageState(page)).map((p) => p.id)).toEqual(['fixed']);
 
-    await clickCanvas(page, s.page.layoutLockButton);
+    await clickCanvas(page, s.page.bars['bar:lock']);
     await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);
     title = 'Updated View';
     version = 'b2';

@@ -2864,11 +2864,11 @@ void set_host_status_flag(std::function<std::string()> flag) { host_status_flag(
 
 std::vector<caliper_ui::StatusItem> host_status_items(const char* renderer_name) {
     using caliper_ui::StatusFact;
-    std::vector<caliper_ui::StatusItem> items = {{StatusFact::renderer, upper(renderer_name ? renderer_name : "")},
+    std::vector<caliper_ui::StatusItem> items = {caliper_ui::renderer_item(renderer_name ? renderer_name : ""),
                                                  {StatusFact::device, caliper_host::device_info().name}};
     if (host_status_flag())
         if (const std::string flag = host_status_flag()(); !flag.empty())
-            items.push_back({StatusFact::permission, flag, {}, {}, sternbild::col::bronze});
+            items.push_back(caliper_ui::allow_all_item(flag));
     if (host_status_note())
         if (const std::string note = host_status_note()(); !note.empty()) items.push_back({StatusFact::address, note});
     return items;

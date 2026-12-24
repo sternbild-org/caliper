@@ -930,12 +930,10 @@ struct BlueprintPage::Impl {
         using caliper_ui::StatusFact;
         std::vector<caliper_ui::StatusItem> status = ::host_status_items(renderer_name);
         for (auto& item : caliper_alive::host_alive_status_items(true)) status.push_back(std::move(item));
-        status.push_back({StatusFact::workspace, "workspace " + workspace});
+        caliper_ui::InstrumentFacts facts{workspace};
+        if (has_blueprint) facts.shown = {panels, sources, layout_locked, dirty};
+        caliper_ui::add_instrument_items(status, facts);
         if (has_blueprint) {
-            status.push_back({StatusFact::panels, std::to_string(panels) + (panels == 1 ? " panel" : " panels")});
-            status.push_back({StatusFact::sources, std::to_string(sources) + (sources == 1 ? " source" : " sources")});
-            if (layout_locked) status.push_back({StatusFact::layout, "layout locked"});
-            if (dirty) status.push_back({StatusFact::unsaved, "unsaved"});
             if (building())
                 if (auto refusal = builder->error_status_item()) status.push_back(std::move(*refusal));
             if (const std::string note = browser_note(); !note.empty()) status.push_back({StatusFact::browser, note});
