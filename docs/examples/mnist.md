@@ -44,7 +44,7 @@ Home shows one question for each instrument. The instrument shows its question a
 
 Select **Home**, then select **Projects**. **Current Run** shows the run status, checkpoint, and available batch metrics. Select **Reopen Instrument** to return to the attached run. If you detach during training, **Recent Run** shows the run ID and detached status. Select **Connect to Run** to open its **Live Page**. Then return to **Home** and select **Reopen Instrument**.
 
-The instrument's run bar shows the checkpoint as **Step**. **Batch Accuracy** and **Loss** show their sample steps when they differ from the checkpoint. Class-Axis Projection shows the test probe step, which can also differ from the cursor step.
+The instrument's run bar shows the step of the run as **Step** ([Window Regions](../development/ui-principles.md#window-regions)). **Batch Accuracy** and **Loss** show their sample steps when they differ from the step of the run. Class-Axis Projection shows the test probe step, which can also differ from the cursor step.
 
 Compare the checkpoint and sample steps in [Current Run on Home](../assets/desktop/home.png) and [Class-Axis Projection at step 400](../assets/desktop/projection.png).
 The demo stores instrument blueprints in `examples/mnist/instruments/` and shared UI pieces in `examples/mnist/pieces/`.

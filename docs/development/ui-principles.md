@@ -37,6 +37,8 @@ An instrument or live page has bars around its panels. Each bar has one purpose,
 - **Run bar.** It holds the state of the run, its last readings and its controls.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
 
+The step of a run is the step that the script counted last, raised to the newest step of the data that the app received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history. While a run is paused, that step can be one step older, because a script counts a step before it publishes the views of the step.
+
 ## Behavior
 
 - **Open quietly.** Nothing plays or animates until the user picks something to look at.
