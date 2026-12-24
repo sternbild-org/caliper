@@ -102,6 +102,15 @@ class TurnUsage:
     cache_read_input_tokens: int = 0
     per_request: list[dict] = field(default_factory=list)
 
+    def add(self, counts: dict, model: str) -> None:
+        """Record one reply on the event loop."""
+        self.requests += 1
+        self.input_tokens += counts["input_tokens"]
+        self.output_tokens += counts["output_tokens"]
+        self.cache_creation_input_tokens += counts["cache_creation_input_tokens"]
+        self.cache_read_input_tokens += counts["cache_read_input_tokens"]
+        self.per_request.append({**counts, "model": model})
+
     def as_dict(self) -> dict:
         return {"requests": self.requests, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
                 "cache_creation_input_tokens": self.cache_creation_input_tokens,

@@ -629,13 +629,7 @@ class TurnRunner:
         return None
 
     def _add_usage(self, counts: dict, model: str) -> None:
-        u = self.usage
-        u.requests += 1
-        u.input_tokens += counts["input_tokens"]
-        u.output_tokens += counts["output_tokens"]
-        u.cache_creation_input_tokens += counts["cache_creation_input_tokens"]
-        u.cache_read_input_tokens += counts["cache_read_input_tokens"]
-        u.per_request.append({**counts, "model": model})
+        self.usage.add(counts, model)
         if self._usage_log:
             # Token counts only, for the manual check of prompt caching; no content.
             line = json.dumps({"session": self.session.id, "turn": self.session.turns, "model": model, **counts},
