@@ -187,11 +187,7 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
                 request.new_instrument = true;
             if (!in.busy && ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)) hovered_item_ = "tab:new";
             ImGui::EndDisabled();
-#ifdef __APPLE__
-            sternbild::item_help(in.busy ? nullptr : "F3", "New Instrument");
-#else
-            sternbild::item_help(nullptr, "New Instrument");
-#endif
+            sternbild::item_help(in.busy || !*in.new_instrument_key ? nullptr : in.new_instrument_key, "New Instrument");
             items["tab:new"] = last_item();
         }
         ImGui::PopStyleVar();

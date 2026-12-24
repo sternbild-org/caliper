@@ -2,6 +2,7 @@
 // instrument overlay, inline live state/control controls (without dirtying the
 // document or pushing Undo), GPU program/operator status badges, and live
 // session rewiring on an open copy of class_separation.blueprint.toml.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_live.h"
@@ -390,7 +391,7 @@ TEST_CASE("node_editor_live: SessionBuilderPort live_snapshot covers catalog, cu
 
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
-    auto opened = cb::Session::open(ws.string(), opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws.string(), opts);
     REQUIRE(!opened.error);
     auto& session = *opened.session;
     SessionHostsGuard host_guard{session};
@@ -675,7 +676,7 @@ TEST_CASE("node_editor_live: headless ImGui overlay renders with 0 ImGui errors 
 
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
-    auto opened = cb::Session::open(ws.string(), opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws.string(), opts);
     REQUIRE(!opened.error);
     auto& session = *opened.session;
     SessionHostsGuard host_guard{session};
@@ -926,7 +927,7 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
 
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
-    auto opened = cb::Session::open(ws.string(), opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws.string(), opts);
     REQUIRE(!opened.error);
     auto& session = *opened.session;
     SessionHostsGuard host_guard{session};
@@ -1065,7 +1066,7 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     const auto reparsed = blueprint::parse_toml(disk_text);
     REQUIRE(reparsed.ok());
     CHECK(reparsed.blueprint == session.open_blueprint()->blueprint);
-    CHECK(blueprint::validate(reparsed.blueprint, session.source_resolver()).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), reparsed.blueprint, session.source_resolver()).ok());
     CHECK(reparsed.blueprint.find_program("class_axes_ui") != nullptr);
     CHECK(reparsed.blueprint.find_program("digit_inspector_ui") != nullptr);
     CHECK(reparsed.blueprint.find_state("selected_digit") != nullptr);
@@ -1091,7 +1092,7 @@ TEST_CASE("node_editor_live: the graph reads the published catalog across a revi
     const fs::path ws = fresh_ws("catalog_cache");
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
-    auto opened = cb::Session::open(ws.string(), opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws.string(), opts);
     REQUIRE(!opened.error);
     auto& session = *opened.session;
 
@@ -1265,7 +1266,7 @@ TEST_CASE("node_editor_live: inline numeric safety handles 1e20 integer bounds, 
     const fs::path ws = fresh_ws("numeric_safety");
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
-    auto opened = cb::Session::open(ws.string(), opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws.string(), opts);
     REQUIRE(!opened.error);
     auto& session = *opened.session;
 
@@ -1360,7 +1361,7 @@ TEST_CASE("node_editor_live: graph_trigger_live_control reads fresh run_state wh
 
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
-    auto opened = cb::Session::open(ws.string(), opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws.string(), opts);
     REQUIRE(!opened.error);
     auto& session = *opened.session;
     SessionHostsGuard host_guard{session};

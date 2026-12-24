@@ -17,8 +17,6 @@
 using namespace blueprint_test;
 namespace acp = caliper_builder::acp;
 
-#ifndef _WIN32
-
 TEST_CASE("agent settings app: a model change revokes agent access until the next prompt" *
           doctest::test_suite("app")) {
     const char* exe = caliper_test::app_executable();
@@ -62,5 +60,3 @@ TEST_CASE("agent settings app: a model change revokes agent access until the nex
     REQUIRE(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
 }
-
-#endif

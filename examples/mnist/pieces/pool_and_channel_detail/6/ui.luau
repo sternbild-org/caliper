@@ -326,7 +326,7 @@ return {
                 canvas.text(text_x, stat_y, string.format("max %.3f", z_max), theme.secondary, { mono = true, size = theme.small_size })
                 canvas.text(text_x, stat_y + 14, string.format("mean %.3f", z_sum / slice_len), theme.secondary, { mono = true, size = theme.small_size })
                 canvas.text(text_x, stat_y + 28, string.format("L2 %.3f", math.sqrt(z_l2)), theme.secondary, { mono = true, size = theme.small_size })
-                canvas.text(text_x, stat_y + 42, string.format("active %.1f%%", z_active / slice_len * 100), theme.secondary, { mono = true, size = theme.small_size })
+                canvas.text(text_x, stat_y + 42, string.format("act %.1f%%", z_active / slice_len * 100), theme.secondary, { mono = true, size = theme.small_size })
             end
             canvas.finish()
 

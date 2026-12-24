@@ -8,13 +8,12 @@
 // only; without a GPU device the case says it is skipped.
 #include <doctest/doctest.h>
 
-#if !defined(_WIN32) && defined(CALIPER_MCP_EXE)
 
 #include "protocol/env_gen.h"
 #include "mcp_child.h"
 #include "blueprint_test_workspace.h"
 #include "../../../../tests/support/app_renderer.h"
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include <nlohmann/json.hpp>
 
@@ -141,5 +140,3 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
     CHECK(p.text.find("[session] command panel.patch (mcp): command.denied") != std::string::npos);
 }
 }
-
-#endif

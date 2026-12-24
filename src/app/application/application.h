@@ -18,6 +18,7 @@
 #include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
+#include "app/platform/desktop_menu.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/desktop_settings.h"
 #include "app/shell/frame_log.h"
@@ -59,9 +60,6 @@
 #include <optional>
 #include <set>
 #endif
-#if defined(__APPLE__)
-#include "app/platform/desktop_menu.h"
-#endif
 
 namespace caliper_host { class PageCapture; }
 
@@ -88,7 +86,7 @@ public:
 
 private:
     struct FrameTrace;
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+#if CALIPER_WITH_BUILDER
     std::string pen_frame(const FrameTrace& trace, const caliper_builder::PageFrame* page,
                           int width, int height, std::int64_t submit_ns);
 #endif
@@ -108,9 +106,7 @@ private:
     void take_back_from_browser();
 
     bool create_window_and_init(int ww, int wh);
-#ifdef __APPLE__
     bool desktop_menu_enabled(caliper_host::DesktopMenu::Action action);
-#endif
     void request_window_close();
     void on_close_request();
 
@@ -200,9 +196,7 @@ private:
     void request_install_feature(const std::string& feature_id);
     std::string demo_for_instrument(const caliper_host::InstrumentEntry& entry) const;
     void request_launch_demo(const std::string& demo_id, const std::string& instrument = {}, bool mnist_script = false);
-#ifdef __APPLE__
     bool can_open_live_mnist();
-#endif
     void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
                                  const std::string& stream = {}, bool mnist_script = false);
     void open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script);

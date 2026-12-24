@@ -8,7 +8,7 @@
 #include <string>
 
 #include <unistd.h>
-#include "test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 using namespace caliper_builder::acp;
 using caliper_builder::Error;

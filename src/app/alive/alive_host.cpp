@@ -29,9 +29,7 @@
 #include <sstream>
 #include <utility>
 
-#ifdef __APPLE__
-#include <time.h>
-#endif
+#include "protocol/base/load_log.h"
 
 namespace caliper_alive {
 
@@ -212,13 +210,7 @@ std::vector<std::string> extract_blueprint_live_sources(const caliper_builder::b
 }  // namespace
 
 std::int64_t now_steady_ns() {
-#ifdef __APPLE__
-    return static_cast<std::int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
-#else
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-#endif
+    return caliper_load::now();
 }
 
 std::int64_t now_wall_ns() {

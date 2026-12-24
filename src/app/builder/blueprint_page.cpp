@@ -7,6 +7,7 @@
 #include "app/builder/chat_pane.h"
 
 #if CALIPER_WITH_BUILDER
+#include "app/platform/shortcuts.h"
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
@@ -71,11 +72,7 @@ namespace {
 // open blueprint has unsaved changes.
 constexpr const char* kBrowserLabel = "Open in browser";
 constexpr const char* kNewInstrumentLabel = "New Instrument";
-#ifdef __APPLE__
-constexpr const char* kNewInstrumentKey = "F3";
-#else
-constexpr const char* kNewInstrumentKey = "";
-#endif
+using shortcuts::kNewInstrumentKey;
 constexpr const char* kCommandPrompt = "\xe2\x80\xba";
 constexpr float kCommandWidth = 240.0f;
 
@@ -881,11 +878,6 @@ struct BlueprintPage::Impl {
     // `tab_names_page`: the tab row has the open instrument's tab. `command_key`: the page bar's ⌘K Command was
     // clicked this frame.
     bool draw_bars(const char* renderer_name, JobsTray* tray, bool tab_names_page, bool* command_key) {
-#ifdef __APPLE__
-        const char* command_chord = "\xe2\x8c\x98K";
-#else
-        const char* command_chord = "Ctrl K";
-#endif
         caliper_ui::PageBarInput bar;
         bar.leading = {{"page:home", "Home"}};
         if (!tab_names_page) bar.title = has_blueprint ? title : project_name;
@@ -909,7 +901,7 @@ struct BlueprintPage::Impl {
                                    !off.empty() ? off : !browser_why.empty() ? browser_why : dirty ? kBrowserNote : "", off.empty()});
         }
         if (chat) bar.actions.push_back(chat->bar_action());
-        bar.actions.push_back({"page:command", "Command", command_chord});
+        bar.actions.push_back({"page:command", "Command", shortcuts::kKeyCommand.symbol});
         const caliper_ui::PageBarRequest request = caliper_ui::draw_page_bar(bar, items);
         if (request.group_hidden) builder->clear_page_bar_items();
         const bool home = request.action == "page:home";
@@ -973,11 +965,7 @@ struct BlueprintPage::Impl {
         const bool entered = caliper_ui::ControlPress::item("page:command-input", "##blueprint.command", [&](auto id) {
             return ImGui::InputTextWithHint(id, "Panel", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue);
         });
-#ifdef __APPLE__
-        sternbild::item_help("\xe2\x8c\x98" "F");
-#else
-        sternbild::item_help("Ctrl F");
-#endif
+        sternbild::item_help(shortcuts::kFindKey);
         if (command_focus) {
             // The page bar is a menu bar, where keyboard focus does not go;
             // the input is activated instead, from the next frame.
@@ -1111,10 +1099,6 @@ struct BlueprintPage::Impl {
             InstrumentWindow window;
             window.readout = readout;
             window.guide = guide;
-            // Before the first run of the demo no model answers a drawing, thus the bar asks only for the run.
-            const bool not_started = readout && readout->state == caliper::kRunNotStarted;
-            if (guide && !not_started && !building() && instrument_id == "stroke_evidence")
-                window.hint = "Draw a digit in Digit Canvas or select a stamp.";
             window.building = building();
             window.finish = [&](bool complete) { load.finish(complete); };
             window.content = [&](const ImRect& area, const ViewLoading& loading) {
@@ -1583,12 +1567,9 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (caliper_ui::UiPieceInput::pen_cancelled(display)) escape = false;
     im.apply_pending_ollama(session);
     const bool popup_takes_keys = popup_at_start || any_popup_open();
-#ifdef __APPLE__
-    // F3 also invokes the macOS File menu's New Instrument command.
-    if (!popup_takes_keys && im.new_instrument && !im.from_file &&
+    if (*kNewInstrumentKey && !popup_takes_keys && im.new_instrument && !im.from_file &&
         !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F3, false))
         im.new_instrument();
-#endif
     // ⌘K and Escape (blueprint_key_action). ImGuiMod_Ctrl is the Command key on
     // macOS, as on the landing screen; the page bar's ⌘K Command is the same
     // key. An open inline prompt, and then the page's command input, take

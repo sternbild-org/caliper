@@ -17,6 +17,7 @@ import sys
 import warnings
 
 import pytest
+from _platform import has_cuda_slots
 import torch
 
 import caliper
@@ -33,7 +34,7 @@ needs_device = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and ca
 NATIVE_DEVICES = [
     pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
     pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(
-        sys.platform != "linux" or not torch.cuda.is_available(), reason="needs a Linux CUDA device"))),
+        not has_cuda_slots or not torch.cuda.is_available(), reason="needs a Linux CUDA device"))),
 ]
 
 

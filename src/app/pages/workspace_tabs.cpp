@@ -1,4 +1,5 @@
 #if CALIPER_WITH_BUILDER
+#include "app/platform/shortcuts.h"
 #include "app/pages/workspace_tabs.h"
 #include "app/shell/demo_workspace.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -53,7 +54,8 @@ void ProjectTabs::mark(const LandingScreen::SavedRows* rows, const std::string& 
 caliper_ui::TabRowRequest ProjectTabs::draw(const std::string& current, bool busy, caliper_ui::BarItems& items,
                                             bool new_instrument) {
     refreshed_ = false;
-    return row_.draw({tabs_, current, busy, /*file_actions=*/true, new_instrument, &read_only_}, items);
+    return row_.draw({tabs_, current, busy, /*file_actions=*/true, new_instrument, &read_only_, shortcuts::kNewInstrumentKey},
+                     items);
 }
 
 bool ProjectTabs::has(const std::string& id) const {

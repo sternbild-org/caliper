@@ -107,7 +107,7 @@ copies = []
 [prefixes.conformance]
 title = "Agent Conformance Harness"
 summary = "The conformance harness emits these codes when a tested agent exits early or misses a deadline."
-source = "src/agent/sidecar/conformance/conformance_main.cpp"
+source = "tests/commands/conformance_main.cpp"
 status = "active"
 copies = []
 
@@ -323,7 +323,7 @@ copies = []
 [prefixes.server]
 title = "Standalone Command Server"
 summary = "The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = []
 
@@ -400,7 +400,7 @@ copies = [
 "caliper.texture" = "WebGPU bind group layout label for texture views in src/runtime/renderer/webgpu_renderer.cpp."
 "caliper.train" = "Python worker thread name for in-process training loops in sdk/python/caliper/_inproc.py."
 "chat.completion" = "OpenAI-compatible response object type identifier in sdk/python/caliper/agent/ollama_native.py."
-"control.commit" = "Internal Component Kit UI command name emitted on slider edit completion in control_slider/1/ui.luau and blueprint_controls.cpp."
+"control.commit" = "Internal Component Kit UI command name emitted on slider edit completion in control_slider/2/ui.luau and blueprint_controls.cpp."
 "data.duckdb" = "Workspace DuckDB database filename in src/runtime/instrument_host/host_services.cpp."
 "data.pkl" = "PyTorch archive pickle member filename checked by pickle refusal rules in src/core/loaders/pickle.cpp."
 "http.401" = "Synthetic browser HTTP 401 wrapper code constructed dynamically by `http.${response.status}` in web/src/blueprint/page.ts."
@@ -804,11 +804,11 @@ copies = [
 
 [entries."app.instrument_process_service"]
 summary = "The library requires a service that the instrument process cannot supply."
-source = "src/runtime/instrument_process/surface.mm"
+source = "src/runtime/instrument_process/platform/surface_mac.mm"
 status = "active"
 copies = [
     { file = "src/runtime/instrument_host/instrument_loader.cpp", pattern = 'caliper_codes::kAppInstrumentProcessService' },
-    { file = "src/runtime/instrument_process/surface.mm", pattern = 'caliper_codes::kAppInstrumentProcessService' },
+    { file = "src/runtime/instrument_process/platform/surface_mac.mm", pattern = 'caliper_codes::kAppInstrumentProcessService' },
 ]
 
 # --- blueprint.* ---
@@ -1640,7 +1640,7 @@ source = "src/core/commands/command.cpp"
 status = "active"
 copies = [
     { file = "src/core/commands/command.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
-    { file = "src/core/commands/permissions.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
+    { file = "src/core/commands/platform/command_files_posix.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
 ]
 
 [entries."command.cancelled"]
@@ -1831,18 +1831,18 @@ copies = [
 
 [entries."conformance.agent_ended"]
 summary = "The tested agent exits or stops before the conformance task completes."
-source = "src/agent/sidecar/conformance/conformance_main.cpp"
+source = "tests/commands/conformance_main.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/sidecar/conformance/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceAgentEnded\b' },
+    { file = "tests/commands/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceAgentEnded\b' },
 ]
 
 [entries."conformance.timeout"]
 summary = "The tested agent does not complete the conformance task within the configured timeout."
-source = "src/agent/sidecar/conformance/conformance_main.cpp"
+source = "tests/commands/conformance_main.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/sidecar/conformance/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceTimeout\b' },
+    { file = "tests/commands/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceTimeout\b' },
 ]
 
 # --- control.* ---
@@ -2068,67 +2068,67 @@ copies = [
 
 [entries."http.bad_response"]
 summary = "The loopback HTTP server returns a malformed status line, transfer coding, or truncated body."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpBadResponse\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpBadResponse\b' },
     { file = "src/app/builder/agent_settings.cpp", pattern = '\bcaliper_codes::kHttpBadResponse\b' },
 ]
 
 [entries."http.cancelled"]
 summary = "The caller cancels the active loopback HTTP request before completion."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpCancelled\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpCancelled\b' },
 ]
 
 [entries."http.connect_failed"]
 summary = "The loopback HTTP client fails to create or connect a TCP socket."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpConnectFailed\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpConnectFailed\b' },
 ]
 
 [entries."http.connect_refused"]
 summary = "No server accepts TCP connections on the loopback HTTP port."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpConnectRefused\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpConnectRefused\b' },
 ]
 
 [entries."http.connect_timeout"]
 summary = "The TCP connection attempt to the loopback HTTP server exceeds the timeout."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpConnectTimeout\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpConnectTimeout\b' },
 ]
 
 [entries."http.io_error"]
 summary = "The loopback HTTP socket encounters a poll, read, write, or peer reset error."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpIoError\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpIoError\b' },
 ]
 
 [entries."http.read_timeout"]
 summary = "The loopback HTTP response stalls past the read watchdog timeout."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpReadTimeout\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpReadTimeout\b' },
 ]
 
 [entries."http.redirect"]
 summary = "The loopback HTTP server returns a 3xx redirect that the client refuses to follow."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpRedirect\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpRedirect\b' },
 ]
 
 [entries."http.refused_host"]
@@ -2141,26 +2141,26 @@ copies = [
 
 [entries."http.timeout"]
 summary = "The total loopback HTTP request deadline elapses before the response finishes."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpTimeout\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpTimeout\b' },
 ]
 
 [entries."http.too_large"]
 summary = "The loopback HTTP response headers or body exceed configured size limits."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpTooLarge\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpTooLarge\b' },
 ]
 
 [entries."http.unsupported"]
 summary = "This platform build omits the loopback HTTP client implementation."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_win.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpUnsupported\b' },
+    { file = "src/agent/mcp/platform/transport_win.cpp", pattern = '\bcaliper_codes::kHttpUnsupported\b' },
 ]
 
 # --- instrument.* ---
@@ -2579,10 +2579,10 @@ copies = [
 
 [entries."keystore.unsupported"]
 summary = "The system has no credential store that Caliper supports, or on Linux no libsecret or Secret Service answers."
-source = "src/agent/sidecar/key_store.cpp"
+source = "src/agent/sidecar/platform/store_unsupported.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/sidecar/key_store.cpp", pattern = '\bcaliper_codes::kKeystoreUnsupported\b' },
+    { file = "src/agent/sidecar/platform/store_unsupported.cpp", pattern = '\bcaliper_codes::kKeystoreUnsupported\b' },
 ]
 
 # --- layout.* ---
@@ -3170,10 +3170,10 @@ copies = [
 
 [entries."permissions.lock_failed"]
 summary = "The permissions store fails to acquire the lock on the agent permissions file."
-source = "src/core/commands/permissions.cpp"
+source = "src/core/commands/platform/command_files_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/commands/permissions.cpp", pattern = '\bcaliper_codes::kPermissionsLockFailed\b' },
+    { file = "src/core/commands/platform/command_files_posix.cpp", pattern = '\bcaliper_codes::kPermissionsLockFailed\b' },
 ]
 
 [entries."permissions.no_principal"]
@@ -3609,26 +3609,26 @@ copies = [
 
 [entries."process.not_found"]
 summary = "The subprocess runner finds no requested executable on disk or on `PATH`."
-source = "src/core/platform/subprocess.cpp"
+source = "src/core/platform/subprocess_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/platform/subprocess.cpp", pattern = '\bcaliper_codes::kProcessNotFound\b' },
+    { file = "src/core/platform/subprocess_posix.cpp", pattern = '\bcaliper_codes::kProcessNotFound\b' },
 ]
 
 [entries."process.spawn_failed"]
 summary = "The OS fails to create pipes or spawn the child process."
-source = "src/core/platform/subprocess.cpp"
+source = "src/core/platform/subprocess_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/platform/subprocess.cpp", pattern = '\bcaliper_codes::kProcessSpawnFailed\b' },
+    { file = "src/core/platform/subprocess_posix.cpp", pattern = '\bcaliper_codes::kProcessSpawnFailed\b' },
 ]
 
 [entries."process.unsupported"]
 summary = "This platform build omits subprocess launch or pipe support."
-source = "src/core/platform/subprocess.cpp"
+source = "src/core/platform/subprocess_win.cpp"
 status = "active"
 copies = [
-    { file = "src/core/platform/subprocess.cpp", pattern = '\bcaliper_codes::kProcessUnsupported\b' },
+    { file = "src/core/platform/subprocess_win.cpp", pattern = '\bcaliper_codes::kProcessUnsupported\b' },
 ]
 
 # --- program.* ---
@@ -4485,50 +4485,50 @@ copies = [
 
 [entries."server.bad_origin"]
 summary = "The standalone command server receives an invalid default origin at setup."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerBadOrigin\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerBadOrigin\b' },
 ]
 
 [entries."server.io"]
 summary = "The standalone command server fails to create the wake pipe, socket, or `api.json` file."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerIo\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerIo\b' },
 ]
 
 [entries."server.no_token"]
 summary = "The standalone command server refuses to start without an authentication token."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerNoToken\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerNoToken\b' },
 ]
 
 [entries."server.port_taken"]
 summary = "The standalone command server fails to bind because another process uses the loopback port."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerPortTaken\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerPortTaken\b' },
 ]
 
 [entries."server.started"]
 summary = "The caller tries to start a standalone command server that already runs."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerStarted\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerStarted\b' },
 ]
 
 [entries."server.unsupported"]
 summary = "This platform build omits the standalone command server implementation."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_win.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerUnsupported\b' },
+    { file = "src/core/session/platform/command_server_win.cpp", pattern = '\bcaliper_codes::kServerUnsupported\b' },
 ]
 
 # --- session.* ---

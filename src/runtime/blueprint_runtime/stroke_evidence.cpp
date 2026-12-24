@@ -10,6 +10,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 namespace caliper_host::stroke {
 namespace cb = caliper_builder;
@@ -61,17 +62,18 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         return program.piece && program.piece->name == "digit_draw_pad" && program.piece->version > 5;
     });
     std::map<std::string, Piece> pieces{
-        {"digit_draw_pad", {combined ? Versions{6, 8} : Versions{5}, {"eval_input", "eval_probs"}}},
-        {"stroke_evidence", {combined ? Versions{3, 5} : Versions{2}, {"eval_reply"}}},
+        {"digit_draw_pad", {combined ? Versions{6, 7, 8} : Versions{5}, {"eval_input", "eval_probs"}}},
+        {"stroke_evidence", {combined ? Versions{3, 4, 5} : Versions{2}, {"eval_reply"}}},
         {"conv_layer_maps", {combined ? Versions{4, 5} : Versions{3}, {"eval_conv1", "eval_conv2", "eval_probs"}}},
-        {"pool_and_channel_detail", {combined ? Versions{4, 6} : Versions{3},
+        {"pool_and_channel_detail", {combined ? Versions{4, 5, 6} : Versions{3},
                                      {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs"}}},
-        {"dense_layer_response", {combined ? Versions{4, 6} : Versions{3},
+        {"dense_layer_response", {combined ? Versions{4, 5, 6} : Versions{3},
                                   {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs",
                                    "eval_fc1_pre", "eval_fc1", "eval_fc2"}}},
     };
     if (combined) pieces.at("stroke_evidence").slots.push_back("eval_reply_legacy");
     Bindings result;
+    result.owner = bp.evaluation_owner;
     result.combined = combined;
     for (const auto& program : bp.programs) {
         if (!program.piece || !program.panel) continue;
@@ -410,12 +412,50 @@ CommandState Controller::command_state(const BlueprintRuntime& runtime, const cb
     return lane->revoked || !same_generation ? CommandState::drain : CommandState::current;
 }
 
+Controller::Controller(Bindings group, cb::StepHistorySource& source, std::optional<Ink> ink)
+    : bindings(std::move(group)), history_(bindings, source) { adopt(std::move(ink)); }
+
+Controller::Controller(Bindings group, History::Submit submit, std::optional<Ink> ink)
+    : bindings(std::move(group)), history_(bindings, std::move(submit)) { adopt(std::move(ink)); }
+
+void Controller::adopt(std::optional<Ink> ink) {
+    if (!ink) return;
+    pixels_ = std::move(ink->pixels);
+    has_ink_ = std::any_of(pixels_.begin(), pixels_.end(), [](float v) { return v > 0; });
+    square_ = ink->square;
+    revision_ = 1;
+    restored_ = std::move(ink->result);
+}
+
 Controller::~Controller() {
     retire_full();
 }
 
+std::optional<Ink> Controller::ink() const {
+    if (!bindings.combined || !revision_) return {};
+    if (restored_) return Ink{pixels_, square_, *restored_};   // no draw read it yet
+    return Ink{pixels_, square_, ink_answered() ? live_->full->id : std::string{}};
+}
+
+void Controller::restore(cb::DataSources* sources) {
+    if (!restored_) return;
+    const auto result = *std::exchange(restored_, std::nullopt);
+    history_.refresh(bindings, sources);
+    // A cleared pad shows no earlier result at the live cursor.
+    if (!has_ink_) return;
+    live_ = history_.at(std::numeric_limits<std::int64_t>::max());
+    if (live_ && live_->full->id == result) {
+        live_revision_ = revision_;
+        scored_latest_ = live_->full->step;
+        return;
+    }
+    // Another run has no result of this drawing. In the same run, the newest result belongs to an earlier edit.
+    need_full_ = true;
+    previous_ = bool(live_);
+}
+
 std::optional<std::uint64_t> Controller::waiting_revision() const {
-    if (waiting_ || need_full_) return revision_;
+    if (need_full_ || (waiting_ && !ink_answered())) return revision_;
     return {};
 }
 
@@ -454,12 +494,16 @@ void Controller::retire_full() {
     }
 }
 
+// A session page gives the route with its frame and passes no sources.
+bool Controller::routed(const cb::DataSources* sources) const { return history_.frame_ || sources; }
+
+cb::EvaluationRoute Controller::route(cb::DataSources* sources) const {
+    if (history_.frame_) return history_.frame_->lanes.at(bindings.full.catalog).route;
+    if (!sources) return {};
+    return cb::evaluation_route(sources, bindings.full.catalog.substr(cb::kOwnedSingleEvalPrefix.size()));
+}
+
 void Controller::poll_live(cb::DataSources* sources) {
-    const auto route = [&] {
-        if (history_.frame_) return history_.frame_->lanes.at(bindings.full.catalog).route;
-        if (!sources) return cb::EvaluationRoute{};
-        return cb::evaluation_route(sources, bindings.full.catalog.substr(cb::kOwnedSingleEvalPrefix.size()));
-    };
     const auto recover = [&](const cb::EvaluationRoute& now) {
         if (now.supported && now.available &&
             (!blocked_->available || now.connection != blocked_->connection ||
@@ -468,7 +512,7 @@ void Controller::poll_live(cb::DataSources* sources) {
             problem_.clear();
         }
     };
-    if (blocked_ && (sources || history_.frame_)) recover(route());
+    if (blocked_ && routed(sources)) recover(route(sources));
     if (!full_) return;
     auto& flight = *full_;
     const auto& receipt = *flight.request.receipt;
@@ -504,7 +548,13 @@ void Controller::poll_live(cb::DataSources* sources) {
     // keep the lane and its original poll until the control drains.
     retire_full();
     if (receipt) full_.reset();
-    const auto now = route();
+    const auto now = route(sources);
+    if (routed(sources) && !now.connection) {
+        // The model ended. The drawing waits for the next model, and no notice is due.
+        problem_.clear();
+        need_full_ = !waiting_ && !ink_answered();
+        return;
+    }
     if (!now.supported) problem_ = cb::kLiveEvaluationUnsupported;
     else if (!delivery.error.empty()) problem_ = delivery.error;
     else problem_ = rejected ? "The model refused live stroke evidence." : "The stroke result is incomplete.";
@@ -513,7 +563,7 @@ void Controller::poll_live(cb::DataSources* sources) {
         // Compare it with the watch's subscription, including a first offer
         // that arrived after admission. Never retry on that same subscription.
         blocked_ = now.supported ? cb::EvaluationRoute{true, true, delivery.connection, delivery.sub} : now;
-        need_full_ = true;
+        need_full_ = !ink_answered();
         recover(now);
     }
 }
@@ -606,6 +656,25 @@ bool Controller::needs_scores() const {
     return latest != cursor_.latest && pair->scores.step != cursor_.latest;
 }
 
+bool Controller::ink_answered() const {
+    return bindings.combined && live_ && live_revision_ == revision_ && live_->square == square_;
+}
+
+// The cursor follows the streamed views, and no view has to arrive at the last step. The run states
+// each step, but only about once each second. The newer of the two finds each step and the last one.
+std::int64_t Controller::newest_step() const {
+    return bindings.combined && run_step_ ? std::max(cursor_.latest, *run_step_) : cursor_.latest;
+}
+
+// The same drawing needs a new evaluation when the run has a newer step than the shown result. The
+// reply to one request permits the next, thus the model sets the rate. The step of the last request
+// prevents a second request for the same step.
+bool Controller::step_due() const {
+    if (!has_ink_ || !ink_answered() || full_ || waiting_ || received_) return false;
+    const auto newest = newest_step();
+    return newest > live_->full->step && newest > scored_latest_;
+}
+
 void Controller::change_square(int square) {
     square_ = square;
     if (bindings.combined) {
@@ -631,8 +700,11 @@ void Controller::change_square(int square) {
 }
 
 bool Controller::updating() const {
+    // With no model, an old result is not on its way to a new one.
+    if (!connected_ && live_) return false;
     return writable_ && cursor_.live && !pad_stopped_ && !blocked_ &&
-        (need_full_ || waiting_ || (full_ && !full_->revoked) || (scores_ && !scores_->revoked) ||
+        (need_full_ || (!ink_answered() && (waiting_ || (full_ && !full_->revoked))) ||
+         (scores_ && !scores_->revoked) ||
          (!evidence_stopped_ && needs_scores()));
 }
 
@@ -647,8 +719,8 @@ void Controller::replace() {
     invalidated = true;
 }
 
-bool Controller::begin(cb::DataSources* sources,
-                       int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt) {
+bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool pad_stopped,
+                       bool evidence_stopped, float dt, std::optional<std::int64_t> run_step) {
     writes.clear();
     follow.clear();
     edit_.reset();
@@ -663,6 +735,14 @@ bool Controller::begin(cb::DataSources* sources,
         child_.reset();
     }
     writable_ = writable;
+    run_step_ = run_step;
+    // The connection states what the model supports. Before that, a drawing waits and nothing is sent.
+    connected_ = !bindings.combined || !routed(sources) || route(sources).connection != 0;
+    if (!connected_ && waiting_) {
+        waiting_.reset();
+        need_full_ = true;
+    }
+    restore(sources);
     if (pad_stopped && !pad_stopped_) {
         // The stopped host retains its own body. The group can show a
         // historical pair here, independently of the last live result.
@@ -714,7 +794,7 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     input.source_revision = previous ? current : wanted;
     input.cursor.live = cursor_.live;
     auto& pen = input.props["stroke"];
-    pen = {{"epoch", epoch_}, {"updating", updating() || missing_ || (previous && current != wanted)}, {"missing", missing_}};
+    pen = {{"epoch", epoch_}, {"updating", updating() || missing_ || (previous && preparing())}, {"missing", missing_}};
     const auto filter = std::find_if(input.bound_sources.begin(), input.bound_sources.end(),
         [](const auto& s) { return s.slot == "conv1_filters"; });
     std::optional<caliper::BoundSource> inset;
@@ -728,8 +808,10 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     if (input.panel_id == bindings.pad) {
         pen["revision"] = revision_;
         pen["pixels"] = pixels_;
-        pen["request_full"] = request && need_full_ && !blocked_ && !waiting_ && (!full_ || bindings.combined);
+        pen["request_full"] = request && connected_ && (need_full_ || step_due()) && !blocked_ && !waiting_ &&
+            (!full_ || bindings.combined);
         if (bindings.combined) {
+            pen["connected"] = connected_;
             pen["square"] = square_;
             pen["submitted"] = submitted_;
             pen["gesture"] = gesture_;
@@ -753,17 +835,17 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     }
 }
 
-void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store,
+bool Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store,
                         std::optional<int> target) {
     const bool pad = input.panel_id == bindings.pad;
-    if (!bindings.combined && !pad && input.panel_id != bindings.evidence) return;
+    if (!bindings.combined && !pad && input.panel_id != bindings.evidence) return false;
     auto commands = take_inputs(out.commands, [this](const auto& cmd) {
         return cmd.name == "stroke.edit" ||
                (cmd.name == "run.eval" && (bindings.combined ||
                                           (cmd.buffers.count("values") && cmd.args.contains("shape"))));
     });
     out.commands_queued = out.commands.size();
-    if (!pad && input.panel_id != bindings.evidence) return;
+    if (!pad && input.panel_id != bindings.evidence) return false;
     auto changes = take_inputs(out.state_writes, [pad](const auto& write) {
         return pad ? write.id == "stamp_digit" : write.id == "square_size" || write.id == "target_class";
     });
@@ -773,37 +855,38 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
     });
     if (!out.error.ok() || !input.props.contains("stroke") || input.run != history_.run() ||
         input.cursor.live != cursor_.live ||
-        (!cursor_.live && input.cursor.step != cursor_.step)) return;
+        (!cursor_.live && input.cursor.step != cursor_.step)) return false;
     const auto& pen = input.props.at("stroke");
-    if (pen.at("epoch") != epoch_) return;
+    if (pen.at("epoch") != epoch_) return false;
+    bool taken = false;
     const bool writable = writable_ && input.can_evaluate && !input.viewer_only && !pad_stopped_;
     if (pad) {
-        if (!writable || pen.at("revision") != revision_) return;
+        if (!writable || pen.at("revision") != revision_) return false;
         for (const auto& command : commands) {
             if (command.name != "stroke.edit") continue;
             const auto& args = command.args;
             if (!args.contains("revision") || args.at("revision") != revision_ + 1 ||
                 !args.contains("action") || !args.at("action").is_string() ||
                 !args.contains("gesture") || !args.at("gesture").is_number_integer() || args.at("gesture") < 0)
-                return;
+                return false;
             const auto action = args.at("action").get<std::string>();
             const bool button = action == "stamp" || action == "clear" || action == "center";
-            if (!button && action != "ink" && action != "release" && action != "cancel") return;
-            if (button != (args.at("gesture") == 0)) return;
+            if (!button && action != "ink" && action != "release" && action != "cancel") return false;
+            if (button != (args.at("gesture") == 0)) return false;
             auto raw = buffer_pixels(command, "raw", bindings.combined ? 2 : 1);
-            if (raw.empty() || std::any_of(raw.begin(), raw.end(), [](float v) { return v < 0 || v > 1; })) return;
-            if (action == "clear" && std::any_of(raw.begin(), raw.end(), [](float v) { return v != 0; })) return;
+            if (raw.empty() || std::any_of(raw.begin(), raw.end(), [](float v) { return v < 0 || v > 1; })) return false;
+            if (action == "clear" && std::any_of(raw.begin(), raw.end(), [](float v) { return v != 0; })) return false;
             const auto gesture = args.at("gesture").get<std::uint64_t>();
             std::vector<float> backup;
             if (bindings.combined) {
                 backup = buffer_pixels(command, "backup", 2);
                 if (backup.empty() || std::any_of(backup.begin(), backup.end(),
-                        [](float v) { return v < 0 || v > 1; })) return;
+                        [](float v) { return v < 0 || v > 1; })) return false;
                 if (!button && ((gesture_ && (gesture != gesture_ || backup != backup_)) ||
-                    (!gesture_ && backup != pixels_) || (action == "cancel" && raw != backup))) return;
+                    (!gesture_ && backup != pixels_) || (action == "cancel" && raw != backup))) return false;
             }
             if (!cursor_.live) {
-                if (cursor.size() != 1) return;
+                if (cursor.size() != 1) return false;
                 follow = std::move(cursor);
             }
             const bool reset = std::any_of(changes.begin(), changes.end(),
@@ -812,14 +895,15 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
             if (reset && input.states.value("stamp_digit", -1) != stamp) {
                 follow.clear();
                 invalidated = true;
-                return;
+                return false;
             }
-            if (!bindings.combined && action == "release" && raw == pixels_ && cursor_.live) return;
+            if (!bindings.combined && action == "release" && raw == pixels_ && cursor_.live) return false;
             edit_ = Edit{std::move(raw), action, reset, {}, gesture, std::move(backup)};
+            taken = true;
             break;
         }
     } else {
-        if (evidence_stopped_) return;
+        if (evidence_stopped_) return false;
         for (const auto& write : changes) {
             // state.set records Luau numbers as doubles.
             if (!write.value.is_number() || write.value < -1 || write.value > 9) continue;
@@ -836,16 +920,17 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                     local_target_.reset();
                     writes.push_back(write);
                 } else local_target_ = value;
+                taken = true;
             }
             if (write.id == "square_size" && writable && cursor_.live && square_size(value) &&
                 input.states.contains("square_size") && input.states.at("square_size") == square_ && value != square_) {
                 writes.push_back(write);
                 change_square(value);
-                invalidated = true;
+                invalidated = taken = true;
             }
         }
     }
-    if (!writable || !cursor_.live) return;
+    if (!writable || !cursor_.live) return taken;
     for (auto& cmd : commands) {
         if (cmd.name != "run.eval" || cmd.evaluation_id.empty() || cmd.evaluation_run != input.run ||
             !cmd.args.contains("shape") || cmd.args.at("shape") != json::array({1, 1, 28, 28}) ||
@@ -861,7 +946,7 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                 if (!edit_ && !revision_ && live_ && !echoes(cmd, *live_->full)) continue;
             } else if (cmd.args.size() != 1) continue;
             if (edit_) edit_->intent = std::move(cmd);
-            else if (need_full_ && pen.at("request_full") == true) {
+            else if ((need_full_ || step_due()) && pen.at("request_full") == true) {
                 waiting_ = std::move(cmd);
                 need_full_ = false;
             }
@@ -875,6 +960,7 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
             child_ = std::move(cmd);
         }
     }
+    return taken;
 }
 
 void Controller::accept_input(bool followed) {
@@ -920,8 +1006,9 @@ void Controller::accept_input(bool followed) {
         next_ = shown_;
         wanted = current;
     }
-    waiting_ = has_ink_ && !followed ? std::move(edit.intent) : std::nullopt;
+    waiting_ = has_ink_ && !followed && connected_ ? std::move(edit.intent) : std::nullopt;
     need_full_ = has_ink_ && !waiting_;
+    if (!connected_) previous_ = has_ink_ && live_;
     edit_.reset();
 }
 
@@ -986,7 +1073,7 @@ std::optional<Request> Controller::submit(const std::string& panel) {
     if (!history_.claim(intent->evaluation_run, live_)) return {};
     Request request{std::move(*intent), std::make_shared<std::optional<bool>>()};
     intent.reset();
-    lane = Flight{request, child ? work_ : Parent{}, cursor_.latest, {}};
+    lane = Flight{request, child ? work_ : Parent{}, newest_step(), {}};
     lane->revision = revision_;
     return request;
 }

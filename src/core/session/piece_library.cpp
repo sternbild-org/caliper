@@ -206,9 +206,13 @@ FoundPiece resolve_pin(const PieceLibrary& library, const WorkspacePieces& works
     FoundPiece f = find_piece(library, workspace, blueprint, pin.from, pin.name, pin.version);
     const std::string which = pin.name + " version " + std::to_string(pin.version);
     if (f.error.code == cp::kPieceNotFound) {
+        const FoundPiece newest = find_piece(library, workspace, blueprint, pin.from, pin.name, std::nullopt);
+        const std::string has = std::to_string(newest.piece.version);
         f.error = fail(cp::kPieceMissing,
                        "The program pins the piece " + which + " from " + blueprint::piece_from_name(pin.from) +
-                           ", which that source lacks; restore it, or pin an existing version with program.patch.",
+                           (newest.error ? ", which that source lacks; restore it, or pin an existing version with program.patch."
+                                         : ", and the newest version there is " + has + ". Pin version " + has +
+                                               " with program.patch, or restore version " + std::to_string(pin.version) + "."),
                        "piece");
         return f;
     }

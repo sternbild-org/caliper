@@ -17,11 +17,8 @@
 #include <string>
 #include <thread>
 
-#if defined(__APPLE__)
-#include <crt_externs.h>
-#elif !defined(_WIN32)
-#include <unistd.h>
-#endif
+#include "agent/mcp/platform/endpoint.h"
+#include "protocol/platform/paths.h"
 
 namespace caliper_builder::mcp {
 
@@ -36,13 +33,7 @@ std::string env(const char* name) {
 // CALIPER_HIDDEN=1, or a CALIPER_TEST_* variable that is set and not empty.
 bool test_or_hidden_run() {
     if (env(caliper_env::kHidden) == "1") return true;
-#if defined(_WIN32)
-    char** e = _environ;
-#elif defined(__APPLE__)
-    char** e = *_NSGetEnviron();
-#else
-    char** e = environ;
-#endif
+    char** e = caliper::platform::environment();
     for (; e && *e; ++e) {
         const char* eq = std::strchr(*e, '=');
         if (std::strncmp(*e, "CALIPER_TEST_", 13) == 0 && eq && eq[1] != '\0') return true;
@@ -63,21 +54,8 @@ std::string default_api_file_path() {
     // A test or hidden run never reads your own app's API file, so it never
     // drives the app you are using.
     if (test_or_hidden_run()) return {};
-#if defined(_WIN32)
-    const std::string appdata = env("APPDATA");
-    if (appdata.empty()) return {};
-    return (fs::path(appdata) / "Caliper" / "api.json").string();
-#elif defined(__APPLE__)
-    const std::string home = env("HOME");
-    if (home.empty()) return {};
-    return (fs::path(home) / "Library" / "Application Support" / "Caliper" / "api.json").string();
-#else
-    const std::string xdg = env("XDG_DATA_HOME");
-    if (!xdg.empty()) return (fs::path(xdg) / "caliper" / "api.json").string();
-    const std::string home = env("HOME");
-    if (home.empty()) return {};
-    return (fs::path(home) / ".local" / "share" / "caliper" / "api.json").string();
-#endif
+    const auto dir = api_profile_dir();
+    return dir.empty() ? std::string{} : (dir / "api.json").string();
 }
 
 bool valid_api_token(const std::string& token) {

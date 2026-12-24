@@ -13,7 +13,7 @@ import time
 
 import torch
 
-from .._autorelease_mac import autorelease_functions
+from .._platform import host
 from .._machine_budget import (
     CleanStop,
     _stream_memory,
@@ -31,40 +31,11 @@ except ImportError:
 @contextmanager
 def buffer_batch_pool_scope(device):
     """Drain per-batch temporary Objective-C allocations during multi-batch attribution."""
-    if not _device.working_set(device) or sys.platform != "darwin" or sys.getprofile() is not None:
+    if not _device.working_set(device):
         yield
         return
-    push, pop = autorelease_functions()
-    pools: dict[int, object] = {}
-    tracked = {
-        "compute_batch",
-        "compute_partial_influences",
-        "cache_activations",
-        "calculate_delta_hook",
-        "_get_decoder_vectors",
-    }
-
-    def _profiler(frame, event, _arg):
-        if event not in ("call", "return"):
-            return
-        fn = frame.f_code.co_name
-        if fn not in tracked or "circuit_tracer/" not in frame.f_code.co_filename:
-            return
-        key = id(frame)
-        if event == "call":
-            pools[key] = push()
-        elif key in pools:
-            pop(pools.pop(key))
-            if fn == "compute_batch" and _device.available(_device.BUFFER):
-                _device.backend(_device.BUFFER).synchronize()
-
-    sys.setprofile(_profiler)
-    try:
+    with host().batch_pool_scope():
         yield
-    finally:
-        sys.setprofile(None)
-        for pool in reversed(list(pools.values())):
-            pop(pool)
 
 
 def resident_bytes():
@@ -74,32 +45,13 @@ def resident_bytes():
 
 def physical_footprint():
     """Read the macOS physical footprint, which includes unified device memory."""
-    if sys.platform == "darwin":
-        import ctypes
-
-        class Usage(ctypes.Structure):
-            _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
-                (name, ctypes.c_uint64) for name in (
-                    "user", "system", "idle", "interrupt", "pageins", "wired",
-                    "resident", "physical", "start", "exit",
-                )]
-
-        usage = Usage()
-        try:
-            library = ctypes.CDLL("/usr/lib/libproc.dylib")
-            library.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
-            library.proc_pid_rusage.restype = ctypes.c_int
-            if library.proc_pid_rusage(os.getpid(), 0, ctypes.byref(usage)) == 0:
-                return int(usage.physical)
-        except (OSError, AttributeError):
-            pass
-    return None
+    return host().physical_footprint()
 
 
 def peak_resident_bytes():
     if resource:
         value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return int(value if sys.platform == "darwin" else value * 1024)
+        return int(value * host().rss_unit)
     import psutil
     info = psutil.Process().memory_info()
     return int(getattr(info, "peak_wset", info.rss))
@@ -152,12 +104,7 @@ class MemoryGuard:
             live_allocator = _device.backend(self.device).is_available()
             if not live_allocator and allocator_memory is None:
                 raise ValueError(f"{_device.allocation_label(self.device)} is unavailable")
-            # Only a shared Linux pool keeps the ordinal of its decision.
-            probe_device = self.device
-            if sys.platform.startswith("linux") and self.device.index is None and live_allocator:
-                ordinal = _device.of(self.device).index
-                if ordinal >= 0:
-                    probe_device = torch.device(self.device.type, ordinal)
+            probe_device = host().probe_device(self.device, live_allocator)
             self._shared_physical_memory = _stream_memory(probe_device)[1]
             if self._shared_physical_memory:
                 self.device = probe_device

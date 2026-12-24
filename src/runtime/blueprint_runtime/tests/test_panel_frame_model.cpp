@@ -10,6 +10,7 @@
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
+#include "../../../../tests/support/scoped_env.h"
 
 #include <compute/programs/pieces.h>
 #include <core/session/frame_snapshot.h>
@@ -314,7 +315,7 @@ end }
 
 // Play holds the live step that sounds. The run goes on, thus a frame of the next step can come before that request.
 TEST_CASE("frame model: sound plays on while the published frame does not include the step that Play holds") {
-    EnvGuard audio(caliper_env::kAudio), backend(caliper_env::kAudioBackend);
+    caliper_test::ScopedEnv audio(caliper_env::kAudio), backend(caliper_env::kAudioBackend);
     audio.set("1");
     backend.set("null");
     PublishedPage page(R"luau(

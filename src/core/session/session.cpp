@@ -3,6 +3,7 @@
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
+#include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
 #include "core/session/run_control.h"
@@ -146,7 +147,7 @@ LoadedBlueprint Session::Impl::load_blueprint_file(const std::string& rel_path, 
                         : e;
         return out;
     }
-    BlueprintTextCheck checked = check_blueprint_text(text, res);
+    BlueprintTextCheck checked = check_blueprint_text(checks, text, res);
     if (checked.error) {
         out.error = checked.error;
         return out;
@@ -339,19 +340,19 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
             const auto& inv = request.invocation;
             const bool retained = inv.name == "piece.remove" &&
                 owner.history_pins_piece(inv.args.at("name").get<std::string>(), inv.args.at("version").get<std::uint32_t>());
-            return std::make_tuple(inv, request.descriptor, owner.open_copy(), owner.workspace, retained);
+            return std::make_tuple(inv, request.descriptor, owner.open_copy(), owner.workspace, retained, owner.checks);
         };
         return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
-            auto [inv, descriptor, draft, root, pinned] = std::move(values);
-            return piece_command({inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
+            auto [inv, descriptor, draft, root, pinned, checks] = std::move(values);
+            return piece_command(checks, {inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
     }
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
-        return piece_command(ctx, open_copy(), workspace);
+        return piece_command(checks, ctx, open_copy(), workspace);
 
     std::lock_guard<std::mutex> lock(doc_mutex);
     auto after = doc ? doc->blueprint : blueprint::Blueprint{};
-    auto out = update_workspace_piece(args, workspace, PieceLibrary::builtin(), after, resolver());
+    auto out = update_workspace_piece(checks, args, workspace, PieceLibrary::builtin(), after, resolver());
     if (!out.error && doc && after != doc->blueprint) out.undo = change_blueprint(std::move(after), false);
     return out;
 }
@@ -366,7 +367,7 @@ CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
         return out;
     };
     if (!doc) return quiet(no_open_blueprint());
-    PieceSave saved = save_inline_piece(workspace, doc->blueprint, ctx.invocation.args, dry);
+    PieceSave saved = save_inline_piece(checks, workspace, doc->blueprint, ctx.invocation.args, dry);
     if (saved.error) return quiet(CommandOutput::fail(saved.error));
     if (dry || saved.after == doc->blueprint) return CommandOutput::unchanged(std::move(saved.result));
     return CommandOutput::ok(std::move(saved.result), change_blueprint(std::move(saved.after), false));
@@ -874,14 +875,14 @@ void Session::Impl::bind_all() {
 
 // ---- Session public interface ----------------------------------------------
 
-Session::Session() : impl_(std::make_unique<Impl>()) {}
+Session::Session(LuauChecks checks) : impl_(std::make_unique<Impl>(checks)) {}
 
 Session::~Session() { close(); }
 
-Session::Open Session::open(const std::string& workspace, SessionOptions options) {
+Session::Open Session::open(LuauChecks checks, const std::string& workspace, SessionOptions options) {
     Open out;
     try {
-        std::unique_ptr<Session> s(new Session());
+        std::unique_ptr<Session> s(new Session(checks));
         Impl& im = *s->impl_;
         im.events = options.events ? options.events : std::make_shared<EventRing>();
         im.options = std::move(options);
@@ -1355,7 +1356,7 @@ void Session::close() {
     impl_->checkpoint_owner.reset();
 }
 
-BlueprintReplay replay_blueprint_journal(const std::string& workspace) {
+BlueprintReplay replay_blueprint_journal(LuauChecks checks, const std::string& workspace) {
     BlueprintReplay out;
     try {
         std::error_code ec;
@@ -1371,7 +1372,7 @@ BlueprintReplay replay_blueprint_journal(const std::string& workspace) {
             return out;
         }
         // A session-less Impl serves the file reading of blueprint.open and instrument.open.
-        Session::Impl im;
+        Session::Impl im(checks);
         im.workspace = canonical.u8string();
         const blueprint::SourceResolver none;
         std::optional<blueprint::Blueprint> current;
@@ -1410,7 +1411,7 @@ BlueprintReplay replay_blueprint_journal(const std::string& workspace) {
             if (!is_blueprint_edit_command(e.name) || bool_arg(args, "dry_run", false)) return {};
             if (!current)
                 return Error(caliper_codes::kJournalApplyFailed, e.name + " ran with no open blueprint.");
-            BlueprintEdit edit = apply_blueprint_edit(*current, e.name, args, none);
+            BlueprintEdit edit = apply_blueprint_edit(checks, *current, e.name, args, none);
             if (edit.error) return edit.error;
             current = std::move(edit.blueprint);
             return {};

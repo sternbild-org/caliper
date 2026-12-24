@@ -159,10 +159,10 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
         return std::make_tuple(owner.ws(), copy, remove, str_arg(inv.args, copy ? "from" : "id"),
                                str_arg(inv.args, copy ? "id" : "to"), digest, inv.origin,
-                               owner.options.scope_instrument_evaluations, str_arg(inv.args, "title"));
+                               owner.options.scope_instrument_evaluations, str_arg(inv.args, "title"), owner.checks);
     };
     auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
-        auto [root, copy, remove, source, target, digest, origin, scope, title] = std::move(inputs);
+        auto [root, copy, remove, source, target, digest, origin, scope, title, checks] = std::move(inputs);
         std::error_code ec;
         caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
@@ -175,7 +175,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         InstrumentChange change;
         if (!remove) {
             change.after = saved;
-            if (Error e = retarget_instrument(*change.after, target, copy, title))
+            if (Error e = retarget_instrument(checks, *change.after, target, copy, title))
                 return CommandOutput::fail(e);
         }
         if (!copy) change.before = std::move(saved);

@@ -27,17 +27,8 @@ endif()
 caliper_fetch_luau()
 caliper_fetch_nlohmann_json()
 
-add_library(caliper_ui_vm STATIC
-    luau_checks.cpp
-    ui_anim.cpp
-    ui_audio_vm.cpp
-    ui_gestures.cpp
-    ui_host_modules.cpp
-    ui_lint.cpp
-    ui_vm.cpp
-    ui_vm_widgets.cpp
-    ui_vm_graphics.cpp
-)
+include("${_CALIPER_UI_PIECE_ROOT}/src/compute/live/audio.cmake")
+add_library(caliper_ui_vm STATIC ${CALIPER_VM_SOURCES})
 target_include_directories(caliper_ui_vm PUBLIC
     ${_CALIPER_UI_PIECE_ROOT}/src
 )
@@ -46,7 +37,7 @@ target_include_directories(caliper_ui_vm PRIVATE
 )
 target_link_libraries(caliper_ui_vm
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE Luau.VM Luau.Compiler Luau.Analysis
+    PRIVATE caliper_audio_config caliper_system ${CALIPER_VM_LIBS}
 )
 if(EMSCRIPTEN)
     target_compile_options(caliper_ui_vm PUBLIC -fwasm-exceptions)
@@ -57,96 +48,36 @@ set_target_properties(caliper_ui_vm PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-if(CALIPER_WITH_BUILDER)
-    # Only session hosts register the checks. An archive can discard a
-    # constructor with no other references, so link its object directly.
-    add_library(caliper_session_checks OBJECT session_checks.cpp)
-    target_link_libraries(caliper_session_checks PUBLIC caliper_ui_vm caliper_builder_blueprint)
-endif()
-
+# The browser supplies the graphics context through its view layer.
 if(TARGET caliper::ui_stack)
-    add_library(caliper_ui_vector STATIC
-        ui_vector.cpp
-    )
-    target_include_directories(caliper_ui_vector PUBLIC
-        ${_CALIPER_UI_PIECE_ROOT}/src
-    )
-    target_link_libraries(caliper_ui_vector PUBLIC
-        caliper::ui_stack
-    )
-    if(EMSCRIPTEN)
-        target_compile_options(caliper_ui_vector PUBLIC -fwasm-exceptions)
-    endif()
-    set_target_properties(caliper_ui_vector PROPERTIES
-        CXX_STANDARD 17
-        CXX_STANDARD_REQUIRED ON
-        POSITION_INDEPENDENT_CODE ON
-    )
-
-    add_library(caliper_ui_imgui STATIC
-        ui_imgui.cpp
-        ui_imgui_widgets.cpp
-        ui_imgui_graphics.cpp
-        ui_fonts.cpp
-        ui_input.cpp
-        ui_replay.cpp
-    )
-    target_link_libraries(caliper_ui_imgui PUBLIC
-        caliper_ui_vm
-        caliper_ui_vector
-        caliper::ui_stack
-        sternbild::tokens
-    )
-    if(TARGET caliper_sternbild_ui)
-        target_link_libraries(caliper_ui_imgui PUBLIC caliper_sternbild_ui)
-    endif()
-    set_target_properties(caliper_ui_imgui PROPERTIES
-        CXX_STANDARD 17
-        CXX_STANDARD_REQUIRED ON
-        POSITION_INDEPENDENT_CODE ON
-    )
+    set(_ui_stack caliper::ui_stack)
 elseif(TARGET caliper_view_layer)
-    add_library(caliper_ui_vector STATIC
-        ui_vector.cpp
-    )
-    target_include_directories(caliper_ui_vector PUBLIC
-        ${_CALIPER_UI_PIECE_ROOT}/src
-    )
-    target_link_libraries(caliper_ui_vector PUBLIC
-        caliper_view_layer
-    )
-    if(EMSCRIPTEN)
-        target_compile_options(caliper_ui_vector PUBLIC -fwasm-exceptions)
-    endif()
-    set_target_properties(caliper_ui_vector PROPERTIES
-        CXX_STANDARD 17
-        CXX_STANDARD_REQUIRED ON
-        POSITION_INDEPENDENT_CODE ON
-    )
-
-    add_library(caliper_ui_imgui STATIC
-        ui_imgui.cpp
-        ui_imgui_widgets.cpp
-        ui_imgui_graphics.cpp
-        ui_fonts.cpp
-        ui_input.cpp
-        ui_replay.cpp
-    )
-    target_link_libraries(caliper_ui_imgui PUBLIC
-        caliper_ui_vm
-        caliper_ui_vector
-        caliper_view_layer
-        sternbild::tokens
-    )
-    set_target_properties(caliper_ui_imgui PROPERTIES
-        CXX_STANDARD 17
-        CXX_STANDARD_REQUIRED ON
-        POSITION_INDEPENDENT_CODE ON
-    )
+    set(_ui_stack caliper_view_layer)
+else()
+    # A compiler-only build has no ImGui context.
+    return()
 endif()
 
-if(TARGET caliper_ui_imgui AND NOT EMSCRIPTEN)
+add_library(caliper_ui_vector STATIC ui_vector.cpp)
+target_include_directories(caliper_ui_vector PUBLIC ${_CALIPER_UI_PIECE_ROOT}/src)
+target_link_libraries(caliper_ui_vector PUBLIC ${_ui_stack})
+if(EMSCRIPTEN)
+    # The browser and its callers must use the same WebAssembly exception ABI.
+    target_compile_options(caliper_ui_vector PUBLIC -fwasm-exceptions)
+endif()
+add_library(caliper_ui_imgui STATIC ${CALIPER_PANEL_SOURCES})
+target_link_libraries(caliper_ui_imgui PUBLIC caliper_ui_vm caliper_ui_vector sternbild::tokens)
+if(TARGET caliper_sternbild_ui)
+    target_link_libraries(caliper_ui_imgui PUBLIC caliper_sternbild_ui)
+endif()
+# The embed library needs relocatable code. The UI uses C++17 string views.
+set_target_properties(caliper_ui_vector caliper_ui_imgui PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
+
+# Only native panels can subscribe to local services.
+if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
-    target_sources(caliper_ui_imgui PRIVATE ui_service.cpp ui_live.cpp)
-    target_link_libraries(caliper_ui_imgui PRIVATE Threads::Threads)
+    target_sources(caliper_ui_imgui PRIVATE ui_service.cpp)
+    # The browser module compiles the label layout into caliper_view_layer.
+    target_link_libraries(caliper_ui_imgui PRIVATE Threads::Threads caliper_label_layout)
 endif()

@@ -1,4 +1,6 @@
+#include "protocol/platform/process.h"
 // The builder session in the app (app_session.h).
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
 #include "protocol/caliper_codes.gen.h"
@@ -51,11 +53,7 @@ namespace {
 
 // `path` with the home folder written as "~", as the Activity pane shows paths.
 std::string shown_path(const std::string& path) {
-#ifdef _WIN32
-    const char* home = std::getenv("USERPROFILE");
-#else
-    const char* home = std::getenv("HOME");
-#endif
+    const char* home = std::getenv(caliper::platform::home_variable());
     if (!home || !*home) return path;
     std::string h = home;
     while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) h.pop_back();
@@ -748,7 +746,7 @@ struct AppSession::Impl {
             so.on_state_problem = [this](const cb::Error& e) { queue_activity_log("session", e.code, e.message); };
             so.permissions_file = opt.permissions_file;
             so.protected_files = opt.protected_files;
-            cb::Session::Open o = cb::Session::open(opt.workspace, std::move(so));
+            cb::Session::Open o = cb::Session::open(caliper_ui::luau_checks(), opt.workspace, std::move(so));
             const bool recovered_document = o.session && o.session->displayed_open_blueprint().has_value();
             std::lock_guard<std::mutex> lock(m);
             open_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();

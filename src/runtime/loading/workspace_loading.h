@@ -61,8 +61,7 @@ public:
     // Whether a blueprint reads a live source, the only case where the page shows the run's status.
     static bool live_sources(const caliper_builder::blueprint::Blueprint& blueprint);
     static void cover(const ImRect& area, const LoadSurface& surface, const InstrumentGuide* guide = nullptr);
-    static void strip(ImRect& area, const LoadSurface* status, const caliper_builder::RunReadout* run,
-                      const char* hint = nullptr);
+    static void strip(ImRect& area, const LoadSurface* status, const caliper_builder::RunReadout* run);
 
 private:
     std::filesystem::path file_;

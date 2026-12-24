@@ -72,7 +72,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `command_server_head_timeout_ms` | `60000` | None | Maximum wait in milliseconds for CommandServer to read an HTTP request head. | Rejects stalled local HTTP request headers with HTTP 408 in CommandServerOptions. |
 | `command_server_body_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP body reads that transfer bytes in CommandServer. | Rejects stalled local HTTP request bodies with HTTP 408 in CommandServerOptions. |
 | `command_server_write_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP response writes that transfer bytes in CommandServer. | Stops a stalled local client from a long hold on a CommandServer worker slot. |
-| `command_server_drain_timeout_ms` | `30000` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | Bounds error-response socket drain in src/core/session/command_server.cpp. |
+| `command_server_drain_timeout_ms` | `30000` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | Bounds error-response socket drain in src/core/session/platform/command_server_posix.cpp. |
 | `command_server_drain_idle_timeout_ms` | `5000` | None | Maximum interval in milliseconds between reads of unread request bytes before CommandServer closes. | Bounds each wait for unread input during the final CommandServer socket drain. |
 | `events_wait_default_s` | `10` | None | Default long-poll wait in seconds for the events.wait command. | Default timeout when a caller omits timeout_s in src/core/session/event_ring.cpp. |
 | `events_wait_max_s` | `60` | None | Maximum long-poll wait in seconds for the events.wait command. | Bounds how long one events.wait request holds a command slot in Caliper API. |
@@ -93,7 +93,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `program_draw_late_frames` | `3` | None | Consecutive late frames without GPU timestamps before DrawRuntime records program.draw_over_time. | Three-frame late threshold in src/runtime/draw/draw_runtime.cpp. |
 | `piece_ui_frame_ms_default` | `4` | None | Default per-panel quality frame budget in milliseconds when a UI piece omits frame_ms. | One quarter of the 16.0 ms 60 Hz display frame interval so four UI panels fit inside one 60 Hz frame in src/runtime/interface_engine/ui_limits.h. |
 | `piece_ui_frame_ms_max` | `16` | None | Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check. | One 60 Hz display interval permits 16 whole milliseconds. The manifest and blueprint.check use the same ceiling. |
-| `vulkan_timeline_wait_ns` | `2000000000` | None | Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame. | 2 s hang guard in vulkan_renderer.cpp so a stuck GPU never deadlocks the UI thread. |
+| `vulkan_timeline_wait_ns` | `2000000000` | None | Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame. | 2 s hang guard in vulkan_renderer_win.cpp so a stuck GPU never deadlocks the UI thread. |
 | `runner_start_limit_s` | `120` | None | Maximum wait in seconds for a managed run to publish its link file or fork checkpoint. | Two-minute startup wait in ModelRunner::Options. |
 | `runner_kill_grace_s` | `2` | None | Grace wait in seconds between a managed run stop request and forced termination. | Two-second stop grace period in ModelRunner::Options. |
 | `runner_drain_ms` | `250` | None | Drain window in milliseconds after a managed run exits to read final stream replies. | Final socket drain interval in src/core/runner/model_runner.cpp. |
@@ -126,7 +126,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `web_shared_socket_release_ms` | `2000` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | Reuses the stream socket across rapid page remounts in `sdk/js/client/socket.ts`. |
 | `web_docs_embed_ready_deadline_ms` | `30 s` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | Hang guard in `sdk/js/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time. |
 | `web_error_notice_clear_ms` | `5000` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | Overlay clear timer in `sdk/js/element.ts`. |
-| `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`). |
+| `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | Matches the 10 s subprocess probe ceiling in `src/cli/platform/tools_posix.cpp` (`kProbeTimeoutMs`). |
 | `piece_pick_snapshot_wait_ms` | `10000` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | Estimate. The ten-second hang guard stops an incomplete readback. Replay has no frame-count or frame-time requirement. |
 | `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | Estimate for a worker that waits for the app store or the service socket. |
 
@@ -255,14 +255,14 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `live_shm_script_max` | `128` | None | Fixed byte buffer size of a NUL-terminated script name in shared memory. | Fixed C struct field width in CaliperLiveControl (sdk/c/include/caliper/live.h). |
 | `live_shm_stats_bytes` | `256` | None | Fixed byte size of the per-slot float statistics region in shared memory. | Holds 64 float32 statistics values in CaliperLiveSegmentHeader (sdk/c/include/caliper/live.h). |
 | `api_max_command_body` | `1048576` | None | Maximum byte size of a JSON command request body in Caliper API. | 1 MiB POST body limit shared by api_server.h and command_server.h (HTTP 413 above). |
-| `api_max_json_depth` | `64` | None | Maximum JSON nesting depth accepted in Caliper API command bodies. | 64-level JSON parser guard shared by api_server.h and command_server.cpp. |
+| `api_max_json_depth` | `64` | None | Maximum JSON nesting depth accepted in Caliper API command bodies. | 64-level JSON parser guard shared by api_server.h and command_server_posix.cpp. |
 | `api_max_pending_calls` | `8` | None | Maximum concurrent Caliper API calls queued for the frame thread. | Returns HTTP 503 past 8 pending frame-thread calls in caliper_api::Options. |
 | `api_max_commands` | `32` | None | Maximum concurrent command requests served or held in Caliper API. | 32 concurrent command slots shared by api_server.h and command_server.h (HTTP 503 above). |
 | `api_blueprint_asset_max_bytes` | `67108864` | None | Maximum byte size of one served WebAssembly asset file under /v0/blueprint/. | 64 MiB safety cap in src/app/api/api_server.cpp that matches the wire frame bound. |
 | `ws_max_header_bytes` | `16384` | None | Maximum byte size of an HTTP request or response head in WebSocket and loopback HTTP. | 16 KiB header bound shared by ws.h, command_server.h, and loopback_http.h (HTTP 431 above). |
 | `ws_max_connections` | `1024` | None | Maximum concurrent TCP connections accepted by the WebSocket server. | Socket exhaustion guard in caliper_net::Options inside src/protocol/net/ws.h. |
-| `command_server_max_headers` | `100` | None | Maximum HTTP header fields accepted on one local HTTP request or response. | 100-header cap shared by command_server.cpp and loopback_http.h. |
-| `command_server_max_drain_bytes` | `8388608` | None | Maximum unread request bytes drained before CommandServer closes a refused connection. | 8 MiB drain cap in src/core/session/command_server.cpp. |
+| `command_server_max_headers` | `100` | None | Maximum HTTP header fields accepted on one local HTTP request or response. | 100-header cap shared by command_server_posix.cpp and loopback_http.h. |
+| `command_server_max_drain_bytes` | `8388608` | None | Maximum unread request bytes drained before CommandServer closes a refused connection. | 8 MiB drain cap in src/core/session/platform/command_server_posix.cpp. |
 | `hub_max_viewers` | `256` | None | Maximum concurrent viewer WebSocket connections served by one hub. | 256-viewer hub cap documented in docs/python/stream-links.md and src/protocol/net/hub.h. |
 | `hub_max_producers` | `64` | None | Maximum concurrent live producer sessions accepted by one hub. | 64-producer hub cap in HubOptions inside src/protocol/net/hub.h. |
 | `hub_max_ended_sessions` | `32` | None | Maximum ended sessions kept for inspection in one hub. | 32-session retention cap documented in docs/python/stream-links.md and src/protocol/net/hub.h. |
@@ -453,7 +453,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `runner_log_line_bytes` | `2000` | None | Maximum bytes kept per line returned by run.logs. | 2,000-byte line cap in src/core/runner/model_runner.cpp. |
 | `resource_read_max_elements` | `1024` | None | Maximum elements returned by one program.read command. | 1,024-element inspection cap in src/core/session/resource_commands.cpp. |
 | `viewer_programs_max` | `64` | None | Maximum piece instances serialized in one panel.data response for Caliper Web. | 64-program viewer response cap in src/core/session/panel_data.h. |
-| `live_stream_file_max_bytes` | `65536` | None | Maximum byte size of a local stream discovery file read by Caliper App. | 64 KiB read guard on stream discovery files in src/compute/live/live_run.cpp. |
+| `live_stream_file_max_bytes` | `65536` | None | Maximum byte size of a local stream discovery file read by Caliper App. | 64 KiB read guard on stream discovery files in src/compute/live/discovery.cpp. |
 | `duckdb_threads_override_max` | `1024` | `CALIPER_DUCKDB_THREADS` | Maximum integer thread count accepted by CALIPER_DUCKDB_THREADS environment overrides. | Validation upper bound of 1,024 threads in parse_threads inside src/core/stores/duckdb_sizing.h. |
 | `py_net_max_connections` | `64` | None | Maximum concurrent WebSocket client connections accepted by `caliper.serve()`. | Server connection cap in `sdk/python/caliper/_net.py`. |
 | `py_net_max_control_frames` | `65536` | None | Maximum unread non-coalesced control frames queued per peer before close 1008. | Server queue bound in `sdk/python/caliper/_net.py` and `sdk/python/src/_netio.cpp` against flooded peer requests. |
@@ -529,7 +529,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `agent_widget_max_handoff_reason` | `500` | None | Maximum character length of a widget handoff reason in Caliper AI. | Bounds handoff messages shown in Caliper App in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_error_max_chars` | `500` | None | Maximum characters retained in model error summaries by Caliper AI. | Bounds scrubbed provider error text in `sdk/python/caliper/agent/loop.py` and `sdk/python/caliper/agent/ollama_native.py`. |
 | `agent_pane_max_text` | `4096` | None | Maximum text characters shown per tool summary in the chat pane by Caliper AI. | Bounds pane update size in `sdk/python/caliper/agent/loop.py`. |
-| `demo_probe_output_cap_bytes` | `262144` | None | Maximum captured stdout byte count for local git revision probes in Demo Manager. | Matches the 256 KiB subprocess probe output ceiling in `src/cli/cli_setup.cpp` (`kMaxProbeOutputBytes`). |
+| `demo_probe_output_cap_bytes` | `262144` | None | Maximum captured stdout byte count for local git revision probes in Demo Manager. | Matches the 256 KiB subprocess probe output ceiling in `src/cli/platform/tools_posix.cpp` (`kMaxProbeOutputBytes`). |
 | `piece_pick_mask_keys_max` | `4194304` | None | Maximum numeric keys in one GPU selection mask. | The points@1 and lines@1 resource limit is 4,194,304 marks. |
 | `instrument_process_frame_input` | `256` | None | Maximum input events collected or sent per instrument frame. | Estimate for one frame of pointer, keyboard, and text input. One batch can wait on the socket while the next collects input. |
 | `instrument_service_message_bytes` | `67108864` | None | Maximum combined bytes of text and data in a service message. | Estimate for a bounded Arrow table, checkpoint, image, or histogram. |
@@ -576,7 +576,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `gfx_max_vertex_buffers` | `8` | None | Maximum vertex buffer slots supported by the internal graphics abstraction. | Matches the WebGPU standard default maxVertexBuffers of 8 in src/compute/gfx/gfx.h. |
 | `gfx_uniform_align_bytes` | `256` | None | Byte alignment required for GPU uniform offsets, storage offsets, and texture copy rows. | Matches the WebGPU 256-byte uniform, storage, and copy-row alignment requirement. |
 | `metal_precompiled_cache_max` | `8` | None | Maximum precompiled Metal shader libraries cached in memory. | 8-entry LRU cache bound in src/compute/gfx/metal_backend.mm. |
-| `vulkan_swapchain_min_images` | `3` | None | Minimum Vulkan swapchain image count requested for triple-buffered presentation. | Triple-buffering count of 3 images in src/runtime/renderer/vulkan_renderer.cpp. |
+| `vulkan_swapchain_min_images` | `3` | None | Minimum Vulkan swapchain image count requested for triple-buffered presentation. | Triple-buffering count of 3 images in src/runtime/renderer/platform/vulkan_renderer_win.cpp. |
 | `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | 10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp. |
 | `operator_surface_default_cells` | `32768` | None | Default output cell count for the built-in surface operator kernel. | 32,768-cell default in src/compute/programs/operator_kernels.h. |
 | `operator_path_default_points` | `65536` | None | Default output point count for the built-in path operator kernel. | 65,536-point default in src/compute/programs/operator_kernels.h. |

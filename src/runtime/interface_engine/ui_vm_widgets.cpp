@@ -962,7 +962,11 @@ int l_ui_text_impl(lua_State* state, bool muted, bool mono) {
     // A long text without wrapping draws only its visible lines, as Dear ImGui does, thus it reserves
     // only those; a wrapped text reserves every byte.
     self->reserve_host_bytes(state, self->active_backend->text_bytes(std::string_view(s, len), mono));
-    self->active_backend->text(std::string_view(s, len), muted, mono);
+    if (lua_isnoneornil(state, 2))
+        self->active_backend->text(std::string_view(s, len), muted, mono);
+    else
+        self->active_backend->text_within(std::string_view(s, len), muted, mono,
+                                          static_cast<float>(check_finite_number(state, 2, "text width")));
     return 0;
 }
 

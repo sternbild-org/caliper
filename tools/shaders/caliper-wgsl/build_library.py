@@ -36,6 +36,8 @@ import sys
 import tarfile
 
 CRATE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(CRATE.parent))
+from shader_platform import host  # noqa: E402
 REPO = CRATE.parents[2]
 
 
@@ -48,12 +50,11 @@ def crate_version():
 def platform_name():
     machine = platform.machine().lower()
     arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}.get(machine, machine)
-    system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux" if sys.platform.startswith("linux") else sys.platform)
-    return "%s-%s" % (system, arch)
+    return "%s-%s" % (host.system, arch)
 
 
 def library_name():
-    return "caliper_wgsl.lib" if sys.platform == "win32" else "libcaliper_wgsl.a"
+    return host.library
 
 
 def sha256(path):
@@ -101,27 +102,13 @@ def main(argv=None):
     if cargo_dir and cargo_dir not in path_entries:
         path_entries.insert(0, cargo_dir)
 
-    if sys.platform == "win32":
-        msvc_link = None
-        if args.linker is not None:
-            cand = os.path.abspath(str(args.linker))
-            if os.path.isfile(cand):
-                msvc_link = cand
-        if msvc_link is None:
-            cl_exe = shutil.which("cl", path=os.pathsep.join(path_entries))
-            if cl_exe:
-                cand = os.path.join(os.path.dirname(cl_exe), "link.exe")
-                if os.path.isfile(cand):
-                    msvc_link = cand
-        if msvc_link is not None:
-            msvc_dir = os.path.dirname(msvc_link)
-            path_entries = [msvc_dir] + [p for p in path_entries if os.path.normcase(p) != os.path.normcase(msvc_dir)]
+    host.configure(env, path_entries, args.linker)
 
     env[path_key] = os.pathsep.join(path_entries)
 
     rustc = next((v for k, v in env.items() if k.upper() == "RUSTC"), None)
     if not rustc:
-        rustc_name = "rustc.exe" if sys.platform == "win32" else "rustc"
+        rustc_name = "rustc" + host.exe
         sibling_rustc = os.path.join(cargo_dir, rustc_name) if cargo_dir else ""
         if sibling_rustc and os.path.isfile(sibling_rustc):
             rustc = sibling_rustc
@@ -142,8 +129,6 @@ def main(argv=None):
     else:
         existing = env.pop("RUSTFLAGS", "").split()
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(existing + remap_flags)
-    if sys.platform == "darwin":
-        env.setdefault("MACOSX_DEPLOYMENT_TARGET", "14.0")
 
     cmd = [cargo, "build", "--release", "--locked", "--manifest-path", str(CRATE / "Cargo.toml"),
            "--target-dir", str(target_dir)]

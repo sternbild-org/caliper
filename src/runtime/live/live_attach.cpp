@@ -1,5 +1,5 @@
 // live_attach.cpp: the session list and the hosted attachment of live_attach.h.
-// Everything that touches the protocol goes through the live core (list_sessions,
+// Everything that touches the protocol goes through the live core (list_runs,
 // caliper_core_live_*), so the Caliper app and caliper-viewer read and claim
 // sessions by exactly the same rules.
 #include "runtime/live/live_attach.h"
@@ -86,7 +86,7 @@ bool SessionList::refresh(bool force) {
     std::string err;
     std::vector<SessionEntry> streams;
     const std::string r = root();
-    const bool sessions_ok = list_sessions(r, &sessions_, &err);
+    const bool sessions_ok = list_runs(r, &sessions_, &err);
     if (!list_streams(r, &streams, sessions_ok ? &err : nullptr)) streams.clear();
     if (sessions_ok && err.empty()) error_.clear();
     else error_ = err;

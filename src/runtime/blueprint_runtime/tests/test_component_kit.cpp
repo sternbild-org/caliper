@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -110,18 +112,21 @@ TEST_CASE("component kit: find_library_ui_component resolves and caches all elev
                              "panel_series", "panel_heatmap", "panel_points", "panel_histogram",
                              "panel_table", "panel_image", "panel_text", "panel_scene"}) {
         CAPTURE(name);
+        const std::set<std::string> changed = {"control_slider", "control_transport", "panel_scene", "panel_text"};
+        const std::uint32_t newest = changed.count(name) != 0 ? 2 : 1;
         const caliper_host::LibraryUiComponent* a = caliper_host::find_library_ui_component(name);
-        const caliper_host::LibraryUiComponent* b = caliper_host::find_library_ui_component(name, 1);
+        const caliper_host::LibraryUiComponent* b = caliper_host::find_library_ui_component(name, newest);
         REQUIRE(a != nullptr);
         CHECK(a == b);
         CHECK(a->name == name);
-        CHECK(a->version == 1u);
+        CHECK(a->version == newest);
         CHECK(a->hash.rfind("sha256:", 0) == 0);
         CHECK(a->frame_ms > 0.0);
         CHECK(!a->ui_source.empty());
     }
 
     CHECK(caliper_host::find_library_ui_component("control_slider", 0) == nullptr);
+    CHECK(caliper_host::find_library_ui_component("panel_text", 3) == nullptr);
     CHECK(caliper_host::find_library_ui_component("control_nonexistent", 1) == nullptr);
     CHECK(caliper_host::find_library_ui_component("") == nullptr);
 }
@@ -625,7 +630,7 @@ TEST_CASE("component kit: every saved blueprint across examples, tests, and docs
                         path.filename().string() << ": " <<
                             (parsed.diagnostics.empty() ? std::string() : parsed.diagnostics[0].message));
 
-        const blueprint::ValidationReport report = blueprint::validate(parsed.blueprint);
+        const blueprint::ValidationReport report = blueprint::validate(caliper_ui::luau_checks(), parsed.blueprint);
         bool has_error = false;
         std::string first_err;
         for (const blueprint::Diagnostic& d : report.diagnostics) {

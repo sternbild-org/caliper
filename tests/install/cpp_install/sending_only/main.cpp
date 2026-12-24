@@ -1,11 +1,7 @@
 #include <caliper/caliper.hpp>
 #include <caliper/live_net.h>
 
-#if defined(__linux__)
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
+#include "platform/local.h"
 
 #include <iostream>
 #include <vector>
@@ -17,12 +13,7 @@ int main() {
     }
 
     caliper::Session sess;
-#if defined(__linux__)
-    caliper::LocalOptions local;
-    local.write_session_file = false;
-    sess.open_local(local);
-    if (!sess.local_open() || sess.local_session().empty() || !sess.local_session_file().empty()) return 1;
-#endif
+    if (!start_local(sess)) return 1;
     caliper::ServeOptions sopt;
     sopt.port = 0;
     sopt.script = "cpp_install_sending_only";
@@ -53,15 +44,7 @@ int main() {
         return 1;
     }
 
-#if defined(__linux__)
-    // Verify the first view exists in the POSIX namespace without SDK headers.
-    const auto name = "/" + sess.local_session() + "-v1";
-    const int fd = shm_open(name.c_str(), O_RDONLY, 0);
-    if (fd < 0) return 1;
-    ::close(fd);
-    sess.close_local();
-    if (sess.local_open() || !sess.serving()) return 1;
-#endif
+    if (!check_local(sess)) return 1;
     sess.close();
     if (sess.serving()) {
         std::cerr << "session still serving after close\n";

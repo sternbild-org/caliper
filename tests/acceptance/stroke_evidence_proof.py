@@ -117,7 +117,7 @@ def pad_replay(frame, previous=None, *, settled=False):
 
 
 def check_ink_pixels(image, frame, raw, held_digit=None):
-    """Digit Canvas 6 draws raw live ink and the centered digit on a held replay."""
+    """Digit Canvas 7 draws raw live ink and the centered digit on a held replay."""
     x, y, w, h = canvas(image, frame, "draw_pad", "digit_pad")
     sx, sy = frame["scale"]
     ink = raw if held_digit is None else held_digit
@@ -178,6 +178,20 @@ def shown_result(frame):
     return identity, step
 
 
+def check_live_result(before, shown, revision, newest, live_revision):
+    """Return the newest step that the live pad has shown.
+
+    The app prepares the newest result after the return to live. Until each panel is ready, the pad
+    draws the live ink with the result of the frame before. A change shows the newest result.
+    """
+    identity, step = shown
+    if identity == before:
+        return newest
+    if step < newest or revision != live_revision:
+        raise ProofError("the return to live did not display the newest result of the live ink")
+    return step
+
+
 def expected_pointer(rect, fraction):
     return tuple(math.floor(rect[i] + rect[i + 2] * fraction[i] + 0.5) for i in range(2))
 
@@ -230,17 +244,11 @@ def stroke_events(frames):
     return press["frame"], move_frames[DRAG_STEPS], move_frames[-1], release["frame"], endpoint
 
 
-def check_lane(frames, initial_count, last_frame=None, *, retained=None):
+def check_lane(frames, initial_count, last_frame=None):
     """Check ordered admissions and the current and waiting ink on every frame."""
     revisions, requests, first_shown = {}, {}, {}
+    # The stroke starts on a cleared pad, and a cleared pad shows no result.
     previous_id = ""
-    # A stock tab return can restore the last training evaluation over a
-    # cleared pad. It belongs to the earlier lane, never to this stroke.
-    retained_id, retained_step = shown_result(retained) if retained else ("", None)
-    if retained_id and frames[0]["displayed"] == retained_id:
-        if any(frames[0]["raw"]) or frames[0]["active"] or frames[0]["waiting"] is not None:
-            raise ProofError("the stock tab return did not start with a cleared pad")
-        previous_id = retained_id
     previous_revision, previous_ink = frames[0]["revision"], frames[0]["raw"]
     count = initial_count
     outstanding = None
@@ -263,21 +271,22 @@ def check_lane(frames, initial_count, last_frame=None, *, retained=None):
         if became_visible:
             if identity != outstanding:
                 raise ProofError(f"frame {number}: result did not advance in submitted order")
+            # The model evaluates the same ink again only at a newer step.
+            if previous_id and step <= requests[previous_id]["step"] and (
+                    revisions[requests[previous_id]["revision"]]["raw"] ==
+                    revisions[requests[identity]["revision"]]["raw"]):
+                raise ProofError(f"frame {number}: the same ink was evaluated again without a newer model step")
             first_shown[identity] = frame
             requests[identity]["step"] = step
             outstanding = None
-        elif identity:
-            expected_step = retained_step if identity == retained_id else requests[identity]["step"]
-            if expected_step != step:
-                raise ProofError(f"frame {number}: a displayed result changed its model step")
+        elif identity and requests[identity]["step"] != step:
+            raise ProofError(f"frame {number}: a displayed result changed its model step")
 
         if frame["submitted"] != count:
             if frame["submitted"] != count + 1 or outstanding or not active:
                 raise ProofError(f"frame {number}: more than one outstanding request")
-            if active["id"] in requests or active["id"] == retained_id or active["revision"] != revision:
+            if active["id"] in requests or active["revision"] != revision:
                 raise ProofError(f"frame {number}: submission did not use the newest accepted ink")
-            if previous_id in requests and revisions[requests[previous_id]["revision"]]["raw"] == ink:
-                raise ProofError(f"frame {number}: a duplicate ink revision was submitted")
             check_input(ink, active["input"])
             count += 1
             outstanding = active["id"]

@@ -200,13 +200,17 @@ caliper --workspace examples/mnist
 
 Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@8`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
 
-Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The evidence map (`stroke_evidence@5`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
+Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@5`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
-One model request supplies the prediction, activations, and evidence for the same step during training and after the run finishes. A thin bar marks an update while the last complete result stays visible. The pad keeps the latest ink for the next request.
+One model request supplies the prediction, activations, and evidence for the same step. During training, the evidence follows the run. When the run has a newer step than the visible result, Caliper App evaluates the same ink again. Each result permits the next request, thus the model sets the rate. After the run finishes, the result shows the final step. Each evaluation takes time from the training loop, and a run with ink on the pad takes longer than a run with an empty pad.
+
+A thin bar marks an update after you change the ink, while the last complete result stays visible. The pad keeps the latest ink for the next request.
+
+You can draw before the run starts. The pad then shows **Waiting for a run**, and the model evaluates the ink after it connects. The ink stays on the pad when a new run starts and when you open another instrument. Select **Clear** to remove it.
 
 Live evaluation requires `eval_full_occlude` support from the model and the connection. If support is absent, Caliper App keeps the ink and shows “This model cannot show live stroke evidence. Your drawing is still here.”
 
-Move the cursor to see the latest complete result at or before its step. The blueprint uses `history = 64` for each evaluation source. A new complete result at the same step replaces the earlier one. If no result is available at the cursor, the panels show a message and mark any visible result as previous. Legacy recordings use a separate scores reply that matches the full reply by its parent ID. The prediction and map in those recordings show their original model steps.
+Move the cursor to see the latest complete result at or before its step. The blueprint uses `history = 400` for each evaluation source, which permits one result for each step of the stock run. In a longer run, the oldest results leave first. A new complete result at the same step replaces the earlier one. If no result is available at the cursor, the panels show a message and mark any visible result as previous. Legacy recordings use a separate scores reply that matches the full reply by its parent ID. The prediction and map in those recordings show their original model steps.
 
 In the browser page of the person, a stamp and **Square** act on the drawing of the app window. In a held or read-only view, **Square** shows the size from the displayed result. Select a class bar to change the target locally. This action uses the current result and needs no model request.
 

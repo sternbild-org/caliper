@@ -1,0 +1,102 @@
+# The browser and native views use the same scene arithmetic, draw code
+# and UI. The browser supplies its own window and panel data.
+set(_runtime_dir "${CMAKE_CURRENT_LIST_DIR}")
+# The interface engine of the app cuts its texts with this part and links no graphics layer.
+set(CALIPER_LABEL_SOURCES ${_runtime_dir}/scene/label_layout.cpp)
+set(CALIPER_SCENE_SOURCES
+    ${_runtime_dir}/scene/path.cpp
+    ${_runtime_dir}/scene/scene_tree.cpp
+    ${_runtime_dir}/scene/camera.cpp
+    ${_runtime_dir}/scene/labels.cpp
+    ${_runtime_dir}/scene/pick.cpp
+    ${_runtime_dir}/scene/scale_bar.cpp)
+# The graphics tests also compile this part with a fixture canvas.
+set(CALIPER_SCENE_VIEW_SOURCES
+    ${_runtime_dir}/live/live_scene.cpp
+    ${_runtime_dir}/live/scene_legacy.cpp
+    ${_runtime_dir}/live/scene_piece_form.cpp)
+set(CALIPER_VIEW_SOURCES
+    ${CALIPER_SCENE_VIEW_SOURCES}
+    ${_runtime_dir}/live/live_points.cpp
+    ${_runtime_dir}/live/live_views.cpp
+    ${_runtime_dir}/live/live_views_draw.cpp
+    ${_runtime_dir}/live/live_views_scene.cpp
+    ${_runtime_dir}/live/scene_overlays.cpp)
+set(CALIPER_DRAW_SOURCES
+    ${_runtime_dir}/draw/draw_runtime.cpp
+    ${_runtime_dir}/draw/draw_pick.cpp
+    ${_runtime_dir}/draw/draw_text.cpp
+    ${_runtime_dir}/draw/key_mask.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/region_program_linux.cpp)
+else()
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/region_program_inline.cpp)
+endif()
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_web.cpp)
+else()
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_native.cpp)
+endif()
+set(CALIPER_STYLE_SOURCES
+    ${_runtime_dir}/ui/sternbild_theme.cpp
+    ${_runtime_dir}/ui/sternbild_fonts.cpp
+    ${_runtime_dir}/ui/run_heartbeat.cpp
+    ${_runtime_dir}/ui/window_bars.cpp
+    ${_runtime_dir}/ui/save_question.cpp)
+if(APPLE)
+    list(APPEND CALIPER_STYLE_SOURCES ${_runtime_dir}/ui/platform/symbol_face_mac.cpp)
+else()
+    list(APPEND CALIPER_STYLE_SOURCES ${_runtime_dir}/ui/platform/symbol_face_none.cpp)
+endif()
+
+set(_engine "${_runtime_dir}/interface_engine")
+set(CALIPER_VM_SOURCES
+    ${_engine}/luau_checks.cpp
+    ${_engine}/ui_anim.cpp
+    ${_engine}/ui_audio_vm.cpp
+    ${_engine}/ui_gestures.cpp
+    ${_engine}/ui_host_modules.cpp
+    ${_engine}/ui_lint.cpp
+    ${_engine}/ui_vm.cpp
+    ${_engine}/ui_vm_widgets.cpp
+    ${_engine}/ui_vm_graphics.cpp)
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_web.cpp)
+else()
+    list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_native.cpp)
+endif()
+set(CALIPER_VM_LIBS Luau.VM Luau.Compiler Luau.Analysis)
+set(CALIPER_PANEL_SOURCES
+    ${_engine}/ui_imgui.cpp
+    ${_engine}/ui_imgui_widgets.cpp
+    ${_engine}/ui_imgui_graphics.cpp
+    ${_engine}/ui_fonts.cpp
+    ${_engine}/ui_input.cpp
+    ${_engine}/ui_replay.cpp)
+set(_page "${_runtime_dir}/blueprint_runtime")
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_PANEL_SOURCES ${_engine}/platform/worker_web.cpp)
+else()
+    list(APPEND CALIPER_PANEL_SOURCES ${_engine}/platform/worker_native.cpp)
+endif()
+set(CALIPER_PAGE_SOURCES
+    ${_page}/blueprint_annotations.cpp
+    ${_page}/blueprint_controls.cpp
+    ${_page}/blueprint_entities.cpp
+    ${_page}/blueprint_layout.cpp
+    ${_page}/blueprint_mirror.cpp
+    ${_page}/blueprint_prepare.cpp
+    ${_page}/blueprint_runtime.cpp
+    ${_page}/blueprint_shortcuts.cpp
+    ${_page}/blueprint_transport.cpp
+    ${_page}/component_kit.cpp
+    ${_page}/instrument_draw.cpp
+    ${_runtime_dir}/loading/workspace_loading_surfaces.cpp)
+unset(_engine)
+unset(_runtime_dir)
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_PAGE_SOURCES ${_page}/platform/frame_binding_web.cpp)
+else()
+    list(APPEND CALIPER_PAGE_SOURCES ${_page}/platform/frame_binding_native.cpp)
+endif()
+unset(_page)

@@ -1,6 +1,7 @@
 #include <caliper/embed.hpp>
 #include <caliper/services/metrics_v1.h>
 
+#include "platform/views.h"
 #include <iostream>
 #include <string>
 #include <vector>
@@ -72,51 +73,19 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-#if defined(__APPLE__)
-    if (!core.attach(sess)) {
-        std::cerr << "core.attach failed: " << core.last_error() << "\n";
+    if (!supply_views(core, sess, hm_tv, hm_w, hm_h, loss)) {
         sess.close();
         return 1;
     }
-
-    // The sender publishes one heatmap and all samples before the core attaches.
-    std::vector<float> received;
-    do {
-        core.frame();
-        received = core.live_view_values("loss");
-    } while (core.live_view_count() < 2 || received.size() < loss.size());
-    const auto info = core.live_view_info("hm");
-    if (!info || info->width != hm_w || info->height != hm_h || received != loss) {
-        std::cerr << "received different heatmap dimensions or series values\n";
-        core.detach();
-        sess.close();
-        return 1;
-    }
-#else
-    if (!core.show_heatmap("hm", hm_tv)) {
-        std::cerr << "core.show_heatmap failed: " << core.last_error() << "\n";
-        sess.close();
-        return 1;
-    }
-    if (!core.show_series("loss", caliper::TensorView::from_vector(loss))) {
-        std::cerr << "core.show_series failed: " << core.last_error() << "\n";
-        sess.close();
-        return 1;
-    }
-#endif
 
     if (!core.render_png(out_png, 1)) {
         std::cerr << "core.render_png failed: " << core.last_error() << "\n";
-#if defined(__APPLE__)
-        core.detach();
-#endif
+        release_views(core);
         sess.close();
         return 1;
     }
 
-#if defined(__APPLE__)
-    core.detach();
-#endif
+    release_views(core);
     sess.close();
 
     std::cout << "with_embed ok: png=" << out_png << "\n";

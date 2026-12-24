@@ -5,16 +5,21 @@
 #   caliper_acp_stub_agent, caliper_acp_test_child   test programs
 find_package(Threads REQUIRED)
 
+if(WIN32)
+    set(_channel win)
+else()
+    set(_channel posix)
+endif()
+
 add_library(caliper_builder_acp STATIC
-    ../../core/platform/subprocess.cpp
-    ../../core/platform/fd_io.cpp
+    platform/channel_${_channel}.cpp
     jsonrpc.cpp
     acp_client.cpp
     agents.cpp)
 target_include_directories(caliper_builder_acp
     PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}"
     PRIVATE "${_caliper_repo_root}/src")
-target_link_libraries(caliper_builder_acp PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(caliper_builder_acp PUBLIC nlohmann_json::nlohmann_json Threads::Threads caliper_subprocess PRIVATE caliper_system)
 target_compile_features(caliper_builder_acp PUBLIC cxx_std_17)
 # The layers above include only these headers (tools/boundaries/includes/deps.py).
 set_target_properties(caliper_builder_acp PROPERTIES PUBLIC_HEADER "acp_client.h;agents.h")
@@ -23,15 +28,15 @@ add_executable(caliper-acp-harness harness_main.cpp)
 target_link_libraries(caliper-acp-harness PRIVATE caliper_builder_acp)
 
 if(BUILD_TESTS)
-    add_executable(caliper_acp_stub_agent tests/stub_agent.cpp)
+    add_executable(caliper_acp_stub_agent tests/stub_agent.cpp tests/platform/stop_${_channel}.cpp)
     target_link_libraries(caliper_acp_stub_agent PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
-    add_executable(caliper_acp_test_child tests/test_child.cpp)
 
-    set(_acp_test_sources tests/test_agents.cpp tests/test_jsonrpc.cpp)
-    if(NOT WIN32)
-        # Spawning is POSIX only for now; on Windows the library returns
-        # process.unsupported and test_agents.cpp checks that.
-        list(APPEND _acp_test_sources ../../core/platform/tests/test_subprocess.cpp tests/test_acp_client.cpp)
+    set(_acp_test_sources tests/test_agents.cpp)
+    if(WIN32)
+        # Windows returns process.unsupported for both channels.
+        list(APPEND _acp_test_sources tests/platform/test_spawn_win.cpp)
+    else()
+        list(APPEND _acp_test_sources tests/platform/test_jsonrpc_posix.cpp tests/test_acp_client.cpp)
     endif()
     caliper_builder_add_tests(acp KEEP_MAC SOURCES ${_acp_test_sources} LIBS caliper_builder_acp)
     target_include_directories(caliper_builder_acp_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests/support")

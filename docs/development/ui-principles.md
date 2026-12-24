@@ -34,7 +34,7 @@ An instrument or live page has bars around its panels. Each bar has one purpose,
 
 - **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. It also holds the name of the page when no tab names it. A page bar without an item does not draw. It shows no reading of the run, the data or the agent.
 - **Tab row.** It holds the instruments of the project and the choice between them. The browser page has the same row, and both windows have the same choice. It holds no control of the run.
-- **Run bar.** It holds the state of the run, its last readings and its controls.
+- **Run bar.** It holds the state of the run, its last readings and its controls. It holds no instruction for an instrument, because the panel that takes the input shows it.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
 
 In a narrow window, each item of the status bar shows whole or not at all, because a cut item can state another fact. The facts that do not change while a person works go first, and the items that ask the person to act go last. The fact that agents run commands without a card goes after all other items, because it tells the person what an agent does without a question. The items keep their places in the bar, and they go in this order:

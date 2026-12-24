@@ -16,7 +16,7 @@ using detail::json;
 
 enum class Item { panel, source, control };
 
-PatchResult patch_item(const Blueprint& blueprint, Item item, std::string_view id, const json& patch,
+PatchResult patch_item(const LuauChecks& checks, const Blueprint& blueprint, Item item, std::string_view id, const json& patch,
                        const SourceResolver& resolver) {
     PatchResult r;
     r.blueprint = blueprint;
@@ -98,7 +98,7 @@ PatchResult patch_item(const Blueprint& blueprint, Item item, std::string_view i
             next.sources[index] = std::move(decoded.value);
         }
         next.version = std::max(next.version, required_version(next));
-        ValidationReport report = validate(next, resolver);
+        ValidationReport report = validate(checks, next, resolver);
         r.applied = true;
         r.blueprint = std::move(next);
         r.diagnostics = std::move(report.diagnostics);
@@ -118,19 +118,19 @@ json merge_patch(const json& target, const json& patch) {
     return result;
 }
 
-PatchResult patch_panel(const Blueprint& blueprint, std::string_view panel_id, const json& patch,
+PatchResult patch_panel(const LuauChecks& checks, const Blueprint& blueprint, std::string_view panel_id, const json& patch,
                         const SourceResolver& resolver) {
-    return patch_item(blueprint, Item::panel, panel_id, patch, resolver);
+    return patch_item(checks, blueprint, Item::panel, panel_id, patch, resolver);
 }
 
-PatchResult patch_source(const Blueprint& blueprint, std::string_view source_id, const json& patch,
+PatchResult patch_source(const LuauChecks& checks, const Blueprint& blueprint, std::string_view source_id, const json& patch,
                          const SourceResolver& resolver) {
-    return patch_item(blueprint, Item::source, source_id, patch, resolver);
+    return patch_item(checks, blueprint, Item::source, source_id, patch, resolver);
 }
 
-PatchResult patch_control(const Blueprint& blueprint, std::string_view control_id, const json& patch,
+PatchResult patch_control(const LuauChecks& checks, const Blueprint& blueprint, std::string_view control_id, const json& patch,
                           const SourceResolver& resolver) {
-    return patch_item(blueprint, Item::control, control_id, patch, resolver);
+    return patch_item(checks, blueprint, Item::control, control_id, patch, resolver);
 }
 
 }  // namespace caliper_builder::blueprint

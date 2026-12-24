@@ -5,6 +5,7 @@
 #include "app/builder/chat_pane.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/page_capture.h"
+#include "app/platform/desktop.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stream_attach.h"
 #include "compute/live/live_source.h"
@@ -37,9 +38,6 @@
 #include "core/session/session.h"
 #include <cstring>
 #include <nlohmann/json.hpp>
-#endif
-#if defined(__APPLE__)
-#include "runtime/live/live_net_source.h"
 #endif
 
 namespace caliper_app {
@@ -366,7 +364,7 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
     caliper_ui::PageBarInput bar;
     bar.leading = {{"page:home", "Home"}, {"page:detach", "Detach"}};
     bar.title = live_script_;
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER
     if (can_open_live_mnist()) bar.actions.push_back({"live:mnist", "Open MNIST Demo"});
 #endif
     if (caliper_host::ChatPane::built()) bar.actions.push_back(chat_->bar_action());
@@ -376,7 +374,7 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
     if (action == "page:home") go_back = true;
     if (action == "page:detach") detach = true;
     if (action == "page:chat") chat_->toggle();
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER
     if (action == "live:mnist")
         save_prompt_.ask("open MNIST", [this, session = st.session] { pending_mnist_session_ = session; });
 #endif
@@ -477,11 +475,7 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
 
 // The App keeps the display name for the Event Log and stderr through Detach.
 std::string CaliperApp::live_display_text(const std::string& text, const std::string& fallback) const {
-#ifdef __APPLE__
-    if (auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(live_.core())))
-        return net->display_text(text, fallback);
-#endif
-    return text.empty() ? fallback : text;
+    return caliper_host::stream_display_text(live_.core(), text, fallback);
 }
 
 // What the live page's controls did (live_controls.h), one stderr line

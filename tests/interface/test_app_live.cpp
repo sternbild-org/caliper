@@ -8,7 +8,7 @@
 #include "protocol/env_gen.h"
 #include "protocol/net/sha1.h"
 #include "../support/app_renderer.h"
-#include "../support/test_proc.h"
+#include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 #include "../support/mcp_connection.h"
 #include "../support/test_wait.h"

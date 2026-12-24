@@ -11,6 +11,7 @@
 // reply, the end of the child's whole process group, the size limit and the
 // mode of output.log and child exit. PassGate fixes the order of the
 // runner's passes and the child's publications when both threads can act.
+#include "support/builder/format_checks.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
@@ -53,7 +54,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../tests/support/test_wait.h"
 
 namespace cb = caliper_builder;
@@ -846,7 +847,7 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
            "quit_file = os.path.join(run_dir, 'quit')\nos.mkfifo(quit_file)\n"
            "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server.url)\n"
            "os.replace(os.path.join(run_dir, 'link.tmp'), os.environ['" << caliper_env::kRunLinkFile << "'])\n"
-           "with open(quit_file) as f:\n    f.read()\n"
+           "with open(quit_file) as f:\n    f.readline()\n"
            "sys.exit(3)\n";
     cr::ModelRunner& runner = t.runner;
     for (const std::string id : {"quits", "ignores"}) {
@@ -863,7 +864,7 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     cb::RunEntry stopped;
     REQUIRE(!runner.stop("quits", 60, &stopped));
     CHECK(stopped.stopping);
-    std::ofstream(t.w.ws + "/runs/quits/quit") << "now";
+    std::ofstream(t.w.ws + "/runs/quits/quit") << "now\n";
     REQUIRE(runner.wait_for(state_is("quits", "failed")));
     // The runner ends a script that reaches no checkpoint after the limit: a stop, not a failure.
     REQUIRE(!runner.stop("ignores", 1, &stopped));
@@ -1365,7 +1366,7 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
     REQUIRE(control);
     REQUIRE(runner.wait_for([&](const auto&) { return control->intervention_points().size() == expected.size(); }));
     CHECK(runner.intervention_points(entry.id).size() == expected.size());
-    auto opened = cb::Session::open(workspace.ws);
+    auto opened = cb::Session::open(caliper_test::format_checks, workspace.ws);
     REQUIRE(opened.session);
     opened.session->set_run_control(control);
     cb::CommandInvocation command;
@@ -1451,7 +1452,7 @@ TEST_CASE("runner: intervention discriminators survive the managed route") {
         control = runner.control_of(entry.id, &error);
         return control && control->state().control && control->interventions_supported();
     });
-    auto opened = cb::Session::open(workspace.ws);
+    auto opened = cb::Session::open(caliper_test::format_checks, workspace.ws);
     REQUIRE(opened.session);
     opened.session->set_run_control(control);
     const auto interventions = caliper_test::check_intervention_records(*control, *opened.session, records);

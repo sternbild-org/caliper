@@ -5,16 +5,14 @@
 
 #include <core/commands/journal.h>
 #include <doctest/doctest.h>
+#include "../../../../tests/support/app_renderer.h"
+#include "../../../../tests/support/scripted_app.h"
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
-
-#ifndef _WIN32
-#include "../../../../tests/support/app_renderer.h"
-#include "../../../../tests/support/scripted_app.h"
 
 using namespace blueprint_test;
 using nlohmann::json;
@@ -101,5 +99,3 @@ TEST_CASE("widget app: exit with an active prompt releases the editor" * doctest
 TEST_CASE("widget app: exit with a pending preview releases the agent" * doctest::test_suite("app")) {
     run_widget(fresh_dir("widget-quit-preview"), preview, true);
 }
-
-#endif

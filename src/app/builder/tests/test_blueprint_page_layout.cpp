@@ -140,6 +140,19 @@ struct PageSession {
             app.frame();
         }
     }
+    // Runs frames until `done`. A frame ends its queue work at its time budget, thus a slow
+    // command can move the answer of the next command to a later frame.
+    void frames_until(const std::function<bool()>& done) {
+        app.frame();
+        while (!done()) {
+            app.session()->queue().wait_for_work();
+            app.frame();
+        }
+    }
+    caliper_builder::CommandResult answer(std::future<caliper_builder::CommandResult>& result) {
+        frames_until([&] { return result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+        return result.get();
+    }
     void scan(const std::function<void()>& sequence) {
         auto& session = *app.session();
         finish_jobs();
@@ -162,9 +175,8 @@ struct PageSession {
     }
     void open(const std::string& id) {
         REQUIRE(page.request_open(app, id));
-        app.frame();
         std::string error;
-        REQUIRE(page.request_answered(&error));
+        frames_until([&] { return page.request_answered(&error); });
         REQUIRE_MESSAGE(error.empty(), error);
         REQUIRE(page.take_open(app));
         page.enter(app);
@@ -215,8 +227,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     query.name = "data.query";
     query.args = {{"sql", "SELECT * FROM private_job_marker"}};
     auto receipt = session.queue().submit(std::move(query));
-    fixture.app.frame();
-    REQUIRE(receipt.get().ok);
+    REQUIRE(fixture.answer(receipt).ok);
     fixture.finish_jobs();
     auto jobs = events.jobs();
     JobsTray tray;
@@ -240,7 +251,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     request.connection = "second";
     request.name = "capture.frame";
     auto result = session.queue().submit(std::move(request));
-    fixture.app.frame();
+    fixture.frames_until([&] { return requested.has_value(); });
     REQUIRE(requested == caliper_api::CaptureContent::page);
     PageCapture capture;
     ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray, false, nullptr, false, &capture); });
@@ -266,8 +277,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     CHECK_FALSE(contains(*page, approval));
     CHECK_FALSE(contains(*page, below));
     fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
-    fixture.app.frame();
-    CHECK(result.get().ok);
+    CHECK(fixture.answer(result).ok);
 }
 
 TEST_CASE("a second connection reads why a run failed, and no line of its output") {
@@ -288,9 +298,7 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
         request.origin = cb::CommandOrigin::mcp;
         request.connection = "second";
         request.name = name;
-        auto result = session.queue().submit(std::move(request));
-        fixture.app.frame();
-        return result;
+        return session.queue().submit(std::move(request));
     };
     // The triangles of the window, and those of the capture that the second connection gets.
     struct Picture { std::vector<float> window, content; };
@@ -343,11 +351,12 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     CHECK(first.content != other.content);    // the panel gives how the script ended
 
     auto capture = submit("capture.frame");
+    fixture.frames_until([&] { return requested.has_value(); });
     CHECK(requested == caliper_api::CaptureContent::page);
     fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
-    fixture.app.frame();
-    CHECK(capture.get().ok);
-    const auto list = submit("run.list").get();
+    CHECK(fixture.answer(capture).ok);
+    auto listed = submit("run.list");
+    const auto list = fixture.answer(listed);
     REQUIRE(list.ok);
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
@@ -551,8 +560,7 @@ TEST_CASE("page bar: it names the page only when no tab does") {
 
     // A new instrument has no tab before its first save.
     REQUIRE(page.request_new(app, "Untitled"));
-    app.frame();
-    REQUIRE(page.request_answered(nullptr));
+    fixture.frames_until([&] { return page.request_answered(nullptr); });
     REQUIRE(page.take_new());
     page.enter(app);
     draw(&prompt);
@@ -759,6 +767,28 @@ TEST_CASE("run status: a panel without data waits for no run after the frame say
     CHECK(LoadingRun::failure().empty());
 }
 
+TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {
+    HeadlessPageUi ui;
+    PageSession fixture(blueprint_test::fresh_dir("pen-off"));
+    BlueprintUiDriver driver("pen live;pen off;press page:home", "");
+    int captured = 0, homes = 0;
+    for (int frame = 0; frame < 9 && !driver.done(); ++frame) {   // three steps of at most three frames
+        const bool capture = !driver.pen_phase().empty();   // the app arms the copy before the input
+        driver.feed(fixture.page);
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        driver.begin_draw("blueprint", fixture.app);
+        bool home = false;
+        ui.frame([&] { home = fixture.page.draw(fixture.app, "headless", nullptr).home; });
+        driver.finish_draw(fixture.page, fixture.app, {});
+        CHECK_FALSE((capture && home));
+        captured += capture;
+        homes += home;
+    }
+    CHECK(driver.done());
+    CHECK(captured > 0);
+    CHECK(homes == 1);
+}
+
 TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
     using Launch = BlueprintUiDriver::MnistLaunch;
     HeadlessPageUi ui;
@@ -826,8 +856,7 @@ TEST_CASE("press driver: the save publishes the tab before the dialog releases t
     auto& app = fixture.app;
     auto& page = fixture.page;
     REQUIRE(page.request_new(app, "Run 42"));
-    app.frame();
-    REQUIRE(page.request_answered(nullptr));
+    fixture.frames_until([&] { return page.request_answered(nullptr); });
     REQUIRE(page.take_new());
     page.enter(app);
     InstrumentLoader loader({}, (ws / "data").string());
@@ -1642,7 +1671,8 @@ TEST_CASE("blueprint page: a press that leaves a field keeps its edit while an a
             draw();
         }
         REQUIRE_MESSAGE(driver.error().empty(), driver.error());
-        app.frame();
+        // The reads of the agent wait in front of the command of the press.
+        fixture.frames_until([&] { return !app.session()->queue().peek(); });
         fixture.finish_jobs();
         draw();
     };

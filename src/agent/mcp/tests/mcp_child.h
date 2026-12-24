@@ -3,7 +3,7 @@
 // message by message and its standard error collected on a thread, for the
 // process tests and the acceptance test of the MCP route. POSIX only.
 #include <core/platform/subprocess.h>
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include <doctest/doctest.h>
 

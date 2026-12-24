@@ -1,6 +1,7 @@
 // Tests of the blueprint edits as pure functions: each command's own rules, the
 // refusal of an edit that leaves an error, the layout insertions and removals,
 // the flat layout and its hostile forms, and blueprint text checks.
+#include "support/builder/format_checks.h"
 #include <core/session/blueprint_edit.h>
 #include <core/blueprint/format.h>
 
@@ -20,7 +21,7 @@ blueprint::Blueprint base() {
 }
 
 BlueprintEdit edit(const blueprint::Blueprint& s, const char* name, const json& args, const blueprint::SourceResolver& r = {}) {
-    return apply_blueprint_edit(s, name, args, r);
+    return apply_blueprint_edit(caliper_test::format_checks, s, name, args, r);
 }
 
 blueprint::Blueprint must(const BlueprintEdit& e) {
@@ -293,7 +294,7 @@ TEST_CASE("blueprint.set_text checks the text and locates its errors") {
     REQUIRE(good.error.ok());
     CHECK(good.blueprint == session_test::parse_fixture("attention-entropy.blueprint.toml"));
     CHECK(good.result == json::object());
-    CHECK(apply_blueprint_edit(base(), "panel.explode", json::object()).error.code == "command.unknown");
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, base(), "panel.explode", json::object()).error.code == "command.unknown");
 }
 
 TEST_CASE("an edit leaves the blueprint within the format's limits") {
@@ -420,11 +421,11 @@ TEST_CASE("blueprint edits: panel.remove is refused while a program draws in the
     blueprint::Blueprint s = session_test::parse_fixture("programs.blueprint.toml");
     s.provenance = {};
     // The program rows draws in world: the removal is refused until it moves.
-    BlueprintEdit refused = apply_blueprint_edit(s, "panel.remove", {{"id", "world"}});
+    BlueprintEdit refused = apply_blueprint_edit(caliper_test::format_checks, s, "panel.remove", {{"id", "world"}});
     CHECK(refused.error.code == "blueprint.unknown_panel");
     CHECK(refused.error.where == "program[0].output.panel");
     s.programs.erase(s.programs.begin());
-    BlueprintEdit removed = apply_blueprint_edit(s, "panel.remove", {{"id", "world"}});
+    BlueprintEdit removed = apply_blueprint_edit(caliper_test::format_checks, s, "panel.remove", {{"id", "world"}});
     REQUIRE_MESSAGE(removed.error.ok(), removed.error.message);
     CHECK(removed.blueprint.panels.empty());
     CHECK(removed.blueprint.programs.size() == 1);
@@ -434,12 +435,12 @@ TEST_CASE("blueprint edits: blueprint.set_text cannot write, change or clear the
     const blueprint::Blueprint foreign = session_test::parse_fixture("programs.blueprint.toml");
     const std::string text = blueprint::to_toml(foreign);
     // The same text, with the same provenance, applies.
-    CHECK(apply_blueprint_edit(foreign, "blueprint.set_text", {{"text", text}}).error.ok());
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, foreign, "blueprint.set_text", {{"text", text}}).error.ok());
     // Without the table, or with another one, it is refused.
     const std::string bare = text.substr(0, text.find("\n[provenance]")) + "\n";
-    CHECK(apply_blueprint_edit(foreign, "blueprint.set_text", {{"text", bare}}).error.code == "blueprint.provenance_locked");
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, foreign, "blueprint.set_text", {{"text", bare}}).error.code == "blueprint.provenance_locked");
     blueprint::Blueprint own = foreign;
     own.provenance = {};
-    CHECK(apply_blueprint_edit(own, "blueprint.set_text", {{"text", bare}}).error.ok());
-    CHECK(apply_blueprint_edit(own, "blueprint.set_text", {{"text", text}}).error.code == "blueprint.provenance_locked");
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, own, "blueprint.set_text", {{"text", bare}}).error.ok());
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, own, "blueprint.set_text", {{"text", text}}).error.code == "blueprint.provenance_locked");
 }

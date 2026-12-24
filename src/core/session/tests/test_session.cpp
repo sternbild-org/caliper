@@ -1,103 +1,16 @@
-// Tests of Session's handlers through the command registry: the catalog and
-// data commands, the loader commands with their undo and the path rules for
-// each origin, the open blueprint with dry runs, diffs, undo and merging, the
-// instrument files and the approval policy, the SessionHost binding, and the
-// failure paths of each.
-#include <core/session/session.h>
+#include "core/session/tests/session_files.h"
+#include "core/session/tests/session_fixture.h"
 #include <core/session/session_internal.h>
-#include <core/session/history.h>
 #include <core/workspace/workspace_files.h>
 
-#include <core/commands/command_table.h>
-#include <core/commands/sha256.h>
-#include <core/session/blueprint_edit.h>
-#include <core/blueprint/format.h>
-
-#include <doctest/doctest.h>
-
 #include <algorithm>
-#include <chrono>
 #include <deque>
 #include <functional>
 #include <future>
-#include <mutex>
-#include <set>
-#include <thread>
-
-#include "protocol/caliper_versions.gen.h"
-#include "core/session/tests/helpers.h"
-
-#ifdef __APPLE__
-#include <sys/stat.h>
-#endif
-
-using namespace caliper_builder;
-using namespace session_test;
-using nlohmann::json;
-
-namespace {
-
-const CommandOrigin kUi = CommandOrigin::ui;
-const CommandOrigin kMcp = CommandOrigin::mcp;
-const CommandOrigin kAgent = CommandOrigin::agent;
-CommandOrigin kApi() { return CommandOrigin::api; }
-
-// A workspace with a CSV file inside it and one outside it.
-struct Fixture {
-    std::string root;
-    std::string ws;
-    std::string outside;
-    std::unique_ptr<Session> s;
-
-    explicit Fixture(const std::string& name) {
-        root = fresh_dir(name);
-        ws = root + "/workspace";
-        outside = root + "/outside";
-        write_text(ws + "/data/metrics.csv", "step,loss\n0,1.0\n1,0.5\n2,0.25\n3,nan\n");
-        write_text(outside + "/other.csv", "a,b\n1,2\n3,4\n");
-        write_safetensors_f32(ws + "/data/heat.safetensors", "w", {2, 3}, {1, 2, 3, 4, 5, 6});
-        s = open_session(ws);
-    }
-
-    void reopen(SessionOptions options = {}) {
-        s.reset();
-        s = open_session(ws, std::move(options));
-    }
-};
-
-class FakeHost : public SessionHost {
-public:
-    int renders = 0;
-    PanelData last;
-    CommandOutput app_info() override {
-        return CommandOutput::ok({{"abi_epoch", caliper_versions::kAbiEpoch},
-                                  {"host", "0.0.0-test"},
-                                  {"libtorch", nullptr},
-                                  {"sdk", nullptr},
-                                  {"services", json::array()},
-                                  {"ui_stack", nullptr},
-                                  {"version", "0.0.0-test"}});
-    }
-    CommandOutput app_instruments() override { return CommandOutput::ok({{"instruments", json::array()}}); }
-    CommandOutput app_launch(const std::string& id) override {
-        if (id != "com.example.viewer") return CommandOutput::fail(Error("app.instrument_not_found", "No such instrument."));
-        return CommandOutput::ok({{"already_open", false}, {"id", id}, {"status", "ACTIVE"}, {"version", "0.1.0"}});
-    }
-    CommandOutput render_panel(const blueprint::Blueprint&, const PanelData& data, int width, int height) override {
-        ++renders;
-        last = data;
-        return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", width}, {"height", height}});
-    }
-    CommandOutput capture_frame() override {
-        return CommandOutput::fail(Error("capture.unavailable", "The fake host draws no frame."));
-    }
-};
-
-}  // namespace
 
 TEST_CASE("opening a workspace makes its folders, binds every windowless command and leaves the app's unbound") {
     Fixture f("open");
-    auto second = Session::open(f.ws + "/.");
+    auto second = Session::open(caliper_test::format_checks, f.ws + "/.");
     CHECK_FALSE(second.session);
     CHECK(second.error.code == caliper_codes::kSessionStateOwned);
     for (const char* dir : {"loaders", "instruments", "journal", "tensors"}) CHECK(fs::is_directory(f.ws + "/" + dir));
@@ -544,7 +457,7 @@ ui = "return { draw = function(ctx) end }"
 }
 
 TEST_CASE("document edits replace the last published version and preserve a reader's version") {
-    Session::Impl state;
+    Session::Impl state(caliper_test::format_checks);
     state.doc = std::make_shared<Document>();
     std::weak_ptr<const Document> previous = state.doc;
     state.change_blueprint({}, false, 0, true);
@@ -557,7 +470,7 @@ TEST_CASE("document edits replace the last published version and preserve a read
 }
 
 TEST_CASE("preview edits replace the last published version and preserve a reader's version") {
-    Session::Impl state;
+    Session::Impl state(caliper_test::format_checks);
     state.doc = std::make_shared<Document>();
     CommandInvocation begin;
     begin.args = {{"id", "draft"}};
@@ -598,7 +511,7 @@ TEST_CASE("a document replacement reserves redo space before undo and restores a
     options.registry.history.max_bytes = sample->registry().history_state().bytes;
     REQUIRE(options.registry.history.max_bytes >= text.size());
     sample.reset();
-    auto opened = Session::open(ws, options);
+    auto opened = Session::open(caliper_test::format_checks, ws, options);
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     REQUIRE(s.registry().history_state().undo.size() == 2);
@@ -614,7 +527,7 @@ TEST_CASE("a document replacement reserves redo space before undo and restores a
     CHECK(restored["dirty"] == false);
     CHECK(s.registry().history_state().bytes == options.registry.history.max_bytes);
     opened.session.reset();
-    auto again = Session::open(ws, options);
+    auto again = Session::open(caliper_test::format_checks, ws, options);
     REQUIRE(again.session);
     CHECK(again.session->registry().history_state().undo.size() == 2);
     CHECK(again.session->registry().history_state().bytes == options.registry.history.max_bytes);
@@ -689,11 +602,6 @@ TEST_CASE("instruments are saved atomically, listed, opened, and overwritten onl
     CHECK(err(*f.s, "blueprint.open", {{"path", f.ws + "/instruments/copy/copy.blueprint.toml"}}) == "blueprint.path_refused");
     CHECK(err(*f.s, "blueprint.open", {{"path", "instruments/none.blueprint.toml"}}) == "blueprint.not_found");
     CHECK(err(*f.s, "blueprint.open", {{"path", "instruments/copy/copy.caliper.toml"}}) == "command.invalid_args");
-#ifndef _WIN32
-    fs::create_symlink(f.outside, f.ws + "/link");
-    write_text(f.outside + "/evil.blueprint.toml", "caliper_blueprint = 4\n");
-    CHECK(err(*f.s, "blueprint.open", {{"path", "link/evil.blueprint.toml"}}) == "blueprint.path_refused");
-#endif
     write_text(f.ws + "/big.blueprint.toml", std::string(600 * 1024, '#'));
     CHECK(err(*f.s, "blueprint.open", {{"path", "big.blueprint.toml"}}) == "blueprint.too_large");
 }
@@ -956,27 +864,7 @@ TEST_CASE("restart after rename publication preserves both readable instruments"
     const fs::path root = fs::path(f.ws) / "instruments";
     const auto manifest = read_text((root / "first/first.caliper.toml").string());
     const auto blueprint = read_text((root / "first/first.blueprint.toml").string());
-#ifdef __APPLE__
-    int changes = 0;
-    std::string warning;
-    SessionOptions options;
-    options.on_instruments_changed = [&] { ++changes; };
-    options.on_instrument_warning = [&](const std::string& message) { warning = message; };
-    f.reopen(std::move(options));
-    // An immutable source stops the real rename at its second directory move.
-    REQUIRE(::chflags((root / "first").c_str(), UF_IMMUTABLE) == 0);
-    const auto result = invoke(*f.s, "instrument.rename", {{"id", "first"}, {"to", "second"}});
-    REQUIRE(::chflags((root / "first").c_str(), 0) == 0);
-    REQUIRE(result.error.code == "instrument.write_failed");
-    CHECK(changes == 1);
-    CHECK(warning.find("published second") != std::string::npos);
-    CHECK(warning.find("could not remove first") != std::string::npos);
-#else
-    // Recreate the same on-disk state using the actual published destination.
-    ok(*f.s, "instrument.rename", {{"id", "first"}, {"to", "second"}});
-    write_text((root / "first/first.caliper.toml").string(), manifest);
-    write_text((root / "first/first.blueprint.toml").string(), blueprint);
-#endif
+    interrupt_rename(f.s, f.ws, manifest, blueprint);
     write_text((root / ".staging/other/note").string(), "user file");
     const auto user_stage = root / ".staging/caliper-0123456789abcdef0123456789abcdef";
     write_text((user_stage / "note").string(), "user file");
@@ -993,31 +881,6 @@ TEST_CASE("restart after rename publication preserves both readable instruments"
     CHECK(read_text((root / ".staging/other/note").string()) == "user file");
 }
 
-#ifndef _WIN32
-TEST_CASE("saved instrument operations refuse a linked folder or manifest") {
-    Fixture f("instrument-links");
-    ok(*f.s, "blueprint.new", {{"title", "Local"}});
-    ok(*f.s, "instrument.save", {{"id", "local"}});
-    const fs::path folder = fs::path(f.ws) / "instruments/local";
-    const fs::path external = fs::path(f.outside) / "original.toml";
-    const auto text = read_text((folder / "local.caliper.toml").string());
-    write_text(external.string(), text);
-    fs::remove(folder / "local.caliper.toml");
-    fs::create_symlink(external, folder / "local.caliper.toml");
-    CHECK(err(*f.s, "instrument.save", {{"id", "local"}, {"overwrite", true}}) == "instrument.write_failed");
-    CHECK(err(*f.s, "instrument.save", {{"id", "another"}}) == "instrument.write_failed");
-    fs::remove(folder / "local.caliper.toml");
-    fs::create_directory_symlink(f.outside, folder.parent_path() / "linked");
-    CHECK(err(*f.s, "instrument.save", {{"id", "another"}}) == "instrument.write_failed");
-    fs::remove(folder.parent_path() / "linked");
-    write_text((folder / "local.caliper.toml").string(), text);
-    fs::remove(folder.parent_path() / ".staging");  // The initial save used this empty staging folder.
-    fs::create_directory_symlink(f.outside, folder.parent_path() / ".staging");
-    CHECK(err(*f.s, "instrument.copy", {{"from", "local"}, {"id", "another"}}) == "instrument.write_failed");
-    CHECK_FALSE(fs::exists(folder.parent_path() / "another"));
-    CHECK(read_text(external.string()) == text);
-}
-#endif
 
 TEST_CASE("instrument.save writes the manifest id the caller names, and an overwrite keeps it") {
     Fixture f("manifest-id");
@@ -1104,7 +967,7 @@ TEST_CASE("the journal records the session, and a replay rebuilds the open bluep
     f.s->close();
     CHECK(invoke(*f.s, "blueprint.get").error.code == "command.shutdown");
 
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.message);
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == expected);
@@ -1145,7 +1008,7 @@ TEST_CASE("the journal keeps the orbit that camera.save saved, and a replay need
     CHECK(saw);
     f.s->set_host(nullptr);
     f.s->close();
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.message);
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == expected);
@@ -1255,7 +1118,7 @@ TEST_CASE("a dry run and an edit that changes nothing leave no trace in the hist
     // Replay still gives the open blueprint.
     const blueprint::Blueprint expected = f.s->open_blueprint()->blueprint;
     f.s->close();
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE(replay.error.ok());
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == expected);
@@ -1746,7 +1609,7 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         write_text(f.ws + "/" + path, blueprint::to_toml(parse_fixture("minimal.blueprint.toml")));
         expected_code.clear();
     }
-    auto opened = Session::open(f.ws, options);
+    auto opened = Session::open(caliper_test::format_checks, f.ws, options);
     REQUIRE(opened.session);
     if (!expected_code.empty()) {
         REQUIRE(!problems.empty());

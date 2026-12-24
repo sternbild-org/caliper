@@ -13,6 +13,8 @@ from threading import Event, Thread
 
 # Caliper App builds one native graphics backend per desktop platform.
 _RENDERER = {"darwin": "metal", "linux": "vulkan"}
+# Only the Linux producer accepts CUDA tensors.
+has_cuda_producer = sys.platform == "linux"
 MODEL_MODULES = ("torchvision", "caliper._netio")
 PROGRAM_MODULES = (*MODEL_MODULES, "caliper._producer", "numpy")
 

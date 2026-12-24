@@ -39,6 +39,7 @@ struct TabRowInput {
     bool file_actions = false;       // the menu of a tab
     bool new_instrument = false;     // the plus at the end of the row
     const std::set<std::string>* read_only = nullptr;   // the instruments whose menu has no Rename and no Remove
+    const char* new_instrument_key = "";   // the key of the plus on this platform, empty where it has none
 };
 
 struct TabRowRequest {

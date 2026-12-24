@@ -9,6 +9,8 @@
 #include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
+#include "app/platform/desktop.h"
+#include "app/platform/desktop_menu.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stop_request.h"
@@ -28,6 +30,7 @@
 #include <cstdlib>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,25 +44,17 @@
 #include "core/platform/device_query.h"
 #include "core/session/runner_commands.h"
 #include "core/session/session.h"
+#include "core/source_gate.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/stroke_evidence.h"
+#include "runtime/interface_engine/ui_vm.h"
 #include "runtime/loading/loading_run.h"
 #include <caliper/embed.h>
 #include <cstddef>
-#include <filesystem>
-#include <optional>
-#endif
-#if defined(__APPLE__)
-#include "app/platform/desktop_menu.h"
-#include <memory>
-#include <sys/resource.h>
-#endif
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
-#include "core/source_gate.h"
-#include "runtime/blueprint_runtime/stroke_evidence.h"
-#include "runtime/interface_engine/ui_vm.h"
-#include "runtime/live/live_net_source.h"
 #include <cstring>
+#include <filesystem>
 #include <nlohmann/json.hpp>
+#include <optional>
 #endif
 
 namespace caliper_app {
@@ -106,13 +101,11 @@ struct CaliperApp::FrameTrace {
 
 void CaliperApp::run(const caliper_host::StopRequest& stop) {
     FrameTrace trace;
-#ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
     if (!hidden_) {
         menu = std::make_unique<caliper_host::DesktopMenu>(window_,
             [this](auto action) { return desktop_menu_enabled(action); });
     }
-#endif
     // Dev hook: CALIPER_EXIT_AFTER=<seconds> requests a NORMAL window
     // close after N seconds — exercising the full teardown path
     // (on_cleanup, dlclose policy, renderer/context destruction) that
@@ -202,15 +195,13 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         providers_.refresh_retention(program_host_);
         program_host_.pump(program_link_, session_->session());
 #endif
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER
         if (!pending_mnist_session_.empty()) {
             // A save prompt can outlive the selection on the Live page.
             if (page_ == AppPage::Live && pending_mnist_session_ == live_.status().session &&
                 can_open_live_mnist()) {
-                caliper_live::StreamUrl url;
-                std::string why;
-                if (caliper_live::parse_stream_url(live_url_, &url, &why))
-                    launch_builtin_demo_now("mnist", "class_separation", url.ws_url + "&session=" + pending_mnist_session_);
+                const auto url = caliper_host::session_link(live_url_, pending_mnist_session_);
+                if (!url.empty()) launch_builtin_demo_now("mnist", "class_separation", url);
             }
             pending_mnist_session_.clear();
         }
@@ -290,19 +281,12 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             if (!hidden_) pointer_.before_poll(ImGui::GetIO());
             glfwPollEvents();
             if (frame_log_.on()) trace.current.poll_ms = frame_log_.now_ms() - poll0;
-#ifdef __APPLE__
             if (menu) menu->dispatch();
-#endif
             // Hidden tests supply input at the same point as native callbacks.
-#ifdef __APPLE__
             if (frame_log_.on() && !trace.current.phase.empty()) {
-                struct rusage cpu{};
-                if (getrusage(RUSAGE_SELF, &cpu) == 0)
-                    trace.current.cpu_us = (cpu.ru_utime.tv_sec + cpu.ru_stime.tv_sec) * 1000000LL +
-                                          cpu.ru_utime.tv_usec + cpu.ru_stime.tv_usec;
+                trace.current.cpu_us = caliper_host::process_cpu_us();
                 trace.current.input_ns = caliper_load::now();
             }
-#endif
             if (ui_driver_) feed_ui_driver();
             if (blueprint_ui_) feed_blueprint_ui();
         });
@@ -558,14 +542,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             // for the driver), else the in-app dialog.
             if (!folder_chooser_) folder_chooser_ = caliper_host::native_folder_chooser(window_, hidden_);
             ctx.choose_folder = folder_chooser_;
-#ifdef __APPLE__
-            // Show in Finder in a row's menu; a hidden app opens no Finder
-            // window and only says it in the Event Log.
-            ctx.show_in_finder = [this](const std::string& folder) {
+            ctx.show_in_finder = caliper_host::folder_reveal(hidden_, [this](const std::string& folder) {
                 landing_.log("show in finder", home_relative(folder));
-                if (!hidden_) caliper_host::reveal_in_finder(folder);
-            };
-#endif
+            });
 #if CALIPER_WITH_BUILDER
             save_prompt_.instruments.bind(ctx, *session_, save_prompt_);
             ctx.agent_settings = [this] { agent_settings_.set_open(true); };
@@ -722,7 +701,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
         renderer_->render(dw, dh);
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+#if CALIPER_WITH_BUILDER
         if (frame_log_.on() && !trace.current.phase.empty())
             trace.current.pen = pen_frame(trace, window_frame ? window_frame->page.get() : nullptr,
                                           dw, dh, caliper_load::now());
@@ -776,7 +755,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
     }
 }
 
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+#if CALIPER_WITH_BUILDER
 // Only the input of an installed replay identifies what this draw used.
 // The worker and the catalog can already contain a different evaluation.
 std::string CaliperApp::pen_frame(const FrameTrace& trace, const caliper_builder::PageFrame* page,
@@ -881,8 +860,8 @@ void CaliperApp::start_frame_log() {
     // (shell/frame_log.h, log_frame()), for a person who records a stall.
     if (const char* fl = std::getenv(caliper_env::kFrameLog); fl && *fl) {
         std::string header = kFrameLogHeader;
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
-        const char* shots = std::getenv(caliper_env::kTestBlueprintUiShots);
+#if CALIPER_WITH_BUILDER
+        const char* shots = caliper_host::pen_trace_directory();
         if (blueprint_ui_ && blueprint_ui_->records_pen() && shots && *shots) {
             pen_dir_ = shots;
             header += "\tpen";
