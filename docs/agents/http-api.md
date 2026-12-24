@@ -218,7 +218,16 @@ If a library launch returns HTTP `409` with `{"error":"The previous instrument p
 
 ### `GET /v0/capture.png`
 
-Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. The API token for scripts permits an instrument capture only. Each other client receives only the instrument content. The image excludes the jobs tray, Activity, chat and approval cards. If no instrument is visible, the image has only the background color.
+Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. Each other client receives only the content of the page, and this includes a script with the API token. The image excludes the page bar, the status bar, the jobs tray, Activity, chat and approval cards. The rest of the image has the background color.
+
+| Page | Content in the Image |
+|---|---|
+| Landing screen | None |
+| Live page | The views of the attached script, their tabs and the details of the selection |
+| Blueprint page | The panels and controls. In build mode, the canvas or the graph |
+| Instrument page | The windows of the instrument |
+
+The image excludes the loading cover of the page and the focus frame of a panel.
 
 - In the app window, the PNG has the framebuffer resolution. Metal and Linux Vulkan support window capture, including hidden windows ([`--hidden`](../reference/cli.md#hidden-window)). Capture answers 501 with the reason if the renderer lacks window capture support.
 - In windowless mode, the PNG has the size set by `caliper shot --size` (1600 by 1000 by default).

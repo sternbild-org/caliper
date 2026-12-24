@@ -27,6 +27,9 @@ struct UiReplayCapture {
     std::vector<const ImDrawList*> controls;
 };
 
+// Whether a draw callback only sets the state of the renderer, such as the filter of the next images.
+bool sets_renderer_state(ImDrawCallback callback);
+
 class UiPieceReplay {
 public:
     // Display controls sit above the piece and below the host popup windows.
