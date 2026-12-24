@@ -959,6 +959,8 @@ TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker li
     caliper_core_shutdown(core);
 }
 
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the superseded read retired") {
     std::string no_gpu;
     CaliperCore* core = offscreen_core(128, 128, &no_gpu);
@@ -1191,6 +1193,7 @@ TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the s
     caliper_core_shutdown(core);
     caliper_live_client_close(c);
 }
+#endif  // CALIPER_HAVE_DRAW
 
 TEST_CASE("live/series+histogram: one never-claimed slot copied at apply; histogram range from stats") {
     std::string no_gpu;

@@ -671,16 +671,18 @@ if(APPLE)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
     set_source_files_properties(interface/gfx/gfx_layer.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene)
     # The scene view's rows: scenes from wire protocol 3.2 messages, applied to the live views'
     # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp
-        ${CALIPER_SCENE_VIEW_SOURCES})
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_net)
-    target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-    set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp PROPERTIES
-        COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+    # A scene view draws its shapes with the library pieces, which only a build with the builder part has.
+    if(CALIPER_WITH_BUILDER)
+        target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp
+            ${CALIPER_SCENE_VIEW_SOURCES})
+        target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene caliper_net)
+        target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+        set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp PROPERTIES
+            COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+        set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+    endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_colormap.cpp)
@@ -927,7 +929,9 @@ set_tests_properties(caliper_live_views_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_C
 
 # caliper_gfx_views_tests — the graphics suite's rows of the live views drawn by an offscreen core
 # (tests/interface/gfx/gfx_points_view.mm), with saved PNG references under tests/match_references.
-# Labelled gfx with caliper_gfx_tests.
+# Labelled gfx with caliper_gfx_tests. The points view draws with the library pieces, which only a build with
+# the builder part has.
+if(CALIPER_WITH_BUILDER)
 add_executable(caliper_gfx_views_tests interface/gfx/gfx_points_view.mm)
 target_link_libraries(caliper_gfx_views_tests PRIVATE caliper_test_support libcaliper caliper::sdk)
 target_include_directories(caliper_gfx_views_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
@@ -939,6 +943,7 @@ set_source_files_properties(interface/gfx/gfx_points_view.mm PROPERTIES COMPILE_
 add_test(NAME caliper_gfx_views_tests COMMAND caliper_gfx_views_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 25 RESOURCE_LOCK gpu ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_views_tests;CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
+endif()
 endif()  # APPLE (live tests)
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
@@ -1271,7 +1276,8 @@ unset(_cpp_probe_extra)
 foreach(_mixed_test caliper_ui_tests caliper_ui_soak_tests)
     caliper_nightly_cases(${_mixed_test})
 endforeach()
-if(APPLE)
+# Each nightly case of the two graphics programs draws with the library pieces.
+if(APPLE AND CALIPER_WITH_BUILDER)
     caliper_nightly_cases(caliper_gfx_tests)
     caliper_nightly_cases(caliper_gfx_views_tests)
 endif()
