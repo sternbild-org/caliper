@@ -548,16 +548,21 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
             def final_decision_boundary_ready():
                 data = s.call("panel_data", {"panel": panel}).get("data") or {}
                 tensor = data.get("tensors", {}).get("eval_result")
-                return (data.get("states", {}).get("flip_alpha", -1) >= -.25
-                        and tensor is not None and tensor.get("shape") == [1, 795])
+                # The instrument keeps the results of the visit before this one, thus the stored scan and the reply
+                # must both name the final step.
+                scan = data.get("states", {}).get("flip_scan") or []
+                return (len(scan) > 1 and scan[1].split()[0] == "400"
+                        and tensor is not None and tensor.get("shape") == [1, 795]
+                        and tensor_value(data, "eval_result")[1][0] == 400)
             s.until("Decision Boundary sweep and live scores", final_decision_boundary_ready, 90)
         spatial = None
         if name == "spatial_robustness":
             s.call("cursor_set", {"live": True})
             spatial = wait_spatial_measurements(s, 400)
         if name == "digit_occlusion":
-            s.until(f"{name} complete scan", lambda: s.call("state_get", {"ids": ["completed"]})
-                    ["states"][0]["value"] == 23 * 23, 180)
+            # As above, a complete scan of the visit before is still in the states.
+            s.until(f"{name} complete scan", lambda: {item["id"]: item["value"] for item in s.call(
+                "state_get", {"ids": ["completed", "score_step"]})["states"]} == {"completed": 23 * 23, "score_step": 400}, 180)
         if name == "class_separation":
             def final_accuracy_ready():
                 cursor = s.call("cursor_get", {})
