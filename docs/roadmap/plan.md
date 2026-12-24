@@ -95,7 +95,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 23 December 2026 the list has 45 inputs. Eight inputs are done, 14 have a component table, 21 wait for a read after another item, and two stay whole. The component tables hold 117 rows.
+        On 24 December 2026 the list has 49 inputs. Eight inputs are done, 19 have a component table, 17 wait for a read and five stay whole. The component tables hold 201 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -384,29 +384,150 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
 
+**`src/protocol/net/ws.cpp`**
+
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| WebSocket URL | `ws_url` | None | Any | Move |
+| HTTP Upgrade Codec | `ws_handshake` | None | Any | Move |
+| WebSocket Frame Codec | `ws_frame` | None | Any | Move |
+| Socket Poll | `ws_poll` | Wake socket | Caller. Another thread can signal the socket. | Move |
+| WebSocket Output | `ws_output` | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
+| HTTP Exchange | `ws_exchange` | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
+| WebSocket Reader | `ws_reader` | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
+| WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
+| WebSocket Client | `ws_client` | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
+| WebSocket Server | `ws_server` | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
+
+The client and server each have a header. Callers include the header of each endpoint that they use. Both headers include `ws.h`, which keeps the common values, options and events.
+
+The connection controls setup and shutdown for both endpoints. It gives both paths one operation for excess bytes after Open. The frame codec supplies one length encoder for ordinary frames and frames with a prefix.
+
+**`src/cli/cli_demo.cpp`**
+
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Demo Catalog | `demo_catalog` | None | Caller | Move |
+| Demo Requirements | `demo_requirements` | None | Caller | Move |
+| Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
+| Demo Receipt | `demo_receipt` | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
+| Demo Checkout | `demo_checkout` | Repository and verified revision | Caller | Owner First |
+| Demo Environment | `demo_environment` | Interpreter and packages of one demo | Caller | Owner First |
+| Demo Downloads | `demo_downloads`, `demo_download.py` | Model files and result of each transfer | Caller and child process | Owner First |
+| Demo Status | `demo_status` | None | Caller | Move |
+| Demo Report | `demo_report` | None | Caller | Move |
+| Demo Installation | `demo_install` | Sequence of operations and result for each demo | Caller | Owner First |
+| Demo Command | `cli_demo` | Options for one call | Caliper CLI | Center |
+
+Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks the launch requirements separately. Demo Folder distinguishes a new installation from an update in place.
+
+Demo Checkout and Demo Environment each supply one operation for both installation and update. The build embeds `demo_download.py`. The Settings worker calls Demo Installation directly.
+
+**`sdk/python/caliper/agent/loop.py`**
+
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Context Estimate | `_context_estimate.py`, `test_context_estimate.py` | Immutable request size | Any | Move |
+| Provider Errors | `_provider_errors.py`, `test_provider_errors.py` | None | Any | Move |
+| Turn History | `_turn_history.py`, `test_turn_history.py` | None | Any | Move |
+| Turn Usage | `_turn_usage.py`, `test_turn_usage.py` | Request counts, token totals and entries for each request | Event loop | Owner First |
+| Session State | `_session_state.py`, `test_session_state.py` | Settings, history, turn number, review mode, strict mode and inline chat options | Event loop | Owner First |
+| Request Context | `_request_context.py`, `test_request_context.py` | Pending size and last measured prompt | Event loop | Owner First |
+| Pane Events | `_pane_events.py`, `test_pane_events.py` | Reported and open calls, request visibility and reply text flag | Event loop | Owner First |
+| Model Request | `_model_request.py`, `test_model_request.py` | Decision for each attempt. The request borrows the session and provider. | Event loop | Owner First |
+| Tool Result | `_tool_result.py`, `test_tool_result.py` | None. The pane closes each call. | Event loop | Move |
+| Tool Review | `_tool_review.py`, `test_tool_review.py` | Review reply and original text for each approval | Event loop | Owner First |
+| Inline Chat Turn | `_inline_turn.py`, `test_inline_turn.py` | Edit names, transfer to side chat and limit result | Event loop | Owner First |
+| Agent Graph | `_agent_graph.py`, `test_agent_graph.py` | None. The sidecar keeps the graph cache and banner setting. | Caller | Move |
+| Prompt Turn | `loop.py`, `test_loop.py` | Active task, graph run, cancellation request and command group | Event loop | Center |
+
+Package code and tests import each internal name directly from its module. Each name in the documentation or in a public import stays available from its present module. `TurnRunner` stays in `loop.py`.
+
+The agent keeps the sessions and graph cache in `agent.py`. The graph takes the turn as an argument and needs no import from the runner. The tests stay in `src/agent/sidecar/tests/`.
+
+**`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
+
+| Component | Files | State It Owns | Thread | Step | Status |
+|---|---|---|---|---|---|
+| Device Messages | `vulkan_messages` | Messages that the log sent | Frame | Move | Later |
+| Image Barrier | `vulkan_image_barrier` | None | Caller | Move | Later |
+| Buffer Allocation | `vulkan_buffer` | Buffer, memory, capacity and mapping | Frame | Move | Later |
+| Frame Statistics | `vulkan_frame_stats` | Samples, clock and counters | Frame | Owner First | Later |
+| Device | `vulkan_context_win` | Instance, adapter, queue, device properties, capabilities and device pair | Frame | Owner First | Later |
+| Allocation Imports | `vulkan_imports_win` | Imported buffers, duplicate handles and next allocation ID | Frame | Move | Later |
+| Deferred Releases | `vulkan_releases` | Last fence, releases per fence and imports that wait for a fence | Frame | Owner First | Later |
+| Frame Timeline | `vulkan_frame_timeline_win` | Frame signal, its export, frame count, pending waits and last update | Frame | Owner First | Later |
+| Command Pool | `vulkan_commands` | Command buffers and fence for one submission | Frame | Owner First | Later |
+| Colormap Pipeline | `vulkan_colormap` | Layouts, descriptor pool, global set and shared lookup buffer | Frame | Owner First | Later |
+| Texture Transfer | `vulkan_transfer_win` | Shared buffer, producer event, sequence, command lease, set and private lookup buffer for each texture | Frame | Owner First | Later |
+| Texture Images | `vulkan_textures_win` | Texture IDs, image pairs, layouts, mappings to public descriptors and upload storage | Frame | Owner First | Later |
+| Direct Image Update | `vulkan_direct_win` | Policy for direct updates and device failure flag | Frame | Owner First | Later |
+| Buffer Update | `vulkan_buffer_update` | Transfer result. The operation borrows the source range and destination. | Frame | Owner First | Later |
+| Swapchain | `vulkan_swapchain_win` | Surface, window data, frame indices and request for a rebuild | Frame | Owner First | Later |
+| Offscreen Target | `vulkan_canvas` | Pass, framebuffer, color image, readback storage and flag for a valid frame | Frame | Owner First | Later |
+| Vulkan Renderer | `vulkan_renderer_win` | Host attachment, ImGui pool, canvas mode, size, startup state and last device path | Frame | Center | Later |
+
+The suffix `_win` applies to the source file. The common headers omit the suffix and contain no Win32 types. Operations that need no OS interface go in `src/runtime/renderer/`. The Windows and Linux renderers have separate factories.
+
+**`src/app/builder/builder_graph.cpp`**
+
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Builder Port | `builder_port` | Default version counter | Caller | Move |
+| Session Builder Port | `session_builder_port` | Session reference and callbacks for availability, version and dimension names | Frame | Move |
+| Source List | `builder_sources` | Rows, filter, expanded keys, run limit switch and visible items | Frame | Move |
+| Edit Simulation | `builder_plan` | None. The simulation uses a copy of the blueprint. | Caller | Move |
+| Option Value | `builder_option_value` | None | Any | Move |
+| Pane Controls | `builder_controls` | None | Frame | Move |
+| Text Fields | `builder_fields` | Text buffer for each field with focus | Frame | Move |
+| Gesture | `builder_gesture` | Group prefix, count, current group and merge name | Frame | Move |
+| Item Rectangles | `builder_items` | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
+| Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
+| Pane Selection | `builder_selection` | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
+| Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
+| Piece Commands | `builder_pane_pieces` | Request and result until the dialog takes the result | Frame | Owner First |
+| Piece Dialog | `builder_piece_dialog` | Pin, action, fork name, editable files and manifest | Frame | Owner First |
+| Piece Dialog View | `builder_piece_dialog_draw` | None. The view returns each action to the dialog. | Frame | Owner First |
+| File Import | `builder_import` | Reply, new sources, loader names and refusals | Frame | Owner First |
+| Instrument Save | `builder_save` | Copy offer and pending reply for one document | Frame | Owner First |
+| Text Draft | `builder_draft` | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
+| Panel Bindings | `builder_bindings` | Choices for each panel slot and index | Frame | Owner First |
+| Source Transforms | `builder_transforms` | Intermediate shapes and note for the step that the editor clamps | Frame | Owner First |
+| Drop Planner | `builder_drop` | Plans for Add, each primitive and each drop target | Frame | Owner First |
+| Property Edits | `builder_properties` | Edit plan and request for a change of focus | Frame | Owner First |
+| Graph Selection | `node_editor_selection` | Selected keys, last node, focus link and next selection | Frame | Owner First |
+| Graph Edits | `builder_graph` | One pane edit with a selection or view request | Frame | Owner First |
+| Live Graph Commands | `builder_graph_live` | One live command from a control or state and a frame snapshot | Frame | Owner First |
+| Canvas Input | `builder_canvas_input` | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
+| Graph View | `builder_graph_view` | Node editor instance and live snapshot for one frame | Frame | Owner First |
+| Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
+| Palette | `builder_palette` | None. The palette returns the choice and pointer input. | Frame | Owner First |
+| Property Inspector | `builder_inspector` | Prompt hooks | Frame | Owner First |
+| Text Strip | `builder_text_strip` | None. The strip reports edits and scroll requests. | Frame | Owner First |
+| Pane View | `builder_pane_draw` | Metrics, look, layout rule and chat callback | Frame | Owner First |
+| Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
+
+This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
+
+The node editor keeps its contexts and camera. The pane sends each reply to the owner of the affected state. The center keeps all remaining member functions of `BuilderPane`.
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
 
-The first group made `builder_graph.cpp` and `cursor.cpp`, but their split is not complete. The first file holds member functions of a class from another file, and the header of the second has another name. The read of `builder_graph.cpp` covers each file with member functions of that class.
-
 | Input | Read Follows |
 |---|---|
 | `src/runtime/interface_engine/ui_imgui.cpp` | Platform Conditions |
-| `src/runtime/renderer/platform/vulkan_renderer_win.cpp` | Platform Conditions |
-| `src/cli/cli_demo.cpp` | Platform Conditions |
-| `src/protocol/net/ws.cpp` | Platform Conditions |
-| `src/compute/live/live_run.cpp` | Platform Conditions |
+| `src/compute/live/discovery.cpp` | Platform Conditions |
+| `src/compute/live/shared_source.h` | Platform Conditions |
+| `src/runtime/renderer/platform/linux_vulkan.cpp` | Platform Conditions |
 | `src/app/pages/landing_screen.cpp` | Platform Conditions |
 | `src/runtime/live/live_net_source.mm` | Metal and CUDA Adapters |
 | `src/runtime/blueprint_runtime/blueprint_runtime.cpp` | Frame Snapshot |
 | `src/app/builder/blueprint_page.cpp` | Frame Snapshot |
 | `src/app/builder/app_session.cpp` | Frame Snapshot |
-| `src/app/builder/builder_graph.cpp` | Frame Snapshot |
-| `src/core/session/cursor.cpp` | Frame Snapshot |
 | `web/wasm/src/main.cpp` | Frame Snapshot |
-| `src/core/commands/command_table.cpp` | Generated Command Surfaces |
-| `sdk/python/caliper/agent/loop.py` | Generated Command Surfaces |
+| `tools/registry_commands.py` | Generated Command Surfaces |
 | `src/app/builder/agent_settings.cpp` | Whole Publication |
 | `src/app/builder/approval_cards.cpp` | App Actions as Commands, then Control from Any Window |
 | `src/protocol/net/net_sender.cpp` | Whole Publication |
@@ -424,8 +545,9 @@ These inputs are one component each, and no row divides them:
 
 - **`src/core/blueprint/json_form.cpp`.** The JSON reader and the JSON writer of a blueprint share the same field rules.
 - **`src/runtime/interface_engine/ui_lint.cpp`.** The syntax visitors share one analysis.
-
-The full reads found no other input that is one component.
+- **`src/compute/live/live_run.cpp`.** One operation checks the shared memory control, claims a reader and transfers the mapping to it.
+- **`src/core/commands/command_table.cpp`.** One immutable table supplies the command names, schemas and JSON form.
+- **`src/core/session/cursor.cpp`.** One value type holds the time cursor and its operations on the retained steps.
 
 ### One Command Path
 
