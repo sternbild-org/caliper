@@ -434,7 +434,7 @@ TEST_CASE("probe scan: a new run before its first step drops the shown scan and 
     p.complete_first_scan(10, 11);
     p.frame();
     REQUIRE(p.backend.shows("Top-1 Change: 25.0%"));
-    p.input.run_state = "none";  // the state also shows while the same run reconnects
+    p.input.run_state = "none";  // the state of each new attachment until the script sends its controls
     p.frame();
     CHECK(p.backend.shows("Top-1 Change: 25.0%"));
     p.input.run = "second";
