@@ -17,6 +17,7 @@
 #include "../support/gpu_skip.h"
 
 #include <caliper/embed.h>
+#include <caliper/live_net.h>
 #include <caliper/live_views.h>
 
 #include "compute/live/live_clock.h"         // StampClock (network stamps into the viewer's clock)
@@ -1186,6 +1187,24 @@ TEST_CASE("live_views/points: slow and batched drags move the camera immediately
         CHECK(numbers() == batched_press);
         send(CALIPER_EVENT_MOUSE_MOVE, cx + 200.0f, cy, button, 0);
     }
+}
+
+TEST_CASE("audio readback reports no texture without a referral to the values call") {
+    Core c(0, 0, /*attach=*/false);
+    float sample = 0;
+    caliper_live::Snapshot audio;
+    audio.kind = CALIPER_LIVE_KIND_AUDIO;
+    audio.dtype = CALIPER_DT_F32;
+    audio.ndim = 2;
+    audio.shape[0] = audio.shape[1] = 1;  // One mono sample.
+    audio.sample_rate = CALIPER_NET_AUDIO_MIN_RATE_HZ;
+    audio.borrow_host(&sample, sizeof sample);
+    REQUIRE(caliper_live_views::audio_apply(c.core, "sound", audio, nullptr));
+
+    uint32_t pixel;
+    CHECK_FALSE(caliper_core_live_view_readback(c.core, "sound", &pixel, sizeof pixel));
+    CHECK(has(c.err(), "an audio view has no texture"));
+    CHECK_FALSE(has(c.err(), "caliper_core_live_view_values"));
 }
 
 TEST_CASE("live_views/gates: every refusal is specific; nothing is created") {
