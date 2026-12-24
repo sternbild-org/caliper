@@ -225,6 +225,7 @@ bool viewer_handshake(const std::string& url, std::string* role, std::string* wh
 struct TinyProducer {
     caliper_net::Client c;
     bool open = false, welcomed = false, closed = false;
+    std::string script = "tiny.py";
     int subscribes = 0;
     std::map<uint32_t, Json> subs;   // sub -> resolved data view
     uint64_t seq = 0;
@@ -246,7 +247,7 @@ struct TinyProducer {
                 open = true;
                 wire::Hello h;
                 h.role = CALIPER_NET_ROLE_PRODUCER;
-                h.session = wire::Identity{"tiny-producer", "tiny.py", 7, 1}.to_json();
+                h.session = wire::Identity{"tiny-producer", script, 7, 1}.to_json();
                 send(h);
             }
             if (e.type == T::Closed) closed = true;
@@ -1904,6 +1905,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // a fake producer streams into the app.
     if (const char* viewer = std::getenv(caliper_env::kTestViewerExe); viewer && *viewer) {
         TinyProducer prod;
+        prod.script = "run-" + person + ".py";   // a script can repeat the token in its name
         REQUIRE(prod.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person));
         while (!prod.welcomed && !prod.closed) prod.pump(10);
         REQUIRE(prod.welcomed);
@@ -1927,7 +1929,9 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         }
         const int code = v.wait();
         CHECK_MESSAGE(code == 0, v.text);
-        CHECK_MESSAGE(v.text.find("received session=tiny-producer ") != std::string::npos, v.text);
+        CHECK(v.text.find(person) == std::string::npos);
+        CHECK(v.text.find("received session=tiny-producer script=ws://127.0.0.1:" + std::to_string(port) + "/v3/stream ") !=
+              std::string::npos);
         const size_t at = v.text.find("received view=heat kind=heatmap updates=");
         REQUIRE_MESSAGE(at != std::string::npos, v.text);
         CHECK(std::atoi(v.text.c_str() + at + std::strlen("received view=heat kind=heatmap updates=")) > 0);

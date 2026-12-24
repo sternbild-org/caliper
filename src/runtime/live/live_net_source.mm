@@ -14,6 +14,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/caliper_versions.gen.h"
 #include "compute/live/audio_gate.h"
+#include "protocol/net/hub.h"
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
@@ -979,11 +980,7 @@ private:
     }
 
     // ---- the network thread ---------------------------------------------------------------------
-    bool contains_token(const std::string& text) const {
-        return text.find(url_.token) != std::string::npos ||
-               text.find("?" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos ||
-               text.find("&" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos;
-    }
+    bool contains_token(const std::string& text) const { return caliper_net::holds_token(text, url_.token); }
 
     void set_problem(const std::string& p) {
         std::lock_guard<std::mutex> g(mu_);

@@ -85,6 +85,8 @@ stop with Ctrl-C
 session clp-41222-9f03ab started (train.py, pid 41222)
 ```
 
+If the name of a script holds the token of the hub, the line reads `session change (private)`.
+
 With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
 
 ```text
