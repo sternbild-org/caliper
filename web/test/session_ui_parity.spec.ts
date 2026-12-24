@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { appSideMissing, recordParityMetrics, REPO, shotPath } from '../../tests/support/browser/util.js';
 import {
-  applySnapshot, capturePageFrame, comparePictures, MODULE_FILES, moreFrames, openSessionPage, pageStats, regionsOf, sideBySide,
+  applySnapshot, capturePageFrame, comparePictures, MODULE_FILES, openSessionPage, pageStats, regionsOf, sideBySide,
   sizeArea, summarize, WASM, withSessionPage, type Json,
 } from './session-page.js';
 
@@ -59,15 +59,21 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
     const st = await pageStats(page);
     await page.mouse.move(box.x + st.area[0] + x, box.y + st.area[1] + y, { steps });
   };
-  const click = async ({ x, y, shift }: { x: number; y: number; shift?: boolean }) => {
+  // The module reports input delivery after the draw. UiPieceInput keeps a separate batch for
+  // each host draw and never merges motion across a press. Finish a suspended draw before capture.
+  const deliver = async (panel: string, event: 'inputPointer' | 'inputButtons', send: () => Promise<void>) => {
+    const before = await page.evaluate(key => (globalThis as any).M.caliperStats[key], event);
+    await send();
+    await page.waitForFunction(({ before, event, panel }) => {
+      const stats = (globalThis as any).M.caliperStats;
+      const ui = JSON.parse(stats.page).uiPieces[panel];
+      return stats[event] > before && ui && !ui.running;
+    }, { before, event, panel });
+  };
+  const click = async ({ x, y }: { x: number; y: number }) => {
     await move(x, y);
-    await moreFrames(page, 1);
-    if (shift) await page.keyboard.down('Shift');
     await page.mouse.down();
-    await moreFrames(page, 1);
     await page.mouse.up();
-    await moreFrames(page, 1);
-    if (shift) await page.keyboard.up('Shift');
   };
   const waitStates = async (panel: string, states: Json) => {
     await expect.poll(async () => {
@@ -79,8 +85,10 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
   };
   const interaction = async () => {
     const { actions, after_states: state, panel_id: panel } = report.interaction;
+    if (actions.pad_click.shift) await page.keyboard.down('Shift');
     await click(actions.pad_click);
     await waitStates(panel, { pad_x: state.pad_x, pad_y: state.pad_y, pad_clicks: state.pad_clicks, pad_shift: state.pad_shift });
+    if (actions.pad_click.shift) await page.keyboard.up('Shift');
     await move(actions.pad_wheel.x, actions.pad_wheel.y);
     await page.mouse.wheel(0, -Math.round(actions.pad_wheel.delta * 100));
     await waitStates(panel, { pad_wheel: state.pad_wheel });
@@ -94,10 +102,8 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
     await click(actions.oval_click);
     await waitStates(panel, { selected_id: state.selected_id });
     const drag = actions.handle_drag;
-    await move(drag.start_x, drag.start_y);
-    await moreFrames(page, 2);
-    await page.mouse.down();
-    await moreFrames(page, 2);
+    await deliver(panel, 'inputPointer', () => move(drag.start_x, drag.start_y));
+    await deliver(panel, 'inputButtons', () => page.mouse.down());
     await move(drag.end_x, drag.end_y, 5);
     await waitStates(panel, { handle_x: state.handle_x, handle_y: state.handle_y });
     await page.mouse.up();
@@ -135,8 +141,8 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
       return s.covered === false && ui?.errorCard === errorCard && (errorCard || ui.canvasPrimitivesDrawn > 0);
     }, { panel, errorCard: Boolean(k.error) });
     if (k.act) await k.act();
-    await page.mouse.move(1, 1);
-    await moreFrames(page, 4);
+    if (k.states) await waitStates(panel, k.states);
+    await deliver(panel, 'inputPointer', () => page.mouse.move(1, 1));
     const { web, stats: st } = await capturePageFrame(page, { panel }, W, H);
     if (k.states) expect(st.states, `${k.name}: local states match the app`).toEqual(k.states);
     const ui = st.uiPieces[panel];

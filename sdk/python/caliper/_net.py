@@ -2236,8 +2236,6 @@ class NetServer:
     def _end(self, reason, message="", *, abort=False):
         _close_admission(self)
         with self._end_lock:
-            if self.closed:
-                return
             first = self._end_reason is None
             if first:
                 self._end_reason, self._end_message = reason, message

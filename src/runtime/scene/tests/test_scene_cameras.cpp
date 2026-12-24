@@ -98,7 +98,7 @@ TEST_CASE("the azimuth convention: +y up puts 0 on +x and 90 on +z; +z up puts 9
     CHECK(near(orbit_eye(o), {1, 0, 0}));
     o.azimuth = deg(90);
     CHECK(near(orbit_eye(o), {0, -1, 0}));
-    // The points view's eye (live_views_draw.cpp, eye_of) for its defaults.
+    // Eye position at the default azimuth and elevation.
     Orbit pv;
     pv.distance = 3;
     const double ce = std::cos(kDefaultElevation), se = std::sin(kDefaultElevation);

@@ -76,6 +76,7 @@ return {
                 empty_region = #(region.points or {}) < 3
                 state.set("region_points", #(region.points or {}))
                 state.set("region_active", region.active == true)
+                if region.cancelled then state.set("cancelled", true) end
                 local expected: {boolean} = {false, false, false}
                 ${reference}
                 for i = 1, 3 do state.set("expected_" .. tostring(i), expected[i]) end
@@ -146,7 +147,7 @@ return {
     end,
 }`;
   const id = 'gpu_marks';
-  const states = { reference_count: 0, front: '', side: '', region_points: 0, region_active: false,
+  const states = { reference_count: 0, front: '', side: '', region_points: 0, region_active: false, cancelled: false,
     copy_version: 0, copy_1: false, copy_2: false, copy_3: false, expected_1: false, expected_2: false, expected_3: false };
   const blueprint = { caliper_blueprint: 4, instrument: { title: 'GPU Mark Selection' },
     panel: [{ id, primitive: 'ui', title: 'Million Point Selection' }], layout: id,
@@ -234,36 +235,40 @@ return {
   }, PAGE_CANVAS);
   const polygon = [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96], [0.04, 0.04]];
   await page.mouse.move(rect.x + polygon[0][0] * rect.w, rect.y + polygon[0][1] * rect.h);
-  await page.mouse.down();
-  for (const [x, y] of polygon.slice(1)) {
-    await page.mouse.move(rect.x + x * rect.w, rect.y + y * rect.h);
-    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
-  }
+  const trace = async (vertices: number[][]) => {
+    // The press anchors the polygon. Each corner must reach the script before the next move can replace it.
+    for (const [i, [x, y]] of vertices.entries()) {
+      if (i === 0) await page.mouse.down();
+      else await page.mouse.move(rect.x + x * rect.w, rect.y + y * rect.h);
+      await page.waitForFunction(points => {
+        const { states } = (window as any).caliperBlueprint.debugState().page;
+        return states.region_active && states.region_points === points;
+      }, i + 1);
+    }
+  };
+  await trace(polygon);
   await page.mouse.up();
-  const waitForCopy = async (selectedCount: number) => {
-    await expect.poll(() => page.evaluate(expectedCount => {
+  const waitForCopy = async (expectedCount: number, cancelled = false) => {
+    await expect.poll(() => page.evaluate(({ expectedCount, cancelled }) => {
       const facts = (window as any).caliperBlueprint.debugState().page;
       const mask = facts.uiPieces.gpu_marks.pickMasks?.manifold;
       const { states: state } = facts;
-      return mask && mask.count === expectedCount && mask.version === mask.snapshotVersion &&
+      return !state.region_active && state.cancelled === cancelled && mask &&
+        mask.count === expectedCount && mask.version === mask.snapshotVersion &&
         state.copy_version >= mask.selectionVersion &&
         [state.expected_1, state.expected_2, state.expected_3].every((selected: boolean, i: number) =>
           selected === state[`copy_${i + 1}`]);
-    }, selectedCount)).toBe(true);
+    }, { expectedCount, cancelled })).toBe(true);
   };
   await waitForCopy(count);
   // Clear the selection and hold the empty state, then cancel a replacement lasso.
   await page.mouse.down();
   await page.mouse.up();
   await waitForCopy(0);
-  await page.mouse.down();
-  for (const [x, y] of polygon.slice(1, 3)) {
-    await page.mouse.move(rect.x + x * rect.w, rect.y + y * rect.h);
-    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
-  }
+  await trace(polygon.slice(0, 3));
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await waitForCopy(0);
+  await waitForCopy(0, true);
   const { frames, finalMask } = await page.evaluate(() => {
     const w = window as any;
     w.gpuMarkRecord = false;

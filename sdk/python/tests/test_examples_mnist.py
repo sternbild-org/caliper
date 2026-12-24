@@ -156,7 +156,7 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
 
 
 def _run_cuda_mnist(case):
-    """Run in the model process, where we can check the mappings before interpreter exit."""
+    """Run in the model process, where we can check the publications before interpreter exit."""
     import os
 
     import torch
@@ -168,19 +168,17 @@ def _run_cuda_mnist(case):
     from caliper.examples import mnist
 
     names = set(_PROBE_INPUTS)
-    addresses = {}
+    published = set()
     publish = _publish._publish_many
-
-    def memory_type(ptr):
-        return driver.cuPointerGetAttribute(driver.CUpointer_attribute.CU_POINTER_ATTRIBUTE_MEMORY_TYPE, ptr)
 
     def observe(values, **kwargs):
         publish(values, **kwargs)
         for name in names.intersection(values):
-            tensor = _publish._resolve(name)
-            ptr = tensor.data_ptr()
-            assert addresses.setdefault(name, ptr) == ptr
-            assert memory_type(ptr) == (driver.CUresult.CUDA_SUCCESS, driver.CUmemorytype.CU_MEMORYTYPE_HOST)
+            # The programs read the memory of the default allocator.
+            assert driver.cuPointerGetAttribute(
+                driver.CUpointer_attribute.CU_POINTER_ATTRIBUTE_MEMORY_TYPE, _publish._resolve(name).data_ptr()
+            ) == (driver.CUresult.CUDA_SUCCESS, driver.CUmemorytype.CU_MEMORYTYPE_DEVICE)
+            published.add(name)
         if names <= values.keys():
             assert torch.isnan(values["robust.draws"]).all()
             if case == "pace":
@@ -218,10 +216,7 @@ def _run_cuda_mnist(case):
     assert caliper._server is None
     assert not caliper._CTL.actions
     assert all(_publish._resolve(name) is None for name in names)
-    assert addresses.keys() == set(_PROBE_INPUTS)
-    # The CUDA driver still recognizes retired pages until the owner unregisters them.
-    for name, ptr in addresses.items():
-        assert memory_type(ptr)[0] == driver.CUresult.CUDA_ERROR_INVALID_VALUE, name
+    assert published == set(_PROBE_INPUTS)
 
 
 @pytest.fixture

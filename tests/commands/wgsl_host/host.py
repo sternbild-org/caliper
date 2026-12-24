@@ -175,27 +175,28 @@ def run_set(entries, controls):
         raise ValueError(f"The control gives no report for {missing}")
 
 
-def run_cases(entries, cases):
-    # A buffer is a list of words, or the count of its zero words. A number with a
-    # decimal point is an f32, and each other number is an integer modulo 2^32.
-    def words(buffer):
-        return [0] * buffer if isinstance(buffer, int) else buffer
+# In expected.json, a buffer is a list of words, or the count of its zero words. A number with a
+# decimal point is an f32, and each other number is an integer modulo 2^32.
+def words(buffer):
+    return [0] * buffer if isinstance(buffer, int) else buffer
 
-    def pack(word):
-        return struct.pack("<f", word) if isinstance(word, float) else struct.pack("<I", word % (1 << 32))
 
-    def agrees(want, got):
-        # WGSL permits an error of 2^-11 for sin and cos, and tan is their
-        # quotient. No other function of the set may have a larger error.
-        if isinstance(want, float):
-            return abs(struct.unpack("<f", got)[0] - want) <= 2**-10 * max(1, abs(want))
-        return pack(want) == got
+def pack(word):
+    return struct.pack("<f", word) if isinstance(word, float) else struct.pack("<I", word % (1 << 32))
 
-    index = {name: i for i, (name, *_) in enumerate(entries)}
+
+def agrees(want, got):
+    # WGSL permits an error of 2^-11 for sin and cos, and tan is their
+    # quotient. No other function of the set may have a larger error.
+    if isinstance(want, float):
+        return abs(struct.unpack("<f", got)[0] - want) <= 2**-10 * max(1, abs(want))
+    return pack(want) == got
+
+
+def run_cases(run, cases):
     for name, case in cases.items():
-        i = index[name]
         before = [words(buffer) for buffer in case["before"]]
-        result = execute("checked", i, entries[i][1], [b"".join(map(pack, b)) for b in before], case["groups"])
+        result = run(name, [b"".join(map(pack, b)) for b in before], case["groups"])
         for j, after in enumerate(result):
             want = case["after"].get(str(j), before[j])
             for k, (x, y) in enumerate(zip(want, struct.iter_unpack("4s", after), strict=True)):
@@ -213,5 +214,6 @@ if __name__ == "__main__":
     entries = list(translate(library))
     print(f"Read the text of {len(entries)} programs", flush=True)
     compile_host(entries)
-    run_cases(entries, expected["cases"])
+    index = {name: (i, threads) for i, (name, threads, *_) in enumerate(entries)}
+    run_cases(lambda name, data, grid: execute("checked", *index[name], data, grid), expected["cases"])
     run_set(entries, expected["controls"])

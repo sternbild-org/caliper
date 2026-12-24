@@ -359,7 +359,7 @@ NB_MODULE(_producer, m) {
             caliper_producer_status s;
             {
                 nb::gil_scoped_release unlocked;   // the training thread runs meanwhile
-                s = caliper_producer_prepare(nullptr, wgsl.data(), wgsl.size(), entry ? entry->c_str() : nullptr, &e);
+                s = prepare_program(wgsl, entry ? entry->c_str() : nullptr, &e);
             }
             const bool ok = s == CALIPER_PRODUCER_OK;
             caliper_producer_error_free(&e);
