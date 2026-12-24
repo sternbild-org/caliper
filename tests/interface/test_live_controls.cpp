@@ -1,6 +1,7 @@
 // Keep one run command on the frame thread with the real viewer and a
 // private link on stdin. The headless cases check the command results.
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "../support/api_start.h"
 #include "../support/gpu_skip.h"
 #include "../support/net_hub.h"
 #include "../support/test_proc.h"
@@ -29,7 +30,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     const std::string link = "http://127.0.0.1:" + std::to_string(hub.port()) +
                              "/private_path_fixture?token=" + kToken + "&session=clp-app\r\n";
     Proc app;
-    REQUIRE(app.start(exe, {"--hidden", "--url", "-", "--api", "--api-port", "0"},
+    REQUIRE(app.start(exe, caliper_test::with_api(dir, {"--hidden", "--url", "-"}),
                       {std::string(caliper_env::kDataDir) + "=" + (dir / "data").string(),
                        std::string(caliper_env::kUserInstrumentsDir) + "=" + (dir / "user").string(),
                        std::string(caliper_env::kTestUi) + "=state running;press pause;state paused"}, link));

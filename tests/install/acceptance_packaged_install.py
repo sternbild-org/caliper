@@ -59,6 +59,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SUPPORT = REPO_ROOT / "tests" / "support"
 sys.path.append(str(SUPPORT))
+from api_start import api_args
 from process_end import end_processes
 
 CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
@@ -1439,9 +1440,7 @@ def _step_mnist_and_finder_app(
             "--hidden",
             "--url",
             stream_url,
-            "--api",
-            "--api-port",
-            "0",
+            *api_args(tmp_dir / "api-token"),
             "--workspace",
             str(workspace_dir),
         ]

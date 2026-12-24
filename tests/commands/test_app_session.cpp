@@ -30,6 +30,7 @@
 #include "../support/probe_metadata.h"
 #include "../support/intervention_metadata.h"
 #ifndef _WIN32
+#include "../support/api_start.h"
 #include "../support/app_renderer.h"
 #include "../support/test_proc.h"
 #endif
@@ -2210,7 +2211,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     fs::create_directories(t.str("user-instruments"));
 
     Proc p;
-    REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--workspace", ws, "--api", "--api-port", "0"},
+    REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", instruments, "--workspace", ws}),
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", "CALIPER_COMMAND_SCRIPT=" + t.str("script.jsonl"),
                      "CALIPER_COMMAND_RESULTS=" + t.str("results.jsonl")}));

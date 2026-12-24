@@ -34,7 +34,6 @@ import json
 import math
 import os
 import re
-import secrets
 import shutil
 import signal
 import subprocess
@@ -51,6 +50,7 @@ from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from api_start import api_args
 from process_end import end_processes
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
@@ -251,17 +251,13 @@ class App:
         # The person's session token, in a file only its owner can read: the
         # app reads it (--api-token-file) and never prints it into the log.
         self.token_file = work / f"api-token-{label}"
-        self.token_file.unlink(missing_ok=True)
-        self.token = secrets.token_urlsafe(24)
-        fd = os.open(self.token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(self.token + "\n")
+        api = api_args(self.token_file)
+        self.token = self.token_file.read_text().strip()
         self.instrument_host = Path(a.app).resolve().with_name("caliper-instrument-host")
         budget.timeout(f"launch caliper ({label})")
         self.api_file.unlink(missing_ok=True)
         with self.log_path.open("w", encoding="utf-8") as log:
-            self.p = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0",
-                                       "--api-token-file", str(self.token_file), *extra_args],
+            self.p = subprocess.Popen([a.app, "--hidden", *api, *extra_args],
                                       env=env, stdout=log, stderr=subprocess.STDOUT, text=True,
                                       start_new_session=True)
 

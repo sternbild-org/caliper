@@ -54,6 +54,7 @@ from class_separation_instrument import (
     inspect_png_rgba,
     pids_of,
 )
+from api_start import api_args
 from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -365,7 +366,7 @@ def drive(args: argparse.Namespace) -> dict:
 
     try:
         app = subprocess.Popen(
-            [str(app_exe), "--hidden", "--api", "--api-port", "0"],
+            [str(app_exe), "--hidden", *api_args(work / "api-token")],
             env=app_env,
             stdout=subprocess.PIPE if args.browser else app_fh,
             stderr=subprocess.PIPE if args.browser else subprocess.STDOUT,

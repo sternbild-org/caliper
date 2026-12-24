@@ -17,6 +17,7 @@
 
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -79,7 +80,10 @@ async function startApp(root: string, env: Record<string, string> = {}, commands
   ].map((l) => JSON.stringify(l)).join('\n') + '\n';
   fs.writeFileSync(path.join(root, 'build.jsonl'), script);
   const results = path.join(root, 'results.jsonl');
-  const proc = spawn(BIN, ['--hidden', '--api', '--api-port', '0', '--workspace', ws], {
+  // The output of the app goes into messages of the test, thus the token comes from a file.
+  const tokenFile = path.join(root, 'api-token');
+  fs.writeFileSync(tokenFile, `${randomBytes(24).toString('base64url')}\n`, { mode: 0o600 });
+  const proc = spawn(BIN, ['--hidden', '--api', '--api-port', '0', '--api-token-file', tokenFile, '--workspace', ws], {
     env: {
       ...process.env,
       [CALIPER_AGENT_OFFLINE]: '1',
@@ -121,7 +125,7 @@ async function startApp(root: string, env: Record<string, string> = {}, commands
     };
     check();
   }).finally(() => cleanup());
-  expect(blueprintUrl, log.join('')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v0\/blueprint\?token=[A-Za-z0-9_-]{22,}$/);
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/v0\/blueprint\?token=[A-Za-z0-9_-]{22,}$/.test(blueprintUrl)).toBe(true);
   const lines = fs.readFileSync(results, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   expect(lines.at(-1), JSON.stringify(lines)).toMatchObject({ done: true, failed: 0 });
   return { proc, blueprintUrl, root, log };

@@ -21,6 +21,7 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 
 #ifndef _WIN32
+#include "../../../../tests/support/api_start.h"
 #include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/scripted_app.h"
 
@@ -253,7 +254,7 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
         "page live; catalog live:attn; catalog live:attn.entropy; press chat:input; "
         "type Plot attention entropy per layer while it trains; key enter; chat item tool catalog.list completed; "
         "chat item stop - DONE; press chat:input; type Compare the first and the last layer; key enter; chat until exited; quit";
-    if (!app.run(ui, {"--instruments", instruments, "--url", link, "--api", "--api-port", "0"})) return;
+    if (!app.run(ui, caliper_test::with_api(app.root, {"--instruments", instruments, "--url", link}))) return;
     const auto& log = app.child.text;
     // The script built the blueprint over the live sources through the command
     // layer, every edit approved on the cards, and opened it.

@@ -25,6 +25,7 @@ import numpy as np
 
 from agent_instrument import ROOT, Fail, Mcp, Session, build_parser
 from platforms.desktop import NoGpu, check_gpu, check_renderer
+from api_start import api_args
 from process_end import end_processes
 
 MEAN, STD = 0.1307, 0.3081
@@ -240,7 +241,7 @@ def main(args) -> dict:
     app = mcp = None
     replies = []
     try:
-        app = subprocess.Popen([str(app_path), "--hidden", "--api", "--api-port", "0"], env=env,
+        app = subprocess.Popen([str(app_path), "--hidden", *api_args(work / "api-token")], env=env,
                                stdout=app_fh, stderr=subprocess.STDOUT)
         api = work / "data/api.json"
         end = time.monotonic() + 90

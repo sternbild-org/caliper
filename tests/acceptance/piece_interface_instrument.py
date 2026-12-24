@@ -53,6 +53,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, histor
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -1462,9 +1463,9 @@ def drive(args) -> dict:
     transcript = open(work / "transcript.jsonl", "w", encoding="utf-8")
     alog_fh = open(app_log, "w", encoding="utf-8")
     try:
-        # The app prints the API credentials to stdout. The UI driver reads diagnostics from stderr.
+        # The UI driver reads diagnostics from stderr.
         app = subprocess.Popen(
-            [app_exe, "--hidden", "--api", "--api-port", "0"],
+            [app_exe, "--hidden", *api_args(work / "api-token")],
             env=app_env, stdout=subprocess.DEVNULL, stderr=alog_fh, text=True,
         )
         procs.append(app)

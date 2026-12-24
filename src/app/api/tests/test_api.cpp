@@ -15,6 +15,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "../../../../tests/support/api_start.h"
 #include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 #include "../../../../tests/support/mcp_connection.h"
@@ -1692,14 +1693,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     const std::string out_png = t.str("shot.png");
     // The person's session token comes from a file only its owner can read
     // (--api-token-file), and the process never prints it.
-    const std::string token_file = t.str("api-token");
-    const std::string person = caliper_net::random_token();
-    std::ofstream(token_file) << person << "\n";
-    fs::permissions(token_file, fs::perms::owner_read | fs::perms::owner_write);
     Proc p;
     REQUIRE(p.start(exe,
-                    {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world", "--size", "640x400",
-                     "--frames", "36000", "--out", out_png, "--api", "--api-port", "0", "--api-token-file", token_file},
+                    caliper_test::with_api(t.path, {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world",
+                                                    "--size", "640x400", "--frames", "36000", "--out", out_png}),
                     {"CALIPER_DATA_DIR=" + data}));
     while (p.text.find("[api] Caliper API on ") == std::string::npos &&
            p.text.find("shot cannot draw offscreen") == std::string::npos && !p.eof && !p.exited()) {
@@ -1713,6 +1710,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         return;
     }
     REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
+
+    const std::string token_file = caliper_test::api_token_file(t.path).string();
+    const std::string person = caliper_test::api_token(t.path);
+    REQUIRE(caliper_net::valid_token(person));
 
     // The API file: owner only, with the port and the outside agents' token
     // (mcp), never the person's token.
@@ -1937,8 +1938,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     const auto build_dir = fs::path(exe).parent_path();
     const auto fixtures = t.str("fixtures");
     fs::copy(build_dir / "test-instruments", fixtures, fs::copy_options::recursive);
-    REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--instruments", fixtures,
-                          "--api", "--api-port", "0"},
+    REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", instruments, "--instruments", fixtures}),
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
     const bool served = p.read_until("[api] Caliper API on ");
@@ -2034,10 +2034,8 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
 #endif
 
     // The stream's handshake on the protocol's path, with the person's token
-    // from the start line and with the API file's, which watches it.
-    const std::string mark = "with the session token ";
-    const size_t ts = p.text.find(mark) + mark.size();
-    const std::string person = p.text.substr(ts, p.text.find(' ', ts) - ts);
+    // and with the API file's, which watches it.
+    const std::string person = caliper_test::api_token(t.path);
     CHECK(caliper_net::valid_token(person));
     CHECK(person != token);
     std::string role, why;

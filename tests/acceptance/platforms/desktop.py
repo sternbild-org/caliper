@@ -76,13 +76,10 @@ class AppLog:
         try:
             with stream, self.path.open("w") as log:
                 for line in stream:
-                    # The announcement follows api.json and contains private connection details.
-                    if line.startswith("[api] Caliper API on "):
-                        self.started.set()
-                        continue
                     log.write(line)
                     log.flush()
-                    if line.startswith("[api] not started:"):
+                    # The announcement follows api.json.
+                    if line.startswith(("[api] Caliper API on ", "[api] not started:")):
                         self.started.set()
         finally:
             self.started.set()

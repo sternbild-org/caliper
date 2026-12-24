@@ -118,10 +118,14 @@ step(shot_test_run_refused EXIT 1 ENV CALIPER_TEST_RUN=1
           --out "${WORK_DIR}/refused.png")
 expect_refusal(shot_test_run_refused "a test run \\(CALIPER_TEST_RUN is set\\)")
 
-# 5. caliper shot --api as a person runs it.
+# 5. caliper shot --api as a person runs it, with a token file, because this output goes into the test log.
+string(RANDOM LENGTH 32 token)
+file(WRITE "${WORK_DIR}/api-token" "")
+file(CHMOD "${WORK_DIR}/api-token" PERMISSIONS OWNER_READ OWNER_WRITE)
+file(WRITE "${WORK_DIR}/api-token" "${token}\n")
 step(shot_api
      ARGS "${EXE}" shot --instruments "${INSTRUMENTS}" --launch ai.caliperapp.hello-world --size 320x200 --frames 3
-          --out "${WORK_DIR}/shot.png" --api --api-port 0)
+          --out "${WORK_DIR}/shot.png" --api --api-port 0 --api-token-file "${WORK_DIR}/api-token")
 if(step_code EQUAL 0)
     if(NOT step_out MATCHES "agents read .*caliper-shot-[^/]*/api\\.json")
         message(FATAL_ERROR "caliper shot --api did not write its API file in its temporary folder")

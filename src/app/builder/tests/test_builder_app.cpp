@@ -2,6 +2,7 @@
 // The app suite runs Caliper with a hidden window. The opener tests run in process.
 #include "protocol/env_gen.h"
 #include "blueprint_test_workspace.h"
+#include "support/api_start.h"
 #include "support/blueprint_app.h"
 #include "support/gpu_skip.h"
 
@@ -617,7 +618,7 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
     const std::string done = root + "/done";
     caliper_test::BlueprintApp app(app_options(exe, root,
         "page blueprint; tab ready run42-dashboard; tab run42-dashboard; wait-file " + done + "; quit",
-        {{caliper_env::kCommandScript, root + "/build.jsonl"}}, {"--api", "--api-port", "0"}));
+        {{caliper_env::kCommandScript, root + "/build.jsonl"}}, caliper_test::with_api(root, {})));
     std::string before, after;
     bool opened = false;
     if (app.until("[ui] selected project tab run42-dashboard")) {
