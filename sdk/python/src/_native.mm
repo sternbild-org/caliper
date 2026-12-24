@@ -94,14 +94,6 @@
 namespace nb = nanobind;
 using namespace nb::literals;
 
-// CALIPER_PY_VIEWS: embed.h declares the v1.2 views AND the build did not opt out.
-#if defined(CALIPER_EMBED_HAVE_VIEWS) && !defined(CALIPER_PY_DISABLE_VIEWS)
-#define CALIPER_PY_VIEWS 1
-#endif
-#ifndef CALIPER_PY_VIEWS
-#error "caliper._native needs the embed v1.2 views (CALIPER_EMBED_HAVE_VIEWS)"
-#endif
-
 // THE SWITCH. true: heatmap and image snapshots go through
 // caliper_core_live_apply like points/series/histogram (the typed view layer
 // delegates them to the embed v1.2 view of the same name, so view_info /

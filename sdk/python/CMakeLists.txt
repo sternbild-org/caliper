@@ -22,12 +22,6 @@ if(APPLE)
     nanobind_add_module(_native NB_STATIC src/_native.mm)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    # Escape hatch while the embed v1.2 views are header-only in a tree: OFF builds
-    # the module without them (HAVE_VIEWS=False) even when embed.h declares them.
-    option(CALIPER_PY_VIEWS "Bind the embed v1.2 view API when embed.h declares it" ON)
-    if(NOT CALIPER_PY_VIEWS)
-        target_compile_definitions(_native PRIVATE CALIPER_PY_DISABLE_VIEWS=1)
-    endif()
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     set_target_properties(_native PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
