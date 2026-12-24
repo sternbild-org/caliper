@@ -421,9 +421,10 @@ return {
 			grid_step, grid_value, grid_done_step = -1, -1.0, -1
 			stored_key = ""
 		end
-		-- A request gets no reply when the run detaches (run state nil) or when its connection is lost or new (run
-		-- state none). Those facts end the scan in flight, as a front end of the Jupyter kernel protocol drops its
-		-- pending requests when the kernel restarts. No request is sent again because of time alone.
+		-- A request gets no reply when the run detaches (run state nil) or before the script of a new attachment
+		-- sends its controls (run state none). Those facts end the scan in flight, as a front end of the Jupyter
+		-- kernel protocol drops its pending requests when the kernel restarts. No request is sent again because of
+		-- time alone.
 		local run_state = ctx.run_state
 		if run_state ~= last_run_state then
 			if run_state == nil or run_state == "none" then
@@ -436,9 +437,9 @@ return {
 			end
 			last_run_state = run_state
 		end
-		-- After a run detaches nothing can answer, so nothing is sent until a run attaches again. A host that
-		-- evaluates with no run at all never had a run state and sends as usual.
-		scan_update(count, model_step, not ctx.can_evaluate or detached)
+		-- Nothing is sent until a script that can answer is there. A host that evaluates with no run at all never had
+		-- a run state and sends as usual.
+		scan_update(count, model_step, not ctx.can_evaluate or detached or run_state == "none")
 		grid_update(ctx.run_state, ctx.can_evaluate, count, cur.latest, labels)
 		-- Every frame writes the newest result of this run, so that a frame whose writes the host drops while it holds
 		-- the panel loses nothing. The run comes after the values, thus an old value never shows with a new run. A
