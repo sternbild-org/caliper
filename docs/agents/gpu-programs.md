@@ -95,6 +95,12 @@ Capture and interpretability runs skip step marks. In other runs on Metal, the s
 
 From the completion times, it measures two times for each cycle between two passes. The base step time `b` is the median of the last 9 cycles. The overhead `D` is the mean of the last 8 cycles without the largest and the smallest. It is the time that a pass adds to the wall clock. Control pauses, actions, and interpretation requests inside `caliper.step()` reset the open cycle and do not count as program overhead.
 
+In each cycle, `D` is the time of the first half less the time of as many steps of the second half. A loop can also do more work in some steps, for example at each second step. The two halves then hold different numbers of slow steps, and that difference is not a cost of the pass. N keeps the passes at the same place of such a pattern, thus the error has the same sign in each cycle, and a mean does not remove it.
+
+The script therefore looks for the period of the pattern and removes the mean curve of the period from `b` and `D`. It uses phase dispersion minimization, the method of [R. F. Stellingwerf, *The Astrophysical Journal* 224, 953 (1978)](https://doi.org/10.1086/156444). The search uses the last 500 steps of the second halves. It tries each period from 2 to 100 steps, because many training loops report the loss at each 100th step. The method loses accuracy with fewer than 5 steps for each phase, thus a period of 100 steps needs 500 steps. The significance test of the paper decides, with a probability of 1 % for all tried periods together. A new period must also repeat between two passes, because an effect of the passes on the steps after them looks like a period too.
+
+The method has a limit. A slow step at a random place has no period, thus its time stays in `D` when it falls in the first half of a cycle. A period of more than 100 steps has the same effect, and so has a period that is too long to repeat between two passes. In such a loop, N can stay above the right value for some cycles, and the passes then cost less than their share. In a simulated loop where 2 % of the steps took 8 times as long, the median cycle was 2 times the right one.
+
 Then N follows from this rule:
 
 ```text

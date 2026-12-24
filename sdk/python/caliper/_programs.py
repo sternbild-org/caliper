@@ -11,7 +11,8 @@ The facade keeps the cadence (``design/gpu-programs.md``, Cadence) by feedback o
 clock. At each step it puts a mark on torch's queue (:class:`caliper._adapter.StepMarks`), which
 also gives the queued work to the GPU, and it reads the marks that completed without a wait. From
 their completion times it measures the base step time ``b`` over the second half of each cycle
-between two passes and the overhead ``D`` that a pass adds to the first half, and it runs the
+between two passes and the overhead ``D`` that a pass adds to the first half, without the pattern
+of a loop that does more work in some steps (:mod:`caliper._step_pattern`), and it runs the
 programs every
 ``N = ceil(D / (0.04 * b))`` steps, moved by bounded factors, at least ``N_MIN`` and at most the
 steps of ``CEILING_S`` seconds. In training runs, when even that ceiling costs more than the share,
@@ -189,6 +190,7 @@ VIEWS_SHARE = 0.02      # the share while views are attached: the sender's and t
 N_MIN = 3               # a cycle keeps two steps without a pass, which the measurement needs
 BASE_SAMPLES = 9        # stretches without a pass in the median of the base step time b
 COST_SAMPLES = 8        # cycles in the trimmed mean of the overhead D
+PATTERN_STEPS = 500     # the last steps without a pass in which it looks for a pattern of the step times
 PACED_SAMPLES = 3       # passes before a paced run's N may rise: the smallest odd median that one
                         # slow pass cannot move
 CHANGE = 0.25           # N moves down only when it is more than this share above the wanted value
