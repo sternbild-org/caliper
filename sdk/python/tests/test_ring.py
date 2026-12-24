@@ -256,6 +256,32 @@ def test_points_payload_labels_and_bbox(fake, device, dims):
     assert stats[0].item() == w.min().item() and stats[1].item() == w.max().item()
 
 
+def test_points_copy_labels_from_the_source_device_without_an_adapter(fake, monkeypatch):
+    from caliper import _device
+
+    # Report an accelerator but keep the data on the CPU for the host copy.
+    class Source(torch.Tensor):
+        device = torch.device("cuda:0")
+
+        def to(self, device):
+            return self.as_subclass(torch.Tensor).to(device)
+
+    class Other(Source):
+        device = torch.device("cuda:1")
+
+    monkeypatch.setattr(_device, "_capabilities", lambda kind, index: _device.Capabilities())
+    points = torch.tensor([[1., 2.], [3., 4.]])
+    labels = torch.tensor([1, 0])
+    z = points.as_subclass(Source)
+    assert caliper.points(z, labels.as_subclass(Source), classes=2)
+    _flush()
+    _, _, _, payload, _, aux = fake.published[-1]
+    assert torch.equal(payload[:, :2], points)
+    assert torch.equal(aux, labels.float())
+    with pytest.raises(ValueError, match="labels on cuda:1 but points on cuda:0"):
+        caliper.points(z, labels.as_subclass(Other), name="bad")
+
+
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_cuda_points_with_cpu_labels_and_device_mismatch(fake):

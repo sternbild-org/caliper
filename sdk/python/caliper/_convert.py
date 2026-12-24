@@ -260,7 +260,8 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
         if lab.numel() != n:
             raise ValueError(f"points: {lab.numel()} labels for {n} points")
         if lab.device != z.device:
-            if _device.uses_stream(source_device) and lab.device == source_device:
+            # Labels from the source device follow the points to the host.
+            if lab.device == source_device:
                 lab = lab.to(z.device)
             elif _device.of(lab.device).host:
                 # Both pinned and pageable labels need an owned copy. A DLPack
@@ -268,8 +269,7 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
                 if not stream:
                     lab = _upload(lab, z.device)
             else:
-                points_device = z.device if lab.device == source_device else source_device
-                raise ValueError(f"points: labels on {lab.device} but points on {points_device}")
+                raise ValueError(f"points: labels on {lab.device} but points on {source_device}")
     if classes is not None:
         classes = int(classes)
         if classes < 1:
