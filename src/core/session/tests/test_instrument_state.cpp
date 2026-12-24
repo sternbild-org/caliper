@@ -21,7 +21,7 @@ using namespace session_test;
 namespace {
 
 // Two instruments with the same input IDs and other defaults.
-const char* const kDash = R"toml(caliper_blueprint = 4
+const std::string kDash = R"toml(caliper_blueprint = 4
 [instrument]
 title = "Dash"
 [[state]]
@@ -39,13 +39,9 @@ id = "gain"
 kind = "slider"
 bind = "value"
 options = { min = 0, max = 10, value = 2 }
-[[panel]]
-id = "world"
-primitive = "scene"
-bind = { scene = "live:model" }
-)toml";
+)toml" + panel_text("world", "scene", "scene = \"live:model\"");
 
-const char* const kOther = R"toml(caliper_blueprint = 4
+const std::string kOther = R"toml(caliper_blueprint = 4
 [instrument]
 title = "Other"
 [[state]]
@@ -54,11 +50,7 @@ type = "number"
 default = 0.25
 min = 0.0
 max = 1.0
-[[panel]]
-id = "world"
-primitive = "scene"
-bind = { scene = "live:model" }
-)toml";
+)toml" + panel_text("world", "scene", "scene = \"live:model\"");
 
 blueprint::Blueprint parsed(const std::string& text) {
     blueprint::ParseResult result = blueprint::parse_toml(text);
@@ -263,7 +255,7 @@ TEST_CASE("instrument state: the preview of a local file reads its own start val
 
 namespace {
 
-std::string with_source(const char* blueprint, const std::string& id, const std::string& catalog, int history = 64) {
+std::string with_source(const std::string& blueprint, const std::string& id, const std::string& catalog, int history = 64) {
     return blueprint + ("[[source]]\nid = \"" + id + "\"\ncatalog = \"" + catalog +
                         "\"\nhistory = " + std::to_string(history) + "\n");
 }
@@ -429,8 +421,8 @@ std::string edit_text(const std::string& catalog, int depth, int first, const st
            "[[source]]\nid = \"part\"\ncatalog = \"live:pair\"\nhistory = 8\n"
            "transform = [{ op = \"slice\", axis = 0, index = " + std::to_string(first) + " }]\n"
            "[[source]]\nid = \"same\"\ncatalog = \"live:pair\"\nhistory = 8\n"
-           "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 8\n"
-           "[[panel]]\nid = \"map\"\nprimitive = \"heatmap\"\nbind = { values = \"act\" }\n";
+           "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 8\n" +
+           panel_text("map", "heatmap", "values = \"act\"");
 }
 
 TensorData values_of(std::vector<float> values) {
@@ -440,7 +432,7 @@ TensorData values_of(std::vector<float> values) {
     return r.tensor;
 }
 
-// The live views of the test. A held step reads the history and not these values.
+// The streams of the test. A held step reads the history and not these values.
 class NoLiveValues : public CatalogDataSource {
 public:
     std::uint64_t generation(const std::string&) override { return 1; }

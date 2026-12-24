@@ -329,6 +329,11 @@ void save_one_instrument(uint16_t port) {
     REQUIRE(saved["ok"] == true);
 }
 
+// The arguments of panel.create for a text panel.
+json note(const std::string& text) {
+    return {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", text}}}};
+}
+
 }  // namespace
 
 TEST_CASE("api commands: the table, a read, blueprint edits and undo over a real session") {
@@ -501,8 +506,7 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
                                           body));
     };
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] ==
-            true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     CHECK(app.server->blueprint_url() == "http://127.0.0.1:" + std::to_string(port) + "/v0/blueprint?token=" + o.viewer_token);
 
@@ -650,7 +654,7 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
     SessionApp app;
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     open_browser_session(app);
     // One command of each family reaches the command layer as the person's own:
@@ -770,7 +774,7 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     SessionApp app(o);
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     open_browser_session(app);
     const json first = command(port, "page.snapshot", {{"instrument", "dash"}}, "ui");
