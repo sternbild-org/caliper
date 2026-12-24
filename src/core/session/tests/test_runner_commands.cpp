@@ -998,7 +998,7 @@ TEST_CASE("runner commands: only the page's own request for the run of the demo 
         {"a piece of the instrument", f.start, CommandOrigin::agent, "piece"},
         {"a program", f.start, CommandOrigin::api, ""},
         {"a program with the client of the page", f.start, CommandOrigin::api, "browser"},
-        {"the Runs panel", f.start, CommandOrigin::ui, ""},
+        {"the Runs pane", f.start, CommandOrigin::ui, ""},
         {"the page with a name", named, CommandOrigin::ui, "browser"},
         {"the page with a parameter", tuned, CommandOrigin::ui, "browser"},
         {"the page with other arguments", other, CommandOrigin::ui, "browser"},

@@ -166,7 +166,7 @@ std::optional<std::string> Session::Impl::started_library(const CommandInvocatio
 // Whether the browser page of the person asks for the run of the open demo that the app shipped
 // (SessionHost::shipped_run()). That run takes the rules of the press in the app window (RunStartRequest::shipped).
 // The page names the script and its arguments only, thus a start with an id or parameters stays an ordinary one, and so
-// does each start of an agent, of a program and of the Runs panel.
+// does each start of an agent, of a program and of the Runs pane.
 bool Session::Impl::starts_shipped(const CommandInvocation& inv) const {
     if (inv.name != "run.start" || inv.origin != CommandOrigin::ui || inv.client != "browser") return false;
     std::vector<std::string> args;
