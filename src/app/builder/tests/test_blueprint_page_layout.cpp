@@ -579,13 +579,38 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
 }
 
-TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+// A workspace with the instrument "board", which has one ui panel "main" with this script. `data` has its sources and
+// states, and `bind` their names in the panel.
+static std::filesystem::path script_panel_workspace(const char* name, const char* script, const std::string& data,
+                                                    const std::string& bind = "{}") {
     namespace blueprint = caliper_builder::blueprint;
     blueprint::Piece piece;
-    piece.name = "refused_command";
+    piece.name = "script_panel";
     piece.version = 1;
     piece.ui = blueprint::Ui{16.0};
-    piece.files["ui.luau"] = R"luau(
+    piece.files["ui.luau"] = script;
+    piece.hash = caliper_builder::programs::piece_hash(piece);
+    auto parsed = blueprint::parse_toml("caliper_blueprint = 4\n" + data + R"(
+[[panel]]
+id = "main"
+primitive = "ui"
+bind = )" + bind + "\n");
+    REQUIRE(parsed.ok());
+    auto& board = parsed.blueprint;
+    board.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "p_main";
+    program.panel = "main";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    board.programs.push_back(program);
+    const std::filesystem::path ws = blueprint_test::fresh_dir(name);
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+    return ws;
+}
+
+TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+    const auto ws = script_panel_workspace("page-piece-notice", R"luau(
 --!strict
 local draws = 0
 return {
@@ -597,28 +622,10 @@ return {
         state.set("draws", draws)
     end,
 }
-)luau";
-    piece.hash = caliper_builder::programs::piece_hash(piece);
-    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
-[[state]]
+)luau", R"([[state]]
 id = "draws"
 type = "integer"
-default = 0
-[[panel]]
-id = "main"
-primitive = "ui"
-)");
-    REQUIRE(parsed.ok());
-    auto& board = parsed.blueprint;
-    board.pieces.push_back(piece);
-    blueprint::Program program;
-    program.id = "p_main";
-    program.panel = "main";
-    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
-    board.programs.push_back(program);
-    const std::filesystem::path ws = blueprint_test::fresh_dir("page-piece-notice");
-    write_instrument(ws, "board", "Board");
-    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+default = 0)");
     HeadlessPageUi ui;
     PageSession fixture(ws);
     fixture.open("board");
@@ -634,12 +641,7 @@ primitive = "ui"
 }
 
 TEST_CASE("blueprint page: the frame log names a new frame of another step") {
-    namespace blueprint = caliper_builder::blueprint;
-    blueprint::Piece piece;
-    piece.name = "value_reader";
-    piece.version = 1;
-    piece.ui = blueprint::Ui{16.0};
-    piece.files["ui.luau"] = R"luau(
+    const auto ws = script_panel_workspace("page-frame-log", R"luau(
 --!strict
 return {
     draw = function(_ctx: UiContext): ()
@@ -647,29 +649,10 @@ return {
         ui.text(if value then tostring(value.values[1]) else "No value")
     end,
 }
-)luau";
-    piece.hash = caliper_builder::programs::piece_hash(piece);
-    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
-[[source]]
+)luau", R"([[source]]
 id = "value"
 catalog = "live:value"
-history = 8
-[[panel]]
-id = "main"
-primitive = "ui"
-bind = { value = "value" }
-)");
-    REQUIRE(parsed.ok());
-    auto& board = parsed.blueprint;
-    board.pieces.push_back(piece);
-    blueprint::Program program;
-    program.id = "p_main";
-    program.panel = "main";
-    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
-    board.programs.push_back(program);
-    const std::filesystem::path ws = blueprint_test::fresh_dir("page-frame-log");
-    write_instrument(ws, "board", "Board");
-    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+history = 8)", R"({ value = "value" })");
     HeadlessPageUi ui;
     PageSession fixture(ws);
     fixture.open("board");
