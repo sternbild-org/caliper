@@ -174,6 +174,14 @@ def main() -> int:
     if args.device == "mps" and not torch.backends.mps.is_available():
         print("no MPS device", file=sys.stderr)
         return 2
+    if args.mode == "attach":
+        # The viewer opens both files by name after launch. Keep their directory private.
+        with tempfile.TemporaryDirectory(prefix="caliper-bench-") as logs:
+            return benchmark(args, os.path.join(logs, "latency.txt"))
+    return benchmark(args)
+
+
+def benchmark(args, lat_log=None) -> int:
     os.makedirs(RESULTS, exist_ok=True)
     out = Tee(os.path.join(RESULTS, f"P-{args.mode}-{args.device}-{args.size}{args.tag}.txt"))
     import caliper
@@ -189,7 +197,6 @@ def main() -> int:
     rows = []
 
     win = sess = None
-    lat_log = None
     if args.mode == "window":
         win = caliper.window(900, 600, title="bench_show", activate=args.activate,
                              offscreen=not args.visible)
@@ -197,7 +204,6 @@ def main() -> int:
             win.core.set_window_pos(40, 40)
     else:
         sess = caliper.session()
-        lat_log = tempfile.mktemp(prefix="caliper-bench-lat-", suffix=".txt")
         sess.launch_viewer(args=(() if args.visible else ("--headless",)) + ("--stats", "--latency-log", lat_log),
                            log=lat_log + ".stderr")
         # The viewer can exit before attachment. Let that event end the wait.
