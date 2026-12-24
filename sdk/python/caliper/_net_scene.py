@@ -375,17 +375,15 @@ class SceneRoute:
                 else:
                     done.append(entry)
             self.pending = left
-        for item, view_id in done:
-            if getattr(item, "by_pass", False):
-                with self.ring.sending(True):
-                    self._offer(item, view_id)
-            else:
-                self._offer(item, view_id)
+        for item, stream in done:
+            with self.ring.sending(getattr(item, "by_pass", False)):
+                self._offer(item, stream)
         self._drop_gone()
         return bool(left)
 
-    def _offer(self, item, view_id) -> None:
-        """Finish an item and offer it to each subscription of its scene."""
+    def _offer(self, item, stream) -> None:
+        """Finish an item and offer it to each subscription of its scene. ``stream`` is the id that
+        the scene had when the item was queued."""
         if not finish(item):
             self.counters["refused"] += 1
             return
@@ -393,9 +391,9 @@ class SceneRoute:
         if st is None:
             return                                    # removed meanwhile
         live, active_id = self._active_view_id(item.scene, locked=True)
-        if not live or active_id != view_id:
+        if not live or active_id != stream:
             return                                    # removed or replaced meanwhile
-        skey = (item.scene, view_id)
+        skey = (item.scene, stream)
         if isinstance(item, Clear):
             h = self.held.get(skey, {})
             for key in [k for k in h if item.removes(k[0], False)]:
@@ -413,7 +411,7 @@ class SceneRoute:
             elif st.static.get(key) is not item:
                 return                                # a newer static batch replaced it, or a clear
         for (link, _sub), q in list(self.subs.get(item.scene, {}).items()):
-            if q.view_id != view_id:
+            if q.view_id != stream:
                 continue
             if q.offer(item):
                 link.stats["scene_superseded"] += 1

@@ -508,7 +508,7 @@ TEST_CASE("live_views/points: labels of classes draw the same picture for each l
         s.stats_count = 8;
         REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &s) == 1, c.err());
         c.frames(3);
-        const CaliperLiveViewInfo vi = info(c.core, name);
+        const auto vi = info(c.core, name);
         return readback(c.core, name, vi.width, vi.height);
     };
     const std::vector<uint8_t> classes = draw("classes", 8, with_range);
