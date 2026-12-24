@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -728,6 +729,74 @@ TEST_CASE("blueprint page: Build keeps the pad and the result of Stroke Evidence
         while (pen->displayed_id().empty()) pen = draw();
         CHECK(pen->displayed_id() == result);
     }
+    set_program_workspace({});
+}
+
+TEST_CASE("blueprint page: an edit of the pad with a held cursor counts and moves the page to the present step") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-stroke-held");
+    const std::filesystem::path demo = CALIPER_EXAMPLES_DIR "/mnist";
+    for (const char* part : {"pieces", "instruments/stroke_evidence"}) {
+        std::filesystem::create_directories((ws / part).parent_path());
+        std::filesystem::copy(demo / part, ws / part, std::filesystem::copy_options::recursive);
+    }
+    HeadlessPageUi ui;
+    set_program_workspace([ws] { return ws.string(); });
+    PageSession fixture(ws);
+    fixture.open("stroke_evidence");
+    auto& session = *fixture.app.session();
+    auto& page = fixture.page;
+    const auto draw = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        const auto* pen = page.stroke_runtime()->stroke_controller();
+        REQUIRE(pen);
+        return pen;
+    };
+    const auto live = [&] { return session.frame_snapshot()->page->cursor.live; };
+    const auto* pen = draw();
+    const std::string pad = pen->bindings.pad;
+    session.history().append_view(pen->bindings.full.catalog, 5, evaluation_reply('a', 5));
+    while (pen->displayed_id().empty()) pen = draw();
+    // The picture of the pad shows the cursor before the person acts on it.
+    const auto hold = [&] {
+        blueprint_test::ok(session, "cursor.set", {{"step", 5}});
+        const auto shown = [&] { return page.stroke_runtime()->stroke_frame(pad); };
+        do draw();
+        while (live() || !shown() || shown()->cursor.live);
+    };
+    // Runs one step of the script. Returns the drawing after the page is live and the edit had its draws.
+    const auto act = [&](const std::string& step) {
+        const auto before = draw()->revision();
+        BlueprintUiDriver driver(step, "");
+        while (!driver.done() || !driver.released()) {
+            driver.feed(page);
+            driver.begin_draw("blueprint", fixture.app);
+            draw();
+            driver.finish_draw(page, fixture.app, {});
+        }
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        while (!live()) draw();
+        CHECK(draw()->revision() > before);
+        return draw()->pixels();
+    };
+    const auto columns = [](const std::vector<float>& ink) {
+        std::set<std::size_t> out;
+        for (std::size_t i = 0; i < ink.size(); ++i)
+            if (ink[i] > 0) out.insert(i % 28);
+        return out;
+    };
+    // The square of the pad is at the top of its panel.
+    const std::string stroke = "drag panel:" + pad + " .4 .2 to panel:" + pad + " .6 .25", clear = "click ui:" + pad + ":Clear";
+    const auto whole = columns(act(stroke));
+    REQUIRE(whole.size() > 1);
+    CHECK(columns(act(clear)).empty());
+
+    hold();
+    CHECK(columns(act(stroke)) == whole);
+    hold();
+    CHECK(columns(act(clear)).empty());
+    hold();
+    CHECK_FALSE(columns(act("click ui:" + pad + ":7")).empty());
     set_program_workspace({});
 }
 
