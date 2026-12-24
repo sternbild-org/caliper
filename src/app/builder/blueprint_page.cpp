@@ -226,7 +226,7 @@ struct BlueprintPage::Impl {
     // A command that a control of the page sent, until the queue completes its result.
     struct ControlCommand {
         std::string control, name;
-        std::uint64_t generation = 0;
+        std::uint64_t generation = 0, window_command = 0;
         std::future<cb::CommandResult> result;
     };
     std::vector<ControlCommand> control_commands;
@@ -234,7 +234,7 @@ struct BlueprintPage::Impl {
     // refusal shows on the control that the person used.
     void send_control_commands(cb::Session& session) {
         for (auto& command : runtime->take_control_commands()) {
-            ControlCommand sent{command.source_panel, command.name, runtime->blueprint_generation(), {}};
+            ControlCommand sent{command.source_panel, command.name, runtime->blueprint_generation(), command.window_command, {}};
             sent.result = session.queue().submit(std::move(command));
             control_commands.push_back(std::move(sent));
         }
@@ -246,6 +246,7 @@ struct BlueprintPage::Impl {
                 continue;
             }
             const auto result = it->result.get();
+            runtime->note_command_answer(it->control, it->window_command, &result);
             if (session && it->generation == runtime->blueprint_generation())
                 session->note_page_command(it->control, it->name, result.error);
             else if (!session)
@@ -1144,6 +1145,7 @@ struct BlueprintPage::Impl {
             if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
             else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
+            if (frame) runtime->frame_includes(frame->completed);
             runtime->set_evaluations(snapshot && !building() ? snapshot->graph->evaluations : nullptr,
                 [ses](cb::EvaluationChange change) {
                     ses->queue().post_reply([ses, change = std::move(change)]() mutable {

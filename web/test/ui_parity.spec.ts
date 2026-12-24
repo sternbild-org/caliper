@@ -347,13 +347,13 @@ test.describe('Session UI Pieces', () => {
   });
   const probeCases = [
     {
-      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/8',
+      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/9',
       states: { probe_method: 'occlusion', probe_digit: 511 } as Record<string, unknown>,
       extra: {} as Json,
       expectStates: { probe_count: 512, probe_digit: 511 } as Record<string, unknown>, widget: 'Probe Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'landscape', piece: 'spatial_robustness/2',
+      name: 'spatial_robustness', panel: 'landscape', piece: 'spatial_robustness/3',
       states: { probe_digit: 511 } as Record<string, unknown>,
       extra: {
         eval_reply: partialReply(1 + 6 * 13 * 31),
@@ -362,7 +362,7 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_land_done: 0 } as Record<string, unknown>, widget: 'Test Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/4',
+      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/5',
       states: { probe_digit: 511, sr_digit: 511, sr_true: 1, sr_wrong: 0,
         ...Object.fromEntries(Array.from({ length: 10 }, (_, c) => [`sr_score_${c}`, c === 1 ? 0.91 : 0.01])),
       } as Record<string, unknown>,

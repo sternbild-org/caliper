@@ -81,6 +81,9 @@ struct FrameSnapshot {
     std::uint64_t sequence = 0;
     // The last journal sequence number that the snapshot includes.
     std::uint64_t journal_seq = 0;
+    // The last completed command that the snapshot includes (CommandQueue::completed). A command that changes
+    // nothing on the page also has a snapshot that includes it. The number is not a part of `frame_version`.
+    std::uint64_t completed = 0;
     // The Builder palette and source validation share the entries of this revision.
     std::shared_ptr<const FrameCatalog> catalog;
     // Local window parts. The page writer only receives the displayed instrument.

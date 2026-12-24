@@ -106,6 +106,10 @@ public:
     void job_ended(std::uint64_t job, const CommandResult& result);
     // A headless drain has no frame clock. Wait for work between replies.
     void wait_for_work();
+    // The number of the last completed command that is not a read (CommandResult::completed). A read does
+    // not count, because page.snapshot is a read and would end its own wait. Only the drain changes it, and
+    // the session reads it on the same sequence.
+    std::uint64_t completed() const { return completed_; }
     // Checkpoint only after a whole item, including its history and follow-ups.
     void on_applied(std::function<void(const DrainToken&)> applied) { applied_ = std::move(applied); }
     void on_close(CloseSteps steps) { steps_ = std::move(steps); }
@@ -172,6 +176,7 @@ private:
     std::condition_variable work_changed_;   // An item waits, or the queue is shut down.
     std::condition_variable close_changed_;  // The queue is shut down.
     std::function<void(const DrainToken&)> applied_;
+    std::uint64_t completed_ = 0;
     CloseSteps steps_;
     // Only the drain resolves a job. A submission can have one local follower.
     std::map<std::uint64_t, std::promise<CommandResult>> followers_;

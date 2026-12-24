@@ -436,6 +436,7 @@ struct PageCursor {
 CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
     const json& args = ctx.invocation.args;
     PageSnapshot snap;
+    snap.completed = queue->completed();
     snap.instrument = str_arg(args, "instrument");
     blueprint::Blueprint saved;
     if (Error e = view_blueprint(snap.instrument, std::string(), &saved)) return CommandOutput::fail(e);
@@ -1037,16 +1038,18 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
+    const std::uint64_t completed = queue->completed();
     if (published && published->file.frame == file.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
-        published->journal_seq == journal_seq && same_graph(*published->graph, graph))
+        published->journal_seq == journal_seq && published->completed == completed && same_graph(*published->graph, graph))
         return published;
     auto next = std::make_shared<FrameSnapshot>();
     next->sequence = published ? published->sequence + 1 : 1;
     next->journal_seq = journal_seq;
+    next->completed = completed;
     next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
     next->editor = std::move(editor);
     next->file = std::move(file);
@@ -1061,7 +1064,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->blueprint = std::move(read.blueprint);
     next->page = std::move(read.frame);
     next->frame_version = std::move(read.frame_version);
-    if (!published || published->page != next->page)
+    if (!published || published->page != next->page || published->completed != completed)
         if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
@@ -1072,11 +1075,13 @@ namespace {
 struct PageRequest {
     std::string workspace, wanted, known_blueprint, known_frame;
     PageAudience audience;
-    CommandOutput answer(const PageRead& read) const;
+    std::optional<std::uint64_t> known_completed;
+    CommandOutput answer(const PageRead& read, std::uint64_t completed) const;
 };
 
-CommandOutput PageRequest::answer(const PageRead& read) const {
+CommandOutput PageRequest::answer(const PageRead& read, std::uint64_t completed) const {
     PageSnapshot snap;
+    snap.completed = completed;
     snap.instrument = wanted;
     if (!read.blueprint || (!wanted.empty() && wanted != read.blueprint->instrument))
         return CommandOutput::ok(page_snapshot_json(snap));
@@ -1103,6 +1108,8 @@ CommandOutput PageRequest::answer(const PageRead& read) const {
 // Pin the first publication in queue order. If the client already has that version,
 // wait for another one. Resource visibility and kept tensors affect the wire version
 // only after the encoder checks the pinned programs and reads the tensor bytes.
+// A client that states its known_completed also gets an answer after each later command, with no
+// frame part when the page is equal. Thus a command that changes nothing also ends the wait of its window.
 class PageFollow final : public DeferredResult {
 public:
     PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first)
@@ -1123,6 +1130,7 @@ public:
 
     std::optional<json> try_write(Error& error) const override {
         std::shared_ptr<const FrameSnapshot> frame;
+        bool same = false;
         {
             std::lock_guard<std::mutex> lock(updates_->mutex);
             if (!available()) return std::nullopt;
@@ -1131,12 +1139,24 @@ public:
                 return json();
             }
             frame = first_ ? std::move(first_) : updates_->latest;
+            same = seen_ && frame->page == seen_;
         }
-        auto answer = request_.answer({frame->blueprint, frame->page, frame->frame_version});
+        const bool later = later_command(*frame);
+        if (same) {
+            if (!later) return std::nullopt;
+            PageSnapshot snap;
+            snap.instrument = frame->blueprint->instrument;
+            snap.open_in_app = true;
+            snap.blueprint_version = frame->blueprint->version;
+            snap.frame_version = request_.known_frame;
+            snap.completed = frame->completed;
+            return page_snapshot_json(snap);
+        }
+        auto answer = request_.answer({frame->blueprint, frame->page, frame->frame_version}, frame->completed);
         json value = answer.deferred ? answer.deferred->write(error) : std::move(answer.result);
-        if (error || value.at("frame_version") != request_.known_frame) return value;
+        if (error || later || value.at("frame_version") != request_.known_frame) return value;
         std::lock_guard<std::mutex> lock(updates_->mutex);
-        seen_ = frame->sequence;
+        seen_ = frame->page;
         return std::nullopt;
     }
 
@@ -1150,13 +1170,17 @@ public:
 
 private:
     bool available() const {
-        return cancelled_ || !updates_->latest || first_ || updates_->latest->sequence != seen_;
+        return cancelled_ || !updates_->latest || first_ || updates_->latest->page != seen_ ||
+               later_command(*updates_->latest);
+    }
+    bool later_command(const FrameSnapshot& frame) const {
+        return request_.known_completed && frame.completed > *request_.known_completed;
     }
 
     const PageRequest request_;
     const std::shared_ptr<PageUpdates> updates_;
     mutable std::shared_ptr<const FrameSnapshot> first_;
-    mutable std::uint64_t seen_ = 0;
+    mutable std::shared_ptr<const PageFrame> seen_;   // The client has this page.
     mutable bool cancelled_ = false;
 };
 
@@ -1166,6 +1190,7 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const json& args = ctx.invocation.args;
     const ShownDocument shown = shown_document();
     PageSnapshot snap;
+    snap.completed = queue->completed();
     const std::string wanted = str_arg(args, "instrument");
     snap.instrument = shown.instrument.value_or(std::string());
     if (!wanted.empty() && (!shown.blueprint || wanted != snap.instrument)) return saved_page_snapshot(ctx);
@@ -1186,7 +1211,8 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         read = {snapshot->blueprint, snapshot->page, snapshot->frame_version};
     }
     const auto audience = ctx.invocation.origin == CommandOrigin::ui ? PageAudience::person : PageAudience::viewer;
-    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience};
+    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience, {}};
+    if (const auto known = args.find("known_completed"); known != args.end()) request.known_completed = known->get<std::uint64_t>();
     if (!page.own && args.value("follow", false) && !request.known_frame.empty()) {
         auto updates = page_updates.lock();
         if (!updates) {
@@ -1198,7 +1224,7 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         out.deferred = std::make_shared<PageFollow>(std::move(request), std::move(updates), published);
         return out;
     }
-    return request.answer(read);
+    return request.answer(read, snap.completed);
 }
 
 }  // namespace caliper_builder

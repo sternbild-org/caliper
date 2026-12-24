@@ -410,6 +410,12 @@ public:
     // sends each one to its command path and gives the result to note_command_result() with the id of
     // the control (source_panel), so that the control can show a refusal.
     std::vector<caliper_builder::CommandInvocation> take_control_commands();
+    // The window keeps what its own commands asked for until a frame includes them (asked_values.h). The host
+    // gives the number of each frame that it shows (FrameSnapshot::completed) before the draw, and the answer
+    // of each command that has a window_command. Null: no answer came, or the host dropped the command.
+    void frame_includes(std::uint64_t completed);
+    void note_command_answer(const std::string& panel_id, std::uint64_t command,
+                             const caliper_builder::CommandResult* answer);
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.

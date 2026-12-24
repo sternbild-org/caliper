@@ -472,7 +472,8 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
     json o = {{"instrument", s.instrument},
               {"open_in_app", s.open_in_app},
               {"blueprint_version", s.blueprint_version},
-              {"frame_version", s.frame_version}};
+              {"frame_version", s.frame_version},
+              {"completed", s.completed}};
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
     return o;
@@ -489,7 +490,7 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
     }
     if (r.str(value, "instrument", path, &s.instrument) && r.boolean(value, "open_in_app", path, &s.open_in_app) &&
         r.str(value, "blueprint_version", path, &s.blueprint_version) &&
-        r.str(value, "frame_version", path, &s.frame_version)) {
+        r.str(value, "frame_version", path, &s.frame_version) && r.integer(value, "completed", path, &s.completed)) {
         if (const auto b = value.find("blueprint"); b != value.end() && !b->is_null()) {
             const std::string bp = path + ".blueprint";
             std::string text;

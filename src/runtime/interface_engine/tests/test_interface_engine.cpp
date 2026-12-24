@@ -7920,7 +7920,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
 
 TEST_CASE("ui_piece: MNIST occlusion map labels its range and recolors the same scores") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/8/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
 
@@ -8020,7 +8020,7 @@ TEST_CASE("ui_piece: MNIST occlusion map labels its range and recolors the same 
 
 TEST_CASE("ui_piece: MNIST probe rejects an older model step after the cover scan restarts") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/8/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     HeadlessVectorBackend backend;
@@ -8098,7 +8098,7 @@ TEST_CASE("ui_piece: MNIST probe rejects an older model step after the cover sca
 
 TEST_CASE("ui_piece: the occlusion probe retains labels and rejects stale replies") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/8/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
     const std::string source = read_text_file(path);
     REQUIRE_FALSE(source.empty());
     const auto checked = caliper_ui::check_and_compile_ui_piece(source);
@@ -8190,7 +8190,7 @@ TEST_CASE("ui_piece: the occlusion probe retains labels and rejects stale replie
 
 TEST_CASE("ui_piece: Digit Occlusion has no 28 px cover, resizes a live rectangular cover, preserves the complete map during a scan, and matches direct evaluation") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/8/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
     const auto scores_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
         / "examples/mnist/pieces/occlusion_probe_scores/1/ui.luau";
     const std::string probe_source = read_text_file(probe_path);
@@ -8646,7 +8646,7 @@ TEST_CASE("ui_piece: Digit Occlusion has no 28 px cover, resizes a live rectangu
 
 TEST_CASE("ui_piece: Digit Occlusion draws categorical predicted-class map without color bar and lists present classes") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/8/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
     const std::string probe_source = read_text_file(probe_path);
 
     const auto checked_probe = caliper_ui::check_and_compile_ui_piece(probe_source);
@@ -9763,9 +9763,9 @@ return {
     CHECK(panel.imgui_errors == 0);
 }
 
-TEST_CASE("mnist_transform_probe v8: live training step increments never abort an in-flight scan and swap the complete map in one frame") {
+TEST_CASE("mnist_transform_probe v9: live training step increments never abort an in-flight scan and swap the complete map in one frame") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/8/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
     const std::string probe_source = read_text_file(probe_path);
     const auto checked_probe = caliper_ui::check_and_compile_ui_piece(probe_source);
     REQUIRE_MESSAGE(checked_probe.ok(), checked_probe.diagnostic.message);

@@ -160,6 +160,7 @@ struct Page {
     std::optional<ImRect> lock_button;
     // Facts for Module.caliperStats.page.
     std::uint64_t snapshots = 0, frames_applied = 0, blueprints = 0, refused = 0;
+    std::uint64_t completed = 0;   // the last command that the shown frame includes (FrameSnapshot::completed)
     std::uint64_t last_bytes = 0;
     double last_decode_ms = 0.0, last_apply_ms = 0.0;
     double draw_ms_sum = 0.0;
@@ -178,7 +179,7 @@ Page& drawing_page() { return g_replacement ? *g_replacement : *g_page; }
 struct SentCommand {
     std::uint64_t page = 0;
     std::string control, name;
-    std::uint64_t generation = 0;
+    std::uint64_t generation = 0, window_command = 0;
 };
 std::map<int, SentCommand> g_sent;
 int g_last_ticket = 0;
@@ -193,14 +194,16 @@ void send_commands(Page& p) {
         json context = {{"source_panel", inv.source_panel}, {"parameter_drag", inv.parameter_drag}};
         if (inv.control_attachment) context["control_attachment"] = *inv.control_attachment;
         const std::string args = inv.args.dump(), sent_context = context.dump();
-        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation()};
+        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation(), inv.window_command};
         const int taken = EM_ASM_INT({
             var f = Module["onPageCommand"];
             if (!f) return 0;
             f($0, UTF8ToString($1), UTF8ToString($2), UTF8ToString($3));
             return 1;
         }, ticket, inv.name.c_str(), args.c_str(), sent_context.c_str());
-        if (!taken) g_sent.erase(ticket);   // a host without commands: the control sent nothing
+        if (taken) continue;   // Without a host for commands the control sent nothing.
+        g_sent.erase(ticket);
+        p.runtime.note_command_answer(inv.source_panel, inv.window_command, nullptr);
     }
 }
 
@@ -503,7 +506,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
     g_page = make_page(core, instrument, person);
 }
 
-void page_runtime_reply(int ticket, const std::string& envelope_json) {
+void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint64_t completed) {
     const auto it = g_sent.find(ticket);
     if (it == g_sent.end()) return;
     const SentCommand sent = std::move(it->second);
@@ -511,10 +514,16 @@ void page_runtime_reply(int ticket, const std::string& envelope_json) {
     Page* p = g_page && g_page->serial == sent.page                 ? g_page.get()
               : g_replacement && g_replacement->serial == sent.page ? g_replacement.get()
                                                                     : nullptr;
-    if (!p || envelope_json.empty()) return;   // a page that is gone, or no answer from the app
+    if (!p) return;   // The page is gone.
+    if (envelope_json.empty()) {
+        p->runtime.note_command_answer(sent.control, sent.window_command, nullptr);
+        return;
+    }
     cb::CommandResultParse parsed = cb::command_result_from_json(json::parse(envelope_json, nullptr, false));
-    const cb::CommandResult result =
+    cb::CommandResult result =
         parsed.error.ok() ? std::move(parsed.result) : cb::CommandResult::failure("", std::move(parsed.error));
+    result.completed = completed;
+    p->runtime.note_command_answer(sent.control, sent.window_command, &result);
     p->runtime.note_command_result(sent.control, sent.name, result, sent.generation);
 }
 
@@ -539,7 +548,10 @@ std::string page_runtime_request() {
         if (!p.mirror.blueprint_version().empty()) args["known_blueprint"] = p.mirror.blueprint_version();
         if (!p.mirror.frame_version().empty()) {
             args["known_frame"] = p.mirror.frame_version();
-            if (p.person) args["follow"] = true;
+            if (p.person) {
+                args["follow"] = true;
+                args["known_completed"] = p.completed;
+            }
         }
     }
     if (!p.person && !p.drop_override) {
@@ -655,6 +667,8 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
     }
     const auto& publication = p.mirror.frame_snapshot();
     p.runtime.set_frame_snapshot(publication.blueprint, publication.page, !p.person);
+    p.completed = snapshot.completed;
+    p.runtime.frame_includes(p.completed);
     if (applied.frame) ++p.frames_applied;
     if (applied.frame || applied.reload_pieces) sync_notices(p, p.mirror.notices());
     if (caliper_audio::enabled() && (applied.frame || was_open != p.mirror.open_in_app()))
@@ -1013,9 +1027,11 @@ EMSCRIPTEN_KEEPALIVE void caliper_views_page_connection(int state) {
 }
 
 // The answer of the command that the page gave Module.onPageCommand as `ticket`: the command's whole
-// envelope as JSON text, or empty when the command did not reach the app.
-EMSCRIPTEN_KEEPALIVE void caliper_views_page_reply(int ticket, const char* envelope_json) {
-    caliper_web::page_runtime_reply(ticket, envelope_json ? envelope_json : "");
+// envelope as JSON text, or empty when the command did not reach the app. `completed` is the response header
+// X-Caliper-Completed, a whole number of at most 2^53 - 1, or 0 for none.
+EMSCRIPTEN_KEEPALIVE void caliper_views_page_reply(int ticket, const char* envelope_json, double completed) {
+    caliper_web::page_runtime_reply(ticket, envelope_json ? envelope_json : "",
+                                    completed > 0 ? static_cast<std::uint64_t>(completed) : 0);
 }
 
 }  // extern "C"
