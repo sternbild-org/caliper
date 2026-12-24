@@ -698,12 +698,20 @@ TEST_CASE("run status: a loading card states the step of the run bar") {
     readout.state = "running";
     readout.step = 64;
     const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
+    std::optional<caliper_builder::RunReadout> published;
     const auto detail = [&] {
-        const LoadingRun frame(&run, {}, readout);
+        LoadingRun frame(&run, {}, readout);
+        frame.show_step_of(published);
+        CHECK(LoadingRun::readout()->step == LoadingRun::step());
         ProjectLoading load;
         return load.report(waiting, {/*session=*/true}).detail;
     };
     CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
+    // More data came before the frame was published.
+    published = readout;
+    published->step = 65;
+    CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
+    published.reset();
     run.sent.state = "stepping";
     run.sent.steps_left = 15;
     CHECK(detail() == "Waiting for step 70, now at step 64");

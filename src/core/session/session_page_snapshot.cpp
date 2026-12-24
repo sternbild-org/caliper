@@ -678,6 +678,10 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.u64(c.run_version);
     }
     PageRun awaited = state ? page_run(run_state.value_or(RunState{})) : PageRun{};
+    // The network thread adds a step to the history when it receives the data, also after the app gave the readout.
+    // The step of the run and the newest kept step of a frame thus come from one read of the cursor. A readout without
+    // a step is of a run that did not start or that is not attached.
+    if (awaited.readout && awaited.readout->step) awaited.readout->step = std::max(*awaited.readout->step, cursor.latest);
     // An old run can itself have failed. Only this state describes the requested launch.
     std::string load_state = awaited.requested ? "restart_failed" : std::move(awaited.state);
     m.str(load_state);

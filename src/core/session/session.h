@@ -478,12 +478,10 @@ public:
     // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
     // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
     // `readout` is what the run bar of the app window shows in the next frame, and the snapshot gives it to each window.
+    // Each frame raises its step to the newest kept step of that frame.
     enum class PageRunTransition { none, not_started, starting, failed };
     void set_page_run_transition(PageRunTransition transition, std::string failure = {},
                                  std::optional<RunReadout> readout = {});
-    // Newer data of the run came after that readout. A request can publish a frame before the app gives the next
-    // readout, and the step of the run is never below the newest kept step.
-    void raise_page_run_step(std::int64_t step);
     // The panels of each shown instrument whose source is behind the run, by instrument ID and panel ID. The app gives
     // them before each publication (AliveHost::late_panels()).
     void set_late_panels(std::map<std::string, LatePanels> late);

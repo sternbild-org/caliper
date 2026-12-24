@@ -17,9 +17,6 @@ namespace caliper_host {
 using caliper_builder::RunReadout;
 using caliper_builder::RunSample;
 
-// The newest step of the live views of the attached run, or none before the first step.
-std::optional<std::int64_t> newest_view_step(const caliper_live::Attachment& attachment);
-
 // `demo_state` is the state of a demo run that is not attached: "starting", caliper::kRunNotStarted, "failed", or empty.
 // `failure` is why that run, or the attached run whose stream ended, failed.
 //
@@ -65,6 +62,13 @@ public:
         const auto* run = snapshot();
         // A script that ended without a last message keeps its old state. Only the frame's readout knows of that end.
         return run ? caliper::run_phase(run->attached, frame ? frame->state : run->state) : caliper::RunPhase::none;
+    }
+
+    // The published frame can hold a newer step than the readout that this scope gave to it, because data can arrive
+    // between the two. The app window then shows the step of the frame, as the browser page does.
+    void show_step_of(const std::optional<RunReadout>& published) {
+        if (!published || !published->step || !readout_ || !readout_->step) return;
+        step_ = readout_->step = published->step;
     }
 
     // The page's own status in place of each loading card, as for a run that failed before it sent data.

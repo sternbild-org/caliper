@@ -57,21 +57,15 @@ LoadProgress::Durations last_durations(const std::filesystem::path& file) {
 // The step of the attached run: the step of the last control report, raised to the newest step of the live views.
 // A running script sends this report at most one time each second (RUN_REPORT_S in _controls.py), and its views bring
 // newer steps between two reports. A script can also count a step before its views arrive, or without a view.
-std::optional<std::int64_t> attached_step(const cb::RunState* run, const caliper_live::Attachment& attachment) {
-    const auto newest = newest_view_step(attachment);
-    if (!run || !run->step || *run->step < 0) return newest;
-    return std::max(newest.value_or(0), *run->step);
-}
-
-}  // namespace
-
-std::optional<std::int64_t> newest_view_step(const caliper_live::Attachment& attachment) {
-    std::int64_t newest = -1;
-    if (const auto* core = attachment.core(); core && core->live_views)
+std::optional<std::int64_t> attached_step(const cb::RunState* run, const CaliperCore* core) {
+    std::int64_t newest = run && run->step ? *run->step : -1;
+    if (core && core->live_views)
         for (const auto& view : core->live_views->views)
             if (view) newest = std::max(newest, view->step);   // INT64_MIN for a view without a step
     return newest >= 0 ? std::optional(newest) : std::nullopt;
 }
+
+}  // namespace
 
 const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
     for (const auto& item : mnist_guides)
@@ -87,7 +81,7 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
     mnist_project_ = mnist_project;
     const auto* core = attachment.core();
     const auto& status = attachment.status();
-    if (attachment.attached()) step_ = attached_step(snapshot(), attachment);
+    if (attachment.attached()) step_ = attached_step(snapshot(), core);
     if (rate) {
         const auto* live = attachment.attached() && status.alive && !status.pending ? snapshot() : nullptr;
         rate_ = rate->update(live && (live->state == "running" || live->state == "stepping"), step_, StepRate::Clock::now());

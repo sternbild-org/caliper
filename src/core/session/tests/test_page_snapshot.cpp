@@ -884,11 +884,16 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     CHECK(next.frame_version != live.frame_version);
     CHECK(next.frame->readout->loss->value == 0.125);
 
-    // Newer data arrives, and a page asks before the app gives the next readout.
-    f.s->raise_page_run_step(15);
-    CHECK(page().frame->readout->step == 15);
-    f.s->raise_page_run_step(14);
-    CHECK(page().frame->readout->step == 15);
+    // The network thread keeps a newer step, and a page asks before the app gives the next readout.
+    f.s->history().append("live:loss", 15, f32_tensor({1}, {0.125f}));
+    const PageSnapshot newer = page();
+    CHECK(newer.frame->cursor.latest == 15);
+    CHECK(newer.frame->readout->step == 15);
+    CHECK(f.s->publish_frame()->page->readout->step == 15);
+    // The script counts a step before its data comes.
+    bar.step = 16;
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    CHECK(page().frame->readout->step == 16);
 
     // The run is over. Its last readings stay.
     run.st.state = bar.state = "finished";
@@ -903,9 +908,8 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     CHECK(finished.frame->readout->accuracy->value == 0.9375);
     f.s->set_page_run_transition(Session::PageRunTransition::none);
     CHECK_FALSE(page().frame->readout);
-    // A run that starts has no step, also when the views of the run before it still arrive.
+    // A run that starts has no step, also while the history still holds the run before it.
     f.s->set_page_run_transition(Session::PageRunTransition::starting, {}, RunReadout{"starting"});
-    f.s->raise_page_run_step(401);
     CHECK_FALSE(page().frame->readout->step);
     f.s->set_run_control(nullptr);
 }

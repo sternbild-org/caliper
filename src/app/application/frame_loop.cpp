@@ -159,14 +159,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // core's order: poll, then frame). Never waits on the script. The
         // attachment lasts across every page until Detach, so it is
         // polled on every page, for the catalog's live sources.
-        if (live_.attached()) {
-            live_.poll();
-#if CALIPER_WITH_BUILDER
-            // The poll adds the new steps to the history, and a command of this frame can publish them.
-            if (auto* s = session_->session())
-                if (const auto step = caliper_host::newest_view_step(live_)) s->raise_page_run_step(*step);
-#endif
-        }
+        if (live_.attached()) live_.poll();
         if (autoattach_pid_ > 0 && page_ == AppPage::Landing) autoattach();
         note_live_events();
         note_control_lines();
@@ -388,6 +381,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             const bool shows = page_ == AppPage::Blueprint || s->has_browser_window();
             const bool play = shows && !blueprint_page_->audio_playing();
             window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
+            if (window_frame && window_frame->page) run_frame.show_step_of(window_frame->page->readout);
         }
 
         // Publish the complete navigation state after the drain and

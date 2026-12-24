@@ -1091,13 +1091,6 @@ void Session::set_page_run_transition(PageRunTransition transition, std::string 
     impl_->page_run_readout = std::move(readout);
 }
 
-void Session::raise_page_run_step(std::int64_t step) {
-    impl_->queue->check_sequence();
-    std::lock_guard<std::mutex> lock(impl_->page_run_mutex);
-    // A readout without a step is of a run that did not start or that is not attached.
-    if (auto& readout = impl_->page_run_readout; readout && readout->step) readout->step = std::max(*readout->step, step);
-}
-
 void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error,
                                 bool piece_write) {
     impl_->queue->check_sequence();
