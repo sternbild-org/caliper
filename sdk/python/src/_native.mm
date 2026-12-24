@@ -6,7 +6,7 @@
 //   - the CaliperCore (create/shutdown, a log ring fed by CaliperLogFn),
 //   - either a GLFW window whose NSView is handed to attach_canvas(WINDOW), or
 //     an OFFSCREEN canvas (tests / CI / benchmarks / caliper.render()),
-//   - the GLFW -> CaliperInputEvent translation (callbacks fire inside poll()),
+//   - GLFW input callbacks in poll(), wait_events() and run_event_loop(),
 //   - one render thread for all offscreen draws and for caliper.window().
 //
 // A watch hook can run while the main thread waits in backward. The render
@@ -24,8 +24,8 @@
 // capsule (a device buffer or a host pointer), so
 // torch writes it in place and the core reads the same pages: on the GPU for
 // heatmap/image/points (imported zero-copy), on the CPU for stats, series and
-// histogram values. publish_live() takes the buffers themselves (ARC strong
-// references), so nothing here needs the GIL to release them.
+// histogram values. publish_live() retains shared pointers to the device
+// segments. Their release needs no GIL.
 //
 // Slot safety (the tearing-free rule): a slot the core may still read is
 // CLAIMED and reported by reading_slots(); the producer never rewrites a
@@ -93,14 +93,6 @@
 
 namespace nb = nanobind;
 using namespace nb::literals;
-
-// CALIPER_PY_VIEWS: embed.h declares the v1.2 views AND the build did not opt out.
-#if defined(CALIPER_EMBED_HAVE_VIEWS) && !defined(CALIPER_PY_DISABLE_VIEWS)
-#define CALIPER_PY_VIEWS 1
-#endif
-#ifndef CALIPER_PY_VIEWS
-#error "caliper._native needs the embed v1.2 views (CALIPER_EMBED_HAVE_VIEWS)"
-#endif
 
 // THE SWITCH. true: heatmap and image snapshots go through
 // caliper_core_live_apply like points/series/histogram (the typed view layer
@@ -437,21 +429,14 @@ public:
     uintptr_t handle() const { return (uintptr_t)buf_->data; }
     std::shared_ptr<caliper::device::Segment> buffer() const { return buf_; }
 
-    // Test helper: copy of the first `count` float32 values (CPU side).
-    std::vector<float> read_f32(size_t count) const {
-        count = std::min(count, nbytes_ / sizeof(float));
-        const float* p = static_cast<const float*>(buf_->host_pointer);
-        return std::vector<float>(p, p + count);
-    }
-
 private:
     std::shared_ptr<caliper::device::Segment> buf_;
     size_t nbytes_ = 0;
 };
 
 // ---------------------------------------------------------------------------
-// A completed snapshot on its way to the core. Holds strong references to the
-// slot buffers until it has been applied (ARC; no GIL needed to release).
+// A completed snapshot holds shared pointers to the slot buffers until the
+// core applies it. The render thread can release them without the GIL.
 // ---------------------------------------------------------------------------
 struct LiveSnap {
     std::string name;
@@ -1091,16 +1076,6 @@ public:
         return r != 0;
     }
 
-    int live_view_count() {
-        check_live();
-        return on_render_thread([&] { return caliper_core_live_view_count(core_); });
-    }
-
-    bool live_view_read_done(const std::string& name) {
-        check_live();
-        return on_render_thread([&] { return caliper_core_live_view_read_done(core_, name.c_str()); }) != 0;
-    }
-
     void live_set_paused(bool paused) {
         check_live();
         on_render_thread([&] { caliper_core_live_set_paused(core_, paused ? 1 : 0); return 0; });
@@ -1124,15 +1099,6 @@ public:
         fps_ = fps;
         heartbeat_ = heartbeat;
         start_owner(true);
-    }
-
-    void stop_render_thread() {
-        if (!rendering()) return;
-        join_owner();
-        std::lock_guard<std::mutex> lk(mu_);
-        queued_.clear();
-        claims_.clear();
-        input_q_.clear();
     }
 
     bool rendering() const { return rendering_.load(); }
@@ -1556,9 +1522,9 @@ private:
         }
     }
 
-    // Synchronous mode, before applying a new snapshot of `name`: the previous
-    // claim must clear first (a points payload is read until the next one's
-    // first frame retired), so render frames until it does (bounded, 2 s).
+    // A points payload can stay in use until the next snapshot's first frame
+    // retires. In synchronous mode, draw until the previous read completes
+    // or the loop reaches its iteration limit.
     void settle_sync(const std::string& name) {
         for (int i = 0; i < 2000; ++i) {
             {
@@ -1574,7 +1540,7 @@ private:
             caliper_core_frame(core_);
             std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
-        log_.push(2, ("publish_live('" + name + "'): previous payload read did not retire in 2 s").c_str());
+        log_.push(2, ("publish_live('" + name + "'): previous payload read still pending after the draw loop").c_str());
         std::lock_guard<std::mutex> lk(mu_);
         claims_[name].prev = -1;
     }
@@ -1700,7 +1666,7 @@ private:
                         record_error(err);
                     }
                 }
-                draw.clear();   // releases the buffer references (ARC)
+                draw.clear();   // Releases the snapshots' shared pointers to the device segments.
                 if (heartbeat_) heartbeat_update();
                 caliper_core_frame(core_);
                 const uint64_t t_done = mono_ns();
@@ -1914,7 +1880,6 @@ NB_MODULE(_native, m) {
         return arr;
     }, "cmap"_a, "The core's 256-entry RGBA8 LUT (little-endian packed R | G<<8 | B<<16 | A<<24).");
 
-    m.def("is_main_thread", []() { return pthread_main_np() != 0; });
     m.def("monotonic_ns", []() { return mono_ns(); },
           "clock_gettime_nsec_np(CLOCK_UPTIME_RAW): the clock of the render thread's stamps.");
 
@@ -1923,7 +1888,6 @@ NB_MODULE(_native, m) {
         .def(nb::init<size_t>(), "nbytes"_a)
         .def("dlpack", &SharedBuffer::dlpack, "device"_a, "dtype"_a, "shape"_a,
              "A 'dltensor' capsule for torch.from_dlpack: a device buffer or its host alias.")
-        .def("read_f32", &SharedBuffer::read_f32, "count"_a)
         .def_prop_ro("nbytes", &SharedBuffer::nbytes)
         .def_prop_ro("address", &SharedBuffer::address)
         .def_prop_ro("handle", &SharedBuffer::handle);
@@ -1960,14 +1924,11 @@ NB_MODULE(_native, m) {
         .def("live_view_values", &Core::live_view_values, "name"_a)
         .def("live_view_readback", &Core::live_view_readback, "name"_a)
         .def("live_view_remove", &Core::live_view_remove, "name"_a)
-        .def("live_view_count", &Core::live_view_count)
-        .def("live_view_read_done", &Core::live_view_read_done, "name"_a)
         .def("live_set_paused", &Core::live_set_paused, "paused"_a)
         .def("live_paused", &Core::live_paused)
         .def_prop_ro("heatmap_live_apply", &Core::heatmap_live_apply)
         .def("start_render_thread", &Core::start_render_thread, "fps"_a = 60.0,
              "heartbeat"_a = false)
-        .def("stop_render_thread", &Core::stop_render_thread)
         .def("render_stats", &Core::render_stats, "reset"_a = false)
         .def("frame_stats", &Core::frame_stats, "reset"_a = false)
         .def("post_probe", &Core::post_probe, "kind"_a)

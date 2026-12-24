@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Expect } from '@playwright/test';
 import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../support/browser/util.js';
-import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, type MockApp } from '../../../web/test/blueprint-mock.js';
+import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, waitForBlueprintDraw, type MockApp } from '../../../web/test/blueprint-mock.js';
 import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../../web/test/color.js';
 
 // The rules of web/test/draw_parity.spec.ts, without a bloom: an interior pixel has the same color in
@@ -294,7 +294,8 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     for (let i = 0; i < nodes.count; ++i)
       if (nodeBytes.readUInt32LE(i * nodes.stride + 20) === 1 && i !== selected) ++discs;
     const canvas = page.locator(PAGE_CANVAS);
-    const scene = (await facts()).panels[panel].sceneRect;
+    const draw = await waitForBlueprintDraw(page, {});
+    const scene = draw.page.panels[panel].sceneRect;
     const bounds = (await canvas.boundingBox())!;
     const clip = { x: bounds.x + Math.round(scene.x), y: bounds.y + Math.round(scene.y),
       width: Math.floor(scene.w), height: Math.floor(scene.h) };

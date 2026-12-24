@@ -1,8 +1,8 @@
 {"step": "blueprint", "tool": "blueprint_new", "arguments": {"title": "Hosted Runs Check"}}
 {"step": "start", "tool": "run_start", "arguments": {"script": "train.py", "args": ["--seed", "1", "--lr", "0.2", "--batch-size", "128", "--log-every", "10", "--probe-every", "50", "--pace", "0.025"]}, "expect_run": {"id": "train-1"}}
-{"step": "running", "wait_state": {"run": "train-1", "states": ["running"]}}
+{"step": "running", "wait_running": "train-1"}
 {"step": "listed", "tool": "run_list", "arguments": {}, "expect_runs": {"train-1": {"state": "running", "managed": true}}}
-{"step": "grows", "steps_grow": {"run": "train-1"}}
+{"step": "grows", "steps_grow": true}
 {"step": "pids", "record_pids": "train.py"}
 {"step": "fork", "tool": "run_fork", "arguments": {"run": "train-1", "params": [{"name": "lr", "value": 0.0005}]}, "expect_error": {"code": "run.fork_unavailable", "message": "Caliper cannot fork a run."}}
 {"step": "after_fork", "tool": "run_list", "arguments": {}, "expect_exact_runs": true, "expect_runs": {"train-1": {"state": "running", "managed": true, "attached": true}}}
@@ -12,12 +12,12 @@
 {"step": "capture", "capture": "hosted_runs_single_run"}
 {"step": "logs", "tool": "run_logs", "arguments": {"run": "train-1", "lines": 20}, "expect_lines": true}
 {"step": "stop_parent", "tool": "run_stop", "arguments": {"run": "train-1"}}
-{"step": "ended_parent", "wait_state": {"run": "train-1", "states": ["exited"]}}
+{"step": "ended_parent", "wait_exited": "train-1"}
 {"step": "no_children", "no_children": true}
 {"step": "infer", "tool": "run_start", "arguments": {"script": "infer.py"}, "expect_run": {"id": "infer-1"}}
-{"step": "infer_running", "wait_state": {"run": "infer-1", "states": ["running"]}}
-{"step": "infer_grows", "steps_grow": {"run": "infer-1"}}
+{"step": "infer_running", "wait_running": "infer-1"}
+{"step": "infer_grows", "steps_grow": true}
 {"step": "infer_pids", "record_pids": "infer.py"}
 {"step": "infer_stop", "tool": "run_stop", "arguments": {"run": "infer-1"}}
-{"step": "infer_ended", "wait_state": {"run": "infer-1", "states": ["exited"]}}
+{"step": "infer_ended", "wait_exited": "infer-1"}
 {"step": "no_children_end", "no_children": true}

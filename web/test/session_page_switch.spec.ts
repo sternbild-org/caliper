@@ -1,6 +1,6 @@
 // The product page follows the app session through complete replacement frames.
 import { expect, test, type Page } from '@playwright/test';
-import { mockApp, openBlueprint, pageState, panelData, snapshot, type Json, type MockApp } from './blueprint-mock.js';
+import { mockApp, openBlueprint, pageState, panelData, snapshot, waitForBlueprintDraw, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
 import { shotPath } from '../../tests/support/browser/util.js';
 
@@ -101,8 +101,9 @@ test.describe('Browser Display Transitions', () => {
       await observed;
       // The next request follows application of the stale reply.
       await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'));
-      expect((await pageState(page)).page.frameVersion).toBe('original');
-      expect((await pageState(page)).page.covered).toBe(true);
+      const draw = await waitForBlueprintDraw(page, { nextSubmission: true });
+      expect(draw.page.frameVersion).toBe('original');
+      expect(draw.page.covered).toBe(true);
       expect(await page.locator('#drawing').evaluate((drawing: HTMLElement) => drawing.inert)).toBe(true);
     };
 
@@ -221,18 +222,20 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     const box = (await canvas.boundingBox())!;
     await page.mouse.move(box.x + lock.x + lock.w / 2, box.y + lock.y + lock.h / 2);
     await page.mouse.down();
+    await waitForBlueprintDraw(page, {});
     failure = 'abort';
     await page.getByText('Disconnected from Caliper server', { exact: true }).waitFor();
     await page.mouse.up();
+    const released = await waitForBlueprintDraw(page, { nextSubmission: true });
     expect(await page.locator('#drawing').evaluate((element: HTMLElement) => element.inert)).toBe(true);
-    expect((await pageState(page)).layoutLocked).toBe(false);
+    expect(released.layoutLocked).toBe(false);
     await page.screenshot({ path: shotPath(info, 'disconnected-viewer') });
 
     const expired = page.waitForResponse((response) => response.url().endsWith('/page.snapshot') && response.status() === 408);
     failure = 408;
     await expired;
     await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'));
-    expect((await pageState(page)).disconnected).toBe(true);
+    expect((await waitForBlueprintDraw(page, { nextSubmission: true })).disconnected).toBe(true);
     answer = { ok: false, error: { code: 'command.shutdown' } };
     failure = undefined;
     await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().answer === 'command.shutdown', null);

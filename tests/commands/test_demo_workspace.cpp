@@ -29,13 +29,17 @@ TEST_CASE("demo workspace: discover_builtin_demos reads repo examples/mnist") {
     CHECK(it->part_names == std::vector<std::string>{"Class Separation", "Decision Boundary", "Digit Occlusion", "Spatial Robustness", "Stroke Evidence"});
     CHECK(it->run_script == "mnist.py");
     CHECK_FALSE(it->run_args.empty());
+}
 
-    // Walking up from the test binary inside the build directory finds <repo>/examples.
-    const std::string discovered_root = caliper::shipped_examples_dir();
-    REQUIRE_FALSE(discovered_root.empty());
-    std::error_code ec;
-    CHECK(fs::equivalent(fs::path(discovered_root), repo_examples, ec));
-    CHECK_FALSE(ec);
+TEST_CASE("demo workspace: the examples search stops after three parent folders") {
+    TempDir tmp("examples_search");
+    const fs::path examples = tmp.path / "examples";
+    write_text_file(examples / "alpha" / "demo.toml", "caliper_demo = 1\nid = \"alpha\"\n");
+    const fs::path start = tmp.path / "build" / "tests" / "Release";
+    fs::create_directories(start / "nested");
+
+    CHECK(caliper::find_examples_dir(start.string()) == fs::canonical(examples).string());
+    CHECK(caliper::find_examples_dir((start / "nested").string()).empty());
 }
 
 TEST_CASE("demo workspace: discover_builtin_demos orders default instrument first and skips invalid manifests") {

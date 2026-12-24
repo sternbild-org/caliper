@@ -206,8 +206,8 @@ public:
     ~OffscreenPanelRenderer() override;
     PanelPng render_panel(const caliper_builder::blueprint::Blueprint& blueprint, const caliper_builder::PanelData& data, int width,
                           int height) override;
-    // Renders every panel of `blueprint` at its exact layout rectangle within
-    // `width x height` over 3 settle frames and collects PNGs and layout/runtime telemetry.
+    // Collects PNGs and telemetry at each panel's layout size. Entity scenes settle
+    // separately. Other panels use the heap sample intervals from ui_limits.h.
     // When `options.gestures` is non-empty, also runs isolated multi-panel gesture replay
     // with same-frame link verification without mutating the live session.
     BlueprintCheckResult check_blueprint(const caliper_builder::blueprint::Blueprint& blueprint,

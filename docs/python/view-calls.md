@@ -87,4 +87,6 @@ A snapshot is a few torch operations queued on the stream of the tensor. They wr
 
 The snapshot code calls no `.item()`, `.cpu()`, `.numpy()`, `.tolist()` and no `synchronize()`. It detects completion by polling a `torch.mps.Event`. `synchronize()` appears only in `flush()` and `close()`.
 
-A CPU tensor is copied once into the slot. Tensors on any other device (CUDA) have no zero-copy path on macOS, and one host copy moves them to the CPU first. For `points`, Caliper can move labels to the device or copy them to the CPU.
+Caliper copies a CPU tensor into the slot once. Without a zero-copy path, Caliper first copies the tensor to the CPU.
+For `points`, labels from the same device follow the points to the CPU. Caliper also accepts CPU labels for points on a device.
+It refuses labels from a different accelerator.
