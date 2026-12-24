@@ -39,6 +39,7 @@ struct Backend final : caliper_ui::UiBackend {
     std::array<float, 4> digit_rect{};
     std::vector<std::array<float, 5>> outlines;  // x, y, w, h, thickness
     std::vector<std::array<float, 4>> fills;
+    std::vector<std::pair<std::array<float, 4>, std::uint32_t>> colored_fills;
     std::vector<float> bars;  // the fractions of the progress bars of this frame
 
     void text(std::string_view content, bool, bool) override { texts.emplace_back(content); }
@@ -51,7 +52,10 @@ struct Backend final : caliper_ui::UiBackend {
     void plot_finish() override {}
     std::pair<float, float> avail_size() override { return {avail_w, avail_h}; }
     void progress_bar(float fraction, std::optional<std::string_view>) override { bars.push_back(fraction); }
-    void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t) override { fills.push_back({x, y, w, h}); }
+    void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t color) override {
+        fills.push_back({x, y, w, h});
+        colored_fills.push_back({{x, y, w, h}, color});
+    }
     // A fill over most of the panel would dim the content under it.
     bool covers_panel() const {
         return std::any_of(fills.begin(), fills.end(), [&](const std::array<float, 4>& f) {
@@ -810,6 +814,19 @@ TEST_CASE("landscape: changing probe_digit keeps the previous complete landscape
     const std::size_t settled_fills = h.backend.fills.size();
     REQUIRE(settled_fills >= static_cast<std::size_t>(kShifts * kAngles));
     const auto digit0_pixels = h.backend.digit;
+    auto settled_colors = h.backend.colored_fills;
+    std::sort(settled_colors.begin(), settled_colors.end());
+    std::map<std::string, nlohmann::json> settled_scores;
+    for (const auto& [id, value] : h.input.states.items())
+        if (id == "sr_wrong" || id.rfind("sr_score_", 0) == 0) settled_scores.emplace(id, value);
+    REQUIRE(settled_scores.size() == 11);
+    // While a scan waits, each cell of the old map keeps its color and each old score stays.
+    const auto check_kept = [&] {
+        auto colors = h.backend.colored_fills;
+        std::sort(colors.begin(), colors.end());
+        CHECK(std::includes(colors.begin(), colors.end(), settled_colors.begin(), settled_colors.end()));
+        for (const auto& [id, value] : settled_scores) CHECK_MESSAGE(h.input.states.at(id) == value, id);
+    };
 
     // Switch to probe_digit 9: left input preview updates immediately, while digit 0's complete 13x31 landscape stays on screen.
     h.input.states["probe_digit"] = 9;
@@ -822,6 +839,7 @@ TEST_CASE("landscape: changing probe_digit keeps the previous complete landscape
     CHECK(h.backend.fills.size() > settled_fills);
     CHECK(h.input.states["sr_digit"].get<int>() == 0);
     CHECK(h.input.states["sr_land_done"].get<int>() == 0);
+    check_kept();
 
     // Answer chunk 1 (7 of 13 shifts): still keeps digit 0's complete landscape with 7/13 progress and no partial half-map.
     h.input.tensors["eval_reply"] = h.reply(h.sent.back(), 10);
@@ -832,6 +850,7 @@ TEST_CASE("landscape: changing probe_digit keeps the previous complete landscape
     CHECK(h.backend.fills.size() > settled_fills);
     CHECK(h.input.states["sr_digit"].get<int>() == 0);
     CHECK(h.input.states["sr_land_done"].get<int>() == 7);
+    check_kept();
 
     // Answer chunk 2 (13 of 13 shifts): swaps in one frame to digit 9's complete landscape and clears the recompute bar.
     h.input.tensors["eval_reply"] = h.reply(h.sent.back(), 10);
