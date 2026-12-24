@@ -144,6 +144,7 @@ struct Harness {
         backend.texts.clear();
         backend.digit.clear();
         backend.fills.clear();
+        backend.colored_fills.clear();
         backend.bars.clear();
         backend.outlines.clear();
         backend.digit_images = 0;

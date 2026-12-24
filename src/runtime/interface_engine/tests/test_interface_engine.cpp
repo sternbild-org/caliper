@@ -10032,7 +10032,14 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
     REQUIRE(backend.map_h == 23);
     const auto digit0_map_rgba = backend.last_map_rgba;
     const std::size_t settled_rects = backend.rect_colors.size();
-    const auto digit0_rgba = backend.last_digit_rgba;
+    // The image of digit 0 has a bright column and the image of digit 1 a bright row. The cover does not reach the last
+    // row or the last column.
+    const auto draws_the_row = [&] {
+        const auto& pixels = backend.last_digit_rgba;
+        const auto ground = pixels[27 * 28 + 27];
+        return pixels[14 * 28 + 27] != ground && pixels[27 * 28 + 14] == ground;
+    };
+    REQUIRE_FALSE(draws_the_row());
     REQUIRE(input.states.at("retained") == false);
     REQUIRE(input.states.at("score_step") == 100);
     std::array<double, 10> digit0_scores{};
@@ -10064,7 +10071,7 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
             CHECK(backend.map_w == 23);
             CHECK(backend.map_h == 23);
             CHECK(backend.last_map_rgba == digit0_map_rgba);
-            CHECK(backend.last_digit_rgba != digit0_rgba);
+            CHECK(draws_the_row());
             // The first request holds the selected position. The old scores stay until its reply.
             CHECK(input.states.at("retained") == (comp == 0));
             CHECK(input.states.at("score_step") == (comp == 0 ? 100 : 101));
