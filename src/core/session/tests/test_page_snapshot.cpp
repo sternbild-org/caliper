@@ -538,6 +538,70 @@ TEST_CASE("page.snapshot with known_completed answers after a command that chang
     CHECK(command_result_value(waits)["frame"]["states"]["level"] == 0.5);
 }
 
+TEST_CASE("page.snapshot keeps the blueprint version of a client whose instrument uses a workspace piece") {
+    Fixture f("page_snapshot_piece_version");
+    blueprint::Piece piece = *PieceLibrary::builtin().find("points", 1);
+    piece.name = "own_points";
+    piece.hash = programs::piece_hash(piece);
+    const std::string folder = f.ws + "/pieces/own_points/1";
+    write_text(folder + "/piece.toml", blueprint::piece_to_toml(piece));
+    for (const auto& [name, text] : piece.files) write_text(folder + "/" + name, text);
+    blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
+    REQUIRE(parsed.ok());
+    blueprint::Panel world;
+    world.id = "world";
+    world.primitive = blueprint::Primitive::scene;
+    parsed.blueprint.panels.push_back(std::move(world));
+    blueprint::Program program;
+    program.id = "scene";
+    program.panel = "world";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::workspace};
+    program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
+    parsed.blueprint.programs.push_back(std::move(program));
+    ok(*f.s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+
+    PageTab tab;
+    tab.id = tab.name = "run42";
+    PageProject project{{tab}, "project", "", "", {}, {}};
+    f.s->set_page_project(project);
+
+    const PageSnapshot first = f.snapshot(json::object());
+    REQUIRE(first.pieces.size() == 1);
+    // The files of the piece are in the version that the client gets, and not in the version of the document.
+    REQUIRE(first.blueprint_version != f.s->frame_snapshot()->blueprint->version);
+    const auto follow = [&](const PageSnapshot& known) {
+        auto held = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                   {"known_blueprint", first.blueprint_version},
+                                                   {"known_completed", known.completed}, {"known_tabs", known.tabs_version}});
+        REQUIRE(held.deferred);
+        Error error;
+        CHECK_FALSE(held.deferred->try_write(error));
+        return held;
+    };
+    const auto answer = [&](const CommandResult& held) {
+        f.s->publish_frame();
+        REQUIRE(held.deferred->ready());
+        PageSnapshotDecode next = page_snapshot_from_json(command_result_value(held));
+        REQUIRE_MESSAGE(next.ok(), next.why);
+        CHECK_FALSE(next.snapshot.frame);
+        CHECK(next.snapshot.frame_version == first.frame_version);
+        CHECK(next.snapshot.blueprint_version == first.blueprint_version);
+        return std::move(next.snapshot);
+    };
+    const auto command = follow(first);
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const PageSnapshot later = answer(command);
+    CHECK(later.completed > first.completed);
+
+    const auto tabs = follow(later);
+    project.tabs[0].unread = true;
+    f.s->set_page_project(project);
+    const auto marked = answer(tabs).project;
+    REQUIRE(marked);
+    CHECK(*marked == project);
+}
+
 TEST_CASE("page.snapshot sends a replacement at the same step for a source used only in bound text") {
     Fixture f("page_snapshot_text");
     ok(*f.s, "blueprint.set_text", {{"text", std::string(kInstrument) + R"toml(
