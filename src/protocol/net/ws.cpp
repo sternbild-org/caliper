@@ -498,23 +498,9 @@ public:
         return ev;
     }
 
-    // Looks at the next byte without a read (Server::watch_end). Data stays in the socket, and the
-    // connection then asks for no event, thus the data cannot wake each round.
-    void look_for_end(std::vector<Event>& ev) {
-        uint8_t next = 0;
-        const auto r = ::recv(fd_, (char*)&next, 1, MSG_PEEK);
-        if (r == 0) {
-            die(ev, kCloseAbnormal, "the peer closed the connection");
-            return;
-        }
-        if (r > 0) {
-            watch_end_ = false;
-            return;
-        }
-        const int e = cnet_errno();
-        if (!CNET_INTR(e) && !CNET_WOULDBLOCK(e)) die(ev, kCloseAbnormal, "recv: " + sock_error_text(e), sock_error_text(e));
-    }
     void watch_end() { watch_end_ = phase_ == Phase::Decide; }
+    // A pending request and a last answer leave the input in the socket.
+    bool reads() const { return phase_ != Phase::Flush && (phase_ != Phase::Decide || watch_end_); }
 
     // ---- client setup -----------------------------------------------------------
     void client_start(const WsUrl& u, const std::string& origin,
@@ -553,10 +539,9 @@ public:
             // Keep the opening deadline from connect(): TCP and upgrade share it.
         }
         if (revents & (POLLIN | POLLHUP | POLLERR)) {
-            if (phase_ == Phase::Decide || phase_ == Phase::Flush) {
+            if (!reads()) {
                 // Not reading: only notice that the peer went away.
                 if (revents & (POLLHUP | POLLERR)) die(ev, kCloseAbnormal, "the peer closed the connection");
-                else if (phase_ == Phase::Decide && watch_end_) look_for_end(ev);
             } else {
                 read_some(ev);
             }
@@ -978,7 +963,7 @@ private:
 
     void read_loop(std::vector<Event>& ev, size_t budget, InputReceipt* receipt) {
         uint8_t buf[kReadChunk];
-        while (budget > 0 && phase_ != Phase::Dead && phase_ != Phase::Decide && phase_ != Phase::Flush) {
+        while (budget > 0 && phase_ != Phase::Dead && reads()) {
             const long long r = sock_recv(fd_, buf, std::min(sizeof buf, budget));
             if (r == 0) {
                 if (receipt) receipt->remaining_ = 0;
@@ -1015,6 +1000,10 @@ private:
                 case Phase::Open:
                 case Phase::Closing:
                     feed(buf, (size_t)r, ev);
+                    break;
+                case Phase::Decide:
+                    // A connection carries one request (respond ends it, and Phase::Held ends at its
+                    // next byte), thus these bytes belong to no request.
                     break;
                 default:
                     break;
