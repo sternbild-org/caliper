@@ -155,7 +155,10 @@ On macOS, the wheel includes `_native`, `_live`, `_netio`, `_producer`, and `cal
 
 The Linux wheel includes `_netio` for network streams, `_live` for local sessions, and `_producer` for headless GPU programs. It also includes the Python modules, the MNIST example, the Caliper JS bundles, and the agent's JSON data files. Both wheels include the optional WebAssembly views when those files are present at build time.
 
-Use `tools/build_netio.py` to build `caliper._netio` on its own during work on `caliper.serve()` or `src/protocol/net/`. The script configures `sdk/python/netio/CMakeLists.txt`, compiles `sdk/python/src/_netio.cpp` and `caliper_net` in seconds without DuckDB, and copies `_netio` into `sdk/python/caliper/` and any installed package. Pass `--asan` for an AddressSanitizer debug build.
+Use `tools/build_netio.py` to build `caliper._netio` on its own for `caliper.serve()` or `src/protocol/net/`.
+The script configures `sdk/python/netio/CMakeLists.txt` and builds the sender and its device adapter without DuckDB.
+It copies `_netio` into `sdk/python/caliper/` and any installed package.
+The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and socket tests in `caliper_net_tests`.
 
 ```sh
 .venv/bin/python tools/build_netio.py
