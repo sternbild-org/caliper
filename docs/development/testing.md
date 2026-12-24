@@ -83,7 +83,7 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
+Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos-release` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
 
 ### Old Tests
 
@@ -177,7 +177,7 @@ CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
 tools/sanitize.sh "$PWD" asan test-cpu
 ```
 
-The `Sanitizers` workflow runs `asan-all` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow runs two parallel shards for each sanitizer on macOS. The `main` shard runs the CPU suites and the general GPU suites, while the `blueprint` shard runs the serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 
 On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
 
@@ -545,7 +545,7 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 | `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
 | `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
 
-The `macos` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
+The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
 
 ## Hosted Runs Acceptance
 
