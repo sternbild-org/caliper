@@ -139,6 +139,42 @@ test.describe('Page Bars', () => {
     await expect(page.locator('#notice')).toBeHidden();
   });
 
+  test('Stop ends the run of the app, and the instrument keeps its place', async ({ page }, info) => {
+    const at = (version: string, stop?: Json) => snapshot(instrument, blueprint,
+      { ...project, tabs_version: version, ...(stop ? { stop } : {}), frame: running });
+    let app = at('t1');
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': () => app },
+      command: async () => ({ body: { id: 'api-2', ok: true, result: {} } }) };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    const top = async () => (await pageState(page)).page.panels.first.rect.y;
+    const control = async () => (await pageState(page)).page.bars['page:stop'];
+    await drawn(page, 'f1');
+    expect(await control()).toBeUndefined();
+    const without = await top();
+
+    app = at('t2', { run: 'mnist-2', stopping: false });
+    await expect.poll(control).toBeDefined();
+    await expect.poll(top).toBeGreaterThan(without);
+    const during = await top();
+    await page.screenshot({ path: shotPath(info, 'bars-stop') });
+    const click = async (rect: Json) => page.mouse.click(rect.x + rect.w / 2, rect.y + rect.h / 2);
+    const sent = page.waitForRequest((request) => request.url().endsWith('/run.stop'));
+    await click(await control());
+    expect((await sent).postDataJSON()).toEqual({ run: 'mnist-2' });
+
+    // The app asked the run to end, thus another press sends nothing.
+    app = at('t3', { run: 'mnist-2', stopping: true });
+    const wide = (await control()).w;
+    await expect.poll(async () => (await control()).w).toBeGreaterThan(wide);
+    await page.screenshot({ path: shotPath(info, 'bars-stopping') });
+    await click(await control());
+    app = at('t4');
+    await expect.poll(control).toBeUndefined();
+    expect(mock.requests.filter((r) => r.name === 'run.stop')).toHaveLength(1);
+    expect(await top()).toBe(during);
+  });
+
   test('a command of a control names its instrument, and the cover takes the clicks', async ({ page }) => {
     const other = 'digit_occlusion';
     const gain = { ...blueprint, control: [{ id: 'gain', kind: 'slider', title: 'Gain', bind: 'value', options: { min: 0, max: 1 } }] };

@@ -2491,6 +2491,11 @@ class PageSnapshotResultTabsItem(TypedDict):
     loss: NotRequired[str]
 
 
+class PageSnapshotResultStop(TypedDict):
+    run: str
+    stopping: bool
+
+
 class StatusItem(TypedDict):
     text: str
     note: NotRequired[str]
@@ -2547,6 +2552,7 @@ class PageSnapshotResult(TypedDict):
     workspace: NotRequired[str]
     allow_all: NotRequired[str]
     device: NotRequired[str]
+    stop: NotRequired[PageSnapshotResultStop]
     link: NotRequired[StatusItem]
     agent: NotRequired[StatusItem]
     tabs_busy: NotRequired[bool]

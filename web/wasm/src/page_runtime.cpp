@@ -179,13 +179,14 @@ std::unique_ptr<Page> g_replacement;
 // The project of the app, which only a window of the person gets. It stays while a page of another workspace loads.
 std::shared_ptr<const cb::PageProject> g_project;
 std::string g_project_version;
-// A press on a tab, or an answer to the question about unsaved changes, until a snapshot has its effect. No second one
-// starts before, because the page still shows the state from before the press.
+// A press on a tab or on Stop, or an answer to the question about unsaved changes, until a snapshot has its effect. No
+// second one starts before, because the page still shows the state from before the press.
 struct Press {
     int ticket = 0;
     std::uint64_t completed = 0;   // the place of its command, 0 before the answer
 };
 std::optional<Press> g_press;
+bool g_had_stop = false;   // the page bar had Stop, thus it keeps its place, and the instrument does not move when a run ends
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
 
@@ -201,10 +202,16 @@ struct SentCommand {
 std::map<int, SentCommand> g_sent;
 int g_last_ticket = 0;
 
-// Gives the person's control commands of the last draw to the page's host, in click order, and then the pressed tab or
-// the answer to the question. The host sends them to the app, one at a time and in this order
+// What the person pressed in the bars.
+struct BarPress {
+    std::string tab;   // to open
+    std::string stop;  // the run to stop
+};
+
+// Gives the person's control commands of the last draw to the page's host, in click order, and then the press in the bars
+// or the answer to the question. The host sends them to the app, one at a time and in this order
 // (web/src/blueprint/connection.ts).
-void send_commands(Page& p, const std::string& pressed_tab, std::optional<cb::SaveAnswer> answer) {
+void send_commands(Page& p, const BarPress& bars, std::optional<cb::SaveAnswer> answer) {
     const std::string& instrument = p.mirror.instrument();
     auto commands = p.runtime.take_control_commands();
     const std::size_t controls = commands.size();
@@ -217,7 +224,8 @@ void send_commands(Page& p, const std::string& pressed_tab, std::optional<cb::Sa
     if (answer) press("app.decide_save", {{"question", g_project->save->id}, {"decision", *answer == cb::SaveAnswer::save ? "save"
                           : *answer == cb::SaveAnswer::dont_save ? "dont_save" : "cancel"}});
     // The app window opens it, and this page shows the instrument of the app window.
-    else if (!pressed_tab.empty()) press("app.open_tab", {{"id", pressed_tab}});
+    else if (!bars.tab.empty()) press("app.open_tab", {{"id", bars.tab}});
+    else if (!bars.stop.empty()) press("run.stop", {{"run", bars.stop}});
     for (cb::CommandInvocation& inv : commands) {
         // The app window can change its instrument before the command arrives, thus each command names the one of its
         // control. A query with request_id reads the reply of an earlier run.eval and takes no other argument.
@@ -509,8 +517,8 @@ caliper_ui::StatusItem run_item(Page& p) {
     return item;
 }
 
-// The bars of the app window, for the controls and the facts that this page has. Returns a pressed tab.
-std::string draw_bars(Page& p) {
+// The bars of the app window, for the controls and the facts that this page has.
+BarPress draw_bars(Page& p) {
     using caliper_ui::StatusFact;
     auto& items = p.bar_items;
     items.clear();
@@ -521,10 +529,22 @@ std::string draw_bars(Page& p) {
     caliper_ui::PageBarInput bar;
     // The page of the person waits for the project, because the title goes when the project has a tab for the instrument.
     if (p.person ? g_project && !has_tab(p.instrument) : true) bar.title = page_title(p);
-    caliper_ui::draw_page_bar(bar, items);
-    std::string pressed;
+    if (g_project) {
+        if (auto stop = caliper_ui::stop_action(g_project->stop)) {
+            if (p.connection == Connection::offline) {
+                stop->enabled = false;
+                stop->note = "This page has no connection with Caliper App.";
+            }
+            if (g_press) stop->enabled = false;
+            bar.actions.push_back(std::move(*stop));
+            g_had_stop = true;
+        }
+        bar.stays = g_had_stop;
+    }
+    BarPress pressed;
+    if (caliper_ui::draw_page_bar(bar, items).action == "page:stop") pressed.stop = g_project->stop.run;
     if (page_runtime_has_tabs())
-        pressed = p.tab_row.draw({g_project->tabs, p.instrument, g_press || g_project->tabs_busy}, items).open;
+        pressed.tab = p.tab_row.draw({g_project->tabs, p.instrument, g_press || g_project->tabs_busy}, items).open;
 
     std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
     if (g_project && !g_project->device.empty()) status.push_back({StatusFact::device, g_project->device});
@@ -579,6 +599,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
     g_press.reset();
     g_project.reset();
     g_project_version.clear();
+    g_had_stop = false;
     g_page = make_page(core, instrument, person);
 }
 
@@ -780,7 +801,7 @@ void page_runtime_draw() {
     const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
     p.covered = true;
     p.terminal_cover = false;
-    const std::string pressed = draw_bars(p);
+    const BarPress pressed = draw_bars(p);
     const std::optional<cb::SaveQuestion> question = shown_question();
     // Escape answers the question and does nothing in the instrument below it.
     if (question) caliper_ui::UiPieceInput::reserve_escape(*ImGui::GetCurrentContext());

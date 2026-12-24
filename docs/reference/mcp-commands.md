@@ -6214,6 +6214,9 @@ The reply supplies the result directly.
 | `$.workspace` | Optional | string | The name of the project folder, present with tabs. |
 | `$.allow_all` | Optional | string | For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command. |
 | `$.device` | Optional | string | The accelerator of the computer that runs the app, present with tabs. |
+| `$.stop` | Optional | object | The run that the page bar offers to stop with run.stop: a run that the app started and that did not end. It is absent without such a run, and while the app shows a script that the person started. |
+| `$.stop.run` | Required | string | The ID of the run. |
+| `$.stop.stopping` | Required | boolean | Whether run.stop asked the run to stop. |
 | `$.link` | Optional | object | The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs. |
 | `$.link.text` | Required | string | What the status bar says. |
 | `$.link.note` | Optional | string | The tooltip of the item. It is absent for an item without one. |

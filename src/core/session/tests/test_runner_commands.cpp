@@ -339,6 +339,33 @@ TEST_CASE("runner commands: run.fork, run.stop and run.logs need a managed run a
     CHECK(f.runner.log_calls[1].second == 200);
 }
 
+TEST_CASE("runner commands: the windows offer to stop the run that they show, and never a script of the person") {
+    const auto run = [](const char* id, const char* state, bool attached = false) {
+        RunEntry entry;
+        entry.id = id;
+        entry.state = state;
+        entry.attached = attached;
+        return entry;
+    };
+    CHECK(run_to_stop({}) == PageStop{});
+    for (const char* live : {"starting", "running", "paused"}) CHECK(run_to_stop({run("mnist", live)}).run == "mnist");
+    for (const char* ended : {"finished", "exited", "failed"}) CHECK(run_to_stop({run("mnist", ended, true)}) == PageStop{});
+    // The run that ended still shows while the next one starts.
+    CHECK(run_to_stop({run("mnist", "finished", true), run("mnist-2", "starting")}).run == "mnist-2");
+    CHECK(run_to_stop({run("mnist", "running", true), run("mnist-2", "running")}).run == "mnist");
+    CHECK(run_to_stop({run("mnist", "running"), run("mnist-2", "running")}).run == "mnist-2");   // after a Detach
+
+    RunEntry stopping = run("mnist", "running", true);
+    stopping.stopping = true;
+    CHECK(run_to_stop({stopping}) == PageStop{"mnist", true});
+
+    for (const char* state : {"running", "finished"}) {
+        RunEntry person = run(kUserRunId, state, true);
+        person.managed = false;
+        CHECK(run_to_stop({run("mnist", "running"), person}) == PageStop{});
+    }
+}
+
 TEST_CASE("runner commands: the run commands of M1 act on the run that their argument run names") {
     Fixture f("runner_target");
     FakeControl attached;

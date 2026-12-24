@@ -243,7 +243,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             demo_runs_cache_.clear();
         }
         // The run control of the built-in demo in the page bar: "Run" for its first run, "Run Again" after a run
-        // ended, and no control while a run is live (GitHub Actions' Run workflow and Re-run, #302 and #404).
+        // ended (GitHub Actions' Run workflow and Re-run, #302 and #404), and "Stop" while a run of the app is live.
         using RunChoice = caliper_host::DemoRunChoice;
         const auto run_choice =
             active_demo_ && !stream_demo_ && runner_ && session_->session() &&
@@ -264,6 +264,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         } else {
             blueprint_page_->set_run_control({}, false);
         }
+        const caliper_builder::PageStop run_stop = caliper_builder::run_to_stop(demo_runs_cache_);
+        blueprint_page_->set_run_stop(run_stop, [this, run = run_stop.run] {
+            caliper_builder::CommandInvocation stop;
+            stop.name = "run.stop";
+            stop.args = {{"run", run}};
+            stop.origin = caliper_builder::CommandOrigin::ui;
+            if (auto* s = session_->session()) s->queue().submit(std::move(stop));
+        });
 #endif
         note_blueprint_instruments();
         note_drops();
@@ -375,6 +383,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             project.agent = caliper_alive::host_agent_status();
             project.tabs_busy = blueprint_page_->tabs_busy(save_prompt_);
             project.save = save_prompt_.question();
+            project.stop = run_stop;
             save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());
             s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());

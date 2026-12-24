@@ -25432,6 +25432,25 @@
             ],
             "type": "object"
           },
+          "stop": {
+            "additionalProperties": false,
+            "description": "The run that the page bar offers to stop with run.stop: a run that the app started and that did not end. It is absent without such a run, and while the app shows a script that the person started.",
+            "properties": {
+              "run": {
+                "description": "The ID of the run.",
+                "type": "string"
+              },
+              "stopping": {
+                "description": "Whether run.stop asked the run to stop.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "run",
+              "stopping"
+            ],
+            "type": "object"
+          },
           "tabs": {
             "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
             "items": {

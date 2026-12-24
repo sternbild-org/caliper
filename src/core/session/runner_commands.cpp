@@ -652,6 +652,17 @@ std::string run_card_text(const CommandInvocation& inv, const std::string& scrip
     return {};
 }
 
+PageStop run_to_stop(const std::vector<RunEntry>& runs) {
+    PageStop stop;
+    for (const RunEntry& run : runs) {
+        if (run.attached && !run.managed) return {};
+        if (run.state == "finished" || run.state == "exited" || run.state == "failed") continue;
+        stop = {run.id, run.stopping};
+        if (run.attached) break;
+    }
+    return stop;
+}
+
 RunFailure run_failure(const RunEntry& e) {
     RunFailure out;
     out.shared = e.exit_failure.empty() ? "The run did not start." : e.exit_failure + ".";

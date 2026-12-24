@@ -258,6 +258,23 @@ async function pressTab(page, id) {
   await page.mouse.click(canvas.x + tab.x + tab.w / 2, canvas.y + tab.y + tab.h / 2);
 }
 
+// Presses Stop of the page when the app started `run`, and waits until the page has no run to stop.
+async function pressStop(page, run, verify, captures) {
+  const control = await verify(page.waitForFunction((id) => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return shown.run === id && !shown.covered && shown.bars['page:stop'];
+  }, run, { timeout: 0 }));
+  const canvas = await page.locator('#canvas').boundingBox();
+  const { x, y, w, h } = await control.jsonValue();
+  await page.screenshot({ path: path.join(captures, 'browser-stop.png'), timeout: 0 });
+  await page.mouse.click(canvas.x + x + w / 2, canvas.y + y + h / 2);
+  await verify(page.waitForFunction(() => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return !shown.bars['page:stop'] && shown.loadState === 'exited';
+  }, null, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-stopped.png'), timeout: 0 });
+}
+
 // Waits for an instrument, and gives the run and the kept steps that the page shows for it.
 async function readTab(page, id, verify) {
   const shown = await verify(page.waitForFunction((instrument) => {
@@ -799,9 +816,15 @@ async function main() {
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
       emit(await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures));
-      // Each message names an instrument and the window whose tab opens it. The other window follows.
+      // Each message names an instrument and the window whose tab opens it. The other window follows. The last one names
+      // a run that the page stops.
       for (let next = (await verify(messages.next())).value; next !== 'end'; next = (await verify(messages.next())).value) {
         const { id, by } = JSON.parse(next);
+        if (by === 'stop') {
+          await pressStop(page, id, verify, captures);
+          emit({ stopped: id });
+          continue;
+        }
         if (by === 'page') await pressTab(page, id);
         result = await readTab(page, id, verify);
         // The scripts of the pieces can write a state.

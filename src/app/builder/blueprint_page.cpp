@@ -271,6 +271,8 @@ struct BlueprintPage::Impl {
     std::function<void()> new_instrument;   // set_new_instrument()
     std::function<void()> run;              // set_run_control()
     const char* run_label = kRunLabel;
+    cb::PageStop stop;                      // set_run_stop()
+    std::function<void()> stop_run;
     std::string project_name;               // set_project_name()
     bool no_instruments = false;            // the project has no saved instrument (its tabs are empty)
     std::shared_ptr<const std::string> tab_choice;  // Home cancels a choice even if the save question still waits.
@@ -892,7 +894,9 @@ struct BlueprintPage::Impl {
             bar.group = {BuilderPane::compact_bar_width(), [this](float room, bool in_popup) { builder->page_bar(room, in_popup); }};
         if (run && has_blueprint && !from_file) {
             bar.actions.push_back({"page:run", run_label});
-            bar.actions.back().primary = true;
+            bar.actions.back().primary = bar.actions.back().takes_turns = true;
+        } else if (const auto action = caliper_ui::stop_action(stop); action && has_blueprint && !from_file) {
+            bar.actions.push_back(*action);
         }
         if (new_instrument && !from_file) bar.actions.push_back({"page:new-instrument", kNewInstrumentLabel, kNewInstrumentKey});
         if (open_in_browser && has_blueprint) {
@@ -908,6 +912,8 @@ struct BlueprintPage::Impl {
         if (request.action == "page:run") {
             auto fn = run;
             fn();
+        } else if (request.action == "page:stop") {
+            stop_run();
         } else if (request.action == "page:new-instrument") {
             new_instrument();
         } else if (request.action == "page:browser") {
@@ -1691,6 +1697,11 @@ void BlueprintPage::set_run_control(std::function<void()> run, bool again) {
     impl_->run_label = again ? kRunAgainLabel : kRunLabel;
 }
 
+void BlueprintPage::set_run_stop(cb::PageStop stop, std::function<void()> press) {
+    impl_->stop = std::move(stop);
+    impl_->stop_run = std::move(press);
+}
+
 void BlueprintPage::set_project_name(std::string name) { impl_->project_name = std::move(name); }
 
 void BlueprintPage::set_dim_names(std::function<std::vector<std::string>(const std::string&)> names) {
@@ -2004,6 +2015,7 @@ void BlueprintPage::set_save_copy(std::function<bool(const std::string&, std::fu
 void BlueprintPage::set_open_in_browser(std::function<std::string(const std::string&)>) {}
 void BlueprintPage::set_new_instrument(std::function<void()>) {}
 void BlueprintPage::set_run_control(std::function<void()>, bool) {}
+void BlueprintPage::set_run_stop(caliper_builder::PageStop, std::function<void()>) {}
 void BlueprintPage::set_project_name(std::string) {}
 void BlueprintPage::set_dim_names(std::function<std::vector<std::string>(const std::string&)>) {}
 void BlueprintPage::set_live_core(std::function<CaliperCore*()>) {}

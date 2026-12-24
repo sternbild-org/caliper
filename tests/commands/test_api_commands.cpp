@@ -659,6 +659,7 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
              {"app.open_tab", {{"id", "dash"}}},
              {"app.decide_save", {{"question", "1"}, {"decision", "cancel"}}},
              {"run.list", json::object()},
+             {"run.stop", {{"run", "mnist"}}},
              {"approval.decide", {{"approval", "ap-404"}, {"decision", "deny"}}}}) {
         CAPTURE(name);
         const json env = command(port, name, args, "ui");

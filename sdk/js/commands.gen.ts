@@ -2447,6 +2447,11 @@ export interface PageSnapshotResultTabsItem {
   loss?: string;
 }
 
+export interface PageSnapshotResultStop {
+  run: string;
+  stopping: boolean;
+}
+
 export interface StatusItem {
   text: string;
   note?: string;
@@ -2504,6 +2509,7 @@ export interface PageSnapshotResult {
   workspace?: string;
   allow_all?: string;
   device?: string;
+  stop?: PageSnapshotResultStop;
   link?: StatusItem;
   agent?: StatusItem;
   tabs_busy?: boolean;

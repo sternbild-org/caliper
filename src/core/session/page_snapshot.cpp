@@ -618,6 +618,13 @@ bool status_from(Reader& r, const json& value, const char* key, const std::strin
     return true;
 }
 
+bool stop_from(Reader& r, const json& value, const std::string& path, PageStop* out) {
+    const auto it = value.find("stop");
+    if (it == value.end()) return true;
+    if (!it->is_object()) return r.fail(path + ".stop", "not an object");
+    return r.str(*it, "run", path + ".stop", &out->run) && r.boolean(*it, "stopping", path + ".stop", &out->stopping);
+}
+
 }  // namespace
 
 json page_snapshot_json(const PageSnapshot& s) {
@@ -640,6 +647,7 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
         if (!s.project->agent.text.empty()) o["agent"] = status_json(s.project->agent);
         if (s.project->tabs_busy) o["tabs_busy"] = true;
         if (s.project->save) o["save"] = save_json(*s.project->save);
+        if (const PageStop& stop = s.project->stop; !stop.run.empty()) o["stop"] = {{"run", stop.run}, {"stopping", stop.stopping}};
     }
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
@@ -698,7 +706,8 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                 (!value.contains("device") || r.str(value, "device", path, &project.device)) &&
                 status_from(r, value, "link", path, &project.link) && status_from(r, value, "agent", path, &project.agent) &&
                 (!value.contains("tabs_busy") || r.boolean(value, "tabs_busy", path, &project.tabs_busy)) &&
-                save_from(r, value, path, &project.save))
+                save_from(r, value, path, &project.save) &&
+                stop_from(r, value, path, &project.stop))
                 s.project = std::make_shared<const PageProject>(std::move(project));
         }
         if (const auto f = value.find("frame"); r.why.empty() && f != value.end() && !f->is_null()) {

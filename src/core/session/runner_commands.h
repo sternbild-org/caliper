@@ -21,6 +21,7 @@
 
 #include <core/commands/registry.h>
 #include <core/error.h>
+#include <core/session/page_tab.h>
 #include <core/session/run_control.h>
 
 #include <nlohmann/json.hpp>
@@ -108,6 +109,11 @@ inline const RunEntry* awaited_run(const std::string& state, bool attached, cons
     }
     return nullptr;
 }
+
+// The run that the windows of the person offer to stop: the run that the app shows, else the newest run that did not end.
+// The app started each of them. While the app shows a script that the person started, it offers none, because the person
+// stops that script.
+PageStop run_to_stop(const std::vector<RunEntry>& runs);
 
 // Whether `id` is a valid run id: 1 to 40 bytes of a-z, 0-9 and '-'.
 bool valid_run_id(const std::string& id);

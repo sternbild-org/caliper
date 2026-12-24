@@ -536,6 +536,8 @@ void Session::set_page_project(PageProject project) {
         m.u64(static_cast<std::uint64_t>(save->state));
         m.u64(save->copy);
     }
+    m.str(project.stop.run);
+    m.u64(project.stop.stopping);
     for (const PageTab& tab : project.tabs) {
         for (const auto* text : {&tab.id, &tab.name, &tab.refusal, &tab.loss}) m.str(*text);
         m.u64(tab.original);
