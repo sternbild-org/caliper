@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { refusalEnvelope, SessionConnection } from '../src/blueprint/connection.js';
+import { refusalEnvelope, SessionConnection, type CommandAnswer } from '../src/blueprint/connection.js';
 import type { PageCredentials } from '../src/blueprint/page.js';
 
 // A server that the test answers by hand: each request waits for its answer.
@@ -65,6 +65,48 @@ test('A waiting drag value gives way to a newer one of the same control, and the
   assert.deepEqual(server.requests.map((r) => r.body), [
     '{"name":"save"}', '{"name":"wd","value":0.1}', '{"name":"lr","value":0.25}', '{"name":"lr","value":0.3}',
   ]);
+});
+
+test('While an answer is late, a cursor and a state keep one waiting value, and a press between two values keeps both', async () => {
+  const server = new HeldServer();
+  const reads = new AbortController();
+  const connection = new SessionConnection(base, credentials, () => reads.signal, server.fetch);
+  const sent: Promise<CommandAnswer>[] = [];
+  const send = (name: string, args: object, panel = 'axis') =>
+    sent.push(connection.submit(name, JSON.stringify(args), { source_panel: panel }));
+  const drag = (from: number, to: number) => {
+    for (let step = from; step <= to; step++) {
+      send('cursor.set', { step, playing: false });
+      send('state.set', { id: 'shown', value: step });
+    }
+  };
+  send('state.set', { id: 'first', value: 0 });
+  await server.arrived(1);
+  send('cursor.set', { speed: 2 });
+  send('state.set', { id: 'other', value: 1 });
+  send('state.set', { id: 'shown', value: 1 }, 'panel');
+  drag(1, 40);
+  send('run.action', { name: 'save' });
+  drag(41, 80);
+  const expected = [
+    ['state.set', { id: 'first', value: 0 }],
+    ['cursor.set', { speed: 2 }],
+    ['state.set', { id: 'other', value: 1 }],
+    ['state.set', { id: 'shown', value: 1 }],
+    ['cursor.set', { step: 40, playing: false }],
+    ['state.set', { id: 'shown', value: 40 }],
+    ['run.action', { name: 'save' }],
+    ['cursor.set', { step: 80, playing: false }],
+    ['state.set', { id: 'shown', value: 80 }],
+  ];
+  const answered = Promise.all(sent);
+  for (let i = 0; ; i++) {
+    await Promise.race([server.arrived(i + 1), answered]);
+    if (server.requests.length === i) break;
+    server.requests[i].answer(200, `{"id":"api-${i}","ok":true,"result":{}}`);
+  }
+  assert.deepEqual(server.requests.map((r) => [r.name, JSON.parse(r.body)]), expected);
+  assert.equal((await answered).filter((answer) => answer.envelope !== '').length, expected.length);
 });
 
 test('A command carries the context of its control, and a refused request answers as a command', async () => {
