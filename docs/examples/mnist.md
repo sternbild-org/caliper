@@ -8,7 +8,7 @@ This demo answers three concrete questions during a live run. First, how do firs
 
 The model, optimizer, schedule, and pixel normalization follow the PyTorch MNIST example (`pytorch/examples/mnist/main.py`). `Net` stacks two `3x3` convolutions (`conv1` with 32 filters and `conv2` with 64 filters), max pooling, and dropout. Two linear layers follow: a 128-unit `fc1` layer and a 10-class `fc2` output. Training runs for 14 epochs with Adadelta (`lr=1.0`), `StepLR` (`gamma=0.7`), and normalization constants `0.1307` and `0.3081`.
 
-The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` to publish activation views. Filter interventions also work without this flag. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
+The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. A step that ends in a pause also updates the probe, and the paused instruments show the model of that step. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` to publish activation views. Filter interventions also work without this flag. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
 
 ## Recorded Run
 
@@ -112,7 +112,7 @@ In `digit_inspector`, the top section shows the stitched `28x28` image, true lab
 
 ### Separation Milestones
 
-With `--lr 0.1 --probe-every 2 --steps 400 --seed 1`, `mnist.py` evaluates the probe at steps `0`, `1`, and each even step through `400`. The snapshot cadence determines which probe steps enter `StepHistory`. The lower learning rate spreads changes across more optimizer steps.
+With `--lr 0.1 --probe-every 2 --steps 400 --seed 1`, `mnist.py` evaluates the probe at steps `0`, `1`, and each even step through `400`. A pause can add the probe of an odd step. The snapshot cadence determines which probe steps enter `StepHistory`. The lower learning rate spreads changes across more optimizer steps.
 
 | Step Range | Simplex State | Observed Milestones (`lr=0.1`, `probe_every=2`, `seed=1`) |
 |---|---|---|

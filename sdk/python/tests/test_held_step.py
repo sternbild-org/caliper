@@ -213,6 +213,50 @@ def test_a_pause_in_the_hold_of_a_paced_run_has_the_step_of_the_data(server, ctl
     run(go())
 
 
+def test_a_held_demo_run_has_the_probe_of_its_step(server, ctl, monkeypatch):
+    """The MNIST demo takes a probe in the step that ends in a hold, also between two steps of its probe interval."""
+    from caliper import _dataview
+    from caliper.examples import mnist
+
+    batch = [(torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28), torch.tensor([3, 7]))]
+    monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (*batch[0], torch.zeros(128, 3)))
+    show = caliper.show
+
+    def show_filters(*args, **kwargs):          # the first view call of a step
+        if ctl.n == PAUSE:
+            caliper.pause()
+        return show(*args, **kwargs)
+
+    monkeypatch.setattr(caliper, "show", show_filters)
+    name = "robust.natural"
+
+    async def go():
+        async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
+            training = asyncio.create_task(asyncio.to_thread(mnist.main, [
+                "--mode", "app", "--device", "cpu", "--seed", "1", "--steps", str(STEPS),
+                "--probe-every", "100", "--wait", "inf",
+            ]))
+            try:
+                held = await v.state(lambda m: m.run["state"] == "paused")
+                assert held.run["step"] == PAUSE
+                await v.send(w.Subscribe(1, name, 1))
+                kept = await v.expect(w.Series, lambda m: m.view == name)
+                assert kept.stamps.array()[:, 0].tolist() == [0, 1, PAUSE]
+                assert (await v.control("step", count=1)).status == "ok"
+                held = await v.state(lambda m: m.run["state"] == "paused" and m.run["step"] > PAUSE)
+                assert held.run["step"] == PAUSE + 1
+                assert _newest(v, held) == {name: PAUSE + 1}
+            finally:
+                ctl._release()
+                assert await training == 0
+
+    try:
+        run(go())
+    finally:
+        _dataview.REGISTRY.clear()
+
+
 def test_an_update_that_raises_is_not_counted(server, ctl):
     """The count is the number of finished updates, thus an update that raises leaves it as it is."""
     class Fails(torch.optim.Optimizer):

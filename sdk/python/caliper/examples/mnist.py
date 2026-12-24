@@ -521,7 +521,9 @@ def train(
                     data_view={"tile": "filter"},
                 )
                 caliper.histogram(model.fc1.weight, "fc1.weight.hist")
-                if step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps):
+                # A run that holds after this step shows the probe of this step.
+                if (step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps)
+                        or caliper._CTL.holds_next()):
                     publish_probe()
                 # --8<-- [end:views]
                 # --8<-- [end:train-step]

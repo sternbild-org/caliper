@@ -74,15 +74,16 @@ def copy_mnist_workspace(dst: Path) -> None:
     shutil.copytree(EXAMPLE_DIR / "pieces", dst / "pieces")
 
 
-def probe_steps(last: int, every: int) -> list[int]:
+def probe_steps(last: int, every: int, held: int | None = None) -> list[int]:
     # mnist.py records the untrained probe, a probe after the first batch, then one at each
-    # configured interval and one after the final batch.
+    # configured interval and one after the final batch. The step `held` at which a run paused
+    # has a probe too when the pause came before the views of that step.
     steps = [0]
     if last:
         steps += [1, *range(every, last + 1, every)]
         if steps[-1] != last:
             steps.append(last)
-    return sorted(set(steps))
+    return sorted({*steps, *([] if held is None else [held])})
 
 
 def read_series(s: Session, panel: str, slots: tuple[str, ...]) -> dict[str, tuple[np.ndarray, np.ndarray]] | None:
@@ -95,7 +96,7 @@ def read_series(s: Session, panel: str, slots: tuple[str, ...]) -> dict[str, tup
 
 
 def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, last: int | None = None,
-                at_least: int | None = None, every: int | None = None) -> dict[str, dict]:
+                at_least: int | None = None, every: int | None = None, held: int | None = None) -> dict[str, dict]:
     """Waits until each line of `panel` reaches its last step, then requires every recorded step from 0."""
     def ready():
         lines = read_series(s, panel, slots)
@@ -115,7 +116,8 @@ def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, l
         if x[0] != 0:
             raise Fail(f"{label}: the chart starts at step {x[0]}, not at step 0 ({x[:8].tolist()})")
         end = int(x[-1])
-        expected = np.arange(end + 1) if every is None else np.array(probe_steps(end, every))
+        probed = None if every is None else probe_steps(end, every, held if held in x else None)
+        expected = np.arange(end + 1) if probed is None else np.array(probed)
         if not np.array_equal(x, expected):
             missing = sorted(set(expected.tolist()) - set(x.tolist()))[:8]
             raise Fail(f"{label}: {x.size} of {expected.size} recorded steps through {end}; first missing {missing}")
@@ -132,9 +134,9 @@ def check_kept(label: str, before: dict[str, dict], after: dict[str, dict]) -> N
                 raise Fail(f"{label}/{slot}: the recorded {key} changed")
 
 
-def check_class_separation(s: Session, phase: str, every: int, through: int, *, last: int) -> dict[str, dict]:
+def check_class_separation(s: Session, phase: str, every: int, through: int, *, last: int,
+                           held: int | None = None) -> dict[str, dict]:
     result = check_chart(s, phase, "digit_inspector", ("accuracy", "loss"), last=last)
-    expected = probe_steps(through, every)
 
     def trajectory():
         data = s.call("panel_data", {"panel": "digit_inspector"}).get("data") or {}
@@ -148,10 +150,11 @@ def check_class_separation(s: Session, phase: str, every: int, through: int, *, 
         return steps, trace, tensors["logits"]
 
     steps, trace, logits = s.until(f"{phase}: Digit Trace reaches step {through}", trajectory)
-    # A pause can land on the checkpoint before or after that batch publishes its probe.
-    if last + 1 > through and steps[-1] == last + 1 and (last + 1) % every == 0:
-        through = last + 1
-        expected = probe_steps(through, every)
+    if held in steps:
+        through = max(through, held)
+    else:
+        held = None
+    expected = probe_steps(through, every, held)
     if not np.array_equal(steps, expected) or trace["shape"] != [len(expected), 10] or trace["truncated"]:
         raise Fail(f"{phase}: incomplete Digit Trace at {through}, received {steps.tolist()}")
     values = decode_values(trace["values"]).reshape(-1, 10)
@@ -337,11 +340,11 @@ def drive(args: argparse.Namespace) -> dict:
         paused = int(s.runs()[run1]["step"])
         if not PAUSE_AFTER_STEP <= paused < LONG_RUN_STEPS:
             raise Fail(f"run 1 paused at step {paused}, outside its training")
-        # A batch value has the step before the run's step, and the newest probe is at or after
+        # The newest batch value has the step of the held run, and the newest probe is at or after
         # the last interval before it.
-        probe_floor = ((paused - 1) // LONG_RUN_PROBE_EVERY) * LONG_RUN_PROBE_EVERY
+        probe_floor = (paused // LONG_RUN_PROBE_EVERY) * LONG_RUN_PROBE_EVERY
         start_spatial = check_spatial_robustness(s, "open at the start, read during training", LONG_RUN_PROBE_EVERY,
-                                                 at_least=probe_floor)
+                                                 at_least=probe_floor, held=paused)
         # A source whose depth an edit lowers and raises again receives every step that the
         # series view still holds. 64 is kDefaultLiveDepth.
         set_depth(s, "robust_natural", 64)
@@ -351,25 +354,26 @@ def drive(args: argparse.Namespace) -> dict:
         set_depth(s, "robust_natural", 65536)
         check_kept("spatial robustness after its depth grew again", start_spatial,
                    check_spatial_robustness(s, "depth lowered and raised during training", LONG_RUN_PROBE_EVERY,
-                                            at_least=probe_floor))
+                                            at_least=probe_floor, held=paused))
         # Class Separation opens for the first time during training.
         s.call("instrument_open", {"id": "class_separation"})
         during_class = check_class_separation(s, "open during training", LONG_RUN_PROBE_EVERY,
-                                             probe_floor, last=paused - 1)
+                                             probe_floor, last=paused, held=paused)
         s.call("run_pause", {"op": "resume", "run": run1})
         wait_finished(s, run1, LONG_RUN_STEPS)
         # The instrument that opened during training continued live to the end of the run.
         after_class = check_class_separation(s, "open during training, read after the run",
-                                            LONG_RUN_PROBE_EVERY, LONG_RUN_STEPS, last=LONG_RUN_STEPS - 1)
+                                            LONG_RUN_PROBE_EVERY, LONG_RUN_STEPS, last=LONG_RUN_STEPS - 1,
+                                            held=paused)
         check_kept("class separation after the run", during_class, after_class)
         hold_step(s, PAUSE_AFTER_STEP)
         held_class = check_class_separation(s, "held cursor after the run", LONG_RUN_PROBE_EVERY,
-                                           PAUSE_AFTER_STEP, last=PAUSE_AFTER_STEP)
+                                           PAUSE_AFTER_STEP, last=PAUSE_AFTER_STEP, held=paused)
         check_kept("class separation at a held cursor", held_class, after_class)
         s.call("cursor_set", {"live": True})
         s.call("instrument_open", {"id": "spatial_robustness"})
         after_spatial = check_spatial_robustness(s, "open at the start, read after the run", LONG_RUN_PROBE_EVERY,
-                                                 last=LONG_RUN_STEPS)
+                                                 last=LONG_RUN_STEPS, held=paused)
         check_kept("spatial robustness after the run", start_spatial, after_spatial)
         report["run_1"] = {"steps": LONG_RUN_STEPS, "paused_at": paused,
                            "class_separation": {k: {f: v[f] for f in ("points", "first", "last")}
