@@ -48,19 +48,25 @@ jobs:
       - id: decide
         uses: ./.github/actions/native-scope
 
-  # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
-  # cases from other TSan tests to reduce the longer of the two runs.
-  # The ID of a Mac job is its sanitizer and its shard, as in the name of its artifact.
+  # Each sanitizer runs on two Macs. The main shard has the CPU suites and the general GPU suites, and the
+  # blueprint shard has the serial blueprint_runtime suites. Run 51638784840 had both ASan parts in one job:
+  # 20 minutes of build, 15 of CPU suites and 12 of GPU suites.
+  # Both ASan shards build the same objects. Thus one job ID covers both, and they read the same archives of
+  # the compiler cache and of the dependency sources.
   asan-all:
     needs: scope
     # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
     if: &shard-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    strategy:
+      fail-fast: false  # A finding in one shard must not hide the findings of the other shard.
+      matrix:
+        shard: [main, blueprint]
     runs-on: macos-15  # Apple Silicon LibTorch and the Metal device of run 50759850291.
     env:
       SANITIZER: asan
-      SHARD: all
-      GPU_STEP: test-gpu
-      GPU_PART: all
+      SHARD: ${{ matrix.shard }}
+      GPU_STEP: ${{ matrix.shard == 'main' && 'test-gpu-other' || 'test-gpu-blueprint' }}
+      GPU_PART: ${{ matrix.shard == 'main' && 'other' || 'blueprint' }}
     steps: &sanitizer-steps
       - if: needs.scope.result != 'success'
         run: exit 1
@@ -103,7 +109,7 @@ jobs:
       # sanitize.sh exits with the status of ctest, which is non-zero when a test fails. The check after it
       # verifies the exit status, JUnit results, and sanitizer report directory, and decides the result.
       - name: CPU suites
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (env.SHARD == 'all' || env.SHARD == 'main') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'main' }}
         run: |
           set +e
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu
@@ -115,7 +121,7 @@ jobs:
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-cpu" \
             --ctest-exit-code "$rc"
       # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). The blueprint shard
-      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan-all runs both.
+      # runs the suites with the blueprint_runtime label, and the main shard runs the other GPU suites.
       # --require-gpu fails the step if a core GPU suite of the shard skips or lacks native Metal evidence.
       - name: GPU suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD != 'stress' }}
@@ -154,7 +160,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           suites="$GPU_STEP"
-          if [ "$SHARD" = all ] || [ "$SHARD" = main ]; then suites="test-cpu $suites"; fi
+          if [ "$SHARD" = main ]; then suites="test-cpu $suites"; fi
           for suite in $suites; do
             dir="cmake-build-$SANITIZER/sanitizer-reports-$suite"
             if [ ! -d "$dir" ]; then
@@ -337,13 +343,13 @@ jobs:
     if: &required-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
-      - name: Require the ASan jobs of both systems
+      - name: Require both ASan shards and the Linux job
         env:
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
-          MAC: ${{ needs.asan-all.result }}
+          MAC: ${{ needs.asan-all.result }}  # The joint result of both shards.
           LINUX: ${{ needs.linux-asan.result }}
-        # Only a positive docs-only result skips both jobs.
+        # Only a positive docs-only result skips these jobs.
         run: |
           case "$SCOPE/$NATIVE/$MAC/$LINUX" in
             success/true/success/success|success/false/skipped/skipped) ;;

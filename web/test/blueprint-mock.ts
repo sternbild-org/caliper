@@ -155,14 +155,18 @@ export const pageState = (page: Page): Promise<PageState> =>
  * Each named UI piece must publish on that draw, from a script that started with the same snapshot.
  * Compare its output in the caller. The wait goes by the start of the script and not by a label,
  * thus a wrong label is a failed check and not a wait without an end.
+ * For a cover or disconnect check, nextSubmission returns the first submission in any state.
  * Await one request per page at a time because the observer wraps the page's WebGPU calls.
  */
 export function waitForBlueprintDraw(page: Page, request: {
   versions?: { blueprint: string; frame: string };
   after?: number;
   pieces?: string[];
+  panels?: number;
+  allowPending?: boolean;
+  nextSubmission?: boolean;
 }): Promise<PageState> {
-  return page.evaluate(async ({ versions, after, pieces = [] }) => {
+  return page.evaluate(async ({ versions, after, pieces = [], panels, allowPending, nextSubmission }) => {
     const browser = window as unknown as {
       caliperBlueprint: { debugState(): PageState };
       caliperStats: { error?: string };
@@ -185,12 +189,14 @@ export function waitForBlueprintDraw(page: Page, request: {
     };
 
     // A disconnect or a stopped renderer can leave the page without another submission.
+    // A notice that replaces a visible notice changes only the heading.
     const failure = new MutationObserver((changes) => {
-      if (changes.some(({ target }) => !(target as HTMLElement).hidden)) wake(false);
+      if (changes.some(({ type, target }) => type === 'childList' || !(target as HTMLElement).hidden)) wake(false);
     });
     try {
       for (const id of ['notice', 'disconnect'])
         failure.observe(document.getElementById(id)!, { attributeFilter: ['hidden'] });
+      failure.observe(document.getElementById('heading')!, { childList: true });
 
       let submitted = false;
       let previous: Json = {};
@@ -199,6 +205,11 @@ export function waitForBlueprintDraw(page: Page, request: {
         const app = browser.caliperBlueprint.debugState();
         const state = app.page;
         if (browser.caliperStats.error) throw new Error(browser.caliperStats.error);
+        if (nextSubmission) {
+          if (submitted) return app;
+          submitted = await new Promise<boolean>((resolve) => { wake = resolve; });
+          continue;
+        }
         // The initial connection notice stays visible until the first answer. A stopped page hides its status.
         const connecting = app.status === 'connecting' && !document.getElementById('status')!.hidden;
         if (app.disconnected || (app.state && !connecting))
@@ -208,9 +219,17 @@ export function waitForBlueprintDraw(page: Page, request: {
         // A cover can report the new versions with the previous panel notices.
         // A pending answer or staged replacement still describes the previous instrument.
         // A panel also draws while the snapshot for the page cursor is on its way.
-        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered && !state.snapshotPending &&
+        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered &&
+          (allowPending || !state.snapshotPending) &&
           (!versions || (state.blueprintVersion === versions.blueprint && state.frameVersion === versions.frame)) &&
           (after === undefined || state.framesApplied > after);
+        if (panels !== undefined) {
+          const shown = state.layout?.filter((leaf: Json) => !leaf.control);
+          complete &&= shown?.length === panels && shown.every(({ id }: Json) => {
+            const phase = state.panels?.[id]?.phase;
+            return phase === 1 || phase === 2;
+          });
+        }
 
         // A refused or stopped program cannot supply the requested draw.
         const failed = state.programs?.find((program: Json) => program.error || program.draw?.error ||
@@ -238,23 +257,16 @@ export function waitForBlueprintDraw(page: Page, request: {
   }, request);
 }
 
-export async function settled(page: Page, panels: number): Promise<PageState> {
-  await page.waitForFunction((count) => {
-    const state = (window as unknown as { caliperBlueprint?: { debugState(): PageState } }).caliperBlueprint?.debugState();
-    const layout = state?.page.layout;
-    if (!layout || !state?.page.panels) return false;
-    const shown = layout.filter((leaf: Json) => !leaf.control);
-    return shown.length === count && shown.every(({ id }: Json) => {
-      const phase = state.page.panels[id]?.phase;
-      return phase === 1 || phase === 2;
-    });
-  }, panels);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  return pageState(page);
+export function settled(page: Page, panels: number): Promise<PageState> {
+  return waitForBlueprintDraw(page, { panels });
 }
 
 export async function clickCanvas(page: Page, { x, y, w, h }: Rect): Promise<void> {
+  const before = await page.evaluate(() => (window as any).caliperStats.inputButtons ?? 0);
   await page.locator(PAGE_CANVAS).click({ position: { x: x + w / 2, y: y + h / 2 } });
+  // ImGui can consume the two button edges on separate draws. Observe the release before the next submission.
+  await page.waitForFunction(before => (window as any).caliperStats.inputButtons >= before + 2, before);
+  await waitForBlueprintDraw(page, {});
 }
 
 export async function canvasPixels(page: Page): Promise<ReturnType<typeof decodePng>> {

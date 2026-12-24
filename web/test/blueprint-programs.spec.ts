@@ -399,6 +399,7 @@ test('removing the last program clears its draw and resources on the shared canv
     };
   }).toEqual({ version: 'removed-program', digitsDraw: false, digitsLabels: 0, digitsFrames: 0, samplesDraw: 'running' });
   await expect(page.locator('canvas')).toBeVisible();
+  await waitForBlueprintDraw(page, { versions: { blueprint: fixture.version, frame: fixture.frameVersion } });
   const empty = await pixels(page, 'digits', undefined, false);
   try {
     expect(await empty.evaluate((image) => {
@@ -771,9 +772,10 @@ return { draw = draw }
   await readyPrograms(page, ['probe'], ['ctrl']);
 
   // Initial: red * 0.5 => (~128, 0, 0).
-  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5))
-    .toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
+  const initial = await waitForBlueprintDraw(page, { pieces: ['ctrl'] });
+  expect(initial.page.programs.find((p: Json) => p.id === 'probe').params).toMatchObject({ gain: 0.5, invert: 0 });
   const rgb0 = await sampleSceneRgb(page, 'view', 0.25, 0.5);
+  expect(rgb0).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
   expect(rgb0[0]).toBeGreaterThan(100);
   expect(rgb0[0]).toBeLessThan(160);
   expect(rgb0[1]).toBeLessThan(15);

@@ -7,16 +7,14 @@ tools. The model runner of the app starts and stops the scripts, and the driver 
 published state, never for a fixed time. Without a window and without the network. Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir>
-                 [--capture-dir <dir>] [--transcript <file>] [--limit-s 280]
+                 [--capture-dir <dir>] [--transcript <file>]
 """
 import argparse
 import base64
 import json
 import os
-import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,6 +24,7 @@ from approval import command_answer
 from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
+from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -47,6 +46,7 @@ class Mcp:
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=env)
         self.n = 0
+        self.last_answer = None   # the newest tool and its answer
 
     def request(self, method, params):
         self.n += 1
@@ -65,7 +65,8 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"])
+        return self.last_answer[1]
 
     def body(self, tool, arguments):
         r = self.call(tool, arguments)
@@ -97,14 +98,16 @@ def pids_of(script_path):
     return found
 
 
-class Check:
+class Check(AppWaits):
     """One run of the transcript: the connection, the event cursor and the pids seen."""
 
-    def __init__(self, mcp, ws, capture_dir):
-        self.mcp = mcp
+    failure = Fail
+    pace_s = 1
+
+    def __init__(self, mcp, ws, capture_dir, process, app_log):
+        super().__init__(mcp, process, app_log)
         self.ws = ws
         self.capture_dir = capture_dir
-        self.cursor = 0
         self.ctx = {}
         self.pids = set()
         self.result = {}
@@ -120,73 +123,44 @@ class Check:
             return {self.sub(k): self.sub(i) for k, i in v.items()}
         return v
 
-    def runs(self):
-        return {r["id"]: r for r in self.mcp.body("run_list", {}).get("runs", [])}
+    def read(self, tool, args):
+        return self.mcp.body(tool, args)
 
-    def pace(self, seconds):
-        """Waits for a run event, at most the time: the pace of a poll of published state."""
-        b = self.mcp.body("events_wait", {"cursor": self.cursor, "kinds": ["run"], "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
+    def steps_grow(self):
+        steps = []
 
-    def wait_state(self, run, states, limit=120):
-        end = time.monotonic() + limit
-        while True:
-            r = self.runs().get(run)
-            if r and r["state"] in states:
-                return r
-            if r and r["state"] == "failed":
-                raise Fail(f"run {run} failed: {r.get('error')}")
-            if time.monotonic() > end:
-                raise Fail(f"run {run} is {r and r['state']}, not one of {states}")
-            self.pace(2)
-
-    def steps_grow(self, run, limit=120):
-        end = time.monotonic() + limit
-        first = None
-        while True:
-            step = self.mcp.body("run_state", {"run": run}).get("step")
+        def grown():
+            step = self.mcp.body("run_state", {"run": self.run}).get("step")
             if step is not None:
-                if first is None:
-                    first = step
-                elif step > first:
-                    return first, step
-            if time.monotonic() > end:
-                raise Fail(f"the step of {run} did not grow: {first} then {step}")
-            self.pace(1)
+                steps.append(step)
+            return steps and steps[-1] > steps[0]
 
-    def panel_has_lines(self, panel, count, limit=90):
-        end = time.monotonic() + limit
-        last = None
-        while True:
+        self.until(f"the step of {self.run} grows", grown, trains=True)
+        return {"first": steps[0], "later": steps[-1]}
+
+    def panel_has_lines(self, panel, count):
+        def drawn():
             r = self.mcp.call("panel_data", {"panel": panel})
-            d = (r.get("structuredContent") or {}).get("data") or {}
-            lines = d.get("lines") or []
-            last = [(l.get("binding"), l.get("count")) for l in lines]
-            if len(lines) >= count and all((l.get("count") or 0) > 1 for l in lines):
-                return last
-            if time.monotonic() > end:
-                raise Fail(f"panel {panel} has no {count} lines with data: {last}")
-            self.pace(1)
+            lines = ((r.get("structuredContent") or {}).get("data") or {}).get("lines") or []
+            if len(lines) >= count and all((line.get("count") or 0) > 1 for line in lines):
+                return [(line.get("binding"), line.get("count")) for line in lines]
+            return None
 
-    def no_children(self, limit=60):
-        end = time.monotonic() + limit
-        while True:
-            left = [p for p in sorted(self.pids) if alive(p)]
-            if not left:
-                return
-            if time.monotonic() > end:
-                raise Fail(f"child processes are left: {left}")
-            self.pace(1)
+        return self.until(f"panel {panel} has {count} lines with data", drawn, trains=True)
 
     def step(self, s):
         name = s["step"]
-        if "wait_state" in s:
-            w = self.sub(s["wait_state"])
-            self.result[name] = self.wait_state(w["run"], w["states"])
+        if "wait_running" in s:
+            self.run = s["wait_running"]
+            self.result[name] = self.until(f"the run {self.run} is running", lambda: (
+                lambda r: r if r and r["state"] == "running" else None)(self.runs().get(self.run)), trains=True)
+            return
+        if "wait_exited" in s:
+            self.until_exited(s["wait_exited"])
+            self.result[name] = self.runs()[s["wait_exited"]]
             return
         if "steps_grow" in s:
-            first, now = self.steps_grow(self.sub(s["steps_grow"]["run"]))
-            self.result[name] = {"first": first, "later": now}
+            self.result[name] = self.steps_grow()
             return
         if "record_pids" in s:
             found = pids_of(self.ws / s["record_pids"])
@@ -200,7 +174,7 @@ class Check:
             self.result[name] = self.panel_has_lines(w["panel"], w["lines"])
             return
         if "no_children" in s:
-            self.no_children()
+            self.until("no child process is left", lambda: not [p for p in sorted(self.pids) if alive(p)])
             return
         if "capture" in s:
             r = self.mcp.call("capture_frame", {})
@@ -249,8 +223,6 @@ class Check:
 
 
 def run(a):
-    signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Fail("over the time limit")))
-    signal.alarm(a.limit_s)
     work = Path(a.work).resolve()
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
@@ -292,7 +264,7 @@ def run(a):
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        check = Check(mcp, ws, a.capture_dir)
+        check = Check(mcp, ws, a.capture_dir, app, log)
         for s in steps:
             check.step(s)
         return check.result
@@ -324,7 +296,6 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--capture-dir")
     ap.add_argument("--transcript", default=str(HERE / "transcript.jsonl"))
-    ap.add_argument("--limit-s", type=int, default=280)
     a = ap.parse_args()
     try:
         res = run(a)

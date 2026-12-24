@@ -33,3 +33,7 @@ The agent starts no external server process. It calls Caliper API directly throu
 A session whose entry names no usable `--api-file` (an absolute path) fails with -32602 and `data.code` `agent.no_session_api_file`. An HTTP server entry, which has no arguments, is one example. The agent does not fall back to `api.json`, because that token carries the origin `mcp`.
 
 Each call of a Caliper command carries the command in `_meta.caliper.command` of its `tool_call` update, such as `{"caliper": {"command": "panel.create"}}`. As a result, the side chat shows the call under that command name and folds its approval into its row.
+
+Caliper AI reports the ACP tool kind in `tool_call` updates and `session/request_permission` requests.
+Only a command with the effect `read` has the kind `read`.
+For example, `state.set` has the kind `edit` because it changes the session even without an undo step.

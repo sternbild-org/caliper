@@ -24,8 +24,8 @@
 {"step": "material_refused", "expect_error": {"tool": "piece_update", "code": "program.compile_failed", "names": ["draw.wgsl"], "piece_files": {"manifest": "material_piece.json", "derive": "material_derive.wgsl", "draw": "material_draw.wgsl"}, "piece_edit": {"draw": ["p.value * 4.0", "p.weight * 4.0"]}, "arguments": {}}}
 {"step": "material_piece", "tool": "piece_update", "piece_files": {"manifest": "material_piece.json", "derive": "material_derive.wgsl", "draw": "material_draw.wgsl"}, "arguments": {}}
 {"step": "material", "tool": "program_create", "arguments": {"id": "material", "title": "Material", "piece": {"name": "grid_material", "from": "workspace"}, "bind": {"w": "live:fc1.weight"}, "panel": "world"}}
-{"step": "material_derive", "wait_event": {"kind": "program", "program": "material", "change": "compiled", "host": "script", "half": "derive"}, "limit_s": 90}
-{"step": "material_draw", "wait_event": {"kind": "program", "program": "material", "change": "compiled", "host": "viewer", "half": "draw"}, "limit_s": 90}
+{"step": "material_derive", "wait_event": {"kind": "program", "program": "material", "change": "compiled", "host": "script", "half": "derive"}}
+{"step": "material_draw", "wait_event": {"kind": "program", "program": "material", "change": "compiled", "host": "viewer", "half": "draw"}}
 {"step": "material_running", "wait_program": {"id": "material", "states": ["running"], "runs": 2}}
 {"step": "material_drawn", "wait_draw": {"id": "material"}}
 {"step": "capture_material", "capture": "material"}
@@ -34,7 +34,7 @@
 {"step": "writer", "expect_error": {"tool": "program_create", "code": "program.writes_input", "wgsl_file": "writer.wgsl", "arguments": {"id": "writer", "inputs": [{"var": "w", "source": "live:fc1.weight"}], "output": {"kind": "geometry", "panel": "world", "part": "points", "max_count": 512, "arrays": ["positions", "values"]}}}}
 {"step": "writer_absent", "no_status": "writer"}
 {"step": "slow", "slow_pass": {"id": "slow", "wgsl_file": "slow.wgsl", "arguments": {"id": "slow", "inputs": [{"var": "w", "source": "live:fc1.weight"}], "output": {"kind": "pixels", "width": 16, "height": 16}, "limits": {"time_ms": 0.5}}, "steps_after": 20}}
-{"step": "status", "status_fields": {"id": "grid", "every_min": 1, "share_target": 0.04, "settle_s": 90}}
+{"step": "status", "status_fields": {"id": "grid", "every_min": 1, "share_target": 0.04}}
 {"step": "toggle", "toggle": {"point": "fc1", "id": "ablate", "below": "heat", "min_step": 100, "raise_factor": 3, "return_factor": 0.5, "capture": "toggle-on"}}
 {"step": "slow_view", "wait_catalog": "live:program.slow"}
 {"step": "slow_source", "tool": "source_add", "arguments": {"id": "slow_img", "catalog": "live:program.slow"}}
@@ -42,6 +42,6 @@
 {"step": "slow_data", "wait_panel_data": {"panel": "slow"}}
 {"step": "capture_slow", "capture": "slow-badge", "panel": "slow"}
 {"step": "stop", "tool": "run_stop", "arguments": {"run": "train-1"}}
-{"step": "ended", "wait_state": {"run": "train-1", "states": ["exited"]}}
+{"step": "ended", "wait_exited": "train-1"}
 {"step": "no_children", "no_children": true}
 {"step": "hash_after", "hash_same": "before"}
