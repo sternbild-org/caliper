@@ -496,7 +496,7 @@ Each stage has a name. A stage can also report a completed count and a total. Fo
 
 A scan piece calls `ui.scan_progress(completed, total)` until it has a complete result. An adaptive scan calls `ui.scan_progress()` when later passes depend on earlier results. Caliper sends the evaluation requests and holds the scan display and state writes. The project presents the result after linked panels read the final values.
 
-A piece can test `ctx.can_evaluate` before it starts a model scan. This field is false in a frozen replay. Its controls can still use the stored inputs.
+A piece can test `ctx.can_evaluate` before it starts a model scan. This field is false in a frozen replay and in each page of Caliper Web. Its controls can still use the stored inputs.
 
 A piece can read `ctx.run_state` to learn what the attached run does now. The field holds one of the words of `run.state`: `none`, `running`, `pausing`, `paused`, `stepping` or `finished`. The value `none` means a script is attached but has not made its first step. The field is nil when no script is attached, and the field is nil after the run's script exits or fails, because Caliper App has no separate state for an ended run. Caliper App reads it in the same frame as the sources. Caliper Web gives the same values with one difference: it sets the field only when the panel's instrument is the open document, so a UI panel of another instrument reads nil there while a run is attached.
 
@@ -696,14 +696,21 @@ State and source tables connect a UI piece to the open blueprint session without
 
 Frame metadata, cursor state, and linked selections arrive through `ctx`, `cursor`, and `picks`. The `ctx` table supplies `ctx.width`, `ctx.height`, `ctx.dt`, `ctx.frame`, `ctx.step`, and `ctx.viewer_only`. `cursor.get()` returns a read-only `CursorInfo` table with the active step, kept step bounds, live flag, playback state, and kept `steps` array. `cursor.set(target)` jumps to a step number or applies a `CursorSetOpts` table, `cursor.step(delta)` steps through kept history, and `cursor.follow()` resumes live mode. `picks.selection(space_or_panel?)` and `picks.hovered(space_or_panel?)` read versioned picks across key spaces, while `picks.select(target?)`, `picks.hover(target?)`, and `picks.version(space?)` update or query pick state.
 
-Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After the draw, the app submits the requests to `CommandQueue` with origin `agent` and client `piece`. The session checks each command against its schema and [approval rules](../agents/run-control-and-events.md#approval-rules). The command determines whether the session records it in the journal or the undo history. Offscreen `panel.render` frames suppress outbound commands completely. In Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
+Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After the draw, the app submits the requests to `CommandQueue` with origin `agent` and client `piece`. The session checks each command against its schema and [approval rules](../agents/run-control-and-events.md#approval-rules). The command determines whether the session records it in the journal or the undo history. Offscreen `panel.render` frames suppress outbound commands completely. In a viewer page of Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
+
+In Caliper App and in the browser page of the person, `state.set` sends a `state.set` command to the session. Several windows can show the same instrument, and each window runs its own copy of the piece. The last command that the session completes sets the value for all windows. Two rules follow for the author of a piece:
+
+- **Results.** Write a state that holds a result of the piece only when `ctx.can_evaluate` is `true`. A window that cannot evaluate has no result, and its write would replace the result of the window that evaluates. A write that answers an input of the person is correct in each window.
+- **Unchanged Values.** A piece can call `state.set` in each frame. Caliper sends a command only for the last value of a frame, and only when it differs from the value that the window has. If the session refuses a value, Caliper does not send it again while the piece asks for the same value.
+
+`state.get(id)` returns the value that the window asked for until a frame includes its command. Thus a slider does not move back while the command waits.
 
 | Module | Members and Signatures | Scope and Access |
 |---|---|---|
 | `theme` (Colors) | `ground`, `deep`, `plate`, `plate_hover`, `rule`, `rule_faint`, `text`, `secondary`, `faint`, `accent`, `line`, `flat_point`, `warning`, `status_error`, `error_text`, `status_run`, `status_wait` | Read-only packed Sternbild color tokens |
 | `theme` (Metrics) | `ui_size`, `small_size`, `mono_size`, `text_scale`, `row_height`, `pad`, `gap` | Read-only scaled font metrics and layout spacing |
 | `theme` (Helpers) | `theme.colormap(name, t)`, `theme.rgba(r, g, b, a?)`, `theme.with_alpha(color, alpha)` | Evaluates 16 built-in colormaps, packs RGBA channels, and updates alpha |
-| `state` | `state.get(id)`, `state.set(id, value)` | Session `ValueStore` in Caliper App, page-local `localState` in Caliper Web |
+| `state` | `state.get(id)`, `state.set(id, value)` | Session `ValueStore` in Caliper App and in the browser page of the person, page-local values in a viewer page |
 | `params` | `params.get(name)` | Read-only resolved program parameters and blueprint references |
 | `sources` | `sources.series(slot)`, `sources.tensor(slot)`, `sources.table(slot)`, `sources.resource(name)` | Read-only data snapshots and published piece resources at `ctx.step` |
 | `ctx` | `ctx.width`, `ctx.height`, `ctx.dt`, `ctx.frame`, `ctx.step`, `ctx.viewer_only`, `ctx.run_state` | Read-only per-frame panel dimensions, timing, cursor step, viewer flag, and run state (`none` means attached before the first step, nil means no run is attached) |
@@ -757,7 +764,7 @@ Every furniture module uses only Sternbild `theme` tokens and checks all numeric
 
 Interactive controls inside `ui.luau` drive GPU views and step history through a direct continuous channel. Caliper App previews state writes before GPU scene panels draw. A panel with stamped UI sources keeps its scene at the input step until that complete frame commits the cursor write. The next frame selects the new step for labels, images, and scene resources together. Panels without stamped UI sources can preview cursor writes before the scene draw. These direct writes create zero review cards, zero `CommandJournal` entries, and zero `CommandHistory` undo steps.
 
-Caliper Web applies continuous updates inside the page with no HTTP write requests. Each `panel.data` response for a `ui` or `scene` panel carries `cursor_info` with the kept step range.
+A viewer page of Caliper Web applies continuous updates inside the page with no HTTP write requests. Each `panel.data` response for a `ui` or `scene` panel carries `cursor_info` with the kept step range.
 
 When a UI piece completes a frame, the page applies its `state.set` and `cursor.*` writes. Companion UI pieces can read the results on their next eligible draw. `ProgramViews` uses the accepted parameters and cursor on its next draw. `WebPrograms` retains resource versions in step order up to each piece's `keep` limit, with a maximum of 4,096 steps.
 
@@ -940,7 +947,7 @@ The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instrument
 
 1. **Class Separation** uses `mnist_class_axes@8` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@5` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
 2. **Stroke Evidence** uses `digit_draw_pad@6` for the digit and prediction. It uses `conv_layer_maps@4`, `pool_and_channel_detail@4`, and `dense_layer_response@4` for the activations. The evidence map uses `stroke_evidence@3`. The five pieces share one complete `run.eval` result. The blueprint uses `history = 64` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
-3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@3` and `morph_boundary_stage@5` to trace class flips across probe digits.
+3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@3` and `morph_boundary_stage@6` to trace class flips across probe digits.
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
 
@@ -1132,7 +1139,7 @@ In a native build with the UI stack, three C++17 static libraries separate the h
 
 Caliper Web uses the same C++ Luau runtime and ImGui and ImPlot bindings as Caliper App. The `caliper-views.wasm` module includes the blueprint runtime and draws the instrument page on one WebGPU canvas. The page reads its data through `page.snapshot`. The module also includes the Sternbild fonts, input code, theme, and WebGPU renderer. `web/wasm/emscripten-version.txt` pins the Emscripten version. When WebGPU is unavailable, the page shows a notice.
 
-The browser session and viewer link both set `ctx.can_evaluate` to `false`. A piece can draw evaluation results from the app and show its read-only notice. The page keeps picks and cursor changes local.
+The browser session and viewer link both set `ctx.can_evaluate` to `false`. A piece can draw evaluation results from the app and show its read-only notice. The browser session sends picks and cursor changes to the app, and a viewer page keeps them local.
 
 Emscripten builds require native WebAssembly exceptions across Luau and every C++ binding unit. `Luau.VM`, `Luau.Compiler`, `Luau.Analysis`, and the binding library in `web/wasm/CMakeLists.txt` compile and link with `-fwasm-exceptions`. With `-fwasm-exceptions`, `luaL_error`, `LUA_ERRMEM`, and `Luau::ParseError` unwind cleanly and run C++ RAII destructors (such as `UiCheckpoint`) without WebAssembly module aborts.
 

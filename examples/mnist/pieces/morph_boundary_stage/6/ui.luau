@@ -558,6 +558,9 @@ local function recompute_work_cosines_and_flips(): ()
 	work_flips = found
 end
 
+-- Only a window that evaluates writes the results of a scan. A window without them would replace the results of
+-- the other one. The choice of a flip is an input, thus each window writes it.
+local evaluates = false
 local function publish_flip_states(): ()
 	state.set("flip_count", #flips)
 	if #flips > 0 then
@@ -736,7 +739,9 @@ local function commit_work_curve(): ()
 	if staging_film_ready then
 		promote_staged_filmstrip()
 	end
-	publish_flip_states()
+	if evaluates then
+		publish_flip_states()
+	end
 	show_flip_image(active_mode)
 end
 
@@ -997,6 +1002,7 @@ return {
 		local live_cursor = cursor.get()
 		-- A read-only view and a held cursor ask for nothing. They show the stored replies.
 		local evaluable = ctx.can_evaluate
+		evaluates = evaluable
 
 		local run_state = ctx.run_state
 		if run_state ~= last_run_state then
@@ -1111,7 +1117,7 @@ return {
 			adopt_generation = -1
 			adopt_result = nil
 			restart_scan()
-			if not has_prior then
+			if evaluable and not has_prior then
 				state.set("flip_alpha", -1.0)
 				state.set("flip_count", 0)
 				state.set("flip_from", -1)
