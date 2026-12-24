@@ -25,11 +25,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -108,17 +111,20 @@ json ok(uint16_t port, const std::string& token, const std::string& name, const 
     return env.at("result");
 }
 
-// The capture and render commands return a PNG that a client can open.
-void check_png(const json& result) {
+// The capture and render commands return a PNG that a client can open. The result has its RGBA pixels, one row after the other.
+std::vector<std::uint32_t> check_png(const json& result) {
     std::string png;
     REQUIRE(caliper_net::base64_decode(result.at("png_base64").get<std::string>(), &png));
     int width, height, channels;
     auto* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(png.data()),
-                                        static_cast<int>(png.size()), &width, &height, &channels, 0);
+                                        static_cast<int>(png.size()), &width, &height, &channels, 4);
     REQUIRE(pixels);
+    std::vector<std::uint32_t> out(std::size_t(width) * height);
+    std::memcpy(out.data(), pixels, out.size() * 4);
     stbi_image_free(pixels);
     CHECK(result.at("width") == width);
     CHECK(result.at("height") == height);
+    return out;
 }
 
 // The live entries of the catalog, by id.
@@ -1306,6 +1312,53 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
     CHECK(eventually(app, [&] { return ok(port, token, "blueprint.get")["id"] == "one"; }));
     app.stop();
     CHECK_MESSAGE(app.wait() == 0, app.text);
+}
+
+TEST_CASE("app live: a capture for a script has the views of the live page and not its bars") {
+    const Env env = test_env();
+    if (!env.ok) return;
+    TempDir t("capture");
+    fs::create_directories(t.str("data"));
+    fs::create_directories(t.str("user-instruments"));
+    Proc producer;
+    const std::string link = start_producer(producer, env);
+    // The input script ends when the page has drawn data in both views.
+    const std::vector<std::string> views = {"entropy.l0", "attn.entropy"};
+    std::vector<std::string> e = app_env(env, t);
+    e.push_back(std::string(caliper_env::kTestUi) + "=where " + views[0] + ";where " + views[1]);
+    Proc app;
+    REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0",
+                                "--workspace", t.str("ws")}, e));
+    if (!has_metal(app)) return;
+    REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
+    const uint16_t port = json::parse(std::ifstream(t.str("data/api.json"))).at("port").get<uint16_t>();
+    REQUIRE_MESSAGE(script_ended(app), app.text);
+    REQUIRE_MESSAGE(app.text.find("[ui] done") != std::string::npos, app.text);
+
+    const json result = ok(port, start_token(app), "capture.frame");
+    const auto pixels = check_png(result);
+    const auto width = result.at("width").get<std::size_t>();
+    const auto background = pixels.front();
+    const auto empty = [&](auto first, auto last) { return std::all_of(first, last, [&](auto p) { return p == background; }); };
+    // The first row is in the page bar and the last one in the status bar.
+    CHECK(empty(pixels.begin(), pixels.begin() + width));
+    CHECK(empty(pixels.end() - width, pixels.end()));
+    for (const auto& view : views) {
+        CAPTURE(view);
+        const std::string mark = "[ui] where " + view + " area ";
+        float x, y, w, h, scale;
+        std::istringstream line(app.text.substr(app.text.find(mark) + mark.size()));
+        std::string word;
+        line >> x >> y >> w >> h >> word >> scale;
+        REQUIRE(bool(line));
+        // The middle row of the data area.
+        const auto row = pixels.begin() + std::ptrdiff_t((y + h / 2) * scale) * width;
+        CHECK_FALSE(empty(row + std::ptrdiff_t(x * scale), row + std::ptrdiff_t((x + w) * scale)));
+    }
+    app.stop();
+    CHECK_MESSAGE(app.wait() == 0, app.text);
+    producer.stop();
+    CHECK(producer.wait() == 0);
 }
 
 TEST_CASE("app live: attention entropy per layer, from a live stream, on the blueprint page while it trains") {

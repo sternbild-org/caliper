@@ -616,6 +616,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     if (graph_mode()) {
         claims_.clear();
         d.item("canvas", rr(canvas));
+        PageCapture::Scope content(capture);
         draw_graph(canvas);
     } else {
     // ---- the canvas: the runtime's own drawing; the page's controls over
