@@ -15,7 +15,8 @@
 // order. It has these steps, and none of them waits on the session sequence:
 // admission closes, the owner requests the end of each job, the drain applies
 // the replies until no job is open, the owner joins the idle workers, each
-// item that waited ends with command.shutdown, and the owner states the end.
+// item that waited ends with command.shutdown, the owner states the end, and
+// the queue is shut down when that drain is done.
 // The reason for the order is that each accepted job owes its submitter one
 // end, and a thread that draws frames cannot wait for a worker.
 //
@@ -67,7 +68,7 @@ struct CloseSteps {
     // Joins each worker. No job is open then, thus no join waits for work.
     std::function<void()> join;
     // States the end of the session to its readers, after the last job end
-    // and after the queue is shut down.
+    // and before the queue is shut down.
     std::function<void(const DrainToken&, const End&)> ended;
 };
 
@@ -169,7 +170,7 @@ private:
     std::deque<Item> items_;
     // Each condition has its own variable, thus a wakeup cannot go to a thread that waits for the other.
     std::condition_variable work_changed_;   // An item waits, or the queue is shut down.
-    std::condition_variable close_changed_;  // The queue is shut down, and no drain runs.
+    std::condition_variable close_changed_;  // The queue is shut down.
     std::function<void(const DrainToken&)> applied_;
     CloseSteps steps_;
     // Only the drain resolves a job. A submission can have one local follower.
@@ -179,6 +180,8 @@ private:
     // The commands and decisions that waited at the start of the close. They
     // end with command.shutdown after the last job end.
     std::deque<Item> refused_;
+    // Set when the drain that completed the close is done. The owner stated
+    // the end before that, thus each reader can have it.
     bool shut_ = false;
 };
 

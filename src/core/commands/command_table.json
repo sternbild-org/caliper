@@ -15894,7 +15894,7 @@
             "type": "integer"
           },
           "events": {
-            "description": "Matching events in sequence order. The limit applies to changes because a snapshot must be complete.",
+            "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -25281,7 +25281,7 @@
         ],
         "type": "object"
       },
-      "summary": "Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it."
+      "summary": "Starts the close of the session. Each later command answers command.shutdown, except a read of events that still come. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it."
     },
     {
       "agents": false,

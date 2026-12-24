@@ -348,8 +348,8 @@ struct Session::Impl {
     static bool instrument_saved(const std::filesystem::path& root, const std::string& id);
     static std::string default_save_id(const std::filesystem::path& root, const Document& d);
     CommandOutput panel_render(const CommandContext& ctx);
-    // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the app's
-    // panel notices (Session::set_page_notices).
+    // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the
+    // panel notices of the instrument page (Session::note_page_command).
     CommandOutput page_snapshot(const CommandContext& ctx);
     CommandOutput saved_page_snapshot(const CommandContext& ctx);
     ShownDocument shown_document();
