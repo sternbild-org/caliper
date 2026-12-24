@@ -4,8 +4,8 @@
 // One ImGui window per view, titled with the view name and keyed
 // "<name>###caliper.view.<name>" like the v1.2 views (the layout persists by
 // name in <data_dir>/imgui.ini), tiled on first placement with the same cursor
-// as the v1.2 views. Every window starts with a Pause/Resume button (one GLOBAL
-// pause: caliper_core_live_set_paused) and an info line.
+// as the v1.2 views. The header shows information and tools on the right,
+// including Pause/Resume for all views. Bare windows have no header.
 //
 //   POINTS     a scene of the scene core drawn through the graphics layer
 //              (live_points.h) into a target sized to the window's content
@@ -14,8 +14,8 @@
 //              payload, the camera or the size changed (zero-copy on the in-place
 //              route: the GPU reads the producer's buffer). 3-D: a drag orbits, a right, middle, alt or
 //              ctrl drag pans, the wheel zooms. 2-D: a drag pans, the wheel
-//              zooms about the cursor. A double click, the Fit button or the F
-//              key fits the camera to the bbox. Opaque points with depth test
+//              zooms about the cursor. A double click or the F key fits the
+//              camera to the points. Opaque points with depth test
 //              in 3-D, so categorical colours stay exact under overlap. Hover:
 //              nearest point under the cursor from the CPU-visible payload
 //              (sampled above 256K points).
@@ -27,8 +27,8 @@
 //              the view, and a double click follows again.
 //   HEATMAP / IMAGE  windows of the v1.2 views; this file draws their image
 //              with pan (a drag), zoom about the pointer (the wheel) and a fit
-//              (a double click), and appends the telemetry line and the Pause
-//              button below it.
+//              (a double click). Pause is in the header. CALIPER_VIEWS_DEBUG=1
+//              adds telemetry below the image in a window with a header.
 //
 // The gestures are the browser element's (sdk/js/views), in the app and in
 // the browser alike, and only the plot area takes them, so a drag there never
@@ -284,7 +284,7 @@ struct PointsPress {
 };
 
 // First placement, tiled with the v1.2 views' cursor (core->tile_*): the same
-// wrap rules as embed_core.cpp's place_view, for a content area `content`.
+// wrap rules as place_view in embed_views.cpp, for a content area `content`.
 void place(CaliperCore* core, View& v, ImVec2 content) {
     const float lw = (float)core->canvas_w / core->scale;
     const float lh = (float)core->canvas_h / core->scale;

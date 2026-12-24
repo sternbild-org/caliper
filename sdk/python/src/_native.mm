@@ -6,7 +6,7 @@
 //   - the CaliperCore (create/shutdown, a log ring fed by CaliperLogFn),
 //   - either a GLFW window whose NSView is handed to attach_canvas(WINDOW), or
 //     an OFFSCREEN canvas (tests / CI / benchmarks / caliper.render()),
-//   - the GLFW -> CaliperInputEvent translation (callbacks fire inside poll()),
+//   - GLFW input callbacks in poll(), wait_events() and run_event_loop(),
 //   - one render thread for all offscreen draws and for caliper.window().
 //
 // A watch hook can run while the main thread waits in backward. The render
@@ -24,8 +24,8 @@
 // capsule (a device buffer or a host pointer), so
 // torch writes it in place and the core reads the same pages: on the GPU for
 // heatmap/image/points (imported zero-copy), on the CPU for stats, series and
-// histogram values. publish_live() takes the buffers themselves (ARC strong
-// references), so nothing here needs the GIL to release them.
+// histogram values. publish_live() retains shared pointers to the device
+// segments. Their release needs no GIL.
 //
 // Slot safety (the tearing-free rule): a slot the core may still read is
 // CLAIMED and reported by reading_slots(); the producer never rewrites a
@@ -450,8 +450,8 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// A completed snapshot on its way to the core. Holds strong references to the
-// slot buffers until it has been applied (ARC; no GIL needed to release).
+// A completed snapshot holds shared pointers to the slot buffers until the
+// core applies it. The render thread can release them without the GIL.
 // ---------------------------------------------------------------------------
 struct LiveSnap {
     std::string name;
@@ -1556,9 +1556,9 @@ private:
         }
     }
 
-    // Synchronous mode, before applying a new snapshot of `name`: the previous
-    // claim must clear first (a points payload is read until the next one's
-    // first frame retired), so render frames until it does (bounded, 2 s).
+    // A points payload can stay in use until the next snapshot's first frame
+    // retires. In synchronous mode, draw until the previous read completes
+    // or the loop reaches its iteration limit.
     void settle_sync(const std::string& name) {
         for (int i = 0; i < 2000; ++i) {
             {
@@ -1574,7 +1574,7 @@ private:
             caliper_core_frame(core_);
             std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
-        log_.push(2, ("publish_live('" + name + "'): previous payload read did not retire in 2 s").c_str());
+        log_.push(2, ("publish_live('" + name + "'): previous payload read still pending after the draw loop").c_str());
         std::lock_guard<std::mutex> lk(mu_);
         claims_[name].prev = -1;
     }
@@ -1700,7 +1700,7 @@ private:
                         record_error(err);
                     }
                 }
-                draw.clear();   // releases the buffer references (ARC)
+                draw.clear();   // Releases the snapshots' shared pointers to the device segments.
                 if (heartbeat_) heartbeat_update();
                 caliper_core_frame(core_);
                 const uint64_t t_done = mono_ns();

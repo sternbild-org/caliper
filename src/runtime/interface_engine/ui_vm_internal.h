@@ -339,7 +339,7 @@ DecodedUiImage parse_and_rasterize_ui_image(
 // Implemented in ui_vm_widgets.cpp: registers global `ui` table.
 void register_ui_module(lua_State* L);
 
-// Implemented in ui_vm_graphics.cpp: registers global `plot`, `canvas`, and `theme` tables.
+// ui_vm_graphics.cpp registers the global `plot`, `canvas`, `scene` and `theme` tables.
 void register_plot_canvas_theme_modules(lua_State* L);
 
 // Implemented in ui_lint.cpp: static AST UI lint and interaction analysis.

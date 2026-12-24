@@ -1,5 +1,5 @@
 // The frame owner supplies sources and receives writes and diagnostics.
-// Borrowed data stays valid for the call on the frame thread.
+// Borrowed data stays valid for the call on the frame thread or the live piece worker.
 #pragma once
 
 #include "core/source_gate.h"
