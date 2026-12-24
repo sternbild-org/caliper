@@ -75,6 +75,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui.cpp
     ${_engine}/ui_imgui_widgets.cpp
     ${_engine}/ui_imgui_graphics.cpp
+    ${_engine}/ui_imgui_plot3d.cpp
     ${_engine}/ui_theme_values.cpp
     ${_engine}/ui_point_source.cpp
     ${_engine}/ui_fonts.cpp
