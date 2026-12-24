@@ -146,7 +146,7 @@ The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-t
 
 ## Sanitizer Workflow
 
-The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs `scope` and the two Linux jobs. The `asan-all` job runs AddressSanitizer and UndefinedBehaviorSanitizer on macOS. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs `scope` and the two Linux jobs. The two shards of the `asan-all` job run AddressSanitizer and UndefinedBehaviorSanitizer on macOS. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
 
 The `linux-asan` and `linux-tsan` jobs run on `ubuntu-24.04-arm`. They use Clang and the `release-notorch` preset. The first job runs AddressSanitizer and UndefinedBehaviorSanitizer. The second runs ThreadSanitizer. Both use the same `linux-dependencies` action as the Linux job in Build. Both jobs build `caliper_headless_tests` and run the CTest entries with the `headless` label. Each binary must report at least one doctest case. The Mac suppression file does not apply to Linux.
 
@@ -154,9 +154,11 @@ The Linux jobs use the system allocator because sanitizer runtimes must observe 
 
 The Mac jobs set `CALIPER_SANITIZER_PLATFORM_ONLY=ON`. CMake excludes portable test binaries from the default build and marks their CTest entries with `linux_sanitizer`. The Mac jobs skip this label in both the CPU and GPU steps. They retain platform services, Metal and suites with cases for both systems.
 
-ThreadSanitizer took 3948 seconds and AddressSanitizer took 2587 seconds in the median of eight runs. Thus two jobs share the ThreadSanitizer suites. The `tsan-blueprint` job runs serial `blueprint_runtime` tests. The `tsan-main` job runs the CPU tests and the other GPU tests.
+Two Mac shards divide the suites of each sanitizer to shorten the run. In one job, ThreadSanitizer took 3948 seconds in the median of eight runs. AddressSanitizer took 2967 seconds in the merge queue run of December 24, 2026. The `main` shard runs the CPU tests and the other GPU tests. The `blueprint` shard runs the serial `blueprint_runtime` tests.
 
-The required checks `asan` and `tsan` run no suite. The `asan` job reads the results of `asan-all` and `linux-asan`. The `tsan` job reads the results of `tsan-main`, `tsan-blueprint` and `linux-tsan`. A required check passes if each of these jobs passes. It also passes if the scope job excludes the change and each of these jobs skips. A canceled run gives no result.
+The ThreadSanitizer shards are the jobs `tsan-main` and `tsan-blueprint`. The AddressSanitizer shards are the two matrix entries of the job `asan-all`. They build the same objects, and one job ID gives both shards the same archives. A failed shard does not stop the other shard, thus one run reports the findings of both.
+
+The required checks `asan` and `tsan` run no suite. The `asan` job reads the joint result of both `asan-all` shards and the result of `linux-asan`. The `tsan` job reads the results of `tsan-main`, `tsan-blueprint` and `linux-tsan`. A required check passes if each of these jobs passes. It also passes if the scope job excludes the change and each of these jobs skips. A canceled run gives no result.
 
 `tools/sanitize.sh` selects suites by label. It uses one worker per CPU unless `CMAKE_BUILD_PARALLEL_LEVEL` specifies a lower limit.
 
@@ -170,11 +172,11 @@ Each native job fails on a sanitizer finding. Any UBSan, TSan, or unexpected ASa
 
 The two sanitizers differ for a plain assertion failure, which is a failed doctest assertion with a complete summary and no sanitizer report. Both AddressSanitizer jobs fail on it unless `tools/sanitizer-expectations.txt` lists it. Each entry has four pipe-delimited fields: the CTest test, the exact doctest `TEST CASE`, the diagnostic text, and the reason. The `file:line` of an assertion is not a key, because it moves when lines above it change. In the merge lane, a plain assertion failure alone does not fail a TSan shard. The shard writes a warning annotation and a table in the job summary. An unlisted assertion failure fails the native and AddressSanitizer jobs that run the case. Thus a slow assertion under ThreadSanitizer stays visible and does not block a merge.
 
-The `GPU suites` step passes `--require-gpu` with the job's part (`all`, `blueprint`, or `other`) to verify native Metal execution in each required GPU suite of that part. Each suite step of a job runs when the build succeeds, thus one run reports both CPU and GPU findings.
+The `GPU suites` step passes `--require-gpu` with the job's part (`blueprint` or `other`) to verify native Metal execution in each required GPU suite of that part. Each suite step of a job runs when the build succeeds, thus one run reports both CPU and GPU findings.
 
 An absent report directory fails the job. Under ASan, the checker classifies only deliberate zero-page signals in `test_crash_guard.cpp` as expected crash-guard signals. Each unexpected report keeps its full stack trace and first Caliper frame in the job summary. `tools/sanitize-summary.py` also lists each distinct report with its first Caliper frame in the job summary.
 
-Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-all`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. On the Mac, an upload failure raises a warning and leaves the shard result unchanged because the checks already read the local files.
+Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. On the Mac, an upload failure raises a warning and leaves the shard result unchanged because the checks already read the local files.
 
 The nightly workflow calls Sanitizers with `stress: true` to run `tsan-stress`. [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the suites that it repeats.
 
@@ -334,6 +336,8 @@ Outside the nightly lane, the second step runs the `canvas2d` project with WebGP
 The build configuration defaults to the job ID. The `macos` job uses `macos-build` because the `macos-` prefix also matches `macos-package`, which has no debug objects. The `linux` job uses `linux-build` because the `linux-` prefix also matches `linux-asan` and `linux-tsan`. The release build cannot reuse their instrumented objects.
 
 Build, Sanitizers and the wheel job request a save after the last successful compile step. The package action also requests a save before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
+
+Both `asan-all` shards request a save of the same key on `main`. The first save stores the archive. The second save step passes and gives no annotation. Its log has the line `Failed to save: Unable to reserve cache with key`. The two archives hold the same objects, thus the order of the shards does not matter.
 
 The `macos` job saves the cache only if both presets succeed because they share one compiler archive.
 
