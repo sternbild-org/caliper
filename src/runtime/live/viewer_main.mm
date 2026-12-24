@@ -65,6 +65,8 @@
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
 #include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
+#include "protocol/net/json.h"
+#include "protocol/net/ws.h"
 #include "runtime/live/live_activity.h"
 #include "runtime/live/live_net_source.h"
 #include "runtime/live/stream_url.h"
@@ -273,6 +275,12 @@ static bool write_atomic(const std::string& path, const void* data, size_t n) {
     return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
+// The file of a view in the dump folder. The name of a view is free text, thus the file has its RFC 3986
+// percent-encoding: it stays in the folder, and a reader can get the name back.
+static std::string dump_file(const std::string& view, const char* ext) {
+    return caliper_net::url_encode(view) + "." + ext;
+}
+
 static void dump_views() {
     if (g_opt.dump_dir.empty()) return;
     const CaliperLiveStatus st = live_status(0);
@@ -286,33 +294,36 @@ static void dump_views() {
         CaliperLiveViewInfo li{};
         li.struct_size = sizeof li;
         if (caliper_core_live_view_info(g_core, name.c_str(), &li) != 1) continue;
-        const std::string base = g_opt.dump_dir + "/" + name;
+        const std::string folder = g_opt.dump_dir + "/";
+        std::string file;
         bool ok = false;
-        const char* ext = "";
         if (vs.kind == CALIPER_LIVE_KIND_SERIES || vs.kind == CALIPER_LIVE_KIND_HISTOGRAM) {
             size_t count = 0;
             caliper_core_live_view_values(g_core, name.c_str(), nullptr, 0, &count);
             std::vector<float> v(count);
+            file = dump_file(name, "f32");
             ok = caliper_core_live_view_values(g_core, name.c_str(), v.data(), v.size(), &count) == 1 &&
-                 write_atomic(base + ".f32", v.data(), count * sizeof(float));
-            ext = "f32";
+                 write_atomic(folder + file, v.data(), count * sizeof(float));
         } else if (li.width > 0 && li.height > 0) {
             std::vector<uint8_t> px((size_t)li.width * li.height * 4);
+            file = dump_file(name, "rgba");
             ok = caliper_core_live_view_readback(g_core, name.c_str(), px.data(), px.size()) == 1 &&
-                 write_atomic(base + ".rgba", px.data(), px.size());
-            ext = "rgba";
+                 write_atomic(folder + file, px.data(), px.size());
         }
         if (!ok) continue;
         std::string path;
         int imported = 0;
         view_path(name.c_str(), &path, &imported);
-        char js[512];
-        const int n = std::snprintf(js, sizeof js,
-                                    "{\"seq\": %llu, \"kind\": %u, \"width\": %d, \"height\": %d, \"count\": %lld, "
-                                    "\"path\": \"%s\", \"imported\": %d, \"file\": \"%s.%s\", \"apply\": \"%s\"}\n",
-                                    (unsigned long long)vs.seq, vs.kind, li.width, li.height, (long long)li.count,
-                                    path.c_str(), imported, name.c_str(), ext, vs.apply);
-        if (write_atomic(base + ".json", js, (size_t)n)) g_dumped[name] = vs.seq;
+        const std::string js = caliper_net::Json::object_of({{"seq", vs.seq},
+                                                             {"kind", vs.kind},
+                                                             {"width", li.width},
+                                                             {"height", li.height},
+                                                             {"count", li.count},
+                                                             {"path", path},
+                                                             {"imported", imported},
+                                                             {"file", file},
+                                                             {"apply", vs.apply}}).dump() + "\n";
+        if (write_atomic(folder + dump_file(name, "json"), js.data(), js.size())) g_dumped[name] = vs.seq;
     }
 }
 

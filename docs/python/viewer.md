@@ -22,7 +22,13 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
 | `--latency-log <file>` | Write each shared-memory latency sample as `t_ns lat_ms` on one line. This option also sets `--stats`. |
 | `--headless` | Use an offscreen canvas and no window, for CI and tests. It needs `--session` or `--url`, and prints one `received` line for each view when it exits |
-| `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes |
+| `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes ([View Dump](#view-dump)) |
+
+### View Dump
+
+`--dump-dir` writes two files for each view. One has the data: `.rgba` for pixels, or `.f32` for the values of a series or a histogram. The other is a `.json` file with the sequence number, the size and the name of the data file.
+
+The name of a view is free text, thus the file name is the percent-encoding of the view name (RFC 3986). The letters `A` to `Z` and `a` to `z`, the digits, `-`, `.`, `_` and `~` stay, and each other byte of the UTF-8 text is `%` with two hexadecimal digits. The view `block 0/attention` has the files `block%200%2Fattention.rgba` and `block%200%2Fattention.json`. In Python, `urllib.parse.unquote` gives the view name back. On a disk that ignores the case of file names, two views whose names differ only in case share their files.
 
 ## Session List
 
