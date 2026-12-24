@@ -114,16 +114,16 @@ A request sends its token in an `Authorization: Bearer <token>` header. A `GET` 
 
 The HTTP interface serves no arbitrary file named by a request. It serves the built-in blueprint page and the three fixed view files, and it runs no arbitrary code. Command layer operations edit blueprints, loaders, and sources as data. A command that deletes or overwrites saved data, or runs a Python loader, waits for approval in the app unless a [mode or a rule](#command-origin) permits it. You decide an approval in the app. A [browser session](#browser-session) token can call `approval.decide` for an eligible run start. The instrument page does not send that command. Every other token is refused `approval.decide`, and `run.fork` refuses every call.
 
-Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the `X-Caliper-Group`, `X-Caliper-Turn`, and `X-Caliper-Preview` headers. No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
+Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the headers in the [command request](#post-v0commandsname). No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
 
-**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, `GET /v0/audio`, the exchange of a [browser session](#browser-session) link, and `POST /v0/commands/{name}` for `blueprint.get`, `instrument.list`, `panel.data`, `page.snapshot` and `events.wait`. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
+**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, `GET /v0/audio`, `GET /v0/capture.png`, the exchange of a [browser session](#browser-session) link, and `POST /v0/commands/{name}` for the commands that [Command Callers](../reference/mcp-commands.md#command-callers) lists. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
 
 ### Browser Session
 
 The browser session has three tokens, and the app holds one browser session at most:
 
 - The launch code of the Open in browser link opens `GET /v0/blueprint`, which does not use it up, and `POST /v0/session`, which uses it up.
-- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also reads `GET /v0/approvals/{id}`, `GET /v0/audio` and the page, and it ends its session with `DELETE /v0/session`.
+- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands. It also reads `GET /v0/approvals/{id}`, `GET /v0/audio`, `GET /v0/capture.png` and the page, and it ends its session with `DELETE /v0/session`.
 - The asset token opens only the three view files, in the query of their addresses.
 
 Every other route and command is refused with 403, and the stream refuses all three tokens. When a request with one of them carries an `Origin` header, it must be the server itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`), not another loopback page. The session ends, and its tokens answer 401 on every route at once, in these cases:
@@ -135,19 +135,7 @@ Every other route and command is refused with 403, and the stream refuses all th
 
 A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. A reloaded page shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
 
-The browser session token runs these commands, which match what the app's own UI writes or reads:
-
-| Family | Commands |
-|---|---|
-| Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
-| Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
-| Attachment | `app.detach` |
-| Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
-| State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
-| Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
-| Run commands | `run.list`, `run.start`, `run.fork`, `run.stop` |
-| Project tabs | `instrument.list`, `instrument.open` |
-| Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
+The browser session token runs the commands that match what the app's own UI writes or reads. [Command Callers](../reference/mcp-commands.md#command-callers) lists them from the command table.
 
 The app window and the browser session submit `app.detach` to release the live attachment.
 The optional `attachment` argument is the ID from the `app` event.
@@ -156,7 +144,7 @@ On success the result is `{"detached":true,"end":"normal"}`.
 The script continues and its history stays available.
 The viewer token and agent clients cannot detach.
 
-A request to start a run from a browser session returns an approval ID and opens a card in the app. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
+A request to start a run from a browser session returns an approval ID and opens a card in the app. The instrument page has no control to start a run or approve a card. A control for the attached script can send `run.set_param`, `run.action` or `run.pause`. Each command includes the context of the control. The page sends the commands in order and shows the reason for a refusal. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
 ### Command Origin
 
@@ -230,10 +218,12 @@ If a library launch returns HTTP `409` with `{"error":"The previous instrument p
 
 ### `GET /v0/capture.png`
 
-Returns the frame that the app draws as an opaque PNG. The app reads the frame back at the end of the next frame without extra redraws. Behavior depends on the mode:
+Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. The API token for scripts permits an instrument capture only. Each other client receives only the instrument content. The image excludes the jobs tray, Activity, chat and approval cards. If no instrument is visible, the image has only the background color.
 
-- In the app window, the PNG matches the presented window frame at framebuffer resolution. Metal and Linux Vulkan support window capture, including hidden windows ([`--hidden`](../reference/cli.md#hidden-window)). Capture answers 501 with the reason if the renderer lacks window capture support.
-- In windowless mode, the PNG matches the offscreen canvas at `caliper shot --size` (1600 by 1000 by default).
+- In the app window, the PNG has the framebuffer resolution. Metal and Linux Vulkan support window capture, including hidden windows ([`--hidden`](../reference/cli.md#hidden-window)). Capture answers 501 with the reason if the renderer lacks window capture support.
+- In windowless mode, the PNG has the size set by `caliper shot --size` (1600 by 1000 by default).
+
+The result of `capture.frame` includes `unsettled`. This list gives the IDs of panels that await data or show their last complete result. The list and the image refer to the same frame. The command does not wait for these panels. The PNG endpoint returns only the image.
 
 A capture answers 504 if no frame draws within 5 seconds.
 
@@ -253,7 +243,9 @@ Only a connection opened with your session token may send controls. As with `cal
 
 ### `GET /v0/commands`
 
-Returns the command layer descriptor table, from which the generated [MCP Command Reference](../reference/mcp-commands.md) comes. Each entry gives a summary, examples and JSON Schemas for the arguments and the result. A [command job](run-control-and-events.md#command-jobs) also has a schema for its final output. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, `run` for commands that act on a run, and `change` for other state changes.
+The endpoint returns the command descriptors. The registry supplies these descriptors and the [MCP Command Reference](../reference/mcp-commands.md).
+The reference gives the nested keys, limits and stated refusal codes for each command.
+Each entry gives a summary, examples and JSON Schemas for the arguments and the result. A [command job](run-control-and-events.md#command-jobs) also has a schema for its final output. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, `run` for commands that act on a run, and `change` for other state changes.
 
 `caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false, which [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists. The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through ordinary edits instead.
 
@@ -271,6 +263,11 @@ Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body ho
 | `X-Caliper-Group` | Optional. Consecutive edits with the same group on one MCP connection undo as one step. |
 | `X-Caliper-Turn` | Optional turn ID within one MCP connection. The shared token in `api.json` cannot select a turn. |
 | `X-Caliper-Preview` | Optional. Id of a stacked preview from `preview.begin`. Open blueprint edits apply to the preview, and `blueprint.get` reads it. |
+| `X-Caliper-Source-Panel` | Browser session only. The percent-encoded ID of the control or panel. |
+| `X-Caliper-Parameter-Drag` | Browser session only. The value `1` identifies a drag before release. |
+| `X-Caliper-Control-Attachment` | Browser session only. The percent-encoded ID of the attachment that the control showed. |
+
+A browser control sends the same context as a control in Caliper App. A command for an earlier attachment fails with `run.not_attached`. The journal records the release of a control and skips the intermediate values. The server refuses these three headers with status 400 for any other token.
 
 Each command with the shared MCP token makes its own undo step. On a private MCP connection, an explicit group takes precedence over the turn ID.
 
@@ -404,13 +401,19 @@ The response has two parts. Each part has a version. The blueprint part holds th
 
 The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. When the run of the page failed, `load.reason` says how the script ended and gives the location of the output log in the workspace. It never gives a line of the output, because the viewer token cannot call `run.logs`. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
 
+For the open instrument at the app cursor, the frame is the frame snapshot that the app window draws. The snapshot includes the effects of commands and job replies that the session applied before the request in queue order. A job that still runs contributes its result only after the session applies its reply. Such a frame has the optional list `shown`. Each entry gives the phase of a panel as `loading`, `settled` or `held`. A `loading` entry has no data, and its `wait` names the bound sources with their states. A `settled` entry has complete data or an explicit state. A `held` entry has the last shown data and the `wait` for newer data. The field `data` is the index of the entry in `panels`, and `own` carries the data when it is older than the entry in `panels`. The list includes each kind of panel. A private cursor and a saved instrument outside the app have their own panel phases.
+
+The browser session receives `frame.run_attachment`, which identifies the script that the frame shows. The frame version changes when the attachment changes. The field `frame.run_state.why_not` gives the reason when the person cannot change the run. A viewer token gets neither field because these details belong to the person.
+
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 
-[Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
+The [page snapshot reference](../reference/mcp-commands.md#pagesnapshot) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
+
+With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version at the app cursor. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A request with `cursor_step` or for a saved instrument outside the app returns at once.
 
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
-The app frame thread compares versions and resolves panels when their data changes. A separate thread reads the workspace pieces and writes the response as JSON. Each encoder slot holds at most one active write and one waiting write. A newer request for that slot replaces the waiting write, and the replaced request receives the newer answer.
+The app frame thread compares versions and resolves panels when their data changes. When nothing changed, the next answer uses the same frame. A separate thread reads the workspace pieces and writes the response as JSON. Each encoder slot holds at most one active write and one waiting write. A newer request for that slot replaces the waiting write, and the replaced request receives the newer answer.
 
 ## Threads and Limits
 
@@ -429,7 +432,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
-Only `events.wait` with `follow: true` omits both deadlines because the duration of a job is unknown.
+The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
 

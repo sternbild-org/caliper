@@ -23,6 +23,7 @@ usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>]
        caliper demo install <id> [--accept-license] [--no-models] [--json]
        caliper demo remove <id> [--json]
        caliper demo update [<id>] [--accept-license] [--no-models] [--json]
+       caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]
        caliper --help
 ```
 
@@ -189,6 +190,27 @@ External demos require explicit license acceptance before installation or update
 ### `caliper --help`
 
 Prints the usage to standard output and exits with 0. `-h` and `help` do the same.
+
+## Session Commands
+
+With the builder, Caliper CLI reads the [command table](mcp-commands.md).
+Use `caliper <group> --help` for the verbs and `caliper <group> <verb> --help` for the arguments.
+For example, `caliper instrument list` sends `instrument.list` to Caliper App through [Caliper API](../agents/http-api.md).
+
+Each flag keeps the argument name.
+Use `--name value` for text or a number and `--name` or `--no-name` for a boolean.
+Use JSON for lists and objects.
+To supply all arguments together, use `--input-json` with one JSON object.
+
+Caliper CLI finds the app through `api.json`.
+The access token comes from `--api-token-file` first, then from `CALIPER_API_TOKEN`.
+Without either, the CLI uses the agent token in the file and opens a private connection for review.
+Commands for the person require the access token.
+
+The verb waits for the decision in Caliper App and for the job result.
+Use `--async` for the initial reply, which includes the job number for a job.
+The CLI writes the JSON result to standard output.
+On failure, it writes the code and message to standard error and exits with 1.
 
 ## Exit Codes
 

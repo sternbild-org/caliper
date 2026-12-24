@@ -1,4 +1,5 @@
 // The blueprint page of the app and of `caliper shot` (blueprint_page.h).
+#include "app/pages/page_capture.h"
 #include "app/builder/blueprint_page.h"
 
 #include "app/builder/app_session.h"
@@ -18,6 +19,7 @@
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/scene/camera_defaults.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
@@ -83,28 +85,6 @@ bool any_popup_open() {
 constexpr const char* kRunLabel = "Run";
 constexpr const char* kRunAgainLabel = "Run Again";
 constexpr const char* kBrowserNote = "the browser shows the open instrument";
-
-// The drain changes the catalog revision after a job commits its sources.
-class PageSource final : public BlueprintPanelSource {
-public:
-    explicit PageSource(cb::Session& session) : session_(session), inner_(session) {}
-
-    cb::PanelData resolve(const cb::blueprint::Blueprint& blueprint, std::string_view panel_id) override {
-        const auto displayed = session_.displayed_open_blueprint();
-        if (displayed && displayed->blueprint == blueprint) return session_.resolve_displayed(panel_id);
-        return inner_.resolve(blueprint, panel_id);
-    }
-
-    cb::DataSources* frame_sources() override { return inner_.frame_sources(); }
-    uint64_t generation(const cb::blueprint::Blueprint& blueprint, std::string_view panel_id) override {
-        return inner_.generation(blueprint, panel_id);
-    }
-    uint64_t revision() const override { return session_.catalog().revision(); }
-
-private:
-    cb::Session& session_;
-    SessionPanelSource inner_;
-};
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
 // scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
@@ -198,13 +178,7 @@ struct BlueprintPage::Impl {
 
     std::unique_ptr<BlueprintTextures> textures = std::make_unique<BlueprintTextures>();
     std::unique_ptr<BlueprintRuntime> runtime;
-    // The session whose page.snapshot reads the runtime's refusals (Session::set_page_notices).
-    cb::Session* notices_session = nullptr;
-    ~Impl() {
-        if (notices_session && app && app->session() == notices_session) notices_session->set_page_notices(nullptr);
-    }
-    std::unique_ptr<PageSource> source;
-    cb::Session* bound = nullptr;   // the session `source` reads
+    cb::Session* bound = nullptr;
 
     // A command that a piece sent, until the queue completes its result: the frame thread looks at
     // each one once a frame without waiting, and the runtime shows a refusal in the panel's notice.
@@ -227,9 +201,9 @@ struct BlueprintPage::Impl {
             const auto state = stroke::Controller::command_state(*runtime, it->poll, it->receipt, it->generation);
             // A retired display cannot receive a notice. Its original
             // request still needs the terminal poll on this attachment.
-            if (state == stroke::CommandState::retired && (!it->combined || !session.run_control() ||
-                session.run_control()->control_session() != it->poll.evaluation_attachment ||
-                session.history().run() != it->poll.evaluation_run)) {
+            if (state == stroke::CommandState::retired && (!it->combined || !frame || !frame->page ||
+                frame->page->run_attachment != it->poll.evaluation_attachment ||
+                frame->page->run != it->poll.evaluation_run)) {
                 it = piece_commands.erase(it);
                 continue;
             }
@@ -245,7 +219,7 @@ struct BlueprintPage::Impl {
             }
             // The combined watch owns its notice. The terminal poll still updates its receipt.
             if (state == stroke::CommandState::current && !it->combined)
-                runtime->note_command_result(it->panel, it->name, result, it->generation);
+                session.note_page_command(it->panel, it->name, result.error);
             it = piece_commands.erase(it);
         }
     }
@@ -266,13 +240,17 @@ struct BlueprintPage::Impl {
             control_commands.push_back(std::move(sent));
         }
     }
-    void note_control_commands() {
+    void note_control_commands(cb::Session* session) {
         for (auto it = control_commands.begin(); it != control_commands.end();) {
             if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
                 ++it;
                 continue;
             }
-            runtime->note_command_result(it->control, it->name, it->result.get(), it->generation);
+            const auto result = it->result.get();
+            if (session && it->generation == runtime->blueprint_generation())
+                session->note_page_command(it->control, it->name, result.error);
+            else if (!session)
+                runtime->note_command_result(it->control, it->name, result, it->generation);
             it = control_commands.erase(it);
         }
     }
@@ -280,8 +258,8 @@ struct BlueprintPage::Impl {
     uint64_t opens_taken = 0;               // AppSession::blueprints_opened() at the last take_open()
     uint64_t agent_opens_taken = 0;         // AppSession::agent_blueprints_opened() then
     bool opened_by_agent = false;           // every open the last take_open() took was an agent's
-    std::optional<uint64_t> journal_read;   // AppSession::journaled() when the open blueprint was last read
-    std::optional<uint64_t> opens_read;     // AppSession::blueprints_opened() when the open blueprint was last read
+    std::shared_ptr<const cb::PageBlueprint> document;
+    std::shared_ptr<const cb::FrameSnapshot> frame;
 
     std::string title;
     std::string instrument_id;
@@ -307,7 +285,7 @@ struct BlueprintPage::Impl {
     std::shared_future<cb::CommandResult> tab_navigation;
 
     bool tab_request = false;
-    bool from_file = false;   // enter_file(): an instrument's file, not the open blueprint
+    std::shared_ptr<const cb::blueprint::Blueprint> from_file;   // owned by this window until leave()
     // The open blueprint's saved instrument in the workspace (instruments/<id>/), "" while
     // it was never saved: what Open in browser shows.
     std::string saved_id;
@@ -429,6 +407,21 @@ struct BlueprintPage::Impl {
         open_widget_target(app, WidgetTarget::for_panel(panel));
     }
 
+    struct ChatDraft {
+        WidgetChatRequest request;
+        cb::ContextBundleRead read;
+        std::shared_ptr<const cb::OpenBlueprint> open;
+    };
+    std::optional<ChatDraft> draft;
+
+    void deliver_draft() {
+        if (!draft || !chat) return;
+        if (auto bundle = draft->read()) {
+            chat_pane_handoff(*chat, draft->request, *bundle, draft->open ? &draft->open->blueprint : nullptr);
+            draft.reset();
+        }
+    }
+
     void open_widget_target(AppSession& app, const WidgetTarget& target) {
         if (!bound || from_file) return;
         // Settings changed since the agent was made (set_agent_settings()
@@ -464,16 +457,13 @@ struct BlueprintPage::Impl {
                 pending_ollama.target = widget->surface().target();
                 pending_ollama.text = widget->surface().text();
             };
-            // Ask in chat: the side chat opens with the request and its context
-            // as a draft. The bundle is built here, inside the frame, so it
-            // leaves the panel's render out (no offscreen draw mid-frame).
+            // Ask in Chat delivers a draft when the context reads end.
             o.hooks.ask_in_chat = [this](const WidgetChatRequest& r) {
                 if (!chat || !bound) return;
                 cb::ContextBundleOptions bo;
                 bo.vision = false;
-                const cb::ContextBundle bundle = cb::build_context_bundle(*bound, r.target.to_builder(), bo);
-                const std::optional<cb::OpenBlueprint> open = bound->open_blueprint();
-                chat_pane_handoff(*chat, r, bundle, open ? &open->blueprint : nullptr);
+                draft = ChatDraft{r, cb::read_context_bundle(*bound, r.target.to_builder(), bo),
+                                  frame ? frame->editor.document : nullptr};
             };
             widget = std::make_unique<InlineWidget>(std::move(o));
             widget->attach(*runtime);
@@ -727,8 +717,7 @@ struct BlueprintPage::Impl {
         return cb::CommandOutput::ok({{"orbit", orbit_json(std::get<caliper_scene::Orbit>(view->camera()))}});
     }
 
-    // The session the page reads: a new one (the workspace opened, or the
-    // session closed) gets a new source.
+    // The window receives immutable pages and submits changes to the session.
     void bind(AppSession& app) {
         if (this->app != &app)
             app.set_camera_seam([this](const std::string& name, const nlohmann::json& args) {
@@ -737,13 +726,10 @@ struct BlueprintPage::Impl {
         this->app = &app;
         if (workspace.empty()) workspace = folder_name(app.workspace());
         cb::Session* s = app.session();
-        // The instruments of blueprint version 1 (blueprint_live_host.h): the
-        // session's event ring and the app's run control, which acts on the
-        // attached script.
-        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control());
-        // The values that references read and the kept steps (design/instrument-interface.md).
-        runtime->set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr);
         if (s == bound) return;
+        runtime->set_instruments(s ? &s->events() : nullptr, nullptr);
+        runtime->set_evaluations(nullptr, {});
+        draft.reset();
         if (widget) {
             // Its session has gone or changed: the surface forgets its
             // preview without a command to it, then detaches.
@@ -761,15 +747,16 @@ struct BlueprintPage::Impl {
             [](const auto& command) { return command.combined; }), piece_commands.end());
         control_commands.clear();   // The controls of the next session did not send them.
         bound = s;
-        source = s ? std::make_unique<PageSource>(*s) : nullptr;
-        runtime->set_source(source.get());
-        journal_read.reset();
-        opens_read.reset();
+        if (s && from_file) {
+            s->show_window_file(from_file);
+            show(*from_file, std::nullopt);
+        }
+        document.reset();
+        frame.reset();
         builder.reset();
         if (s) {
             AppSession* a = &app;
-            auto port = std::make_unique<SessionBuilderPort>(
-                *s, std::function<bool()>{}, [a] { return a->journaled(); });
+            auto port = std::make_unique<SessionBuilderPort>(*s);
             port->set_dim_names([this](const std::string& id) {
                 return dim_names ? dim_names(id) : std::vector<std::string>();
             });
@@ -806,16 +793,22 @@ struct BlueprintPage::Impl {
         request = session.queue().submit(std::move(command)).share();
     }
 
-    // The open blueprint, read again when the journal recorded a command or a staged blueprint was revealed since.
     void refresh(AppSession& app) {
-        if (from_file || !bound) return;
-        const uint64_t j = app.journaled();
-        const uint64_t o = app.blueprints_opened();
-        if (journal_read && *journal_read == j && opens_read && *opens_read == o) return;
-        const bool new_open = !opens_read || *opens_read != o;
-        journal_read = j;
-        opens_read = o;
-        const std::optional<cb::OpenBlueprint> open = bound->displayed_open_blueprint();
+        if (!bound) return;
+        const auto current = bound->frame_snapshot();
+        if (frame == current) return;
+        frame = current;
+        if (from_file) {
+            if (frame && frame->file.blueprint && document != frame->file.blueprint) {
+                document = frame->file.blueprint;
+                runtime->set_blueprint(document->resolved);
+            }
+        } else if (frame && frame->blueprint != document) select(app, frame->blueprint);
+    }
+
+    void select(AppSession& app, std::shared_ptr<const cb::PageBlueprint> open) {
+        const bool new_open = !document || !open || document->document != open->document;
+        document = open;
         if (!open) {
             runtime->clear_blueprint();
             has_blueprint = false;
@@ -823,14 +816,16 @@ struct BlueprintPage::Impl {
             instrument_id.clear();
             saved_id.clear();
             panels = sources = 0;
+            dirty = false;
             return;
         }
-        if (app.activate_restored_document(open->blueprint)) restore_loading = true;
-        if (caliper_load::file && open->id && (new_open || !has_blueprint || *open->id != instrument_id))
-            load_frame().begin(*open->id);
-        show(open->blueprint, open->id);
+        if (app.activate_restored_document(open->resolved)) restore_loading = true;
+        const auto& id = open->instrument;
+        if (caliper_load::file && !id.empty() && (new_open || !has_blueprint || id != instrument_id))
+            load_frame().begin(id);
+        show(open->resolved, id.empty() ? std::nullopt : std::optional(id));
         dirty = open->dirty;
-        saved_id = open->id.value_or("");
+        saved_id = id;
     }
 
     // The workspace id of a blueprint saved at `path` (relative to the workspace,
@@ -889,8 +884,9 @@ struct BlueprintPage::Impl {
         sources = blueprint.sources.size();
     }
 
-    // `command_key`: the page bar's ⌘K Command was clicked this frame.
-    bool draw_bars(const char* renderer_name, JobsTray* tray, bool* command_key) {
+    // `tab_names_page`: the tab row has the open instrument's tab. `command_key`: the page bar's ⌘K Command was
+    // clicked this frame.
+    bool draw_bars(const char* renderer_name, JobsTray* tray, bool tab_names_page, bool* command_key) {
         bool home = false;
         if (begin_page_bar()) {
             if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) home = true;
@@ -927,10 +923,11 @@ struct BlueprintPage::Impl {
             const float builder_space = merge_builder ? 0.0f : builder_width;
             const float right = end - (compact ? overflow_width : actions_width);
             const char* name = has_blueprint ? title.c_str() : project_name.c_str();
-            if (!command_open && ImGui::GetCursorPosX() + ImGui::CalcTextSize(name).x + 3.0f * gap < right - builder_space) {
+            if (!tab_names_page && !command_open && ImGui::GetCursorPosX() + ImGui::CalcTextSize(name).x + 3.0f * gap < right - builder_space) {
                 ImGui::Separator();
                 ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
                 ImGui::TextUnformatted(name);
+                items["page:title"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 ImGui::PopStyleColor();
             }
             if (command_open) {
@@ -940,7 +937,6 @@ struct BlueprintPage::Impl {
                 ImGui::Separator();
                 builder->page_bar(right - ImGui::GetCursorPosX() - gap);
             }
-            caliper_alive::draw_host_header_alive_items(right, &items);
             if (right > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(right);
 
             const auto draw_actions = [&](bool in_popup) {
@@ -1007,6 +1003,7 @@ struct BlueprintPage::Impl {
         sternbild::status_bar_begin();
         ::draw_host_status_items(renderer_name);
         caliper_alive::draw_host_alive_status_items(&items);
+        caliper_alive::draw_host_agent_status_item(&items);
         {
             char text[96];
             std::snprintf(text, sizeof text, "workspace %s", workspace.c_str());
@@ -1018,6 +1015,8 @@ struct BlueprintPage::Impl {
                 sternbild::status_item(text);
                 if (layout_locked) sternbild::status_item("layout locked");
                 if (dirty) sternbild::status_item("unsaved");
+                if (building() && builder->error_status_item())
+                    items["status:builder-error"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 if (const std::string note = browser_note(); !note.empty()) sternbild::status_item(note.c_str());
             }
             if (!status_note.empty()) sternbild::status_item(status_note.c_str());
@@ -1101,6 +1100,8 @@ struct BlueprintPage::Impl {
         ImGui::PopFont();
     }
 
+    PageCapture* capture = nullptr;
+
     void draw_blueprint() {
         ImRect area = work_area();
         launch_overlay_area = area;
@@ -1118,7 +1119,7 @@ struct BlueprintPage::Impl {
         const bool open = ImGui::Begin("##caliper_blueprint_page", nullptr, flags);
         ImGui::PopStyleVar(3);
         auto cover_project = [&] {
-            auto surface = load.report({caliper::LoadStageId::open, "Opening the project"}, nullptr, nullptr);
+            auto surface = load.report({caliper::LoadStageId::open, "Opening the project"}, {});
             surface.title = project_name.empty() ? "Project" : project_name;
             load.cover(area, surface);
         };
@@ -1139,34 +1140,25 @@ struct BlueprintPage::Impl {
         }
         if (open) {
             const BlueprintLook look = house_blueprint_look();
-            // Instruments (design/instruments.md): the session's event ring and
-            // the app's run control, which the app sets and takes back while
-            // a script is attached, so they are read at each frame.
             cb::Session* ses = app ? app->session() : nullptr;
-            LoadingRun loading_run(ses ? ses->run_control() : nullptr);
-            // Caliper Web's copy of this page shows the panels' refusals as this page does (page.snapshot).
-            if (ses != notices_session) {
-                if (ses) {
-                    BlueprintRuntime* rt = runtime.get();
-                    ses->set_page_notices([rt] {
-                        std::map<std::string, cb::SnapshotNotice> out;
-                        for (auto& [panel, refusal] : rt->command_refusals()) out[panel] = {refusal.first, refusal.second};
-                        return out;
+            // The frame snapshot that the session published after the drain of this frame. A blueprint
+            // from a file is not the instrument that the session shows.
+            const auto snapshot = from_file ? nullptr : frame;
+            const auto* page = from_file && frame ? frame->file.frame.get() : snapshot ? snapshot->page.get() : nullptr;
+            const std::optional<cb::RunState> no_run;
+            LoadingRun loading_run(page ? page->run_state : no_run);
+            if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
+            else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
+            else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
+            runtime->set_evaluations(snapshot && !building() ? snapshot->graph->evaluations : nullptr,
+                [ses](cb::EvaluationChange change) {
+                    ses->queue().post_reply([ses, change = std::move(change)]() mutable {
+                        change.apply(ses->history());
                     });
-                }
-                notices_session = ses;
-            }
-            if (ses) {
-                runtime->set_instruments(&ses->events(), ses->run_control());
-                runtime->set_instrument_state(&ses->values(), &ses->history());
-            } else {
-                runtime->set_instruments(nullptr, nullptr);
-                runtime->set_instrument_state(nullptr, nullptr);
-            }
+                });
             // The page routes ⌘K and Escape (blueprint_key_action); the surface
             // takes Enter on its card and polls its agent.
             const bool recovering = restore_loading && !building();
-            cb::Session* session = ses;
             const auto* readout = live_sources && !building() && ses ? LoadingRun::readout() : nullptr;
             const auto* guide = !from_file && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
             if (!from_file && load.replacing_run(readout)) {
@@ -1175,52 +1167,63 @@ struct BlueprintPage::Impl {
                 load.strip(area, nullptr, readout);
                 launch_overlay_area = area;
                 const auto wait = load.report({caliper::LoadStageId::python, "Waiting for the new run to connect"},
-                                              nullptr, nullptr);
+                                              {});
                 load.cover(area, wait, guide);
                 ImGui::End();
                 return;
             }
-            if (!live_sources || building() || !ses) run_status.reset();
-            else if (session) run_status = load.run_status(*session);
-            else if (readout && readout->state != "connected") run_status = run_action(readout->state);
-            const auto& status = run_status;
-            if (status && session && load.run_failed()) loading_run.show_instead(*status);
-            const auto full_area = area;
-            // The stored page cover of the instrument scope (BlueprintRuntime::page_covered): while it is
-            // covered the panels leave their loading surfaces to one surface for the whole instrument.
-            const bool page_cover = !building() && runtime->page_covered();
-            // A drawing before the first run waits for the model, thus the hint is correct in that state too.
-            const char* hint = guide && !page_cover && !building() && instrument_id == "stroke_evidence"
-                ? "Draw a digit in Digit Canvas or select a stamp." : nullptr;
-            load.strip(area, status ? &*status : nullptr, readout, hint);
-            launch_overlay_area = area;
-            ViewLoading loading(!building(), page_cover);
-            ImGui::BeginDisabled(recovering);
-            if (ses && !from_file) note_piece_commands(*ses, true);
-            note_control_commands();
-            if (widget) widget->frame(look, focused, /*keys=*/false);
-            if (building()) {
-                // The builder's regions; it draws the runtime on its canvas,
-                // takes the page's focus when the page changed it and gives
-                // its own back.
-                builder->set_chat(chat && chat->open(), [this](const BlueprintRect& r) {
-                    if (chat) chat->draw_in(r.x, r.y, r.w, r.h);
-                });
-                builder->draw(area, *runtime, look, &focused);
-            } else {
-                runtime->set_empty_hint({});
-                const auto draw_start = caliper_load::file ? load_frame().draw_start() : 0;
-                runtime->draw(area, look);
-                if (draw_start) load_frame().drew(draw_start);
-                focus_and_frame();
+            if (!live_sources || building() || !page) run_status.reset();
+            else {
+                const bool from_readout = readout && readout->state != "connected";
+                const std::string& state = from_readout ? readout->state : page->load_state;
+                const bool attached = page->run_state && page->run_state->attached;
+                // Each client can capture the panels, thus they show only the reason that each reader may have.
+                const auto shared = load.run_status(state, attached, page->load_reason);
+                if (shared && load.run_failed()) loading_run.show_instead(*shared);
+                run_status = load.run_status(state, attached, from_readout ? readout->failure : page->load_reason);
             }
-            ImGui::EndDisabled();
-            if (caliper_load::file) load_frame().gate(loading.gate() != nullptr, loading.has_status(), ImGui::GetFrameCount());
-            if (recovering && !loading.gate()) restore_loading = false;
+            const bool page_cover = !building() && runtime->page_covered();
+            InstrumentWindow window;
+            window.readout = readout;
+            window.guide = guide;
+            // A drawing before the first run waits for the model, thus the hint is correct in that state too.
+            if (guide && !building() && instrument_id == "stroke_evidence")
+                window.hint = "Draw a digit in Digit Canvas or select a stamp.";
+            window.building = building();
+            window.finish = [&](bool complete) { load.finish(complete); };
+            window.content = [&](const ImRect& area, const ViewLoading& loading) {
+                launch_overlay_area = area;
+                ImGui::BeginDisabled(recovering);
+                if (ses && !from_file) note_piece_commands(*ses, true);
+                note_control_commands(from_file ? nullptr : ses);
+                if (widget) widget->frame(look, focused, /*keys=*/false);
+                if (building()) {
+                    // The builder's regions; it draws the runtime on its canvas,
+                    // takes the page's focus when the page changed it and gives
+                    // its own back.
+                    builder->set_chat(chat && chat->open(), [this](const BlueprintRect& r) {
+                        if (chat) chat->draw_in(r.x, r.y, r.w, r.h);
+                    });
+                    builder->draw(area, *runtime, look, &focused, capture);
+                } else {
+                    runtime->set_empty_hint({});
+                    const auto draw_start = caliper_load::file ? load_frame().draw_start() : 0;
+                    {
+                        PageCapture::Scope content(capture);
+                        runtime->draw(area, look);
+                    }
+                    if (draw_start) load_frame().drew(draw_start);
+                    focus_and_frame();
+                }
+                ImGui::EndDisabled();
+                if (caliper_load::file) load_frame().gate(loading.gate() != nullptr, loading.has_status(), ImGui::GetFrameCount());
+                if (recovering && !loading.gate()) restore_loading = false;
+            };
+            const LoadFacts facts{page != nullptr, page ? page->load_shaders : std::nullopt};
+            const auto draw = draw_instrument(*runtime, load, area, look, run_status, facts, false, window);
             if (ses) {
-                // Continuous UI piece writes (state.set, picks.select, cursor.*) apply directly
-                // during runtime->draw(); flush_ui_state_writes() is an idempotent fallback and
-                // never submits state.set through CommandQueue.
+                // A private preview can have local writes. The published page sends its
+                // state, pick and cursor commands through the same outbox as the controls.
                 runtime->flush_ui_state_writes();
                 send_control_commands(*ses);
                 if (!from_file) {
@@ -1243,8 +1246,7 @@ struct BlueprintPage::Impl {
                             inv.evaluation_id = std::move(uc.command.evaluation_id);
                             inv.parent_evaluation = std::move(uc.command.parent_evaluation);
                             inv.evaluation_run = std::move(uc.command.evaluation_run);
-                            if (const auto* control = ses->run_control())
-                                inv.evaluation_attachment = control->control_session();
+                            if (page) inv.evaluation_attachment = page->run_attachment;
                             const auto key = inv.args.find("key");
                             const auto reply = inv.args.find("reply");
                             const std::string_view logical = key != inv.args.end() && key->is_string()
@@ -1303,6 +1305,13 @@ struct BlueprintPage::Impl {
                         piece_commands.push_back(std::move(pending));
                     }
                     note_piece_commands(*ses);
+                    if (const auto* pen = runtime->stroke_controller(); pen && pen->bindings.combined && snapshot && snapshot->page) {
+                        const auto& panel = pen->bindings.pad;
+                        const auto saved = snapshot->page->notices.find(panel);
+                        const bool shown = saved != snapshot->page->notices.end() && saved->second.command == "run.eval";
+                        if (shown ? saved->second.error.message != pen->problem() : !pen->problem().empty())
+                            ses->note_page_command(panel, "run.eval", pen->notice());
+                    }
                     for (auto& fa : runtime->take_foreign_piece_approvals()) {
                         ses->submit_approve_foreign_piece(fa.target, fa.sha256);
                     }
@@ -1311,7 +1320,6 @@ struct BlueprintPage::Impl {
                     (void)runtime->take_foreign_piece_approvals();
                 }
             }
-            if (loading.gate() && !loading.gate()->complete()) runtime->collect_loading_sources();
             // A project cover hides the body. Its foreground Stop or Restart
             // control still owns the same rectangle as on an open page.
             // Graph skips runtime.draw(). Its retained layout belongs to the old canvas.
@@ -1326,25 +1334,11 @@ struct BlueprintPage::Impl {
                         ImRect(ImVec2(r[0], r[1]), ImVec2(r[0] + r[2], r[1] + r[3]));
                 }
             }
-            // The draw may open the page (no visible data panel is Loading) or start a new scope.
-            if (!building() && runtime->page_covered()) {
-                const auto& blueprint = runtime->blueprint();
-                const auto stage = loading.stage().value_or(
-                    caliper::LoadStage{caliper::LoadStageId::frame, "Waiting for the first frame"});
-                auto surface = load.report(stage, session, blueprint ? &*blueprint : nullptr, status);
-                load.cover(surface.stopped && !readout && !guide ? full_area : area, surface, guide);
+            if (draw != InstrumentDraw::instrument) {
                 ImGui::End();
                 return;
             }
-            if (page_cover) {
-                if (const auto surface = load.settle_scan()) {
-                    load.cover(area, *surface, guide);
-                    ImGui::End();
-                    return;
-                }
-            }
             restore_loading = false;
-            load.finish(!loading.has_status() && !building());
             if (canvas_drawn) remember_canvas_items();
             panel_menu();
             take_remove();
@@ -1401,6 +1395,7 @@ struct BlueprintPage::Impl {
             return f.header.Max.x;
         });
         runtime->set_overlay([this](const BlueprintPanelFrame& f) {
+            PageCapture::Scope overlay(capture, false);
             if (f.id == focused)
                 ImGui::GetWindowDrawList()->AddRect(f.rect.Min, f.rect.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
             if (panel_overlay) {
@@ -1546,22 +1541,21 @@ bool BlueprintPage::take_new() {
 
 bool BlueprintPage::has_open_blueprint(AppSession& session) {
     cb::Session* s = session.session();
-    return s && s->displayed_open_blueprint().has_value();
+    return s && s->page_blueprint();
 }
 
 std::string BlueprintPage::open_title(AppSession& session) {
     cb::Session* s = session.session();
-    if (!s) return {};
-    const std::optional<cb::OpenBlueprint> open = s->displayed_open_blueprint();
+    const auto open = s ? s->page_blueprint() : nullptr;
     if (!open) return {};
-    const auto& a = open->blueprint.instrument;
-    return a.title && !a.title->empty() ? *a.title : open->id.value_or("Untitled");
+    const auto& a = open->resolved.instrument;
+    if (a.title && !a.title->empty()) return *a.title;
+    return open->instrument.empty() ? "Untitled" : open->instrument;
 }
 
 bool BlueprintPage::has_unsaved_blueprint(AppSession& session) {
     cb::Session* s = session.session();
-    if (!s) return false;
-    const std::optional<cb::OpenBlueprint> open = s->displayed_open_blueprint();
+    const auto open = s ? s->page_blueprint() : nullptr;
     return open && open->dirty;
 }
 
@@ -1599,11 +1593,10 @@ bool BlueprintPage::request_answered(std::string* error, bool* was_new) {
 }
 
 void BlueprintPage::enter(AppSession& session) {
-    impl_->from_file = false;
+    impl_->from_file.reset();
     impl_->bind(session);
-    impl_->journal_read.reset();
-    impl_->opens_read.reset();
-    impl_->refresh(session);
+    impl_->frame = impl_->bound ? impl_->bound->frame_snapshot() : nullptr;
+    impl_->select(session, impl_->bound ? impl_->bound->page_blueprint() : nullptr);
 }
 
 bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint_path, std::string* error) {
@@ -1614,19 +1607,23 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
     }
     Impl& im = *impl_;
     im.bind(session);
-    im.from_file = true;
+    im.from_file = std::make_shared<const cb::blueprint::Blueprint>(std::move(file.blueprint));
+    if (im.bound) im.bound->show_window_file(im.from_file);
+    im.frame.reset();
+    im.document.reset();
     im.restore_loading = false;
     im.dirty = false;
-    im.show(file.blueprint, std::nullopt);
+    im.show(*im.from_file, std::nullopt);
     im.load.select({}, blueprint_path);
     return true;
 }
 
 BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape,
-                                          SavePrompt* prompt, bool popup_open_prev) {
+                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture) {
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
+    im.deliver_draft();
     im.apply_pending_ollama(session);
     im.refresh(session);
     Result r;
@@ -1636,7 +1633,9 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     im.items.clear();
     im.browser_rect[2] = 0.0f;
     if (im.builder) im.builder->clear_item_rects();
-    r.home = im.draw_bars(renderer_name, tray, &clicked_command);
+    const bool tab_names_page =
+        prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
+    r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
@@ -1655,7 +1654,10 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.widget_open() || im.command_open || ImGui::GetIO().WantTextInput ||
         (prompt && prompt->waiting()) || clicked_command)
         caliper_ui::UiPieceInput::reserve_escape(display);
+    if (capture) capture->replays = caliper_ui::UiPieceReplay::capture_draw_lists();
+    im.capture = capture;
     im.draw_blueprint();
+    im.capture = nullptr;
     if (caliper_ui::UiPieceInput::pen_cancelled(display)) escape = false;
     im.apply_pending_ollama(session);
     const bool popup_takes_keys = popup_at_start || any_popup_open();
@@ -1741,7 +1743,6 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
         case BlueprintKeyAction::none:
             break;
     }
-    im.refresh(session);
     // A document request replaces the canvas. A file dialog consumes its
     // answer after this draw, too late for ImGui to hover the page beneath it.
     im.layout_settled = !im.request.valid() && !im.request_new_f.valid() && !im.tab_navigation.valid() &&
@@ -1840,6 +1841,8 @@ std::string BlueprintPage::scene_panel_at(float x, float y) const { return impl_
 
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return impl_->runtime.get(); }
 
+bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
+
 std::string BlueprintPage::source_frame_json() const {
     nlohmann::json out = nlohmann::json::object();
     const auto& blueprint = impl_->runtime->blueprint();
@@ -1859,8 +1862,8 @@ std::string BlueprintPage::source_frame_json() const {
                 if (const auto* scene = impl_->runtime->ui_viewport_scene(panel.id, widget.label))
                     value["scene_steps"][widget.label] = scene->program_step();
             }
-            if (impl_->bound) {
-                const auto cursor = impl_->bound->history().cursor();
+            if (!impl_->from_file && impl_->frame && impl_->frame->page) {
+                const auto& cursor = impl_->frame->page->cursor;
                 value["cursor_step"] = cursor.step;
                 value["cursor_live"] = cursor.live;
             }
@@ -1990,10 +1993,10 @@ void BlueprintPage::leave() {
     if (impl_->builder) impl_->builder->set_build_mode(false);
     impl_->focused.clear();
     impl_->runtime->clear_blueprint();
-    impl_->journal_read.reset();
-    impl_->opens_read.reset();
+    impl_->document.reset();
+    impl_->frame.reset();
     impl_->has_blueprint = false;
-    impl_->from_file = false;
+    impl_->from_file.reset();
     impl_->instrument_id.clear();
 }
 
@@ -2041,10 +2044,6 @@ void BlueprintPage::shutdown() {
     // The inline surface must discard the preview without a command because
     // the session is closed. The surface must go before its runtime.
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
-    // page.snapshot stops reading the runtime's refusals before the runtime goes.
-    if (impl_->notices_session && impl_->app && impl_->app->session() == impl_->notices_session)
-        impl_->notices_session->set_page_notices(nullptr);
-    impl_->notices_session = nullptr;
     if (impl_->widget) impl_->widget->surface().abandon();
     impl_->drop_widget();
     if (impl_->settings) impl_->settings->set_on_change(nullptr);
@@ -2052,7 +2051,9 @@ void BlueprintPage::shutdown() {
     impl_->builder.reset();
     if (impl_->runtime) impl_->runtime->shutdown_audio();
     impl_->runtime.reset();
-    impl_->source.reset();
+    impl_->from_file.reset();
+    impl_->frame.reset();
+    impl_->document.reset();
     impl_->bound = nullptr;
     impl_->textures.reset();
 }
@@ -2087,7 +2088,7 @@ std::string BlueprintPage::open_title(AppSession&) { return {}; }
 bool BlueprintPage::has_unsaved_blueprint(AppSession&) { return false; }
 bool BlueprintPage::importing() const { return false; }
 void BlueprintPage::enter(AppSession&) {}
-BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool) { return {}; }
+BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 void BlueprintPage::set_build_mode(bool) {}

@@ -1,5 +1,6 @@
 // The snapshot of the session for the browser's instrument page (page_snapshot.h).
 #include <core/session/page_snapshot.h>
+#include <algorithm>
 
 #include <core/blueprint/blueprint.h>
 #include <core/session/panel_snapshot.h>
@@ -61,7 +62,7 @@ json step_runs(const std::vector<std::int64_t>& steps) {
     return runs;
 }
 
-json frame_json(const PageFrame& f) {
+json frame_json(const PageFrame& f, PageAudience audience) {
     json panels = json::array();
     for (const auto& p : f.panels) {
         if (!p) {
@@ -100,13 +101,20 @@ json frame_json(const PageFrame& f) {
               {"kept_steps", step_runs(f.kept_steps)},
               {"resources", std::move(resources)},
               {"kept_values", std::move(kept)},
-              {"run_state", f.run_state ? run_state_snapshot_json(*f.run_state) : json()},
+              {"run_state", f.run_state ? run_state_snapshot_json(*f.run_state, audience) : json()},
               {"progress", f.progress},
               {"load", {{"state", f.load_state},
                         {"reason", f.load_reason},
                         {"shaders", f.load_shaders ? json::array({f.load_shaders->done, f.load_shaders->total}) : json()}}},
               {"notices", std::move(notices)}};
+    if (!f.shown.empty()) {
+        json shown = json::array();
+        for (const auto& s : f.shown)
+            if (s) shown.push_back(shown_panel_json(*s, f.panels));
+        o["shown"] = std::move(shown);
+    }
     if (!f.workspace_generation.empty()) o["workspace_generation"] = f.workspace_generation;
+    if (audience == PageAudience::person && !f.run_attachment.empty()) o["run_attachment"] = f.run_attachment;
     if (f.page_step) o["page_step"] = *f.page_step;
     else if (f.page_live) o["page_step"] = nullptr;
     return o;
@@ -137,7 +145,8 @@ bool version_from(Reader& r, const json& o, const std::string& path, ResourceVer
 bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f) {
     if (!o.is_object()) return r.fail(path, "not an object");
     if (!r.integer(o, "catalog_revision", path, &f->catalog_revision) || !r.str(o, "run", path, &f->run) ||
-        !r.optional_str(o, "workspace_generation", path, &f->workspace_generation)) return false;
+        !r.optional_str(o, "workspace_generation", path, &f->workspace_generation) ||
+        !r.optional_str(o, "run_attachment", path, &f->run_attachment)) return false;
     const json* panels = r.array(o, "panels", path);
     if (!panels) return false;
     for (std::size_t i = 0; i < panels->size(); ++i) {
@@ -243,6 +252,16 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             return r.fail(path + ".load.shaders", "not a pair of integers");
         f->load_shaders = caliper::LoadUnits{(*shaders)[0].get<std::int64_t>(), (*shaders)[1].get<std::int64_t>()};
     }
+    if (const auto shown = o.find("shown"); shown != o.end() && !shown->is_null()) {
+        if (!shown->is_array()) return r.fail(path + ".shown", "not an array");
+        for (std::size_t i = 0; i < shown->size(); ++i) {
+            ShownPanel panel;
+            std::string why;
+            if (!shown_panel_from_json((*shown)[i], f->panels, &panel, &why))
+                return r.fail(path + ".shown[" + std::to_string(i) + "]", why);
+            f->shown.push_back(std::make_shared<const ShownPanel>(std::move(panel)));
+        }
+    }
     const json* notices = r.object(o, "notices", path);
     if (!notices) return false;
     for (auto it = notices->begin(); it != notices->end(); ++it) {
@@ -258,6 +277,20 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
 }
 
 }  // namespace
+
+const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel) {
+    for (const auto& s : frame.shown)
+        if (s && s->panel() == panel) return s.get();
+    return nullptr;
+}
+
+bool PageFrame::waiting_for_sources(const std::vector<std::string>& visible) const {
+    for (const auto& panel : shown)
+        if (panel && panel->phase() == ShownPanel::Phase::loading &&
+            std::find(visible.begin(), visible.end(), panel->panel()) != visible.end())
+            return true;
+    return false;
+}
 
 json pick_snapshot_json(const PickFields& p) {
     json o = {{"entity", p.entity}};
@@ -336,7 +369,7 @@ bool pick_from_snapshot_json(const json& o, PickFields* p, std::string* why) {
     return r.why.empty();
 }
 
-json run_state_snapshot_json(const RunState& s) {
+json run_state_snapshot_json(const RunState& s, PageAudience audience) {
     json params = json::array();
     for (const RunParam& p : s.params) {
         json o = {{"name", p.name},   {"type", p.type}, {"value", p.value}, {"pending", p.pending},
@@ -352,6 +385,9 @@ json run_state_snapshot_json(const RunState& s) {
               {"params", std::move(params)}, {"actions", std::move(actions)}};
     if (s.step) o["step"] = *s.step;
     if (s.steps_left) o["steps_left"] = *s.steps_left;
+    // Why the person cannot change the run, which a disabled control shows. The session
+    // gives it to the person's windows only (session_page_snapshot.cpp).
+    if (audience == PageAudience::person && !s.why_not.empty()) o["why_not"] = s.why_not;
     return o;
 }
 
@@ -362,7 +398,8 @@ bool run_state_from_snapshot_json(const json& o, RunState* s, std::string* why) 
         r.fail(path, "not an object");
     } else if (r.boolean(o, "attached", path, &s->attached) && r.boolean(o, "control", path, &s->control) &&
                r.str(o, "state", path, &s->state) && r.optional_integer(o, "step", path, &s->step) &&
-               r.optional_integer(o, "steps_left", path, &s->steps_left)) {
+               r.optional_integer(o, "steps_left", path, &s->steps_left) &&
+               r.optional_str(o, "why_not", path, &s->why_not)) {
         if (const json* params = r.array(o, "params", path))
             for (std::size_t i = 0; i < params->size() && r.why.empty(); ++i) {
                 const std::string pp = path + ".params[" + std::to_string(i) + "]";
@@ -431,12 +468,16 @@ json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces) {
 }
 
 json page_snapshot_json(const PageSnapshot& s) {
+    return page_snapshot_json(s, s.frame ? &*s.frame : nullptr, PageAudience::person);
+}
+
+json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudience audience) {
     json o = {{"instrument", s.instrument},
               {"open_in_app", s.open_in_app},
               {"blueprint_version", s.blueprint_version},
               {"frame_version", s.frame_version}};
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
-    if (s.frame) o["frame"] = frame_json(*s.frame);
+    if (frame) o["frame"] = frame_json(*frame, audience);
     return o;
 }
 

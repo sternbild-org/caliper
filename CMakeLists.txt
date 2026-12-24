@@ -10,6 +10,9 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# No target has a C++ module. By default (policy CMP0155) CMake scans each C++20
+# source for modules, and with Clang that needs the separate tool clang-scan-deps.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Suppress CLion compiler info warnings
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -894,6 +897,7 @@ endif()
 # sdk/cpp/tests finalize after src/compute/producer below.
 if(BUILD_TESTS)
     enable_testing()
+    include(cmake/HeadlessTests.cmake)
 endif()
 set(CALIPER_CPP_DEFER_PRODUCER_AND_TESTS ON)
 # The build tree loader looks for the producer next to the C++ library in cpp/.
@@ -984,6 +988,8 @@ if(BUILD_TESTS)
             # The hosted POSIX build cannot exercise the CUDA reader.
             set_tests_properties(caliper_live_posix_tests PROPERTIES LABELS "spark")
         endif()
+        # The Mac and Linux shared memory implementations differ.
+        caliper_headless_test(caliper_live_posix_tests KEEP_MAC)
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
@@ -1197,13 +1203,18 @@ if(TARGET caliper_builder_session)
     # The app and Caliper CLI share one executable. The headless command
     # host and the test hosts need the same checks for inline pieces.
     target_link_libraries(caliper-builder-host PRIVATE caliper_session_checks)
-    target_link_libraries(caliper PRIVATE caliper_session_checks caliper_builder_session caliper_blueprint_runtime
+    target_sources(caliper PRIVATE src/cli/cli_commands.cpp)
+    target_link_libraries(caliper PRIVATE caliper_builder_mcp caliper_session_checks caliper_builder_session caliper_blueprint_runtime
         caliper_api_session caliper_catalog_providers)
     if(BUILD_TESTS)
         target_link_libraries(caliper_builder_blueprint_tests PRIVATE caliper_session_checks)
         target_link_libraries(caliper_builder_session_tests PRIVATE caliper_session_checks)
         target_sources(caliper_builder_session_tests PRIVATE tests/commands/test_luau_checks.cpp)
-        target_link_libraries(caliper_tests PRIVATE caliper_session_checks)
+        target_sources(caliper_tests PRIVATE src/cli/cli_commands.cpp)
+        if(NOT WIN32)   # The scripted server of the job cases uses POSIX sockets.
+            target_sources(caliper_tests PRIVATE src/agent/mcp/tests/fake_http.cpp)
+        endif()
+        target_link_libraries(caliper_tests PRIVATE caliper_session_checks caliper_builder_mcp caliper_builder_session_host)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp src/app/builder/app_session.cpp)
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
             caliper_session_checks caliper_builder_session caliper_api_session libcaliper caliper_builder_mcp)

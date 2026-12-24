@@ -110,7 +110,20 @@ TEST_CASE("a panel's bundle holds its fragment, its sources' entries and samples
     ContextBundleOptions options;
     options.preview = "widget-curves";
     ok(*d.s, "preview.begin", {{"id", "widget-curves"}, {"panel", "curves"}});
-    const ContextBundle b = build_context_bundle(*d.s, panel_target("curves"), options);
+    auto& queue = d.s->queue();
+    queue.bind_to_current_thread([](auto) { return true; });
+    auto receive = [&] {
+        auto read = read_context_bundle(*d.s, panel_target("curves"), options);
+        REQUIRE_FALSE(read());
+        std::optional<ContextBundle> result;
+        while (!result) {
+            queue.wait_for_work();
+            queue.drain();
+            result = read();
+        }
+        return std::move(*result);
+    };
+    const ContextBundle b = receive();
     REQUIRE_MESSAGE(b.error.ok(), b.error.message);
     CHECK(b.cuts.empty());
     CHECK_FALSE(b.over_budget);
@@ -159,7 +172,7 @@ TEST_CASE("a panel's bundle holds its fragment, its sources' entries and samples
     // embedded context off, the parts are text blocks.
     options.vision = false;
     options.embedded_context = false;
-    const ContextBundle blind = build_context_bundle(*d.s, panel_target("curves"), options);
+    const ContextBundle blind = receive();
     REQUIRE(blind.error.ok());
     CHECK_FALSE(blind.has_image);
     CHECK_FALSE(has(blind.scope, "panel.render"));
@@ -229,9 +242,18 @@ TEST_CASE("a selection, a dropped file and a property each get their parts and t
     const json property = data_of(part(p, "property"));
     CHECK(property["value"] == "magma");
     CHECK(property["command"] == "panel.patch");
-    const json values = property["schema"].value("enum", json::array());
+    const auto& choices = property.at("schema").at("anyOf");
+    const auto colors = std::find_if(choices.begin(), choices.end(),
+                                     [](const json& form) { return form.at("type") == "string"; });
+    REQUIRE(colors != choices.end());
+    const json values = colors->at("enum");
     CHECK(std::find(values.begin(), values.end(), "rdbu") != values.end());
     CHECK(p.scope == std::vector<std::string>{"catalog.describe", "blueprint.get", "panel.patch"});
+    prop.path = "bind.x.control";
+    const auto nested = build_context_bundle(*d.s, prop);
+    REQUIRE(nested.error.ok());
+    const auto field = data_of(part(nested, "property"));
+    CHECK(field["schema"].is_object());
     CHECK(!part(p, "blueprint", "attention").empty());
 
     WidgetTarget src_prop;

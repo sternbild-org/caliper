@@ -113,7 +113,7 @@ std::vector<std::string> AppClient::known_tokens() const {
 }
 
 ApiFileRead AppClient::read_endpoint() {
-    ApiFileRead f = read_api_file(options_.api_file);
+    ApiFileRead f = options_.endpoint ? ApiFileRead{*options_.endpoint, {}} : read_api_file(options_.api_file);
     if (f.error.ok()) {
         std::lock_guard<std::mutex> g(mu_);
         tokens_.insert(f.endpoint.token);
@@ -181,6 +181,7 @@ AppClient::Sent AppClient::send(HttpRequest request, const HttpLimits& limits, c
         out.response = loopback_http_request("127.0.0.1", ep.port, request, limits, cancel);
     };
     attempt(f.endpoint);
+    if (options_.endpoint) return out;
     if (out.response.error.code == caliper_codes::kHttpConnectRefused || (out.response.ok() && out.response.status == 401)) {
         ApiFileRead again = read_endpoint();
         if (again.error.ok() && !again.endpoint.same_as(f.endpoint)) {
@@ -295,7 +296,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     limits.max_body_bytes = options_.max_response_bytes;
     limits.read_timeout_ms = options_.app_timeout_ms;
     limits.total_timeout_ms = 0;
-    enum class Route { info, instruments, launch, capture, command } route = Route::command;
+    enum class Route { info, instruments, launch, capture } route;
     if (d.name == "app.info") {
         route = Route::info;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/info";
@@ -313,30 +314,19 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
                  "args.id"}));
         req.method = "POST";
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/instruments/" + id->get<std::string>() + "/launch";
-    } else if (d.name == "capture.frame") {
+    } else {
+        auto answer = post(d.name, args, cancel, turn_id);
+        if (answer.ok) return tool_result_from_command(d, answer.result());
+        if (answer.error.code == caliper_codes::kCommandInvalidArgs)
+            answer.error = enrich_invalid_args(tool_name, d.args, std::move(answer.error));
+        // Only a host without commands supplies a bare PNG.
+        if (d.name != "capture.frame" || answer.error.code != caliper_codes::kMcpNoCommandLayer)
+            return tool_error_result(answer.error, answer.approval);
         route = Route::capture;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png";
-    } else {
-        req.method = "POST";
-        req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/commands/" + d.name;
-        req.body = body;
-        req.headers.push_back({"Content-Type", "application/json"});
-        req.headers.push_back({"X-Caliper-Origin", options_.origin});
-        if (d.name == "events.wait" && args.contains("follow") && args["follow"] == true) {
-            // A job can take longer than any transport silence window.
-            limits.follow_events = true;
-        } else if (d.name == "events.wait") {
-            // A long poll (design/instruments.md, Long Poll): the app holds
-            // the call up to timeout_s, 10 when absent and 60 at most, and
-            // the client waits that long plus the margin of an API v0 call.
-            const auto t = args.find("timeout_s");
-            const double wait_s = t != args.end() && t->is_number() ? std::clamp(t->get<double>(), 0.0, 60.0) : 10.0;
-            limits.read_timeout_ms = static_cast<int>(wait_s * 1000.0) + std::max(options_.app_timeout_ms, 0);
-            limits.total_timeout_ms = 0;
-        }
     }
 
-    if (!turn_id.empty() && options_.origin == "mcp" && (route == Route::command || route == Route::launch))
+    if (!turn_id.empty() && options_.origin == "mcp" && route == Route::launch)
         req.headers.push_back({"X-Caliper-Turn", command_sha256_hex(turn_id)});
     Sent s = send(req, limits, cancel);
     if (s.file_error) return tool_error_result(s.file_error);
@@ -346,9 +336,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     if (route == Route::capture) {
         if (r.status == 501)
             return tool_error_result({caliper_codes::kCaptureUnavailable,
-                                      "The app cannot capture its frame on this renderer: it reads its window back "
-                                      "only on Metal, and answers 501 on the GL and Vulkan renderers (" +
-                                          server_message(r) + ").",
+                                      "The renderer cannot capture this frame. " + server_message(r),
                                       "GET /" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png"});
         if (r.status != 200)
             return tool_error_result(status_error(r, "GET /" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png"));
@@ -360,12 +348,6 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
         return tool_result_from_command(d, result);
     }
 
-    if (route == Route::command && r.status == 404)
-        return tool_error_result({caliper_codes::kMcpNoCommandLayer,
-                                  "This version of the app has no command layer yet, so " + d.name +
-                                      " cannot run. Only app_info, app_instruments, app_launch and capture_frame work "
-                                      "against it.",
-                                  "POST /" CALIPER_VERSION_HTTP_API_PREFIX "/commands/" + d.name});
     if (route == Route::launch && r.status != 200) {
         const std::string msg = server_message(r);
         if (r.status == 404) return tool_error_result({caliper_codes::kAppInstrumentNotFound, msg, "args.id"});
@@ -380,18 +362,56 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
         return tool_error_result({caliper_codes::kMcpBadResponse, "The app's answer nests too deeply.", req.target});
     const json j = json::parse(r.body, nullptr, false);
     if (j.is_discarded()) return tool_error_result({caliper_codes::kMcpBadResponse, "The app's answer is not JSON.", req.target});
-    if (route != Route::command) return tool_result_from_command(d, j);
+    return tool_result_from_command(d, j);
+}
 
-    CommandResultParse env = command_result_from_json(j);
-    if (env.error)
-        return tool_error_result(
-            {caliper_codes::kMcpBadResponse, "The app's answer is not a command result: " + env.error.message, req.target});
-    if (!env.result.ok) {
-        Error err = env.result.error;
-        if (err.code == caliper_codes::kCommandInvalidArgs) err = enrich_invalid_args(tool_name, d.args, std::move(err));
-        return tool_error_result(err, env.result.approval);
+CommandResult AppClient::post(const std::string& name, const json& args, const std::atomic<bool>* cancel,
+                              std::string_view turn_id) {
+    HttpRequest req;
+    HttpLimits limits;
+    limits.max_body_bytes = options_.max_response_bytes;
+    limits.read_timeout_ms = options_.app_timeout_ms;
+    limits.total_timeout_ms = 0;
+    req.method = "POST";
+    req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/commands/" + name;
+    req.body = dump(args);
+    req.headers.push_back({"Content-Type", "application/json"});
+    req.headers.push_back({"X-Caliper-Origin", options_.origin});
+    if (name == "events.wait" && args.contains("follow") && args["follow"] == true) {
+        // A job can take longer than any transport silence window.
+        limits.follow_events = true;
+    } else if (name == "events.wait") {
+        // A long poll (design/instruments.md, Long Poll): the app holds
+        // the call up to timeout_s, 10 when absent and 60 at most, and
+        // the client waits that long plus the margin of an API v0 call.
+        const auto t = args.find("timeout_s");
+        const double wait_s = t != args.end() && t->is_number() ? std::clamp(t->get<double>(), 0.0, 60.0) : 10.0;
+        limits.read_timeout_ms = static_cast<int>(wait_s * 1000.0) + std::max(options_.app_timeout_ms, 0);
+        limits.total_timeout_ms = 0;
     }
-    return tool_result_from_command(d, env.result.result);
+    if (!turn_id.empty() && options_.origin == "mcp")
+        req.headers.push_back({"X-Caliper-Turn", command_sha256_hex(turn_id)});
+    auto sent = send(req, limits, cancel);
+    if (sent.file_error) return CommandResult::failure({}, sent.file_error);
+    const auto& r = sent.response;
+    if (r.error) return CommandResult::failure({}, transport_error(r.error, limits.read_timeout_ms));
+    if (r.status == 404)
+        return CommandResult::failure({}, {caliper_codes::kMcpNoCommandLayer,
+                                  "This version of the app has no command layer yet, so " + name +
+                                      " cannot run. Only app_info, app_instruments, app_launch and capture_frame work "
+                                      "against it.",
+                                  "POST /" CALIPER_VERSION_HTTP_API_PREFIX "/commands/" + name});
+    if (r.status != 200) return CommandResult::failure({}, status_error(r, req.method + " " + req.target));
+    if (!detail::json_depth_ok(r.body, 128))
+        return CommandResult::failure({}, {caliper_codes::kMcpBadResponse, "The app's answer nests too deeply.", req.target});
+    const json j = json::parse(r.body, nullptr, false);
+    if (j.is_discarded())
+        return CommandResult::failure({}, {caliper_codes::kMcpBadResponse, "The app's answer is not JSON.", req.target});
+    auto env = command_result_from_json(j);
+    if (env.error)
+        return CommandResult::failure({}, {caliper_codes::kMcpBadResponse,
+            "The app's answer is not a command result: " + env.error.message, req.target});
+    return std::move(env.result);
 }
 
 }  // namespace caliper_builder::mcp

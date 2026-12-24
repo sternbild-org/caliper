@@ -1,10 +1,7 @@
 #include "app/alive/alive_host.h"
 
-#include "core/session/retained_evaluation.h"
 #include "app/alive/alive_ui.h"
-#include "runtime/catalog_providers/live_catalog.h"
 #include "runtime/embed/embed_core.h"
-#include "runtime/instrument_host/host_services.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
@@ -16,6 +13,7 @@
 #include <core/blueprint/format.h>
 #include <core/catalog/catalog.h>
 #include <core/session/evaluation_scope.h>
+#include <core/session/evaluation_frame.h>
 #include <core/session/session.h>
 #include <core/source_gate.h>
 
@@ -186,34 +184,6 @@ std::vector<RootLiveSource> collect_panel_live_sources(const caliper_builder::bl
     return out;
 }
 
-caliper_builder::TensorData owned_freshness_frame(caliper_builder::Session& session, const std::string& wire_catalog) {
-    const auto& history = session.history();
-    using caliper_builder::AcceptedEvaluations;
-    if (const auto selected = AcceptedEvaluations::select(history, wire_catalog, std::nullopt)) {
-        if (!selected->pair) return {};
-        if (wire_catalog == selected->full) return selected->pair->full;
-        if (wire_catalog == selected->scores && !selected->pair->combined()) return selected->pair->scores;
-        return {};
-    }
-    // A claimed lane with no live selection must not revive a raw publication.
-    if (AcceptedEvaluations::select(history, wire_catalog, -1)) return {};
-    auto& sources = session.data_sources();
-    if (const auto live = std::dynamic_pointer_cast<caliper_host::LiveCatalog>(
-            sources.get(caliper_builder::CatalogKind::live))) {
-        // Observe the existing copy without marking a hidden panel as a reader.
-        const auto state = live->served_state();
-        const auto view = state->views.find(wire_catalog.substr(std::string_view("live:").size()));
-        if (state->attached && view != state->views.end() && view->second->copy.valid())
-            return view->second->copy;
-    } else {
-        const auto served = sources.read(wire_catalog, {});
-        if (served.error.ok() && served.tensor.valid()) return served.tensor;
-    }
-    if (const auto kept = history.evaluation_at(wire_catalog, std::numeric_limits<std::int64_t>::max()))
-        return kept->frame;
-    return {};
-}
-
 std::vector<std::string> extract_blueprint_live_sources(const caliper_builder::blueprint::Blueprint& bp) {
     std::set<std::string> dynamic_keys;
     std::set<std::string> all_keys;
@@ -247,24 +217,6 @@ void draw_status_separator_dot() {
     ImGui::TextUnformatted(kDotSep);
     ImGui::PopStyleColor();
     ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
-}
-
-float estimate_sparkline_width(const SparklineModel& model, float scale) {
-    const std::string fallback = "Loss --";
-    const std::string_view readout = !model.readout_text.empty() ? std::string_view(model.readout_text)
-                                                                 : std::string_view(fallback);
-    ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
-    const float text_w = ImGui::CalcTextSize(readout.data(), readout.data() + readout.size()).x;
-    ImGui::PopFont();
-    return std::ceil(std::round(96.0f * scale) + std::round(6.0f * scale) + text_w + std::round(16.0f * scale));
-}
-
-float estimate_presence_width(const AgentPresenceSnapshot& presence, float scale) {
-    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
-    const float text_w =
-        ImGui::CalcTextSize(presence.text.data(), presence.text.data() + presence.text.size()).x;
-    ImGui::PopFont();
-    return std::ceil(std::round(36.0f * scale) + text_w + std::round(16.0f * scale));
 }
 
 }  // namespace
@@ -312,11 +264,6 @@ void AliveHost::reset() {
     last_workspace_dir_.clear();
     last_managed_run_id_.clear();
     last_live_session_.clear();
-    last_sparkline_tag_.clear();
-    last_sparkline_updates_ = 0;
-    last_sparkline_count_ = 0;
-    last_store_sparkline_poll_ns_ = 0;
-    last_store_sparkline_run_id_.clear();
 
     heartbeat_.reset();
     heartbeat_snap_ = {};
@@ -324,7 +271,6 @@ void AliveHost::reset() {
     freshness_.clear();
     run_ctx_ = {};
     tabs_.clear();
-    sparkline_ = {};
     presence_ = {};
     launch_log_.reset("MPS");
     view_stamps_.clear();
@@ -383,6 +329,7 @@ void AliveHostFrameInput::read_network_attachment(CaliperCore* core) {
 }
 
 void AliveHost::sync(const AliveHostFrameInput& in) {
+    const auto frame = in.session ? in.session->window_frame() : nullptr;
     const std::int64_t steady_now = in.steady_now_ns > 0 ? in.steady_now_ns : now_steady_ns();
     const std::int64_t wall_now =
         (in.wall_now_ns != 0 && in.wall_now_ns != kStampAbsent) ? in.wall_now_ns : now_wall_ns();
@@ -506,9 +453,9 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
 
     // 2. Launch epoch detection, M27 launch.tsv polling, and GPU program counts.
     auto snapshot_history_epoch_gate = [&]() {
-        if (in.session) {
-            baseline_history_epoch_ = in.session->history().epoch();
-            awaiting_history_epoch_ = !in.session->history().kept_steps().empty();
+        if (frame) {
+            baseline_history_epoch_ = frame->graph->epoch;
+            awaiting_history_epoch_ = frame->graph->last_step.has_value();
         } else {
             baseline_history_epoch_ = 0;
             awaiting_history_epoch_ = false;
@@ -529,10 +476,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         series_history_updates_.clear();
         eval_watches_.clear();
         last_bound_panel_ids_.clear();
-        sparkline_ = {};
-        last_sparkline_tag_.clear();
-        last_sparkline_updates_ = 0;
-        last_sparkline_count_ = 0;
     };
 
     const bool workspace_changed = !last_workspace_dir_.empty() && !in.workspace_dir.empty() &&
@@ -600,11 +543,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             series_history_updates_.clear();
             eval_watches_.clear();
             last_bound_panel_ids_.clear();
-            sparkline_ = {};
-            last_sparkline_tag_.clear();
-            last_sparkline_updates_ = 0;
-            last_sparkline_count_ = 0;
-            last_store_sparkline_run_id_.clear();
         }
     }
     if (!in.workspace_dir.empty()) {
@@ -649,29 +587,29 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     // Reconcile run step against StepHistory's live retained steps when in the current epoch,
     // keeping status-bar step, transport bar ("Live N"), and panel freshness synchronized.
     bool history_matches_current_run = false;
-    if (in.session) {
-        const auto& history = in.session->history();
-        const auto kept = history.kept_steps();
+    if (frame) {
+        const auto& history = *frame->graph;
+        const auto kept = history.last_step;
         if (awaiting_history_epoch_) {
-            if (history.epoch() != baseline_history_epoch_ || kept.empty()) {
+            if (history.epoch != baseline_history_epoch_ || !kept) {
                 awaiting_history_epoch_ = false;
             }
         }
         const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
             : !in.live_url.empty() ? in.live_url.substr(0, in.live_url.find('?')) : live_session;
         history_matches_current_run = !awaiting_history_epoch_ &&
-            (!in.live || (attached && !attached_run.empty() && history.run() == attached_run));
-        if (attached && producer_alive && history_matches_current_run && !kept.empty()) {
-            if (!has_step || kept.back() > step) {
+            (!in.live || (attached && !attached_run.empty() && history.run == attached_run));
+        if (attached && producer_alive && history_matches_current_run && kept) {
+            if (!has_step || *kept > step) {
                 has_step = true;
-                step = kept.back();
+                step = *kept;
             } else if (has_step &&
-                       kept.back() < std::numeric_limits<std::int64_t>::max() &&
-                       step == kept.back() + 1) {
+                       *kept < std::numeric_limits<std::int64_t>::max() &&
+                       step == *kept + 1) {
                 // caliper.watch advances _CTL.n inside optimizer.step() before the
                 // iteration's post-step views publish (and holds pace/pause there);
                 // align with StepHistory's completed step ("Live N" in transport).
-                step = kept.back();
+                step = *kept;
             }
         }
     }
@@ -929,12 +867,10 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     };
 
     const bool freshness_active = attached;
-    if (freshness_active && in.session) {
-        const auto open = in.session->displayed_open_blueprint();
-        const auto& catalog = in.session->catalog();
-        const auto& history = in.session->history();
-        if (open.has_value()) {
-            const auto& bp = open->blueprint;
+    if (freshness_active && frame) {
+        const auto& history = *frame->graph;
+        if (frame->blueprint) {
+            const auto& bp = frame->blueprint->resolved;
             for (const auto& prog : bp.programs) {
                 if (prog.id.empty() || caliper_builder::blueprint::is_piece_instance(prog)) continue;
                 const std::string pkey = "live:program." + prog.id;
@@ -955,7 +891,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             }
             last_bound_panel_ids_ = std::move(current_panel_ids);
 
-            std::map<std::string, caliper_builder::TensorData> owned_frames;
             for (const auto& panel : bp.panels) {
                 const auto root_sources = collect_panel_live_sources(bp, panel);
                 if (root_sources.empty()) {
@@ -1011,14 +946,17 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
                     ObservedViewStamp& srec = view_stamps_[source_key];
                     if (scoped) {
                         if (!history_matches_current_run) continue;
-                        if (history.frame_cursor().live) {
-                            auto [frame, inserted] = owned_frames.try_emplace(rs.wire_catalog_id);
-                            if (inserted) frame->second = owned_freshness_frame(*in.session, rs.wire_catalog_id);
-                            const auto payload = frame->second.storage_owner();
+                        if (history.cursor.live) {
+                            if (!history.evaluations) continue;
+                            const auto& lanes = history.evaluations->lanes;
+                            const auto observation = lanes.find(rs.wire_catalog_id);
+                            if (observation == lanes.end()) continue;
+                            const auto tensor = observation->second.visible();
+                            const auto payload = tensor.storage_owner();
                             if (payload.owner_before(srec.evaluation_payload) ||
                                 srec.evaluation_payload.owner_before(payload)) {
                                 srec.evaluation_payload = payload;
-                                const auto role = caliper_builder::read_evaluation_tensor(frame->second, rs.evaluation_role);
+                                const auto role = caliper_builder::read_evaluation_tensor(tensor, rs.evaluation_role);
                                 if (!role.tensor.valid() || !role.step || *role.step < 0) {
                                     srec.evaluation_id.clear();
                                     freshness_.erase(source_key);
@@ -1038,24 +976,15 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
                     // view_stamps_[source_key] entry so wire observations and blueprint queries
                     // never ping-pong or overwrite paused wall-clock shifts across frames.
                     bool canonical_changed = false;
-                    if (history_matches_current_run && history.frame_cursor().live) {
+                    if (history_matches_current_run && history.cursor.live) {
                         std::optional<std::int64_t> hist_step;
-                        for (const std::string& sid : rs.source_ids) {
-                            if (const auto h = history.at(sid, std::numeric_limits<std::int64_t>::max())) {
-                                if (!hist_step || h->first > *hist_step) hist_step = h->first;
-                            }
-                        }
-                        if (!hist_step) {
-                            if (const auto h = history.at(rs.wire_catalog_id, std::numeric_limits<std::int64_t>::max())) {
-                                hist_step = h->first;
-                            }
-                        }
-                        if (!hist_step && rs.is_on_demand) {
-                            if (const auto ev = history.evaluation_at(
-                                    rs.wire_catalog_id, std::numeric_limits<std::int64_t>::max())) {
-                                hist_step = ev->step;
-                            }
-                        }
+                        const auto observe = [&](const std::string& id) {
+                            const auto it = history.latest.find(id);
+                            if (it != history.latest.end() && (!hist_step || it->second > *hist_step))
+                                hist_step = it->second;
+                        };
+                        for (const auto& sid : rs.source_ids) observe(sid);
+                        if (!hist_step) observe(rs.wire_catalog_id);
                         if (hist_step.has_value() &&
                             (srec.step == kStampAbsent || *hist_step > srec.step)) {
                             srec.step = *hist_step;
@@ -1064,9 +993,10 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
                         }
                     }
                     if (srec.wall_ns == kStampAbsent) {
-                        auto desc = catalog.describe(rs.wire_catalog_id);
-                        if (desc.entry && desc.entry->updated_at && !desc.entry->updated_at->empty()) {
-                            if (const auto parsed_ns = parse_utc_iso8601_ns(*desc.entry->updated_at)) {
+                        const auto& entries = frame->catalog->entries;
+                        const auto desc = entries.find(rs.wire_catalog_id);
+                        if (desc != entries.end() && desc->second.updated_at) {
+                            if (const auto parsed_ns = parse_utc_iso8601_ns(*desc->second.updated_at)) {
                                 srec.wall_ns = *parsed_ns;
                                 canonical_changed = true;
                             }
@@ -1096,60 +1026,9 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         set_panel_header_freshness_fn(nullptr);
     }
 
-    // 5. Run Sparkline from live loss series (or throttled fallback to host MetricsStore).
-    bool updated_live_sparkline = false;
-    if (core && core->live_views) {
-        std::vector<std::string> series_names;
-        for (const auto& v : core->live_views->views) {
-            if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->values.empty()) continue;
-            series_names.push_back(v->name);
-        }
-        if (const auto chosen_tag = select_loss_tag(series_names)) {
-            for (const auto& v : core->live_views->views) {
-                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name != *chosen_tag) continue;
-                updated_live_sparkline = true;
-                if (v->name != last_sparkline_tag_ || v->updates != last_sparkline_updates_ ||
-                    v->values.size() != last_sparkline_count_) {
-                    std::vector<std::int64_t> steps;
-                    if (caliper_live::Source* src = caliper_live_stream(core)) {
-                        src->series_steps(v->name, v->first, v->values.size(), &steps);
-                    }
-                    const std::int64_t* step_ptr = (steps.size() == v->values.size()) ? steps.data() : nullptr;
-                    sparkline_ = build_run_sparkline(v->name, v->values.data(), step_ptr, v->values.size());
-                    last_sparkline_tag_ = v->name;
-                    last_sparkline_updates_ = v->updates;
-                    last_sparkline_count_ = v->values.size();
-                }
-                break;
-            }
-        }
-    }
-    if (!updated_live_sparkline) {
-        if (!attached && !eff_managed_id.empty()) {
-            constexpr std::int64_t kStorePollIntervalNs = 1'000'000'000LL;
-            if (eff_managed_id != last_store_sparkline_run_id_ ||
-                steady_now - last_store_sparkline_poll_ns_ >= kStorePollIntervalNs) {
-                last_store_sparkline_run_id_ = eff_managed_id;
-                last_store_sparkline_poll_ns_ = steady_now;
-                auto from_store =
-                    build_run_sparkline_from_store(caliper_host::host_metrics_store(), eff_managed_id);
-                if (from_store.has_data) {
-                    sparkline_ = std::move(from_store);
-                }
-            }
-        } else if (!attached && eff_managed_id.empty()) {
-            sparkline_ = {};
-            last_sparkline_tag_.clear();
-            last_sparkline_updates_ = 0;
-            last_sparkline_count_ = 0;
-        }
-    }
-
-    // 6. Agent Presence from side chat + pending command approvals.
-    std::vector<caliper_builder::PendingApproval> pending_approvals;
-    if (in.session) {
-        pending_approvals = in.session->registry().pending_approvals();
-    }
+    // 5. Agent Presence from side chat + pending command approvals.
+    const std::vector<caliper_builder::PendingApproval> empty;
+    const auto& pending_approvals = frame ? frame->approvals->list->pending : empty;
     if (in.side_chat) {
         presence_ = summarize_agent_presence(in.side_chat->header(), in.side_chat->items(), pending_approvals);
     } else if (!pending_approvals.empty()) {
@@ -1185,30 +1064,13 @@ std::optional<PanelHeaderFreshness> AliveHost::panel_header_freshness(std::strin
     return out;
 }
 
-void AliveHost::draw_header_items(float right_edge_x, std::map<std::string, ImRect>* items) {
-    if (!has_synced_) return;
-    const float scale = ui_scale();
+void AliveHost::draw_agent_status_item(std::map<std::string, ImRect>* items) {
+    if (!has_synced_ || presence_.kind == AgentActivityKind::none || presence_.text.empty()) return;
 
-    if (sparkline_.has_data) {
-        const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;
-        if (avail >= estimate_sparkline_width(sparkline_, scale)) {
-            ImGui::Separator();
-            const ImRect bb = draw_run_sparkline(sparkline_);
-            if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-                (*items)["alive:sparkline"] = bb;
-            }
-        }
-    }
-
-    if (presence_.kind != AgentActivityKind::none && !presence_.text.empty()) {
-        const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;
-        if (avail >= estimate_presence_width(presence_, scale)) {
-            ImGui::Separator();
-            const ImRect bb = draw_agent_presence(presence_);
-            if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-                (*items)["alive:agent-presence"] = bb;
-            }
-        }
+    draw_status_separator_dot();
+    const ImRect bb = draw_agent_presence(presence_);
+    if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
+        (*items)["alive:agent-presence"] = bb;
     }
 }
 
@@ -1282,8 +1144,8 @@ void set_host_build_mode(bool build_mode) {
     alive_host().set_build_mode(build_mode);
 }
 
-void draw_host_header_alive_items(float right_edge_x, std::map<std::string, ImRect>* items) {
-    alive_host().draw_header_items(right_edge_x, items);
+void draw_host_agent_status_item(std::map<std::string, ImRect>* items) {
+    alive_host().draw_agent_status_item(items);
 }
 
 void draw_host_alive_status_items(std::map<std::string, ImRect>* items) {

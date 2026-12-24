@@ -1,0 +1,27 @@
+# ThreadSanitizer suppressions for Linux (tools/sanitize.sh). tsan.txt has the entries for macOS.
+#
+# Shared State of a Future at Thread Exit
+#
+# std::promise::set_value_at_thread_exit leaves a reference to the shared state with the thread.
+# The exit handler in libstdc++.so releases it. When the other owner released first, the handler
+# frees the state. The reference counts are atomic, but libstdc++.so has no instrumentation, thus
+# ThreadSanitizer does not see the release by the handler and reports the free as a data race.
+#
+# Source: the libstdc++ manual, chapter Debugging Support, section Data Race Hunting
+# (https://gcc.gnu.org/onlinedocs/libstdc++/manual/debug.html). A race detector gives false
+# reports for synchronization that it does not understand, and "Code which is only instantiated in
+# the library needs to be recompiled with the annotation macros defined."
+#
+# Proof: tools/sanitizer-suppressions/evidence/thread_exit_future.cpp shows the report with no
+# Caliper code. Its loop gives the same two stacks as the evidence below, at the same address in
+# libstdc++.so. The same release in instrumented code gives no report.
+#
+# Evidence: two warnings in one of eight runs of caliper_job_events, in the cases "a failed open
+# leaves the job stream available" and "shutdown reports a detached worker before its record leaves
+# the tray". The access is operator delete below _M_destroy, called from libstdc++.so. The previous
+# access is the atomic release in std::promise<void>::~promise on the main thread.
+#
+# Scope: the top frame is operator delete, thus race_top cannot name the library. The entry
+# matches only the release of the memory of a future's shared state. It can hide a race through a
+# pointer to that state that owns no reference, and no Caliper code holds one.
+race:std::_Sp_counted_ptr_inplace<std::__future_base::_State_baseV2, *>::_M_destroy

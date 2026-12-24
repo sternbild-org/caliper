@@ -361,11 +361,7 @@ void CaliperApp::draw_live_page() {
         if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
     }
 
-    // Page bar: Home, Detach, the script, then its state. The live
-    // diamond is filled and breathes while the script runs and is
-    // outlined once it has gone (SPEC §6.5); SESSION ENDED is in capitals,
-    // in parchment, as the jobs tray writes FAILED (bronze stays for focus
-    // and selection).
+    // Page bar: Home, Detach, then the script, which names this page.
     if (caliper_host::begin_page_bar()) {
         if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) go_back = true;
         if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home");
@@ -381,12 +377,9 @@ void CaliperApp::draw_live_page() {
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float chat_width = show_chat ? caliper_host::ChatPane::toggle_width() + gap : 0.0f;
         const float demo_width = show_demo ? sternbild::key_button_width("Open MNIST Demo") + gap : 0.0f;
-        const char* state = st.alive ? (st.pending ? "waiting for the session to start" : "live")
-                                     : "SESSION ENDED";
-        const float status_width = ImGui::CalcTextSize(live_script_.c_str()).x + ImGui::CalcTextSize(state).x +
-            (st.alive ? 0.0f : ImGui::CalcTextSize("the script has exited; its last frames stay").x) + 8.0f + 6.0f * gap;
+        const float script_width = ImGui::CalcTextSize(live_script_.c_str()).x + 3.0f * gap;
         const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
-        const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + status_width > end;
+        const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + script_width > end;
 
         const auto draw_actions = [&](bool in_popup) {
 #if CALIPER_WITH_BUILDER && defined(__APPLE__)
@@ -422,39 +415,6 @@ void CaliperApp::draw_live_page() {
         ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
         ImGui::TextUnformatted(live_script_.c_str());
         ImGui::PopStyleColor();
-        ImGui::Separator();
-        const bool running = st.alive && !st.pending;
-        ImGui::Dummy(ImVec2(8.0f, ImGui::GetFrameHeight()));
-        {
-            const ImVec2 mn = ImGui::GetItemRectMin();
-            const ImVec2 mx = ImGui::GetItemRectMax();
-            const float phase = (float)std::fmod(ImGui::GetTime(), 2.4) / 2.4f;
-            const float alpha = running ? 0.725f + 0.275f * std::cos(phase * 6.2831853f)
-                                        : 1.0f;
-            sternbild::diamond(ImGui::GetWindowDrawList(),
-                               ImVec2(std::floor((mn.x + mx.x) * 0.5f),
-                                      std::floor((mn.y + mx.y) * 0.5f)),
-                               4.0f,
-                               sternbild::with_alpha(sternbild::col::parchment,
-                                                     (int)(255.0f * alpha)),
-                               running);
-        }
-        if (st.pending && st.alive) {
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-            ImGui::TextUnformatted("waiting for the session to start");
-            ImGui::PopStyleColor();
-        } else if (!st.alive) {
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::parchment);
-            ImGui::TextUnformatted("SESSION ENDED");
-            ImGui::PopStyleColor();
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-            ImGui::TextUnformatted("the script has exited; its last frames stay");
-            ImGui::PopStyleColor();
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-            ImGui::TextUnformatted("live");
-            ImGui::PopStyleColor();
-        }
         if (!compact) draw_actions(false);
         ImGui::EndMainMenuBar();
     }
@@ -476,6 +436,26 @@ void CaliperApp::draw_live_page() {
     draw_host_status_items(renderer_->name());
     caliper_alive::draw_host_alive_status_items();
     {
+        // The state of the session. The live diamond is filled and breathes while the script runs and is outlined once
+        // it has gone (SPEC §6.5). SESSION ENDED is in capitals, in parchment, as the jobs tray writes FAILED (bronze
+        // stays for focus and selection).
+        sternbild::status_item("");   // the dot between two items
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Dummy(ImVec2(8.0f, ImGui::GetFrameHeight()));
+        const bool running = st.alive && !st.pending;
+        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+        const float phase = (float)std::fmod(ImGui::GetTime(), 2.4) / 2.4f;
+        const float alpha = running ? 0.725f + 0.275f * std::cos(phase * 6.2831853f) : 1.0f;
+        sternbild::diamond(ImGui::GetWindowDrawList(),
+                           ImVec2(std::floor((mn.x + mx.x) * 0.5f), std::floor((mn.y + mx.y) * 0.5f)), 4.0f,
+                           sternbild::with_alpha(sternbild::col::parchment, (int)(255.0f * alpha)), running);
+        ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
+        ImGui::PushStyleColor(ImGuiCol_Text, st.alive ? sternbild::col::secondary : sternbild::col::parchment);
+        ImGui::TextUnformatted(!st.alive ? "SESSION ENDED" : st.pending ? "waiting for the session to start" : "live");
+        ImGui::PopStyleColor();
+        if (blueprint_ui_) blueprint_ui_->remember_page_item("live:state");
+        if (!st.alive) sternbild::status_item("the script has exited; its last frames stay");
+
         char text[64];
         std::snprintf(text, sizeof text, "pid %d", live_pid_);
         sternbild::status_item(text);
@@ -492,7 +472,6 @@ void CaliperApp::draw_live_page() {
             std::snprintf(text, sizeof text, "%.0f ms to screen", st.latency_ms);
             sternbild::status_item(text);
         }
-        if (!st.alive) sternbild::status_item("session ended");
     }
     sternbild::status_bar_end();
     jobs_tray_.draw();   // above the status bar while it is open

@@ -3,10 +3,10 @@
 // blueprint_page.h: the blueprint page of the app and of `caliper shot`
 // (design/builder-session.md, The blueprint page). It draws the builder session's
 // open blueprint with the blueprint runtime (blueprint_runtime/blueprint_runtime.h) in the work
-// area that the host's strips leave: the page bar with Home and the blueprint's
-// title where an instrument's name goes, the status bar with the machine and the
-// page's facts (the workspace, the number of panels and of sources), and the
-// jobs tray's strip above the status bar while it is open.
+// area that the host's strips leave: the page bar with Home, and with the
+// blueprint's title when no tab names it, the status bar with the machine and
+// the page's facts (the workspace, the number of panels and of sources), and
+// the jobs tray's strip above the status bar while it is open.
 //
 // When it opens. Every instrument.open that succeeds, from any origin (the
 // person's UI, a command script, Caliper API, an agent over MCP), and every
@@ -33,9 +33,9 @@
 // and draws in the house faces the app loaded.
 //
 // Build mode (builder_pane.h, design/builder-pane.md). The page owns one
-// BuilderPane over the session. Build in the page bar, after the title,
-// turns it on for the open blueprint: the pane lays the page out with
-// layout_blueprint_page() (blueprint_page_layout.h), draws the runtime on its canvas,
+// BuilderPane over the session. Build in the page bar turns it on for the open
+// blueprint: the pane lays the page out with layout_blueprint_page()
+// (blueprint_page_layout.h), draws the runtime on its canvas,
 // Sources and Primitives at the left, Properties at the right with the side
 // chat under it while the chat is open, and the blueprint text under the canvas,
 // and its other items (Text, ⌘Z Undo, ⇧⌘Z Redo, ⌘S Save) follow Build in
@@ -65,6 +65,8 @@ struct ProgramStatus;
 struct CaliperCore;       // embed/embed_core.h: the core whose live views hold an attached script's scenes
 
 namespace caliper_host {
+
+class PageCapture;
 
 class AgentSettings;
 class AppSession;
@@ -165,7 +167,7 @@ public:
     // `escape`: Escape was pressed and nothing else of the app takes it.
     // ImGui can close a popup before draw(), so include the previous frame's state.
     Result draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape = false,
-                SavePrompt* prompt = nullptr, bool popup_open_prev = false);
+                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr);
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);
@@ -263,6 +265,7 @@ public:
     std::string source_frame_json() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;
+    bool audio_playing() const;
     // For the hidden app's input driver: a named rectangle of the page's own
     // ("page:browser"), in window points, as the last frame drew it.
     bool item_rect(const std::string& name, float rect[4]) const;

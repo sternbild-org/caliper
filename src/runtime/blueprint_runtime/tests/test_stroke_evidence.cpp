@@ -1,4 +1,5 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/catalog_providers/live_catalog.h"
@@ -8,6 +9,7 @@
 
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
+#include <core/session/evaluation_frame.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/values.h>
 
@@ -178,8 +180,23 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     CHECK(saved.at(14)->scores.id == id('f'));
     auto valid = match(read_full(last), last);
     REQUIRE(valid);
-    saved.publish(raw.run(), *valid);
+    auto sample = std::make_shared<cb::EvaluationFrame>();
+    sample->epoch = raw.epoch();
+    auto page = std::make_shared<cb::PageFrame>();
+    page->run = raw.run();
+    sample->page = page;
+    for (const auto& name : {group.full.catalog, group.scores.catalog})
+        sample->lanes[name].history = cb::AcceptedEvaluations::snapshot(raw, name);
+    std::vector<cb::EvaluationChange> updates;
+    History held(group, [&](cb::EvaluationChange edit) { updates.push_back(std::move(edit)); });
+    held.bind(sample);
+    held.publish(raw.run(), *valid);
+    REQUIRE(updates.size() == 1);
+    CHECK(saved.at(14)->scores.id == id('f'));
+    updates.front().apply(raw);
     CHECK(saved.at(14)->scores.id == id('c'));
+    REQUIRE(held.at(14));
+    CHECK(held.at(14)->scores.id == id('f'));
     auto bytes = raw.retained_bytes();
     raw.append_view(group.full.catalog, 14, bad);
     History reopened(group, raw);
@@ -507,6 +524,22 @@ struct Pen {
         if (panel == group.evidence) frame.slot_to_source["eval_reply"] = "eval_reply";
         frame.states = {{"square_size", 6}, {"target_class", -1}};
         control->prepare(frame, previous);
+        return frame;
+    }
+
+    // The input that a session publishes for this group.
+    std::shared_ptr<cb::EvaluationFrame> evaluation_frame(const cb::EvaluationRoute& route) const {
+        auto page = std::make_shared<cb::PageFrame>();
+        page->run = history.run();
+        page->cursor = history.cursor();
+        auto frame = std::make_shared<cb::EvaluationFrame>();
+        frame->page = std::move(page);
+        frame->epoch = history.epoch();
+        for (const auto& name : {group.full.catalog, group.scores.catalog}) {
+            auto& lane = frame->lanes[name];
+            lane.history = cb::AcceptedEvaluations::snapshot(history, name);
+            lane.route = route;
+        }
         return frame;
     }
 
@@ -1553,11 +1586,8 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     const std::string sibling_problem = "No script is attached.";
     runtime.note_command_result(sibling, "run.set_param", cb::CommandResult::failure(
         "", cb::Error("run.not_attached", sibling_problem, sibling)), runtime.blueprint_generation());
-    session.set_page_notices([&runtime] {
-        std::map<std::string, cb::SnapshotNotice> notices;
-        for (const auto& [panel, refusal] : runtime.command_refusals()) notices[panel] = {refusal.first, refusal.second};
-        return notices;
-    });
+    session.publish_frame();
+    session.note_page_command(sibling, "run.set_param", cb::Error("run.not_attached", sibling_problem, sibling));
     auto snapshot = [&] {
         cb::CommandInvocation get;
         get.name = "page.snapshot";
@@ -1571,6 +1601,7 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     };
 
     draw();
+    session.note_page_command(pad, "run.eval", pen->notice());
     const auto refused = snapshot();
     REQUIRE(refused.frame->notices.count(pad) == 1);
     CHECK(refused.frame->notices.at(pad).command == "run.eval");
@@ -1581,7 +1612,6 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     SUBCASE("A snapshot precedes the first draw of another run") {
         history.select_run("replacement");
         CHECK(snapshot().frame->notices.empty());
-        session.set_page_notices(nullptr);
         return;
     }
     SUBCASE("A new edit clears the refusal") {
@@ -1592,18 +1622,19 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
         sink.evaluation({Signal::Open, 9, lane, 2, 5});
     }
     draw();
+    session.note_page_command(pad, "run.eval", pen->notice());
     const auto cleared = snapshot();
     CHECK(cleared.frame_version != refused.frame_version);
     CHECK(cleared.frame->notices.count(pad) == 0);
     CHECK(runtime.panel_notice(pad).empty());
     REQUIRE(cleared.frame->notices.count(sibling) == 1);
     CHECK(cleared.frame->notices.at(sibling).error.message == sibling_problem);
-    session.set_page_notices(nullptr);
 }
 
 struct AttachedRun final : cb::RunControl {
     std::string session;
-    cb::RunState state() override { return {}; }
+    cb::RunState now;
+    cb::RunState state() override { return now; }
     cb::Error set_param(const std::string&, const json&) override { return {}; }
     std::string control_session() const override { return session; }
     cb::Error run_action(const std::string&) override { return {}; }
@@ -1669,6 +1700,128 @@ TEST_CASE("Live Stroke Evidence keeps the ink of each instrument through an atta
         edit('b', 0, "clear");
         history.select_run("next");
         CHECK(draw().pixels() == std::vector<float>(784));
+    }
+}
+
+TEST_CASE("Live Stroke Evidence follows the run on a session page") {
+    using Signal = RoutedPen::Signal;
+    AttachedRun run;
+    run.session = "session/9";
+    run.now.attached = true;
+    run.now.state = "running";
+    auto opened = exemplar_test::open_test_session(blueprint_test::fresh_dir("stroke-session-page"), true);
+    auto& session = *opened;
+    session.set_run_control(&run);
+    exemplar_test::invoke_ok(session, "blueprint.new");
+    exemplar_test::invoke_ok(session, "blueprint.set_text", {{"text", instrument_text()}});
+    auto& history = session.history();
+    history.select_run("run");
+    caliper_host::LiveCatalog::Options options;
+    options.history = &history;
+    auto catalog = std::make_shared<caliper_host::LiveCatalog>(options);
+    REQUIRE(session.data_sources().set(cb::CatalogKind::live, catalog));
+    caliper_live::Retention sink, next;
+    catalog->connect_evaluations(sink, history.run());
+    sink.evaluation({Signal::Connection, 9, {}, 0, 0, true});
+
+    Surface surface;
+    ImGui::GetIO().DisplaySize = {2400, 1300};
+    caliper_host::BlueprintTextures textures;
+    caliper_host::BlueprintRuntime runtime(textures, true);
+    runtime.set_isolated(CALIPER_EXAMPLES_DIR "/mnist", true);
+    auto document = session.publish_frame()->blueprint;
+    REQUIRE(document);
+    runtime.set_blueprint(document->resolved);
+    bool building = false;
+    std::size_t state_commands = 0;
+    auto draw = [&] {
+        for (auto& command : runtime.take_control_commands()) {
+            state_commands += command.name == "state.set";
+            const auto result = session.invoke(std::move(command));
+            CHECK_MESSAGE(result.ok, result.error.message);
+        }
+        const auto frame = session.publish_frame();
+        REQUIRE(frame->graph->evaluations);
+        if (building) runtime.set_frame_snapshot(frame->editor.blueprint, frame->editor.page);
+        else runtime.set_frame_snapshot(frame->blueprint, frame->page);
+        // Build has no evaluation input, thus it has no controller.
+        runtime.set_evaluations(building ? nullptr : frame->graph->evaluations,
+                                [&](cb::EvaluationChange change) { change.apply(history); });
+        surface.frame([&] {
+            runtime.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), {});
+            return true;
+        });
+        return runtime.stroke_controller();
+    };
+    auto* pen = draw();
+    REQUIRE(pen);
+    const std::string pad = pen->bindings.pad;
+    auto input = [&] {
+        UiFrameInput frame;
+        frame.panel_id = pad;
+        frame.run = history.run();
+        frame.cursor.live = history.cursor().live;
+        frame.can_evaluate = true;
+        pen->prepare(frame, false);
+        return frame;
+    };
+    auto stroke = [&] { return input().props.at("stroke"); };
+    Pen::edit(*pen, input(), 'a', .25f, "stamp", 0);
+    pen->accept_input(false);
+    auto sent = runtime.take_ui_commands();
+    while (sent.empty()) {
+        REQUIRE(draw() == pen);
+        std::this_thread::yield();
+        sent = runtime.take_ui_commands();
+    }
+    REQUIRE(sent.size() == 1);
+    REQUIRE(sent.front().command.name == "run.eval");
+    auto watch = std::make_shared<Watch>();
+    pen->admitted(watch);
+    watch->outcome.stamp = 5;
+    watch->outcome.frame = full(id('a'), 5, 0, {}, false, 6);
+    *sent.front().receipt = true;
+    while (pen->ink()->result.empty()) {
+        REQUIRE(draw() == pen);
+        std::this_thread::yield();
+    }
+    draw();
+    cb::blueprint::Reference answered;
+    answered.kind = cb::blueprint::Reference::Kind::state;
+    answered.target = "draw_evaluation";
+    CHECK(session.values().value(answered) == id('a'));
+    CHECK(stroke().at("request_full") == false);
+    // A draw with no change sends no state.
+    draw();
+    state_commands = 0;
+    draw();
+    draw();
+    CHECK(state_commands == 0);
+    SUBCASE("No view arrives at the last step, and the frame states it") {
+        run.now.step = 400;
+        draw();
+        // The pad can answer the permission in the same draw.
+        const auto again = runtime.take_ui_commands();
+        CHECK((stroke().at("request_full") == true || (again.size() == 1 && again.front().command.name == "run.eval")));
+    }
+    SUBCASE("The person opens Build and returns") {
+        building = true;
+        CHECK_FALSE(draw());
+        building = false;
+        pen = draw();
+        REQUIRE(pen);
+        CHECK(pen->pixels().front() == .25f);
+        CHECK(pen->ink()->result == id('a'));
+        CHECK(stroke().at("request_full") == false);
+    }
+    SUBCASE("The model ends") {
+        catalog->connect_evaluations(next, history.run());
+        run.now.step = 400;
+        draw();
+        CHECK(stroke().at("connected") == false);
+        CHECK(stroke().at("request_full") == false);
+        CHECK(pen->problem().empty());
+        CHECK(pen->pixels().front() == .25f);
     }
 }
 
@@ -1782,14 +1935,21 @@ end }
 
 // The pad and the model of one instrument. The pad answers an open request as the piece does on its next
 // draw, and the model answers at the step that the test gives.
+// A replay reads its own history. A session page reads a published frame and sends each accepted pair back.
+struct ReplayInput { static constexpr bool framed = false; };
+struct FrameInput { static constexpr bool framed = true; };
+
+template <class Input>
 struct FollowingPen : Pen {
     Surface surface;
+    std::vector<cb::EvaluationChange> changes;
     UiPanelHost pad{UiPanelHost::Mode::Live};
     std::optional<std::int64_t> run_step;
     std::optional<Request> sent;
     std::shared_ptr<Watch> watch;
 
     FollowingPen() : Pen(true) {
+        open({});
         pad.set_piece(group.pad, group.pad, R"luau(
 return { draw = function(ctx: UiContext)
     canvas.begin("marker", 120, 90)
@@ -1800,7 +1960,18 @@ end }
         draw();
     }
 
-    void draw() { control->begin(nullptr, 6, true, false, false, 0, run_step); }
+    void open(std::optional<Ink> ink) {
+        if constexpr (Input::framed)
+            control.emplace(group, [this](cb::EvaluationChange change) { changes.push_back(std::move(change)); }, std::move(ink));
+        else control.emplace(group, history, std::move(ink));
+    }
+    void draw() {
+        if constexpr (Input::framed) {
+            for (auto& change : std::exchange(changes, {})) change.apply(history);
+            control->bind(evaluation_frame({true, true, 9, 5}));
+        }
+        control->begin(nullptr, 6, true, false, false, 0, run_step);
+    }
     // Draws the pad until it shows the selected result.
     void show() {
         const auto frame = [&] {
@@ -1866,7 +2037,7 @@ end }
         draw();
     }
     void reopen(std::optional<Ink> ink) {
-        control.emplace(group, history, std::move(ink));
+        open(std::move(ink));
         show();
     }
 };
@@ -1944,8 +2115,8 @@ TEST_CASE("Digit Canvas acknowledges a named press in the frame that takes its e
     CHECK(p.control->pixels() == std::vector<float>(784));
 }
 
-TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink") {
-    FollowingPen p;
+TEST_CASE_TEMPLATE("Live Stroke Evidence follows the steps of the model with the same ink", Input, ReplayInput, FrameInput) {
+    FollowingPen<Input> p;
     CHECK_FALSE(p.asks());
     p.stream(4);
     CHECK_FALSE(p.asks());   // an empty pad sends nothing at any step
@@ -2023,8 +2194,8 @@ TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink
     }
 }
 
-TEST_CASE("Live Stroke Evidence gives the ink of a closed controller to the next one") {
-    FollowingPen p;
+TEST_CASE_TEMPLATE("Live Stroke Evidence gives the ink of a closed controller to the next one", Input, ReplayInput, FrameInput) {
+    FollowingPen<Input> p;
     CHECK_FALSE(p.control->ink());   // an untouched pad keeps nothing
     p.stamp('a', .25f);
     CHECK(p.control->ink()->result.empty());
@@ -2075,7 +2246,7 @@ TEST_CASE("Live Stroke Evidence gives the ink of a closed controller to the next
         CHECK_FALSE(p.asks());
     }
     SUBCASE("A controller that never drew gives the ink on") {
-        p.control.emplace(p.group, p.history, ink);
+        p.open(ink);
         const auto kept = p.control->ink();
         REQUIRE(kept);
         CHECK(kept->result == id('a'));
@@ -2083,15 +2254,21 @@ TEST_CASE("Live Stroke Evidence gives the ink of a closed controller to the next
     }
 }
 
-TEST_CASE("Live Stroke Evidence keeps the ink and sends nothing with no model") {
+TEST_CASE_TEMPLATE("Live Stroke Evidence keeps the ink and sends nothing with no model", Input, ReplayInput, FrameInput) {
     using Signal = RoutedPen::Signal;
     Pen p(true);
+    if constexpr (Input::framed)
+        p.control.emplace(p.group, [&p](cb::EvaluationChange change) { change.apply(p.history); });
     auto& pen = *p.control;
     cb::DataSources sources;
     auto catalog = std::make_shared<caliper_host::LiveCatalog>();
     REQUIRE(sources.set(cb::CatalogKind::live, catalog));
+    const auto route = [&] {
+        return cb::evaluation_route(&sources, cb::evaluation_lane(p.bp.evaluation_owner, "", false));
+    };
     auto draw = [&] {
-        pen.begin(&sources, 6, true, false, false, 0);
+        if constexpr (Input::framed) pen.bind(p.evaluation_frame(route()));
+        pen.begin(Input::framed ? nullptr : &sources, 6, true, false, false, 0);
         return p.input(p.group.pad).props.at("stroke");
     };
     CHECK(draw().at("connected") == false);
@@ -2115,7 +2292,7 @@ TEST_CASE("Live Stroke Evidence keeps the ink and sends nothing with no model") 
         pen.accept_input(false);
         draw();
         REQUIRE(pen.submit(p.group.pad));
-        pen.deferred(cb::evaluation_route(&sources, cb::evaluation_lane(p.bp.evaluation_owner, "", false)));
+        pen.deferred(route());
         CHECK(pen.problem() == cb::kLiveEvaluationUnsupported);
     }
     SUBCASE("The end of the model during a request states no problem") {

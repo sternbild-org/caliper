@@ -124,12 +124,12 @@ Read the current state first because the command can finish before you receive t
 For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
 The request waits for the next event. If `lost` is positive, request a new snapshot.
 
-Read `result` from the `done` event.
-For a failure or cancellation, use the error details when available. The state alone tells you when to stop the wait.
 Each job has one end. Two clients can follow the same ID independently.
-The key `end` of that event says who ended the job.
-The values `normal` and `error` come from the work, and `cancelled` comes from a request of a client.
+The job is over when the key `end` of an event is not empty. The key says who ended the job.
+The event with the end `normal` carries `result`. Each other end carries the error code, the reason and the location.
+The value `error` comes from the work, and `cancelled` comes from a request of a client.
 The value `shutdown` means that the session closed before the job was complete. Submit the command again in a new session.
+The state `removed` is not an end. It says that the job left the tray, and no event of that job follows it.
 Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
 Its `label` is the name of the command alone, because the full label names an argument.
@@ -146,8 +146,19 @@ The person or the owner of the session closes it, and a client cannot.
 At the close, each open job gets a cancel request and adds its end event.
 A job past its last cancellation point completes, and its end event gives the real outcome.
 The session then adds one `session` event, which is its last event. The key `end` is `normal` when the person closed the workspace and `shutdown` when the app ended.
-A call of `events.wait` that waited before the close returns these events.
-Each later command, also `events.wait`, answers `command.shutdown`.
+Each other command answers `command.shutdown` from the start of the close.
+The event stream answers until Caliper App releases the session, thus a client can still read the ends.
+
+The answer of `events.wait` in that time depends on the call:
+
+- A call whose filter takes the `session` kind answers when the `session` event is in the stream. It returns the job ends and the `session` event together and ignores the event limit, because the answer must be complete. Caliper App releases the session only after such a call has its answer.
+- A call with another filter, for example with `job`, returns the next event that matches. It answers `command.shutdown` when the session ended and no later event can match.
+- A call without `follow` answers at the end of `timeout_s` with the events that exist at that time. The list can be empty.
+- A snapshot returns the last states. Its cursor is before the `session` event.
+
+After the `session` event, a call with the cursor of that answer gets `command.shutdown`.
+A call that arrives after the release gets `command.shutdown`, or it reads the stream of the next workspace.
+A client that needs the end of the session thus keeps one call open, with `"follow":true` and a filter that takes `session`.
 
 ### Answer Owner
 

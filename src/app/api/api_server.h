@@ -16,7 +16,7 @@
 //   POST /v0/commands/{name}            run a command; the args object is the body
 //   GET  /v0/approvals/{id}             what became of a command that needed approval
 //   GET  /v0/blueprint                       the browser viewer of blueprint-based instruments, a page
-//   POST /v0/session                    the page exchanges its launch code for the browser session token
+//   POST /v0/session                    the page exchanges its launch code for the browser access token
 //   DELETE /v0/session                  the page ends its browser session as it closes
 //
 // THE COMMAND LAYER. The last three are served only while a CommandGateway
@@ -31,6 +31,9 @@
 // TOKENS), never a header: X-Caliper-Origin is ignored, so no request can
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
+// The browser access token can supply a source panel and a run attachment
+// with percent encoding. X-Caliper-Parameter-Drag marks a value before release.
+// Other clients cannot suppress the journal record with this header.
 // All origins receive command.needs_approval and the ID at once. Read
 // the decision through events.wait and the response through approval.result.
 //
@@ -50,11 +53,10 @@
 // THE BLUEPRINT PAGE. GET /v0/blueprint answers Options::blueprint_page_html, the page of
 // the web package that draws a saved instrument in a browser
 // (web/src/blueprint/), embedded in the executable; no file is read. The page
-// takes the token and the instrument's id from its own address and calls
-// blueprint.get, instrument.list and panel.data. Options::viewer_token is a second
-// token for it: a request that carries the viewer token instead of the
-// session token may only GET the page and POST those three commands
-// (kViewerCommands), always from the origin viewer, so the link printed for
+// takes the token and the instrument's id from its own address. Options::viewer_token
+// is a second token for it: a request that carries the viewer token instead of the
+// session token may only GET the page and a capture of its content, and POST the commands of
+// kViewerCommands, always from the origin viewer, so the link printed for
 // the page never opens the rest of the API or the command layer's edits;
 // anything else is refused with 403.
 //
@@ -74,7 +76,7 @@
 // The session token has the origin ui of the app's own UI. It comes only in
 // the Authorization header, never in a query, so the page keeps it in memory
 // and never puts it in an address. It runs the commands of kSessionCommands
-// only, reads GET /v0/approvals/{id} and the page, and ends its session with
+// only, reads approvals, audio, the whole window and the page, and ends its session with
 // DELETE /v0/session; every other endpoint and command is 403, and the stream
 // refuses it. The asset token opens the three files of kBlueprintAssets only,
 // so the page may put it in the query of their addresses. With any of the
@@ -125,6 +127,7 @@
 // Host-internal C++17 on net/; no graphics dependency.
 // ============================================================================
 #include "protocol/caliper_versions.gen.h"
+#include "app/api/command_callers.gen.h"
 #include "app/api/command_gateway.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/ws.h"
@@ -185,49 +188,18 @@ inline constexpr char kBlueprintPagePath[] = "/" CALIPER_VERSION_HTTP_API_PREFIX
 inline constexpr char kBlueprintAssetHead[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/blueprint/";
 inline constexpr const char* kBlueprintAssets[] = {"caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm"};
 bool blueprint_asset(const std::string& name);
-// page.snapshot reads the open instrument or a saved instrument that is not open
-// (core/session/page_snapshot.h).
-inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot", "events.wait"};
+// The key callers of each row of registry/commands.toml names the limited callers
+// of the command (kViewerCommands and kSessionCommands in command_callers.gen.h).
 bool viewer_command(const std::string& name);
 
 // The browser session's route (THE BROWSER SESSION): POST exchanges the launch
 // code, DELETE ends the session.
 inline constexpr char kSessionPath[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/session";
-// The commands the browser session token runs: those that the app's own UI
-// issues, or writes the same state as, on an instrument page, in the Runs
-// panel and in the project tabs, and the person's decision on a review card.
-// The native UI writes most of this state directly; the command named here
-// for each write is the one whose handler writes the same state. Nothing that
-// edits a blueprint or a saved instrument (build mode stays in the app), no
-// file, loader, data import or workspace write, and no command that only an
-// agent or a piece sends, such as the interventions and the traces.
-inline constexpr const char* kSessionCommands[] = {
-    // Transport and cursor scrub: blueprint_transport.cpp and the pieces'
-    // cursor writes (apply_ui_cursor_writes) move the cursor.
-    "cursor.get", "cursor.set", "cursor.step",
-    // Run controls on the page: pause and resume, a parameter's slider and a
-    // run action's button (blueprint_controls.cpp), and the run state they show.
-    "app.detach", "run.state", "run.pause", "run.set_param", "run.action",
-    // Instrument state, controls and picks: a piece's state write, a
-    // control's value and a pick (blueprint_runtime.cpp, blueprint_controls.cpp).
-    "state.get", "state.set", "control.set", "selection.get", "selection.set",
-    // The page's data and the pieces' evaluation requests: the reads the
-    // viewer token runs too, and run.eval, whose effect is read.
-    "blueprint.get", "panel.data", "run.eval",
-    // The snapshot used by the browser runtime (page_snapshot.h). A saved instrument
-    // that is not open has no open-session values or resources.
-    "page.snapshot",
-    // The person's browser session follows the same state as the app window.
-    "events.wait", "job.cancel",
-    // The Runs panel (runs_pane.cpp): the list, a start, a fork and a stop.
-    // A start and a fork still wait for a review card.
-    "run.list", "run.start", "run.fork", "run.stop",
-    // The project tabs: the saved instruments and the switch to one
-    // (instrument.open, as blueprint_page.cpp's request_open sends it).
-    "instrument.list", "instrument.open",
-    // The page can decide or withdraw its own request and read the response.
-    "approval.decide", "approval.cancel", "approval.result",
-};
+// The headers of the interface context of the person's control (THE COMMAND
+// LAYER), in the lower case that HttpRequest::header() takes.
+inline constexpr char kSourcePanelHeader[] = "x-caliper-source-panel";
+inline constexpr char kParameterDragHeader[] = "x-caliper-parameter-drag";
+inline constexpr char kControlAttachmentHeader[] = "x-caliper-control-attachment";
 bool session_command(const std::string& name);
 
 struct Routed {
@@ -293,7 +265,7 @@ struct TokenTable {
 // approval id of an approval (400). The command layer's three endpoints are
 // 404 unless command_layer is true. The command's origin is the token's
 // (TOKENS); X-Caliper-Origin is ignored for every other token. A request with
-// the viewer token may GET the blueprint page and POST the kViewerCommands from the
+// the viewer token may read the page, assets, audio and capture and submit kViewerCommands from the
 // origin viewer only, and anything else is 403. The browser session's three
 // tokens are refused outside what THE BROWSER SESSION lists (403), the session
 // token also in a query (401), and with an Origin header other than the
@@ -310,6 +282,11 @@ struct Verdict {
     std::string agent_turn;
     std::shared_ptr<const std::atomic<bool>> turn_open;
     bool viewer = false;   // the request carries the viewer token
+    // Command from the browser session: the interface context of the
+    // person's control (THE COMMAND LAYER), decoded.
+    std::string source_panel;
+    bool parameter_drag = false;
+    std::optional<std::string> control_attachment;
     // Session: the launch code or the session token that the request carries.
     std::string session_credential;
     // Audio: validated query parameters for GET /v0/audio.
@@ -445,7 +422,7 @@ public:
     // the log (the page came back to the app, the page closed, quit); its
     // tokens are then 401 on every endpoint. stop() ends it too.
     void end_session(const std::string& why);
-    // True while a browser session token is valid.
+    // True while a browser access token is valid.
     bool session_open() const;
     std::string base_url() const;      // http://127.0.0.1:<port>/v0
     std::string stream_url() const;    // ws://127.0.0.1:<port>/v3/stream (no token)

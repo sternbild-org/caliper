@@ -13,6 +13,7 @@
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
+#include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
 #include <core/session/values.h>
 #include <core/blueprint/validate.h>
@@ -361,7 +362,16 @@ TEST_CASE("blueprint controls: a control shows the refusal of its command until 
     caliper_host::BlueprintTextures textures;
     caliper_host::BlueprintRuntime rt(textures);
     rt.set_instruments(nullptr, &run);
-    rt.set_blueprint(instrument_blueprint({make("save", blueprint::ControlKind::button, "action:save")}));
+    auto page = std::make_shared<cb::PageBlueprint>();
+    page->resolved = instrument_blueprint({make("save", blueprint::ControlKind::button, "action:save")});
+    auto frame = std::make_shared<cb::PageFrame>();
+    frame->run_state = run.run;
+    frame->run_attachment = run.session;
+    rt.set_blueprint(page->resolved);
+    rt.set_frame_snapshot(page, frame);
+    // The visible button still addresses the first script until the next publication.
+    run.session = "second";
+    run.run.attached = false;
     const BlueprintLook look;
     std::vector<cb::CommandInvocation> sent;
     const auto draw = [&] {

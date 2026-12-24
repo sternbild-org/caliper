@@ -292,7 +292,7 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
     // Undo the agent's group as one step.
     const CommandResult group_undo = run(queue, inv("history.undo", json::object(), CommandOrigin::ui));
     REQUIRE(group_undo.ok);
-    CHECK(group_undo.result["steps"][0]["group"] == "turn-1");
+    CHECK(group_undo.result()["steps"][0]["group"] == "turn-1");
     CHECK_FALSE(doc["panels"].contains("mean"));
     CHECK_FALSE(doc["panels"].contains("hist"));
     // Redo it as one step.

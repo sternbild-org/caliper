@@ -30,7 +30,7 @@ from caliper.agent.toolset import JsonObjectArgs
 from caliper.agent.udiff import apply_unified_diff
 from caliper.agent.tools import (NOT_FOR_THE_MODEL, STRICT_UNSUPPORTED, TableError, acp_tool_kind, choose_strict,
                                  command_name, derive_tools, is_strict_compatible, load_command_table, name_filter, not_for_agents, offered_to_the_model,
-                                 parse_command_table, split_type_lists, strip_for_strict, tool_name)
+                                 parse_command_table, strip_for_strict, tool_name)
 
 
 # ---- tools ---------------------------------------------------------------------------------
@@ -55,12 +55,12 @@ def test_commands_not_for_agents_are_offered_in_no_session_and_never_sent(calipe
 
     commands = load_command_table(COMMAND_TABLE)
     by_name = {c.name: c for c in commands}
-    # The table closes undo, redo, approval decisions, side chat, the
-    # browser page snapshot, the approval of a foreign piece, Detach and
-    # the end of a session to agents.
+    # Only the interface submits picks and selections. Check the exact
+    # set of exclusions before each session filters the tools.
     closed = not_for_agents(commands)
     assert closed == {"history.undo", "history.redo", "approval.decide", "chat.get", "chat.send", "chat.cancel",
-                      "chat.answer", "page.snapshot", "provenance.approve", "app.detach", "session.close"}
+                      "chat.answer", "page.snapshot", "provenance.approve", "app.detach", "session.close",
+                      "annotation.pick", "selection.input"}
     assert not offered_to_the_model(by_name["history.undo"]) and offered_to_the_model(by_name["history.list"])
     assert not offered_to_the_model(by_name["approval.decide"])
     # A general session, one narrowed to the history group, and a widget whose
@@ -425,18 +425,19 @@ def test_models():
 # ---- the turn's pure parts --------------------------------------------------------------------
 
 
-def test_type_lists_become_any_of_and_keep_their_meaning():
-    schema = {"type": "object", "additionalProperties": False, "required": ["a", "b"],
-              "properties": {"a": {"type": ["integer", "array"], "items": {"type": "integer"}, "description": "d"},
-                             "b": {"type": ["string", "null"], "enum": ["x", "y", None]},
-                             "c": {"type": ["number"]}}}
-    out = split_type_lists(schema)
-    assert out["properties"]["a"] == {"anyOf": [{"type": "integer"}, {"type": "array", "items": {"type": "integer"}}],
-                                      "description": "d"}
-    assert out["properties"]["b"] == {"anyOf": [{"type": "string", "enum": ["x", "y"]}, {"type": "null"}]}
-    assert out["properties"]["c"] == {"type": "number"}
-    for value, ok in (({"a": 1, "b": None}, True), ({"a": [1, 2], "b": "x"}, True), ({"a": "1", "b": "x"}, False)):
-        assert (validate(value, schema) is None) == ok
+def test_command_choices_have_one_type_per_branch():
+    from caliper.agent.schema import drop_null_optionals
+
+    commands = load_command_table(COMMAND_TABLE)
+    assert not any(isinstance(node.get("type"), list) for c in commands for node in _walk_all(c.args))
+    patch = next(c for c in commands if c.name == "panel.patch")
+    title = patch.args["properties"]["patch"]["properties"]["title"]
+    assert {form["type"] for form in title["anyOf"]} == {"string", "null"}
+    assert validate(None, title) is None
+    assert validate("New title", title) is None
+    assert validate(2, title) is not None
+    values = {"id": "p", "patch": {"title": None}}
+    assert drop_null_optionals(values, patch.args) == (values, 0)
 
 
 def test_choose_strict_stays_within_the_limits():
@@ -582,32 +583,69 @@ def test_a_blank_string_on_an_optional_argument_is_dropped_as_the_command_layer_
     assert n == 2 and patched == {"id": "loss", "patch": {"options": {"x_label": ""}}} and validate(patched, patch) is None
 
 
-@pytest.mark.parametrize("state", ["done", "failed", "cancelled"])
-def test_job_end_without_private_fields_returns_an_error(state):
+JOB_SNAPSHOT = {"job": 7, "snapshot": True}
+JOB_FOLLOW = {"job": 7, "cursor": 12, "follow": True}
+
+
+def followed_job(receipt, *reads):
+    """Follow job 7 through the given reads, each a query with the events or the lost count of its answer."""
+    left = list(reads)
+
     class Reader:
         async def call(self, name, query):
-            assert query == {"job": 7, "snapshot": True}
-            event = {"state": state, "kind": "job", "job": 7}
-            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0, "more": False}})
+            expected, events, lost = left.pop(0)
+            assert (name, query) == ("events.wait", expected)
+            events = [{"kind": "job", "job": 7, "end": "", **event} for event in events]
+            return output_from_envelope({"ok": True, "result": {"events": events, "cursor": 12, "lost": lost, "more": False}})
 
-    receipt = output_from_envelope({"ok": True, "result": {"job": 7}})
-    out = asyncio.run(follow_job(Reader(), receipt))
-    assert not out.ok and out.error_code == "command.failed"
+    out = asyncio.run(follow_job(Reader(), output_from_envelope({"ok": True, "result": receipt})))
+    assert not left
+    return out
+
+
+@pytest.mark.parametrize(("end", "message"), [
+    ({"state": "done", "end": "normal"}, "The result of job 7 is unavailable to this connection."),
+    ({"state": "failed", "end": "error"}, "The end reason of job 7 is error."),
+    ({"state": "cancelled", "end": "cancelled"}, "The end reason of job 7 is cancelled."),
+    ({"state": "cancelled", "end": "shutdown"}, "The end reason of job 7 is shutdown."),
+])
+def test_job_end_without_private_fields_returns_an_error(end, message):
+    out = followed_job({"job": 7}, (JOB_SNAPSHOT, [end], 0))
+    assert out.error_code == "command.failed" and json.loads(out.text)["error"]["message"] == message
+
+
+def test_job_end_gives_the_owner_the_result_or_the_error():
+    end = {"state": "done", "end": "normal", "result": {"rows": []}}
+    assert followed_job({"job": 7}, (JOB_SNAPSHOT, [end], 0)).result == {"rows": []}
+    end = {"state": "failed", "end": "error", "code": "data.query_failed", "reason": "No such table.", "where": "args.sql"}
+    out = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "progress"}], 0), (JOB_FOLLOW, [end], 0))
+    assert json.loads(out.text)["error"] == {"code": "data.query_failed", "message": "No such table.", "where": "args.sql"}
+
+
+def test_a_job_that_left_the_tray_ends_the_wait_with_an_error():
+    left_tray = "Job 7 left the tray before its result arrived."
+    removed = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [{"state": "removed"}], 0))
+    # The ring dropped events, and the new snapshot has no such job.
+    absent = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [], 3), (JOB_SNAPSHOT, [], 0))
+    for out in (removed, absent):
+        assert out.error_code == "command.failed" and json.loads(out.text)["error"]["message"] == left_tray
 
 
 def test_approved_command_follows_the_job_before_the_next_tool():
-    class Reader:
-        async def call(self, name, query):
-            assert name == "events.wait"
-            if "snapshot" in query:
-                assert query == {"job": 7, "snapshot": True}
-                event = {"state": "started"}
-            else:
-                assert query == {"job": 7, "cursor": 12, "follow": True}
-                event = {"state": "done", "result": {"id": "points", "outputs": []}}
-            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0, "more": False}})
-
     response = {"ok": True, "id": "c-1", "result": {"job": 7}}
-    receipt = output_from_envelope({"ok": True, "result": {"response": response}})
-    out = asyncio.run(follow_job(Reader(), receipt))
+    end = {"state": "done", "end": "normal", "result": {"id": "points", "outputs": []}}
+    out = followed_job({"response": response}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [end], 0))
     assert out.result["response"] == {**response, "result": {"id": "points", "outputs": []}}
+
+
+def test_generated_requests_keep_receipts_and_nullable_fields():
+    from typing import get_type_hints
+
+    from caliper.agent import _commands_gen as commands
+
+    assert get_type_hints(commands.instrument_list)["return"] == commands.Request[commands.Job[commands.InstrumentListResult]]
+    assert get_type_hints(commands.review_status)["return"] == commands.Request[commands.ReviewStatusResult]
+    assert commands.review_status().args == {}
+    assert commands.events_wait(job=1, snapshot=True).args == {"job": 1, "snapshot": True}
+    assert commands.page_snapshot(cursor_step=None).args == {"cursor_step": None}
+    assert commands.page_snapshot().args == {}

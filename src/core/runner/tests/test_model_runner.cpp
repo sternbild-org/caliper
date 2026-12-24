@@ -665,12 +665,14 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     CHECK(lines.back().find("stopped at step") == 0);
     // The series stay after the runs end, with every value the run had sent.
     CHECK(values_of(runner, "run:base/loss").size() >= parent.size());
-    // The runner events gave each state in order.
-    const std::vector<std::string> seen = events.states("base");
-    CHECK(seen == std::vector<std::string>{"starting", "running", "exited"});
     // A finished run has no control.
     CHECK(runner.control_of("base", &err) == nullptr);
     CHECK(err.code == cb::kRunNotReady);
+    // A state change wakes waiters before the loop delivers its events.
+    // Both children exited. Join the loop before reading the final event.
+    runner.shutdown();
+    const std::vector<std::string> seen = events.states("base");
+    CHECK(seen == std::vector<std::string>{"starting", "running", "exited"});
     runner.set_event_sink(nullptr);
 }
 
@@ -893,12 +895,14 @@ TEST_CASE("runner: a script that fails before it opens its stream leaves the las
         MESSAGE("skipped: the build names no Python that imports Caliper Py");
         return;
     }
+    Events events;
     StandIn t("runner_failure_text");
     // An uncaught exit with a text writes it as the last line and gives the code 1. A silent exit writes nothing.
     std::ofstream(t.w.ws + "/scripts/speaks.py")
         << "import sys\nprint('reading the data', flush=True)\nsys.exit('The data folder is a file\\n  ')\n";
     std::ofstream(t.w.ws + "/scripts/silent.py") << "import sys\nsys.exit(4)\n";
     cr::ModelRunner& runner = t.runner;
+    runner.set_event_sink(&events);
     for (const std::string id : {"speaks", "silent"}) {
         cb::RunStartRequest r;
         r.script = "scripts/" + id + ".py";
@@ -919,6 +923,10 @@ TEST_CASE("runner: a script that fails before it opens its stream leaves the las
     CHECK(cb::run_entry_json(*speaks).dump().find("data folder") == std::string::npos);
     CHECK(cb::run_failure(*silent).app == "The script ended with exit code 4. The output is in runs/silent/output.log.");
     CHECK(cb::run_failure(*silent).app == cb::run_failure(*silent).shared);
+    runner.shutdown();   // no event follows
+    REQUIRE_FALSE(events.states("speaks").empty());
+    CHECK(events.states("speaks").back() == "failed");
+    for (const cb::Event& event : events.events) CHECK(event.fields.dump().find("data folder") == std::string::npos);
 }
 
 TEST_CASE("runner: a run that a signal ends names the signal and says that the script did not end by itself") {
@@ -1373,10 +1381,10 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
     command.origin = cb::CommandOrigin::mcp;
     const auto reply = opened.session->invoke(command);
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    CHECK(reply.result.at("points") == expected);
+    CHECK(reply.result().at("points") == expected);
     const auto* descriptor = cb::find_command_descriptor(command.name);
     REQUIRE(descriptor);
-    CHECK(cb::validate_command_value(descriptor->result, reply.result).ok());
+    CHECK(cb::validate_command_value(descriptor->result, reply.result()).ok());
 }
 
 TEST_CASE("runner: intervention discriminators survive the managed route") {

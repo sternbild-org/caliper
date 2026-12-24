@@ -8,7 +8,6 @@
 #include "core/platform/device_query.h"
 #include "runtime/live/live_controls.h"
 #include "compute/live/live_source.h"
-#include "core/stores/metrics_store.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -1784,119 +1783,7 @@ TEST_CASE("alive tab activity: unread dots, focus clearing, and persistent #351 
     CHECK(rebound.loss_tooltip.empty());
 }
 
-// ---- 4. Run Sparkline (Real MetricsStore DuckDB + Min-Max + NaN Gaps) -------
-
-TEST_CASE("alive run sparkline: queries real MetricsStore DuckDB, preserves spikes, and breaks on NaN") {
-    caliper_host::MetricsStore store;
-    REQUIRE(store.open(":memory:"));
-
-    const std::uint64_t run_id = store.begin_run("mnist", "run-spark-1");
-    REQUIRE(run_id != 0);
-    for (int s = 1; s <= 120; ++s) {
-        store.scalar(run_id, "accuracy", s, 0.5 + 0.004 * s);
-        store.scalar(run_id, "val/loss", s, 0.9 - 0.002 * s);
-        const double train_loss = (s == 120) ? 0.184 : (1.5 - 0.01 * s);
-        store.scalar(run_id, "train/loss", s, train_loss);
-    }
-
-    const SparklineModel from_id = build_run_sparkline_from_store(store, run_id, 64);
-    CHECK(from_id.has_data);
-    CHECK(from_id.tag == "train/loss");
-    CHECK(from_id.latest_step == 120);
-    CHECK(from_id.latest_value == doctest::Approx(0.184f));
-    CHECK(from_id.readout_text == "Loss 0.184");
-    CHECK(from_id.tooltip_text.find("train/loss") != std::string::npos);
-
-    const SparklineModel from_name = build_run_sparkline_from_store(store, "run-spark-1", 64);
-    CHECK(from_name.has_data);
-    CHECK(from_name.readout_text == "Loss 0.184");
-    store.close();
-
-    // Min-max downsampling preserves isolated spikes inside wide series.
-    std::vector<LossSample> wide;
-    wide.reserve(512);
-    for (int s = 0; s < 512; ++s) {
-        float v = 1.0f;
-        if (s == 251) v = 9.5f;   // narrow spike
-        if (s == 310) v = 0.05f;  // narrow trough
-        wide.push_back(LossSample{s, v});
-    }
-    const SparklineModel down = build_run_sparkline("train/loss", wide, 32);
-    REQUIRE(down.has_data);
-    bool saw_spike = false;
-    bool saw_trough = false;
-    for (const SparklineVertex& v : down.vertices) {
-        if (v.step == 251 && v.value == doctest::Approx(9.5f)) {
-            saw_spike = true;
-            CHECK(v.norm_y == doctest::Approx(1.0f));
-        }
-        if (v.step == 310 && v.value == doctest::Approx(0.05f)) {
-            saw_trough = true;
-            CHECK(v.norm_y == doctest::Approx(0.0f));
-        }
-    }
-    CHECK(saw_spike);
-    CHECK(saw_trough);
-
-    // NaN gaps emit segment_break = true (raw mode).
-    const float qnan = std::numeric_limits<float>::quiet_NaN();
-    const std::vector<LossSample> gapped = {
-        {1, 1.0f}, {2, 0.8f}, {3, qnan}, {4, qnan}, {5, 0.6f}, {6, 0.4f},
-    };
-    const SparklineModel raw_gap = build_run_sparkline("loss", gapped, 32);
-    REQUIRE(raw_gap.vertices.size() == 4);
-    CHECK_FALSE(raw_gap.vertices[0].segment_break);
-    CHECK_FALSE(raw_gap.vertices[1].segment_break);
-    CHECK(raw_gap.vertices[2].step == 5);
-    CHECK(raw_gap.vertices[2].segment_break);
-    CHECK_FALSE(raw_gap.vertices[3].segment_break);
-
-    // NaN gaps also break segments when downsampling (count > max_columns).
-    std::vector<LossSample> wide_gap;
-    for (int s = 0; s < 100; ++s) {
-        wide_gap.push_back(LossSample{s, (s >= 45 && s <= 55) ? qnan : (1.0f - 0.005f * s)});
-    }
-    const SparklineModel ds_gap = build_run_sparkline("loss", wide_gap, 20);
-    int break_count = 0;
-    for (const SparklineVertex& v : ds_gap.vertices) {
-        if (v.segment_break) ++break_count;
-    }
-    CHECK(break_count >= 1);
-
-    // Downsampling final bucket with spike, trough, and intermediate last sample preserves exact terminal vertex.
-    std::vector<LossSample> tail_series;
-    tail_series.reserve(40);
-    for (int s = 0; s < 35; ++s) {
-        tail_series.push_back(LossSample{s, 2.0f});
-    }
-    // Final bucket (count=40, max_columns=8 -> bucket 7 spans indices [35, 40)):
-    // high spike (35), low trough (36), intermediate values, ending at step 39 with value 1.25f.
-    tail_series.push_back(LossSample{35, 9.0f});
-    tail_series.push_back(LossSample{36, 0.1f});
-    tail_series.push_back(LossSample{37, 2.5f});
-    tail_series.push_back(LossSample{38, 1.8f});
-    tail_series.push_back(LossSample{39, 1.25f});
-    const SparklineModel tail_ds = build_run_sparkline("train/loss", tail_series, 8);
-    REQUIRE(tail_ds.has_data);
-    REQUIRE_FALSE(tail_ds.vertices.empty());
-    CHECK(tail_ds.latest_step == 39);
-    CHECK(tail_ds.latest_value == doctest::Approx(1.25f));
-    CHECK(tail_ds.vertices.back().step == tail_ds.latest_step);
-    CHECK(tail_ds.vertices.back().value == doctest::Approx(tail_ds.latest_value));
-    CHECK_FALSE(tail_ds.vertices.back().segment_break);
-
-    // If a NaN sits between the last bucket extremum and the final finite sample, terminal vertex breaks segment.
-    std::vector<LossSample> tail_nan_series = tail_series;
-    tail_nan_series[38].value = qnan;
-    const SparklineModel tail_nan_ds = build_run_sparkline("train/loss", tail_nan_series, 8);
-    REQUIRE(tail_nan_ds.has_data);
-    REQUIRE_FALSE(tail_nan_ds.vertices.empty());
-    CHECK(tail_nan_ds.vertices.back().step == 39);
-    CHECK(tail_nan_ds.vertices.back().value == doctest::Approx(1.25f));
-    CHECK(tail_nan_ds.vertices.back().segment_break);
-}
-
-// ---- 5. Agent Presence ------------------------------------------------------
+// ---- 4. Agent Presence ------------------------------------------------------
 
 TEST_CASE("alive agent presence: strict priority across PendingApproval, ChatItem, and ChatHeader") {
     using caliper_builder::CommandOrigin;
@@ -2030,7 +1917,7 @@ TEST_CASE("alive agent presence: strict priority across PendingApproval, ChatIte
     CHECK(summarize_agent_presence(hdr, {}).text == "Agent failed");
 }
 
-// ---- 6. Connection Pill -----------------------------------------------------
+// ---- 5. Connection Pill -----------------------------------------------------
 
 TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with host:port, and Mac Metal local") {
     // Endpoint host:port extractor strips scheme, path, query token, and userinfo.
@@ -2223,7 +2110,7 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     check_remote_unknown_clean(pill);
 }
 
-// ---- 7. Launch Log + Real Python Subprocess Integration ---------------------
+// ---- 6. Launch Log + Real Python Subprocess Integration ---------------------
 
 TEST_CASE("alive launch log: M27 TSV parsing, incremental file polling, Details toggle, and Python _launch_stages") {
     const fs::path tmp = fresh_test_dir("launch-log");
@@ -2482,7 +2369,7 @@ TEST_CASE("alive launch log: unsigned thread ID, first checkpoint, chunked polli
     CHECK(entry.elapsed_seconds(0) == doctest::Approx(0.0));
 }
 
-// ---- 8. View Loading Reason Lines -------------------------------------------
+// ---- 7. View Loading Reason Lines -------------------------------------------
 
 TEST_CASE("alive reason lines: real integer counts, indeterminate fallback, and all-at-once reveal") {
     ReasonLineInput in;
@@ -2563,7 +2450,7 @@ TEST_CASE("alive reason lines: real integer counts, indeterminate fallback, and 
     CHECK(g.indeterminate());
 }
 
-// ---- 9. Headless Dear ImGui Render + Click Interaction + Zero ImGui Errors --
+// ---- 8. Headless Dear ImGui Render + Click Interaction + Zero ImGui Errors --
 
 TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details, clickable status bar, and zero errors") {
     HeadlessImGuiHarness ui;
@@ -2596,9 +2483,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     tab_loss.has_snapshot_loss = true;
     tab_loss.lost_events = 3;
     tab_loss.loss_tooltip = "3 snapshots lost on Stroke Grid (step 142)";
-
-    const std::vector<LossSample> samples = {{1, 1.4f}, {2, 0.9f}, {3, 0.4f}, {4, 0.184f}};
-    const SparklineModel spark = build_run_sparkline("train/loss", samples, 64);
 
     AgentPresenceSnapshot presence;
     presence.kind = AgentActivityKind::waiting_approval;
@@ -2636,7 +2520,7 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     r_ready.compiled_pieces = 3;
     const ViewGateStatus ready_gate = evaluate_view_reason(r_ready);
 
-    ImRect r_hb, r_fresh_hdr, r_fresh_inline, r_tab1, r_tab2, r_spark, r_pres, r_pill;
+    ImRect r_hb, r_fresh_hdr, r_fresh_inline, r_tab1, r_tab2, r_pres, r_pill;
     ImRect r_log_bar, r_details_btn, r_close_btn, r_cover, r_indet_cover, r_ready_cover;
     bool tab_clicked = false;
     bool hb_clicked = false;
@@ -2655,7 +2539,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         ImGui::SameLine(0.0f, 0.0f);
         r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", tab_loss);
         draw_tab_activity_marks_after_label(r_tab2, r_tab2.Min.x + 80.0f, tab_loss, 1.0f);
-        r_spark = draw_run_sparkline(spark);
         r_pres = draw_agent_presence(presence);
         r_pill = draw_connection_pill(pill);
         r_log_bar = draw_launch_log(log, now_ns, 640.0f, &r_details_btn, &r_close_btn);
@@ -2678,7 +2561,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     CHECK(r_fresh_hdr.GetWidth() > 0.0f);
     CHECK(r_tab1.GetWidth() > 0.0f);
     CHECK(r_tab2.GetWidth() > 0.0f);
-    CHECK(r_spark.GetWidth() > 96.0f);
     CHECK(r_pres.GetWidth() > 0.0f);
     CHECK(r_pill.GetWidth() > 0.0f);
     CHECK(r_log_bar.GetWidth() == doctest::Approx(640.0f));

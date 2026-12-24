@@ -1,4 +1,5 @@
 #include <core/commands/registry.h>
+#include <core/commands/command_table.h>
 #include <core/commands/queue.h>
 #include <core/commands/schema.h>
 
@@ -25,64 +26,6 @@ struct HandlerScope {
     HandlerScope() { g_in_handler = true; }
     ~HandlerScope() { g_in_handler = previous; }
 };
-
-const char* kStepSummarySchema = R"json({
-  "type": "object", "additionalProperties": false,
-  "required": ["id", "label", "count", "group", "origin", "at"],
-  "properties": {
-    "id": {"type": "integer", "description": "The step's number; each new step gets a higher one."},
-    "label": {"type": "string", "description": "The name of the step's first command, such as panel.patch."},
-    "count": {"type": "integer", "description": "How many commands the step holds, merged ones included."},
-    "group": {"type": ["string", "null"], "description": "The group the step's commands were sent with, or null."},
-    "origin": {"type": "string", "enum": ["ui", "builder", "agent", "mcp", "api"],
-               "description": "Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API."},
-    "at": {"type": "string", "description": "The UTC time of the step's newest command, in ISO 8601."}}})json";
-
-json move_result_schema(const char* verb) {
-    json s = json::parse(R"json({
-      "type": "object", "additionalProperties": false, "required": ["steps", "can_undo", "can_redo"],
-      "properties": {
-        "steps": {"type": "array", "description": ""},
-        "can_undo": {"type": "boolean", "description": "Whether a step is left to undo."},
-        "can_redo": {"type": "boolean", "description": "Whether a step is left to redo."}}})json");
-    s["properties"]["steps"]["description"] = std::string("One summary for each step ") + verb + ", in the order " +
-                                              verb + ".";
-    s["properties"]["steps"]["items"] = json::parse(kStepSummarySchema);
-    return s;
-}
-
-CommandDescriptor make_history(const char* name, const char* brief, const char* summary, json args, json result,
-                               json example, bool mutates) {
-    CommandDescriptor d;
-    d.agents = !mutates;  // undo and redo are the person's; the list is everyone's
-    d.name = name;
-    d.brief = brief;
-    d.summary = summary;
-    d.args = std::move(args);
-    d.result = std::move(result);
-    d.examples = {std::move(example)};
-    d.mutates = mutates;
-    d.destructive = false;
-    d.frame_thread = true;
-    // Moving the history changes the workspace; listing it reads.
-    d.effect = mutates ? CommandEffect::change : CommandEffect::read;
-    if (mutates) {
-        // A step with a loader record or a saved instrument record replays
-        // with SQL or file access, which the session sequence does not do.
-        d.job = JobUse::by_step;
-        // The result has one of two forms. The immediate form has the three
-        // fields of the move. The receipt has only the job ID, and the end
-        // event of that job carries the move in the job_result schema.
-        d.job_result = d.result;
-        d.result = {{"oneOf", {d.job_result, job_receipt_schema()}}};
-        d.summary += " When a step holds a loader change or a saved instrument change, the command returns only a "
-                     "job ID. Follow the job events with events.wait, and the end event carries the result. Until "
-                     "that end, each command that changes the workspace gets command.busy. The command does not "
-                     "wait for an open job: when a job holds the history, the loader store or the workspace files "
-                     "that the steps need, it gets command.busy.";
-    }
-    return d;
-}
 
 // The fault of a handler that starts a job where the caller gets its result in
 // this turn: a row with an immediate result, or a follow-up of a command.
@@ -126,46 +69,9 @@ json pending_approval_to_json(const PendingApproval& p) {
 }
 
 std::vector<CommandDescriptor> history_command_descriptors() {
-    const json steps_arg_schema = json::parse(R"json({
-      "type": "object", "additionalProperties": false, "required": [],
-      "properties": {"steps": {"type": "integer", "minimum": 1, "maximum": 100, "default": 1,
-                               "description": "How many steps to move, from 1 to 100; 1 when absent."}}})json");
     std::vector<CommandDescriptor> out;
-    out.push_back(make_history(
-        "history.undo",
-        "Reverts one or more recent workspace steps from the session undo stack.",
-        "Undoes the most recent change to the workspace, or the given number of steps. A step is one command, "
-        "several commands sent with the same group, or a run of commands merged by a merge key, such as a slider "
-        "drag. Undo restores the open blueprint and the saved loader recipes; it does not undo saving an instrument or "
-        "running a loader. Undo is the person's tool: the app's UI, the builder and programs over Caliper API "
-        "may undo, and an agent may not; an agent takes back a change with an edit. history.list shows the "
-        "steps first.",
-        steps_arg_schema, move_result_schema("undone"), json{{"steps", 1}}, true));
-    out.push_back(make_history(
-        "history.redo",
-        "Reapplies one or more recently undone workspace steps from the redo stack.",
-        "Redoes the step that was undone most recently, or the given number of steps. Any new change to the "
-        "workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo.",
-        steps_arg_schema, move_result_schema("redone"), json{{"steps", 1}}, true));
-    json list_args = json::parse(R"json({
-      "type": "object", "additionalProperties": false, "required": [],
-      "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50,
-                               "description": "The most steps to list on each stack, from 1 to 200; 50 when absent."}}})json");
-    json list_result = json::parse(R"json({
-      "type": "object", "additionalProperties": false, "required": ["undo", "redo", "can_undo", "can_redo"],
-      "properties": {
-        "undo": {"type": "array", "description": "The steps that history.undo would undo, newest first."},
-        "redo": {"type": "array", "description": "The steps that history.redo would redo, the next one first."},
-        "can_undo": {"type": "boolean", "description": "Whether a step is left to undo."},
-        "can_redo": {"type": "boolean", "description": "Whether a step is left to redo."}}})json");
-    list_result["properties"]["undo"]["items"] = json::parse(kStepSummarySchema);
-    list_result["properties"]["redo"]["items"] = json::parse(kStepSummarySchema);
-    out.push_back(make_history(
-        "history.list",
-        "Lists recent undo and redo steps with their commands, groups, origins, and timestamps.",
-        "Lists the steps that can be undone and redone, newest first, with the command that began each step, how "
-        "many commands it holds, its group, who sent it and when. It changes nothing.",
-        list_args, list_result, json{{"limit", 20}}, false));
+    for (const char* name : {"history.undo", "history.redo", "history.list"})
+        if (const CommandDescriptor* d = find_command_descriptor(name)) out.push_back(*d);
     return out;
 }
 
@@ -321,6 +227,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     // Decision and publication share the registry lock. Keep the answers
     // for every card that can close in one batch.
+    approvals_.reset();
     answers_.push_back({card.approval, CommandOwner(card.invocation), result});
     while (answers_.size() > options_.max_pending) answers_.pop_front();
     return result;
@@ -378,6 +285,21 @@ std::vector<PendingApproval> CommandRegistry::pending_approvals() const {
                                       p.requested_at, p.content.review});
     }
     return out;
+}
+
+std::shared_ptr<const ApprovalList> CommandRegistry::approval_snapshot() const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (approvals_) return approvals_;
+    auto list = std::make_shared<ApprovalList>();
+    list->pending = pending_approvals();
+    for (const auto& answer : answers_) {
+        auto& status = list->decisions[answer.id];
+        status.ok = answer.result.ok;
+        status.error = answer.result.error;
+        status.approval = answer.result.approval;
+    }
+    approvals_ = std::move(list);
+    return approvals_;
 }
 
 void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo) {
@@ -540,7 +462,10 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
 }
 
 CommandResult CommandRegistry::invoke(CommandInvocation inv) {
-    return queue_ ? queue_->invoke(std::move(inv)) : dispatch(std::move(inv));
+    if (queue_) return queue_->invoke(std::move(inv));
+    // Without a queue, nothing has read a former name yet.
+    inv.name = std::string(current_command_name(inv.name));
+    return dispatch(std::move(inv));
 }
 
 CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
@@ -656,6 +581,7 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
         inv.id, Error(caliper_codes::kCommandNeedsApproval,
                       inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
+    approvals_.reset();
     pending_.push_back(std::move(parked));
     if (observer_) pending_.back().publication = observer_(r.approval, inv);
     return r;
@@ -690,6 +616,7 @@ CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id,
                                       Error(caliper_codes::kCommandWrongThread,
                                             it->invocation.name + " runs only on the app's frame thread.", "name"));
     Parked parked = std::move(*it);
+    approvals_.reset();
     pending_.erase(it);
     const Entry& entry = cmd->second;
     bool holds = true;
@@ -750,6 +677,7 @@ CommandResult CommandRegistry::decide(const std::string& approval_id, ApprovalSt
         return CommandResult::failure(
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     Parked parked = std::move(*it);
+    approvals_.reset();
     pending_.erase(it);
     // Only a refusal by the person enters the journal. A cancellation does
     // not decide the permission or apply any part of the command.
@@ -877,11 +805,46 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
         result.deferred = std::move(out.deferred);
     }
     const auto& schema = entry.descriptor.job_result.is_null() ? entry.descriptor.result : entry.descriptor.job_result;
-    if (result.ok && options_.check_results)
-        if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+    if (result.ok && options_.check_results) {
+        if (result.deferred) {
+            // Validation belongs to the writer too. A drain must never encode a frame.
+            struct Checked final : DeferredResult {
+                std::shared_ptr<const DeferredResult> source;
+                json schema;
+
+                bool ready() const override { return source->ready(); }
+                void cancel() const override { source->cancel(); }
+                std::optional<json> try_write(Error& error) const override {
+                    auto value = source->try_write(error);
+                    if (value) check(*value, error);
+                    return value;
+                }
+                json write(Error& error) const override {
+                    auto value = source->write(error);
+                    check(value, error);
+                    return value;
+                }
+                std::string write_text(Error& error) const override {
+                    auto text = source->write_text(error);
+                    if (!error) check(json::parse(text), error);
+                    return text;
+                }
+                void check(const json& value, Error& error) const {
+                    if (!error) {
+                        error = validate_command_value(schema, value, "result");
+                        if (error) error.code = caliper_codes::kCommandInvalidResult;
+                    }
+                }
+            };
+            auto checked = std::make_shared<Checked>();
+            checked->source = std::move(result.deferred);
+            checked->schema = schema;
+            result.deferred = std::move(checked);
+        } else if (Error err = validate_command_value(schema, result.result(), "result")) {
             err.code = caliper_codes::kCommandInvalidResult;
             return CommandResult::failure(inv.id, err);
         }
+    }
     return result;
 }
 
@@ -1196,6 +1159,12 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
 CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, const Entry& entry, bool undo,
                                                 const std::vector<std::uint64_t>& expected) {
     const auto& stack = undo ? history_.undo_stack() : history_.redo_stack();
+    if ((inv.expected_history_step && (stack.empty() || stack.back().id != *inv.expected_history_step)) ||
+        (!inv.expected_history_group.empty() &&
+         (stack.empty() || stack.back().origin != inv.origin || stack.back().group != inv.expected_history_group ||
+          stack.back().count() != 1)))
+        return CommandResult::failure(inv.id, Error(caliper_codes::kHistoryConflict,
+                                                   "The change is no longer the last one."));
     // An approved history command checks that the steps it was approved for
     // are still the ones on top.
     for (std::size_t i = 0; i < expected.size(); ++i)
@@ -1224,7 +1193,7 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
     }
     const auto checked = [this, schema = entry.descriptor.job_result](CommandResult result) {
         if (result.ok && options_.check_results)
-            if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+            if (Error err = validate_command_value(schema, result.result(), "result")) {
                 err.code = caliper_codes::kCommandInvalidResult;
                 return CommandResult::failure(result.id, err);
             }
@@ -1249,7 +1218,7 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
             std::lock_guard<std::recursive_mutex> lock(mutex_);
             CommandResult result;
             if (JobLeg leg = advance_move(*move, &control, fault, result)) return {std::move(leg), {}};
-            return {{}, result.ok ? CommandOutput::ok(std::move(result.result)) : CommandOutput::fail(result.error)};
+            return {{}, result.ok ? CommandOutput::ok(result.result()) : CommandOutput::fail(result.error)};
         });
     return out.start([this, move, checked](CommandOutput reply) {
         std::lock_guard<std::recursive_mutex> lock(mutex_);

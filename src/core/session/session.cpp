@@ -57,23 +57,25 @@ std::shared_ptr<SessionHost> Session::Impl::current_host() const {
     return host;
 }
 
+blueprint::ResolvedSource FrameCatalog::source(const CatalogEntry& e) {
+    blueprint::ResolvedSource r;
+    r.kind = catalog_kind_name(e.kind);
+    if (e.columns) {
+        r.columns.emplace();
+        for (const auto& c : *e.columns) r.columns->push_back({c.name, c.type});
+    }
+    if (e.dtype) r.dtype = catalog_dtype_name(*e.dtype);
+    r.shape = e.shape;
+    r.wire = e.wire;
+    return r;
+}
+
 blueprint::SourceResolver Session::Impl::resolver() const {
     const Catalog* cat = catalog.get();
     return [cat](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
         CatalogDescribeResult d = cat->describe(id);
         if (d.error || !d.entry) return std::nullopt;
-        const CatalogEntry& e = *d.entry;
-        blueprint::ResolvedSource r;
-        r.kind = catalog_kind_name(e.kind);
-        if (e.columns) {
-            std::vector<blueprint::ResolvedColumn> cols;
-            for (const auto& c : *e.columns) cols.push_back({c.name, c.type});
-            r.columns = std::move(cols);
-        }
-        if (e.dtype) r.dtype = catalog_dtype_name(*e.dtype);
-        r.shape = e.shape;
-        r.wire = e.wire;
-        return r;
+        return FrameCatalog::source(*d.entry);
     };
 }
 
@@ -382,7 +384,8 @@ CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
                           workspace};
     const std::string& n = ctx.invocation.name;
     if (n == "state.set" || n == "state.get" || n == "control.set") return state_command(ctx, ic);
-    if (n == "selection.set" || n == "selection.get") return selection_command(ctx, ic);
+    if (n == "selection.set" || n == "selection.input" || n == "selection.get" || n == "annotation.pick")
+        return selection_command(ctx, ic);
     return cursor_command(ctx, ic);
 }
 
@@ -549,8 +552,8 @@ void Session::Impl::bind_all() {
                              "entity.remove", "annotation.set", "annotation.remove", "camera.save"})
         bind(name, &Impl::blueprint_edit);
     // The session state of instruments (design/instrument-interface.md).
-    for (const char* name : {"state.set", "state.get", "control.set", "selection.set", "selection.get", "cursor.get",
-                             "cursor.set", "cursor.step"})
+    for (const char* name : {"state.set", "state.get", "control.set", "annotation.pick", "selection.input", "selection.set",
+                             "selection.get", "cursor.get", "cursor.set", "cursor.step"})
         bind(name, &Impl::interactive_cmd);
     // The programs and interventions (design/gpu-programs.md).
     bind("program.status", &Impl::program_cmd);
@@ -636,7 +639,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             return out;
         }
         im.provider = std::make_shared<LoaderCatalogProvider>(*im.store);
-        im.catalog = std::make_unique<Catalog>();
+        im.catalog = std::make_shared<Catalog>();
         if (Error e = im.catalog->add_provider("loaders", im.provider, 10)) {
             out.error = e;
             return out;
@@ -721,6 +724,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             }});
         // The jobs give the first three close steps. The session states its own end.
         im.queue->close_steps().ended = [raw](const DrainToken&, const End& end) {
+            raw->end_page_updates();
             raw->events->push(session_end_event(end));
         };
         im.registry->bind("session.close", [raw](const CommandContext& ctx) {
@@ -766,15 +770,6 @@ bool Session::history_job_open() const {
     // A shared claim conflicts only with the exclusive claim of a history job.
     return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
 }
-std::optional<CommandResult> Session::job_end(std::uint64_t job) {
-    const auto records = impl_->events->snapshot({{EventKind::job}, {}, job}).events;
-    // The tray drops the record of a finished job when a client clears it.
-    if (records.empty())
-        return CommandResult::failure({}, Error(caliper_codes::kCommandFailed, "The record of the job is gone.",
-                                                "job " + std::to_string(job)));
-    if (!records.back().end) return std::nullopt;
-    return *records.back().end;
-}
 void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
 void Session::set_run_control(RunControl* control) {
@@ -800,6 +795,24 @@ void Session::set_draw_host(DrawStatusHost* host) {
     impl_->queue->check_sequence();
     impl_->draw_host.store(host);
 }
+std::shared_ptr<const FrameSnapshot> Session::publish_frame(double playback_seconds) {
+    impl_->queue->check_sequence();
+    if (playback_seconds > 0) {
+        impl_->history.tick(playback_seconds);
+        impl_->values.set_cursor(impl_->history.cursor());
+    }
+    return impl_->publish_frame();
+}
+
+std::shared_ptr<const FrameSnapshot> Session::window_frame() {
+    return impl_->queue->can_follow_job() ? publish_frame() : frame_snapshot();
+}
+
+std::shared_ptr<const FrameSnapshot> Session::frame_snapshot() const {
+    impl_->queue->check_sequence();
+    return impl_->published;
+}
+
 void Session::set_page_run_transition(PageRunTransition transition, std::string failure) {
     impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->page_run_mutex);
@@ -807,10 +820,22 @@ void Session::set_page_run_transition(PageRunTransition transition, std::string 
     impl_->page_run_failure = std::move(failure);
 }
 
-void Session::set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices) {
+void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error) {
     impl_->queue->check_sequence();
-    impl_->page_notices = std::move(notices);
+    const auto& frame = impl_->published;
+    if (!frame || !frame->page || error.code == caliper_codes::kCommandNeedsApproval) return;
+    impl_->queue->post_reply([im = impl_.get(), panel, command, error, document = frame->blueprint->document,
+                              run = frame->page->run, attachment = frame->page->run_attachment] {
+        if (im->notice_document != document || im->notice_run != run || im->notice_attachment != attachment)
+            im->page_notices.clear();
+        im->notice_document = document;
+        im->notice_run = run;
+        im->notice_attachment = attachment;
+        if (error) im->page_notices[panel] = {command, error};
+        else im->page_notices.erase(panel);
+    });
 }
+
 DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
 void Session::reconcile_hosts() {
     impl_->queue->check_sequence();

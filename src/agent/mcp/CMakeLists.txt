@@ -43,7 +43,7 @@ target_link_libraries(caliper_builder_mcp PUBLIC caliper_builder_commands nlohma
                       PRIVATE caliper_builder_programs)
 target_compile_features(caliper_builder_mcp PUBLIC cxx_std_17)
 # The layers above include only these headers (tools/boundaries/includes/deps.py).
-set_target_properties(caliper_builder_mcp PROPERTIES PUBLIC_HEADER "loopback_http.h")
+set_target_properties(caliper_builder_mcp PROPERTIES PUBLIC_HEADER "app_client.h;loopback_http.h")
 target_compile_definitions(caliper_builder_mcp PRIVATE CALIPER_MCP_VERSION="0.1.0")
 
 add_executable(caliper-mcp main.cpp)
@@ -86,7 +86,7 @@ if(BUILD_TESTS)
     if(NOT WIN32)
         set(CALIPER_BUILDER_TEST_APP "" CACHE FILEPATH
             "A caliper executable for the end-to-end test of caliper-mcp; empty skips it")
-        caliper_builder_add_tests(mcp_app SOURCES tests/test_app_e2e.cpp LIBS caliper_builder_mcp caliper_builder_acp)
+        caliper_builder_add_tests(mcp_app APP SOURCES tests/test_app_e2e.cpp LIBS caliper_builder_mcp caliper_builder_acp)
         add_dependencies(caliper_builder_mcp_app_tests caliper-mcp)
         target_include_directories(caliper_builder_mcp_app_tests SYSTEM PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/stb")

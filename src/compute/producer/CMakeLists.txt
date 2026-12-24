@@ -93,3 +93,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
         endif()
     endif()
 endif()
+
+# Append the headless label after the device configuration sets its labels.
+if(TARGET caliper_producer_tests)
+    caliper_headless_test(caliper_producer_tests KEEP_MAC)
+endif()

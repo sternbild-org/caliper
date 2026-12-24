@@ -137,26 +137,14 @@ public:
         ++version_;
     }
 
-    cb::CommandResult run(cb::CommandInvocation inv) override {
-        if (inv.name == "catalog.list") {
-            cb::CommandResult r;
-            r.ok = true;
-            r.result = {{"entries", json::array()}, {"truncated", false}};
-            return r;
-        }
-        ++mutating_calls;
-        cb::CommandResult r;
-        r.ok = false;
-        r.error = cb::Error("test.readonly", "Read-only port refused command " + inv.name, "");
-        return r;
+    std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+        return submit(std::move(edits.front()));   // This port refuses all edits.
     }
-
     std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
         std::promise<cb::CommandResult> p;
         cb::CommandResult r;
         if (inv.name == "piece.list") {
-            r.ok = true;
-            r.result = piece_list_result_;
+            r = cb::CommandResult::success(inv.id, piece_list_result_);
         } else {
             ++mutating_calls;
             r.ok = false;
@@ -168,7 +156,6 @@ public:
 
     std::optional<cb::OpenBlueprint> open_blueprint() const override { return open_; }
     blueprint::SourceResolver resolver() const override { return {}; }
-    uint64_t catalog_revision() const override { return 1; }
     uint64_t version() const override { return version_; }
     bool can_undo() const override { return false; }
     bool can_redo() const override { return false; }
@@ -1504,7 +1491,7 @@ SessionGraphRig open_session_rig(const std::string& name, bool with_mnist_pieces
                                        rig.data + "/bad_i32.safetensors"}},
                                      {"run", true}});
         REQUIRE_MESSAGE(imp.ok, imp.error.code << ": " << imp.error.message);
-        REQUIRE(imp.result["refused"].empty());
+        REQUIRE(imp.result()["refused"].empty());
     }
 
     BuilderPane::Options po;
