@@ -104,13 +104,13 @@ The `macos-release` and `windows` jobs in `.github/workflows/build.yml` use thes
 2. Restore the shared LibTorch cache at `~/.cache/caliper/libtorch` and initialize `sccache`.
 3. Configure with `cmake --preset release`, `sccache` launchers, and external probe directories (`CALIPER_SDK_PROBE_DIR`, `CALIPER_EMBED_PROBE_DIR`, `CALIPER_CPP_PROBE_DIR`).
 4. Build with `cmake --build --preset release --parallel`. The core build compiles no instruments.
-5. Run CTest with `-LE '^(nightly|manual)$'`.
+5. Run CTest with `-LE '^(long|manual)$'`.
 6. Upload `Testing/Temporary/LastTest.log` on failure.
 7. Run the `sdk-instruments` action. It installs Caliper SDK and builds `examples/hello_world`. If the SDK includes LibTorch and the MNIST project exists, it also builds `examples/mnist`. The same script uses `caliper new demo-starter` and checks the new instrument against the installed SDK. The job requires its fixture test.
 
 The `macos-debug` job builds the full `debug` preset because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow. The tests use the release build, thus the debug job runs no test and runs beside the `macos-release` job. Windows and macOS test the same merge commit.
 
-The `macos-long` job runs the CTest entries with the label `nightly` and the browser cases with the tag `@nightly`. It has the configure step and the release build of `macos-release`. Thus it reads the same compiler archive, and it saves none. One CTest step runs the entries with `-L '^nightly$'`. The pixel comparison step then runs `caliper_draw_parity_dashboard_app` and `caliper_ui_parity_app`, because the browser cases read their output. Two more steps run the browser cases that need only the module. The first step uses SwiftShader, and the second step uses the GPU of the machine.
+The `macos-long` job runs the CTest entries with the label `long` and the browser cases with the tag `@long`. It has the configure step and the release build of `macos-release`. Thus it reads the same compiler archive, and it saves none. One CTest step runs the entries with `-L '^long$'`. The pixel comparison step then runs `caliper_draw_parity_dashboard_app` and `caliper_ui_parity_app`, because the browser cases read their output. Two more steps run the browser cases that need only the module. The first step uses SwiftShader, and the second step uses the GPU of the machine.
 
 Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs the cases without the tag, and both of its projects have such cases. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
 

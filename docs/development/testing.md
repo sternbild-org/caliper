@@ -134,18 +134,18 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 A pull request, a merge group and a push to `main` run the same tests. This set of tests is the merge run. The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
 
-The CTest label `nightly` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
+The CTest label `long` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
 
-A mixed doctest binary has a separate CTest entry, which selects the cases in the `nightly` test suite. The other behavior cases remain in the original entry. Mock clock tests and tests of product resource limits do not have the label, because they check deterministic behavior. The `macos-release` job supplies the app path to `builder_mcp_app`.
+A mixed doctest binary has a separate CTest entry, which selects the cases in the `long` test suite. The other behavior cases remain in the original entry. Mock clock tests and tests of product resource limits do not have the label, because they check deterministic behavior. The `macos-release` job supplies the app path to `builder_mcp_app`.
 
 Run either selection with these commands:
 
 ```sh
-ctest --test-dir cmake-build-release -LE '^(nightly|manual)$' --output-on-failure
-ctest --test-dir cmake-build-release -L '^nightly$' --output-on-failure --no-tests=error
+ctest --test-dir cmake-build-release -LE '^(long|manual)$' --output-on-failure
+ctest --test-dir cmake-build-release -L '^long$' --output-on-failure --no-tests=error
 ```
 
-Playwright uses the `@nightly` tag for the same separation. The `views` job of the web workflow runs the cases without the tag (`--grep-invert @nightly`) in headless Chromium with the `swiftshader` and `canvas2d` projects. The `macos-long` job runs each case with the tag (`--grep @nightly`).
+Playwright uses the `@long` tag for the same separation. The `views` job of the web workflow runs the cases without the tag (`--grep-invert @long`) in headless Chromium with the `swiftshader` and `canvas2d` projects. The `macos-long` job runs each case with the tag (`--grep @long`).
 
 The jobs `macos-release` and `macos-long` each write the native interpretation fixtures and supply the WebAssembly views. The layout, hover, and selection checks run in `macos-release`. The web workflow runs `session_page_startup.spec.ts` on SwiftShader. This test starts the page 40 times at device scale 2.
 
@@ -165,7 +165,7 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The sanitizer jobs exclude the `nightly`, `manual`, `acceptance`, `slow` and `soak` labels.
+The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The sanitizer jobs exclude the `long`, `manual`, `acceptance`, `slow` and `soak` labels.
 
 On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
 
@@ -298,7 +298,7 @@ The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub sc
 
 The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
 
-Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE nightly` to exclude the nightly cases. Use `-R` with a suite name to select one module.
+Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE '^long$'` to exclude the long cases. Use `-R` with a suite name to select one module.
 
 The device cases have separate entries. The CPU entries exclude the doctest suite `gpu`. The entries `caliper_platform_tests_gpu` and `caliper_audio_wire_tests_gpu` hold the GPU lock. The audio case requires the POSIX live client.
 

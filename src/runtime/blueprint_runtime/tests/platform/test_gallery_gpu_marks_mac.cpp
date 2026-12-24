@@ -65,7 +65,7 @@ void save_gallery(const fs::path& path, const std::vector<std::uint8_t>& image) 
 }
 }
 
-TEST_CASE("GPU mark gallery selects occluded million-point rows in both views on the gesture frame" * doctest::test_suite("gpu_nightly")) {
+TEST_CASE("GPU mark gallery selects occluded million-point rows in both views on the gesture frame" * doctest::test_suite("gpu_long")) {
     Pool pool;
     auto* offscreen = canvas();
     if (!offscreen) return;
@@ -713,7 +713,7 @@ end }
     offscreen->with_context([&] { runtime.reset(); ImGui::GetIO().ConfigInputTrickleEventQueue = prior_trickle; });
 }
 
-TEST_CASE("GPU custom position opt-in preserves hover and click without a position function" * doctest::test_suite("gpu_nightly")) {
+TEST_CASE("GPU custom position opt-in preserves hover and click without a position function" * doctest::test_suite("gpu_long")) {
     Pool pool;
     auto* offscreen = canvas();
     if (!offscreen) return;

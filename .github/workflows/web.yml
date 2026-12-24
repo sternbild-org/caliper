@@ -177,8 +177,8 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/swiftshader
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          # The job macos-long of the Build workflow runs the cases with the tag @nightly.
-          npm run test:browser --workspaces -- --grep-invert @nightly --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
+          # The job macos-long of the Build workflow runs the cases with the tag @long.
+          npm run test:browser --workspaces -- --grep-invert @long --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
       - name: Test the web package on Canvas 2D
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:
@@ -186,7 +186,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/canvas2d
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          npm run test:browser --workspaces -- --grep-invert @nightly --project=canvas2d --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/canvas2d
+          npm run test:browser --workspaces -- --grep-invert @long --project=canvas2d --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/canvas2d
       # A test failure does not affect the bundle inputs. !cancelled() allows the comparison
       # after a failure but respects cancellation. --no-install requires a successful npm ci at the root.
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}

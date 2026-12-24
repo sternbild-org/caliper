@@ -102,7 +102,7 @@ BLUEPRINT_LABEL='^blueprint_runtime$'
 # The owner of a module with threads adds its label here.
 STRESS_LABELS='^(live|live_session)$'
 # CMake adds linux_sanitizer only in the Mac platform build.
-SKIP_LABELS='^(nightly|manual|acceptance|slow|soak|linux_sanitizer)$'
+SKIP_LABELS='^(long|manual|acceptance|slow|soak|linux_sanitizer)$'
 SKIP_TESTS='^(builder_agent_py|caliper_cpp_install)$'
 LOG=$B/sanitize-ctest-$STEP.log
 JUNIT=$W/$B/sanitize-junit-$STEP.xml

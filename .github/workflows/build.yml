@@ -130,13 +130,13 @@ jobs:
       # job lists them as not run, never as passed; a lane
       # that must have a GPU sets CALIPER_REQUIRE_GPU=1 to turn them into
       # failures. builder_agent_py and the acceptance tests below run in their own steps.
-      # The job macos-long runs the entries with the label nightly.
+      # The job macos-long runs the entries with the label long.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Run CTest in parallel
         run: |
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(nightly|manual)$' \
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(long|manual)$' \
             -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
       - if: failure()
         uses: actions/upload-artifact@v7
@@ -178,7 +178,7 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/builder-agent-py.log"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(nightly|manual)$' --output-on-failure -V | tee "$log"
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(long|manual)$' --output-on-failure -V | tee "$log"
           if grep -q "builder_agent_py skipped" "$log"; then
             echo "::error::Builder agent Python tests: SKIPPED (CI setup error)"
             exit 1
@@ -478,7 +478,7 @@ jobs:
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
           CALIPER_REQUIRE_PARITY_APP: '1'
           PLAYWRIGHT_HTML_OPEN: never
-        run: npx playwright test --project=swiftshader --grep-invert @nightly --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
+        run: npx playwright test --project=swiftshader --grep-invert @long --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
       # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
       # never as passed. The job's result does not change.
       - &mac-ctest-summary
@@ -549,7 +549,7 @@ jobs:
         with:
           mode: save
 
-  # The entries with the label nightly and the browser cases with the tag @nightly take many minutes. They run
+  # The CTest entries with the label long and the browser cases with the tag @long take many minutes. They run
   # beside macos-release from the same objects.
   macos-long:
     permissions:
@@ -583,7 +583,7 @@ jobs:
         run: |
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^nightly$' \
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^long$' \
             -E '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$'
       - if: failure()
         uses: actions/upload-artifact@v7
@@ -653,7 +653,7 @@ jobs:
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DRAW_PARITY_DIR="$out" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
           CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
+            npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
           grep -q "draw parity: ok" "$log"
           grep -q "live tower:" "$log"
           grep -q "head_pattern: interior" "$log"
@@ -687,7 +687,7 @@ jobs:
           dlog="$RUNNER_TEMP/dashboard-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DASHBOARD_PARITY_DIR="$dash" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/session_page_parity.spec.ts | tee "$dlog"
+            npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/session_page_parity.spec.ts | tee "$dlog"
           # Require both dashboard cases and the single interface case, plus each stage marker.
           grep -q "2 passed" "$dlog"
           grep -Fq "dashboard: interior" "$dlog"
@@ -701,7 +701,7 @@ jobs:
           ulog="$RUNNER_TEMP/ui-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_UI_PARITY_DIR="$uipar" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/session_ui_parity.spec.ts | tee "$ulog"
+            npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/session_ui_parity.spec.ts | tee "$ulog"
           grep -q "1 passed" "$ulog"
           for stage in healthy_before healthy_after error_card interaction_before interaction_after vector_before vector_after; do
             grep -Fq "ui parity: interior $stage," "$ulog"
@@ -756,12 +756,12 @@ jobs:
         env: &long-cases-env
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
           CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
-        run: npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/gpu_marks.spec.ts test/wasm.spec.ts
+        run: npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/gpu_marks.spec.ts test/wasm.spec.ts
       - name: Long Browser Cases on the GPU
         if: *long-cases
         working-directory: web
         env: *long-cases-env
-        run: npx playwright test --project=webgpu --grep @nightly --reporter=list,./check-results.mjs test/wasm.spec.ts
+        run: npx playwright test --project=webgpu --grep @long --reporter=list,./check-results.mjs test/wasm.spec.ts
       - *mac-ctest-summary
       - run: python3 tools/check_reach.py record cmake-build-release
       - *inventory
@@ -858,9 +858,9 @@ jobs:
       - run: cmake --build --preset release --parallel
         id: build
       - name: Run CTest Lane
-        # The entries with the label nightly run on the Mac (macos-long).
+        # The entries with the label long run on the Mac (macos-long).
         run: >-
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(nightly|manual)$'
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(long|manual)$'
       - if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
