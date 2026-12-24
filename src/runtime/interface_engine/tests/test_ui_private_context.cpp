@@ -6,6 +6,7 @@
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_input.h"
+#include "runtime/interface_engine/ui_live.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
@@ -2593,10 +2594,11 @@ end }
 
 TEST_CASE("ui_piece: a panel shows its waiting state alone when its data is gone") {
     using namespace caliper_ui;
-    for (const auto mode : {UiPanelHost::Mode::Synchronous, UiPanelHost::Mode::Live}) {
-        CAPTURE(mode == UiPanelHost::Mode::Live);
+    enum class Panel { Page, Live, Linked };
+    for (const auto panel : {Panel::Page, Panel::Live, Panel::Linked}) {
+        CAPTURE(static_cast<int>(panel));
         PanelSurface surface;
-        UiPanelHost host{mode};
+        UiPanelHost host{panel == Panel::Page ? UiPanelHost::Mode::Synchronous : UiPanelHost::Mode::Live};
         host.set_piece("gone", "gone", R"luau(
 return { draw = function(_ctx: UiContext)
   ui.button("Step " .. tostring(cursor.get().step))
@@ -2613,10 +2615,21 @@ end }
                                     state == caliper::SourceState::ready ? std::optional(step) : std::nullopt}};
             ++input.source_revision;
         };
+        std::uint64_t pair = 0;  // The revision that a linked panel shows.
         const auto draw = [&] {
             surface.begin({3, 3}, false);
             ++input.frame;
-            auto out = host.draw({12, 12}, {300, 250}, input, look);
+            UiPanelDrawOutput out;
+            if (panel == Panel::Linked) {
+                UiLivePanel::Placement place;
+                place.current = pair;
+                out = UiLivePanel::draw_linked(host, {12, 12}, {300, 250}, input, look, place);
+                if (place.ready(input.source_revision)) pair = input.source_revision;
+                place.stage(pair);
+                place.commit(out, input);
+            } else {
+                out = host.draw({12, 12}, {300, 250}, input, look);
+            }
             surface.end();
             REQUIRE_MESSAGE(out.error.ok(), out.error.message);
             return out;
