@@ -416,6 +416,8 @@ public:
     void frame_includes(std::uint64_t completed);
     void note_command_answer(const std::string& panel_id, std::uint64_t command,
                              const caliper_builder::CommandResult* answer);
+    // The cursor that this window asked for, until the shown frame includes the request.
+    std::optional<caliper_builder::CursorState> asked_cursor() const;
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.

@@ -30,6 +30,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>   // ImRect
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -58,7 +59,14 @@ struct BlueprintLiveHost {
     std::vector<caliper_builder::CommandInvocation>* commands = nullptr;
     // Controls of an open instrument read the same version as its panels.
     const caliper_builder::PageFrame* frame = nullptr;
+    // The cursor that the window asked for, until the frame includes the request.
+    std::optional<caliper_builder::CursorState> asked_cursor;
 
+    // The cursor that the window has: its next request starts from it.
+    caliper_builder::CursorState window_cursor() const {
+        if (asked_cursor) return *asked_cursor;
+        return frame ? frame->cursor : history ? history->cursor() : caliper_builder::CursorState{};
+    }
     caliper_builder::RunState run_state() const {
         if (frame) return frame->run_state.value_or(caliper_builder::RunState{});
         return run ? run->state() : caliper_builder::RunState{};
