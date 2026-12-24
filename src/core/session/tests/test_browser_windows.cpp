@@ -239,7 +239,8 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     scores.unsaved = true;
     broken.id = broken.name = "broken";
     broken.refusal = "It does not load.";
-    PageProject project{{loss, scores, broken}, "class-separation", ""};
+    PageProject project{{loss, scores, broken}, "class-separation", "", "Apple M4 Max",
+                        {"Mac \xC2\xB7 Metal \xC2\xB7 local", "Apple M4 Max \xC2\xB7 Metal \xC2\xB7 local process", StatusTone::ready}, {}};
     b.s->set_page_project(project);
     const PageSnapshot page = b.read({{"window", "w1"}, {"instrument", "loss"}});
     REQUIRE(page.project);
@@ -266,6 +267,7 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     const auto viewer = hold({{"known_tabs", "0"}}, CommandOrigin::viewer);
     project.tabs[1].data_version = 1;
     project.allow_all = "allow all for MCP clients";
+    project.agent = {"Agent failed", "", StatusTone::error};
     b.s->set_page_project(project);
     b.s->publish_frame();
     REQUIRE(held.deferred->ready());
@@ -279,15 +281,16 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     CHECK_FALSE(next.snapshot.blueprint_text);
     // A window that states no version waits for its page.
     CHECK_FALSE(plain.deferred->ready());
-    // The instruments of the project, its name and the permission of its agents are no part of a viewer link.
+    // The instruments of the project and the facts beside them are no part of a viewer link.
     CHECK_FALSE(viewer.deferred->ready());
     const json linked = command_result_value(b.request({{"instrument", "loss"}, {"known_tabs", "0"}}, CommandOrigin::viewer));
     CHECK(linked["instrument"] == "loss");
-    for (const char* field : {"tabs", "tabs_version", "workspace", "allow_all"}) CHECK_FALSE(linked.contains(field));
+    for (const char* field : {"tabs", "tabs_version", "workspace", "allow_all", "device", "link", "agent"}) CHECK_FALSE(linked.contains(field));
 
     // The version is of the content, thus an earlier list has its earlier version again.
     project.tabs[1].data_version = 0;
     project.allow_all.clear();
+    project.agent = {};
     b.s->set_page_project(project);
     CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).tabs_version == page.tabs_version);
 }

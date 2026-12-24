@@ -1,5 +1,6 @@
 #include "runtime/ui/window_bars.h"
 
+#include "runtime/ui/bar_item_draw.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -14,6 +15,7 @@
 namespace caliper_ui {
 
 using caliper_builder::PageTab;
+using caliper_builder::StatusTone;
 
 namespace {
 
@@ -303,6 +305,87 @@ PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     }
     ImGui::EndMainMenuBar();
     return out;
+}
+
+namespace {
+
+struct PlateColors {
+    ImU32 fill, border, mark, text;
+    bool filled;
+};
+
+PlateColors plate_colors(StatusTone tone) {
+    namespace col = sternbild::col;
+    switch (tone) {
+        case StatusTone::off: return {col::ground, col::rule_faint, col::faint, col::secondary, false};
+        case StatusTone::idle: return {col::ground, col::rule_faint, col::secondary, col::secondary, false};
+        case StatusTone::starting: return {col::plate, col::caliper_teal_rule, col::live_mark, col::parchment, false};
+        case StatusTone::ready: return {col::plate, col::rule, col::live_mark, col::parchment, true};
+        case StatusTone::working: return {col::plate, col::caliper_teal_rule, col::live_mark, col::parchment, true};
+        case StatusTone::active: return {col::plate, col::live_mark, col::live_mark, col::parchment, true};
+        case StatusTone::asking: return {col::plate, col::primary_action, col::primary_action, col::parchment, true};
+        case StatusTone::warning: return {col::plate, col::warning, col::warning, col::warning, true};
+        case StatusTone::error: return {col::plate, col::status_error, col::status_error, col::error_text, true};
+    }
+    return {col::ground, col::rule_faint, col::secondary, col::secondary, false};
+}
+
+struct PlateSizes {
+    caliper_alive::MeasuredText text;
+    float pad_x, diamond_half, mark_slot, gap, width;
+
+    explicit PlateSizes(std::string_view label) {
+        const float scale = sternbild::ui_scale();
+        text = caliper_alive::measure_text(sternbild::fonts().ui, sternbild::font_size::ui_small, label);
+        pad_x = std::round(8.0f * scale);
+        diamond_half = std::max(2.5f, std::round(3.5f * scale));
+        mark_slot = std::round(diamond_half * 2.0f);
+        gap = std::round(6.0f * scale);
+        width = std::ceil(pad_x + mark_slot + gap + text.size.x + pad_x);
+    }
+};
+
+}  // namespace
+
+ImRect draw_status_plate(const caliper_builder::PageStatus& status) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (status.text.empty() || !window || window->SkipItems) return ImRect();
+
+    const float scale = sternbild::ui_scale();
+    const PlateSizes sizes(status.text);
+    const auto& [mt, pad_x, diamond_half, mark_slot, gap, width] = sizes;
+    const float height = std::floor(std::max(mt.size.y + std::round(5.0f * scale), std::round(18.0f * scale)));
+    const float text_offset_y = std::floor((height - mt.size.y) * 0.5f);
+    const float drop = std::max(0.0f, window->DC.CurrLineTextBaseOffset - text_offset_y);
+
+    float y_pos = std::floor(window->DC.CursorPos.y + drop);
+    const float win_bottom = window->Pos.y + window->Size.y;
+    if (window->Size.y <= sternbild::metric::status_bar + 4.0f && y_pos + height > win_bottom - 1.0f)
+        y_pos = std::floor(window->Pos.y + 1.0f + std::max(0.0f, (window->Size.y - 1.0f - height) * 0.5f));
+    const ImVec2 pos(std::floor(window->DC.CursorPos.x), y_pos);
+    const ImRect bb(pos, ImVec2(pos.x + width, pos.y + height));
+
+    ImGui::ItemSize(ImVec2(width, height + drop), text_offset_y + drop);
+    if (!ImGui::ItemAdd(bb, 0)) return bb;
+
+    ImDrawList* dl = window->DrawList;
+    const PlateColors colors = plate_colors(status.tone);
+    dl->AddRectFilled(bb.Min, bb.Max, caliper_alive::styled_col(colors.fill));
+    caliper_alive::draw_box_1px(dl, bb, caliper_alive::styled_col(colors.border));
+    const ImVec2 centre(std::floor(bb.Min.x + pad_x + diamond_half) + 0.5f,
+                        std::floor((bb.Min.y + bb.Max.y) * 0.5f) + 0.5f);
+    sternbild::diamond(dl, centre, diamond_half, caliper_alive::styled_col(colors.mark), colors.filled);
+    caliper_alive::draw_text_sv(dl, mt.font, mt.font_size, ImVec2(bb.Min.x + pad_x + mark_slot + gap, bb.Min.y + text_offset_y),
+                                colors.text, status.text);
+    if (!status.note.empty()) caliper_alive::draw_tooltip_text(status.note, sternbild::col::parchment, false);
+    return bb;
+}
+
+StatusItem status_plate_item(StatusFact fact, caliper_builder::PageStatus status, std::string name) {
+    StatusItem item{fact, status.text, {}, std::move(name)};
+    item.width = PlateSizes(status.text).width;
+    item.draw = [status = std::move(status)] { return draw_status_plate(status); };
+    return item;
 }
 
 StatusItem renderer_item(std::string name) {

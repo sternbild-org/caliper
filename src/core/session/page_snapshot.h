@@ -12,11 +12,12 @@
 //     values that bound texts read, the run's state and progress, what the loading surfaces read, and
 //     the panels' notices.
 //
-// The answer to a window of the person also has the tabs of the project, its name and the permission that its agents
-// have, with one version for the three.
+// The answer to a window of the person also has the tabs of the project and the facts of its status bar that the app
+// words (PageProject), with one version for all of them.
 //
 //   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
 //    "tabs"?: [{"id", "name", "data_version", "refusal"?, "original"?, "unsaved"?, "loss"?}], "workspace"?, "allow_all"?,
+//    "device"?, "link"?: {"text", "note"?, "tone"}, "agent"?: {"text", "note"?, "tone"},
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,

@@ -32,16 +32,13 @@ ImRect draw_instrument_tab_item(const char* id,
                                 const std::string& loss,
                                 bool* clicked = nullptr);
 
-// 3. Agent presence: 1 px square-cornered status plate when kind != none, colored
-//    by activity role without decorative animation.
-ImRect draw_agent_presence(const AgentPresenceSnapshot& presence);
-float agent_presence_width(const AgentPresenceSnapshot& presence);
+// 3. The agent as an item of the status bar, empty without an agent.
+caliper_builder::PageStatus agent_status(const AgentPresenceSnapshot& presence);
 
-// 4. Connection pill: 1 px square-cornered route plate showing device, backend,
-//    and route state ("Mac · Metal · local", "GB10 · CUDA · live",
-//    "GB10 · CUDA · reconnecting…", "Mac · Metal · starting").
-ImRect draw_connection_pill(const ConnectionPillModel& pill);
-float connection_pill_width(const ConnectionPillModel& pill);
+// 4. The link with the script as an item of the status bar: the device, the backend and
+//    the route ("Mac · Metal · local", "GB10 · CUDA · live", "GB10 · CUDA · reconnecting…",
+//    "Mac · Metal · starting").
+caliper_builder::PageStatus connection_status(const ConnectionPillModel& pill);
 
 // 5. Launch log: single-line launch summary bar with name-only "Details" button.
 //    Reserves only the 1-line bar height; when Details is open, renders the 5-stage

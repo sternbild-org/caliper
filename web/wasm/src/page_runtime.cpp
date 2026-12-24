@@ -524,15 +524,18 @@ std::string draw_bars(Page& p) {
     if (page_runtime_has_tabs()) pressed = p.tab_row.draw({g_project->tabs, p.instrument}, items).open;
 
     std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
+    if (g_project && !g_project->device.empty()) status.push_back({StatusFact::device, g_project->device});
     if (g_project && !g_project->allow_all.empty()) status.push_back(caliper_ui::allow_all_item(g_project->allow_all));
-    switch (p.connection) {
-        case Connection::connecting: status.push_back({StatusFact::connection, "connecting"}); break;
-        case Connection::connected: status.push_back({StatusFact::connection, "connected"}); break;
-        case Connection::offline:
-            status.push_back({StatusFact::connection, "offline", {}, {}, sternbild::col::bronze});
-            break;
-    }
     status.push_back(run_item(p));
+    if (g_project && !g_project->link.text.empty())
+        status.push_back(caliper_ui::status_plate_item(StatusFact::connection, g_project->link, "alive:connection-pill"));
+    switch (p.connection) {
+        case Connection::connecting: status.push_back({StatusFact::page, "connecting"}); break;
+        case Connection::connected: status.push_back({StatusFact::page, "connected"}); break;
+        case Connection::offline: status.push_back({StatusFact::page, "offline", {}, {}, sternbild::col::bronze}); break;
+    }
+    if (g_project && !g_project->agent.text.empty())
+        status.push_back(caliper_ui::status_plate_item(StatusFact::agent, g_project->agent, "alive:agent-presence"));
     caliper_ui::InstrumentFacts facts;
     if (g_project) facts.workspace = g_project->workspace;
     if (current) {

@@ -563,6 +563,32 @@ bool tabs_from(Reader& r, const json& value, const std::string& path, std::vecto
     return true;
 }
 
+// The names of StatusTone, in its order.
+constexpr std::array<const char*, 9> kStatusTones = {"off", "idle", "starting", "ready", "working", "active", "asking", "warning",
+                                                     "error"};
+static_assert(kStatusTones.size() == static_cast<std::size_t>(StatusTone::error) + 1);
+
+json status_json(const PageStatus& status) {
+    json o = {{"text", status.text}, {"tone", kStatusTones[static_cast<std::size_t>(status.tone)]}};
+    if (!status.note.empty()) o["note"] = status.note;
+    return o;
+}
+
+bool status_from(Reader& r, const json& value, const char* key, const std::string& path, PageStatus* out) {
+    const auto it = value.find(key);
+    if (it == value.end()) return true;
+    const std::string sp = path + "." + key;
+    std::string tone;
+    if (!it->is_object()) return r.fail(sp, "not an object");
+    if (!r.str(*it, "text", sp, &out->text) || !r.str(*it, "tone", sp, &tone) ||
+        (it->contains("note") && !r.str(*it, "note", sp, &out->note)))
+        return false;
+    const auto name = std::find(kStatusTones.begin(), kStatusTones.end(), tone);
+    if (name == kStatusTones.end()) return r.fail(sp + ".tone", "not a tone");
+    out->tone = static_cast<StatusTone>(name - kStatusTones.begin());
+    return true;
+}
+
 }  // namespace
 
 json page_snapshot_json(const PageSnapshot& s) {
@@ -580,6 +606,9 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
         o["tabs"] = tabs_json(s.project->tabs);
         o["workspace"] = s.project->workspace;
         if (!s.project->allow_all.empty()) o["allow_all"] = s.project->allow_all;
+        if (!s.project->device.empty()) o["device"] = s.project->device;
+        if (!s.project->link.text.empty()) o["link"] = status_json(s.project->link);
+        if (!s.project->agent.text.empty()) o["agent"] = status_json(s.project->agent);
     }
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
@@ -634,7 +663,9 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
         if (const auto t = value.find("tabs"); r.why.empty() && t != value.end()) {
             PageProject project;
             if (tabs_from(r, *t, path + ".tabs", &project.tabs) && r.str(value, "workspace", path, &project.workspace) &&
-                (!value.contains("allow_all") || r.str(value, "allow_all", path, &project.allow_all)))
+                (!value.contains("allow_all") || r.str(value, "allow_all", path, &project.allow_all)) &&
+                (!value.contains("device") || r.str(value, "device", path, &project.device)) &&
+                status_from(r, value, "link", path, &project.link) && status_from(r, value, "agent", path, &project.agent))
                 s.project = std::make_shared<const PageProject>(std::move(project));
         }
         if (const auto f = value.find("frame"); r.why.empty() && f != value.end() && !f->is_null()) {

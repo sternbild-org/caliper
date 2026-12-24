@@ -19,168 +19,6 @@ namespace {
 constexpr const char* kEmDash = "\xE2\x80\x94";
 constexpr const char* kDotSep = " \xC2\xB7 ";
 
-struct RolePalette {
-    ImU32 fill = sternbild::col::plate;
-    ImU32 border = sternbild::col::rule;
-    ImU32 mark = sternbild::col::secondary;
-    ImU32 text = sternbild::col::parchment;
-    bool filled_mark = false;
-};
-
-RolePalette agent_role_palette(AgentActivityKind kind) {
-    switch (kind) {
-        case AgentActivityKind::waiting_approval:
-            return {sternbild::col::plate,
-                    sternbild::col::primary_action,
-                    sternbild::col::primary_action,
-                    sternbild::col::parchment,
-                    true};
-        case AgentActivityKind::running_command:
-        case AgentActivityKind::running_tool:
-            return {sternbild::col::plate,
-                    sternbild::col::live_mark,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case AgentActivityKind::thinking:
-        case AgentActivityKind::writing_reply:
-        case AgentActivityKind::working:
-        case AgentActivityKind::starting:
-        case AgentActivityKind::cancelling:
-            return {sternbild::col::plate,
-                    sternbild::col::caliper_teal_rule,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case AgentActivityKind::stalled:
-        case AgentActivityKind::needs_login:
-            return {sternbild::col::plate,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    true};
-        case AgentActivityKind::failed:
-            return {sternbild::col::plate,
-                    sternbild::col::status_error,
-                    sternbild::col::status_error,
-                    sternbild::col::error_text,
-                    true};
-        case AgentActivityKind::idle:
-        case AgentActivityKind::exited:
-        case AgentActivityKind::none:
-        default:
-            return {sternbild::col::ground,
-                    sternbild::col::rule_faint,
-                    sternbild::col::secondary,
-                    sternbild::col::secondary,
-                    false};
-    }
-}
-
-RolePalette connection_role_palette(ConnectionRouteState state) {
-    switch (state) {
-        case ConnectionRouteState::live:
-            return {sternbild::col::plate,
-                    sternbild::col::live_mark,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case ConnectionRouteState::local:
-            return {sternbild::col::plate,
-                    sternbild::col::rule,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case ConnectionRouteState::starting:
-            return {sternbild::col::plate,
-                    sternbild::col::caliper_teal_rule,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    false};
-        case ConnectionRouteState::reconnecting:
-            return {sternbild::col::plate,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    true};
-        case ConnectionRouteState::ended:
-            return {sternbild::col::ground,
-                    sternbild::col::rule_faint,
-                    sternbild::col::secondary,
-                    sternbild::col::secondary,
-                    false};
-        case ConnectionRouteState::disconnected:
-        default:
-            return {sternbild::col::ground,
-                    sternbild::col::rule_faint,
-                    sternbild::col::faint,
-                    sternbild::col::secondary,
-                    false};
-    }
-}
-
-// The sizes of a status plate with its text.
-struct PlateSizes {
-    MeasuredText text;
-    float pad_x, diamond_half, mark_slot, gap, width;
-
-    PlateSizes(std::string_view label, bool mono) {
-        const float scale = sternbild::ui_scale();
-        text = measure_text(mono ? sternbild::fonts().mono : sternbild::fonts().ui, sternbild::font_size::ui_small, label);
-        pad_x = std::round(8.0f * scale);
-        diamond_half = std::max(2.5f, std::round(3.5f * scale));
-        mark_slot = std::round(diamond_half * 2.0f);
-        gap = std::round(6.0f * scale);
-        width = std::ceil(pad_x + mark_slot + gap + text.size.x + pad_x);
-    }
-};
-
-ImRect draw_square_status_plate(const char* id_salt,
-                                std::string_view label_text,
-                                std::string_view tooltip_text,
-                                const RolePalette& palette,
-                                bool mono_label) {
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (!window || window->SkipItems) return ImRect();
-
-    const float scale = sternbild::ui_scale();
-    const PlateSizes sizes(label_text, mono_label);
-    const auto& [mt, pad_x, diamond_half, mark_slot, gap, width] = sizes;
-    const float height = std::floor(std::max(mt.size.y + std::round(5.0f * scale), std::round(18.0f * scale)));
-    const float text_offset_y = std::floor((height - mt.size.y) * 0.5f);
-    const float drop = std::max(0.0f, window->DC.CurrLineTextBaseOffset - text_offset_y);
-
-    float y_pos = std::floor(window->DC.CursorPos.y + drop);
-    const float win_bottom = window->Pos.y + window->Size.y;
-    if (window->Size.y <= sternbild::metric::status_bar + 4.0f && y_pos + height > win_bottom - 1.0f) {
-        y_pos = std::floor(window->Pos.y + 1.0f + std::max(0.0f, (window->Size.y - 1.0f - height) * 0.5f));
-    }
-    const ImVec2 pos(std::floor(window->DC.CursorPos.x), y_pos);
-    const ImRect bb(pos, ImVec2(pos.x + width, pos.y + height));
-
-    ImGui::ItemSize(ImVec2(width, height + drop), text_offset_y + drop);
-    ImGui::PushID((id_salt && id_salt[0] != '\0') ? id_salt : "##alive_status_plate");
-    const ImGuiID item_id = window->GetID("##alive_status_plate");
-    ImGui::PopID();
-    if (!ImGui::ItemAdd(bb, item_id)) return bb;
-
-    ImDrawList* dl = window->DrawList;
-    dl->AddRectFilled(bb.Min, bb.Max, styled_col(palette.fill));
-    draw_box_1px(dl, bb, styled_col(palette.border));
-
-    const ImVec2 centre(std::floor(bb.Min.x + pad_x + diamond_half) + 0.5f,
-                        std::floor((bb.Min.y + bb.Max.y) * 0.5f) + 0.5f);
-    sternbild::diamond(dl, centre, diamond_half, styled_col(palette.mark), palette.filled_mark);
-
-    const ImVec2 text_pos(bb.Min.x + pad_x + mark_slot + gap, bb.Min.y + text_offset_y);
-    draw_text_sv(dl, mt.font, mt.font_size, text_pos, palette.text, label_text);
-
-    if (!tooltip_text.empty()) {
-        draw_tooltip_text(tooltip_text, sternbild::col::parchment, false);
-    }
-    return bb;
-}
-
 struct FreshnessSegments {
     std::string step_part;
     std::string age_suffix;
@@ -569,17 +407,6 @@ ImRect draw_launch_details_dropdown_window(const ImVec2& pos,
 
 }  // namespace
 
-namespace {
-
-std::string_view connection_label(const ConnectionPillModel& pill) {
-    return !pill.text.empty() ? std::string_view(pill.text) : std::string_view("Host \xC2\xB7 CPU \xC2\xB7 offline");
-}
-
-}  // namespace
-
-float agent_presence_width(const AgentPresenceSnapshot& presence) { return PlateSizes(presence.text, false).width; }
-float connection_pill_width(const ConnectionPillModel& pill) { return PlateSizes(connection_label(pill), false).width; }
-
 ImRect draw_view_freshness_in_header(ImDrawList* dl,
                                      const ImRect& header_rect,
                                      const ViewFreshness& fresh,
@@ -711,27 +538,45 @@ ImRect draw_instrument_tab_item(const char* id,
     return bb;
 }
 
-ImRect draw_agent_presence(const AgentPresenceSnapshot& presence) {
-    if (presence.kind == AgentActivityKind::none || presence.text.empty()) {
-        return ImRect();
-    }
-    std::string tooltip;
-    if (!presence.agent_title.empty()) {
-        tooltip = presence.agent_title + " \xC2\xB7 " + presence.text;
-    }
-    return draw_square_status_plate("##alive_agent_presence",
-                                    presence.text,
-                                    tooltip,
-                                    agent_role_palette(presence.kind),
-                                    false);
+caliper_builder::PageStatus agent_status(const AgentPresenceSnapshot& presence) {
+    using caliper_builder::StatusTone;
+    if (presence.kind == AgentActivityKind::none || presence.text.empty()) return {};
+    const auto tone = [&] {
+        switch (presence.kind) {
+            case AgentActivityKind::waiting_approval: return StatusTone::asking;
+            case AgentActivityKind::running_command:
+            case AgentActivityKind::running_tool: return StatusTone::active;
+            case AgentActivityKind::thinking:
+            case AgentActivityKind::writing_reply:
+            case AgentActivityKind::working:
+            case AgentActivityKind::starting:
+            case AgentActivityKind::cancelling: return StatusTone::working;
+            case AgentActivityKind::stalled:
+            case AgentActivityKind::needs_login: return StatusTone::warning;
+            case AgentActivityKind::failed: return StatusTone::error;
+            case AgentActivityKind::idle:
+            case AgentActivityKind::exited:
+            case AgentActivityKind::none: break;
+        }
+        return StatusTone::idle;
+    };
+    return {presence.text, presence.agent_title.empty() ? std::string() : presence.agent_title + kDotSep + presence.text, tone()};
 }
 
-ImRect draw_connection_pill(const ConnectionPillModel& pill) {
-    return draw_square_status_plate("##alive_connection_pill",
-                                    connection_label(pill),
-                                    pill.tooltip,
-                                    connection_role_palette(pill.state),
-                                    false);
+caliper_builder::PageStatus connection_status(const ConnectionPillModel& pill) {
+    using caliper_builder::StatusTone;
+    const auto tone = [&] {
+        switch (pill.state) {
+            case ConnectionRouteState::live: return StatusTone::active;
+            case ConnectionRouteState::local: return StatusTone::ready;
+            case ConnectionRouteState::starting: return StatusTone::starting;
+            case ConnectionRouteState::reconnecting: return StatusTone::warning;
+            case ConnectionRouteState::ended: return StatusTone::idle;
+            case ConnectionRouteState::disconnected: break;
+        }
+        return StatusTone::off;
+    };
+    return {pill.text, pill.tooltip, tone()};
 }
 
 ImRect draw_launch_log(LaunchLog& log,

@@ -6199,7 +6199,7 @@ The reply supplies the result directly.
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
 | `$.completed` | Required | integer, minimum `0` | The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number. |
-| `$.tabs_version` | Optional | string | The version of tabs, workspace and allow_all: 16 hex digits. It is absent for a viewer, and before the app window listed the project. |
+| `$.tabs_version` | Optional | string | The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project. |
 | `$.tabs` | Optional | list of object | The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none. |
 | `$.tabs[*].id` | Required | string | The ID of the saved instrument. |
 | `$.tabs[*].name` | Required | string | Its name in the tab. |
@@ -6210,6 +6210,15 @@ The reply supplies the result directly.
 | `$.tabs[*].loss` | Optional | string | The snapshots that its live sources lost. It is absent without a loss. |
 | `$.workspace` | Optional | string | The name of the project folder, present with tabs. |
 | `$.allow_all` | Optional | string | For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command. |
+| `$.device` | Optional | string | The accelerator of the computer that runs the app, present with tabs. |
+| `$.link` | Optional | object | The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs. |
+| `$.link.text` | Required | string | What the status bar says. |
+| `$.link.note` | Optional | string | The tooltip of the item. It is absent for an item without one. |
+| `$.link.tone` | Required | one of `"off"`, `"idle"`, `"starting"`, `"ready"`, `"working"`, `"active"`, `"asking"`, `"warning"`, `"error"` | How the item stands, which its colors show. |
+| `$.agent` | Optional | object | What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent. |
+| `$.agent.text` | Required | string | What the status bar says. |
+| `$.agent.note` | Optional | string | The tooltip of the item. It is absent for an item without one. |
+| `$.agent.tone` | Required | one of `"off"`, `"idle"`, `"starting"`, `"ready"`, `"working"`, `"active"`, `"asking"`, `"warning"`, `"error"` | How the item stands, which its colors show. |
 | `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |
 | `$.blueprint.text` | Required | string | The open blueprint as canonical JSON text. |
 | `$.blueprint.pieces` | Required | list of object | The workspace pieces that its programs pin, as their folders hold them. |

@@ -25215,6 +25215,40 @@
       "result": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "additionalProperties": false,
+            "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent.",
+            "properties": {
+              "note": {
+                "description": "The tooltip of the item. It is absent for an item without one.",
+                "type": "string"
+              },
+              "text": {
+                "description": "What the status bar says.",
+                "type": "string"
+              },
+              "tone": {
+                "description": "How the item stands, which its colors show.",
+                "enum": [
+                  "off",
+                  "idle",
+                  "starting",
+                  "ready",
+                  "working",
+                  "active",
+                  "asking",
+                  "warning",
+                  "error"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "tone"
+            ],
+            "type": "object"
+          },
           "allow_all": {
             "description": "For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command.",
             "type": "string"
@@ -25282,6 +25316,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "device": {
+            "description": "The accelerator of the computer that runs the app, present with tabs.",
+            "type": "string"
+          },
           "displayed": {
             "description": "Whether a window shows the instrument asked for. When false, the frame holds only the panels' data, as panel.data reads a saved instrument.",
             "type": "boolean"
@@ -25315,6 +25353,40 @@
           "instrument": {
             "description": "The open instrument's id; empty for an unsaved blueprint.",
             "type": "string"
+          },
+          "link": {
+            "additionalProperties": false,
+            "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs.",
+            "properties": {
+              "note": {
+                "description": "The tooltip of the item. It is absent for an item without one.",
+                "type": "string"
+              },
+              "text": {
+                "description": "What the status bar says.",
+                "type": "string"
+              },
+              "tone": {
+                "description": "How the item stands, which its colors show.",
+                "enum": [
+                  "off",
+                  "idle",
+                  "starting",
+                  "ready",
+                  "working",
+                  "active",
+                  "asking",
+                  "warning",
+                  "error"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "tone"
+            ],
+            "type": "object"
           },
           "tabs": {
             "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
@@ -25361,7 +25433,7 @@
             "type": "array"
           },
           "tabs_version": {
-            "description": "The version of tabs, workspace and allow_all: 16 hex digits. It is absent for a viewer, and before the app window listed the project.",
+            "description": "The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project.",
             "type": "string"
           },
           "workspace": {

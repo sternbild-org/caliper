@@ -2446,6 +2446,12 @@ export interface PageSnapshotResultTabsItem {
   loss?: string;
 }
 
+export interface StatusItem {
+  text: string;
+  note?: string;
+  tone: "off" | "idle" | "starting" | "ready" | "working" | "active" | "asking" | "warning" | "error";
+}
+
 export interface PageSnapshotResultBlueprintPiecesItem {
   name: string;
   version: number;
@@ -2488,6 +2494,9 @@ export interface PageSnapshotResult {
   tabs?: PageSnapshotResultTabsItem[];
   workspace?: string;
   allow_all?: string;
+  device?: string;
+  link?: StatusItem;
+  agent?: StatusItem;
   blueprint?: PageSnapshotResultBlueprint;
   frame?: PageSnapshotResultFrame;
 }

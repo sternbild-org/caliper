@@ -481,7 +481,7 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
     }
     if (cfg.status_presence && cfg.status_presence->kind != AgentActivityKind::none) {
         ImGui::SameLine(0.0f, sternbild::metric::gap);
-        draw_agent_presence(*cfg.status_presence);
+        caliper_ui::draw_status_plate(agent_status(*cfg.status_presence));
         record_label(cfg.visible_labels, cfg.status_presence->text);
     }
     if (cfg.status_pill) {
@@ -491,7 +491,7 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
         ImGui::SameLine();
         ImGui::SetCursorPosX(std::floor(std::max(ImGui::GetCursorPosX() + 12.0f,
                                                  ImGui::GetWindowWidth() - pw - 12.0f)));
-        draw_connection_pill(*cfg.status_pill);
+        caliper_ui::draw_status_plate(connection_status(*cfg.status_pill));
         record_label(cfg.visible_labels, cfg.status_pill->text);
     }
     sternbild::status_bar_end();
@@ -626,7 +626,7 @@ void render_connection_routes(const ImRect& area, std::vector<std::string>* labe
 
         ImGui::SetCursorScreenPos(ImVec2(card.Min.x + 18.0f, chdr.Max.y + 18.0f));
         ImGui::PushID(i);
-        draw_connection_pill(cards[i].pill);
+        caliper_ui::draw_status_plate(connection_status(cards[i].pill));
         ImGui::PopID();
         record_label(labels, cards[i].pill.text);
 
@@ -841,7 +841,7 @@ void render_agent_presence(const ImRect& area, std::vector<std::string>* labels)
         draw_box(dl, rbox, sternbild::col::rule_faint);
         ImGui::SetCursorScreenPos(ImVec2(rbox.Min.x + 12.0f, rbox.Min.y + 13.0f));
         ImGui::PushID(i);
-        const ImRect plate_bb = draw_agent_presence(pres_rows[i].snap);
+        const ImRect plate_bb = caliper_ui::draw_status_plate(agent_status(pres_rows[i].snap));
         ImGui::PopID();
         record_label(labels, pres_rows[i].snap.text);
         const float desc_x = std::floor(std::max(rbox.Min.x + 318.0f, plate_bb.Max.x + 14.0f));
@@ -867,7 +867,7 @@ void render_agent_presence(const ImRect& area, std::vector<std::string>* labels)
     // Presence strip at top of chat.
     ImGui::SetCursorScreenPos(ImVec2(cx0, cy));
     ImGui::PushID("chat_presence");
-    draw_agent_presence(running);
+    caliper_ui::draw_status_plate(agent_status(running));
     ImGui::PopID();
     cy += 34.0f;
 
@@ -901,7 +901,7 @@ void render_agent_presence(const ImRect& area, std::vector<std::string>* labels)
     draw_box(dl, appr_box, sternbild::col::primary_action);
     ImGui::SetCursorScreenPos(ImVec2(cx0 + 12.0f, cy + 12.0f));
     ImGui::PushID("chat_waiting");
-    draw_agent_presence(waiting);
+    caliper_ui::draw_status_plate(agent_status(waiting));
     ImGui::PopID();
     ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(cx0 + 12.0f, cy + 44.0f),

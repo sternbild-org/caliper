@@ -37,27 +37,31 @@ test.describe('Page Bars', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
 
   test('the status bar has the items of the app window, and a viewer link has no fact of the project', async ({ page, context }, info) => {
-    const answer = snapshot(instrument, blueprint, { ...project, allow_all: 'allow all for MCP clients', frame: running });
+    const answer = snapshot(instrument, blueprint, { ...project, allow_all: 'allow all for MCP clients', device: 'Apple M4 Max',
+      link: { text: 'Mac · Metal · local', note: 'Apple M4 Max · Metal · local process', tone: 'ready' },
+      agent: { text: 'Agent idle', tone: 'idle' }, frame: running });
     const mock: MockApp = { session: true, snapshots: { [instrument]: answer }, requests: [] };
     await mockApp(page, mock);
     await openBlueprint(page, instrument);
     const person = await drawn(page, 'f1');
-    expect(person.page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected', 'running · step 12 · 41.7 steps/s',
-      'workspace digits', '2 panels', '1 source', 'unsaved']);
+    expect(person.page.status).toEqual(['WEBGPU', 'Apple M4 Max', 'allow all for MCP clients', 'running · step 12 · 41.7 steps/s',
+      'Mac · Metal · local', 'connected', 'Agent idle', 'workspace digits', '2 panels', '1 source', 'unsaved']);
+    // The link and the agent have the frame of the app window, and each item has its place in the bar.
+    const [link, agent] = ['alive:connection-pill', 'alive:agent-presence'].map((name) => person.page.bars[name]);
+    expect(link.x + link.w).toBeLessThan(agent.x);
     // The tab names the instrument, thus the page bar has no item and the tab row starts at the top.
     const { bars } = person.page;
     expect(bars['page:title']).toBeUndefined();
     expect(bars['tab:' + instrument].y).toBeLessThan(bars['tab:' + instrument].h);
     await page.screenshot({ path: shotPath(info, 'bars-person') });
 
-    const link = await context.newPage();
-    await mockApp(link, { snapshots: { [instrument]: snapshot(instrument, blueprint, { frame: running }) }, requests: [] });
-    await openBlueprint(link, instrument);
-    const viewer = await drawn(link, 'f1');
-    expect(viewer.page.status).toEqual(['WEBGPU', 'connected', 'running · step 12 · 41.7 steps/s',
-      '2 panels', '1 source']);
+    const pinned = await context.newPage();
+    await mockApp(pinned, { snapshots: { [instrument]: snapshot(instrument, blueprint, { frame: running }) }, requests: [] });
+    await openBlueprint(pinned, instrument);
+    const viewer = await drawn(pinned, 'f1');
+    expect(viewer.page.status).toEqual(['WEBGPU', 'running · step 12 · 41.7 steps/s', 'connected', '2 panels', '1 source']);
     expect(viewer.page.bars['page:title']).toBeDefined();
-    await link.screenshot({ path: shotPath(info, 'bars-viewer') });
+    await pinned.screenshot({ path: shotPath(info, 'bars-viewer') });
   });
 
   test('a lock in the app window and a new project change the status bar', async ({ page }) => {
@@ -68,13 +72,13 @@ test.describe('Page Bars', () => {
     // The layout belongs to the instrument, thus the page says that it is locked and has no control for it.
     const locked = { ...blueprint, instrument: { ...blueprint.instrument, layout_locked: true } };
     answer = snapshot(instrument, locked, { ...project, blueprint_version: 'b2', frame: running });
-    await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'connected',
-      'running · step 12 · 41.7 steps/s', 'workspace digits', '2 panels', '1 source', 'layout locked', 'unsaved']);
+    await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU',
+      'running · step 12 · 41.7 steps/s', 'connected', 'workspace digits', '2 panels', '1 source', 'layout locked', 'unsaved']);
     // The project alone changes: the person saves, and "Allow all" goes on.
     answer = snapshot(instrument, locked, { ...project, blueprint_version: 'b2', tabs_version: 't2', allow_all: 'allow all for MCP clients',
       tabs: [{ id: instrument, name: 'Class Separation', data_version: 1 }], frame: running });
-    await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected',
-      'running · step 12 · 41.7 steps/s', 'workspace digits', '2 panels', '1 source', 'layout locked']);
+    await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'allow all for MCP clients',
+      'running · step 12 · 41.7 steps/s', 'connected', 'workspace digits', '2 panels', '1 source', 'layout locked']);
   });
 
   test('the title of a late panel has the age of its data', async ({ page }) => {

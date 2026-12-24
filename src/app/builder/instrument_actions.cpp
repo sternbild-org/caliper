@@ -4,6 +4,7 @@
 
 #if CALIPER_WITH_BUILDER
 #include "app/builder/save_prompt.h"
+#include "core/platform/device_query.h"
 #include "core/session/instrument_files.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -112,14 +113,15 @@ void InstrumentActions::act(caliper_ui::TabAction action, const std::string& id,
     }
 }
 
-void InstrumentActions::mark_tabs(AppSession& app) {
+void InstrumentActions::mark_tabs(AppSession& app, caliper_builder::PageStatus link, caliper_builder::PageStatus agent) {
     auto* session = app.session();
     if (!session) return;
     const auto shown = session->page_blueprint();
     tabs.mark(saved_rows(app), shown && shown->dirty ? shown->instrument : std::string());
     // The status bar of the app window reads the permissions of the same frame (set_host_status_flag()).
     const auto frame = session->frame_snapshot();
-    session->set_page_project({tabs.list(), app.workspace_name(), frame ? allow_all_status(*frame->permissions) : std::string()});
+    session->set_page_project({tabs.list(), app.workspace_name(), frame ? allow_all_status(*frame->permissions) : std::string(),
+                               device_info().name, std::move(link), std::move(agent)});
 }
 
 const LandingScreen::SavedRows* InstrumentActions::saved_rows(AppSession& app) {

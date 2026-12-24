@@ -114,6 +114,13 @@ column = '''
   "properties": {
     "name": {"type": "string", "description": "The column's name."},
     "type": {"type": "string", "description": "The column's DuckDB type, such as BIGINT, DOUBLE or VARCHAR."}}}'''
+status_item = '''
+{
+  "type": "object", "additionalProperties": false, "required": ["text", "tone"],
+  "properties": {
+    "text": {"type": "string", "description": "What the status bar says."},
+    "note": {"type": "string", "description": "The tooltip of the item. It is absent for an item without one."},
+    "tone": {"type": "string", "enum": ["off", "idle", "starting", "ready", "working", "active", "asking", "warning", "error"], "description": "How the item stands, which its colors show."}}}'''
 origin = '''
 {
   "type": "object", "additionalProperties": false, "required": [],
@@ -3909,7 +3916,7 @@ result = '''
     "blueprint_version": {"type": "string", "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open."},
     "frame_version": {"type": "string", "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open."},
     "completed": {"type": "integer", "minimum": 0, "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number."},
-    "tabs_version": {"type": "string", "description": "The version of tabs, workspace and allow_all: 16 hex digits. It is absent for a viewer, and before the app window listed the project."},
+    "tabs_version": {"type": "string", "description": "The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project."},
     "tabs": {"type": "array", "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
       "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "data_version"],
         "properties": {
@@ -3922,6 +3929,9 @@ result = '''
           "loss": {"type": "string", "description": "The snapshots that its live sources lost. It is absent without a loss."}}}},
     "workspace": {"type": "string", "description": "The name of the project folder, present with tabs."},
     "allow_all": {"type": "string", "description": "For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command."},
+    "device": {"type": "string", "description": "The accelerator of the computer that runs the app, present with tabs."},
+    "link": {"$use": "status_item", "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs."},
+    "agent": {"$use": "status_item", "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent."},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {

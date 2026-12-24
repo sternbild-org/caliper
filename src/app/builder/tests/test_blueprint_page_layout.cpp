@@ -986,7 +986,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     bool home = false;
     const auto draw = [&] {
         ui.frame(app, [&] {
-            prompt.instruments.mark_tabs(app);
+            prompt.instruments.mark_tabs(app, {}, {});
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             if (!home) page.finish_tab_input(app, prompt);
         });

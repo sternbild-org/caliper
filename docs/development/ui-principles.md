@@ -49,16 +49,17 @@ In a narrow window, each item of the status bar shows whole or not at all, becau
 8. The note that the browser page also shows the unsaved changes
 9. The measurements of a page, such as the frame rate of the Live page or the count of jobs
 10. The agent
-11. The connection
-12. The fact that the instrument has unsaved changes
-13. The run, or the session of the Live page
-14. The notice that a demo does not start or that the page is slow
-15. The code of a refused change in build mode
-16. The fact that agents run commands without a card
+11. The connection with the script
+12. The connection of a browser page with the app
+13. The fact that the instrument has unsaved changes
+14. The run, or the session of the Live page
+15. The notice that a demo does not start or that the page is slow
+16. The code of a refused change in build mode
+17. The fact that agents run commands without a card
 
 Home has another form. Its status bar shows the newest event at the left and the facts of the machine at the right.
 
-The step of a run is the step that the script counted last, raised to the newest step of the data that the app received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The app also counts the rate of the steps one time for each frame, from the newest arrivals of this step. The page bar and the status bar of the browser page use the code of the app window in `src/runtime/ui/window_bars.h`. The status bar of the page reads the rate from the snapshot, because the page gets the steps at another time and would show another rate. Data can arrive between two frames, thus each published frame raises the step to the newest kept step that it holds, and both windows show the step of the frame. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history. In a paused or finished run, the app keeps the last value of a series with one value for each step at the step of the run, thus Training Steps shows the same step as the bars.
+The step of a run is the step that the script counted last, raised to the newest step of the data that the app received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The app also counts the rate of the steps one time for each frame, from the newest arrivals of this step. The page bar and the status bar of the browser page use the code of the app window in `src/runtime/ui/window_bars.h`. The status bar of the page gets the device, the connection with the script and the agent from the app window as text, and only the page of the person gets them. It reads the rate from the snapshot, because the page gets the steps at another time and would show another rate. Data can arrive between two frames, thus each published frame raises the step to the newest kept step that it holds, and both windows show the step of the frame. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history. In a paused or finished run, the app keeps the last value of a series with one value for each step at the step of the run, thus Training Steps shows the same step as the bars.
 
 The title of a panel and a reading in the run bar show the step of their own data. In a paused run the views of the script have a lower step than the run, because a script counts a step before it publishes the views of the step.
 

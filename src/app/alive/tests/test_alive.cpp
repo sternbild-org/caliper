@@ -2523,8 +2523,8 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         ImGui::SameLine(0.0f, 0.0f);
         r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", false, {false, true},
                                           "3 snapshots lost on Stroke Grid (step 142)");
-        r_pres = draw_agent_presence(presence);
-        r_pill = draw_connection_pill(pill);
+        r_pres = caliper_ui::draw_status_plate(agent_status(presence));
+        r_pill = caliper_ui::draw_status_plate(connection_status(pill));
         r_log_bar = draw_launch_log(log, now_ns, 640.0f, &r_details_btn, &r_close_btn);
 
         r_cover = draw_view_loading_cover(ImRect(ImVec2(20.0f, 420.0f), ImVec2(420.0f, 700.0f)),
@@ -2664,7 +2664,7 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(400.0f, 200.0f));
         ImGui::Begin("##alive_none_test", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
-        r_none_pres = draw_agent_presence(AgentPresenceSnapshot{});
+        r_none_pres = caliper_ui::draw_status_plate(agent_status(AgentPresenceSnapshot{}));
         ImGui::End();
     });
     CHECK(r_none_pres.GetWidth() == doctest::Approx(0.0f));

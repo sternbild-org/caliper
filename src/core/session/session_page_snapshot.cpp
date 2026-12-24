@@ -518,6 +518,12 @@ void Session::set_page_project(PageProject project) {
     Mix m;
     m.str(project.workspace);
     m.str(project.allow_all);
+    m.str(project.device);
+    for (const auto* status : {&project.link, &project.agent}) {
+        m.str(status->text);
+        m.str(status->note);
+        m.u64(static_cast<std::uint64_t>(status->tone));
+    }
     for (const PageTab& tab : project.tabs) {
         for (const auto* text : {&tab.id, &tab.name, &tab.refusal, &tab.loss}) m.str(*text);
         m.u64(tab.original);

@@ -1021,14 +1021,9 @@ std::vector<caliper_ui::StatusItem> AliveHost::status_items(bool with_agent) {
         if (clicked && has_log) launch_log_.toggle_details();
         return rect;
     };
-    items.push_back({StatusFact::connection, {}, {}, "alive:connection-pill"});
-    items.back().width = connection_pill_width(connection_pill_);
-    items.back().draw = [this] { return draw_connection_pill(connection_pill_); };
-    if (with_agent && presence_.kind != AgentActivityKind::none && !presence_.text.empty()) {
-        items.push_back({StatusFact::agent, {}, {}, "alive:agent-presence"});
-        items.back().width = agent_presence_width(presence_);
-        items.back().draw = [this] { return draw_agent_presence(presence_); };
-    }
+    items.push_back(caliper_ui::status_plate_item(StatusFact::connection, connection_status(connection_pill_), "alive:connection-pill"));
+    if (auto agent = agent_status(presence_); with_agent && !agent.text.empty())
+        items.push_back(caliper_ui::status_plate_item(StatusFact::agent, std::move(agent), "alive:agent-presence"));
     return items;
 }
 
@@ -1066,6 +1061,12 @@ std::vector<caliper_ui::StatusItem> host_alive_status_items(bool with_agent) {
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items) {
     alive_host().draw_launch_log_overlay(work_area, items);
 }
+
+caliper_builder::PageStatus host_link_status() {
+    return alive_host().has_synced() ? connection_status(alive_host().connection()) : caliper_builder::PageStatus{};
+}
+
+caliper_builder::PageStatus host_agent_status() { return agent_status(alive_host().agent_presence()); }
 
 TabActivity host_tab_activity(std::string_view tab_id) { return alive_host().tabs().activity(tab_id); }
 

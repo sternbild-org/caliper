@@ -32,7 +32,7 @@ public:
     ProjectTabs tabs;
     // Reads the marks of the tabs for this frame and gives the list to the session. The frame loop calls it one time in
     // each frame, before the session publishes the frame.
-    void mark_tabs(AppSession& app);
+    void mark_tabs(AppSession& app, caliper_builder::PageStatus link, caliper_builder::PageStatus agent);
     void bind(LandingScreen::Context& ctx, AppSession& app, SavePrompt& prompt);
     // A file action on a saved instrument, from Instruments' Inspector or a
     // project tab's menu: Open as Copy asks "Save changes to <name>?" first,

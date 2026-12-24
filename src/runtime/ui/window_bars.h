@@ -124,7 +124,8 @@ enum class StatusFact {
     browser,       // what the browser page shows
     measurement,   // of the page, such as the frame rate or the count of jobs
     agent,
-    connection,
+    connection,    // with the script
+    page,          // the connection of a browser page with the app
     unsaved,
     run,           // or the session of the Live page
     notice,        // why something on the page does not start or is slow
@@ -141,6 +142,10 @@ struct StatusItem {
     float width = 0.0f;          // of an item that its owner draws ...
     std::function<ImRect()> draw = {};   // ... in place of the text
 };
+
+// An item with a frame and a mark, whose colors say how it stands. Nothing draws without a text.
+ImRect draw_status_plate(const caliper_builder::PageStatus& status);
+StatusItem status_plate_item(StatusFact fact, caliper_builder::PageStatus status, std::string name);
 
 StatusItem renderer_item(std::string name);         // "Metal" of the app window, "WebGPU" of a browser page
 StatusItem allow_all_item(std::string agents);      // PageProject::allow_all

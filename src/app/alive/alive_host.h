@@ -209,6 +209,9 @@ AliveHost& alive_host();
 
 void set_host_build_mode(bool build_mode);
 std::vector<caliper_ui::StatusItem> host_alive_status_items(bool with_agent);
+// The link with the script and the agent as the status bar of this window words them, for the pages of the browser.
+caliper_builder::PageStatus host_link_status();
+caliper_builder::PageStatus host_agent_status();
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
 TabActivity host_tab_activity(std::string_view tab_id);
 inline const std::map<std::string, caliper_builder::LatePanels>& host_late_panels() { return alive_host().late_panels(); }
@@ -226,6 +229,8 @@ struct TabActivity {
 
 inline void set_host_build_mode(bool) {}
 inline std::vector<caliper_ui::StatusItem> host_alive_status_items(bool) { return {}; }
+inline caliper_builder::PageStatus host_link_status() { return {}; }
+inline caliper_builder::PageStatus host_agent_status() { return {}; }
 inline void draw_host_launch_log_overlay(const ImRect&, std::map<std::string, ImRect>* = nullptr) {}
 inline TabActivity host_tab_activity(std::string_view) { return {}; }
 inline std::map<std::string, caliper_builder::LatePanels> host_late_panels() { return {}; }

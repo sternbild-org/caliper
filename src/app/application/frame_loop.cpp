@@ -373,7 +373,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 : page_run_failure_ ? Transition::failed : Transition::none,
                 page_run_failure_ ? page_run_failure_->shared : std::string(),
                 readout ? std::optional(*readout) : std::nullopt);
-            save_prompt_.instruments.mark_tabs(*session_);
+            save_prompt_.instruments.mark_tabs(*session_, caliper_alive::host_link_status(), caliper_alive::host_agent_status());
             s->set_late_panels(caliper_alive::host_late_panels());
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
             // Play goes on while a window shows an instrument: the app window or one of the browser session.

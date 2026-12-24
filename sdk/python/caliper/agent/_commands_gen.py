@@ -2490,6 +2490,12 @@ class PageSnapshotResultTabsItem(TypedDict):
     loss: NotRequired[str]
 
 
+class StatusItem(TypedDict):
+    text: str
+    note: NotRequired[str]
+    tone: Literal['off', 'idle', 'starting', 'ready', 'working', 'active', 'asking', 'warning', 'error']
+
+
 class PageSnapshotResultBlueprintPiecesItem(TypedDict):
     name: str
     version: int
@@ -2531,6 +2537,9 @@ class PageSnapshotResult(TypedDict):
     tabs: NotRequired[list[PageSnapshotResultTabsItem]]
     workspace: NotRequired[str]
     allow_all: NotRequired[str]
+    device: NotRequired[str]
+    link: NotRequired[StatusItem]
+    agent: NotRequired[StatusItem]
     blueprint: NotRequired[PageSnapshotResultBlueprint]
     frame: NotRequired[PageSnapshotResultFrame]
 
