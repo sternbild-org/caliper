@@ -59,7 +59,11 @@ public:
         : source_(&source), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
     History(const Bindings& group, Submit submit)
         : submit_(std::move(submit)), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
-    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame) { frame_ = std::move(frame); }
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+              std::optional<caliper_builder::CursorState> asked = {}) {
+        frame_ = std::move(frame);
+        asked_ = std::move(asked);
+    }
     void refresh(const Bindings& bindings, caliper_builder::DataSources* sources = nullptr);
     bool claim(const std::string& run, const Selection& current = {});
     void accept(Selection pair);
@@ -72,6 +76,7 @@ private:
     // published input and a sink for accepted pairs.
     caliper_builder::StepHistorySource* source_ = nullptr;
     std::shared_ptr<const caliper_builder::EvaluationFrame> frame_;
+    std::optional<caliper_builder::CursorState> asked_;
     Submit submit_;
     std::string run() const;
     caliper_builder::CursorState cursor() const;
@@ -114,7 +119,11 @@ class Controller {
 public:
     Controller(Bindings group, caliper_builder::StepHistorySource& source, std::optional<Ink> ink = {});
     Controller(Bindings group, History::Submit submit, std::optional<Ink> ink = {});
-    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame) { history_.bind(std::move(frame)); }
+    // `asked`: the cursor that the window asked for and that the frame does not include.
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+              std::optional<caliper_builder::CursorState> asked = {}) {
+        history_.bind(std::move(frame), std::move(asked));
+    }
     ~Controller();
     const Bindings bindings;
     // `run_step` is the step that the attached run states, and none before its first step.
@@ -153,7 +162,9 @@ public:
     using Placements = std::map<std::string, caliper_ui::UiLivePanel::Placement>;
     bool ready(const Placements& places) const;
     void stage(Placements& places, caliper_builder::DataSources* sources = nullptr);
-    bool same_cursor(const caliper_builder::CursorState& cursor) const;
+    // The cursor did not change since begin(), or since the edit that it took.
+    bool same_cursor() const;
+    bool live() const { return cursor_.live; }
     // The shown result does not belong to the current drawing yet. A new evaluation of the same
     // drawing at a newer step is no such wait: the shown result stays correct for its step.
     bool updating() const;

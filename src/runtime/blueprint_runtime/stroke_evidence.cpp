@@ -188,7 +188,14 @@ History::Live History::snapshot(const Pair* pair) const {
 
 std::string History::run() const { return frame_ ? frame_->page->run : source_->run(); }
 
-cb::CursorState History::cursor() const { return frame_ ? frame_->page->cursor : source_->cursor(); }
+// The person decides if the pen is live. The step is the one of the frame, because the frame has the pair to show.
+cb::CursorState History::cursor() const {
+    if (!frame_) return source_->cursor();
+    auto cursor = frame_->page->cursor;
+    if (cursor.live) cursor.step = cursor.latest;
+    if (asked_) cursor.live = asked_->live;
+    return cursor;
+}
 
 std::optional<cb::RetainedEvaluation> History::read(const std::string& id, std::int64_t step,
                                                     cb::DataSources* sources) const {
@@ -719,7 +726,7 @@ bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool
     edit_.reset();
     invalidated = false;
     const auto cursor = history_.cursor();
-    const bool moved = !same_cursor(cursor);
+    const bool moved = !same_cursor();
     cursor_ = cursor;
     if (moved) {
         ++epoch_;
@@ -776,7 +783,8 @@ bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool
     return moved;
 }
 
-bool Controller::same_cursor(const cb::CursorState& cursor) const {
+bool Controller::same_cursor() const {
+    const auto cursor = history_.cursor();
     return cursor.live == cursor_.live && (cursor.live || cursor.step == cursor_.step);
 }
 
@@ -784,6 +792,7 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     const auto& pair = previous ? shown_ : next_;
     const bool request = writable_ && input.can_evaluate && !input.viewer_only && cursor_.live && !pad_stopped_;
     input.source_revision = previous ? current : wanted;
+    input.cursor.live = cursor_.live;
     auto& pen = input.props["stroke"];
     pen = {{"epoch", epoch_}, {"updating", updating() || missing_ || (previous && preparing())}, {"missing", missing_}};
     const auto filter = std::find_if(input.bound_sources.begin(), input.bound_sources.end(),

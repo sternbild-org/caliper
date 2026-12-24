@@ -109,7 +109,7 @@ Before a piece draws, the runtime opens a clipped, scrollable Dear ImGui child r
 
 ### Complete Frames
 
-Each live UI piece draws in a private context. Widget calls return results to the script in the same draw. The display replays complete frames, with the textures and visible overlays that belong to each frame. While the next frame is incomplete, the panel keeps the last complete frame. The runtime publishes linked state, hover, selection, and cursor updates when it accepts the complete result. A companion panel can read those updates on its next eligible draw.
+Each live UI piece draws in a private context. Widget calls return results to the script in the same draw. The display replays complete frames, with the textures and visible overlays that belong to each frame. While the next frame is incomplete, the panel keeps the last complete frame. When data of a newer step arrives during a draw, the panel shows the complete result of that draw first, and then it draws the newer step. A change of the run discards the result. The runtime publishes linked state, hover, selection, and cursor updates when it accepts the complete result. A companion panel can read those updates on its next eligible draw.
 
 ### Panel Controls
 
@@ -515,6 +515,18 @@ Retained draw resources stay on the GPU in Caliper App and Caliper Web. Caliper 
 Resident allocations count against `draw.memory_mb` or the UI memory guard. History eviction releases unused versions. Source textures also use the registered cache limits for entries and bytes. A guard breach follows the existing program refusal or recovery path.
 
 Controls remain active when Caliper can retain the complete source input. They read the displayed snapshot while newer data waits. Caliper retains external program resources and uniforms for this frame. Borrowed entity scenes and source buffers without ownership use pixel replay until a complete replacement arrives.
+
+A window moves its cursor before the data of the new step arrives. Caliper App and the browser page of the person send a command and wait for a frame that includes it. A viewer page of Caliper Web asks for a snapshot. During that wait, a script reads one step: `cursor.get()`, `ctx.step` and the sources all belong to the last complete snapshot. Only after `cursor.set` in the same frame does `cursor.get()` return the new cursor.
+
+In Caliper Web, one snapshot request is in flight at most. After each reply, the page requests the newest cursor, and each complete reply replaces the shown data in the order of the requests. The panel states the step of the shown data until the reply for the newest cursor arrives.
+
+While the data of the new step is on its way, `ui.slider` and `ui.slider_int` keep the value that the person gave them, if the script moved the cursor in the same frame. The slider draws this value and returns it, although the script passes the value of the shown step. The slider ends this when the data for its cursor arrives or when another control moves the cursor. Then it shows the value that the script passes. This value can be different, because a run does not keep each step.
+
+No other control has this rule. Each control keeps its press. A combo or a line of `plot.drag_line_x` shows the shown step after the release and follows with the reply. A range adds each movement of the pointer to the value that the script passes, thus it moves from the shown step. A scrub bar that a script draws on a canvas reads the pointer in each frame and keeps its press too. If the script draws the handle at `cursor.get().step`, the handle follows with the reply. To keep the handle under the pointer, draw it at the position of the pointer during the drag.
+
+A press continues while a panel waits for a source, a snapshot or an upload, and the next script frame reads the input of the wait. The press ends when its content leaves the display. Examples are a hidden panel, an unavailable source, an error card and another application that takes the focus.
+
+While the upload of a registered image or a color map waits, the panel shows its last picture, and the script does not run. The input of this wait stays for the next script frame.
 
 Caliper waits for a new managed run to connect. A training script can announce views during its first step. Caliper waits for these announcements until the script reports another checkpoint or pauses. A declared live source stays pending while its producer can publish. If the producer exits or its program stops or refuses to run, missing data becomes unavailable. Completed snapshots stay available at their published steps.
 
