@@ -7001,12 +7001,12 @@ copies = [
 
 [limit.agent_context_reserve_tokens]
 summary = "Maximum reply token reserve held back by the context estimator in Caliper AI."
-source = "Leaves room for model replies in `sdk/python/caliper/agent/loop.py`."
+source = "Leaves room for model replies in `sdk/python/caliper/agent/_request_context.py`."
 status = "active"
 class = "tuning"
 value = 4096
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_request_context.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
 ]
 
 [limit.agent_context_chars_per_token]

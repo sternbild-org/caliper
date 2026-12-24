@@ -1,7 +1,7 @@
 """Check that the model count applies to the request that produced it."""
 
 from caliper.agent._context_estimate import RequestSize
-from caliper.agent._session_state import RequestContext
+from caliper.agent._request_context import RequestContext
 
 
 def test_missing_usage_keeps_the_previous_measurement():

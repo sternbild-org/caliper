@@ -111,6 +111,7 @@ from .caliper_api import CaliperApi, ToolOutput, follow_job
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 from .keyguard import scrub
 from .openai_compat import refusal_kind
+from ._request_context import CONTEXT_RESERVE_MAX, ContextFull
 from ._provider_errors import backoff, classify, error_message
 from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
 from .provider import AgentError, Provider
@@ -136,8 +137,6 @@ REFUSAL_TEXT = ("The model declined this request. You can rephrase it, try it ag
                 "model or provider, such as a local model.")
 REFUSAL_CHANGES_STAY = " Changes this turn already made in Caliper stay; you can undo them in the app."
 
-# The context check reserves room for the reply.
-CONTEXT_RESERVE_MAX = 4096
 # Ollama's refusal of a prompt longer than its context, with truncate: false.
 _CONTEXT_REFUSAL = re.compile(r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)")
 
@@ -167,15 +166,6 @@ class TurnDeps:
 
 class _NoTools(Exception):
     """The model server cannot call tools."""
-
-
-class _ContextFull(Exception):
-    """The next request would not fit the context length the server runs the model with."""
-
-    def __init__(self, estimate: int, limit: int) -> None:
-        super().__init__(f"{estimate} of {limit} tokens")
-        self.estimate = estimate
-        self.limit = limit
 
 
 # ---- the agent ---------------------------------------------------------------------------------
@@ -451,7 +441,7 @@ class TurnRunner:
             self._sink.fail_open_calls("Not run.")
             self._say_no_tools(model_id)
             return "end_turn"
-        except _ContextFull as exc:
+        except ContextFull as exc:
             # Nothing was sent: the turn keeps what ran, with every open call closed.
             sent = self._run.all_messages() if self._run is not None else before
             s.close_calls(without_unfinished_reply(sent),
@@ -491,26 +481,13 @@ class TurnRunner:
         return self._reply_text
 
     def check_context(self, request_context: Any) -> None:
-        """Raises _ContextFull when the request would not fit the context length the server was asked for."""
+        """Raises ContextFull when the request would not fit the context length the server was asked for."""
         s = self.session
         limit_of = getattr(self._provider, "context_length", None)
         limit: Any = limit_of(s.settings.model, s.role) if callable(limit_of) else None
-        size = request_size(request_context.messages, request_context.model_request_parameters.function_tools)
-        estimate = s.context.estimate(size, limit)
-        if estimate is None:
-            return
-        # The least reply worth asking for; the request asks for no more than the
-        # context leaves after the prompt, so a reply cannot run past its end.
-        room = limit - estimate
-        if room < min(CONTEXT_RESERVE_MAX, limit // 8):
-            raise _ContextFull(estimate, limit)
-        settings = dict(request_context.model_settings or {})
-        asked = settings.get("max_tokens")
-        if not isinstance(asked, int) or asked > room:
-            settings["max_tokens"] = room
-            request_context.model_settings = settings
+        s.context.check(request_context, limit)
 
-    def _say_context_full(self, model_id: str, exc: _ContextFull) -> None:
+    def _say_context_full(self, model_id: str, exc: ContextFull) -> None:
         limit = exc.limit
         where = (f"{PRODUCT_TITLES['agent']} settings" if self.session.role == "widget"
                  else f"{PROGRAM_AGENT}'s command line (--context-length)")
@@ -606,7 +583,7 @@ class TurnRunner:
         if rejected and too_long:
             # Ollama refused a prompt longer than its context (truncate: false)
             # rather than cut it: the turn ends as when the check finds it.
-            raise _ContextFull(int(too_long.group(1)), int(too_long.group(2)))
+            raise ContextFull(int(too_long.group(1)), int(too_long.group(2)))
         if rejected and provider.name != "Claude API":
             kind = refusal_kind(message)
             if kind == "tools":

@@ -7,33 +7,14 @@ from typing import Any
 
 from pydantic_ai.messages import ModelMessage
 
-from ._context_estimate import RequestSize, estimate_prompt_tokens
+from ._context_estimate import RequestSize
+from ._request_context import RequestContext
 from ._turn_history import close_tool_calls
 from .inline_chat import WIDGET_MAX_REQUESTS, WidgetSpec
 from .provider import Settings
 
 REVIEW_BLUEPRINT_CHANGES = "blueprint_changes"
 REVIEW_DESTRUCTIVE_ONLY = "destructive_only"
-
-
-@dataclass
-class RequestContext:
-    """Pair the last prompt count with the request it measures."""
-
-    # The context check: the prompt tokens of the last reply as the server
-    # counted them, with the size of the request they were for.
-    last_prompt: tuple[int, RequestSize] | None = None
-    pending_request: RequestSize | None = None
-
-    def estimate(self, size: RequestSize, limit: int | None) -> int | None:
-        self.pending_request = size
-        if not limit:
-            return None
-        return estimate_prompt_tokens(size, self.last_prompt)
-
-    def count_prompt(self, input_tokens: int) -> None:
-        if input_tokens > 0 and self.pending_request is not None:
-            self.last_prompt = (input_tokens, self.pending_request)
 
 
 @dataclass

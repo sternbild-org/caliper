@@ -799,6 +799,7 @@ def test_prompt_turn_imports():
     from caliper.agent import (
         _context_estimate,
         _provider_errors,
+        _request_context,
         _session_state,
         _turn_history,
         loop,
@@ -810,3 +811,4 @@ def test_prompt_turn_imports():
     assert loop.classify is _provider_errors.classify
     assert loop.close_tool_calls is _turn_history.close_tool_calls
     assert loop.SessionState is _session_state.SessionState
+    assert loop.CONTEXT_RESERVE_MAX == _request_context.CONTEXT_RESERVE_MAX
