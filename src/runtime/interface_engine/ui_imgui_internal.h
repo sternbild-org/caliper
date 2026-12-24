@@ -226,7 +226,10 @@ public:
     bool collapsing_header(std::string_view label, bool default_open) override;
     std::pair<float, float> avail_size() override;
 
-    void text(std::string_view content, bool muted, bool mono) override;
+    void text(std::string_view content, bool muted, bool mono) override { draw_text_item(content, muted, mono, {}); }
+    void text_within(std::string_view content, bool muted, bool mono, float width) override {
+        draw_text_item(content, muted, mono, width);
+    }
     bool button(std::string_view label, float width, float height) override;
     bool small_button(std::string_view label) override;
     std::pair<bool, bool> checkbox(std::string_view label, bool value) override;
@@ -721,6 +724,7 @@ public:
     void clear_last_field_item() { last_field_item_ = {}; }
     void record_last_item(const char* kind, const std::string& label);
     void record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax);
+    void draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width);
     void record_text_item(
         std::string_view text,
         float x0,

@@ -137,6 +137,8 @@ Labeled `ui.slider`, `ui.slider_int`, and `ui.range` controls align across stack
 
 A line of text that does not wrap ends at the visible edge of its panel or its table column. This is each `ui.text_mono` line, and a `ui.text` or `ui.text_muted` line in a row or after `ui.same_line()`. When the edge cuts the line, it ends with an ellipsis, and its tooltip shows the full line. `canvas.text` follows the same rule at the visible edges of its canvas, without a tooltip. A word can lose its end. A number shows whole or not at all, because a cut number states another value. A part of the line is a number when the first of its letters and digits is a digit, as in `21.3%`, `(40%)` or `32x26x26`. The item keeps the size of the full line, thus the layout does not change, and `clipped_text` still reports the line. The rule covers each level text that stands partly in the visible area, whatever its alignment is. It looks at one text at a time, thus a piece gives two texts on one line their own room.
 
+A piece that divides a row gives a text its part as the argument `width` of `ui.text`, `ui.text_muted` or `ui.text_mono`, in points. The text then does not wrap. It ends at this width, or at the visible edge when that is nearer, with the same rule and the same tooltip. The item is not wider than the width. `clipped_text` does not report a cut at the width, because the piece chose it. With a width of 0 or less, the text does not show.
+
 | Module | Function Signature | Behavior |
 |---|---|---|
 | `ui` (Layout) | `ui.row(fn)` | Places child calls inside a horizontal flow group |
@@ -163,9 +165,9 @@ A line of text that does not wrap ends at the visible edge of its panel or its t
 | `ui` (Layout) | `ui.end_tab_bar()` | Closes an open tab bar |
 | `ui` (Layout) | `ui.collapsing_header(label, default_open?) -> boolean` | Draws a collapsible section header and returns its open state |
 | `ui` (Layout) | `ui.avail_size() -> (number, number)` | Returns available content width and height in logical pixels |
-| `ui` (Widgets) | `ui.text(text)` | Draws primary parchment text in the UI font |
-| `ui` (Widgets) | `ui.text_muted(text)` | Draws secondary muted text for metadata and labels |
-| `ui` (Widgets) | `ui.text_mono(text)` | Draws tabular monospace text in the mono font |
+| `ui` (Widgets) | `ui.text(text, width?)` | Draws primary parchment text in the UI font, on one line that ends at `width` when it is given |
+| `ui` (Widgets) | `ui.text_muted(text, width?)` | Draws secondary muted text for metadata and labels |
+| `ui` (Widgets) | `ui.text_mono(text, width?)` | Draws tabular monospace text in the mono font |
 | `ui` (Widgets) | `ui.button(label, w?, h?) -> boolean` | Draws a square button and returns `true` on click |
 | `ui` (Widgets) | `ui.small_button(label) -> boolean` | Draws a compact inline button and returns `true` on click |
 | `ui` (Widgets) | `ui.checkbox(label, value) -> (boolean, boolean)` | Draws a checkbox and returns `(next_value, changed)` |

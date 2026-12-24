@@ -1005,6 +1005,57 @@ TEST_CASE("furniture: a text line at the edge of its panel cuts a word and keeps
     }
 }
 
+TEST_CASE("furniture: a text ends at the width that its piece gives") {
+    LinePanel panel(R"luau(
+        ui.text_mono(line, state_typed.number("width", 0, -100, 1000))
+        ui.same_line()
+        ui.small_button("after")
+)luau");
+    const std::string line = "active 21.3% of conv1", dots = "\xE2\x80\xA6";
+    const auto left = [](const LinePanel::Result& r) {
+        for (const auto& widget : r.out.widgets)
+            if (widget.kind == "small_button") return widget.rect[0];
+        return -1.0f;
+    };
+    const float full = panel.width_of(line);
+    // A text fits in its own measure, and the item is not wider than the text.
+    const auto whole = panel.run(400, line, {{"width", full}});
+    CHECK(whole.shown == "active21.3%ofconv1");
+    CHECK(left(panel.run(400, line, {{"width", 300}})) == left(whole));
+    const std::pair<std::string, std::string> cuts[] = {
+        {"active 21.3% of con" + dots, "active21.3%ofcon" + dots}, {"active 21.3% " + dots, "active21.3%" + dots},
+        {"active 21.3%", "active" + dots}, {"active 21", "active" + dots}, {"", ""}};
+    for (const auto& [room, shown] : cuts) {
+        CAPTURE(room);
+        const float width = std::ceil(panel.width_of(room));
+        const auto narrow = panel.run(400, line, {{"width", width}});
+        CHECK(narrow.shown == shown);
+        CHECK(left(narrow) == doctest::Approx(left(whole) - std::ceil(full) + width));
+        // The piece chose this cut.
+        CHECK(narrow.out.clipped_text.empty());
+    }
+    CHECK(panel.run(400, line, {{"width", -20}}).shown.empty());
+    // The visible edge is nearer than the width, and the text check reports it.
+    const auto edge = panel.run(std::ceil(panel.width_of("active 21")) + 2, line, {{"width", full - 1}});
+    CHECK(edge.shown == "active" + dots);
+    REQUIRE(edge.out.clipped_text.size() == 1);
+    CHECK(edge.out.clipped_text[0].find('"' + line + '"') == 0);
+    // The tooltip gives the full line.
+    ImGui::GetIO().AddMousePosEvent(10, 8);
+    bool tooltip = false;
+    for (int i = 0; i < 3; ++i) {
+        panel.run(400, line, {{"width", 60}});
+        caliper_ui::UiPieceContextScope piece(panel.host);
+        const ImGuiWindow* tip = ImGui::FindWindowByName("##Tooltip_00");
+        tooltip = tip != nullptr && tip->Active;
+    }
+    CHECK(tooltip);
+    // Without wrapping, also for a text that wraps by itself.
+    LinePanel plain("        ui.text(line, 60)\n        ui.small_button(\"after\")\n");
+    const auto top = [](const LinePanel::Result& r) { return r.out.widgets.empty() ? -1.0f : r.out.widgets.back().rect[1]; };
+    CHECK(top(plain.run(60, line)) == top(plain.run(400, "active")));
+}
+
 TEST_CASE("furniture: a sideways scroll shows the rest of a text line that the edge of its area cuts") {
     LinePanel panel(R"luau(
         ui.scroll("lines", ctx.width, 80, function(): ()

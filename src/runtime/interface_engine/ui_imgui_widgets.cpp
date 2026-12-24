@@ -1155,8 +1155,8 @@ ImVec2 text_block_size(std::string_view content, float y, float top, float botto
     return size;
 }
 
-void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
-    const bool wrap = !mono && !manual_same_line_pending_ &&
+void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width) {
+    const bool wrap = !width && !mono && !manual_same_line_pending_ &&
         (flow_stack_.empty() || !flow_stack_.back().is_row);
     before_item();
     ImFont* font = mono ? look_.mono_font : look_.ui_font;
@@ -1178,14 +1178,18 @@ void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
     const ImVec2 at(win->DC.CursorPos.x, win->DC.CursorPos.y + win->DC.CurrLineTextBaseOffset);
     const float top = win->DrawList->GetClipRectMin().y, bottom = win->DrawList->GetClipRectMax().y;
     const ImVec2 full = one_line ? text_block_size(content, at.y, top, bottom) : ImVec2();
-    const float room = win->DrawList->GetClipRectMax().x - win->DC.CursorPos.x;
-    // The line is cut when the text check reports it.
-    const bool cut = one_line && full.x > room + static_cast<float>(limits::kLintTextClipTolerancePx);
+    const float edge = win->DrawList->GetClipRectMax().x - win->DC.CursorPos.x;
+    // ui.text_width() gives the same measure, thus a text fits in its own width.
+    const bool narrow = one_line && width && text_width(content, mono) > *width;
+    // The line is cut at the width of the piece, or when the text check reports it at the visible edge.
+    const bool cut = narrow || (one_line && full.x > edge + static_cast<float>(limits::kLintTextClipTolerancePx));
     std::string_view under_mouse;   // The complete line there, when it is cut.
     if (cut) {
-        // The item keeps the size of the full line, thus the layout does not follow the cut.
-        ImGui::ItemSize(full, 0.0f);
-        if (ImGui::ItemAdd(ImRect(at, ImVec2(at.x + full.x, at.y + full.y)), 0)) {
+        // The item keeps the size of the full line or the width of the piece, thus the layout does not follow the edge.
+        const ImVec2 item(narrow ? std::max(0.0f, *width) : full.x, full.y);
+        const float room = std::min(item.x, edge);
+        ImGui::ItemSize(item, 0.0f);
+        if (ImGui::ItemAdd(ImRect(at, ImVec2(at.x + item.x, at.y + item.y)), 0)) {
             // Only the lines in the visible area draw, as Dear ImGui does for a long text. text_bytes() counts these.
             const float line_h = ImGui::GetFontSize(), mouse = ImGui::GetMousePos().y;
             float y = at.y;
