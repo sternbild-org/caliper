@@ -221,6 +221,37 @@ TEST_CASE("blueprint transport: with a session host, the buttons and keys send c
                       {"cursor.set", {{"step", 10}, {"live", false}, {"playing", false}}}});
 }
 
+TEST_CASE("blueprint transport: a second press starts from the cursor that the window asked for") {
+    State s;
+    Ui ui;
+    std::vector<cb::CommandInvocation> outbox;
+    cb::PageFrame frame;
+    frame.cursor = s.history.cursor();
+    frame.kept_steps = s.history.kept_steps();
+    REQUIRE(frame.cursor.live);
+    BlueprintLiveHost host;
+    host.frame = &frame;
+    host.commands = &outbox;
+    const blueprint::Control& t = s.blueprint.controls.front();
+    auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
+    auto keys = [&] { return caliper_host::handle_transport_keys(s.blueprint, host); };
+    // The person held the page, and the frame is still live.
+    host.asked_cursor = frame.cursor;
+    host.asked_cursor->live = false;
+    CHECK(ui.click(50, 25, draw) == 1);   // play
+    CHECK(ui.key(ImGuiKey_End, keys) == 1);
+    REQUIRE(outbox.size() == 2);
+    CHECK(outbox[0].args == nlohmann::json{{"playing", true}});
+    CHECK(outbox[1].args == nlohmann::json{{"live", true}});
+    // The person went live, and the frame still holds step 10.
+    host.asked_cursor->live = true;
+    frame.cursor.live = false;
+    frame.cursor.step = 10;
+    CHECK(ui.key(ImGuiKey_End, keys) == 0);
+    CHECK(ui.click(50, 25, draw) == 1);   // hold
+    CHECK(outbox.back().args == nlohmann::json{{"live", false}, {"playing", false}});
+}
+
 TEST_CASE("blueprint transport: play moves the cursor once a frame at its speed and goes live at the newest step") {
     State s;
     BlueprintLiveHost host = s.host();

@@ -955,7 +955,8 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     const std::map<std::string, std::string>* panel_selection_spaces = nullptr,
     const std::map<std::string, caliper_ui::UiPickData>* prior_implicit_hovers = nullptr,
     std::shared_ptr<const caliper_builder::PageFrame> published = {},
-    const std::map<std::string, nlohmann::json>& published_states = {}) {
+    const std::map<std::string, nlohmann::json>& published_states = {},
+    const caliper_builder::CursorState& window_cursor = {}) {
     caliper_ui::UiFrameInput input;
     input.panel_id = panel_id;
     input.width = content.GetWidth();
@@ -966,9 +967,9 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     input.viewer_only = viewer_only;
     std::vector<caliper_builder::SnapshotResource> local;
     if (published || history) {
-        // The step belongs to the snapshot that supplies the data. A browser page can already ask for another one.
+        // The step belongs to the snapshot that supplies the data. The window can already ask for another one.
         const auto cur = published ? published->cursor : history->frame_cursor();
-        const auto page = published ? published->cursor : history->cursor();
+        const auto page = published ? window_cursor : history->cursor();
         const auto kept = published ? published->kept_steps : history->kept_steps();
         input.cursor.has_history = !kept.empty();
         input.cursor.step = (cur.live && input.cursor.has_history) ? cur.latest : cur.step;
@@ -2120,6 +2121,12 @@ ProgramHost& program_host() {
 std::string current_program_workspace() {
     ProgramHost& p = program_host();
     return p.workspace ? p.workspace() : std::string();
+}
+
+// The arguments of the cursor.set that gives this cursor. A live cursor has no step of its own.
+nlohmann::json cursor_args(const caliper_builder::CursorState& c) {
+    if (c.live) return {{"live", true}, {"speed", c.speed}};
+    return {{"step", c.step}, {"live", false}, {"playing", c.playing}, {"speed", c.speed}};
 }
 
 // The cursor of the step history for the programs, before a panel draws them.
@@ -3351,6 +3358,8 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
         h.run = run_;
         h.values = values_;
         h.history = history_;
+    } else {
+        h.asked_cursor = asked_cursor();
     }
     h.blueprint = shown;
     const bool held = source_ && source_->frame_held();
@@ -4110,7 +4119,39 @@ std::vector<BlueprintRuntime::UiPanelPickWrite> BlueprintRuntime::take_ui_pick_w
 }
 
 std::vector<caliper_builder::CommandInvocation> BlueprintRuntime::take_control_commands() {
-    return std::exchange(ui_states_->control_commands, {});
+    auto commands = std::exchange(ui_states_->control_commands, {});
+    const auto* frame = displayed_frame();
+    if (!frame) return commands;
+    // The window keeps the cursor that it asks for, and a request for the cursor that it has sends no command.
+    std::vector<caliper_builder::CommandInvocation> sent;
+    for (auto& command : commands) {
+        const bool move = command.name == "cursor.step";
+        if (move || command.name == "cursor.set") {
+            const auto& kept = frame->kept_steps;
+            const auto before = asked_cursor().value_or(frame->cursor);
+            auto now = before, next = before;
+            double play = 0;
+            caliper_builder::cursor_set(kept, before, &now, &play);
+            if (move) caliper_builder::cursor_step(kept, command.args.at("count").get<std::int64_t>(), &next, &play);
+            else caliper_builder::cursor_set(kept, caliper_builder::cursor_wanted(before, command.args), &next, &play);
+            const auto asked = cursor_args(next);
+            if (!move && asked == cursor_args(now)) continue;
+            if (!command.window_command) command.window_command = ++ui_states_->window_commands;
+            ui_states_->asked.record("cursor", asked, command.window_command);
+        }
+        sent.push_back(std::move(command));
+    }
+    return sent;
+}
+
+std::optional<caliper_builder::CursorState> BlueprintRuntime::asked_cursor() const {
+    const auto* frame = displayed_frame();
+    const auto* asked = ui_states_->asked.asked("cursor");
+    if (!frame || !asked) return {};
+    auto cursor = frame->cursor;
+    double play = 0;
+    caliper_builder::cursor_set(frame->kept_steps, caliper_builder::cursor_wanted(cursor, *asked), &cursor, &play);
+    return cursor;
 }
 
 std::vector<BlueprintRuntime::UiPanelCommand> BlueprintRuntime::take_ui_commands() {
@@ -4693,7 +4734,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             viewer_only, values_, history_, ui_data, hovered,
             &read_key_spaces, ui_states_->key_spaces.global_version,
             ui_states_->key_spaces.next_seq, &ui_states_->key_spaces.panel_selection_space,
-            &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states());
+            &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states(),
+            instruments.window_cursor());
         input.can_evaluate = ui_states_->can_evaluate;
         input.run_state = ui_states_->run_state;
         input.run = displayed_run;

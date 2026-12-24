@@ -174,12 +174,15 @@ struct UiLivePanel::Generation {
                                    has_scene ? &service : nullptr, &service, true);
             backend.set_plot_appearance_history(plots, body->ID);
             backend.plot3d_store = &context->plots3d;
+            backend.slider_edits = &context->slider_edits;
+            context->slider_edits.next_frame(input.page_cursor ? ui_page_step(input) : std::nullopt);
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
             backend.body_capture.start(*body);
             ControlPress press;
             if (!activation.empty()) press.offer(activation);
             result = vm.frame(input, backend);
             if (!press.finish()) activation.clear();
+            if (!result.cursor_writes.empty()) context->slider_edits.publish();
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
                 content = std::move(backend.body_capture);

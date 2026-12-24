@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 using namespace caliper_host;
 using namespace blueprint_test;
@@ -175,8 +176,9 @@ bind = { values = "live" }
         add_ui_program(document->resolved, piece, "main", piece.hash);
         rt.set_blueprint(document->resolved);
     }
-    static std::shared_ptr<const PanelData> value(std::int64_t step) {
-        PanelData d = data({f32("values", "live", {1}, {static_cast<float>(step)})}, blueprint::Primitive::ui, "main");
+    static std::shared_ptr<const PanelData> value(std::int64_t step) { return value(step, static_cast<float>(step)); }
+    static std::shared_ptr<const PanelData> value(std::int64_t step, float number) {
+        PanelData d = data({f32("values", "live", {1}, {number})}, blueprint::Primitive::ui, "main");
         d.sources = {{"values", "live", caliper::SourceState::ready, step}};
         return std::make_shared<const PanelData>(std::move(d));
     }
@@ -211,6 +213,126 @@ bind = { values = "live" }
 };
 
 }  // namespace
+
+// The session drains its commands within a budget for each frame, thus a published frame can be one commit behind
+// the person. The script then still reads one step, and the slider does not go back to that step.
+TEST_CASE("frame model: a step slider keeps the step of the person while the published frame is one commit behind") {
+    PublishedPage page(R"luau(
+--!strict
+return { draw = function(ctx: UiContext): ()
+    local values = sources.tensor("values")
+    local shown = cursor.get().step
+    local step, changed = ui.slider_int("##step", shown, 1, 9)
+    if changed then cursor.set(step) end
+    state.set("handle", step)
+    state.set("cursor", shown)
+    state.set("label", ctx.step or -1)
+    state.set("data", if values then values.values[1] else -1)
+end }
+)luau", /*live_pieces=*/true);
+    std::int64_t committed = 5;
+    std::uint64_t completed = 0;
+    std::vector<caliper_builder::CommandInvocation> waiting;
+    std::vector<std::int64_t> steps;   // of the commands that the session got
+    std::map<std::string, json> seen;
+    // Draws until the script has a frame. The command of a frame reaches the session after the next publication.
+    const auto draw = [&] {
+        for (;;) {
+            page.rt.frame_includes(completed);
+            const auto out = page.draw(caliper_builder::ShownPanel::settled(PublishedPage::value(committed), {}), committed);
+            for (const auto& command : std::exchange(waiting, page.rt.take_control_commands())) {
+                if (command.name != "cursor.set") continue;
+                steps.push_back(committed = command.args.at("step").get<std::int64_t>());
+                auto answer = caliper_builder::CommandResult::success("", json::object());
+                answer.completed = ++completed;
+                page.rt.note_command_answer(command.source_panel, command.window_command, &answer);
+            }
+            REQUIRE(out);
+            if (!out->published) continue;
+            for (const auto& write : out->state_writes) seen[write.id] = write.value;
+            return *out;
+        }
+    };
+    const auto check = [&](std::int64_t handle) {
+        seen.clear();
+        draw();
+        CAPTURE(json(seen).dump());
+        REQUIRE(seen.size() == 4);
+        CHECK(seen["handle"] == handle);
+        CHECK(seen["label"] == seen["cursor"]);
+        CHECK(seen["data"] == seen["cursor"]);
+    };
+    const auto first = draw();
+    REQUIRE(first.widgets.size() == 1);
+    const auto rect = first.widgets.front().rect;
+    ImGuiIO& io = ImGui::GetIO();
+    const auto point = [&](std::int64_t step) {
+        io.AddMousePosEvent(rect[0] + rect[2] * (static_cast<float>(step) - 0.5f) / 9.0f, rect[1] + rect[3] / 2);
+    };
+    point(5);
+    check(5);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    check(5);
+    for (const std::int64_t step : {2, 9, 3}) {
+        point(step);
+        check(step);
+    }
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    for (int i = 0; i < 4; ++i) check(3);
+    CHECK(seen["data"] == 3);
+    CHECK(steps == std::vector<std::int64_t>{2, 9, 3});
+}
+
+// The frame stays at step 5 and includes none of the requests. The window compares each request with the cursor that
+// it already asked for. The page keeps the steps 1 to 9.
+TEST_CASE("frame model: a window sends no request for the cursor that it already asked for") {
+    PublishedPage page(R"luau(
+local requests: { () -> () } = {
+    function() cursor.step(1) end,
+    function() cursor.set(5) end,              -- the step of the frame, and not of the window
+    function() cursor.set(5) end,              -- sends nothing
+    function() cursor.set(12) end,             -- the nearest kept step is 9
+    function() cursor.set(9) end,              -- sends nothing
+    function() cursor.set({ speed = 2 }) end,  -- keeps step 9
+    function() cursor.step(1) end,             -- a move is a new request at the last step too
+}
+return { draw = function(_ctx: UiContext): ()
+    local values = sources.tensor("values")
+    if not values then return end
+    ui.text(tostring(values.values[1]))
+    requests[values.values[1]]()
+end }
+)luau", /*live_pieces=*/false);
+    json sent = json::array();
+    std::vector<caliper_builder::CommandInvocation> commands;
+    for (int request = 1; request <= 7; ++request) {
+        const auto shown = PublishedPage::value(5, static_cast<float>(request));
+        REQUIRE(page.draw(caliper_builder::ShownPanel::settled(shown, {}), 5));
+        for (auto& command : page.rt.take_control_commands()) {
+            sent.push_back({command.name, command.args});
+            commands.push_back(std::move(command));
+        }
+    }
+    CHECK(sent == json::array({{"cursor.step", {{"count", 1}}},
+                               {"cursor.set", {{"step", 5}, {"live", false}, {"playing", false}}},
+                               {"cursor.set", {{"step", 12}, {"live", false}, {"playing", false}}},
+                               {"cursor.set", {{"speed", 2.0}}},
+                               {"cursor.step", {{"count", 1}}}}));
+    REQUIRE(page.rt.asked_cursor());
+    CHECK(page.rt.asked_cursor()->step == 9);
+    CHECK(page.rt.asked_cursor()->speed == 2.0);
+    // An answer of an earlier command ends nothing. The frame that includes the last one supplies the cursor again.
+    std::uint64_t completed = 0;
+    for (const auto& command : commands) {
+        page.rt.frame_includes(completed);
+        CHECK(page.rt.asked_cursor());
+        auto answer = caliper_builder::CommandResult::success("", json::object());
+        answer.completed = ++completed;
+        page.rt.note_command_answer(command.source_panel, command.window_command, &answer);
+    }
+    page.rt.frame_includes(completed);
+    CHECK_FALSE(page.rt.asked_cursor());
+}
 
 // A busy loader names no sources. A panel without data then waits, and it does not report an unavailable source.
 TEST_CASE("frame model: a UI panel without data waits while the loader is busy") {
