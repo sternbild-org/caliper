@@ -6980,23 +6980,23 @@ copies = [
 
 [limit.agent_tool_retries]
 summary = "Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/loop.py`."
+source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/_agent_graph.py`."
 status = "active"
 class = "tuning"
 value = 50
 copies = [
     { file = "sdk/python/caliper/agent/toolset.py", pattern = '^MAX_TOOL_RETRIES = (?P<value>\d+)$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
+    { file = "sdk/python/caliper/agent/_agent_graph.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
 ]
 
 [limit.agent_output_retries]
 summary = "Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/loop.py`."
+source = "Configured in `sdk/python/caliper/agent/_agent_graph.py`."
 status = "active"
 class = "tuning"
 value = 2
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
+    { file = "sdk/python/caliper/agent/_agent_graph.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
 ]
 
 [limit.agent_context_reserve_tokens]

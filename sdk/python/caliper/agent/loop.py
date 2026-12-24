@@ -79,11 +79,9 @@ __all__ = [
 ]
 
 import asyncio
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai import Agent, UsageLimitExceeded, UsageLimits
-from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import (ModelAPIError, RunCancelled, ToolFailed,
                                     UnexpectedModelBehavior)
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -93,6 +91,7 @@ from caliper._codes_gen import (
     AGENT_STREAM_INTERRUPTED,
 )
 
+from ._agent_graph import TurnDeps, build_agent
 from .acp import Connection
 from .caliper_api import CaliperApi
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
@@ -108,7 +107,7 @@ from ._turn_usage import TurnUsage
 from ._turn_history import close_tool_calls, unrun_commands, without_unfinished_reply
 from .schema import drop_null_optionals, validate
 from .tools import ToolSpec, acp_tool_kind
-from .toolset import CaliperToolset, invalid_json
+from .toolset import invalid_json
 from ._tool_review import ToolReview
 
 MAX_REQUESTS_PER_TURN = 50
@@ -118,55 +117,6 @@ MAX_REQUESTS_PER_TURN = 50
 REFUSAL_TEXT = ("The model declined this request. You can rephrase it, try it again, or switch to another "
                 "model or provider, such as a local model.")
 REFUSAL_CHANGES_STAY = " Changes this turn already made in Caliper stay; you can undo them in the app."
-
-@dataclass
-class TurnDeps:
-    """The `deps` of a Pydantic AI run: the turn that runs it."""
-
-    runner: "TurnRunner"
-
-    @property
-    def strict(self) -> bool:
-        return self.runner.session.strict
-
-
-# ---- the agent ---------------------------------------------------------------------------------
-
-
-@dataclass
-class CaliperHooks(AbstractCapability[TurnDeps]):
-    """The turn's hooks into each model request (see the module docstring)."""
-
-    @classmethod
-    def get_serialization_name(cls) -> str | None:
-        return None
-
-    async def prepare_model_request(self, ctx, request_context):
-        ctx.deps.runner.request.prepare(request_context)
-        return request_context
-
-    async def on_model_request_error(self, ctx, *, request_context, error):
-        return await ctx.deps.runner.request.on_error(request_context, error)
-
-
-def build_agent(tools: list[ToolSpec], system_prompt: str, extra_toolsets: list | None = None) -> Agent:
-    """One agent per sidecar for the general role, and one per tool scope for the
-    widget role: the system prompt and the tools never change, so the cached
-    prefix stays the same; the model and its settings come per run."""
-    import pydantic_ai
-
-    pydantic_ai.BANNER_ENABLED = False  # stderr is the app's log, not a terminal
-    return Agent(
-        output_type=str | None,  # a reply with only thinking ends the turn too
-        instructions=system_prompt,
-        deps_type=TurnDeps,
-        toolsets=[CaliperToolset(tools), *(extra_toolsets or [])],
-        capabilities=[CaliperHooks()],
-        retries={"tools": 50, "output": 2},
-        defer_model_check=True,
-        name="caliper-agent",
-    )
-
 
 # ---- the turn ------------------------------------------------------------------------------------
 

@@ -63,7 +63,8 @@ from .acp import AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND
 from .caliper_api import CaliperApi, session_api_file
 from .keyguard import KeyStatus
 from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
-from .loop import TurnRunner, build_agent
+from ._agent_graph import build_agent
+from .loop import TurnRunner
 from .prompt import WIDGET_SYSTEM_PROMPT
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec

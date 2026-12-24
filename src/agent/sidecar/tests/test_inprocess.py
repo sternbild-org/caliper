@@ -16,7 +16,8 @@ from conftest import COMMAND_TABLE, general_tool_count
 
 from caliper.agent.caliper_api import CaliperApi
 from caliper.agent._session_state import SessionState
-from caliper.agent.loop import TurnRunner, build_agent
+from caliper.agent._agent_graph import build_agent
+from caliper.agent.loop import TurnRunner
 from caliper.agent.prompt import SYSTEM_PROMPT
 from caliper.agent.provider import Capabilities, Settings
 from caliper.agent.tools import derive_tools, load_command_table

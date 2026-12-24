@@ -797,6 +797,7 @@ def test_unknown_methods_and_bad_requests(run_agent):
 
 def test_prompt_turn_imports():
     from caliper.agent import (
+        _agent_graph,
         _context_estimate,
         _provider_errors,
         _request_context,
@@ -812,3 +813,4 @@ def test_prompt_turn_imports():
     assert loop.close_tool_calls is _turn_history.close_tool_calls
     assert loop.SessionState is _session_state.SessionState
     assert loop.CONTEXT_RESERVE_MAX == _request_context.CONTEXT_RESERVE_MAX
+    assert loop.build_agent is _agent_graph.build_agent
