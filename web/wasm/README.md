@@ -110,9 +110,9 @@ With `feed: 'session'`, supply `instrument` for a pinned viewer. Omit it to foll
 
 For this feed, `onPageDraw(covered)` runs after the module renders a frame. The argument reports whether the frame shows a cover. Call `setPageInputEnabled(false)` to disable input and cancel captured pointer input.
 
-Supply `onPageCommand(ticket, name, argsJson, contextJson)` for a window with a browser access token. After each frame, the module calls it once for each command in input order. The context includes `source_panel`, `parameter_drag` and the `control_attachment` of the frame, if present. The page sends the command to Caliper App and returns its response with `pageReply(ticket, envelopeText)`. Use an empty string if the app did not answer.
+Supply `onPageCommand(ticket, name, argsJson, contextJson)` for a window with a browser access token. After each frame, the module calls it once for each command in input order. The context includes `source_panel`, `parameter_drag` and the `control_attachment` of the frame, if present. The page sends the command to Caliper App and returns its response with `pageReply(ticket, envelopeText, completed)`. The argument `completed` is the number in the response header `X-Caliper-Completed`. Use an empty string and 0 if the app did not answer.
 
-The control shows the reason for a refusal. The next snapshot shows the result of a command. A page without `onPageCommand` can only read the controls of the run.
+The control shows the reason for a refusal. The window keeps the value that a command asked for until a snapshot includes the number of that command. A page without `onPageCommand` can only read the controls of the run.
 
 The loader exports `CALIPER_VIEWS_KINDS`, which lists `heatmap`, `image`, `points`, `series`, `histogram` and `scene`.
 The module's scene view uses library pieces through `src/runtime/draw/scene_pieces.h` and the draw runtime on WebGPU.

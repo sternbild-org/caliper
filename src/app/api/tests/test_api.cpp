@@ -629,6 +629,8 @@ struct FakePending final : caliper_api::PendingCommand {
     std::string text;
     bool ready() override { return release->load(); }
     std::string envelope() override { return text; }
+    std::uint64_t completed() const override { return number; }
+    std::uint64_t number = 0;
 };
 
 // Records what reaches the command layer and answers each command with its
@@ -655,6 +657,7 @@ struct FakeGateway final : caliper_api::CommandGateway {
         env.set("result", result);
         p->text = env.dump();
         std::lock_guard<std::mutex> g(mu);
+        p->number = r.name == "events.wait" ? 0 : requests.size() + 1;
         requests.push_back(std::move(r));
         threads.push_back(std::this_thread::get_id());
         return p;
@@ -1364,6 +1367,19 @@ TEST_CASE("api: each token stands for a connection of its own, which no request 
     }
     CHECK(std::count(seen.begin(), seen.end(), std::string()) == 0);
     CHECK(std::set<std::string>(seen.begin(), seen.end()).size() == seen.size());
+}
+
+TEST_CASE("api: the answer of a command carries its number beside the envelope") {
+    FakeApp app(caliper_api::Options{});
+    auto gw = std::make_shared<FakeGateway>();
+    app.server->set_command_gateway(gw);
+    Response set = post_command(app.port(), "state.set", "{}");
+    CHECK(set.status == 200);
+    CHECK(set.headers["x-caliper-completed"] == "1");
+    CHECK(set.body.find("completed") == std::string::npos);
+    // A command with no number has no header.
+    CHECK(post_command(app.port(), "events.wait", "{}").headers.count("x-caliper-completed") == 0);
+    app.server->set_command_gateway(nullptr);
 }
 
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {

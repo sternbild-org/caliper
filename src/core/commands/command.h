@@ -233,6 +233,9 @@ struct CommandInvocation {
 
     // A local slider streams intermediate values. Release commits the edit once.
     bool parameter_drag = false;
+    // The number that a window gave its own command, for BlueprintRuntime::note_command_answer(). Zero for
+    // none. Never serialized.
+    std::uint64_t window_command = 0;
 
     // A browser also uses the UI origin, but its connection has an identity.
     bool local_window() const {
@@ -299,6 +302,10 @@ struct CommandResult {
     std::string approval;                              // with command.needs_approval
     // When ok: the result to write in place of `result` (command_result_to_json()), or null.
     std::shared_ptr<const DeferredResult> deferred;
+    // The queue counts each command that it completes, but not a read. A frame includes this command when
+    // FrameSnapshot::completed is not smaller. Zero for a read and for a command that did not reach the queue.
+    // Caliper API gives it in the response header X-Caliper-Completed, never in the envelope.
+    std::uint64_t completed = 0;
 
     static CommandResult success(std::string id, nlohmann::json result);
     static CommandResult failure(std::string id, Error error);

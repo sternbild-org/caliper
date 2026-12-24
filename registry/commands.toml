@@ -3867,7 +3867,8 @@ summary = """\
     panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the \
     versions you have as known_blueprint and known_frame. The response omits each part that did not change. With \
     follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for \
-    session close. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows \
+    session close. With known_completed too, it also answers after each later command, without the frame part when \
+    the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows \
     the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, \
     open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, \
     without values, picks, cursor, resources or run. It changes nothing."""
@@ -3878,16 +3879,18 @@ args = '''
     "known_blueprint": {"type": "string", "maxLength": 64, "description": "The version of the blueprint part you have, from an earlier answer."},
     "known_frame": {"type": "string", "maxLength": 64, "description": "The version of the frame part you have, from an earlier answer."},
     "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once."},
+    "known_completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The completed field of your last answer. With follow, the request also answers when the session completed a later command."},
     "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
       "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false,
-  "required": ["instrument", "open_in_app", "blueprint_version", "frame_version"],
+  "required": ["instrument", "open_in_app", "blueprint_version", "frame_version", "completed"],
   "properties": {
     "instrument": {"type": "string", "description": "The open instrument's id; empty for an unsaved blueprint."},
     "open_in_app": {"type": "boolean", "description": "Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument."},
     "blueprint_version": {"type": "string", "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open."},
     "frame_version": {"type": "string", "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open."},
+    "completed": {"type": "integer", "minimum": 0, "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number."},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {
