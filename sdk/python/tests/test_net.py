@@ -3154,6 +3154,7 @@ def test_link_preserves_requested_program_state_replies_while_coalescing_broadca
     dummy_producer = types.SimpleNamespace(
         counters=collections.Counter(),
         views_msg=lambda ln: w.Views([], None),
+        controls=None,
     )
     ln = _net.Link(dummy_producer)
     ln.push(w.encode_frame(w.MsgType.PROGRAM_STATE, {"programs": [], "step": 1}))
