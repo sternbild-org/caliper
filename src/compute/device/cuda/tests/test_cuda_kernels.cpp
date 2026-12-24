@@ -1,5 +1,5 @@
 // The kernels part of the CUDA adapter. The device cases compile with NVRTC and run on the GPU.
-#include <doctest/doctest.h>
+#include "compute/device/cuda/tests/cuda_device.h"
 
 #include "compute/device/cuda/cuda_context.h"
 #include "compute/device/cuda/cuda_kernels.h"
@@ -68,6 +68,7 @@ struct Device {
 }  // namespace
 
 TEST_CASE("a CUDA kernel reads and writes device addresses and restores the context of the thread") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Device device;
     CudaKernels kernels(0, {"", 0});
     std::string error;
@@ -85,6 +86,7 @@ TEST_CASE("a CUDA kernel reads and writes device addresses and restores the cont
 }
 
 TEST_CASE("a text that NVRTC refuses gives its error and no kernel") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     CudaKernels kernels(0, {"", 0});
     std::string error;
     CHECK(kernels.compile("\n__device__ void f() { absent_name(); }\n", error) == KernelStatus::Refused);
@@ -94,6 +96,7 @@ TEST_CASE("a text that NVRTC refuses gives its error and no kernel") {
 }
 
 TEST_CASE("an NVRTC of another CUDA version than the framework is refused") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     std::string error;
     CudaKernels kernels(0, {"libnvrtc.so", 1});
     CHECK(kernels.compile(kDouble, error) == KernelStatus::Unavailable);
@@ -101,6 +104,7 @@ TEST_CASE("an NVRTC of another CUDA version than the framework is refused") {
 }
 
 TEST_CASE("a device that NVRTC does not know runs the code of an earlier architecture") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Device device;
     CudaKernels kernels(0, {"", 0});
     kernels.driver.cuDeviceGetAttribute = [](int* value, int attribute, cu::CUdevice index) {
@@ -117,6 +121,7 @@ TEST_CASE("a device that NVRTC does not know runs the code of an earlier archite
 }
 
 TEST_CASE("a launch without resources runs nothing and the next launch succeeds") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Device device;
     CudaKernels kernels(0, {"", 0});
     std::string error;
@@ -138,6 +143,7 @@ TEST_CASE("a launch without resources runs nothing and the next launch succeeds"
 }
 
 TEST_CASE("a device fault at the wait or at a launch is a lost device") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Device device;
     CudaKernels kernels(0, {"", 0});
     std::string error;

@@ -58,7 +58,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         endif()
     endif()
     add_test(NAME caliper_producer_tests COMMAND caliper_producer_tests --test-suite-exclude=gpu)
-    set_tests_properties(caliper_producer_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE)
+    set_tests_properties(caliper_producer_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     if(APPLE)
         # Runs calibrated long Metal compute passes to trip the 50 ms watchdog and checks reaper timing.
         add_test(NAME caliper_producer_gpu_tests COMMAND caliper_producer_tests --test-suite=gpu)

@@ -1,6 +1,6 @@
 // The producer on CUDA. The inputs are ordinary allocations of the CUDA driver, as a framework makes them.
 // These device cases require the compiler, the composer and a CUDA device.
-#include <doctest/doctest.h>
+#include "compute/device/cuda/tests/cuda_device.h"
 
 #include "compute/device/cuda/cuda_context.h"
 #include "compute/device/cuda/cuda_kernels.h"
@@ -290,6 +290,7 @@ constexpr int kLaunchFailed = 719, kIllegalAddress = 700, kNoLaunchResources = 7
 }  // namespace
 
 TEST_CASE("a kernel gets the address of an ordinary CUDA tensor and sees each update of its values") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto memory = fixture.allocate({0, 1, 2, 3, 4});
     // The start is a word and not a multiple of 256, which a Vulkan binding needed.
@@ -310,6 +311,7 @@ TEST_CASE("a kernel gets the address of an ordinary CUDA tensor and sees each up
 }
 
 TEST_CASE("a kernel that indexes out of range reads zero and changes no byte outside its output") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto memory = fixture.allocate({1, 2, 3, 4});
     const char* source = R"(
@@ -327,6 +329,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) { out[id.x] = w[id.x + 2u] 
 }
 
 TEST_CASE("the operators of a blueprint run as kernels and give the values of the CPU reference") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     namespace k = caliper_builder::programs::operator_kernels;
     Fixture fixture;
     const int64_t rows = 75, cols = 41;
@@ -407,6 +410,7 @@ TEST_CASE("the operators of a blueprint run as kernels and give the values of th
 }
 
 TEST_CASE("a kernel gets the buffers of its own entry point when the source has another one") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto first = fixture.allocate({1, 2, 3, 4}), second = fixture.allocate({5, 6, 7, 8});
     const char* source = R"(
@@ -443,6 +447,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) { out[id.x] = v[id.x] * 2.0
 }
 
 TEST_CASE("the Linux producer retains each CUDA tensor output across another pass and removal") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto input = fixture.allocate({1, 2, 3, 4});
     const uint32_t tensor = fixture.import(input, {4});
@@ -469,6 +474,7 @@ TEST_CASE("the Linux producer retains each CUDA tensor output across another pas
 }
 
 TEST_CASE("the Linux derive passes preserve state and order and reset clears and counters") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     Piece piece;
     piece.source = R"(@compute @workgroup_size(4)
@@ -515,6 +521,7 @@ fn twice(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 TEST_CASE("the Linux producer returns geometry counts and exact packed pixels through CUDA owners") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     const char* geometry = R"(@group(0) @binding(0) var<storage, read_write> positions: array<f32>;
 @group(0) @binding(1) var<storage, read_write> count: atomic<u32>;
@@ -589,6 +596,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) { pixels[id.x] = 0xff000000
 }
 
 TEST_CASE("the Linux derive binder refreshes shapes and preserves optional inputs on rebind") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto allocation = fixture.allocate({1, 2, 3, 4});
     const uint32_t initial = fixture.import(allocation, {2, 2});
@@ -639,6 +647,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 TEST_CASE("the Linux producer refuses invalid views and write bindings before a dispatch") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto allocation = fixture.allocate({1, 2, 3, 4});
     auto view = Fixture::view(allocation, {2, 2});
@@ -706,6 +715,7 @@ TEST_CASE("the Linux producer refuses invalid views and write bindings before a 
 }
 
 TEST_CASE("a CUDA fault at the launch or at the wait stops all programs and preserves retained outputs") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     for (const bool at_launch : {true, false}) {
         CAPTURE(at_launch);
         Fixture fixture;
@@ -754,6 +764,7 @@ TEST_CASE("a CUDA fault at the launch or at the wait stops all programs and pres
 }
 
 TEST_CASE("a launch without resources fails one pass and the next pass runs") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     Fixture fixture;
     auto allocation = fixture.allocate({1, 2, 3, 4});
     const uint32_t program = compile_tensor(fixture, fixture.import(allocation, {4}));
@@ -778,6 +789,7 @@ TEST_CASE("a launch without resources fails one pass and the next pass runs") {
 }
 
 TEST_CASE("a fault of the script before a pass is a lost device and names no program") {
+    CALIPER_NEEDS_CUDA_DEVICE();
     // Forwards each call to the storage of the test until the script breaks the context.
     struct Faulty final : caliper::device::Storage {
         std::shared_ptr<Storage> real;
