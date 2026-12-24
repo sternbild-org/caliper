@@ -1810,7 +1810,7 @@ TEST_CASE("ui_gestures: the Test Digit Inspector keeps its confusion matrix of t
 
 TEST_CASE("ui_gestures: the transport shows its speed menu only for a placed cursor") {
     namespace fs = std::filesystem;
-    std::ifstream in(fs::path(CALIPER_TEST_SOURCE_ROOT) / "src/compute/programs/library/pieces/control_transport/1/ui.luau",
+    std::ifstream in(fs::path(CALIPER_TEST_SOURCE_ROOT) / "src/compute/programs/library/pieces/control_transport/2/ui.luau",
                      std::ios::binary);
     REQUIRE(in.good());
     std::ostringstream text;

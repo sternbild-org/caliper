@@ -855,7 +855,7 @@ return {
 
 namespace {
 
-// One line of text in a panel. `run` draws it and gives the characters of the theme's mono font that reach the screen.
+// One line of text in a panel. `run` draws it and gives the characters of `font` that reach the screen.
 // A space has no glyph.
 struct LinePanel {
     struct Result {
@@ -868,7 +868,8 @@ struct LinePanel {
     const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
     caliper_ui::UiPanelHost host;
     std::uint64_t frame = 0;
-    // The size of the mono text that `run` reads, and the props of the piece.
+    // The font and the size of the text that `run` reads, and the props of the piece.
+    ImFont* font = look.mono_font;
     float size = look.mono_size;
     nlohmann::json props;
 
@@ -897,7 +898,7 @@ return {
     }
 
     float width_of(const std::string& text) const {
-        return look.mono_font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x;
+        return font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x;
     }
 
     Result run(float width, const std::string& line, const nlohmann::json& states = nlohmann::json::object()) {
@@ -919,14 +920,14 @@ return {
         REQUIRE_MESSAGE(result.out.error.ok(), result.out.error.message);
         // The panel draws with its own copy of each font of the host, in the same order.
         const auto& fonts = ImGui::GetIO().Fonts->Fonts;
-        const auto mono = std::find(fonts.begin(), fonts.end(), look.mono_font) - fonts.begin();
+        const auto index = std::find(fonts.begin(), fonts.end(), font) - fonts.begin();
         std::map<std::pair<float, float>, std::string> glyphs;
         {
             caliper_ui::UiPieceContextScope piece(host);
-            ImFontBaked* font = ImGui::GetIO().Fonts->Fonts[static_cast<int>(mono)]->GetFontBaked(size);
+            ImFontBaked* baked = ImGui::GetIO().Fonts->Fonts[static_cast<int>(index)]->GetFontBaked(size);
             const auto add = [&](ImWchar c, const std::string& text) {
-                if (!font->IsGlyphLoaded(c)) return;
-                const ImFontGlyph* glyph = font->FindGlyph(c);
+                if (!baked->IsGlyphLoaded(c)) return;
+                const ImFontGlyph* glyph = baked->FindGlyph(c);
                 glyphs[{glyph->U0, glyph->V0}] = text;
             };
             for (char c = '!'; c <= '~'; ++c) add(static_cast<ImWchar>(c), std::string(1, c));
@@ -1169,6 +1170,39 @@ TEST_CASE("ui_piece: the edge of panel_text and panel_scene cuts a word and keep
         const auto& cuts = narrow.out.clipped_text;
         CHECK(std::any_of(cuts.begin(), cuts.end(), [](const auto& cut) { return cut.find("live:weights") == 1; }));
     }
+}
+
+TEST_CASE("ui_piece: the title and the status of control_slider and control_transport keep a number whole") {
+    const std::string dots = "\xE2\x80\xA6";
+    const float ui_size = caliper_ui::sternbild_ui_look().ui_size;
+    // The part of the row between `from` and `to`, from the narrowest row up to a wide one.
+    const auto shown = [](LinePanel& panel, const std::string& from, const std::string& to) {
+        panel.font = panel.look.ui_font;
+        std::string found, last;
+        for (float width = 20; width <= 560; ++width) {
+            const std::string row = panel.run(width, "").shown;
+            const std::size_t start = from.empty() ? 0 : row.find(from), end = to.empty() ? row.size() : row.rfind(to);
+            if (start == std::string::npos || end == std::string::npos) continue;
+            const std::string part = row.substr(start + from.size(), end - start - from.size());
+            if (part != last) found += "|" + part;
+            last = part;
+        }
+        return found;
+    };
+    const std::string title = "|" + dots + "|L" + dots + "|La" + dots + "|Lay" + dots + "|Laye" + dots + "|Layer" + dots +
+        "|Layer12" + dots + "|Layer12T" + dots + "|Layer12Th" + dots + "|Layer12Thr" + dots + "|Layer12Thre" + dots +
+        "|Layer12Thres" + dots + "|Layer12Thresh" + dots + "|Layer12Thresho" + dots + "|Layer12Threshold";
+    LinePanel slider("control_slider/2", ui_size, {{"title", "Layer 12 Threshold"}, {"value", 0.5}});
+    CHECK(shown(slider, "", "0.5") == title);
+    // The host cuts the title at the width that the piece gives, thus the text check does not report it.
+    CHECK(slider.run(200, "").shown.find(dots) != std::string::npos);
+    CHECK(slider.run(200, "").out.clipped_text.empty());
+    LinePanel held("control_transport/2", ui_size, {{"show_title", true}, {"title", "Time"}, {"live", false}, {"step", 340}, {"latest", 400}});
+    CHECK(shown(held, "10/s", "") == "|" + dots + "|H" + dots + "|He" + dots + "|Hel" + dots + "|Held" + dots + "|Held340" + dots +
+          "|Held340/" + dots + "|Held340/400");
+    LinePanel live("control_transport/2", ui_size, {{"show_title", true}, {"title", "Layer 12"}, {"live", true}, {"step", 340}, {"latest", 400}});
+    CHECK(shown(live, ">Live", "") == "|" + dots + "|L" + dots + "|Li" + dots + "|Liv" + dots + "|Live" + dots + "|Live340");
+    CHECK(shown(live, "", "<") == "|" + dots + "|L" + dots + "|La" + dots + "|Lay" + dots + "|Laye" + dots + "|Layer" + dots + "|Layer12");
 }
 
 TEST_CASE("ui_piece: pool_and_channel_detail shows the active share of a channel in the narrow panel of Build") {

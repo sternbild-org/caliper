@@ -113,7 +113,7 @@ TEST_CASE("component kit: find_library_ui_component resolves and caches all elev
                              "panel_series", "panel_heatmap", "panel_points", "panel_histogram",
                              "panel_table", "panel_image", "panel_text", "panel_scene"}) {
         CAPTURE(name);
-        const std::set<std::string> changed = {"panel_scene", "panel_text"};
+        const std::set<std::string> changed = {"control_slider", "control_transport", "panel_scene", "panel_text"};
         const std::uint32_t newest = changed.count(name) != 0 ? 2 : 1;
         const caliper_host::LibraryUiComponent* a = caliper_host::find_library_ui_component(name);
         const caliper_host::LibraryUiComponent* b = caliper_host::find_library_ui_component(name, newest);
@@ -668,11 +668,11 @@ TEST_CASE("component kit: blueprint.check validates slider_showcase and saved in
                 ++sliders_checked;
                 CHECK(cr.frame_ms <= 4.0);
                 if (cr.frame_ms > max_slider_ms) max_slider_ms = cr.frame_ms;
-                MESSAGE("control_slider@1 [", cr.id, "] ", cr.width, "x", cr.height, " frame_ms=", cr.frame_ms);
+                MESSAGE("control_slider@2 [", cr.id, "] ", cr.width, "x", cr.height, " frame_ms=", cr.frame_ms);
             }
         }
         CHECK(sliders_checked == 6);
-        MESSAGE("control_slider@1 max frame_ms=", max_slider_ms);
+        MESSAGE("control_slider@2 max frame_ms=", max_slider_ms);
     }
 
     // 2. Saved instruments.blueprint.toml fixture (contains slider + other controls).
