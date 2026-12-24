@@ -208,10 +208,13 @@ struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
     bool paused() const;
     int64_t current_step() const;
     // The checkpoint of the present step with its due programs, then the begin of the next step.
-    void step(std::optional<int64_t> step_number);
+    void step(std::optional<int64_t> step_number) {
+        checkpoint();
+        begin_step(step_number);
+    }
     // The two halves of step().
     void checkpoint();
-    void begin_step(std::optional<int64_t> step_number = std::nullopt);
+    void begin_step(std::optional<int64_t> step_number = std::nullopt) { controls_->begin_step(step_number); }
     void set_release_grace_ms(int ms);
 
 private:

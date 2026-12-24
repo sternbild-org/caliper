@@ -718,9 +718,9 @@ public:
     void set_pre_program_sync(std::function<void()> fn);
     Scene scene(const std::string& name, const SceneOptions& opts = {});
     ParamHandle<double> param(const std::string& name, double value, const ParamOptions& opts = {});
-    // The two halves of Session::step(), so that caliper::watch can publish between them.
-    void checkpoint();
-    void begin_step();
+    // The checkpoint of the present step. The next step begins when the result is destroyed, thus caliper::watch can
+    // still publish data of the present step.
+    [[nodiscard]] std::shared_ptr<void> checkpoint();
 
 private:
     std::shared_ptr<SessionImpl> impl_;

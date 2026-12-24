@@ -3196,13 +3196,6 @@ void SessionImpl::resume() { controls_->resume(); }
 bool SessionImpl::paused() const { return controls_->paused(); }
 int64_t SessionImpl::current_step() const { return controls_->current_step(); }
 
-void SessionImpl::step(std::optional<int64_t> step_number) {
-    checkpoint();
-    begin_step(step_number);
-}
-
-void SessionImpl::begin_step(std::optional<int64_t> step_number) { controls_->begin_step(step_number); }
-
 void SessionImpl::checkpoint() {
     controls_->checkpoint([this]() {
         if (!closing_.load(std::memory_order_acquire)) {
@@ -3480,11 +3473,10 @@ Scene SessionLease::scene(const std::string& name, const SceneOptions& opts) {
 ParamHandle<double> SessionLease::param(const std::string& name, double value, const ParamOptions& opts) {
     return impl_ ? ParamHandle<double>(impl_->param_double(name, value, opts)) : ParamHandle<double>();
 }
-void SessionLease::checkpoint() {
-    if (impl_) impl_->checkpoint();
-}
-void SessionLease::begin_step() {
-    if (impl_) impl_->begin_step();
+std::shared_ptr<void> SessionLease::checkpoint() {
+    if (!impl_) return {};
+    impl_->checkpoint();
+    return {nullptr, [run = impl_](void*) { run->begin_step(); }};
 }
 
 WeakSession::WeakSession(const Session& s) : weak_(s.impl_) {}

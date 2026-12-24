@@ -53,6 +53,25 @@ namespace fs = std::filesystem;
 namespace wire = caliper_net::wire;
 using caliper_net::Json;
 
+namespace {
+
+// The thread of the script in a case. At the end of the case, also after a failed check, the viewers and the run close
+// before the join, because the run can hold the thread at a step.
+struct ScriptThread {
+    caliper::Session& run;
+    std::vector<caliper_test::TestViewer*> viewers;
+    std::thread thread;
+    std::atomic<bool>* stop = nullptr;
+    ~ScriptThread() {
+        if (stop) stop->store(true);
+        for (auto* viewer : viewers) viewer->close();
+        run.close();
+        if (thread.joinable()) thread.join();
+    }
+};
+
+}  // namespace
+
 #if defined(__APPLE__)
 TEST_CASE("libcaliper_cpp.dylib links no GPU, window, or LibTorch frameworks") {
     const std::string cmd = std::string("otool -L \"") + CALIPER_CPP_LIB_PATH + "\"";
@@ -554,18 +573,7 @@ TEST_CASE("run controls: disconnect releases the last upstream route and retains
     std::mutex mu;
     std::condition_variable cv;
     bool returned = false;
-    struct TrainerGuard {
-        caliper::Session& session;
-        caliper_test::TestViewer& hub_viewer;
-        caliper_test::TestViewer& local_viewer;
-        std::thread thread;
-        ~TrainerGuard() {
-            hub_viewer.close();
-            local_viewer.close();
-            session.close();
-            if (thread.joinable()) thread.join();
-        }
-    } trainer{session, hub_viewer, local_viewer, std::thread([&] {
+    ScriptThread trainer{session, {&hub_viewer, &local_viewer}, std::thread([&] {
         session.step(2);
         std::lock_guard<std::mutex> lock(mu);
         returned = true;
@@ -984,32 +992,18 @@ TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/ste
         std::mutex step_mu;
         std::condition_variable step_cv;
         caliper_test::TestViewer reconnected_viewer;
-        struct TrainerGuard {
-            std::atomic<bool>& stop;
-            caliper::Session& session;
-            caliper_test::TestViewer& viewer;
-            caliper_test::TestViewer& reconnected_viewer;
-            std::thread t;
-            ~TrainerGuard() {
-                stop.store(true);
-                viewer.close();
-                reconnected_viewer.close();
-                // Session close stops the control pump and releases a paused step.
-                session.close();
-                t.join();
+        ScriptThread trainer{sess, {&viewer, &reconnected_viewer}, std::thread([&]() {
+            while (!stop_train.load()) {
+                in_step.store(true, std::memory_order_release);
+                sess.step();
+                in_step.store(false, std::memory_order_release);
+                {
+                    std::lock_guard<std::mutex> lk(step_mu);
+                    steps_done.fetch_add(1, std::memory_order_release);
+                }
+                step_cv.notify_all();
             }
-        } trainer{stop_train, sess, viewer, reconnected_viewer, std::thread([&]() {
-                      while (!stop_train.load()) {
-                          in_step.store(true, std::memory_order_release);
-                          sess.step();
-                          in_step.store(false, std::memory_order_release);
-                          {
-                              std::lock_guard<std::mutex> lk(step_mu);
-                              steps_done.fetch_add(1, std::memory_order_release);
-                          }
-                          step_cv.notify_all();
-                      }
-                  })};
+        }), &stop_train};
 
         auto accept = [&](caliper_test::TestViewer& peer, const wire::Control& control) {
             REQUIRE(peer.send(control));
@@ -1691,26 +1685,17 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
     caliper::ShowOptions picture;
     picture.rate_hz = 0.001;
 
-    struct Script {
-        caliper::Session& session;
-        caliper_test::TestViewer& viewer;
-        std::thread thread;
-        ~Script() {
-            viewer.close();
-            session.close();
-            if (thread.joinable()) thread.join();
+    ScriptThread script{sess, {&viewer}, std::thread([&] {
+        for (int64_t i = 0; i < kSteps; ++i) {
+            if (loop == Loop::First) sess.step();
+            if (loop == Loop::Numbered) sess.step(i);
+            sess.series(1.0, "value");
+            sess.show(caliper::TensorView::from_cpu(pixels.data(), caliper::DType::F32, {2, 2}), "picture",
+                      picture);
+            if (sess.current_step() == kPause) sess.pause();
+            if (loop == Loop::Last) sess.step();
         }
-    } script{sess, viewer, std::thread([&] {
-                 for (int64_t i = 0; i < kSteps; ++i) {
-                     if (loop == Loop::First) sess.step();
-                     if (loop == Loop::Numbered) sess.step(i);
-                     sess.series(1.0, "value");
-                     sess.show(caliper::TensorView::from_cpu(pixels.data(), caliper::DType::F32, {2, 2}), "picture",
-                               picture);
-                     if (sess.current_step() == kPause) sess.pause();
-                     if (loop == Loop::Last) sess.step();
-                 }
-             })};
+    })};
 
     // A row of stamps holds the step and the time of a value.
     auto step_of = [](const wire::Section& stamps, size_t at) {
