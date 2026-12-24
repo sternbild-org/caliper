@@ -115,7 +115,7 @@ target = min(max(N_want, 3), N_max)
 
 A run with a library pace can reset N directly to 1. Otherwise, each update can increase N by a factor of at most 2. When N exceeds the target by more than 25 percent, the script divides N by 1.5 and rounds down. The result stays at or above the target. The usual minimum is 3. A new program runs at the first step boundary after its inputs and compiled program are ready. Later passes follow the measured cadence.
 
-A paused checkpoint runs the programs of the open instrument once at that step. A new instrument can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
+A paused checkpoint runs the programs of the shown instruments once at that step. Another instrument that a window shows can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
 
 At a pause, the producer runs each ready program once, including programs that a new instrument installs. Each snapshot carries the step number of that pause. A later pause gets fresh results even if the script uses the same step number again.
 

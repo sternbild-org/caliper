@@ -1,7 +1,7 @@
 #pragma once
 // The snapshot of the session that the browser's instrument page draws from (the command
 // page.snapshot; design: Browser Session Control, PR 1). The app's blueprint runtime, compiled into
-// the browser module, draws the instrument that is open in the app from it, through a mirror of the
+// the browser module, draws an instrument that a window shows from it, through a mirror of the
 // session (src/runtime/blueprint_runtime/blueprint_mirror.h). It has two parts, each with its own
 // version, and a page that sends the versions it holds gets only the parts that changed:
 //   - the blueprint part: the open blueprint and the workspace pieces that its programs pin, which
