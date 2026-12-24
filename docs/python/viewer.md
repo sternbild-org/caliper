@@ -28,7 +28,7 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 `--dump-dir` writes two files for each view. One has the data: `.rgba` for pixels, or `.f32` for the values of a series or a histogram. The other is a `.json` file with the sequence number, the size and the name of the data file.
 
-The name of a view is free text, thus the file name is the percent-encoding of the view name (RFC 3986). The letters `A` to `Z` and `a` to `z`, the digits, `-`, `.`, `_` and `~` stay, and each other byte of the UTF-8 text is `%` with two hexadecimal digits. The view `block 0/attention` has the files `block%200%2Fattention.rgba` and `block%200%2Fattention.json`. In Python, `urllib.parse.unquote` gives the view name back. On a disk that ignores the case of file names, two views whose names differ only in case share their files.
+The name of a view is free text, thus the file name is the percent-encoding of the view name (RFC 3986). The letters `a` to `z`, the digits, `-`, `.`, `_` and `~` stay, and each other byte of the UTF-8 text, also a capital letter, is `%` with two hexadecimal digits from `0` to `9` and `A` to `F`. As a result, two views never share a file, also on a disk that ignores the case of file names. The view `block 0/MLP` has the files `block%200%2F%4D%4C%50.rgba` and `block%200%2F%4D%4C%50.json`. In Python, `urllib.parse.unquote` gives the view name back.
 
 ## Session List
 

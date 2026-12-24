@@ -367,8 +367,13 @@ def await_message(conn, process):
         pytest.fail(f"the producer exited before it sent a message, exit code {process.exitcode}")
 
 
+def dump_file(name: str, ext: str) -> str:
+    """The file of a view in the dump folder of the viewer: the rule of docs/python/viewer.md, View Dump."""
+    return "".join(f"%{ord(c):02X}" if "A" <= c <= "Z" else quote(c, safe="") for c in name) + ext
+
+
 def dumped(d: Path, name: str, seq: int):
-    j = d / f"{quote(name, safe='')}.json"
+    j = d / dump_file(name, ".json")
     if not j.exists():
         return None
     info = json.loads(j.read_text())
@@ -465,7 +470,8 @@ def test_viewer_sees_the_session_end_and_keeps_its_frames(tr, tmp_path):
 @needs_viewer
 def test_viewer_dump_names_a_file_after_each_view(tr, tmp_path):
     """The dump folder has the files of each view, for each name that the protocol permits."""
-    names = ['../heat "a"', "../heat%20%22a%22", "w"]   # the second is an encoded text, thus a different name
+    # The second name is an encoded text, thus a different name. The next two differ only in case.
+    names = ['../heat "a"', "../heat%20%22a%22", "loss/MLP", "Loss/mlp", "w"]
     dump = tmp_path / "dump"
     dump.mkdir()
     log = tmp_path / "viewer.log"
@@ -481,13 +487,13 @@ def test_viewer_dump_names_a_file_after_each_view(tr, tmp_path):
             assert viewer_output(v, log, lambda name=name: tr.reading_slot(name) == 0)
         # The viewer writes the views in their order, thus the files of the last one come last.
         assert viewer_output(v, dump, lambda: dumped(dump, names[-1], 1))
-        files = [quote(name, safe="") + ext for name in names for ext in (".json", ".rgba")]
+        files = [dump_file(name, ext) for name in names for ext in (".json", ".rgba")]
         assert sorted(p.name for p in dump.iterdir()) == sorted(files)
         assert sorted(tmp_path.iterdir()) == outside
         for i, name in enumerate(names):
             info, _ = dumped(dump, name, 1)
             assert (info["width"], info["height"]) == (3 + i, 2)
-            assert info["file"] == quote(name, safe="") + ".rgba"
+            assert info["file"] == dump_file(name, ".rgba")
     finally:
         end_processes(v)
 

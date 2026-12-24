@@ -269,7 +269,10 @@ TEST_CASE("net/ws: URLs and query parameters") {
     REQUIRE(r.query_param("name", &v));
     CHECK(v == "a b");
     CHECK_FALSE(r.query_param("missing", &v));
-    CHECK(url_encode("a b/c~") == "a%20b%2Fc~");
+    CHECK(file_name_encode("../a \"B\"_1.x-~") == "..%2Fa%20%22%42%22_1.x-~");
+    CHECK(file_name_encode("loss") != file_name_encode("Loss"));
+    REQUIRE(url_decode(file_name_encode("../Loss %4C\n"), &v));
+    CHECK(v == "../Loss %4C\n");
 }
 
 TEST_CASE("net/ws: handshake, request fields, messages both ways, close codes") {

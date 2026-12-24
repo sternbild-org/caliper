@@ -1897,7 +1897,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         Proc v;
         REQUIRE(v.start(viewer, {"--headless", "--url", "-", "--stats", "--data-dir", t.str("viewer-data"), "--dump-dir", dump},
                         {}, "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person + "\n"));
-        const std::string heat = dump + "/" + prod.view + ".json";
+        const std::string heat = dump + "/" + caliper_net::file_name_encode(prod.view) + ".json";
         while (!fs::exists(heat) && !v.exited() && !prod.closed) {
             prod.pump(5);
             v.read_some(0);

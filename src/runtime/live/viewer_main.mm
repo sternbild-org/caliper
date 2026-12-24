@@ -30,8 +30,9 @@
 //
 // --headless: no window, an offscreen canvas (CI, tests). With --dump-dir, every
 // time a view's seq changes its pixels (texture kinds: RGBA8 readback) or values
-// (series/histogram: f32) are written to <dir>/<name>.rgba|.f32 and then
-// <dir>/<name>.json ({seq, kind, width, height, count, path, imported}). On exit
+// (series/histogram: f32) are written to <dir>/<file>.rgba|.f32 and then
+// <dir>/<file>.json ({seq, kind, width, height, count, path, imported, file, apply}).
+// <file> is the encoded name of the view (dump_file below). On exit
 // it prints one "received" line per view (kind, updates, seq, series values,
 // error), which is how a script streaming to the viewer is checked without a
 // window.
@@ -275,10 +276,9 @@ static bool write_atomic(const std::string& path, const void* data, size_t n) {
     return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
-// The file of a view in the dump folder. The name of a view is free text, thus the file has its RFC 3986
-// percent-encoding: it stays in the folder, and a reader can get the name back.
+// The file of a view in the dump folder. The name of a view is free text, thus the file has its encoded form.
 static std::string dump_file(const std::string& view, const char* ext) {
-    return caliper_net::url_encode(view) + "." + ext;
+    return caliper_net::file_name_encode(view) + "." + ext;
 }
 
 static void dump_views() {
