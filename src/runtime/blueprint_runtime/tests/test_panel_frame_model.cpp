@@ -4,6 +4,7 @@
 // that scope; explicit states are answers; a busy loader never keeps the old scope's frame.
 // Test suite "gpu": the ctest entry caliper_blueprint_runtime_gpu. The cases of a published frame need no GPU.
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/loading/view_loading.h"
 
@@ -191,8 +192,11 @@ children = ["main"]
     }
     // The output of the script, or none while the panel draws a state in its place.
     std::optional<caliper_ui::UiPanelDrawOutput> draw(caliper_builder::ShownPanel shown, std::int64_t step) {
+        return draw(std::move(shown), caliper_builder::CursorState{step, 1, 9, /*live=*/false});
+    }
+    std::optional<caliper_ui::UiPanelDrawOutput> draw(caliper_builder::ShownPanel shown, const caliper_builder::CursorState& cursor) {
         auto frame = std::make_shared<caliper_builder::PageFrame>();
-        frame->cursor = {step, 1, 9, /*live=*/false};
+        frame->cursor = cursor;
         frame->kept_steps = {1, 2, 3, 4, 5, 6, 7, 8, 9};
         frame->shown.push_back(std::make_shared<const caliper_builder::ShownPanel>(std::move(shown)));
         rt.set_frame_snapshot(document, frame);
@@ -305,6 +309,50 @@ end }
         cleared[command.args.at("panel").get<std::string>()] = command.args.at("clear");
     }
     CHECK(cleared == std::map<std::string, json>{{"main", true}, {"other", true}});
+}
+
+// Play holds the live step that sounds. The run goes on, thus a frame of the next step can come before that request.
+TEST_CASE("frame model: sound plays on while the published frame does not include the step that Play holds") {
+    EnvGuard audio(caliper_env::kAudio), backend(caliper_env::kAudioBackend);
+    audio.set("1");
+    backend.set("null");
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    ui.text(tostring(audio.duration("values")))
+    if cursor.get().live and not audio.playing() then audio.play("values") end
+end }
+)luau", /*live_pieces=*/false);
+    const auto clip = [](std::int64_t step) {
+        auto slot = f32("values", "live", {16000 * step, 1}, std::vector<float>(static_cast<std::size_t>(16000 * step), 0.25f));
+        slot.tensor.set_sample_rate_hz(16000);
+        slot.step = step;
+        PanelData d = data({std::move(slot)}, blueprint::Primitive::ui, "main");
+        d.sources = {{"values", "live", caliper::SourceState::ready, step}};
+        return std::make_shared<const PanelData>(std::move(d));
+    };
+    const auto third = clip(3), fourth = clip(4);
+    const auto draw = [&](const std::shared_ptr<const PanelData>& panel, const caliper_builder::CursorState& cursor) {
+        REQUIRE(page.draw(caliper_builder::ShownPanel::settled(panel, {}), cursor));
+    };
+    draw(third, {3, 1, 3, /*live=*/true});
+    REQUIRE(page.rt.audio_playing());
+    const auto held = page.rt.take_control_commands();
+    REQUIRE(held.size() == 1);
+    CHECK(held.front().args == json{{"step", 3}, {"playing", false}});
+    draw(fourth, {4, 1, 4, /*live=*/true});
+    CHECK(page.rt.audio_playing());
+    CHECK(page.rt.take_control_commands().empty());
+    // The frame that includes the request has the same clip again.
+    auto answer = caliper_builder::CommandResult::success("", json::object());
+    answer.completed = 1;
+    page.rt.note_command_answer(held.front().source_panel, held.front().window_command, &answer);
+    page.rt.frame_includes(1);
+    draw(third, {3, 1, 4, /*live=*/false});
+    CHECK(page.rt.audio_playing());
+    // Another step stops the sound.
+    draw(fourth, {4, 1, 4, /*live=*/false});
+    CHECK_FALSE(page.rt.audio_playing());
+    page.rt.shutdown_audio();
 }
 
 // The frame stays at step 5 and includes none of the requests. The window compares each request with the cursor that

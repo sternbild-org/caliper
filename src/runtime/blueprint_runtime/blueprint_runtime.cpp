@@ -4573,7 +4573,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     // Each window prepares the panels of its own tab from the complete publication.
     update_only(&layout_);
     if (caliper_audio::enabled() && ui_states_->audio_sync.loaded && (instruments.frame || history_)) {
-        const auto cur = instruments.frame ? instruments.frame->cursor : history_->cursor();
+        const auto cur = instruments.window_cursor();
         const std::int64_t cur_step = cur.live ? cur.latest : cur.step;
         if (ui_states_->audio_sync.cursor_step.has_value() && *ui_states_->audio_sync.cursor_step != cur_step) {
             audio_engine_.pause();
@@ -4890,7 +4890,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 if (live && browser_audio_.submit && !out.error_card && !out.partial_frame) {
                     const auto step = browser_audio_.submit(panel_id, out.audio_actions);
                     if (step && instruments.frame) {
-                        const auto& cursor = instruments.frame->cursor;
+                        const auto cursor = instruments.window_cursor();
                         if (cursor.live || cursor.playing)
                             submit(panel_id, "cursor.set", {{"step", *step}, {"playing", false}});
                     } else if (step && history_) {
@@ -4935,10 +4935,12 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                             ui_states_->audio_sync.loaded = id;
                         }
                         if (instruments.frame) {
-                            const auto& cur = instruments.frame->cursor;
-                            const auto step = rit->second.step.value_or(cur.live ? cur.latest : cur.step);
-                            if (cur.live || cur.playing)
+                            const auto cur = instruments.window_cursor();
+                            auto step = cur.step;
+                            if (cur.live || cur.playing) {
+                                step = rit->second.step.value_or(cur.live ? cur.latest : cur.step);
                                 submit(panel_id, "cursor.set", {{"step", step}, {"playing", false}});
+                            }
                             ui_states_->audio_sync.cursor_step = step;
                         } else if (history_ != nullptr) {
                             const caliper_builder::CursorState cur = history_->cursor();
@@ -4973,7 +4975,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                                         if (audio_engine_.set_clip(std::move(clip), /*reset_playhead=*/false)) {
                                             ui_states_->audio_sync.loaded = id;
                                             if (displayed_frame() || history_) {
-                                                const auto cur = displayed_frame() ? displayed_frame()->cursor : history_->cursor();
+                                                const auto cur = instruments.window_cursor();
                                                 ui_states_->audio_sync.cursor_step =
                                                     cur.live ? cur.latest : cur.step;
                                             }
@@ -5154,7 +5156,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
 #endif
             if (e.view.data.primitive == blueprint::Primitive::ui) {
-                e.view.ui = [this, &shown,
+                e.view.ui = [this, &shown, &instruments,
 #ifndef __EMSCRIPTEN__
                              pen, linked, &placements, &pad_last, &drawn_native_pieces,
 #endif
@@ -5234,13 +5236,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                             } else {
                                 const auto cur_id =
                                     UiPanelStates::make_audio_track_identity(panel_id, active_slot, rit->second);
-                                if (cur_id != *ui_states_->audio_sync.loaded) {
+                                // While a request of the window waits, the frame has the data of another step.
+                                if (cur_id != *ui_states_->audio_sync.loaded && !instruments.asked_cursor) {
                                     audio_engine_.pause();
                                     if (auto clip = audio_clip_data_from_tensor(rit->second.tensor)) {
                                         audio_engine_.set_clip(std::move(clip), /*reset_playhead=*/true);
                                         ui_states_->audio_sync.loaded = cur_id;
                                         if (displayed_frame() || history_) {
-                                            const auto cur = displayed_frame() ? displayed_frame()->cursor : history_->cursor();
+                                            const auto cur = instruments.window_cursor();
                                             ui_states_->audio_sync.cursor_step = cur.live ? cur.latest : cur.step;
                                         }
                                     }
