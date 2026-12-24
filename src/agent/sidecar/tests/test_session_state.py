@@ -1,6 +1,6 @@
 """Check the scope of a session change across turns."""
 
-from caliper.agent.loop import REVIEW_DESTRUCTIVE_ONLY, SessionState
+from caliper.agent._session_state import REVIEW_DESTRUCTIVE_ONLY, SessionState
 from caliper.agent.provider import Settings
 
 

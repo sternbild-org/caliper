@@ -62,12 +62,13 @@ from . import __version__
 from .acp import AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Connection, RpcError
 from .caliper_api import CaliperApi, session_api_file
 from .keyguard import KeyStatus
-from .loop import REVIEW_DESTRUCTIVE_ONLY, REVIEW_BLUEPRINT_CHANGES, SessionState, TurnRunner, build_agent
+from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
+from .loop import TurnRunner, build_agent
 from .prompt import WIDGET_SYSTEM_PROMPT
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec
 from .toolset import HandoffToolset
-from .inline_chat import WIDGET_MAX_REQUESTS, ScopeRule, WidgetError, parse_widget_meta, prompt_content, widget_tools
+from .inline_chat import ScopeRule, WidgetError, parse_widget_meta, prompt_content, widget_tools
 
 log = logging.getLogger("caliper.agent.agent")
 
@@ -266,7 +267,9 @@ class Agent:
                                            "(--api-file with an absolute path), so this agent cannot reach Caliper "
                                            "with the session's own token.", {"code": AGENT_NO_SESSION_API_FILE})
         state = SessionState(id=sid, cwd=cwd.rstrip("/") or "/", settings=Settings(model=model, effort=effort),
-                             widget=widget, widget_max_requests=self._widget_requests or WIDGET_MAX_REQUESTS)
+                             widget=widget)
+        if self._widget_requests:
+            state.set_inline_requests(self._widget_requests)
         self._sessions[sid] = Session(state, self._api.with_file(api_file) if api_file is not None else self._api)
         result: dict = {"sessionId": sid, "configOptions": self._config_options(state)}
         if widget is not None:

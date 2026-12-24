@@ -527,7 +527,8 @@ def _collect(agent, ids: set, earlier: list | None = None) -> dict:
 
 def test_an_out_of_scope_command_is_refused_on_the_call_path_itself(caliper):
     from caliper.agent.caliper_api import CaliperApi
-    from caliper.agent.loop import SessionState, TurnRunner, build_agent
+    from caliper.agent._session_state import SessionState
+    from caliper.agent.loop import TurnRunner, build_agent
     from caliper.agent.prompt import WIDGET_SYSTEM_PROMPT
     from caliper.agent.provider import Settings
     from caliper.agent.tools import derive_tools
