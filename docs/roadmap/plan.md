@@ -188,7 +188,7 @@ This input starts with Text Regions and Value Controls, because these two rows d
 | Raw Source Decode | `ui_raw_source` (done) | None | Any | Move |
 | Pick Values | `ui_pick_value` (done) | None | Any | Move |
 | Number Format Checks | `ui_number_format` (done) | None. The row ends two copies of the format check. | Any | Move |
-| Image Options and Rasterizer | `ui_image_raster` | None. The row ends two copies of the option parser. | Piece | Move |
+| Image Options and Rasterizer | `ui_image_raster` (done) | None. The row ends two copies of the option parser. | Piece | Move |
 | `params` Library | `ui_params_library` | None | Piece | Move |
 | Budget Guards | `ui_frame_guard` | Limit flags, frame counters and peaks | Piece | Owner First |
 | Luau Value Conversion | `ui_luau_value` | None. It writes a guard counter today. | Piece | Owner First |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_anim.h"
+#include "runtime/interface_engine/ui_image_raster.h"
 #include "runtime/interface_engine/ui_number_format.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
 #include "runtime/interface_engine/ui_vm.h"
@@ -299,13 +300,6 @@ struct UiVm::Impl {
     UiDiagnostic classify_runtime_error(int rc, lua_State* err_state);
 };
 
-struct DecodedUiImage {
-    int width = 0;
-    int height = 0;
-    std::vector<std::uint32_t> rgba;
-    UiImageOptions opts;
-};
-
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs);
 void push_json_value(lua_State* L, const nlohmann::json& v, int depth = 0, bool freeze = false);
 void push_pick_key(lua_State* state, const UiPickKey& k);
@@ -316,17 +310,6 @@ void push_pick_data_table(lua_State* state, const UiPickData& p);
 void push_canvas_input_table(lua_State* state, const UiCanvasInput& inp, bool include_tex);
 void push_scene_input_table(lua_State* state, const UiSceneInput& inp);
 void push_canvas_local_pointer_table(lua_State* state, const UiCanvasLocalPointer& lp);
-UiImageOptions parse_ui_image_opts(
-    lua_State* state,
-    int opts_idx,
-    const char* fn_name,
-    const char* default_colormap = "greys");
-DecodedUiImage parse_and_rasterize_ui_image(
-    lua_State* state,
-    UiVm::Impl* self,
-    int first_arg,
-    const char* fn_name);
-
 // Implemented in ui_vm_widgets.cpp: registers global `ui` table.
 void register_ui_module(lua_State* L);
 
