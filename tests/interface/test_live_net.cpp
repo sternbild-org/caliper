@@ -4714,11 +4714,11 @@ TEST_CASE("live/programs: an attachment sends each program again unless the scri
     link.answers.push_back(state(std::nullopt, {item("a", "stopped", kShaA, "program.device_lost"),
                                                 item("zombie", "running", kShaA)}));
     sync.poll(link);
-    // a still runs (stopped) with the same source: not sent again; b goes again; the
-    // script's program that the app does not want is removed.
+    // a still runs (stopped) with the same source: not sent again; the script's program that
+    // the app does not want is removed first, because it holds a place; b goes again.
     REQUIRE(link.sent.size() == 4);
-    CHECK((link.sent[2].id == "b" && link.sent[2].op == CALIPER_NET_PROGRAM_SET));
-    CHECK((link.sent[3].id == "zombie" && link.sent[3].op == CALIPER_NET_PROGRAM_REMOVE));
+    CHECK((link.sent[2].id == "zombie" && link.sent[2].op == CALIPER_NET_PROGRAM_REMOVE));
+    CHECK((link.sent[3].id == "b" && link.sent[3].op == CALIPER_NET_PROGRAM_SET));
     auto r = sync.records();
     CHECK(r.at(0).state == "stopped");
     CHECK(r.at(0).error_code == "program.device_lost");
