@@ -329,7 +329,6 @@ struct UiFrameInput {
 bool resolve_ui_raw_source(const UiFrameInput& input, std::string_view slot, UiRawSource* out);
 std::size_t ui_raw_dtype_size(UiRawDType dtype);
 bool ui_raw_dtype_is_float(UiRawDType dtype);
-bool ui_raw_dtype_is_signed(UiRawDType dtype);
 double ui_raw_read_scalar(const std::uint8_t* ptr, UiRawDType dtype);
 bool parse_ui_source_image_dims(
     const UiRawSource& src,

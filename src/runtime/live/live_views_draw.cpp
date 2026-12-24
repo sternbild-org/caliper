@@ -2167,7 +2167,6 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
     if (ImGui::Begin(window_label(v).c_str())) {   // appends to that window
         const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
         const ImGuiStyle& st = ImGui::GetStyle();
-        const bool on_button = false;
         draw_header(core, S, v, kToolPause);
         // With CALIPER_VIEWS_DEBUG=1 the diagnostics take a line under the
         // image (the v1.2 window writes its own line above it); nothing is
@@ -2411,7 +2410,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
         v.geo_ydown = true;
 
         int64_t r = 0, c = 0;
-        const bool in = !on_button && !active && ImGui::IsWindowHovered() && cell(m, &r, &c);
+        const bool in = !active && ImGui::IsWindowHovered() && cell(m, &r, &c);
         v.hover_item = in ? r * tv->w + c : -1;
         if (in) {
             const int row = (int)r, col = (int)c;

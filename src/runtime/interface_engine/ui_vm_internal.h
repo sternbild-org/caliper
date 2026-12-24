@@ -144,7 +144,6 @@ struct UiVm::Impl {
         bool ccw = false;
     };
     std::vector<RecordedPathCmd> recorded_path;
-    std::size_t recorded_path_subpaths = 0;
     bool recorded_path_has_open_subpath = false;
     bool path_has_geometry = false;
     std::optional<UiCoordSpace> path_materialized_space;
@@ -251,7 +250,6 @@ struct UiVm::Impl {
 
     void reset_path_recording() {
         recorded_path.clear();
-        recorded_path_subpaths = 0;
         recorded_path_has_open_subpath = false;
         path_has_geometry = false;
         path_materialized_space.reset();
