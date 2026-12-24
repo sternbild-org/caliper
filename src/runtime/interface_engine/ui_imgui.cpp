@@ -3609,13 +3609,8 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 #endif
 
-    const auto publish_cursor = [&] {
-        if (!res.cursor_writes.empty()) impl_->context->slider_edits.publish();
-        out.cursor_writes = std::move(res.cursor_writes);
-    };
-
-    // Keep an older slice private once a snapshot of another step supplies the sources.
-    if (resuming && (dispatch_snapshot.run != current_snapshot.run || frame.source_step != source_step)) {
+    // A slice of another run stays private. A slice of an earlier step is shown in its order, before the next one starts.
+    if (resuming && dispatch_snapshot.run != current_snapshot.run) {
         impl_->scan_writes.clear();
         impl_->active_scan.clear();
         if (backend) {
@@ -3626,9 +3621,6 @@ UiPanelDrawOutput UiPanelHost::draw(
         impl_->image_pool.end_frame(true, false);
         out.source_gate = caliper::source_gate(input.bound_sources, source_step);
         hold_frame();
-        // The slice took its input from the queue. A cursor that it set does not depend on the data of its step.
-        if (dispatch_snapshot.run == current_snapshot.run && dispatch_snapshot.cursor_step == current_snapshot.cursor_step)
-            publish_cursor();
         return out;
     }
 
@@ -3708,9 +3700,11 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (res.scan) {
-        const bool stale = resuming && scan_stage_stale(dispatch_snapshot, current_snapshot,
+        // The stages of a scan read one step.
+        const bool stale = resuming && (frame.source_step != source_step ||
+            scan_stage_stale(dispatch_snapshot, current_snapshot,
                 impl_->active_scan.active() ? &impl_->active_scan : nullptr,
-                res.state_reads, res.param_reads, res.key_space_reads, res.state_writes);
+                res.state_reads, res.param_reads, res.key_space_reads, res.state_writes));
         if (stale) {
             impl_->scan_writes.clear();
             impl_->active_scan.clear();
@@ -3892,7 +3886,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (waiting_gate) mark_other_step(*waiting_gate);
-    else if (input.page_cursor) mark_other_step(out.source_gate);
+    else if (input.page_cursor || frame.source_step != source_step) mark_other_step(out.source_gate);
 
     finish_child_scope();
     impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/cacheable);
@@ -3908,7 +3902,8 @@ UiPanelDrawOutput UiPanelHost::draw(
     out.pick_writes = std::move(res.pick_writes);
     out.hover_pick = std::move(res.hover_pick);
     out.hover_writes = std::move(res.hover_writes);
-    publish_cursor();
+    if (!res.cursor_writes.empty()) impl_->context->slider_edits.publish();
+    out.cursor_writes = std::move(res.cursor_writes);
     out.audio_actions = std::move(res.audio_actions);
     out.commands = std::move(res.commands);
     out.commands_queued = res.commands_queued;

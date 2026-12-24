@@ -1572,3 +1572,102 @@ return { draw = draw }
   if (person) expect(mostSending, 'cursor commands in flight').toBe(1);
   else onlyReads(app);
 });
+
+test('a drag of the step slider shows each complete result of a script that needs several display frames', async ({ page }) => {
+  test.setTimeout(0);
+  const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
+  // The loop needs more than one display frame. The number of the draw shows a complete result that never came to the page.
+  const uiScript = `--!strict
+local draws = 0
+local function draw(_ctx: UiContext): ()
+    local value = sources.tensor("value")
+    local data = if value then value.values[1] else -1
+    ui.set_next_width(500)
+    local step, changed = ui.slider_int("##step", cursor.get().step, 1, 51)
+    if changed then cursor.set(step) end
+    local total = 0
+    for _i = 1, 2000000 do
+        total += 1
+    end
+    draws += 1
+    ui.small_button(string.format("Draw %d Data %d Handle %d", draws, data, step))
+end
+return { draw = draw }
+`;
+  const instId = 'ui_slow_step_slider';
+  const blueprint = uiPanelBlueprint('slow', 'Slow Step Slider', uiScript);
+  bindUiFixtureSlots(blueprint, 'slow', ['value']);
+  const history: ProbeHistory = {
+    version: 'slow', run: 'slow-run', step: 40, live: false,
+    resources: retainedSteps.map((step) => swatchResource(step, [step / 51, 0, 0, 1])),
+  };
+  const replied: number[] = [];
+  let pressed = false;
+  const app = await openProgramPage(page, instId, async (args) => {
+    // During the drag, each reply arrives while the script draws an earlier step.
+    if (pressed) {
+      await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.uiPieces.slow.state === 'held', undefined, { timeout: 0 });
+    }
+    const reply = probeReply(instId, blueprint, {}, { ...history }, args, retainedSteps.length);
+    if (reply.result.frame) {
+      const step = args.cursor_step ?? history.step;
+      replied.push(step);
+      reply.result.frame.panels = [panelData('slow', 'ui', [tensorSlot('value', 'value', f64([step]))], {
+        generation: step, sources: [{ source: 'value', slot: 'value', state: 'ready', on_demand: false, step }],
+      })];
+    }
+    return reply;
+  }, 640, 480);
+  await page.waitForFunction(() => (window as any).caliperBlueprint?.debugState().page?.uiPieces?.slow?.frames > 0, undefined, { timeout: 0 });
+
+  const observer = await page.evaluateHandle(() => {
+    type Result = { draw: number; data: number; handle: number };
+    const results: Result[] = [];
+    const seen = { slider: [] as number[], met: 0, snapshots: 0, held: false, mark: false };
+    let pending = requestAnimationFrame(function sample() {
+      const state = (window as any).caliperBlueprint.debugState().page;
+      const ui = state.uiPieces.slow;
+      const slider = ui.widgets.find((widget: Json) => widget.label === '##step');
+      const label = ui.widgets.find((widget: Json) => widget.label.startsWith('Draw '))?.label;
+      const held = ui.state === 'held';
+      if (held && seen.held && state.snapshots !== seen.snapshots) seen.met++;
+      Object.assign(seen, { held, mark: ui.heldMark, snapshots: state.snapshots, slider: slider?.rect ?? seen.slider });
+      if (label) {
+        const [draw, data, handle] = label.match(/-?\d+/g).map(Number);
+        if (draw !== results.at(-1)?.draw) results.push({ draw, data, handle });
+      }
+      pending = requestAnimationFrame(sample);
+    });
+    return { results, seen, stop: () => cancelAnimationFrame(pending) };
+  });
+  try {
+    const [x, y, w, h] = await (await page.waitForFunction(({ seen }) => seen.slider.length && seen.slider, observer, { timeout: 0 })).jsonValue() as number[];
+    // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
+    const grab = Math.max((w - 4) / retainedSteps.length, 8);
+    const at = (step: number) => x + 2 + grab / 2 + (w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+    await page.mouse.move(at(40), y + h / 2);
+    await page.mouse.down();
+    pressed = true;
+    const last = 32;
+    for (let step = 38; step >= last; step -= 2) {
+      await page.mouse.move(at(step), y + h / 2);
+      await page.waitForFunction(({ observed, step }) => observed.results.at(-1)?.handle === step, { observed: observer, step }, { timeout: 0 });
+    }
+    pressed = false;
+    await page.mouse.up();
+    await page.waitForFunction(({ observed: { results, seen }, last }) => {
+      const result = results.at(-1)!;
+      return result.data === last && result.handle === last && !seen.mark;
+    }, { observed: observer, last }, { timeout: 0 });
+
+    const { results, met } = await observer.evaluate(({ results, seen }) => ({ results, met: seen.met }));
+    expect(met, 'replies that arrived during a draw').toBeGreaterThan(0);
+    expect(results.map(({ draw }) => draw), 'complete draws on the page').toEqual(results.map((_, i) => results[0].draw + i));
+    // The panel shows the replies in the order of their requests.
+    expect([...new Set(results.map(({ data }) => data))]).toEqual([...new Set(replied)]);
+  } finally {
+    await observer.evaluate(({ stop }) => stop());
+    await observer.dispose();
+  }
+  onlyReads(app);
+});
