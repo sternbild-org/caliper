@@ -9,6 +9,7 @@
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
+#include "runtime/ui/sternbild_theme.h"
 
 #include <imgui_internal.h>
 #include <implot.h>
@@ -2464,6 +2465,73 @@ end }
         check(number, number - 1);
     }
     check(6, 5);
+}
+
+TEST_CASE("ui_piece: a panel marks a complete frame of another step in each mode") {
+    using namespace caliper_ui;
+    // The browser page and a panel that draws in the frame of the window share the first path. The app has live panels.
+    for (const auto mode : {UiPanelHost::Mode::Synchronous, UiPanelHost::Mode::Live}) {
+        CAPTURE(mode == UiPanelHost::Mode::Live);
+        PanelSurface surface;
+        UiPanelHost host{mode};
+        host.set_piece("steps", "steps", R"luau(
+return { draw = function(_ctx: UiContext) ui.button("Step " .. tostring(cursor.get().step)) end }
+)luau", {});
+        UiFrameInput input;
+        const auto reply = [&](std::int64_t step, caliper::SourceState state = caliper::SourceState::ready) {
+            input.page_cursor.reset();
+            input.cursor = {step, 1, 9, /*live=*/false};
+            input.cursor.has_history = true;
+            input.bound_sources = {{"value", "value", state,
+                                    state == caliper::SourceState::ready ? std::optional(step) : std::nullopt}};
+            input.step = step;
+            ++input.source_revision;
+        };
+        const auto draw = [&] {
+            surface.begin({3, 3}, false);
+            ++input.frame;
+            auto out = host.draw({12, 12}, {300, 250}, input, sternbild_ui_look());
+            surface.end();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            return out;
+        };
+        // A draw that runs has its own control. Each other frame has the mark or not, also the first one.
+        const auto check = [&](std::int64_t shown, bool marked) {
+            const auto out = draw_live_until(draw, [&](const auto& frame) {
+                if (!frame.running && frame.shown_step == shown) {
+                    CHECK(frame.held_mark == marked);
+                    CHECK(drew_color(sternbild::col::status_wait) == marked);
+                }
+                return !frame.running && frame.shown_step == shown;
+            });
+            return out.held_stage;
+        };
+        reply(2);
+        // The first draw of a live panel compiles the script behind a running control.
+        draw_live_until(draw, [](const auto& frame) { return frame.shown_step.has_value(); });
+        check(2, false);
+        // The window asks for step 1, and the frame has the complete data of step 2.
+        input.page_cursor = input.cursor;
+        input.page_cursor->step = 1;
+        auto stage = check(2, true);
+        CHECK(stage.id == caliper::LoadStageId::sources);
+        CHECK(stage.label == "Receiving sources");
+        // The frame has the cursor of step 3, and its data is not complete.
+        reply(3, caliper::SourceState::pending);
+        stage = check(2, true);
+        CHECK(stage.id == caliper::LoadStageId::sources);
+        reply(3);
+        check(3, false);
+        // The frame of cursor step 5 has no mark when the source has no newer step than 3.
+        reply(5);
+        input.bound_sources.front().step = 3;
+        draw_live_until(draw, [](const auto& frame) { return frame.widgets.front().label == "Step 5"; });
+        check(3, false);
+        // A followed run has no step to wait for.
+        reply(4, caliper::SourceState::pending);
+        input.cursor.live = true;
+        check(3, false);
+    }
 }
 
 TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound body") {

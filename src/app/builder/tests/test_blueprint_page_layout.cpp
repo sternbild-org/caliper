@@ -15,6 +15,8 @@
 #include "app/pages/page_capture.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
+#include "runtime/catalog_providers/live_catalog.h"
+#include "runtime/interface_engine/ui_clock.h"
 #include "app/builder/workspace_events.h"
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/loading/loading_run.h"
@@ -340,6 +342,84 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
     session.set_model_runner(nullptr);
+}
+
+TEST_CASE("a page capture keeps the filter of an image and drops the callbacks that can draw") {
+    HeadlessPageUi ui;
+    const ImDrawCallback nearest = [](const ImDrawList*, const ImDrawCmd*) { FAIL("no renderer"); };
+    const ImDrawCallback linear = [](const ImDrawList*, const ImDrawCmd*) { FAIL("no renderer in this test"); };
+    const ImDrawCallback draws = [](const ImDrawList*, const ImDrawCmd*) { FAIL("a callback that draws"); };
+    ImGui::GetPlatformIO().DrawCallback_SetSamplerNearest = nearest;
+    ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear = linear;
+    constexpr ImTextureID image = 7;
+    PageCapture capture;
+    ui.frame([&] {
+        auto* dl = ImGui::GetBackgroundDrawList();
+        {
+            PageCapture::Scope content(&capture);
+            dl->AddCallback(nearest, nullptr);
+            dl->AddImage(image, {10, 10}, {90, 90});
+            dl->AddCallback(linear, nullptr);
+            dl->AddCallback(draws, nullptr);
+        }
+        // This list has no part of the page.
+        ImGui::GetForegroundDrawList()->AddCallback(nearest, nullptr);
+    });
+    const auto* page = capture.compose(*ImGui::GetDrawData());
+    REQUIRE(page->CmdLists.Size == 1);
+    const auto& commands = page->CmdLists[0]->CmdBuffer;
+    REQUIRE(commands.Size == 3);
+    CHECK(commands[0].UserCallback == nearest);
+    CHECK(commands[1].TexRef.GetTexID() == image);
+    CHECK(commands[2].UserCallback == linear);
+}
+
+TEST_CASE("a page capture has the tab bar of a floating group with page content and no other group") {
+    HeadlessPageUi ui;
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    // Two floating groups of two windows. Only the views belong to the page.
+    ImGuiID groups[2] = {};
+    const auto window = [&](const char* name, int group) {
+        ImGui::SetNextWindowDockID(groups[group]);
+        if (ImGui::Begin(name)) ImGui::TextUnformatted(name);
+        ImGui::End();
+    };
+    const auto draw = [&](PageCapture* capture) {
+        ui.frame([&] {
+            for (int i = 0; i < 2; ++i) {
+                if (groups[i]) continue;
+                groups[i] = ImGui::DockBuilderAddNode();
+                ImGui::DockBuilderSetNodePos(groups[i], ImVec2(100.0f + 600.0f * float(i), 100.0f));
+                ImGui::DockBuilderSetNodeSize(groups[i], ImVec2(400.0f, 300.0f));
+            }
+            {
+                PageCapture::Scope content(capture);
+                window("view a", 0);
+                window("view b", 0);
+            }
+            window("person a", 1);
+            window("person b", 1);
+        });
+    };
+    // The number of drawn points in the tab bar of a group.
+    const auto tab_bar = [&](const ImDrawData& data, int group) {
+        const auto* node = ImGui::DockBuilderGetNode(groups[group]);
+        int points = 0;
+        if (!node || !node->TabBar) return points;
+        for (const auto* list : data.CmdLists)
+            for (const auto& cmd : list->CmdBuffer)
+                for (unsigned i = cmd.IdxOffset; i < cmd.IdxOffset + cmd.ElemCount; ++i)
+                    points += node->TabBar->BarRect.Contains(list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[i]].pos);
+        return points;
+    };
+    do draw(nullptr);
+    while (!tab_bar(*ImGui::GetDrawData(), 0) || !tab_bar(*ImGui::GetDrawData(), 1));
+    PageCapture capture;
+    draw(&capture);
+    const auto& window_data = *ImGui::GetDrawData();
+    const auto& page = *capture.compose(window_data);
+    CHECK(tab_bar(page, 0) == tab_bar(window_data, 0));
+    CHECK(tab_bar(page, 1) == 0);
 }
 
 TEST_CASE("press driver: Home fires once on an enabled draw without pointer input") {
@@ -845,13 +925,38 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
 }
 
-TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+// A workspace with the instrument "board", which has one ui panel "main" with this script. `data` has its sources and
+// states, and `bind` their names in the panel.
+static std::filesystem::path script_panel_workspace(const char* name, const char* script, const std::string& data,
+                                                    const std::string& bind = "{}") {
     namespace blueprint = caliper_builder::blueprint;
     blueprint::Piece piece;
-    piece.name = "refused_command";
+    piece.name = "script_panel";
     piece.version = 1;
     piece.ui = blueprint::Ui{16.0};
-    piece.files["ui.luau"] = R"luau(
+    piece.files["ui.luau"] = script;
+    piece.hash = caliper_builder::programs::piece_hash(piece);
+    auto parsed = blueprint::parse_toml("caliper_blueprint = 4\n" + data + R"(
+[[panel]]
+id = "main"
+primitive = "ui"
+bind = )" + bind + "\n");
+    REQUIRE(parsed.ok());
+    auto& board = parsed.blueprint;
+    board.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "p_main";
+    program.panel = "main";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    board.programs.push_back(program);
+    const std::filesystem::path ws = blueprint_test::fresh_dir(name);
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+    return ws;
+}
+
+TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+    const auto ws = script_panel_workspace("page-piece-notice", R"luau(
 --!strict
 local draws = 0
 return {
@@ -863,28 +968,10 @@ return {
         state.set("draws", draws)
     end,
 }
-)luau";
-    piece.hash = caliper_builder::programs::piece_hash(piece);
-    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
-[[state]]
+)luau", R"([[state]]
 id = "draws"
 type = "integer"
-default = 0
-[[panel]]
-id = "main"
-primitive = "ui"
-)");
-    REQUIRE(parsed.ok());
-    auto& board = parsed.blueprint;
-    board.pieces.push_back(piece);
-    blueprint::Program program;
-    program.id = "p_main";
-    program.panel = "main";
-    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
-    board.programs.push_back(program);
-    const std::filesystem::path ws = blueprint_test::fresh_dir("page-piece-notice");
-    write_instrument(ws, "board", "Board");
-    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+default = 0)");
     HeadlessPageUi ui;
     PageSession fixture(ws);
     fixture.open("board");
@@ -897,6 +984,52 @@ primitive = "ui"
     // The queue refuses the command of the first draw before it takes the values of the later draws.
     while (draw() < 10) {}
     CHECK(page.stroke_runtime()->panel_notice("main").find("panel.data was refused") == 0);
+}
+
+TEST_CASE("blueprint page: the frame log names a new frame of another step") {
+    const auto ws = script_panel_workspace("page-frame-log", R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        local value = sources.tensor("value")
+        ui.text(if value then tostring(value.values[1]) else "No value")
+    end,
+}
+)luau", R"([[source]]
+id = "value"
+catalog = "live:value"
+history = 8)", R"({ value = "value" })");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    REQUIRE(session.data_sources().set(caliper_builder::CatalogKind::live, std::make_shared<LiveCatalog>()));
+    for (const int step : {4, 8})
+        session.history().append_view("live:value", step, blueprint_test::f32("", "", {1}, {float(step)}).tensor);
+    const auto draw = [&](int step) {
+        blueprint_test::ok(session, "cursor.set", {{"step", step}});
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        return nlohmann::json::parse(fixture.page.source_frame_json()).value("main", nlohmann::json::object());
+    };
+    const auto published = [&] {
+        const auto out = fixture.page.stroke_runtime()->ui_panel_output("main");
+        return out && out->published;
+    };
+    // The frame does not wait for the worker, thus the cursor moves on during each draw.
+    caliper_ui::UiLiveWaitClock no_wait;
+    no_wait.on_await = [](auto) { return false; };
+    caliper_ui::UiLiveWaitClock::current() = &no_wait;
+    int step = 8;
+    nlohmann::json shown;
+    do shown = draw(step = 12 - step);
+    while (!published() || shown.at("shown_step") == shown.at("cursor_step"));
+    CHECK(shown.at("marked_other_step") == true);
+    CHECK(shown.at("held") == false);
+    do shown = draw(step);
+    while (shown.at("shown_step") != step);
+    CHECK(shown.at("marked_other_step") == false);
+    caliper_ui::UiLiveWaitClock::current() = nullptr;
 }
 
 // The reply of one evaluation, in the form that the wrapper of the model sends.
