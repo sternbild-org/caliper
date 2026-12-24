@@ -10,7 +10,8 @@ from pydantic_ai.messages import ModelMessage
 from ._context_estimate import RequestSize
 from ._request_context import RequestContext
 from ._turn_history import close_tool_calls
-from .inline_chat import WIDGET_MAX_REQUESTS, WidgetSpec
+from .inline_chat import WIDGET_MAX_REQUESTS
+from .inline_chat import WidgetSpec as InlineSpec
 from .provider import Settings
 
 REVIEW_BLUEPRINT_CHANGES = "blueprint_changes"
@@ -34,7 +35,7 @@ class SessionState:
     context_block: str | None = None
     # The target, the scope and the preview of a widget session; None for the
     # general role.
-    widget: WidgetSpec | None = None
+    widget: InlineSpec | None = None
     # A caller can supply a measurement when it creates the session.
     last_prompt: InitVar[tuple[int, RequestSize] | None] = None
     pending_request: InitVar[RequestSize | None] = None

@@ -365,7 +365,7 @@ class Agent:
         if runner.cancel_requested:
             stop = "cancelled"
         meta: dict = {"usage": runner.usage.as_dict()}
-        outcome = runner.inline.widget_outcome()
+        outcome = runner.inline.outcome()
         if outcome is not None:
             meta["widget"] = outcome
         return {"stopReason": stop, "_meta": {"caliper": meta}}

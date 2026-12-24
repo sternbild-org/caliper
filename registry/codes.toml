@@ -730,10 +730,10 @@ copies = [
 
 [entries."agent.out_of_scope"]
 summary = "Caliper AI refuses a command outside the active widget session tool scope."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_inline_turn.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_OUT_OF_SCOPE\b' },
+    { file = "sdk/python/caliper/agent/_inline_turn.py", pattern = '\bAGENT_OUT_OF_SCOPE\b' },
 ]
 
 [entries."agent.request_too_large"]
