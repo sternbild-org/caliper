@@ -130,6 +130,21 @@ using Steps = std::vector<std::int64_t>;
 // printf 'two\nrows' | shasum -a 256
 const std::string kSecond = "rows-67746e663158";
 
+// A program that draws points in the live scene `model`, under the path `entity`, or under its default path.
+std::string shape(const std::string& id, const std::string& size, const std::string& entity = {}) {
+    return "[[program]]\nid = \"" + id + "\"\nwgsl = \"\"\"\n@group(0) @binding(0) var<storage, read> w: array<f32>;\n"
+           "@group(0) @binding(1) var<storage, read_write> positions: array<f32>;\n"
+           "@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;\n"
+           "@compute @workgroup_size(1)\nfn run() { positions[0] = w[0] * " + size + "; atomicStore(&count, 1u); }\n\"\"\"\n"
+           "inputs = [{ var = \"w\", source = \"live:layers.0.weight\" }]\n"
+           "output = { kind = \"geometry\", panel = \"world\", part = \"points\", max_count = 1, arrays = [\"positions\"]" +
+           (entity.empty() ? "" : ", entity = \"" + entity + "\"") + " }\n";
+}
+std::string scene_instrument(const std::string& title, const std::string& programs) {
+    return "caliper_blueprint = 4\n[instrument]\ntitle = \"" + title + "\"\n" + programs +
+           "[[panel]]\nid = \"world\"\nprimitive = \"scene\"\nbind = { scene = \"live:model\" }\n";
+}
+
 TensorData one_value(float value) {
     std::vector<std::uint8_t> bytes(sizeof value);
     std::memcpy(bytes.data(), &value, sizeof value);
@@ -292,4 +307,62 @@ TEST_CASE("shown programs: an edit writes the ID of the blueprint, and never the
     const auto edited = w.s->open_blueprint();
     CHECK(edited->blueprint.sources.back().id == "picked");
     CHECK(edited->blueprint.sources.back().catalog == "live:program.rows");
+}
+
+TEST_CASE("shown programs: the entities of two different programs have two paths, and each page knows its own") {
+    Windows w("shown-programs-entities");
+    const auto drawn = [&](const std::string& id) {
+        return w.link.of(kSet, id).back().declaration.find("output")->find("entity")->as_string();
+    };
+    const auto entities = [&](const std::string& instrument) { return w.page_frame(instrument)->program_entities.at("model"); };
+    using Paths = std::map<std::string, std::string>;
+    // The digits are the first 12 of: printf 'two\n<path>' | shasum -a 256
+    std::string first, second, one, two;
+    SUBCASE("one program ID with the default path") {
+        one = shape("near", "1.0"), two = shape("near", "2.0");
+        first = "programs/near", second = "programs/near-cfa91d2301fd";
+    }
+    SUBCASE("one program ID with a path of its own") {
+        one = shape("near", "1.0", "shapes/near"), two = shape("near", "2.0", "shapes/near");
+        first = "shapes/near", second = "shapes/near-9c45979f8e3a";
+    }
+    SUBCASE("two program IDs with one path") {
+        one = shape("near", "1.0", "shapes/near"), two = shape("far", "1.0", "shapes/near");
+        first = "shapes/near", second = "shapes/near-9c45979f8e3a";
+    }
+    w.save("one", scene_instrument("One", one));
+    w.save("two", scene_instrument("Two", two));
+    w.open("one");
+    w.browse("two");
+    const Ids held = w.held();
+    REQUIRE(held.size() == 2);
+    CHECK(drawn(held[0]) == first);
+    CHECK(drawn(held[1]) == second);
+    CHECK(entities("one") == Paths{{second, ""}});
+    CHECK(entities("two") == Paths{{first, ""}, {second, first}});
+
+    // The path stays with the instrument that had it first.
+    w.save("other", instrument("Other", ""));
+    w.open("other");
+    CHECK(w.held() == Ids{held[1]});
+    CHECK(entities("two") == Paths{{second, first}});
+}
+
+TEST_CASE("shown programs: a page draws the entity of a shared program and not the one of another instrument") {
+    Windows w("shown-programs-shared-entity");
+    w.save("one", scene_instrument("One", shape("near", "1.0") + shape("own", "1.0")));
+    w.save("two", scene_instrument("Two", shape("near", "1.0")));
+    w.open("one");
+    w.browse("two");
+    CHECK(w.held() == Ids{"near", "own"});
+    CHECK(w.page_frame("one")->program_entities.empty());
+    CHECK(w.page_frame("two")->program_entities ==
+          ProgramEntities{{"model", {{"programs/own", ""}}}});
+}
+
+TEST_CASE("shown programs: a second path keeps the limit of a segment") {
+    // 63 characters, the limit of a segment (runtime/scene/path.h)
+    const std::string segment(63, 'x'), start(50, 'x');
+    CHECK(caliper_live::second_entity_path("two", "a/" + segment) == "a/" + start + "-b053175156c2");
+    CHECK(caliper_live::second_entity_path("two", segment) == start + "-9976102a32de");
 }

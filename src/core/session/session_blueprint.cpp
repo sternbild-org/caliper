@@ -697,10 +697,10 @@ Error Session::Impl::use_own_program_ids(json& args) const {
     blueprint::Blueprint open;
     std::map<std::string, std::string> others;   // by ID in the script: the instrument
     {
-        std::lock_guard<std::mutex> lock(script_ids_mutex);
-        for (const auto& [instrument, names] : named_programs)
-            if (instrument == open_state_key) open.script_ids = names;
-            else for (const auto& [id, name] : names) others.emplace(name, instrument);
+        std::lock_guard<std::mutex> lock(script_programs_mutex);
+        for (const auto& [instrument, programs] : script_programs)
+            if (instrument == open_state_key) open.script_ids = programs.ids;
+            else for (const auto& [id, name] : programs.ids) others.emplace(name, instrument);
     }
     if (open.script_ids.empty() && others.empty()) return {};
     Error error;

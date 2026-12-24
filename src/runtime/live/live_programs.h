@@ -602,6 +602,7 @@ inline std::vector<ProgramChange> ProgramSync::take_changes() {
 #include <core/session/session.h>
 #include <core/session/values.h>
 #include <core/blueprint/control.h>
+#include <runtime/scene/path.h>
 #include <compute/programs/program.h>
 
 #include <nlohmann/json.hpp>
@@ -613,17 +614,83 @@ inline std::vector<ProgramChange> ProgramSync::take_changes() {
 
 namespace caliper_live {
 
-// The ID in the script of a program that is different from the one that has its blueprint ID there: the ID, a
-// hyphen and 12 hex digits of the SHA-256 of the instrument and the ID. An operator has them in its source,
-// operator.<source>-<digits>.0. A longer ID loses its end, because the script takes 55 bytes. The digits still
-// name the complete ID. The same program of an instrument thus has the same second ID each time.
-inline std::string second_program_id(const std::string& instrument, const std::string& id) {
-    const std::string pair = instrument + "\n" + id;
-    const std::string digits = "-" + caliper_builder::command_sha256_hex(pair).substr(0, 12);
-    const std::size_t end = id.rfind("operator.", 0) == 0 ? id.rfind('.') : id.size();
-    const std::string tail = digits + id.substr(end);
-    return id.substr(0, std::min<std::size_t>(end, CALIPER_NET_PROGRAM_ID_MAX - tail.size())) + tail;
+// The name in the script of a program or of its entity, where a different one has the name of the blueprint
+// there: that name, a hyphen and 12 hex digits of the SHA-256 of the instrument and the name. A longer name loses
+// its end at `max` bytes, and the digits still name the complete one. The same name of an instrument thus has the
+// same second name each time. `end` is where the digits go.
+inline std::string second_name(const std::string& instrument, const std::string& name, std::size_t end, std::size_t max) {
+    const std::string pair = instrument + "\n" + name;
+    const std::string tail = "-" + caliper_builder::command_sha256_hex(pair).substr(0, 12) + name.substr(end);
+    return name.substr(0, std::min(end, max - tail.size())) + tail;
 }
+// An operator has the digits in its source: operator.<source>-<digits>.0.
+inline std::string second_program_id(const std::string& instrument, const std::string& id) {
+    return second_name(instrument, id, id.rfind("operator.", 0) == 0 ? id.rfind('.') : id.size(), CALIPER_NET_PROGRAM_ID_MAX);
+}
+inline std::string second_entity_path(const std::string& instrument, const std::string& path) {
+    const std::size_t segment = path.rfind('/') + 1;   // 0 for a path of one segment
+    return second_name(instrument, path, path.size(),
+                       std::min<std::size_t>(CALIPER_NET_PATH_MAX, segment + caliper_scene::kMaxSegmentBytes));
+}
+
+// The names in the script that all instruments share: the IDs of the programs, or the entity paths of the
+// programs in one scene. A program that did not change keeps its name, and an equal one shares it. An edited one
+// keeps its name while no other one has it. A new one gets the name of its blueprint, or its second name when that
+// one belongs to another program. A name belongs to the first program that ran under it, until forget().
+class ScriptNames {
+public:
+    using Second = std::string (*)(const std::string& instrument, const std::string& name);
+    struct Wanted {
+        const caliper_builder::HostedInstrument* owner = nullptr;
+        std::string name;                    // in the blueprint
+        std::string identity;                // equal for two programs that are one program in the script
+    };
+    explicit ScriptNames(Second second) : second_(second) {}
+
+    void update(const std::vector<Wanted>& wanted) {
+        std::map<std::pair<std::string, std::string>, std::string> shared;   // by name in the blueprint and identity
+        std::set<std::string> taken;
+        std::map<std::pair<std::string, std::string>, Use> uses;
+        for (const Wanted& w : wanted) {
+            const auto old = uses_.find({w.owner->part, w.name});
+            if (old == uses_.end() || old->second.identity != w.identity) continue;
+            if (shared.emplace(std::pair(w.name, w.identity), old->second.name).second) taken.insert(old->second.name);
+        }
+        const auto free = [&](const Wanted& w, const std::string& name) {
+            const auto owner = owners_.find(name);
+            return !taken.count(name) && (owner == owners_.end() || owner->second.first == w.owner->part ||
+                                          owner->second.second == w.identity);
+        };
+        for (const Wanted& w : wanted) {
+            auto same = shared.find({w.name, w.identity});
+            if (same == shared.end()) {
+                const auto old = uses_.find({w.owner->part, w.name});
+                std::string name = old != uses_.end() && free(w, old->second.name) ? old->second.name : w.name;
+                while (!free(w, name)) name = second_(w.owner->instrument, name);
+                same = shared.emplace(std::pair(w.name, w.identity), name).first;
+                taken.insert(name);
+            }
+            uses[{w.owner->part, w.name}] = {same->second, w.identity};
+            const auto [owner, added] = owners_.emplace(same->second, std::pair(w.owner->part, w.identity));
+            if (!added && owner->second.first == w.owner->part) owner->second.second = w.identity;
+        }
+        uses_ = std::move(uses);
+    }
+    // The name in the script of a name in the blueprint, or null when the instrument has none.
+    const std::string* find(const std::string& part, const std::string& name) const {
+        const auto use = uses_.find({part, name});
+        return use == uses_.end() ? nullptr : &use->second.name;
+    }
+    void forget() { owners_.clear(); }
+
+private:
+    struct Use {
+        std::string name, identity;
+    };
+    Second second_;
+    std::map<std::pair<std::string, std::string>, Use> uses_;            // by part and name in the blueprint
+    std::map<std::string, std::pair<std::string, std::string>> owners_;  // by name in the script: the first part and its identity
+};
 
 class AppProgramHost final : public caliper_builder::ProgramHost {
 public:
@@ -631,9 +698,12 @@ public:
     // its hash, and the program of each operator that runs in the script
     // (design/instrument-interface.md, Operator Programs). The next pump()
     // sends what differs. Frame thread.
-    caliper_builder::ScriptProgramIds show(std::vector<caliper_builder::HostedInstrument> shown) override {
+    caliper_builder::ShownPrograms show(std::vector<caliper_builder::HostedInstrument> shown) override {
         // An empty list ends the project, and the next one starts with all IDs.
-        if (shown.empty()) owners_.clear();
+        if (shown.empty()) {
+            ids_.forget();
+            paths_.clear();
+        }
         const std::string window = shown.empty() ? std::string() : shown.front().part;
         // An instrument keeps its place while a window shows it. The first ones get the places in the script.
         const auto place = [this](const caliper_builder::HostedInstrument& h) {
@@ -647,11 +717,21 @@ public:
             window_ = window;
         }
         rebuild();
-        caliper_builder::ScriptProgramIds out;
-        for (const auto& instrument : instruments_)
-            for (const auto& [program, script_id] : names_)
-                if (program.first == instrument.part && program.second != script_id)
-                    out[instrument.instrument][program.second] = script_id;
+        caliper_builder::ShownPrograms out;
+        for (const auto& mine : instruments_) {
+            caliper_builder::ScriptPrograms& programs = out[mine.instrument];
+            const std::vector<Placed>& own = placed_.at(mine.part);
+            for (const auto& other : instruments_)
+                for (const Placed& p : placed_.at(other.part)) {
+                    if (other.part == mine.part) {
+                        if (p.id != p.script_id) programs.ids[p.id] = p.script_id;
+                        if (p.entity != p.script_entity) programs.entities[p.scene][p.script_entity] = p.entity;
+                    } else if (!p.entity.empty() &&
+                               std::none_of(own.begin(), own.end(), [&](const Placed& o) { return o.script_id == p.script_id; })) {
+                        programs.entities[p.scene][p.script_entity] = std::string();
+                    }
+                }
+        }
         return out;
     }
 
@@ -1200,7 +1280,7 @@ private:
     struct Candidate {
         const caliper_builder::HostedInstrument* owner = nullptr;
         std::string id;                      // in the blueprint
-        std::string panel;
+        std::string panel, scene, entity;    // of a geometry output
         std::string message;                 // what the script would get, see set_identities()
         bool reads_values = false;           // a param or a step reads a control, a state or the selection
         std::string identity;                // set_identities()
@@ -1253,8 +1333,8 @@ private:
             } else {
                 caliper_builder::programs::params_fields(p.wgsl, &fields, nullptr);
             }
-            const auto name = names_.find({instrument.part, p.id});
-            const auto old = name == names_.end() ? params_.end() : params_.find(name->second);
+            const std::string* const id = ids_.find(instrument.part, p.id);
+            const auto old = id ? params_.find(*id) : params_.end();
             for (const auto& [param, place] : p.params) {
                 ParamSlot slot{place, 0, std::nullopt};
                 for (const auto& f : fields)
@@ -1286,6 +1366,8 @@ private:
                 }
             }
             c.panel = w.panel;
+            c.scene = w.scene;
+            if (!w.scene.empty()) c.entity = entity_of(w);
             c.message = message_of(w);
             for (const auto& [param, slot] : c.params.slots)
                 if (!sp::is_reference(slot.place)) c.message += param + "=" + caliper_net::format_double(slot.value) + "\n";
@@ -1366,56 +1448,49 @@ private:
         return binding.substr(prefix.size(), slash - prefix.size());
     }
 
-    // Gives each program its ID in the script. A program that did not change keeps its ID, and an equal one
-    // shares it. An edited program keeps its ID while no other program has it. A new program gets the ID of its
-    // blueprint, or its second ID when that one belongs to another program. An ID belongs to the first program
-    // that ran under it, because the kept steps of the project stay under this ID after the program ends.
+    // Gives each program its ID in the script and each geometry output its entity path there. The kept steps of the
+    // project stay under the ID after a program ends, thus another program never gets it.
     void name_programs(const std::vector<Candidate>& candidates) {
-        std::map<std::pair<std::string, std::string>, std::string> shared;   // by blueprint ID and identity
-        std::set<std::string> taken;
-        std::map<std::pair<std::string, std::string>, std::string> names;
+        std::vector<ScriptNames::Wanted> ids;
+        std::map<std::string, std::vector<ScriptNames::Wanted>> paths;
+        for (const auto& [scene, _] : paths_) paths[scene];
         for (const Candidate& c : candidates) {
-            const auto old = names_.find({c.owner->part, c.id});
-            if (old == names_.end() || running_.at(old->second).identity != c.identity) continue;
-            if (shared.emplace(std::pair(c.id, c.identity), old->second).second) taken.insert(old->second);
+            ids.push_back({c.owner, c.id, c.identity});
+            if (c.entity.empty()) continue;
+            // Two programs of one instrument with one path draw one entity, as the instrument says.
+            auto& of_scene = paths[c.scene];
+            if (std::none_of(of_scene.begin(), of_scene.end(), [&](const ScriptNames::Wanted& w) {
+                    return w.owner == c.owner && w.name == c.entity;
+                }))
+                of_scene.push_back({c.owner, c.entity, c.id + "\n" + c.identity});
         }
-        const auto free = [&](const Candidate& c, const std::string& name) {
-            const auto owner = owners_.find(name);
-            return !taken.count(name) && (owner == owners_.end() || owner->second.first == c.owner->part ||
-                                          owner->second.second == c.identity);
-        };
-        for (const Candidate& c : candidates) {
-            auto same = shared.find({c.id, c.identity});
-            if (same == shared.end()) {
-                const auto old = names_.find({c.owner->part, c.id});
-                std::string name = old != names_.end() && free(c, old->second) ? old->second : c.id;
-                while (!free(c, name)) name = second_program_id(c.owner->instrument, name);
-                same = shared.emplace(std::pair(c.id, c.identity), name).first;
-                taken.insert(name);
-            }
-            names[{c.owner->part, c.id}] = same->second;
-        }
-        names_ = std::move(names);
-        for (const Candidate& c : candidates) {
-            const auto [owner, added] = owners_.emplace(names_.at({c.owner->part, c.id}), std::pair(c.owner->part, c.identity));
-            if (!added && owner->second.first == c.owner->part) owner->second.second = c.identity;
-        }
+        ids_.update(ids);
+        for (const auto& [scene, wanted] : paths) paths_.try_emplace(scene, second_entity_path).first->second.update(wanted);
     }
 
-    // The wanted program under its ID in the script: its own ID, the entity of a geometry output, which
-    // keeps its parent, and the programs that it binds.
-    void set_script_id(const Candidate& c, WantedProgram* w) const {
-        w->id = names_.at({c.owner->part, c.id});
+    std::string script_path(const Candidate& c) const {
+        return c.entity.empty() ? std::string() : *paths_.at(c.scene).find(c.owner->part, c.entity);
+    }
+
+    // The wanted program with the names of the script: its ID, its entity path and the programs that it binds.
+    void set_script_names(const Candidate& c, WantedProgram* w) const {
+        w->id = *ids_.find(c.owner->part, c.id);
         for (const auto& [input, target] : std::vector<caliper_net::Json::Member>(w->bind.members())) {
             const std::string& text = target.as_string();
-            if (const auto name = names_.find({c.owner->part, bound_program(text)}); name != names_.end())
-                w->bind.set(input, "program:" + name->second + text.substr(text.find('/')));
+            if (const std::string* id = ids_.find(c.owner->part, bound_program(text)))
+                w->bind.set(input, "program:" + *id + text.substr(text.find('/')));
         }
-        if (w->id == c.id || w->kind != "geometry") return;
+        if (c.entity.empty()) return;
         caliper_net::Json output = *w->declaration.find("output");
-        const std::string entity = output.find("entity")->as_string();
-        output.set("entity", entity.substr(0, entity.rfind('/') + 1) + w->id);
+        output.set("entity", script_path(c));
         w->declaration.set("output", std::move(output));
+    }
+
+    // The entity path of a geometry output, or nothing for another program.
+    static std::string entity_of(const WantedProgram& w) {
+        const caliper_net::Json* output = w.declaration.find("output");
+        const caliper_net::Json* entity = output ? output->find("entity") : nullptr;
+        return entity ? entity->as_string() : std::string();
     }
 
     // The wanted programs of the shown instruments and of the capture, each one time.
@@ -1431,13 +1506,12 @@ private:
         for (const auto& instrument : instruments_) placed[instrument.part];
         const std::map<std::string, Running> before = std::exchange(running_, {});
         for (Candidate& c : candidates) {
-            const std::string& name = names_.at({c.owner->part, c.id});
-            placed[c.owner->part].push_back({c.id, name, c.panel});
+            const std::string& name = *ids_.find(c.owner->part, c.id);
+            placed[c.owner->part].push_back({c.id, name, c.panel, c.scene, c.entity, script_path(c)});
             if (const auto old = running_.find(name); old != running_.end() && (old->second.sent || !c.want)) continue;
             Running& now = running_[name];
-            now.identity = c.identity;
             if (!c.want) continue;
-            set_script_id(c, &*c.want);
+            set_script_names(c, &*c.want);
             // The same message keeps its title and its panel too, thus the program does not start again when an
             // instrument that shares it closes.
             now.message = message_of(*c.want);
@@ -1461,8 +1535,7 @@ private:
 
     // A program in the script.
     struct Running {
-        std::string identity;
-        std::string message;                 // message_of() with the IDs of the script
+        std::string message;                 // message_of() with the names of the script
         bool sent = false;                   // false for an operator that waits for the shape of its input
         caliper_net::Json declaration;
         std::string panel;
@@ -1470,6 +1543,7 @@ private:
     // A program of a shown instrument.
     struct Placed {
         std::string id, script_id, panel;
+        std::string scene, entity, script_entity;   // of a geometry output
     };
     // The status of `r` as the instrument of `p` has it.
     static caliper_builder::ProgramStatus status_of(const ProgramRecord& r, const Placed& p) {
@@ -1490,9 +1564,9 @@ private:
     std::vector<caliper_builder::HostedInstrument> instruments_;   // the one that a window showed first is first
     caliper_builder::HostedInstrument capture_{kCapturePart, {}, {}, nullptr};
     std::vector<Operator> operators_;
-    std::map<std::pair<std::string, std::string>, std::string> names_;   // by part and blueprint ID: the ID in the script
+    ScriptNames ids_{second_program_id};
+    std::map<std::string, ScriptNames> paths_;                           // by scene
     std::map<std::string, Running> running_;                             // by ID in the script
-    std::map<std::string, std::pair<std::string, std::string>> owners_;  // by ID in the script: the first part and its identity
     std::map<std::string, ProgramParams> params_;                        // by ID in the script
     mutable std::mutex placed_mutex_;    // the frame thread writes placed_ and window_, and status() reads them on any thread
     std::map<std::string, std::vector<Placed>> placed_;                  // by part

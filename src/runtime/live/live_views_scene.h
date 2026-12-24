@@ -97,6 +97,15 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v);
 
 // ---- A scene drawn into a rectangle (a scene panel of a blueprint, design/instruments.md) -------------
 
+// The entities of GPU programs in one live scene that a page does not take as they are, by the path in the
+// script: the path in the blueprint, or an empty text for an entity that the page does not draw
+// (PageFrame::program_entities).
+using ProgramPaths = std::map<std::string, std::string>;
+
+// The path in the blueprint of an entity of the script, empty for one that the page does not draw. The filter,
+// the picks and the selections of a panel all read a path of the script through this function.
+const std::string& blueprint_path(const ProgramPaths& paths, const std::string& path);
+
 // The options of a scene drawn into a rectangle: those of a blueprint's scene panel that the scene view
 // takes. An empty `up` keeps the scene's own.
 struct SceneRectOptions {
@@ -115,6 +124,7 @@ struct SceneRectOptions {
     // and labels the entities that match one of `include` (every entity when it is empty) and
     // none of `exclude`.
     std::vector<std::string> include, exclude;
+    ProgramPaths program_paths;
     // The panel's programs (draw/draw_host.h), which the view draws after the scene, picks
     // through its ID target and labels with their text tables; null: none.
     caliper_draw::DrawFeed* draw_feed = nullptr;
@@ -185,6 +195,10 @@ void pick_scene_rect(SceneRectState& state, float u, float v);
 // the JSON text the scene view gives (live_scene.h: pick_detail(), select_polygon(); "{}" for a
 // cleared selection).
 using SceneRectSink = std::function<void(const char* type, const std::string& detail)>;
+
+// Gives the view the filter of one draw: the paths, the include and the exclude of a panel.
+void set_scene_filter(SceneView& view, const ProgramPaths& paths, const std::vector<std::string>& include,
+                      const std::vector<std::string>& exclude);
 
 // Whether an entity path matches a pattern of a panel's include or exclude: segments split at
 // "/", "*" matches one segment and "**" any number of them, none included; every other segment

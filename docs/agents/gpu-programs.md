@@ -18,6 +18,8 @@ An instrument can have a different program under an ID that is in use, for examp
 
 The ID of the blueprint is the one to use in each command and in each blueprint. `program.status`, the events and the texts in the panels also have it. The ID in the script shows in the Live page, in `catalog.list`, in the script itself, and in the messages of a client that reads the stream. An edit that names it gets the ID of the blueprint in its place. The ID of another instrument is refused with `program.not_found`.
 
+The path of a geometry output in a live scene follows the same rule. A different program that draws under a path that is in use gets the path of its blueprint, a hyphen and 12 hex digits, such as `programs/rows-c9a18a6af8b2`. The digits come from the ID of its instrument and that path. A long path loses its end, because a segment has at most 63 characters. A scene panel draws the entities of the script and of the programs of its own instrument. It does not draw an entity that only another instrument has. The options `include` and `exclude`, a pick and a selection use the path of the blueprint. The path in the script shows in the window of the scene, in the script itself and in the messages of a client that reads the stream.
+
 ## Linux CUDA Inputs
 
 The [Linux wheel](../development/setup-and-build.md#linux-training-build) includes `caliper._producer`, which runs WGSL compute passes on Vulkan. The CUDA and Vulkan devices must have the same UUID. All tensor inputs of one pass must use one CUDA device.

@@ -74,9 +74,9 @@ blueprint::SourceResolver Session::Impl::resolver(const std::string& instrument)
     const Catalog* cat = catalog.get();
     blueprint::Blueprint reader;
     {
-        std::lock_guard<std::mutex> lock(script_ids_mutex);
-        const auto names = named_programs.find(instrument.empty() ? open_state_key : instrument);
-        if (names != named_programs.end()) reader.script_ids = names->second;
+        std::lock_guard<std::mutex> lock(script_programs_mutex);
+        const auto names = script_programs.find(instrument.empty() ? open_state_key : instrument);
+        if (names != script_programs.end()) reader.script_ids = names->second.ids;
     }
     return [cat, reader = std::move(reader)](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
         blueprint::Source source;
@@ -466,15 +466,15 @@ blueprint::Blueprint Session::Impl::evaluation_blueprint(blueprint::Blueprint bp
                                                          std::uint64_t document_id) const {
     if (options.scope_instrument_evaluations)
         scope_evaluation_sources(bp, workspace, instrument.value_or(""), document_id);
-    bp.script_ids = script_ids(instrument, document_id);
+    bp.script_ids = programs_in_script(instrument, document_id).ids;
     return bp;
 }
 
-std::map<std::string, std::string> Session::Impl::script_ids(const std::optional<std::string>& instrument,
-                                                             std::uint64_t document) const {
-    std::lock_guard<std::mutex> lock(script_ids_mutex);
-    const auto names = named_programs.find(instrument ? *instrument : "#" + std::to_string(document));
-    return names == named_programs.end() ? std::map<std::string, std::string>{} : names->second;
+ScriptPrograms Session::Impl::programs_in_script(const std::optional<std::string>& instrument,
+                                                 std::uint64_t document) const {
+    std::lock_guard<std::mutex> lock(script_programs_mutex);
+    const auto names = script_programs.find(instrument ? *instrument : "#" + std::to_string(document));
+    return names == script_programs.end() ? ScriptPrograms{} : names->second;
 }
 
 const std::shared_ptr<InstrumentState>& Session::Impl::instrument_state(const std::string& key) {
@@ -513,11 +513,11 @@ void Session::Impl::move_instrument_state(const std::string& from, const std::st
     held.key() = to;
     held.mapped()->key = to;
     states.insert(std::move(held));
-    std::lock_guard<std::mutex> lock(script_ids_mutex);
-    named_programs.erase(to);
-    if (auto names = named_programs.extract(from)) {
+    std::lock_guard<std::mutex> lock(script_programs_mutex);
+    script_programs.erase(to);
+    if (auto names = script_programs.extract(from)) {
         names.key() = to;
-        named_programs.insert(std::move(names));
+        script_programs.insert(std::move(names));
     }
 }
 
@@ -773,10 +773,10 @@ void Session::Impl::show_programs(const std::shared_ptr<InstrumentState>& open) 
     if (hosted && *hosted == now && hosted_by == host) return;
     hosted = now;
     hosted_by = host;
-    ScriptProgramIds names;
+    ShownPrograms names;
     if (host) names = host->show(std::move(now));
-    std::lock_guard<std::mutex> lock(script_ids_mutex);
-    named_programs = std::move(names);
+    std::lock_guard<std::mutex> lock(script_programs_mutex);
+    script_programs = std::move(names);
     open_state_key = open->key;
 }
 

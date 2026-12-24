@@ -21,13 +21,15 @@
 //                              "fields": [{"name", "type", "offset"}], "at"?: version}],
 //               "kept_values": [{"source", "step", "tensor"}], "run_state": state | null,
 //               "progress": progress | null, "load": {"state", "shaders": [done, total] | null},
-//               "notices": {panel: {"command", "code", "message", "where"}}}}
+//               "notices": {panel: {"command", "code", "message", "where"}},
+//               "program_entities": {scene: {path: own path}}}}
 //
 // Everything here is written field by field and read back to the same values. Nothing here throws.
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
 #include <core/session/panel_data.h>
+#include <core/session/program_host.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
 #include <core/session/shown_panel.h>
@@ -117,6 +119,7 @@ struct PageFrame {
     std::string load_reason;
     std::optional<caliper::LoadUnits> load_shaders;
     std::map<std::string, SnapshotNotice> notices;
+    ProgramEntities program_entities;    // the entities that a live scene panel hides or gives another path
 };
 
 // The shown panel `panel` of the frame, or null when the frame has none for it.

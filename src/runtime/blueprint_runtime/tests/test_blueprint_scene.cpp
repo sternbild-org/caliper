@@ -21,7 +21,7 @@ TEST_CASE("scene panel: a pick becomes a pick event with the panel id and the sc
     caliper_builder::Event ev;
     const std::string detail =
         R"({"entity": "modules", "primitive": "boxes", "index": 2, "row_id": 2, "position": [0.0, 2.0, 0.0]})";
-    REQUIRE(blueprint_scene_event("pick", "world", "model", detail, &ev));
+    REQUIRE(blueprint_scene_event("pick", "world", "model", detail, {}, &ev));
     CHECK(ev.kind == caliper_builder::EventKind::pick);
     CHECK(ev.panel == "world");
     CHECK(ev.view == "model");
@@ -33,13 +33,23 @@ TEST_CASE("scene panel: a selection, and a cleared selection, become select even
     caliper_builder::Event ev;
     const std::string detail =
         R"({"entities": [{"entity": "modules", "primitive": "boxes", "indices": [0, 1], "row_ids": [0, 1]}], "truncated": false})";
-    REQUIRE(blueprint_scene_event("select", "world", "model", detail, &ev));
+    REQUIRE(blueprint_scene_event("select", "world", "model", detail, {}, &ev));
     CHECK(ev.kind == caliper_builder::EventKind::select);
     CHECK(ev.fields.at("entities").size() == 1);
-    REQUIRE(blueprint_scene_event("select", "world", "model", "{}", &ev));
+    REQUIRE(blueprint_scene_event("select", "world", "model", "{}", {}, &ev));
     CHECK(ev.fields == json{{"entities", json::array()}, {"truncated", false}});
-    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "not json", &ev));
-    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "[1, 2]", &ev));
+    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "not json", {}, &ev));
+    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "[1, 2]", {}, &ev));
+}
+
+TEST_CASE("scene panel: a pick and a selection give the entity of a program its path in the blueprint") {
+    const std::map<std::string, std::string> paths = {{"shapes/near-0123456789ab", "shapes/near"}};
+    caliper_builder::Event ev;
+    REQUIRE(blueprint_scene_event("pick", "world", "model", R"({"entity": "shapes/near-0123456789ab", "index": 2})", paths, &ev));
+    CHECK(ev.fields == json{{"entity", "shapes/near"}, {"index", 2}});
+    REQUIRE(blueprint_scene_event("select", "world", "model",
+        R"({"entities": [{"entity": "mesh"}, {"entity": "shapes/near-0123456789ab"}], "truncated": false})", paths, &ev));
+    CHECK(ev.fields.at("entities") == json{{{"entity", "mesh"}}, {{"entity", "shapes/near"}}});
 }
 
 TEST_CASE("scene panel: the test seam asks for a pick only in a scene panel of the blueprint") {
@@ -424,5 +434,46 @@ TEST_CASE("scene panel: a live scene panel's include and exclude leave entities 
     CHECK(shown("keep/one"));
     CHECK(shown("drop/two"));
     CHECK(shown("drop/two/kept"));
+}
+
+TEST_CASE("scene panel: a live scene panel draws the entity of its own program and gives it the path of the blueprint") {
+    BlueprintOffscreen* c = blueprint_test::canvas();
+    if (!c || !c->native_device()) return;
+    OwnedView o = make_view(c, "+z");
+    caliper_live_views::SceneView& v = *o.view;
+    std::vector<float> a, b, d;
+    REQUIRE(add_cluster(v, "shapes/near", 0, 0, 0, &a));                 // of another instrument
+    REQUIRE(add_cluster(v, "shapes/near-0123456789ab", 2, 0, 0, &b));    // of this instrument
+    REQUIRE(add_cluster(v, "mesh", 4, 0, 0, &d));                        // of the script
+    const auto shown = [&](const char* path) { return v.tree().drawable(v.tree().find(path)); };
+    caliper_live_views::SceneRectState state;
+    caliper_live_views::SceneRectOptions opt;
+    const auto draw = [&] {
+        blueprint_test::render(400, 300, [&](const ImRect& area) {
+            caliper_live_views::draw_scene_view_in_rect(v, 1.0f, "##programs", area.Min, area.GetSize(), opt, state, nullptr);
+        });
+    };
+    opt.program_paths = {{"shapes/near", ""}, {"shapes/near-0123456789ab", "shapes/near"}};
+    draw();
+    CHECK_FALSE(shown("shapes/near"));
+    CHECK(shown("shapes/near-0123456789ab"));
+    CHECK(shown("mesh"));
+    // The include and the exclude name the paths of the blueprint.
+    opt.include = {"shapes/near"};
+    draw();
+    CHECK_FALSE(shown("shapes/near"));
+    CHECK(shown("shapes/near-0123456789ab"));
+    CHECK_FALSE(shown("mesh"));
+    opt.include.clear();
+    opt.exclude = {"shapes/near"};
+    draw();
+    CHECK_FALSE(shown("shapes/near-0123456789ab"));
+    CHECK(shown("mesh"));
+    // A page without another instrument draws each entity as the script names it.
+    opt.exclude.clear();
+    opt.program_paths.clear();
+    draw();
+    CHECK(shown("shapes/near"));
+    CHECK(shown("shapes/near-0123456789ab"));
 }
 #endif  // __APPLE__

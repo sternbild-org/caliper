@@ -1265,7 +1265,7 @@ namespace {
 // A program host that records what the session gives it.
 struct RecordingProgramHost : ProgramHost {
     std::vector<std::size_t> programs;   // the program count of each reconciled blueprint
-    ScriptProgramIds show(std::vector<HostedInstrument> shown) override {
+    ShownPrograms show(std::vector<HostedInstrument> shown) override {
         programs.push_back(shown.front().blueprint.programs.size());
         return {};
     }

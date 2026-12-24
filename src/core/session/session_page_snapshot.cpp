@@ -465,7 +465,7 @@ ShownDocument Session::Impl::shown_document() {
 void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& shown) {
     const auto& d = shown.doc;
     const auto* bp = shown.blueprint;
-    if (c.doc != d || c.staged != d->staged || c.blueprint->resolved.script_ids != script_ids(shown.instrument, d->id)) {
+    if (c.doc != d || c.staged != d->staged || c.blueprint->resolved.script_ids != programs_in_script(shown.instrument, d->id).ids) {
         auto b = std::make_shared<PageBlueprint>();
         b->instrument = shown.instrument.value_or(std::string());
         b->document = d->id;
@@ -681,6 +681,14 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.str(n.error.message);
         m.str(n.error.where);
     }
+    ProgramEntities program_entities;
+    if (state) program_entities = programs_in_script(shown.instrument, d->id).entities;
+    for (const auto& [scene, paths] : program_entities)
+        for (const auto& [entity, own] : paths) {
+            m.str(scene);
+            m.str(entity);
+            m.str(own);
+        }
     // The identity of the frame: the small values above, the generation of each panel, and the address
     // of each payload that can change with none of them. The frame that the cache holds keeps those
     // payloads alive, thus an equal address is the same payload.
@@ -783,6 +791,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.load_reason = std::move(awaited.failure);
         f.load_shaders = load_shaders;
         f.notices = std::move(notices);
+        f.program_entities = std::move(program_entities);
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));
         c.identity = identity.h;

@@ -2506,6 +2506,7 @@ class PageSnapshotResultFrame(TypedDict):
     progress: Any
     load: Any
     notices: Any
+    program_entities: Any
 
 
 class PageSnapshotResult(TypedDict):

@@ -2462,6 +2462,7 @@ export interface PageSnapshotResultFrame {
   progress: unknown;
   load: unknown;
   notices: unknown;
+  program_entities: unknown;
   [key: string]: unknown;
 }
 

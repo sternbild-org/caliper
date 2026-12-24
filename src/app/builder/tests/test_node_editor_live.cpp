@@ -176,7 +176,7 @@ private:
 
 class FakeProgramHost final : public cb::ProgramHost {
 public:
-    cb::ScriptProgramIds show(std::vector<cb::HostedInstrument> shown) override {
+    cb::ShownPrograms show(std::vector<cb::HostedInstrument> shown) override {
         std::lock_guard<std::mutex> lock(mu_);
         ++reconcile_calls;
         last_blueprint = std::move(shown.front().blueprint);

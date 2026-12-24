@@ -106,7 +106,9 @@ json frame_json(const PageFrame& f, PageAudience audience) {
               {"load", {{"state", f.load_state},
                         {"reason", f.load_reason},
                         {"shaders", f.load_shaders ? json::array({f.load_shaders->done, f.load_shaders->total}) : json()}}},
-              {"notices", std::move(notices)}};
+              {"notices", std::move(notices)},
+              {"program_entities", json::object()}};
+    for (const auto& [scene, paths] : f.program_entities) o["program_entities"][scene] = paths;
     if (!f.shown.empty()) {
         json shown = json::array();
         for (const auto& s : f.shown)
@@ -272,6 +274,14 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             !r.str(*it, "message", np, &n.error.message) || !r.str(*it, "where", np, &n.error.where))
             return false;
         f->notices[it.key()] = std::move(n);
+    }
+    const json* scenes = r.object(o, "program_entities", path);
+    if (!scenes) return false;
+    for (const auto& [scene, paths] : scenes->items()) {
+        const std::string sp = path + ".program_entities." + scene;
+        if (!paths.is_object()) return r.fail(sp, "not an object");
+        for (const auto& [entity, own] : paths.items())
+            if (!r.str(paths, entity.c_str(), sp, &f->program_entities[scene][entity])) return false;
     }
     return true;
 }

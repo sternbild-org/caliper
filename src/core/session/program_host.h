@@ -133,9 +133,19 @@ struct HostedInstrument {
 inline bool operator==(const HostedInstrument& a, const HostedInstrument& b) {
     return a.part == b.part && a.instrument == b.instrument && a.blueprint == b.blueprint && a.values == b.values;
 }
-// The ID in the script of each program and operator whose ID there is not the one of its blueprint
-// (Blueprint::script_ids), by HostedInstrument::instrument.
-using ScriptProgramIds = std::map<std::string, std::map<std::string, std::string>>;
+// The entities of GPU programs in the scenes of the script that a page does not take as they are, by scene
+// and by path. The value is the path in the blueprint of the page. It is empty for an entity of another shown
+// instrument, which a panel of the page does not draw.
+using ProgramEntities = std::map<std::string, std::map<std::string, std::string>>;
+
+// What the script has for the programs of one shown instrument.
+struct ScriptPrograms {
+    // The ID in the script of each program and operator whose ID there is not the one of its blueprint
+    // (Blueprint::script_ids).
+    std::map<std::string, std::string> ids;
+    ProgramEntities entities;                     // PageFrame::program_entities
+};
+using ShownPrograms = std::map<std::string, ScriptPrograms>;   // by HostedInstrument::instrument
 
 // The programs in the attached script. The app's implementation owns the
 // script side of the wire path (PROGRAM and PROGRAM_STATE).
@@ -146,8 +156,9 @@ public:
     // instruments, by id and hash: set for a new or changed program, remove for
     // a removed one. The first instrument is the one of the app window. An equal
     // program of two instruments runs one time, and each different one runs under
-    // an ID of its own, which the result names. Frame thread.
-    virtual ScriptProgramIds show(std::vector<HostedInstrument> shown) = 0;
+    // an ID of its own, which the result names. Two programs with one entity path in
+    // a scene of the script get two entities, which the result names too. Frame thread.
+    virtual ShownPrograms show(std::vector<HostedInstrument> shown) = 0;
     // One item for each program of a shown instrument that the host has, with the
     // program IDs of its blueprint. `part` names the instrument, and without it the
     // items are the ones of the app window. Any thread.

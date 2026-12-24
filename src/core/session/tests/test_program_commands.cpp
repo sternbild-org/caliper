@@ -253,7 +253,7 @@ struct FakeProgramHost : ProgramHost {
     std::vector<ProgramStatus> items;
     int reconciles = 0;
     std::size_t last_programs = 0;
-    ScriptProgramIds show(std::vector<HostedInstrument> shown) override {
+    ShownPrograms show(std::vector<HostedInstrument> shown) override {
         ++reconciles;
         last_programs = shown.front().blueprint.programs.size();
         return {};

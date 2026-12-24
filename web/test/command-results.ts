@@ -34,7 +34,7 @@ export function snapshot(instrument: string, blueprint: Json | string, overrides
       catalog_revision: 1, panels: [], states: {}, controls: {}, picks: {}, run: '',
       cursor: { step: 0, first: 0, latest: 0, live: true, playing: false, speed: 1 },
       kept_steps: [], resources: [], kept_values: [], run_state: null, progress: null,
-      load: { state: 'ready', shaders: null }, notices: {},
+      load: { state: 'ready', shaders: null }, notices: {}, program_entities: {},
       ...frame,
     },
   } satisfies Commands['page.snapshot']['result'] };

@@ -266,16 +266,15 @@ struct Session::Impl {
     std::atomic<ChatControl*> chat_control{nullptr};
     std::atomic<ProgramHost*> program_host{nullptr};
     std::atomic<DrawStatusHost*> draw_host{nullptr};
-    // What the program host was last given (show_programs()), and the IDs that it gave the programs in the
-    // script, by the key of the instrument state. Under script_ids_mutex, because each thread scopes a blueprint.
+    // What the program host was last given (show_programs()), and what it gave the programs in the script,
+    // by the key of the instrument state. Under script_programs_mutex, because each thread scopes a blueprint.
     std::optional<std::vector<HostedInstrument>> hosted;
     ProgramHost* hosted_by = nullptr;
     std::atomic<bool> hosts_dirty{false};
-    mutable std::mutex script_ids_mutex;
-    ScriptProgramIds named_programs;
+    mutable std::mutex script_programs_mutex;
+    ShownPrograms script_programs;
     std::string open_state_key;                     // of the open blueprint
-    std::map<std::string, std::string> script_ids(const std::optional<std::string>& instrument,
-                                                  std::uint64_t document) const;
+    ScriptPrograms programs_in_script(const std::optional<std::string>& instrument, std::uint64_t document) const;
     std::string workspace;
     std::string workspace_generation;
     // What set_page_run_transition() gave, and the runner's last list, under page_run_mutex. A read never waits on the
