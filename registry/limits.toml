@@ -6445,12 +6445,12 @@ copies = [
 
 [limit.agent_pane_max_text]
 summary = "Maximum text characters shown per tool summary in the chat pane by Caliper AI."
-source = "Bounds pane update size in `sdk/python/caliper/agent/loop.py`."
+source = "Bounds pane update size in `sdk/python/caliper/agent/_pane_events.py`."
 status = "active"
 class = "input_safety"
 value = 4096
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_pane_events.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
 ]
 
 # ---------------------------------------------------------------------------

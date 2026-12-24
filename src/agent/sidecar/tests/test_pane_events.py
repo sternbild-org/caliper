@@ -2,7 +2,7 @@
 
 from unittest.mock import Mock
 
-from caliper.agent.loop import AcpSink
+from caliper.agent._pane_events import AcpSink
 
 
 def test_a_repeated_start_and_cleanup_close_each_open_call_once():

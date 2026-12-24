@@ -91,9 +91,7 @@ from pydantic_ai import Agent, BinaryContent, RetryModelRequest, UsageLimitExcee
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import (ModelAPIError, ModelRequestRejectedError, RunCancelled, ToolFailed,
                                     UnexpectedModelBehavior)
-from pydantic_ai.messages import (CompactionPart, FunctionToolResultEvent, ModelMessage, ModelResponse,
-                                  PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta, ThinkingPart,
-                                  ThinkingPartDelta, ToolCallPart)
+from pydantic_ai.messages import ModelMessage, ModelResponse
 
 from caliper._codes_gen import (
     AGENT_DENIED,
@@ -109,6 +107,7 @@ from .acp import Connection, PeerClosed, RpcError
 from . import _commands_gen as commands
 from .caliper_api import CaliperApi, ToolOutput, follow_job
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
+from ._pane_events import AcpSink, describe_call, pane_text, text_content, title
 from .keyguard import scrub
 from .openai_compat import refusal_kind
 from ._request_context import CONTEXT_RESERVE_MAX, ContextFull
@@ -125,7 +124,6 @@ from .inline_chat import (HANDOFF_KINDS, MAX_HANDOFF_REASON, WIDGET_MAX_TOKENS,
                      WIDGET_MAX_TOOL_CALLS)
 
 MAX_REQUESTS_PER_TURN = 50
-MAX_PANE_TEXT = 4096
 MAX_ATTEMPTS = 5
 MAX_RETRY_AFTER_S = 60.0
 
@@ -208,129 +206,6 @@ def build_agent(tools: list[ToolSpec], system_prompt: str, extra_toolsets: list 
         defer_model_check=True,
         name="caliper-agent",
     )
-
-
-# ---- the pane ----------------------------------------------------------------------------------
-
-
-class AcpSink:
-    """Turns what happens into ACP session updates."""
-
-    def __init__(self, conn: Connection, session_id: str) -> None:
-        self._conn = conn
-        self._sid = session_id
-        self.started_calls: dict[str, str] = {}   # tool call id -> tool name, as shown in the pane
-        self.open_calls: set[str] = set()         # shown and not yet completed or failed
-        self.shown = False                        # whether this request has shown anything
-        self.reply_text = False                   # whether this turn sent reply text
-
-    def begin_request(self) -> None:
-        self.shown = False
-
-    def update(self, update: dict) -> None:
-        self._conn.notify("session/update", {"sessionId": self._sid, "update": update})
-
-    def message(self, text: str) -> None:
-        self.shown = True
-        self.update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
-
-    def thought(self, text: str) -> None:
-        self.shown = True
-        self.update({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}})
-
-    def status(self, kind: str, text: str, **meta: Any) -> None:
-        # A status reaches the pane as a thought that carries `_meta`, so any ACP
-        # client shows it, and Caliper's pane can show it as a status line.
-        self.update({"sessionUpdate": "agent_thought_chunk",
-                     "content": {"type": "text", "text": scrub(text)},
-                     "_meta": {"caliper": {"status": kind, **meta}}})
-
-    def tool_started(self, call_id: str, name: str, command: str = "") -> None:
-        """A tool call as the pane first sees it. A call of a Caliper command names
-        the command in `_meta.caliper.command`, so that a client such as the side
-        chat shows it as one, whatever its title."""
-        if call_id in self.started_calls:
-            return
-        self.shown = True
-        self.started_calls[call_id] = name
-        self.open_calls.add(call_id)
-        update: dict = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": name, "name": name,
-                  "kind": "other", "status": "pending"}
-        if command:
-            update["_meta"] = {"caliper": {"command": command}}
-        self.update(update)
-
-    def finish(self, call_id: str, status: str, content: list[dict] | None = None,
-               raw_output: Any = None) -> None:
-        update: dict = {"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": status}
-        if content:
-            update["content"] = content
-        if raw_output is not None:
-            update["rawOutput"] = raw_output
-        self.update(update)
-        if status in ("completed", "failed"):
-            self.open_calls.discard(call_id)
-
-    def fail_open_calls(self, reason: str, keep: set[str] | None = None) -> None:
-        for call_id in sorted(self.open_calls - (keep or set())):
-            self.finish(call_id, "failed", [text_content(reason)])
-
-    def on_model_event(self, event: Any, tools: dict[str, ToolSpec]) -> None:
-        if isinstance(event, PartStartEvent):
-            part = event.part
-            if isinstance(part, TextPart):
-                if part.content:
-                    self.reply_text = True
-                    self.message(part.content)
-            elif isinstance(part, ThinkingPart):
-                if part.content:
-                    self.thought(part.content)
-            elif isinstance(part, ToolCallPart):
-                spec = tools.get(part.tool_name)
-                self.tool_started(part.tool_call_id, part.tool_name, spec.command.name if spec is not None else "")
-            elif isinstance(part, CompactionPart):
-                self.status("compaction", "The earlier conversation was summarized to make room.")
-        elif isinstance(event, PartDeltaEvent):
-            delta = event.delta
-            if isinstance(delta, TextPartDelta) and delta.content_delta:
-                self.reply_text = True
-                self.message(delta.content_delta)
-            elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
-                self.thought(delta.content_delta)
-
-    def on_tool_event(self, event: Any) -> None:
-        if isinstance(event, FunctionToolResultEvent):
-            part = event.part
-            if part.tool_call_id in self.open_calls:
-                # A call that never reached the toolset: an unknown tool, or an
-                # input that is not a JSON object.
-                text = part.model_response_str(wrap_if_error=False)
-                self.finish(part.tool_call_id, "failed", [text_content(_pane_text(scrub(text)))])
-
-
-def text_content(text: str) -> dict:
-    return {"type": "content", "content": {"type": "text", "text": text}}
-
-
-def _pane_text(text: str) -> str:
-    return text if len(text) <= MAX_PANE_TEXT else text[:MAX_PANE_TEXT] + "\n[cut]"
-
-
-def _describe_call(command: str, args: Any) -> str:
-    try:
-        pretty = json.dumps(args, indent=2, sort_keys=True, ensure_ascii=False)
-    except (TypeError, ValueError):
-        pretty = repr(args)
-    return _pane_text(f"{command}\n{pretty}")
-
-
-def _title(command: str, args: Any) -> str:
-    if isinstance(args, dict):
-        for key in ("id", "name", "panel", "path"):
-            value = args.get(key)
-            if isinstance(value, str) and value:
-                return f"{command} {value[:64]}"
-    return command
 
 
 def _diff_path(cwd: str, relative: str) -> str:
@@ -623,7 +498,7 @@ class TurnRunner:
         args, _ = drop_null_optionals(args, command.args)
         problem = validate(args, command.args)
         sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id,
-                     "title": _title(command.name, args), "kind": acp_tool_kind(command), "rawInput": args})
+                     "title": title(command.name, args), "kind": acp_tool_kind(command), "rawInput": args})
         if problem:
             # Treated like invalid JSON: not run, and the model sees what it sent.
             sink.finish(call_id, "failed", [text_content(f"Not run: {problem}")])
@@ -643,7 +518,7 @@ class TurnRunner:
             preview = await self._api.call(command.name, {**args, PREVIEW_ARG: True}, group)
             if not preview.ok:
                 # The change itself is refused; the real call would be too.
-                sink.finish(call_id, "failed", [text_content(_pane_text(preview.text))],
+                sink.finish(call_id, "failed", [text_content(pane_text(preview.text))],
                             raw_output={"error": preview.error_code})
                 raise ToolFailed(scrub(preview.text))
             diff = preview.result.get("diff") if isinstance(preview.result, dict) else None
@@ -672,7 +547,7 @@ class TurnRunner:
                 self._edit_bases[approval] = before
             # The tool returned an ID. A failed call would invite a retry
             # and create a second card for the same edit.
-            sink.finish(call_id, "completed", [text_content(_pane_text(out.text))], raw_output=request)
+            sink.finish(call_id, "completed", [text_content(pane_text(out.text))], raw_output=request)
             return scrub(out.text)
         if command.name == "approval.result" and out.ok:
             before = self._edit_bases.pop(args["approval"], None)
@@ -775,12 +650,12 @@ class TurnRunner:
             if after is not None:
                 return {"type": "diff", "path": _diff_path(self.session.cwd, before[1]), "oldText": before[0],
                         "newText": after}
-        return text_content(_pane_text("```diff\n" + diff.rstrip("\n") + "\n```"))
+        return text_content(pane_text("```diff\n" + diff.rstrip("\n") + "\n```"))
 
     async def _ask(self, call_id: str, command, args: dict, before: tuple[str, str] | None,
                    preview_diff: str | None) -> str:
         """Sends session/request_permission; returns allowed, rejected or cancelled."""
-        content = [text_content(_describe_call(command.name, args))]
+        content = [text_content(describe_call(command.name, args))]
         shown = self._diff_content(before, preview_diff)
         if shown is not None:
             content.insert(0, shown)
@@ -792,7 +667,7 @@ class TurnRunner:
                        {"optionId": "allow-session", "name": "Allow blueprint changes for this session",
                         "kind": "allow_always"},
                        {"optionId": "reject", "name": "Deny", "kind": "reject_once"}]
-        tool_call = {"toolCallId": call_id, "title": _title(command.name, args), "kind": acp_tool_kind(command),
+        tool_call = {"toolCallId": call_id, "title": title(command.name, args), "kind": acp_tool_kind(command),
                      "status": "pending", "rawInput": args, "content": content}
         try:
             answer = await self._conn.request("session/request_permission",
@@ -832,7 +707,7 @@ class TurnRunner:
                              "oldText": before[0], "newText": after[0]}
             if shown is not None:
                 content.append(shown)
-        content.append(text_content(_pane_text(out.text)))
+        content.append(text_content(pane_text(out.text)))
         if out.png is not None:
             content.append({"type": "content", "content": {"type": "image", "mimeType": "image/png",
                                                            "data": base64.b64encode(out.png).decode("ascii")}})
