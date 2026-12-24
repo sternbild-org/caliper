@@ -1152,6 +1152,48 @@ TEST_CASE("api commands: events.wait is a long poll that the server holds until 
     CHECK(ring.waiting() == 0);
 }
 
+TEST_CASE("api commands: a client that closes its waiting request gives the place back") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    open_browser_session(app);
+    const auto must_wait = [&](int fd) {
+        // The answer of a later command shows that the session has the waiting request.
+        REQUIRE(command(port, "cursor.get", json::object())["ok"] == true);
+        char byte = 0;
+        REQUIRE(::recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) < 0);
+    };
+
+    SUBCASE("events.wait") {
+        caliper_builder::EventRing& ring = app.session->events();
+        const json args = {{"kinds", {"pick"}}, {"follow", true}};
+        for (std::size_t i = 0; i <= caliper_builder::kMaxEventWaits; ++i) {
+            const int fd = send_command(port, "events.wait", args, "ui", "", "");
+            while (ring.waiting(caliper_builder::EventKind::pick) == 0) std::this_thread::yield();
+            must_wait(fd);
+            ::close(fd);
+            while (ring.waiting(caliper_builder::EventKind::pick) != 0) std::this_thread::yield();
+        }
+    }
+    SUBCASE("page.snapshot") {
+        const json known = command(port, "page.snapshot", json::object(), "ui")["result"]["frame_version"];
+        const json args = {{"follow", true}, {"known_frame", known}};
+        for (std::size_t i = 0; i <= caliper_api::Options().max_commands; ++i) {
+            const int fd = send_command(port, "page.snapshot", args, "ui", "", "");
+            must_wait(fd);
+            ::close(fd);
+        }
+        const int held = send_command(port, "page.snapshot", args, "ui", "", "");
+        must_wait(held);
+        REQUIRE(command(port, "panel.patch", {{"id", "note"}, {"patch", {{"title", "New"}}}})["ok"] == true);
+        caliper_test::on_drain(*app.session, [&] { app.session->publish_frame(); });
+        const json answer = read_response(held).value();
+        REQUIRE(answer["ok"] == true);
+        CHECK(answer["result"]["frame_version"] != known);
+    }
+}
+
 TEST_CASE("api commands: an api call gets command.needs_approval at once and reads the outcome later") {
     SessionApp app;
     const uint16_t port = app.port();
