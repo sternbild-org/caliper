@@ -596,7 +596,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             }
         }
         const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
-            : !in.live_url.empty() ? in.live_url.substr(0, in.live_url.find('?')) : live_session;
+            : !in.live_url.empty() ? caliper_live::stream_run(in.live_url, live_session) : live_session;
         history_matches_current_run = !awaiting_history_epoch_ &&
             (!in.live || (attached && !attached_run.empty() && history.run == attached_run));
         if (attached && producer_alive && history_matches_current_run && kept) {

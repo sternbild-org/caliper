@@ -60,7 +60,7 @@ A chart over a stamped series shows the recorded scalar values from step 0 (the 
 
 A step identifies a sample within a run. A late sample can fill a gap or replace a value at the same step. It does not remove later steps from this source or any other source. In a stamped series, a value without a stamp has no position in the step history. Caliper trims the history of each source to its depth after each group of samples.
 
-The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run.
+The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run. Behind a stream link, the session names the run. Thus two sessions of one hub have two histories, and so have two scripts that serve the same address one after the other. A connection that comes back to its session continues the history of that session.
 
 The chart shows fewer steps in two cases. In each case the catalog entry of the series (`catalog.describe`) has a warning that gives the cause:
 
