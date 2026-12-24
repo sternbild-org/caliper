@@ -112,6 +112,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
+`ui_number_format` checks the conversion type and syntax of numeric formats.
+
 `ui_point_source` decodes coordinates, colors and sizes for point plots. `ui_theme_values` resolves the theme colors and metrics for a piece. `ui_imgui_plot3d` owns the 3-D plot context and tracks pointer presses. `ui_imgui_canvas` keeps the canvas bounds, clip rectangle and image count. `ui_text_regions` assigns text regions to windows and surfaces and tracks scroll depth. `ui_imgui_controls` draws the value controls and shares the item strip between tabs and segments.
 
 ## Headless Builder Modules

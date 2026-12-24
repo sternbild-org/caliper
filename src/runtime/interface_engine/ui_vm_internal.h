@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_anim.h"
+#include "runtime/interface_engine/ui_number_format.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
 #include "runtime/interface_engine/ui_vm.h"
 
@@ -307,8 +308,6 @@ struct DecodedUiImage {
 
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs);
 void push_json_value(lua_State* L, const nlohmann::json& v, int depth = 0, bool freeze = false);
-bool validate_ui_numeric_format(std::string_view fmt);
-bool validate_ui_int_format(std::string_view fmt);
 void push_pick_key(lua_State* state, const UiPickKey& k);
 bool parse_lua_pick_key(lua_State* state, int idx, UiPickKey* out, const char* err_ctx);
 std::vector<UiPickKey> parse_lua_pick_keys_array(lua_State* state, int idx, const char* err_ctx);
