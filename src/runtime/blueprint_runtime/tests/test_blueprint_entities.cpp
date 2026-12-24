@@ -2460,6 +2460,7 @@ return {
         if mode ~= 3 then
             state.set("steady", 1)
         end
+        state.set("kept", state.get("kept"))
         if mode == 1 then
             state.set("level", 0.25)
             state.set("level", 0.75)
@@ -2485,6 +2486,10 @@ default = 0
 id = "steady"
 type = "integer"
 default = 0
+[[state]]
+id = "kept"
+type = "integer"
+default = 75
 [[state]]
 id = "level"
 type = "number"
@@ -2611,6 +2616,13 @@ primitive = "ui"
     CHECK(value("steady") == 5);
     CHECK(frame().empty());
     CHECK(value("steady") == 1);
+
+    // A client sets a value after the frame, and the piece then writes back the older value that it read.
+    other("kept", 76);
+    CHECK(frame(0).empty());
+    CHECK(value("kept") == 75);
+    for (int i = 0; i < 3; ++i) CHECK(frame().empty());
+    CHECK(value("kept") == 76);
 
     // A refused value is not sent again in each draw. A draw without the write ends the refusal.
     other("steady", 6);
