@@ -322,7 +322,8 @@ struct BlueprintPage::Impl {
     std::function<std::string(const std::string&)> open_in_browser;
     std::string browser_why;
     std::string browser_given;   // the saved instrument whose link went out
-    std::string status_note;     // a fact of the app that the status bar says beside the page's own
+    // A fact of the app beside the page's own: the status bar shows its title, with the text as the tooltip.
+    std::string status_title, status_note;
     // The names of a catalog source's dims, for the builder's Properties.
     std::function<std::vector<std::string>(const std::string&)> dim_names;
     ApiFiles api_files;         // the sidecar's own API file
@@ -944,7 +945,7 @@ struct BlueprintPage::Impl {
                 if (auto refusal = builder->error_status_item()) status.push_back(std::move(*refusal));
             if (const std::string note = browser_note(); !note.empty()) status.push_back({StatusFact::browser, note});
         }
-        if (!status_note.empty()) status.push_back({StatusFact::notice, status_note});
+        if (!status_note.empty()) status.push_back({StatusFact::notice, status_title, status_note, "status:note"});
         sternbild::status_bar_begin();
         caliper_ui::draw_status_items(status, items);
         sternbild::status_bar_end();
@@ -1801,6 +1802,7 @@ std::string BlueprintPage::source_frame_json() const {
 std::string BlueprintPage::browser_note() const { return impl_->browser_note(); }
 
 void BlueprintPage::set_status_note(const std::string& note, const std::string& title) {
+    impl_->status_title = title;
     impl_->status_note = note;
     impl_->load.set_notice(title, note);   // the page notice in the panels' place, as for a run that is not there
 }

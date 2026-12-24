@@ -6,6 +6,7 @@
 #include "app/builder/blueprint_page.h"
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/demo_open.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -524,6 +525,44 @@ TEST_CASE("status bar: it shows the code of a refused builder change in build mo
     page.builder()->set_build_mode(false);
     draw();
     CHECK_FALSE(page.item_rect("status:builder-error", rect));
+}
+
+TEST_CASE("status bar: a note of the app shows its title, and the tooltip holds the text") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("status-note");
+    write_text_panel(ws, "note");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    float rect[4] = {};
+    const auto draw = [&] { ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); }); };
+    draw();
+    CHECK_FALSE(fixture.page.item_rect("status:note", rect));
+
+    const std::string title = "Demo Script Changed", note = kDemoScriptChangedNotice;
+    fixture.page.set_status_note(note, title);
+    draw();
+    REQUIRE(fixture.page.item_rect("status:note", rect));
+    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
+    CHECK(rect[2] == doctest::Approx(ImGui::CalcTextSize(title.c_str()).x));
+    ImGui::PopFont();
+
+    ImGui::GetIO().AddMousePosEvent(rect[0] + 0.5f * rect[2], rect[1] + 0.5f * rect[3]);
+    // ImGui opens a tooltip after the pointer rests for its own delay, which counts the time of the frames.
+    const auto tooltip = [] {
+        const ImGuiWindow* window = ImGui::FindWindowByName("##Tooltip_00");
+        return window && window->Active ? window : nullptr;
+    };
+    const float delay = ImGui::GetStyle().HoverStationaryDelay + ImGui::GetStyle().HoverDelayShort;
+    for (float t = 0.0f; t <= delay; t += ImGui::GetIO().DeltaTime) draw();
+    draw();
+    REQUIRE(tooltip());
+    // The text has more than one line, thus it wraps in the tooltip and the window shows all of it.
+    CHECK(tooltip()->Size.x < ImGui::CalcTextSize(note.c_str()).x);
+    CHECK(tooltip()->Size.y > 2.0f * ImGui::GetTextLineHeight());
+
+    fixture.page.set_status_note({}, {});
+    draw();
+    CHECK_FALSE(fixture.page.item_rect("status:note", rect));
 }
 
 TEST_CASE("run status: the published frame gives how the run of the runner's list failed") {
