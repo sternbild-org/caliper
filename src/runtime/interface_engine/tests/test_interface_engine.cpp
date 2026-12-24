@@ -9642,6 +9642,12 @@ TEST_CASE("ui_piece: both panels of Decision Boundary show the scan of the windo
     CHECK(waiting.second.empty());
     CHECK(text_with(waiting.first, "Scanning") == "...");
     CHECK(text_with(waiting.first, "Read-only") == "");
+    // A scan of the same input at the same step stores the same text. The page takes it as complete.
+    draw(page_selector, "4 -> 9");
+    draw(page_selector, "Re-scan");
+    CHECK(input.states["rescan_seq"] == 1);
+    draw(page_stage);
+    CHECK(text_with(draw(page_stage).first, "Exact") != "");
     input.app_evaluates = false;
     CHECK(text_with(draw(page_stage).first, "Read-only") != "");
 }

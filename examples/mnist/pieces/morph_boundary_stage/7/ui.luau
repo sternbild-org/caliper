@@ -815,6 +815,10 @@ local function take_stored_scan(): ()
 	end
 	local name = table.concat(record, "\n", 1, 2 + n_flips)
 	if name == taken_scan then
+		-- A new scan of the same input can give the same text. It is complete then.
+		if slot_a == active_slot_a and slot_b == active_slot_b and (head[5] or "") == active_mode then
+			recomputing_curve = false
+		end
 		return
 	end
 	local stored_flips: { FlipPoint } = {}
