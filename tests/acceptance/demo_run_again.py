@@ -10,7 +10,8 @@ MNIST demo (``examples/mnist/``):
 2. Draws a digit in Stroke Evidence with no run. Presses ``page:run`` (**Run**) while a
    file stands in the place of the data folder, thus the script of ``mnist-1`` fails
    before the app attaches to it. Checks the text of the failure in ``panel.data``, that
-   the control is there again, and captures ``failed-run.png``.
+   the control is there again, and captures ``failed-run.png``. A run that a command starts fails in the
+   same way, and the text names that run.
 3. Puts the data folder back, presses ``page:run`` and confirms zero review
    cards, and that the control is absent while ``mnist-2`` is ``running`` and
    while it is ``paused``. The paused model evaluates the digit of the time before the failed run.
@@ -462,18 +463,22 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "no_run_checked").touch()
 
         # 2. The script of the first run fails before the app attaches to it. The page names the failure.
+        def failed_run(run: str) -> dict:
+            failed = s.until(f"{run} failed", lambda: (lambda r: r if r and r["state"] == "failed" else None)(s.runs().get(run)),
+                             limit=remaining_s(f"{run} failed"))
+            why = f"The script ended with exit code {failed['exit_code']}. The output is in runs/{run}/output.log."
+            what = f"the failure of {run} in the panel"
+            s.until(what, lambda: (lambda g: g["title"] == "Run Failed" and g["detail"] == why)(
+                        s.call("panel_data", {"panel": "class_projection"})["source_gate"]), limit=remaining_s(what))
+            return failed
+
         lost = "mnist-1"
-        failed = s.until(f"{lost} failed", lambda: (lambda r: r if r and r["state"] == "failed" else None)(s.runs().get(lost)),
-                         limit=remaining_s(f"{lost} failed"))
-        why = f"The script ended with exit code {failed['exit_code']}. The output is in runs/{lost}/output.log."
-        gate = s.until("the failure in the panel",
-                       lambda: (lambda g: g if g["title"] == "Run Failed" else None)(
-                           s.call("panel_data", {"panel": "class_projection"})["source_gate"]),
-                       limit=remaining_s("the failure in the panel"))
-        if gate["detail"] != why:
-            raise Fail(f"the panel does not name the failure: {gate}")
+        failed = failed_run(lost)
         (work / "run_failed").touch()
         wait_marker(work / "failed_run_shown", app, app_log, "failed_run_shown", suite_deadline, launch_log=launch_log)
+        # A run that a command starts fails in the same way, and the page names that run and no longer the first one.
+        s.call("run_start", {"script": "mnist.py", "args": ["--steps", "1"], "id": "by-command"})
+        failed_run("by-command")
         script_data.unlink()
         script_data.symlink_to(data_dir, target_is_directory=True)
         (work / "data_restored").touch()
