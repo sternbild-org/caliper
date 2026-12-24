@@ -10,6 +10,9 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# No target has a C++ module. By default (policy CMP0155) CMake scans each C++20
+# source for modules, and with Clang that needs the separate tool clang-scan-deps.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Suppress CLion compiler info warnings
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -894,6 +897,7 @@ endif()
 # sdk/cpp/tests finalize after src/compute/producer below.
 if(BUILD_TESTS)
     enable_testing()
+    include(cmake/HeadlessTests.cmake)
 endif()
 set(CALIPER_CPP_DEFER_PRODUCER_AND_TESTS ON)
 # The build tree loader looks for the producer next to the C++ library in cpp/.
@@ -979,11 +983,13 @@ if(BUILD_TESTS)
             endif()
         endif()
         add_test(NAME caliper_live_posix_tests COMMAND caliper_live_posix_tests)
-        set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77)
+        set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
         if(CALIPER_TEST_VULKAN_CUDA)
             # The hosted POSIX build cannot exercise the CUDA reader.
             set_tests_properties(caliper_live_posix_tests PROPERTIES LABELS "spark")
         endif()
+        # The Mac and Linux shared memory implementations differ.
+        caliper_headless_test(caliper_live_posix_tests KEEP_MAC)
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
@@ -1189,7 +1195,7 @@ include(cmake/CaliperPackage.cmake)
 # session and the page instead of their stubs. Its tests drive the
 # session with a fake frame loop and the hidden app with a command script
 # (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
-# other process tests are, and is skipped without a Metal device.
+# other process tests are, and is skipped without a GPU device.
 if(TARGET caliper_builder_session)
     # Propagate CALIPER_WITH_BUILDER=1 once from caliper_builder_session so
     # every host target and test that links the session shares one switch.
@@ -1230,14 +1236,16 @@ if(TARGET caliper_builder_session)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
-            target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
+            # The source list of the host library tells if the platform has a feed provider.
+            target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
+                CALIPER_TEST_HAS_FEED_PROVIDER=$<BOOL:$<FILTER:$<TARGET_PROPERTY:caliper_host_lib,SOURCES>,INCLUDE,feed_provider>>)
             set_target_properties(caliper_app_route_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
             # runner.cmake registers the side by side case, because it knows the Python of managed runs.
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests "--test-case-exclude=side by side*")
             set_tests_properties(caliper_app_route PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                SKIP_RETURN_CODE 77)
         endif()
         # The acceptance case "plot attention entropy per layer while it
         # trains" (tests/interface/test_app_live.cpp): the hidden app attached to the
@@ -1280,7 +1288,7 @@ if(TARGET caliper_builder_session)
                 add_test(NAME caliper_app_${_name} COMMAND caliper_app_live_tests "--test-case=${_filter}")
                 set_tests_properties(caliper_app_${_name} PROPERTIES LABELS "cli;builder;live" TIMEOUT 0 RESOURCE_LOCK gpu
                     ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_PRODUCER_EXE=$<TARGET_FILE:caliper-attention-producer>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
-                    SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                    SKIP_RETURN_CODE 77)
             endforeach()
         endif()
         if(NOT WIN32)
@@ -1288,7 +1296,7 @@ if(TARGET caliper_builder_session)
                      COMMAND caliper_app_session_tests "--test-case=app session: the hidden app*")
             set_tests_properties(caliper_app_session_hidden PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                SKIP_RETURN_CODE 77)
         endif()
     endif()
     # The host's catalog providers for live views, feed channels and metrics.

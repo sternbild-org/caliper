@@ -154,10 +154,10 @@ public:
     }
 
     std::unique_ptr<Segment> open_segment(const SegmentSpec& spec, std::string& error) override {
-        if (!shared(spec.index, error)) return {};
+        // A mapping gives no device access. The read checks the device of its
+        // stream, and a view without device reads, such as a series, needs none.
         return host().open_segment({spec.name, spec.bytes, 0, spec.file}, error);
     }
-
 
     std::unique_ptr<Segment> wrap_tensor(const TensorMemory& tensor, std::string& error) override {
         if (tensor.dlpack != dlpack_type(kind()) || !tensor.data || !tensor.bytes ||

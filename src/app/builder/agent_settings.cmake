@@ -66,8 +66,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         PROPERTIES LABELS "builder;widget" TIMEOUT 0)
     set_tests_properties(caliper_agent_settings_agent PROPERTIES
         SKIP_REGULAR_EXPRESSION "caliper_agent_settings_agent skipped")
-    set_tests_properties(caliper_agent_settings_gpu PROPERTIES RESOURCE_LOCK gpu
-        SKIP_REGULAR_EXPRESSION "caliper_agent_settings_gpu skipped")
+    set_tests_properties(caliper_agent_settings_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     # No test of the settings may reach a model off this machine or touch the
     # system's key store: the switch keeps caliper-agent offline.
     set_tests_properties(caliper_agent_settings caliper_agent_settings_agent caliper_agent_settings_gpu
@@ -75,7 +74,6 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     if(TARGET caliper)
         target_sources(caliper_agent_settings_tests PRIVATE ${_settings_dir}/tests/test_agent_settings_app.cpp)
         target_include_directories(caliper_agent_settings_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-        target_compile_definitions(caliper_agent_settings_tests PRIVATE CALIPER_TEST_APP_GPU)
         add_dependencies(caliper_agent_settings_tests caliper)
         add_test(NAME caliper_agent_settings_app COMMAND caliper_agent_settings_tests --test-suite=app)
         set_tests_properties(caliper_agent_settings_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 106

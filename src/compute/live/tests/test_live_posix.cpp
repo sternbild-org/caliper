@@ -14,7 +14,6 @@
 #include "compute/device/cuda/cuda_driver.h"
 
 #include <cuda_runtime_api.h>
-#include <chrono>
 #include <deque>
 #include <map>
 #include <optional>
@@ -47,9 +46,11 @@ bool launch_digest(cudaStream_t, const void*, size_t, uint64_t*);
 using namespace caliper_live;
 
 #ifdef __linux__
-static bool fail_reservation = false;
+// Each fault belongs to the caller that arms it. Concurrent clients
+// also reserve pages and must neither read nor consume another client's fault.
+static thread_local bool fail_reservation = false;
 enum class Interrupt { None, BeforeControl, AfterView };
-static Interrupt interrupt = Interrupt::None;
+static thread_local Interrupt interrupt = Interrupt::None;
 extern "C" int __real_posix_fallocate(int, off_t, off_t);
 extern "C" int __wrap_posix_fallocate(int fd, off_t offset, off_t len) {
     if (std::exchange(fail_reservation, false)) return ENOSPC;
@@ -279,9 +280,6 @@ bool shm_exists(const std::string& name) {
 }
 
 #ifdef CALIPER_TEST_LIVE_CUDA
-// The same hang guard as READER_GUARD_S of sdk/python/tests/test_live_run.py.
-constexpr auto kHangGuard = std::chrono::seconds(10);
-
 uint64_t fnv1a(const void* data, size_t bytes) {
     uint64_t hash = 14695981039346656037ULL;  // FNV-1a 64-bit offset basis, as in the kernel
     for (size_t i = 0; i < bytes; ++i) hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ULL;
@@ -290,15 +288,14 @@ uint64_t fnv1a(const void* data, size_t bytes) {
 
 // One CUDA read held behind a host function on the reader stream. The producer
 // and other readers can act before the kernels read the slot. The gate opens
-// on release(), on destruction, or at the hang guard, so no failure blocks the
-// stream. Each kernel returns the address it read and the digest of its span.
+// on release() or destruction. Each kernel returns the address it read and
+// the digest of its span.
 struct HeldRead {
     StreamSlot slot;
     uint64_t results[3][2] = {};
     uint64_t cpu[3] = {};
     std::promise<void> gate;
     std::shared_future<void> opened = gate.get_future().share();
-    std::atomic<bool> expired{false};
     bool released = false;
     std::unique_ptr<Read> work;   // the last member: it drains before the gate goes
 
@@ -315,7 +312,7 @@ struct HeldRead {
         // kernel decides when the read can start.
         auto hold = [](void* p) {
             auto* read = static_cast<HeldRead*>(p);
-            if (read->opened.wait_for(kHangGuard) != std::future_status::ready) read->expired = true;
+            read->opened.wait();
         };
         if (cudaLaunchHostFunc(queue, hold, this) != cudaSuccess) return false;
         size_t i = 0;
@@ -333,7 +330,7 @@ struct HeldRead {
     bool finish() {
         if (work->poll() != ReadStatus::Pending) return false;
         release();
-        if (!work->wait() || work->poll() != ReadStatus::Complete || expired) return false;
+        if (!work->wait() || work->poll() != ReadStatus::Complete) return false;
         size_t i = 0;
         for (auto span : {slot.payload, slot.aux, slot.stats}) {
             if (results[i][0] != reinterpret_cast<uintptr_t>(span.data)) return false;

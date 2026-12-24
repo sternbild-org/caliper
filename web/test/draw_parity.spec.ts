@@ -235,7 +235,6 @@ function figures(c: Comparison): Record<string, unknown> {
 }
 
 test('the browser module draws the fixture of pieces as the app does, within the tolerances', { tag: '@nightly' }, async ({ page }, info) => {
-  test.setTimeout(240_000);
   const plan = JSON.parse(fs.readFileSync(path.join(FIXTURE, 'plan.json'), 'utf8')) as Plan;
   const frames = fs.readFileSync(path.join(FIXTURE, 'frames.bin'));
   const appDrew = fs.existsSync(path.join(FIXTURE, 'app', 'report.txt'));
@@ -267,16 +266,14 @@ test('the browser module draws the fixture of pieces as the app does, within the
       });
       // Waits on what the module publishes each frame, never on a fixed time.
       const until = async (f: () => boolean) => {
-        for (let i = 0; i < 6000 && !f(); i++) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-        return f();
+        while (!f()) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
       };
       const base64 = (b: Uint8Array) => {
         let s = '';
         for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
         return btoa(s);
       };
-      if (!(await until(() => Number(m.caliperStats?.gfxReady) === 1)))
-        return { report: `no layer: ${JSON.stringify(m.caliperStats ?? {})}`, drawn: {}, errors: '', adapter: '' };
+      await until(() => Number(m.caliperStats?.gfxReady) === 1);
       const bytes = Uint8Array.from(atob(frames), (ch) => ch.charCodeAt(0));
       const p = m._malloc(bytes.length);
       m.HEAPU8.set(bytes, p);
@@ -387,7 +384,6 @@ test('the browser module draws the fixture of pieces as the app does, within the
 
 test('the module draws the draw halves that PROGRAM and RESOURCE bring over its connection, and refuses the bad ones', { tag: '@nightly' }, async ({ page }, info) => {
   test.skip(!fs.existsSync(PYTHON), 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
-  test.setTimeout(240_000);
   // The live path draws the same programs of the same fixture as the test above, with the same runtime, thus the
   // app's counts of each program that the shown view holds are the live counts too. Null when the app drew nothing.
   const counts = appCounts();
@@ -443,8 +439,7 @@ test('the module draws the draw halves that PROGRAM and RESOURCE bring over its 
       // test process has no tie to a frame, and may sit between presents when it lands. The count is
       // printed, and the test needs it above 0 only: above 0 means that the arcs' colors are visible.
       // The wait ends when every shown program drew as the app's did, the arcs are visible and the
-      // two bad programs are refused, or when the arcs leave "running", or at the frame cap, which is
-      // only a guard against a hang.
+      // two bad programs are refused, or when the arcs leave "running".
       const probe = document.createElement('canvas');
       const pg = probe.getContext('2d', { willReadFrequently: true })!;
       const count = () => {
@@ -475,7 +470,7 @@ test('the module draws the draw halves that PROGRAM and RESOURCE bring over its 
       window.requestAnimationFrame = (cb: FrameRequestCallback) => original((t) => { cb(t); if (hooked) afterFrame(); });
       const ready = () => shown().some((p) => p.id === 'tower_arcs') && shown().every(drew) && largest > 0 &&
         of('broken_pattern')?.state === 'refused' && of('wrong_pin')?.state === 'refused';
-      for (; ticks < 6000 && !stopped && !ready(); ticks++) await new Promise((ok) => original(() => ok(null)));
+      for (; !stopped && !ready(); ticks++) await new Promise((ok) => original(() => ok(null)));
       hooked = false;
       window.requestAnimationFrame = original;
       return { list: list(), shown: shown(), state: m.caliperStats?.state ?? '', errors: m.caliperStats?.gfxErrors ?? '',
@@ -584,8 +579,7 @@ async function sceneRuns(page: import('@playwright/test').Page, origin: string, 
       print: () => {}, printErr: () => {},
     });
     const until = async (f: () => boolean) => {
-      for (let i = 0; i < 6000 && !f(); i++) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-      return f();
+      while (!f()) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
     };
     const base64 = (b: Uint8Array) => {
       let s = '';
@@ -593,10 +587,7 @@ async function sceneRuns(page: import('@playwright/test').Page, origin: string, 
       return btoa(s);
     };
     const out = { runs: [] as SceneRun[], errors: '', adapter: '', why: '' };
-    if (!(await until(() => Number(m.caliperStats?.gfxReady) === 1))) {
-      out.why = `no layer: ${JSON.stringify(m.caliperStats ?? {})}`;
-      return out;
-    }
+    await until(() => Number(m.caliperStats?.gfxReady) === 1);
     for (const config of configs) {
       const q = m.stringToNewUTF8(JSON.stringify(config));
       const started = m._caliper_views_scene_parity(q);
@@ -620,7 +611,6 @@ test('the browser module draws the scene fixtures with the library pieces as the
       : fs.existsSync(path.join(SCENE, 'skipped.txt'))
         ? `the app's side skipped: ${fs.readFileSync(path.join(SCENE, 'skipped.txt'), 'utf8').trim()}` : `no report.txt in ${SCENE}`);
   }
-  test.setTimeout(300_000);
   // The fixtures: the app's report.txt has one line for each fixture that it tried, `drawn <name>: frame <n>, <n> shapes
   // by pieces, <n> picks` or `failed <name>: <why>`. Each must be drawn, with its files and the picks of its line.
   const report = fs.readFileSync(path.join(SCENE, 'report.txt'), 'utf8').split('\n').filter((l) => l.trim());

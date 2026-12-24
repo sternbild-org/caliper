@@ -294,7 +294,11 @@ TEST_CASE("side chat: a stalled agent shows STALLED with Restart until it speaks
     REQUIRE(n);
     CHECK(n->text == "STALLED");
     CHECK(n->detail == "acp.stalled");
+    // The stub holds its normal reply until it receives session/cancel.
+    chat.cancel();
     REQUIRE(pump_until(chat, [&] { return turn_over(chat); }));
+    REQUIRE(find(chat, K::agent));
+    CHECK(find(chat, K::agent)->text == "Back.");
     CHECK_FALSE(chat.stalled());
     CHECK(chat.items().back().text == "DONE");
     CHECK(chat.header_actions().empty());

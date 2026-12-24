@@ -40,11 +40,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set_tests_properties(caliper_approval_cards PROPERTIES LABELS "builder" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
     # The hidden app and the real caliper-mcp, POSIX only as the other
-    # process tests of the hidden app; skipped without a Metal device.
+    # process tests of the hidden app; skipped without a GPU device.
     if(NOT WIN32 AND TARGET caliper-mcp)
         add_test(NAME caliper_approval_cards_app COMMAND caliper_approval_cards_tests --test-suite=app)
         set_tests_properties(caliper_approval_cards_app PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
-            SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+            SKIP_RETURN_CODE 77)
     endif()
 endif()

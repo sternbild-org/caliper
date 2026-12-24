@@ -54,9 +54,14 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             target_compile_definitions(caliper_producer_tests PRIVATE CALIPER_PRODUCER_HAVE_LIB_MODULES=1)
         endif()
     endif()
-    add_test(NAME caliper_producer_tests COMMAND caliper_producer_tests)
-    # Runs calibrated long Metal compute passes to trip the 50 ms watchdog and checks reaper timing.
+    add_test(NAME caliper_producer_tests COMMAND caliper_producer_tests --test-suite-exclude=gpu)
     set_tests_properties(caliper_producer_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE)
+    if(APPLE)
+        # Runs calibrated long Metal compute passes to trip the 50 ms watchdog and checks reaper timing.
+        add_test(NAME caliper_producer_gpu_tests COMMAND caliper_producer_tests --test-suite=gpu)
+        set_tests_properties(caliper_producer_gpu_tests PROPERTIES LABELS gpu TIMEOUT 0 RUN_SERIAL TRUE
+            RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
+    endif()
 endif()
 
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)
@@ -92,4 +97,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
                 ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1")
         endif()
     endif()
+endif()
+
+# Append the headless label after the device configuration sets its labels.
+if(TARGET caliper_producer_tests)
+    caliper_headless_test(caliper_producer_tests KEEP_MAC)
 endif()

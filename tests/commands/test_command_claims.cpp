@@ -5,8 +5,11 @@
 // the worker.
 #include "core/session/tests/helpers.h"
 
+#include <chrono>
 #include <deque>
 #include <functional>
+#include <future>
+#include <vector>
 
 using namespace caliper_builder;
 using nlohmann::json;
@@ -308,4 +311,136 @@ TEST_CASE("an undo of a step with a document record and a loader record moves bo
     CHECK(bench.session->store().list().empty());
     CHECK(bench.history().at("undo").empty());
     CHECK(bench.history().at("redo").front().at("count") == 2);
+}
+
+namespace {
+
+// A session in its close with one job end in the ring. An undo past its
+// commit point keeps its worker leg, thus the close stays open until the
+// test runs that leg.
+struct OpenClose : Bench {
+    std::uint64_t query = 0;
+    std::uint64_t cursor = 0;  // before the first event of the close
+    std::vector<std::future<CommandResult>> readers;
+
+    explicit OpenClose(const std::string& name) : Bench(name) {
+        const auto import = job("data.import", {{"paths", {"points.csv"}}}, "drop");
+        run_leg();
+        REQUIRE(end(import).ok);
+        REQUIRE(submit("blueprint.new", json::object(), "drop").ok);
+        job("history.undo");
+        query = job("data.query", {{"sql", "SELECT 1"}});
+        cursor = ring->latest();
+    }
+
+    // A failed check leaves a leg and readers. Each reader ends with the
+    // session, and the session ends after its last leg.
+    ~OpenClose() {
+        while (!legs.empty()) run_leg();
+        session->close();
+    }
+
+    void start() {
+        REQUIRE(submit("session.close").result.at("closing") == true);
+        REQUIRE(session->queue().is_closing());
+    }
+
+    void complete() {
+        while (!legs.empty()) run_leg();
+        REQUIRE(session->queue().is_shut_down());
+    }
+
+    void follow(json args) {
+        args["follow"] = true;
+        readers.push_back(std::async(std::launch::async, [this, args = std::move(args)] { return read(args); }));
+    }
+
+    // Waits until the ring holds each reader for one kind and none for the
+    // other. A reader that answers before that fails the test.
+    void hold_readers(EventKind kind, EventKind other) {
+        while (ring->waiting(kind) != readers.size() || ring->waiting(other) != 0)
+            for (auto& reader : readers)
+                REQUIRE(reader.wait_for(std::chrono::seconds(0)) != std::future_status::ready);
+    }
+
+    CommandResult read(json args) {
+        CommandInvocation call;
+        call.name = "events.wait";
+        call.args = std::move(args);
+        call.origin = CommandOrigin::ui;
+        return wait_for_events(session->queue(), *ring, std::move(call));
+    }
+};
+
+}  // namespace
+
+TEST_CASE("a reader gets the job end and the session end of a close in one answer") {
+    OpenClose bench("close-reader");
+    // The first call waits before the close, and the second call arrives in
+    // it. The limit does not cut the answer with the session end.
+    bench.follow({{"cursor", bench.cursor}, {"limit", 1}});
+    bench.session->queue().wait_for_work();
+    REQUIRE(bench.session->queue().drain(1) == 1);
+    bench.start();
+    bench.follow({{"cursor", bench.cursor}, {"limit", 1}});
+    // The end of the query is in the ring. Both readers wait for the session
+    // end alone, and none of them answers before it.
+    bench.hold_readers(EventKind::session, EventKind::job);
+    bench.complete();
+    for (auto& reader : bench.readers) {
+        const auto page = reader.get();
+        REQUIRE_MESSAGE(page.ok, page.error.message);
+        const auto& events = page.result.at("events");
+        REQUIRE(events.size() > 1);
+        CHECK_FALSE(page.result.at("more").get<bool>());
+        CHECK(events.front().at("job") == bench.query);
+        CHECK(events.front().at("end") == "shutdown");
+        CHECK(events.back().at("kind") == "session");
+        CHECK(events.back().at("end") == "normal");
+        // The cursor is at the session event, and no event follows it.
+        const auto after = bench.read({{"cursor", page.result.at("cursor")}, {"follow", true}});
+        CHECK(after.error.code == "command.shutdown");
+    }
+}
+
+TEST_CASE("each form of an event read has an answer from the start of the close") {
+    OpenClose bench("close-reads");
+    bench.start();
+    // A bounded read has the events of this moment, which can be none.
+    auto read = bench.read({{"cursor", bench.cursor}, {"timeout_s", 0}});
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    REQUIRE(read.result.at("events").size() == 1);
+    CHECK(read.result.at("events").front().at("job") == bench.query);
+    const auto latest = read.result.at("cursor");
+    read = bench.read({{"cursor", latest}, {"timeout_s", 0}});
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    CHECK(read.result.at("events").empty());
+    CHECK(read.result.at("cursor") == latest);
+    // A reader of one job gets its end while another job is open.
+    read = bench.read({{"cursor", bench.cursor}, {"job", bench.query}, {"follow", true}});
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    CHECK(read.result.at("events").back().at("end") == "shutdown");
+    // The arguments have the same check as before the close.
+    CHECK(bench.read({{"kinds", {"unknown"}}, {"timeout_s", 0}}).error.code == "command.invalid_args");
+    // A filter without the session kind waits until no later event can match.
+    bench.follow({{"kinds", {"pick"}}});
+    bench.hold_readers(EventKind::pick, EventKind::session);
+    bench.complete();
+    CHECK(bench.readers.front().get().error.code == "command.shutdown");
+
+    // A snapshot has the last job states, and its cursor leaves the session end to the next read.
+    const auto snapshot = bench.read({{"snapshot", true}, {"job", bench.query}});
+    REQUIRE_MESSAGE(snapshot.ok, snapshot.error.message);
+    REQUIRE(snapshot.result.at("events").size() == 1);
+    CHECK(snapshot.result.at("events").front().at("end") == "shutdown");
+    read = bench.read({{"cursor", snapshot.result.at("cursor")}, {"follow", true}});
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    REQUIRE(read.result.at("events").size() == 1);
+    CHECK(read.result.at("events").front().at("kind") == "session");
+    // A call without arguments reads each event, as before the close.
+    read = bench.read(json());
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    CHECK(read.result.at("events").back().at("kind") == "session");
+    // Each other command still gets the refusal.
+    CHECK(bench.submit("history.list").error.code == "command.shutdown");
 }
