@@ -759,6 +759,16 @@ std::string envelope_refusal(const std::string& reply) {
                                                                             : std::string("The command failed.");
 }
 
+// A read that waits for the next event or the next frame, with no time limit.
+bool follows_without_bound(const CommandRequest& request) {
+    if (request.name != "events.wait" && request.name != "page.snapshot") return false;
+    caliper_net::Json args;
+    std::string why;
+    if (!caliper_net::Json::parse(request.args.data(), request.args.size(), &args, &why, kMaxJsonDepth)) return false;
+    const auto* follow = args.find("follow");
+    return follow && follow->is_bool() && follow->as_bool();
+}
+
 struct Server::Impl {
     struct Pending {
         ConnId conn = 0;
@@ -1145,6 +1155,7 @@ struct Server::Impl {
                 answer_error(c, 404, "no such endpoint in " + std::string(caliper_names::kProductHttpApiTitle) + " " CALIPER_VERSION_HTTP_API_PREFIX);
                 return;
         }
+        const bool follows = to_layer && !layer.lookup && follows_without_bound(layer.request);
         std::string busy;
         bool no_layer = false;
         bool workspace_changed = false;
@@ -1186,6 +1197,9 @@ struct Server::Impl {
         if (workspace_changed) answer_error(c, 409, "the workspace changed before the command arrived");
         else if (no_layer) answer_error(c, 404, "this app has no command layer");
         else if (!busy.empty()) answer_error(c, 503, busy, {{"Retry-After", "1"}});
+        // A request that waits without a bound ends with its client. After another request, a client can end
+        // its sending side and still read the answer.
+        else if (follows) hub->watch_end(c);
     }
 
     // Answers the held commands that the command layer has answered. Called on
@@ -1207,7 +1221,13 @@ struct Server::Impl {
             }
             publish_counts();
         }
-        for (auto& d : done) answer(d.first, 200, "application/json", d.second->envelope());
+        for (auto& d : done) {
+            std::string envelope = d.second->envelope();
+            std::vector<std::pair<std::string, std::string>> headers;
+            if (const auto completed = d.second->completed())
+                headers.emplace_back("X-Caliper-Completed", std::to_string(completed));
+            answer(d.first, 200, "application/json", std::move(envelope), std::move(headers));
+        }
     }
 
     // Only a call that still needs the frame thread can expire here.

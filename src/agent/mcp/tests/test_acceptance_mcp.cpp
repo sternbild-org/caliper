@@ -22,12 +22,10 @@
 #include "core/session/tests/helpers.h"
 #include "core/session/tests/parquet_writer.h"
 
-#include <chrono>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
-#include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_builder;
 using caliper_builder::mcp::test::McpChild;
@@ -52,13 +50,19 @@ struct Host {
         process = acp::Process::spawn(so, &e);
         REQUIRE_MESSAGE(process, e.message);
         api_file = api_dir + "/api.json";
-        for (int i = 0; i < 400 && !fs::exists(api_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        // The host prints its listener address after it writes the API file.
+        std::string startup;
+        while (startup.find(api_file) == std::string::npos) {
+            char buf[4096];
+            std::size_t n = 0;
+            REQUIRE_MESSAGE(process->read_stderr(buf, sizeof buf, &n, -1) == acp::IoStatus::ok, startup);
+            startup.append(buf, n);
+        }
         REQUIRE(fs::exists(api_file));
     }
 
     // The next approval the host asks for: {"approval", "name", "origin", "args"}.
-    json next_approval(int timeout_ms = 20000) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
+    json next_approval() {
         for (;;) {
             const auto eol = pending.find('\n');
             if (eol != std::string::npos) {
@@ -67,12 +71,9 @@ struct Host {
                 if (j.is_object() && j.contains("approval")) return j;
                 continue;
             }
-            const auto left =
-                std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count();
-            if (left <= 0) return nullptr;
             char buf[4096];
             std::size_t got = 0;
-            const acp::IoStatus st = process->read_stdout(buf, sizeof buf, &got, int(left));
+            const acp::IoStatus st = process->read_stdout(buf, sizeof buf, &got, -1);
             if (st == acp::IoStatus::ok) pending.append(buf, got);
             else if (st != acp::IoStatus::timeout) return nullptr;
         }
@@ -80,7 +81,7 @@ struct Host {
 
     void decide(const json& approval, const std::string& decision) {
         const std::string line = decision + " " + approval["approval"].get<std::string>() + "\n";
-        REQUIRE(process->write_stdin_all(line.data(), line.size(), 5000) == acp::IoStatus::ok);
+        REQUIRE(process->write_stdin_all(line.data(), line.size(), -1) == acp::IoStatus::ok);
     }
 
     void stop() {

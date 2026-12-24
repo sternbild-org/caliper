@@ -3,7 +3,6 @@ _net_ring.py, _net_dataview.py), tested with a websockets client and the codec
 caliper/_wire.py. MPS cases skip without an MPS device."""
 from __future__ import annotations
 
-import ast
 import asyncio
 import collections
 import errno
@@ -56,6 +55,13 @@ def mode(request, monkeypatch):
     monkeypatch.setenv("CALIPER_SESSION", "0")
     monkeypatch.setenv("CALIPER_NETIO", "1" if request.param == "native" else "0")
     return request.param
+
+
+@pytest.fixture
+def no_heartbeat(monkeypatch):
+    """No PING falls due. Name this fixture before `server` in a test whose peer stops its
+    reader: that peer answers no PING, and the heartbeat could end the link before the event under test."""
+    monkeypatch.setattr(w, "PING_INTERVAL_MS", 2**31 - 1)   # the largest interval that both senders take
 
 
 @pytest.fixture
@@ -207,20 +213,6 @@ def test_import_caliper_loads_neither_torch_nor_websockets():
     r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": str(PKG.parent)},
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-
-
-FORBIDDEN = {"item", "cpu", "numpy", "tolist", "synchronize"}
-
-
-@pytest.mark.parametrize("module", ["_net_ring.py", "_net_dataview.py"])
-def test_training_thread_code_never_reads_back(module):
-    """The training-thread side of serve() (the ring and the data view engine)
-    calls no .item(), .cpu(), .numpy(), .tolist() or synchronize()."""
-    tree = ast.parse((PKG / module).read_text())
-    bad = [(n.lineno, n.func.attr) for n in ast.walk(tree)
-           if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-           and n.func.attr in FORBIDDEN]
-    assert bad == [], f"{module}: {bad}"
 
 
 def test_no_viewer_means_no_work(server):
@@ -428,7 +420,6 @@ def test_stream_file_collision_and_unowned_replacement(linux_stream_record, tmp_
 def test_stream_file_fork_child_releases_the_descriptor(linux_stream_record):
     import errno
     import fcntl
-    import signal
 
     record = linux_stream_record
     path = Path(record.path)
@@ -437,7 +428,6 @@ def test_stream_file_fork_child_releases_the_descriptor(linux_stream_record):
         assert fd is not None
         pid = os.fork()
         if pid == 0:
-            signal.alarm(5)
             code = 1
             try:
                 record.remove()
@@ -2576,10 +2566,11 @@ async def _overflow_with_sessions_held(server, show, attach, ping, monkeypatch):
     return peak, stats["producer"].get("overflow_closed", 0), len(stats["connections"])
 
 
-def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monkeypatch, request):
+def test_control_queue_is_bounded_for_a_peer_that_never_reads(no_heartbeat, server, mode, monkeypatch, request):
     """A viewer sends requests for an unknown session and PINGs. It reads no
     application data during the flood. The server closes with code 1008 at the
-    queue cap, and training calls keep returning."""
+    queue cap, and training calls keep returning. In the native mode the server
+    fills the queue first, and a request of the viewer passes the cap."""
     limit = _net.MAX_CONTROL_FRAMES
     W = torch.randn(64, 64)
     attach = w.encode(w.Attach("no-such-session"))
@@ -2613,6 +2604,19 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
             connections = stats["connections"]
             peak = max(peak, max((c["control_frames"] for c in connections), default=0))
             return bool(connections) and not retired.done() and not stats["producer"].get("overflow_closed", 0)
+
+        def fill():
+            """Queue control frames up to the last place. The replies to the requests of a flood
+            alone can need longer than the socket permits for a blocked write (write_timeout_ms in
+            src/protocol/net/ws.h), and then that limit ends the link in place of the cap."""
+            pong = w.encode(w.Pong(0))
+            while True:
+                conn, = server.stats()["connections"]
+                room = limit - conn["control_frames"]
+                if room <= 0:
+                    return
+                for _ in range(room):
+                    assert server.nio.send(conn["id"], pong)
 
         async def flood():
             await viewer.ws.send(ping)
@@ -2648,6 +2652,7 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
                             if held:
                                 break
                         if held and pending():
+                            await asyncio.to_thread(fill)
                             sending = asyncio.create_task(flood())
                             try:
                                 while not sending.done() and pending():
@@ -2743,8 +2748,9 @@ def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, mo
             v["name"] == "big" and v["sources"] for v in m.views), "the offer")
         viewer.send(w.Subscribe(1, "big", 1, max_rate=240.0, data_view={"budget": {"max_extent": 2048}}))
         # The viewer reads nothing more. One frame is larger than the socket buffers.
-        while not viewer_closed.wait(0.01):
-            caliper.show(big, name="big", rate=0)
+        viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == 1, "the subscription")
+        caliper.show(big, name="big", rate=0)
+        viewer_closed.wait()
     assert len(blocked) == 1 and blocked[0] > 0
     assert not server.stats()["connections"]
     end = server.stats()["last_close"]

@@ -24,7 +24,7 @@
 //     onStopped,    // feed 'session': (message) => {}, the module's frame stopped with an error
 //     onPageCommand, // feed 'session': (ticket, name, argsJson, contextJson) => {}, a command of the person's
 //                   // control, which the page sends to the app; given, the page is the person's own window,
-//                   // and handle.pageReply(ticket, envelopeText) gives back each answer
+//                   // and handle.pageReply(ticket, envelopeText, completed) gives back each answer
 //     onFrame,      // feed 'frames': (bytes, handle) => {}, outgoing wire v3 frames from the viewer
 //     onUiState,    // feed 'ui': (id, value, panel) => {}, local state writes emitted by a UI piece
 //     onUiPick,     // feed 'ui': (pick, panel) => {}, local pick updates (object or null to clear) emitted by a UI piece
@@ -420,12 +420,13 @@ export async function mountCaliperViews(container, options = {}) {
       module._caliper_views_page_connection(state === 'connected' ? 1 : state === 'offline' ? 2 : 0);
     },
     // feed 'session': the answer of the command that onPageCommand gave as `ticket`: the command's whole
-    // envelope as JSON text, or '' when the command did not reach the app.
-    pageReply(ticket, envelopeText) {
+    // envelope as JSON text, or '' when the command did not reach the app. `completed` is the number in the
+    // response header X-Caliper-Completed, or 0 without one.
+    pageReply(ticket, envelopeText, completed = 0) {
       if (destroyed || feed !== 'session' || !Number.isInteger(ticket)) return;
       const ptr = module.stringToNewUTF8(typeof envelopeText === 'string' ? envelopeText : '');
       try {
-        module._caliper_views_page_reply(ticket, ptr);
+        module._caliper_views_page_reply(ticket, ptr, completed);
       } finally {
         module._free(ptr);
       }

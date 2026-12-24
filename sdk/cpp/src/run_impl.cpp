@@ -345,13 +345,6 @@ bool offers_equal(const OfferDesc& a, const OfferDesc& b) {
     return a.default_view.dump() == b.default_view.dump();
 }
 
-bool rate_limited(const ViewRecord& view, std::optional<double> rate_hz, uint64_t now) {
-    const double rate = rate_hz.value_or(view.rate_hz);
-    if (view.seq == 0 || !(rate > 0.0)) return false;
-    const uint64_t elapsed = now - std::min(now, view.last_emit_ns);
-    return static_cast<double>(elapsed) < std::floor(1e9 / rate);
-}
-
 }  // namespace
 
 uint64_t SessionImpl::mono_ns() {

@@ -220,12 +220,6 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_GFX_REFERENCES` | `path` | `tests/support/gfx/references/texture_path.txt` | Names the texture reference file that `caliper_gfx_texture_tests` reads in place of `tests/support/gfx/references/texture_path.txt`. |
 | `CALIPER_GFX_CAPTURE_DIR` | `path` | Unset | Sets the output folder where `caliper_gfx_tests`, `caliper_gfx_views_tests`, and `caliper_gfx_texture_tests` write PNG readback captures. When unset, they write nothing. |
 | `CALIPER_GFX_POINTS_CASES` | `string` | Unset | Filters `caliper_gfx_views_tests` to run only points-view cases whose names contain this substring. |
-| `CALIPER_GFX_POINTS_BENCH` | `bool` | Unset | Runs the points-view benchmark in `caliper_gfx_views_tests` at 100,000, 1,000,000, and 4,000,000 points when present. When absent, it returns immediately. |
-| `CALIPER_GFX_LAYER_BENCH` | `bool` | Unset | Runs the 1,000-draw CPU encode benchmark in `caliper_gfx_tests` on the record backend and Metal when present. When absent, it returns immediately. |
-| `CALIPER_GFX_SCENE_VIEW_BENCH` | `bool` | Unset | Runs the 512 by 512 demo scene and mesh-update benchmark in `caliper_gfx_tests` when equal to `1`. If not `1`, it returns immediately. |
-| `CALIPER_GFX_CMAP_BENCH` | `bool` | Unset | Runs the GPU colormap benchmark in `caliper_gfx_tests` on 1,024 by 1,024 and 2,048 by 2,048 heatmaps when present. When absent, it returns immediately. |
-| `CALIPER_GFX_CMAP_BENCH_SAMPLES` | `int` | `40` | Sets the sample count per pass for the `CALIPER_GFX_CMAP_BENCH` benchmark in `caliper_gfx_tests`. |
-| `CALIPER_CMAP_BENCH` | `bool` | Unset | Runs the colormap-key derivation and cache-hit benchmark in `caliper_tests` when present. When absent, that case returns immediately. |
 | `CALIPER_SLOW_TESTS` | `bool` | Unset | Runs the `slow` CTest targets `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive` when equal to `1`. When unset, both exit with code 77. |
 | `CALIPER_TEST_THREADS` | `int` | `6` | Sets the CPU thread count for `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive`, from 1 to 6. |
 | `CALIPER_EXHAUSTIVE_RANGES` | `int` | Unset | Limits `caliper_colormap_exhaustive` to its first N ranges for quick memory checks. A partial run always fails. |

@@ -26,12 +26,11 @@ async function waitForDraw(page: Page, version: string, covered: boolean) {
     const state = (window as any).caliperBlueprint?.debugState();
     return state?.page.frameVersion === wanted && state.page.covered === cover &&
       (document.querySelector('#drawing') as HTMLElement).inert === cover;
-  }, [version, covered], { timeout: 0 });
+  }, [version, covered]);
 }
 
 test.describe('Browser Display Transitions', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
-  test.describe.configure({ timeout: 0 });
 
   test('the app session covers an incomplete tab and a same-name workspace replacement', async ({ page }, info) => {
     const paused = { state: 'paused', shaders: null };
@@ -45,7 +44,7 @@ test.describe('Browser Display Transitions', () => {
     answer = frame('digit_occlusion', 'tab', 'a', { panels: panels.slice(0, 1), load: paused });
     await waitForDraw(page, 'first', true);
     expect((await pageState(page)).instrument).toBe(instrument);
-    await page.screenshot({ path: shotPath(info, 'tab-replacement-cover'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'tab-replacement-cover') });
     answer = frame('digit_occlusion', 'tab', 'a', { load: paused });
     await waitForDraw(page, 'tab', false);
     expect((await pageState(page)).instrument).toBe('digit_occlusion');
@@ -67,7 +66,7 @@ test.describe('Browser Display Transitions', () => {
     await waitForDraw(page, 'resumed-tab', true);
     expect((await pageState(page)).workspaceGeneration).toBe('a');
     expect((await pageState(page)).layoutLocked).toBe(true);
-    await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover') });
     answer = frame('digit_occlusion', 'workspace', 'b');
     await waitForDraw(page, 'workspace', false);
     expect((await pageState(page)).workspaceGeneration).toBe('b');
@@ -79,7 +78,7 @@ test.describe('Browser Display Transitions', () => {
     expect(calls.filter((r) => r.name === 'events.wait').map((r) => r.args)).toEqual([{ kinds: ['app'], snapshot: true }]);
     expect(calls.filter((r) => r.name !== 'events.wait').every((r) =>
       r.name === 'page.snapshot' && r.args.instrument === undefined)).toBe(true);
-    await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn') });
   });
 
   test('stale Run Again replies keep the cover, and a terminal outcome releases it', async ({ page }) => {
@@ -95,13 +94,13 @@ test.describe('Browser Display Transitions', () => {
       answer = runFrame('starting', 'old', 'starting');
       await waitForDraw(page, 'original', true);
       await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.loadState === 'starting',
-        null, { timeout: 0 });
+        null);
       const observed = page.waitForResponse((reply) => reply.url().endsWith('/page.snapshot') && reply.ok() &&
-        reply.json().then((env) => env.result?.frame_version === 'stale').catch(() => false), { timeout: 0 });
+        reply.json().then((env) => env.result?.frame_version === 'stale').catch(() => false));
       answer = runFrame('stale', 'old', 'failed');
       await observed;
       // The next request follows application of the stale reply.
-      await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'), { timeout: 0 });
+      await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'));
       expect((await pageState(page)).page.frameVersion).toBe('original');
       expect((await pageState(page)).page.covered).toBe(true);
       expect(await page.locator('#drawing').evaluate((drawing: HTMLElement) => drawing.inert)).toBe(true);
@@ -223,21 +222,20 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await page.mouse.move(box.x + lock.x + lock.w / 2, box.y + lock.y + lock.h / 2);
     await page.mouse.down();
     failure = 'abort';
-    await page.getByText('Disconnected from Caliper server', { exact: true }).waitFor({ timeout: 0 });
+    await page.getByText('Disconnected from Caliper server', { exact: true }).waitFor();
     await page.mouse.up();
     expect(await page.locator('#drawing').evaluate((element: HTMLElement) => element.inert)).toBe(true);
     expect((await pageState(page)).layoutLocked).toBe(false);
-    await page.screenshot({ path: shotPath(info, 'disconnected-viewer'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'disconnected-viewer') });
 
-    const expired = page.waitForResponse((response) => response.url().endsWith('/page.snapshot') && response.status() === 408,
-      { timeout: 0 });
+    const expired = page.waitForResponse((response) => response.url().endsWith('/page.snapshot') && response.status() === 408);
     failure = 408;
     await expired;
-    await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'), { timeout: 0 });
+    await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'));
     expect((await pageState(page)).disconnected).toBe(true);
     answer = { ok: false, error: { code: 'command.shutdown' } };
     failure = undefined;
-    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().answer === 'command.shutdown', null, { timeout: 0 });
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().answer === 'command.shutdown', null);
     expect((await pageState(page)).disconnected).toBe(true);
 
     await page.evaluate(() => {
@@ -257,7 +255,7 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await page.waitForFunction(() => {
       const app = window as any;
       return app.fixtureSurface.skipped && app.caliperBlueprint.debugState().page.frameVersion === 'recovered';
-    }, null, { timeout: 0 });
+    }, null);
     // The recovery body was applied, but its draw has not reached the queue.
     expect((await pageState(page)).disconnected).toBe(true);
     expect(await page.locator('#drawing').evaluate((drawing: HTMLElement) => drawing.inert)).toBe(true);
@@ -265,10 +263,10 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await waitForDraw(page, 'recovered', false);
     expect((await pageState(page)).disconnected).toBe(false);
     expect((await pageState(page)).layoutLocked).toBe(false);
-    await page.screenshot({ path: shotPath(info, 'reconnected-viewer'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'reconnected-viewer') });
 
     failure = 401;
-    await page.getByRole('heading', { name: 'Access refused' }).waitFor({ timeout: 0 });
+    await page.getByRole('heading', { name: 'Access refused' }).waitFor();
     expect(await canvas.count()).toBe(0);
     expect(mock.requests.filter((r) => !r.name.startsWith('GET ')).every((r) =>
       r.name === 'page.snapshot' && r.args.instrument === instrument)).toBe(true);

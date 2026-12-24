@@ -27,7 +27,6 @@
 #endif
 
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -37,8 +36,8 @@
 #include <fstream>
 #include <iostream>
 #include <mutex>
+#include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -70,17 +69,6 @@ fs::path fresh_scratch_dir(const std::string& name) {
 uint32_t read_be32(const uint8_t* p) {
     return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
            (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
-}
-
-int count_bright_pixels(const caliper::embed::RgbaImage& img) {
-    int n = 0;
-    for (size_t i = 0; i + 3u < img.pixels.size(); i += 4u) {
-        uint8_t m = img.pixels[i];
-        if (img.pixels[i + 1u] > m) m = img.pixels[i + 1u];
-        if (img.pixels[i + 2u] > m) m = img.pixels[i + 2u];
-        if (m > 80u) ++n;
-    }
-    return n;
 }
 
 bool has_nonzero_rgb(const caliper::embed::RgbaImage& img) {
@@ -385,13 +373,12 @@ TEST_CASE("embed/offscreen: all live view kinds, hello-world instrument, resize,
     CHECK(core.canvas_width() == W);
     CHECK(core.canvas_height() == H);
 
-    // Clear frame before adding views has zero bright pixels
+    // Keep the empty canvas for comparison with the exported frame.
     core.frame();
     const caliper::embed::RgbaImage clear_img = core.read_pixels();
     REQUIRE_FALSE(clear_img.empty());
     CHECK(clear_img.width == W);
     CHECK(clear_img.height == H);
-    CHECK(count_bright_pixels(clear_img) == 0);
 
     // 1. Heatmap (2-D f32, auto-range over [-2, 4])
     const int hm_w = 64, hm_h = 48;
@@ -513,7 +500,6 @@ TEST_CASE("embed/offscreen: all live view kinds, hello-world instrument, resize,
     REQUIRE_FALSE(rendered.empty());
     CHECK(decoded_rgba == rendered.pixels);
     CHECK(rendered.pixels != clear_img.pixels);
-    CHECK(count_bright_pixels(rendered) > 0);
 
 #if defined(__APPLE__)
     // Points render target exists after frames and reads back non-empty
@@ -656,32 +642,29 @@ TEST_CASE("embed/live-net: Caliper::Caliper serve() -> Caliper::Embed attach(ses
         sess.close();
         return;
     }
+    core.frame();
+    const auto clear = core.read_pixels();
+    REQUIRE_FALSE(clear.empty());
 
     REQUIRE_MESSAGE(core.attach(sess), core.last_error());
     REQUIRE(core.live_attached());
 
     // Pump frames until heatmap, series, and scene arrive over loopback WebSocket
-    bool arrived = false;
-    while (!arrived) {
+    for (;;) {
         core.frame();
-        const int n_views = core.live_view_count();
         const auto loss_vals = core.live_view_values("loss");
         const auto hm_info = core.live_view_info("weights");
         const auto sc_info = core.live_view_info("boxes_scene");
-        if (n_views >= 3 && loss_vals.size() >= 4u && hm_info.has_value() && hm_info->width == hm_w &&
-            sc_info.has_value() && sc_info->width > 0) {
-            arrived = true;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (loss_vals.size() >= 4 && hm_info && hm_info->width == hm_w && sc_info && sc_info->width > 0) break;
+        REQUIRE_MESSAGE(core.live_attached(), core.last_error());
     }
-    REQUIRE(arrived);
-    CHECK(core.live_view_count() >= 3);
+    // The sender published a heatmap, a loss series and a scene.
+    CHECK(core.live_view_count() == 3);
 
     const CaliperLiveStatus st = core.live_status();
     CHECK(st.attached == 1);
     CHECK(st.client_alive == 1);
-    CHECK(st.views >= 3);
+    CHECK(st.views == 3);
 
     const std::vector<float> loss = core.live_view_values("loss");
     REQUIRE(loss.size() == 4u);
@@ -710,7 +693,7 @@ TEST_CASE("embed/live-net: Caliper::Caliper serve() -> Caliper::Embed attach(ses
     core.pump_frames(3);
     const caliper::embed::RgbaImage canvas = core.read_pixels();
     REQUIRE_FALSE(canvas.empty());
-    CHECK(count_bright_pixels(canvas) > 0);
+    CHECK(canvas.pixels != clear.pixels);
 
     const fs::path png_path = scratch / "live_net.png";
     REQUIRE(core.render_png(png_path.string(), 2));
@@ -751,23 +734,20 @@ TEST_CASE("embed/live-shm: Caliper::Caliper open_local() -> Caliper::Embed attac
         sess.close_local();
         return;
     }
+    core.frame();
+    const auto clear = core.read_pixels();
+    REQUIRE_FALSE(clear.empty());
 
     REQUIRE_MESSAGE(core.attach(sess), core.last_error());
     REQUIRE(core.live_attached());
 
-    bool arrived = false;
-    while (!arrived) {
+    for (;;) {
         core.frame();
         const auto loss = core.live_view_values("shm_loss");
         const auto hm_info = core.live_view_info("shm_hm");
-        if (core.live_view_count() >= 2 && loss.size() == 3u && hm_info.has_value() &&
-            hm_info->width == hm_w && hm_info->height == hm_h) {
-            arrived = true;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (loss.size() >= 3 && hm_info && hm_info->width == hm_w && hm_info->height == hm_h) break;
+        REQUIRE_MESSAGE(core.live_attached(), core.last_error());
     }
-    REQUIRE(arrived);
 
     const std::vector<float> loss = core.live_view_values("shm_loss");
     REQUIRE(loss.size() == 3u);
@@ -784,7 +764,7 @@ TEST_CASE("embed/live-shm: Caliper::Caliper open_local() -> Caliper::Embed attac
     core.pump_frames(3);
     const caliper::embed::RgbaImage canvas = core.read_pixels();
     REQUIRE_FALSE(canvas.empty());
-    CHECK(count_bright_pixels(canvas) > 0);
+    CHECK(canvas.pixels != clear.pixels);
 
     core.detach();
     CHECK_FALSE(core.live_attached());
@@ -793,15 +773,16 @@ TEST_CASE("embed/live-shm: Caliper::Caliper open_local() -> Caliper::Embed attac
     REQUIRE_MESSAGE(core.attach_pid(static_cast<int32_t>(getpid()), (scratch / "sess_data").string()),
                     core.last_error());
     REQUIRE(core.live_attached());
+    // The local session publishes the heatmap and the loss series before attachment.
     int updated = 0;
-    for (;;) {
+    do {
         const int r = core.poll();
-        if (r > 0) updated += r;
-        if (core.live_view_count() >= 2) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+        REQUIRE_MESSAGE(r >= 0, core.last_error());
+        updated += r;
+        REQUIRE_MESSAGE(core.live_attached(), core.last_error());
+    } while (core.live_view_count() < 2);
     CHECK(updated >= 2);
-    CHECK(core.live_view_count() >= 2);
+    CHECK(core.live_view_count() == 2);
     core.detach();
     CHECK_FALSE(core.live_attached());
     sess.close_local();

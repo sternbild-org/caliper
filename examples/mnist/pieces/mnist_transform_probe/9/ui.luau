@@ -169,11 +169,15 @@ local function send(
     cmd.run("run.eval", { shape = { #ids, 1, 28, 28 }, values = request })
 end
 
-local function publish(selected: number, label: number, digit: number, cover_w: number, cover_h: number): ()
+-- Only a window that evaluates writes the results. A window without them would replace the results of the other one.
+local function publish(evaluates: boolean, selected: number, label: number, digit: number, cover_w: number, cover_h: number): ()
     local p = scores[selected]
     if p then
         local actual_step = scores_steps[selected] or state_typed.int("scan_step", 0)
         last_scores, last_case, last_step = p, selected, actual_step
+    end
+    if not evaluates then return end
+    if p then
         state.set("score_label", label)
         state.set("score_origin", string.format("Probe %d / Class %d / %dx%d px / Step %d",
             digit, label, cover_w, cover_h, last_step))
@@ -566,7 +570,7 @@ return {
         end
         receive()
         local active_step = if scan_step_hi >= 0 then scan_step_hi else model_step
-        state.set("scan_step", active_step)
+        if ctx.can_evaluate then state.set("scan_step", active_step) end
         local label = truth.values[digit + 1]
         if label ~= label or label < 0 or label > 9 or label % 1 ~= 0 then ui.text("Invalid probe label.") return end
         state.set("true_class", label)
@@ -761,7 +765,7 @@ return {
         last_seen_index, last_seen_w, last_seen_h = choice, cover_w, cover_h
 
         local selected = (y - lo_y) * map_w + (x - lo_x) + 1
-        publish(selected, label, digit, cover_w, cover_h)
+        publish(ctx.can_evaluate, selected, label, digit, cover_w, cover_h)
         ui.area("method", 0, 1 - method_h, 1, method_h, function()
             local mw = ui.avail_size()
             local line1 = "Zeiler & Fergus (ECCV 2014), Sec. 4.2, Captum Occlusion"

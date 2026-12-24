@@ -52,7 +52,7 @@ Transcript run_harness(std::vector<std::string> args, bool parse = true) {
     so.argv = {kHarness};
     so.argv.insert(so.argv.end(), args.begin(), args.end());
     RunLimits limits;
-    limits.timeout_ms = 60000;
+    limits.timeout_ms = -1;
     Transcript t;
     t.run = run_process(so, limits);
     if (!parse) return t;
