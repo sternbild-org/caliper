@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/base/thread_role.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_vector.h"
@@ -151,6 +152,24 @@ private:
     unsigned first_ = 0;
     std::map<const ImDrawList*, std::vector<Span>> spans_;
     std::size_t bytes_ = 0;
+};
+
+class ImGuiCanvas {
+public:
+    ImRect open(const char* id, float w, float h, const ImRect& panel);
+    void close();
+    ImRect bounds() const;
+    ImRect clip() const;
+    ImDrawList* draw_list() const;
+    void push_clip(ImDrawList& list) const;
+    std::size_t next_image();
+
+private:
+    caliper_host::ThreadRole thread_;
+    ImRect bounds_ CALIPER_GUARDED_BY(thread_);
+    ImRect clip_ CALIPER_GUARDED_BY(thread_);
+    bool open_ CALIPER_GUARDED_BY(thread_) = false;
+    std::size_t image_count_ CALIPER_GUARDED_BY(thread_) = 0;
 };
 
 class ImGuiUiBackend final : public UiBackend {
@@ -748,6 +767,7 @@ public:
     bool consume_vector_error(std::string* error_out);
 
     void before_item();
+    UiCanvasRect open_canvas(std::string_view id, float w, float h, bool legacy);
     void clear_last_field_item() { last_field_item_ = {}; }
     void record_last_item(const char* kind, const std::string& label);
     void record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax);
@@ -998,7 +1018,6 @@ public:
     const std::function<void()>* plot_overlay_hook_ = nullptr;
     std::optional<double> plot_explicit_x_span_;
     std::optional<double> plot_explicit_y_span_;
-    std::size_t canvas_source_image_seq_ = 0;
     bool next_plot_suppress_pan_ = false;
     bool plot_pan_suppressed_ = false;
     bool next_plot_capture_active_ = false;
@@ -1018,14 +1037,10 @@ public:
     // None states that this backend has no open canvas. The end of a frame and the destructor read it before they use the
     // vector surface, thus a surface that refuses the thread gives the piece an error and does not end the process.
     ActiveSurfaceKind active_surface_kind_ = ActiveSurfaceKind::None;
-    bool has_canvas_ = false;
+    ImGuiCanvas canvas_;
     bool canvas_legacy_mode_ = false;
     bool canvas_vector_finished_ = false;
     std::string canvas_saved_hit_;
-    ImVec2 canvas_rect_min_{0.0f, 0.0f};
-    ImVec2 canvas_rect_max_{0.0f, 0.0f};
-    ImVec2 canvas_clip_min_{0.0f, 0.0f};
-    ImVec2 canvas_clip_max_{0.0f, 0.0f};
     UiCanvasInput last_canvas_input_{};
     VectorSurface vector_surface_;
 
