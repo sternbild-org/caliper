@@ -5,6 +5,8 @@
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/app_renderer.h"
+#include "../../../../tests/support/scripted_app.h"
 #include <nlohmann/json.hpp>
 
 #include <cctype>
@@ -19,10 +21,6 @@
 
 namespace fs = std::filesystem;
 using nlohmann::json;
-
-#ifndef _WIN32
-#include "../../../../tests/support/app_renderer.h"
-#include "../../../../tests/support/scripted_app.h"
 
 namespace {
 
@@ -369,5 +367,3 @@ TEST_CASE("chat app: a rule that the person writes into agent-permissions.json w
     }
     CHECK(seen == std::vector<std::string>{"panel.patch command.denied", "panel.patch ok saved_rule"});
 }
-
-#endif

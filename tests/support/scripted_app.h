@@ -1,6 +1,6 @@
 #pragma once
 
-#include "test_proc.h"
+#include "platform/test_proc_posix.h"
 
 namespace caliper_test {
 

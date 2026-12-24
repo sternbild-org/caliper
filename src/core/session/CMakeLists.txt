@@ -17,39 +17,32 @@ endif()
 find_package(Threads REQUIRED)
 
 if(NOT TARGET caliper_workspace_files)
-    add_library(caliper_workspace_files STATIC ../workspace/workspace_files.cpp)
+    include(../workspace/target.cmake)
 endif()
 
 add_library(caliper_builder_session STATIC
+    ${CALIPER_PAGE_STATE}
     instrument_files.cpp
     session_instrument_files.cpp
     context_bundle.cpp
     control_edit.cpp
-    event.cpp
     event_ring.cpp
     command_jobs.cpp
     intervene_commands.cpp
-    evaluation_scope.cpp
     line_diff.cpp
     loader_catalog.cpp
     panel_data.cpp
     panel_data_viewer.cpp
-    panel_snapshot.cpp
-    page_snapshot.cpp
     session_page_snapshot.cpp
-    shown_panel.cpp
     program_commands.cpp
     piece_commands.cpp
-    piece_library.cpp
     piece_usage.cpp
     ui_lint.cpp
     resource_commands.cpp
     program_edit.cpp
     resolve.cpp
-    resolve_served.cpp
     run_commands.cpp
     chat_commands.cpp
-    run_control.cpp
     runner_commands.cpp
     session.cpp
     session_state.cpp
@@ -68,9 +61,6 @@ add_library(caliper_builder_session STATIC
     entity_commands.cpp
     camera_commands.cpp
     annotation_commands.cpp
-    values.cpp
-    history.cpp
-    cursor.cpp
     references.cpp
     steps_window.cpp
     operator_steps.cpp
@@ -79,10 +69,26 @@ target_include_directories(caliper_builder_session
     PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}"
     PRIVATE "${_caliper_repo_root}/src")
 target_link_libraries(caliper_builder_session
-    PUBLIC caliper_builder_blueprint caliper_builder_programs caliper_builder_catalog caliper_builder_commands
+    PUBLIC caliper_builder_blueprint caliper_programs caliper_builder_catalog caliper_builder_commands
            caliper_builder_loaders caliper_builder_operators caliper_builder_text nlohmann_json::nlohmann_json
-    PRIVATE caliper_workspace_files Threads::Threads tomlplusplus::tomlplusplus)
+    PRIVATE caliper_system caliper_workspace_files Threads::Threads tomlplusplus::tomlplusplus)
 target_compile_features(caliper_builder_session PUBLIC cxx_std_17)
+include(../platform/time.cmake)
+target_link_libraries(caliper_builder_session PRIVATE caliper_time)
+if(WIN32)
+    set(_session_api win)
+    target_compile_definitions(caliper_builder_session PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    set(_session_api posix)
+    # A checkpoint flush includes device caches on the Mac.
+    if(APPLE)
+        target_sources(caliper_builder_session PRIVATE platform/flush_mac.cpp)
+    else()
+        target_sources(caliper_builder_session PRIVATE platform/flush_linux.cpp)
+    endif()
+endif()
+target_sources(caliper_builder_session PRIVATE
+    platform/checkpoint_${_session_api}.cpp platform/identity_${_session_api}.cpp)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session PRIVATE -Wall -Wextra)
 endif()
@@ -95,14 +101,16 @@ configure_file(context_bundle_scopes.h.in
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_widget_scopes}")
 target_include_directories(caliper_builder_session PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
-add_library(caliper_builder_session_host STATIC command_server.cpp)
+add_library(caliper_builder_session_host STATIC command_server.cpp platform/command_server_${_session_api}.cpp)
 target_link_libraries(caliper_builder_session_host PUBLIC caliper_builder_session Threads::Threads)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session_host PRIVATE -Wall -Wextra)
 endif()
 
-add_executable(caliper-builder-host api_stand_in_main.cpp)
+add_executable(caliper-builder-host platform/api_stand_in_${_session_api}.cpp)
 target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
+# The development host and core tests validate the format of fixture sources.
+target_include_directories(caliper-builder-host PRIVATE "${_caliper_repo_root}/tests")
 
 caliper_builder_add_tests(session KEEP_MAC
     SOURCES
@@ -111,7 +119,6 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_run_commands.cpp
         tests/test_runner_commands.cpp
         tests/test_program_commands.cpp
-        tests/test_piece_commands.cpp
         tests/test_resource_commands.cpp
         tests/test_intervene_commands.cpp
         tests/test_line_diff.cpp
@@ -130,7 +137,6 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_page_snapshot.cpp
         tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
-        "${_caliper_repo_root}/tests/commands/test_command_server.cpp"
         tests/test_acceptance.cpp
         tests/test_agent_modes.cpp
         tests/test_interactive_commands.cpp
@@ -140,8 +146,24 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
-    LIBS caliper_builder_session caliper_builder_session_host caliper_builder_acp caliper_builder_duckdb caliper_builder_mcp)
+    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
+    target_sources(caliper_builder_session_tests PRIVATE tests/platform/permissions_${_session_api}.cpp)
+    # Only the Mac can interrupt the actual move with the immutable flag.
+    if(APPLE)
+        target_sources(caliper_builder_session_tests PRIVATE tests/platform/rename_mac.cpp)
+    else()
+        target_sources(caliper_builder_session_tests PRIVATE tests/platform/rename_portable.cpp)
+    endif()
+    if(UNIX)
+        # These cases require loopback sockets, POSIX file modes or symbolic links.
+        target_sources(caliper_builder_session_tests PRIVATE
+            tests/platform/test_acceptance_posix.cpp tests/platform/test_agent_modes_posix.cpp
+            tests/platform/test_context_bundle_posix.cpp tests/platform/test_history_refusal_posix.cpp
+            tests/platform/test_intervene_commands_posix.cpp tests/platform/test_preview_posix.cpp
+            tests/platform/test_review_posix.cpp tests/platform/test_runner_commands_posix.cpp
+            tests/platform/test_session_posix.cpp)
+    endif()
     target_include_directories(caliper_builder_session_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests/support")
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)

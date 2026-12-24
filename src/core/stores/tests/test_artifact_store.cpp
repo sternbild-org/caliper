@@ -8,12 +8,7 @@
 #include <cctype>
 #include <cstring>
 #include <filesystem>
-#ifdef _WIN32
-#include <process.h>
-#define getpid _getpid
-#else
-#include <unistd.h>
-#endif
+#include "protocol/platform/process.h"
 #include <fstream>
 #include <string>
 
@@ -26,7 +21,7 @@ struct TempRoot {
     fs::path dir;
     TempRoot() {
         dir = fs::temp_directory_path() /
-              ("caliper-artifacts-test-" + std::to_string(::getpid()));
+              ("caliper-artifacts-test-" + std::to_string(caliper::platform::process_id()));
         fs::remove_all(dir);
         fs::create_directories(dir);
     }

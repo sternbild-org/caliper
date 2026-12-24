@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 
 #include "protocol/base/machine_budget.h"
-#include "test_env.h"
+#include "support/scoped_env.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -148,11 +148,8 @@ TEST_CASE("machine_budget: CALIPER_MACHINE_RAM_BYTES and CALIPER_GPU_MEMORY_BYTE
     }
     {
         ScopedEnv bad_ram("CALIPER_MACHINE_RAM_BYTES", "zero");
-#if defined(__APPLE__) || defined(__linux__)
-        CHECK(physical_ram_bytes() > 0);
-#else
-        (void)physical_ram_bytes();
-#endif
+        // An invalid override must give the same result as the native probe.
+        CHECK(physical_ram_bytes() == machine_budget_detail::system_ram().value_or(0));
     }
 }
 

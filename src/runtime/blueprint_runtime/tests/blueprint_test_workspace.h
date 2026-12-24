@@ -3,6 +3,7 @@
 // written through DuckDB and a safetensors file, imported and run through the
 // session's commands, and the dashboard of dashboard.blueprint.toml built command
 // by command, as the session's acceptance test builds it.
+#include "runtime/interface_engine/luau_checks.h"
 #include <core/commands/command.h>
 #include <core/session/session.h>
 #include <core/session/blueprint_edit.h>
@@ -101,7 +102,7 @@ inline std::unique_ptr<caliper_builder::Session> dashboard_workspace(const std::
 
     caliper_builder::SessionOptions options;
     options.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, options);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, options);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto s = std::move(opened.session);
     const nlohmann::json imported =

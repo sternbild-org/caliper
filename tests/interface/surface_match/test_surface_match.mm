@@ -2,6 +2,7 @@
 // Saved camera matrices keep each fixture fixed. The CPU operator reference checks
 // derived cells, and the entity model checks the fields of each selected item.
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "../../support/gpu_skip.h"
 
@@ -701,7 +702,7 @@ TEST_CASE("surface_match: surface@1 passes piece.check, its manifest and web lim
     CHECK(layout.stride == 32);
     CHECK(piece.resources.at(0).count == 262144u);
     CHECK(std::uint64_t(piece.resources.at(0).count) * layout.stride <= cs::piece_limits::kPublishedResourceBytesMax);
-    const nlohmann::json check = caliper_builder::check_piece_json(cs::to_json(piece), false, nullptr);
+    const nlohmann::json check = caliper_builder::check_piece_json(caliper_ui::luau_checks(), cs::to_json(piece), false, nullptr);
     CHECK_MESSAGE(check.value("ok", false), check["messages"].dump());
     CHECK(check["hash"] == piece.hash);
     MESSAGE("piece.check: ", check["passes"].size(), " passes, ", check["messages"].dump());

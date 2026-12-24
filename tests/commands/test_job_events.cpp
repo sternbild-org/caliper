@@ -1073,7 +1073,7 @@ TEST_CASE("a failed open leaves the job stream available") {
     Bench bench("busy-owner");
     SessionOptions options;
     options.events = bench.ring;
-    const auto busy = Session::open(bench.session->workspace(), std::move(options));
+    const auto busy = Session::open(caliper_test::format_checks, bench.session->workspace(), std::move(options));
     REQUIRE(busy.error.code == caliper_codes::kSessionStateOwned);
     std::promise<void> exited;
     const auto job = bench.jobs.submit("scan", [&] { exited.set_value_at_thread_exit(); });

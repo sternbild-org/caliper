@@ -18,6 +18,9 @@ if(WIN32)
     # target lists it as an input without a CUDA compiler.
     set_source_files_properties(kernels/cmap_direct.cu TARGET_DIRECTORY ${device_target}
         PROPERTIES HEADER_FILE_ONLY TRUE)
-    target_sources(${device_target} PRIVATE interop_win.cpp kernels/cmap_direct.cu)
+    target_sources(${device_target} PRIVATE platform/interop_win.cpp platform/host_pages_win.cpp platform/driver_win.cpp
+        kernels/cmap_direct.cu)
     target_include_directories(${device_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+else()
+    target_sources(${device_target} PRIVATE platform/interop_linux.cpp platform/host_pages_linux.cpp platform/driver_linux.cpp)
 endif()

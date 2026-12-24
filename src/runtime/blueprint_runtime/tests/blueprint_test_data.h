@@ -7,7 +7,6 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
-#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -72,36 +71,6 @@ SlotData tensor(const std::string& slot, const std::string& binding, caliper_bui
     s.tensor = made.tensor;
     return s;
 }
-
-// Sets an environment variable of the process for one case.
-struct EnvGuard {
-    std::string key;
-    bool had = false;
-    std::string old_val;
-
-    explicit EnvGuard(const char* k) : key(k) {
-        if (const char* v = std::getenv(k)) {
-            had = true;
-            old_val = v;
-        }
-    }
-
-    void set(const char* v) {
-#if defined(_WIN32)
-        _putenv_s(key.c_str(), v ? v : "");
-#else
-        if (v) ::setenv(key.c_str(), v, 1);
-        else ::unsetenv(key.c_str());
-#endif
-    }
-
-    void unset() { set(nullptr); }
-
-    ~EnvGuard() {
-        if (had) set(old_val.c_str());
-        else unset();
-    }
-};
 
 inline SlotData f32(const std::string& slot, const std::string& binding, std::vector<int64_t> shape,
                     const std::vector<float>& values, size_t index = 0) {

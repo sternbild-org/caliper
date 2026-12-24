@@ -18,6 +18,7 @@
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
+#include "protocol/platform/process.h"
 #include "runtime/instrument_host/host_services.h"
 #include <GLFW/glfw3.h>
 #include <chrono>
@@ -619,11 +620,7 @@ std::string CaliperApp::workspace_relative(const std::string& path) const {
 // `path` with the user's home folder written as "~"; unchanged when it is
 // not under home or home is unknown.
 std::string CaliperApp::home_relative(const std::string& path) {
-#ifdef _WIN32
-    const char* home = std::getenv("USERPROFILE");
-#else
-    const char* home = std::getenv("HOME");
-#endif
+    const char* home = std::getenv(caliper::platform::home_variable());
     if (!home || !*home) return path;
     std::string h = home;
     while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) h.pop_back();

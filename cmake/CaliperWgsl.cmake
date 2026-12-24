@@ -107,6 +107,10 @@ elseif(CALIPER_WGSL_FROM_SOURCE)
         DEPENDS "${_wgsl_crate}/Cargo.toml" "${_wgsl_crate}/Cargo.lock" "${_wgsl_crate}/src/lib.rs"
                 "${_wgsl_crate}/src/cuda.rs" "${_wgsl_crate}/src/cuda_prelude.h"
                 "${_wgsl_crate}/build_library.py"
+                "${_wgsl_crate}/../shader_platform/__init__.py"
+                "${_wgsl_crate}/../shader_platform/build_mac.py"
+                "${_wgsl_crate}/../shader_platform/build_posix.py"
+                "${_wgsl_crate}/../shader_platform/build_win.py"
         COMMENT "Building caliper_wgsl (Naga ${CALIPER_WGSL_NAGA_VERSION}) with cargo"
         USES_TERMINAL VERBATIM)
     add_custom_target(caliper_wgsl_build DEPENDS "${_wgsl_lib}")

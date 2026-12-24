@@ -12,7 +12,7 @@
 #include <doctest/doctest.h>
 
 #include "core/loaders/tests/test_util.h"
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include <cerrno>
 #include <cmath>

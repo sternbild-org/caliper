@@ -1,3 +1,4 @@
+#include "app/platform/shortcuts.h"
 // builder_pane_draw.cpp: the builder pane's ImGui side (builder_pane.h), on
 // the frame thread in the house style: the Sources and Primitives palettes,
 // Properties, the blueprint text strip and the canvas's overlays, with the mouse
@@ -364,14 +365,7 @@ bool flag_box(const BlueprintLook& L, const char* id, const ImRect& r, bool on) 
 
 namespace {
 
-// The key a chord shows: ⌘ on macOS, Ctrl elsewhere.
-std::string chord(const char* key, bool shift = false) {
-#ifdef __APPLE__
-    return std::string(shift ? "\xE2\x87\xA7" : "") + "\xE2\x8C\x98" + key;
-#else
-    return std::string(shift ? "Shift " : "") + "Ctrl " + key;
-#endif
-}
+using caliper_host::shortcuts::chord;
 
 struct BarItem {
     const char* name;

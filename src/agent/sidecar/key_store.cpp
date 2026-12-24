@@ -1,6 +1,4 @@
-// The KeyStore front (validation), the presets, the in-memory store, the
-// placement of a key in a child's environment, and the system store where no
-// native one exists yet (the macOS and Linux stores have files of their own).
+// Provider validation, the preset list and the in-memory store.
 #include <agent/sidecar/key_store.h>
 #include <core/commands/sha256.h>
 #include <caliper_builder/presets_json.h>
@@ -73,26 +71,6 @@ Error check_key(const std::string& key) {
             return {caliper_codes::kKeystoreBadKey, "The key holds a space, a control character or a non-ASCII character."};
     return {};
 }
-
-#if !defined(__APPLE__) && !defined(CALIPER_WITH_SECRET_SERVICE)
-class UnsupportedKeyStore final : public KeyStore {
-protected:
-    static Error unsupported() {
-#ifdef _WIN32
-        return {caliper_codes::kKeystoreUnsupported, "Keeping a key in the Windows Credential Manager is planned but not built yet."};
-#elif defined(__linux__) && !defined(__ANDROID__)
-        return {caliper_codes::kKeystoreUnsupported,
-                "This build of Caliper disables the Secret Service key store."};
-#else
-        return {caliper_codes::kKeystoreUnsupported, "This system has no credential store that Caliper supports yet."};
-#endif
-    }
-    Error do_set(const std::string&, const std::string&) override { return unsupported(); }
-    KeyPresence do_has(const std::string&) override { return {unsupported(), false}; }
-    Error do_remove(const std::string&) override { return unsupported(); }
-    Error do_read(const std::string&, std::string*) override { return unsupported(); }
-};
-#endif
 
 }  // namespace
 
@@ -293,11 +271,5 @@ Error MemoryKeyStore::do_read(const std::string& provider, std::string* out) {
     *out = it->second;
     return {};
 }
-
-#if !defined(__APPLE__) && !defined(CALIPER_WITH_SECRET_SERVICE)
-std::unique_ptr<KeyStore> make_system_key_store() {
-    return std::make_unique<UnsupportedKeyStore>();
-}
-#endif
 
 }  // namespace caliper_builder::agent

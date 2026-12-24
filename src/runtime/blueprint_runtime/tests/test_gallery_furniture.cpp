@@ -1,5 +1,6 @@
 // Gallery verification tests for aligned field rows, token-styled ImPlot, and the
 // six host-loaded furniture modules across empty, NaN, constant, and oversized data.
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
@@ -9,10 +10,7 @@
 #include "protocol/env_gen.h"
 #include "core/stores/export_service.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
+#include "runtime/blueprint_runtime/tests/platform/scene.h"
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>
@@ -185,7 +183,7 @@ json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const json& 
 std::unique_ptr<caliper_builder::Session> open_test_session(const std::string& ws_dir) {
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws_dir, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws_dir, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     return std::move(opened.session);
 }
@@ -199,24 +197,6 @@ void copy_pieces_dir(const fs::path& src_root, const fs::path& dst_ws) {
     REQUIRE_MESSAGE(!ec, "copy pieces failed: " << ec.message());
 }
 
-#if defined(__APPLE__)
-void attach_metal(BlueprintRuntime& rt, BlueprintOffscreen* c) {
-    rt.set_scene_layer([dev = c->native_device(), q = c->native_queue()](
-                           std::unique_ptr<caliper_gfx::Backend>* owned,
-                           caliper_gfx::Backend** gfx,
-                           const caliper_gfx::ProgramDesc** programs,
-                           std::string* err) {
-        *owned = caliper_gfx::make_metal_backend(dev, q);
-        if (!*owned) {
-            if (err) *err = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    });
-}
-#endif
 
 std::string render_blueprint_png(BlueprintOffscreen* c, caliper_builder::Session& s, const std::string& workspace,
                                  const blueprint::Blueprint& bp, int width, int height) {
@@ -228,9 +208,7 @@ std::string render_blueprint_png(BlueprintOffscreen* c, caliper_builder::Session
         rt->set_isolated(workspace);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
     std::vector<uint8_t> rgba;

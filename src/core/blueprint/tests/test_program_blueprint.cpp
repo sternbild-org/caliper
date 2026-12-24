@@ -5,6 +5,7 @@
 // as before. Then the inline pieces and the instances of pieces
 // (design/programmable-graphics.md, Pieces and Program Instances), and one
 // piece alone in its JSON and piece.toml forms.
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <core/blueprint/control.h>
@@ -70,7 +71,7 @@ TEST_CASE("a version 4 blueprint with programs and provenance parses into the ex
     CHECK(s.provenance.reviewed[0].target == "program:rows");
     CHECK(s.find_program("image") == &s.programs[1]);
     CHECK(cs::required_version(s) == 4);
-    const cs::ValidationReport report = cs::validate(s);
+    const cs::ValidationReport report = cs::validate(caliper_test::format_checks, s);
     CHECK_MESSAGE(report.ok(), dump(report.diagnostics));
 }
 
@@ -174,14 +175,14 @@ TEST_CASE("the validator holds programs to the limits of program.h and to the bl
     };
     for (const Case& c : cases) {
         CAPTURE(c.toml);
-        const cs::ValidationReport r = cs::check_toml(with_panels(c.toml));
+        const cs::ValidationReport r = cs::check_toml(caliper_test::format_checks, with_panels(c.toml));
         CHECK_MESSAGE(has(r.diagnostics, c.code, c.path), dump(r.diagnostics));
     }
     // At most 16 programs.
     std::string many;
     for (int i = 0; i < 17; ++i)
         many += "[[program]]\nid = \"p" + std::to_string(i) + "\"\ninputs = []\n" + pixels;
-    CHECK(has(cs::check_toml(with_panels(many)).diagnostics, "blueprint.too_many", "program"));
+    CHECK(has(cs::check_toml(caliper_test::format_checks, with_panels(many)).diagnostics, "blueprint.too_many", "program"));
 }
 
 TEST_CASE("active control kinds are built and retired kinds are rejected") {
@@ -193,12 +194,12 @@ TEST_CASE("active control kinds are built and retired kinds are rejected") {
     for (const char* retired : {"range", "toggle", "picker", "text", "segmented", "readout"}) {
         CAPTURE(retired);
         CHECK_FALSE(cs::control_kind_from_name(retired).has_value());
-        CHECK(has(cs::check_toml(std::string("caliper_blueprint = 4\n[[control]]\nid = \"k\"\nkind = \"") + retired +
+        CHECK(has(cs::check_toml(caliper_test::format_checks, std::string("caliper_blueprint = 4\n[[control]]\nid = \"k\"\nkind = \"") + retired +
                                  "\"\nbind = \"value\"\n")
                       .diagnostics,
                   "blueprint.unknown_control_kind", "control[0].kind"));
     }
-    CHECK(has(cs::check_toml("caliper_blueprint = 4\n[[control]]\nid = \"k\"\nkind = \"transport\"\n"
+    CHECK(has(cs::check_toml(caliper_test::format_checks, "caliper_blueprint = 4\n[[control]]\nid = \"k\"\nkind = \"transport\"\n"
                              "bind = \"value\"\n")
                   .diagnostics,
               "blueprint.control_mismatch", "control[0].bind"));
@@ -226,7 +227,7 @@ TEST_CASE("every older fixture reads as before and has no programs") {
     const auto v1 = cs::parse_toml(fixture("instruments.blueprint.toml"));
     REQUIRE(v1.ok());
     CHECK(v1.blueprint.programs.empty());
-    CHECK(cs::validate(v1.blueprint).ok());
+    CHECK(cs::validate(caliper_test::format_checks, v1.blueprint).ok());
 }
 
 namespace {
@@ -337,7 +338,7 @@ TEST_CASE("a blueprint reads and writes inline pieces and the pin, bindings, pan
     CHECK(p->panel == std::optional<std::string>("world"));
     CHECK(p->bind.at("attn1") == "live:blocks.1.attn.weights.act");
     CHECK(p->params.size() == 3);
-    const auto v = cs::validate(r.blueprint);
+    const auto v = cs::validate(caliper_test::format_checks, r.blueprint);
     CHECK_MESSAGE(v.ok(), dump(v.diagnostics));
 
     const std::string text = cs::to_toml(r.blueprint);
@@ -371,7 +372,7 @@ TEST_CASE("the validator holds an instance's pin, bindings and panel to their fo
     auto check = [](const std::string& program, const char* code, const char* path) {
         const auto r = cs::parse_toml(with_panels(program));
         REQUIRE_MESSAGE(r.ok(), dump(r.diagnostics));
-        const auto v = cs::validate(r.blueprint);
+        const auto v = cs::validate(caliper_test::format_checks, r.blueprint);
         CAPTURE(program);
         CHECK_MESSAGE(has(v.diagnostics, code, path), dump(v.diagnostics));
     };
@@ -395,7 +396,7 @@ TEST_CASE("the validator holds an instance's pin, bindings and panel to their fo
     // A pin to a piece that the blueprint lacks still validates: the program is refused when it runs.
     const auto r = cs::parse_toml(with_panels("[[program]]\nid = \"p\"\npiece = { name = \"gone\", from = \"inline\" }\n"));
     REQUIRE(r.ok());
-    CHECK(cs::validate(r.blueprint).ok());
+    CHECK(cs::validate(caliper_test::format_checks, r.blueprint).ok());
 }
 
 TEST_CASE("the validator checks each inline piece alone with the codes of pieces") {
@@ -406,7 +407,7 @@ TEST_CASE("the validator checks each inline piece alone with the codes of pieces
         text.replace(at, from.size(), to);
         const auto r = cs::parse_toml(with_panels(text));
         REQUIRE_MESSAGE(r.ok(), dump(r.diagnostics));
-        const auto v = cs::validate(r.blueprint);
+        const auto v = cs::validate(caliper_test::format_checks, r.blueprint);
         CAPTURE(to);
         CHECK_MESSAGE(has(v.diagnostics, code, path), dump(v.diagnostics));
     };
@@ -547,7 +548,7 @@ TEST_CASE("old stage review hashes do not prevent a blueprint from opening") {
     CHECK(parsed.blueprint.provenance.reviewed[0].target == "program:kept");
     CHECK(parsed.blueprint.provenance.reviewed[0].sha256 == hash);
     CHECK(parsed.blueprint.provenance.foreign);
-    const auto checked = cs::validate(parsed.blueprint);
+    const auto checked = cs::validate(caliper_test::format_checks, parsed.blueprint);
     CHECK_MESSAGE(checked.ok(), dump(checked.diagnostics));
     CHECK(cs::to_json(parsed.blueprint).dump().find("stage:") == std::string::npos);
 }

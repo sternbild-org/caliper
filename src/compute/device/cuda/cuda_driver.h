@@ -174,7 +174,7 @@ struct Api {
                                                 const ExternalMemoryBufferDesc* desc);
     CUresult (*cuDestroyExternalMemory)(CUexternalMemory mem);
     // V4 semaphore pipelining: stream-ordered copy + GPU-side signal so the
-    // handoff needs no CPU synchronize (../../runtime/renderer/vulkan_renderer.cpp).
+    // handoff needs no CPU synchronize (../../runtime/renderer/platform/vulkan_renderer_win.cpp).
     CUresult (*cuMemcpyDtoDAsync)(CUdeviceptr dst, CUdeviceptr src,
                                   std::size_t bytes, CUstream stream);             // _v2
     CUresult (*cuImportExternalSemaphore)(CUexternalSemaphore* out,

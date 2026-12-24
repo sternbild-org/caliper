@@ -28,7 +28,7 @@ set(_settings_dir ${CMAKE_SOURCE_DIR}/src/app/builder)
 add_library(caliper_agent_settings STATIC ${_settings_dir}/agent_settings.cpp)
 target_include_directories(caliper_agent_settings PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_agent_settings PUBLIC caliper_blueprint_runtime caliper_builder_session caliper_builder_acp
-    caliper_builder_agent caliper_builder_mcp caliper_cli_setup)
+    caliper_builder_agent caliper_builder_mcp caliper_cli_setup caliper_desktop_settings)
 set_target_properties(caliper_agent_settings PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
     target_compile_options(caliper_agent_settings PRIVATE -Wall -Wextra)
@@ -37,7 +37,7 @@ target_link_libraries(caliper_widget_surface PUBLIC caliper_agent_settings)
 
 if(NOT WIN32)
     add_executable(caliper-agent-settings-shot ${_settings_dir}/agent_settings_shot_main.cpp)
-    target_link_libraries(caliper-agent-settings-shot PRIVATE caliper_widget_surface)
+    target_link_libraries(caliper-agent-settings-shot PRIVATE caliper_widget_surface caliper_cli_setup)
     set_target_properties(caliper-agent-settings-shot PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     caliper_blueprint_runtime_fonts(caliper-agent-settings-shot)
 endif()
@@ -46,7 +46,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_executable(caliper_agent_settings_tests
         ${_settings_dir}/tests/test_main.cpp
         ${_settings_dir}/tests/test_agent_settings.cpp)
-    target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface doctest::doctest
+    target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_agent_settings_tests PRIVATE ${THIRD_PARTY_DIR}/stb
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)

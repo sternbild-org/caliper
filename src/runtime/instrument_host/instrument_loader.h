@@ -111,15 +111,10 @@ std::string workspace_instruments_dir(const std::string& workspace_dir);
 // an instrument's build output, so an instrument's build folder can be named
 // directly. Otherwise, a folder that does not exist included, `dir` as given.
 std::string resolve_instrument_folder(const std::string& dir);
+std::string instrument_library_name(const std::string& stem);
 // CALIPER_INSTRUMENT_PATH split into folders: ';' separates them on Windows and
 // ':' elsewhere. Empty entries are dropped.
 std::vector<std::string> split_instrument_path(const std::string& value);
-inline constexpr char kInstrumentPathSeparator =
-#ifdef _WIN32
-    ';';
-#else
-    ':';
-#endif
 
 // The status in capitals, as the landing screen and the command line write it.
 const char* instrument_status_word(InstrumentStatus s);

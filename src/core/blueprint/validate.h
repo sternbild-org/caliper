@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <core/blueprint/format.h>
+#include <core/blueprint/luau_checks.h>
 #include <core/blueprint/blueprint.h>
 
 namespace caliper_builder::blueprint {
@@ -60,11 +61,11 @@ struct ValidationReport {
     bool ok() const { return !has_errors(diagnostics); }
 };
 
-ValidationReport validate(const Blueprint& blueprint, const SourceResolver& resolver = {});
+ValidationReport validate(const LuauChecks& checks, const Blueprint& blueprint, const SourceResolver& resolver = {});
 
 // Parses a TOML text and, when it parses, validates it, with every diagnostic
 // located in the text.
-ValidationReport check_toml(std::string_view text, const SourceResolver& resolver = {});
+ValidationReport check_toml(const LuauChecks& checks, std::string_view text, const SourceResolver& resolver = {});
 
 const char* to_string(DataKind kind);
 nlohmann::json to_json(const SourceInfo& info);
