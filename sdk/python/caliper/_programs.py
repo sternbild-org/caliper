@@ -44,8 +44,8 @@ colors, operators and programs) keeps to one budget. The checkpoint before a ste
 that step is a pass: N steps after the last one and something due, a program by its ``every`` or
 a view by its own rate. The view calls of a pass step take their snapshots, and its checkpoint
 closes them with one event and runs the programs with one wait. The overhead ``D`` of a pass is
-at least the training thread's own time in its view calls plus the sender thread's time until the
-next pass, and while views are attached the passes keep to ``VIEWS_SHARE`` instead of ``SHARE``,
+at least the training thread's own time in its view calls plus the sender thread's time for what
+the pass gave to it (:meth:`caliper._net_ring.NetRing.sending`), and while views are attached the passes keep to ``VIEWS_SHARE`` instead of ``SHARE``,
 because the viewer's own work on the snapshots costs the run about as much again. While the views' own work in a pass is
 cheap enough that a pass every ``FLOOR_S`` stays inside the share by itself, they get such a pass
 of their own when the cadence is slower (the floor), which the cadence does not count.
