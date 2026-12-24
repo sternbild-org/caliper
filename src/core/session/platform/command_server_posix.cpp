@@ -506,7 +506,7 @@ struct CommandServer::Impl {
 
         CommandInvocation inv;
         inv.id = id;
-        inv.name = name;
+        inv.name = std::string(current_command_name(name));
         inv.args = std::move(args);
         // The origin belongs to the token, not to the request.
         inv.origin = options.origin;

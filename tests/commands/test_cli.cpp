@@ -2,6 +2,31 @@
 #include "cli/platform/tools.h"
 #include "protocol/platform/process.h"
 
+#ifdef CALIPER_WITH_BUILDER
+#include "core/commands/command_table.h"
+
+TEST_CASE("cli: session help and flags come from each command row") {
+    TempDir t("command-help");
+    auto ctx = context(t);
+    for (const auto& d : caliper_builder::command_table()) {
+        CAPTURE(d.name);
+        const auto dot = d.name.find('.');
+        const auto group = d.name.substr(0, dot), verb = d.name.substr(dot + 1);
+        const auto help = run({group.c_str(), verb.c_str(), "--help"}, ctx);
+        REQUIRE(help.code == 0);
+        CHECK(help.out.find(d.summary) != std::string::npos);
+        for (const auto& item : d.args.at("properties").items())
+            CHECK(help.out.find("--" + item.key()) != std::string::npos);
+    }
+    CHECK(run({"instrument", "--help"}, ctx).out.find("list") != std::string::npos);
+    CHECK(run({"instrument", "missing"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--unknown"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--input-json", "[]"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--input-json", "{}", "--include_occupied"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--input-json", R"({"include_occupied":2})"}, ctx).code == 1);
+}
+#endif
+
 TEST_CASE("cli: --allow-control applies to serve, and to the app, dev and shot with --api") {
     CHECK(parse({"serve", "--allow-control"}).allow_control);
     CHECK_FALSE(parse({"serve"}).allow_control);

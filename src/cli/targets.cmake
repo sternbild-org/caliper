@@ -47,12 +47,27 @@ set_target_properties(caliper_new_template PROPERTIES CXX_STANDARD 17 CXX_STANDA
 # build command, setup routines and embedded template.
 add_library(caliper_cli STATIC src/cli/cli_build.cpp src/cli/cli.cpp)
 target_link_libraries(caliper_cli PUBLIC caliper_cli_setup PRIVATE caliper_new_template)
+if(TARGET caliper_builder_mcp)
+    target_sources(caliper_cli PRIVATE src/cli/cli_commands.cpp)
+    # The inline parser in cli.h and the dispatcher must see the same commands.
+    target_compile_definitions(caliper_cli PUBLIC CALIPER_WITH_BUILDER=1)
+    target_link_libraries(caliper_cli PRIVATE caliper_builder_mcp)
+endif()
 if(BUILD_TESTS)
     caliper_module_tests(cli SOURCES
         tests/commands/test_cli.cpp tests/commands/test_instrument_search.cpp
         src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
     target_include_directories(caliper_cli_tests PRIVATE tests)
+    if(TARGET caliper_builder_mcp)
+        target_link_libraries(caliper_cli_tests PRIVATE caliper_builder_commands)
+        if(UNIX)
+            target_sources(caliper_cli_tests PRIVATE
+                tests/commands/platform/test_cli_session_posix.cpp
+                src/agent/mcp/tests/fake_http.cpp)
+            target_link_libraries(caliper_cli_tests PRIVATE caliper_builder_session_host)
+        endif()
+    endif()
     if(UNIX)
         target_sources(caliper_cli_tests PRIVATE
             src/cli/tests/platform/test_cli_posix.cpp

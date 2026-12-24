@@ -97,6 +97,9 @@ The patch commands accept no `x` key. Thus a node drag writes the positions into
 
 ### Caliper CLI
 
+`src/cli/cli_commands.cpp` reads the compiled command rows for the verbs and help.
+It uses the loopback client in `src/agent/mcp/` to send each command and read its events.
+
 `src/cli/cli.h` parses the arguments and declares the commands. `src/cli/cli.cpp` dispatches the commands and implements instrument operations, reports and the hub. Build, setup and demo commands keep their own source files.
 
 ### UI Piece Runtime
@@ -111,7 +114,7 @@ In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The se
 
 The files in `src/core/session/` implement `Session` and its command handlers. `session.cpp` handles lifecycle and journal replay, `session_catalog.cpp` handles catalog and loader commands, and `session_blueprint.cpp` handles open-blueprint and `panel.data` commands. `session_preview.cpp` handles review and stacked previews, while `session_permissions.cpp` handles approvals and policy files. Dedicated handler files cover interventions (`intervene_commands.cpp`), run controls (`run_commands.cpp`), hosted runs (`runner_commands.cpp`), and browser blueprint reads (`panel_data_viewer.cpp`). Additional handler files cover pieces (`piece_commands.cpp`), GPU programs (`program_commands.cpp`), resources (`resource_commands.cpp`), annotations, cameras, cursors, entities, selection, and state.
 
-The file `src/core/commands/command_table.cpp` defines the typed commands. The executable `caliper-builder-command-table` writes `src/core/commands/command_table.json`. [Caliper MCP Commands](../reference/mcp-commands.md) documents every agent-visible command derived from that table.
+The command table in `registry/commands.toml` defines the typed commands. `tools/registry.py` generates the C++ rows in `src/core/commands/command_rows.gen.h` and the JSON table in `src/core/commands/command_table.json`. It also generates the Caliper Py bindings, the Caliper JS types and [Caliper MCP Commands](../reference/mcp-commands.md).
 
 The library in `src/compute/programs/library/` holds shared WGSL modules in `lib/` and built-in pieces in `pieces/`. The modules are `camera`, `colormap`, `easing` and `pick`. Each piece version has a `piece.toml` manifest. The native and WebAssembly builds use `src/compute/programs/programs_text.cmake` for the library.
 
@@ -122,7 +125,7 @@ The library in `src/compute/programs/library/` holds shared WGSL modules in `lib
 | `src/core/text/` | `bound_text.h` | `caliper_builder_text` | Bound text templates (`bound_text.cpp`) |
 | `src/core/operators/` | `operators.h` | `caliper_builder_operators` | Built-in WGSL compute operators (`path.wgsl`, `surface.wgsl`) |
 | `src/core/catalog/` | `catalog.h` | `caliper_builder_catalog` | Source catalog entries, memory providers, tensor samples |
-| `src/core/commands/` | `command_table.h` | `caliper_builder_commands`, `caliper-builder-command-table` | Registry, schema checks, command table, history, queue |
+| `src/core/commands/` | `command_table.h` | `caliper_builder_commands` | Registry, schema checks, command table, history, queue |
 | `src/core/loaders/` | `loader.h` | `caliper_builder_loaders` | DuckDB tabular, native tensor/media, Python subprocess loaders |
 | `src/agent/acp/` | `acp_client.h` | `caliper_builder_acp`, `caliper-acp-harness` | ACP v1 `AcpClient`, JSON-RPC, subprocess wrapper |
 | `src/core/session/` | `session.h` | `caliper_builder_session`, `caliper_builder_session_host`, `caliper-builder-host` | Workspace `Session`, resolver, event ring, command handlers |

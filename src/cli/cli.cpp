@@ -678,6 +678,9 @@ int run_subcommand(const CommandLine& cl, const CliContext& ctx,
                           std::ostream& out, std::ostream& err) {
     using C = CommandLine::Command;
     switch (cl.command) {
+#ifdef CALIPER_WITH_BUILDER
+        case C::Session: return run_command(cl, ctx, out, err);
+#endif
         case C::List: return run_list(cl, ctx, out, err);
         case C::Check: return run_check(cl, ctx, out, err);
         case C::Install: return run_install(cl, ctx, out, err);

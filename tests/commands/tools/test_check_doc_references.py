@@ -79,6 +79,12 @@ class CheckDocReferencesTest(unittest.TestCase):
         problems = chk.check(self.root)
         self.assertTrue(any("unknown command or code `panel.nonexistent`" in p for p in problems), problems)
 
+    def test_cli_verbs_follow_the_command_table(self):
+        self._write("docs/guide.md", "# Guide\n\nRun `caliper panel create`.\n")
+        self.assertEqual(chk.check(self.root), [])
+        self._write("docs/guide.md", "# Guide\n\nRun `caliper panel missing`.\n")
+        self.assertTrue(any("unknown CLI subcommand `caliper panel missing`" in p for p in chk.check(self.root)))
+
     def test_unknown_cli_subcommand_fails(self):
         self._write("docs/guide.md", "# Guide\n\nRun `caliper vanish`.\n")
         problems = chk.check(self.root)

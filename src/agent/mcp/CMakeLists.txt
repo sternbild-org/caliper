@@ -58,7 +58,7 @@ target_link_libraries(caliper_builder_mcp PUBLIC caliper_builder_commands nlohma
                       PRIVATE caliper_programs caliper_app_paths)
 target_compile_features(caliper_builder_mcp PUBLIC cxx_std_17)
 # The layers above include only these headers (tools/boundaries/includes/deps.py).
-set_target_properties(caliper_builder_mcp PROPERTIES PUBLIC_HEADER "loopback_http.h")
+set_target_properties(caliper_builder_mcp PROPERTIES PUBLIC_HEADER "app_client.h;loopback_http.h")
 target_compile_definitions(caliper_builder_mcp PRIVATE CALIPER_MCP_VERSION="0.1.0")
 
 add_executable(caliper-mcp main.cpp)

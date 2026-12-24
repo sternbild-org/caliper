@@ -60,6 +60,7 @@ int main(int argc, char** argv) {
             ctx.data_root =
                 (std::filesystem::path(caliper::app_data_location()) / "data").string();
         }
+        if (cl.command == Command::Session) ctx.api_token_env = std::getenv(caliper_env::kApiToken);
         ctx.instrument_path_env = std::getenv(caliper_env::kInstrumentPath);
         if (cl.command == Command::List)   // the blueprint-based instruments the app would list
             ctx.workspace_dir =

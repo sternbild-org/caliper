@@ -286,6 +286,12 @@ AgentPermissionsRead read_agent_permissions(const std::string& path, long owner)
                     continue;
                 }
                 AgentRule rule{r["agent"].get<std::string>(), r["command"].get<std::string>()};
+                // A rule saved before a rename names the command by its former
+                // name. The key of a rule is the name, or the name, ":" and a target.
+                const std::size_t colon = std::min(rule.command.find(':'), rule.command.size());
+                const std::string_view saved = std::string_view(rule.command).substr(0, colon);
+                if (const std::string_view now = current_command_name(saved); now != saved)
+                    rule.command = std::string(now) + rule.command.substr(colon);
                 if (!valid_rule_agent(rule.agent)) {
                     fault("Ignored " + where + ", whose agent is not an agent id.");
                     continue;

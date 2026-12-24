@@ -1,5 +1,6 @@
 """Unit tests for tools/registry.py."""
 
+import ast
 import contextlib
 import io
 import os
@@ -320,6 +321,19 @@ class VersionsRegistryTest(RegistryFixtureMixin, unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc_bad_flags.returncode, 2)
+
+
+class DocsWorkflowTest(unittest.TestCase):
+    def test_a_change_of_each_registry_output_starts_the_drift_check(self):
+        workflow = (HERE.parent / ".github/workflows/docs.yml").read_text(encoding="utf-8")
+        self.assertIn("- run: python tools/registry.py --check\n", workflow)
+        paths = ast.literal_eval(re.search(r"^    paths: (\[.*?\])$", workflow, re.DOTALL | re.MULTILINE)[1])
+        # In a path filter of GitHub Actions, * stops at a slash and ** does not.
+        filters = [re.compile(re.escape(p).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")) for p in paths]
+        outputs = {target.rel for handler in registry.HANDLERS.values()
+                   for target in (*handler.full_targets, *handler.block_targets)}
+        generators = {f"tools/{path.name}" for path in HERE.glob("registry*.py")}
+        self.assertEqual([p for p in sorted(outputs | generators) if not any(f.fullmatch(p) for f in filters)], [])
 
 
 class DriftDetectionTest(RegistryFixtureMixin, unittest.TestCase):
@@ -1195,12 +1209,13 @@ class RegistriesIndexTest(RegistryFixtureMixin, unittest.TestCase):
             self.assertIn(f"`{rel}`", index)
 
         # Non-existent TOML files must not appear in inline code paths.
-        for absent in ("registry/env.toml", "registry/names.toml", "registry/limits.toml", "registry/codes.toml"):
+        for absent in ("registry/env.toml", "registry/names.toml", "registry/limits.toml", "registry/codes.toml",
+                       "registry/commands.toml"):
             self.assertNotIn(absent, index)
 
         # Existing generated reference pages are listed.
-        self.assertIn("| MCP Commands |", index)
-        self.assertIn("[MCP Command Reference](mcp-commands.md)", index)
+        # The command reference page belongs to registry/commands.toml, which this repo does not stage.
+        self.assertNotIn("mcp-commands.md", index)
         self.assertIn("| Piece Format |", index)
         self.assertIn("[Piece Format Reference](piece-format.md)", index)
         self.assertIn("| Packages and Dependencies |", index)

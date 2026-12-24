@@ -2503,7 +2503,7 @@ TEST_CASE("app session: semantic probe metadata survives native commands") {
     command.args = {{"match", "model.layers.*"}};
     const auto filtered = opened.session->invoke(command);
     REQUIRE(filtered.ok);
-    CHECK(filtered.result.at("points") == json::array({expected[6], expected[7]}));
+    CHECK(filtered.result.at("points") == json::array({expected[7], expected[8]}));
 }
 
 TEST_CASE("app session: the run control reports each applied and each stopped intervention as a run event") {

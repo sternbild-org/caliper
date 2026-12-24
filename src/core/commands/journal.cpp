@@ -1,3 +1,4 @@
+#include <core/commands/command_table.h>
 #include <core/commands/journal.h>
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
@@ -245,7 +246,8 @@ JournalEventParse journal_event_from_json(const json& v) {
     if (!origin) return fail("origin is ui, builder, agent, mcp or api.", "origin");
     e.origin = *origin;
     if (!v["name"].is_string()) return fail("name is a string.", "name");
-    e.name = v["name"].get<std::string>();
+    // A journal written before a rename names the command by its former name, and the replay reads names.
+    e.name = std::string(current_command_name(v["name"].get_ref<const std::string&>()));
     if (!v["args"].is_object()) return fail("args is an object.", "args");
     if (measure_command_value(v["args"])) return fail("args is nested too deeply or too large.", "args");
     e.args = v["args"];
