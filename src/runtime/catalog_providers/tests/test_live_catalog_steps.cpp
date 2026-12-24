@@ -63,7 +63,6 @@ struct Fixture {
     StepHistory history;
     Recorder events;
     std::optional<std::int64_t> run_step;
-    bool finished = false;
     std::shared_ptr<LiveCatalog> catalog;
     std::uint64_t clock = 1;
     Fixture(const std::string& depth = "") {
@@ -75,7 +74,6 @@ struct Fixture {
         o.history = &history;
         o.events = &events;
         o.run_step = [this] { return run_step; };
-        o.run_held = [this] { return finished; };
         o.clock = [this] { return clock; };
         catalog = std::make_shared<LiveCatalog>(o);
     }
@@ -303,24 +301,15 @@ TEST_CASE("an unchanged live series refills a missing history step") {
     kept = f.history.at("act", 1);
     REQUIRE(kept);
     CHECK(kept->second.element(0) == 2);
-    f.history.clear();
-    f.run_step = 2;
-    f.finished = true;
-    series.step.reset();
-    f.catalog->apply(true, "s1", {series});
-    kept = f.history.at("act", 2);
-    REQUIRE(kept);
-    CHECK(kept->second.element(0) == 2);
 }
 
-TEST_CASE("a finished run keeps the stamp of an unchanged series") {
+TEST_CASE("an unchanged series keeps its stamp when the step of the run goes up") {
     Fixture f("history = 2\n");
     const std::vector<float> values{1, 2};
     auto series = frame("act", 1, values, 350);
     series.kind = CALIPER_LIVE_KIND_SERIES;
     f.catalog->apply(true, "s1", {series});
     f.run_step = 400;
-    f.finished = true;
     f.catalog->apply(true, "s1", {series});
     CHECK(f.catalog->step("live:act") == 350);
     const ServedData served = f.catalog->read("live:act", {});
@@ -329,7 +318,7 @@ TEST_CASE("a finished run keeps the stamp of an unchanged series") {
     CHECK(f.history.kept_steps() == std::vector<std::int64_t>{350});
 }
 
-TEST_CASE("a held run does not re-stamp an older unstamped frame") {
+TEST_CASE("an unstamped frame keeps the step of its arrival") {
     for (const std::uint32_t kind : {CALIPER_LIVE_KIND_SERIES, CALIPER_LIVE_KIND_HISTOGRAM}) {
         CAPTURE(kind);
         Fixture f("history = 2\n");
@@ -339,67 +328,12 @@ TEST_CASE("a held run does not re-stamp an older unstamped frame") {
         f.run_step = 350;
         f.catalog->apply(true, "s1", {view});
         f.run_step = 400;
-        f.finished = true;
         f.catalog->apply(true, "s1", {view});
         CHECK(f.catalog->step("live:act") == 350);
         const ServedData served = f.catalog->read("live:act", {});
         REQUIRE(served.error.ok());
         CHECK(served.step == 350);
         CHECK(f.history.kept_steps() == std::vector<std::int64_t>{350});
-    }
-}
-
-TEST_CASE("a held series adds its aligned checkpoint without changing the copy stamp") {
-    Fixture f("history = 2\n");
-    const std::vector<float> values(161, 0.25f);
-    auto series = frame("act", 1, values, 160);
-    series.kind = CALIPER_LIVE_KIND_SERIES;
-    f.catalog->apply(true, "s1", {series});
-    f.run_step = 161;
-    f.finished = true;
-    f.catalog->apply(true, "s1", {series});
-    CHECK(f.catalog->step("live:act") == 160);
-    const ServedData served = f.catalog->read("live:act", {});
-    REQUIRE(served.error.ok());
-    CHECK(served.step == 160);
-    CHECK(f.history.kept_steps() == std::vector<std::int64_t>{160, 161});
-    const auto kept = f.history.at("act", 161);
-    REQUIRE(kept);
-    CHECK(kept->second.element(0) == doctest::Approx(0.25));
-}
-
-TEST_CASE("a delayed full series backfills the held step without re-stamping its copy") {
-    Fixture f("history = 2\n");
-    const std::vector<float> values(400, 0.75f);
-    auto series = frame("act", 1, values, std::nullopt);
-    series.kind = CALIPER_LIVE_KIND_SERIES;
-    f.run_step = 325;
-    f.catalog->apply(true, "s1", {series});
-    f.run_step = 400;
-    f.finished = true;
-    f.catalog->apply(true, "s1", {series});
-    CHECK(f.catalog->step("live:act") == 325);
-    const ServedData served = f.catalog->read("live:act", {});
-    REQUIRE(served.error.ok());
-    CHECK(served.step == 325);
-    const auto kept = f.history.at("act", 400);
-    REQUIRE(kept);
-    CHECK(kept->first == 400);
-    CHECK(kept->second.element(0) == doctest::Approx(0.75));
-}
-
-TEST_CASE("series length does not backfill an unrelated producer-stamped step") {
-    for (const std::int64_t stamp : {325, 401}) {
-        CAPTURE(stamp);
-        Fixture f("history = 2\n");
-        const std::vector<float> values(400, 0.75f);
-        auto series = frame("act", 1, values, stamp);
-        series.kind = CALIPER_LIVE_KIND_SERIES;
-        f.catalog->apply(true, "s1", {series});
-        f.run_step = 400;
-        f.finished = true;
-        f.catalog->apply(true, "s1", {series});
-        CHECK(f.history.window("act", 400, 400).empty());
     }
 }
 
@@ -680,10 +614,8 @@ TEST_CASE("an evaluation source without history reads the newest reply of its ru
     const blueprint::Blueprint& bp = parsed.blueprint;
 
     StepHistory history;
-    bool held_run = false;
     LiveCatalog::Options options;
     options.history = &history;
-    options.run_held = [&] { return held_run; };
     auto catalog = std::make_shared<LiveCatalog>(options);
     DataSources sources;
     sources.set(CatalogKind::live, catalog);
@@ -715,15 +647,12 @@ TEST_CASE("an evaluation source without history reads the newest reply of its ru
     CHECK(panel.tag("accuracy") == 30.0f);
 
     // On pause the run answers at once, at the step it holds.
-    held_run = true;
     run.answer(4);
     CHECK(panel.tag("eval_reply") == 4.0f);
     CHECK(panel.tag("eval_recorded") == 1.0f);
 
     // After the run finished, its views keep their last copies.
-    held_run = false;
     run.train(60);
-    held_run = true;
     run.answer(5);
     run.state.ended = true;
     catalog->apply(true, run.session, {}, run.state);
@@ -803,7 +732,6 @@ TEST_CASE("a series with per-value step stamps keeps each value at its own step 
 
     // When the run finishes at step 10 (after optimizer.step()), the stamped series stays at 0..9.
     f.run_step = 10;
-    f.finished = true;
     f.catalog->apply(true, "s1", {s2});
     CHECK(f.history.window("act", 0, 100).size() == 10);
     CHECK(f.history.window("act", 10, 10).empty());
@@ -970,7 +898,6 @@ TEST_CASE("an instrument opened after the run ended receives the series from its
     Fixture f;
     const std::vector<float> values{5, 4, 3, 2, 1};
     const auto ended = stamped_series("loss", 1, values, {0, 1, 2, 3, 4});
-    f.finished = true;
     f.catalog->apply(true, "run", {ended}, {false, true, {}});
     f.history.configure(series_blueprint("loss", "live:loss", 4096));
     f.catalog->apply(true, "run", {ended}, {false, true, {}});
