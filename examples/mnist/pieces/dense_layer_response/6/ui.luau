@@ -76,8 +76,9 @@ return {
         local cmap = state_typed.str("colormap", "magma")
         local sel_layer = state_typed.str("selected_layer", "conv1")
 
-        if pen and (accepted ~= "" or pen.missing) then
-            draw_status(accepted, pen.updating, pen.missing)
+        local missing = pen ~= nil and pen.missing
+        if missing or accepted ~= "" and (pen or ctx.app_evaluates) then
+            draw_status(accepted, pen ~= nil and pen.updating, missing)
         end
 
         local c1 = pick("eval_conv1")

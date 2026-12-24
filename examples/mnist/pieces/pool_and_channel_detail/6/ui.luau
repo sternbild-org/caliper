@@ -107,8 +107,9 @@ return {
         local sort_mode = state_typed.str("sort_mode", "index")
         local cmap = state_typed.str("colormap", "magma")
 
-        if pen and (accepted ~= "" or pen.missing) then
-            draw_status(accepted, pen.updating, pen.missing)
+        local missing = pen ~= nil and pen.missing
+        if missing or accepted ~= "" and (pen or ctx.app_evaluates) then
+            draw_status(accepted, pen ~= nil and pen.updating, missing)
         end
 
         local p1 = pick("eval_pool1")

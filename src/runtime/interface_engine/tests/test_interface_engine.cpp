@@ -6964,6 +6964,17 @@ TEST_CASE("ui_piece: Draw layer panels state the step of the shown result and ke
         CHECK(shows("No result at this step"));
         CHECK_FALSE(shows("max 2.00"));
         CHECK(reads.count("eval_conv1") == 0);
+        // The page of the app window has no pen, and it shows the step as the app window does.
+        set_evaluation_id(input, "eval_result", accepted, {}, 10);
+        input.props = nlohmann::json::object();
+        input.can_evaluate = false;
+        input.app_evaluates = true;
+        frame();
+        CHECK(shows("Step 10"));
+        CHECK_FALSE(shows("Previous result"));
+        input.app_evaluates = false;
+        frame();
+        CHECK_FALSE(shows("Step 10"));
     }
 }
 
@@ -9366,17 +9377,6 @@ return {
     CHECK_FALSE(panel.tooltip_replayed);
 }
 
-TEST_CASE("ui.disabled in the control chrome restores the style stacks when its body raises") {
-    const std::string src = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        ui.disabled(true, function(): ()
-            local _p: boolean = ui.button("Pause###b", 200, 24)
-            error("boom inside disabled")
-        end)
-    end,
-}
 TEST_CASE("ui.disabled dims a segmented control as each other control") {
     const auto draw = [](const std::string& disabled) {
         return draw_disabled_button(R"luau(
@@ -9400,6 +9400,17 @@ return {
     }
 }
 
+TEST_CASE("ui.disabled in the control chrome restores the style stacks when its body raises") {
+    const std::string src = R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        ui.disabled(true, function(): ()
+            local _p: boolean = ui.button("Pause###b", 200, 24)
+            error("boom inside disabled")
+        end)
+    end,
+}
 )luau";
     const DisabledDraw out = draw_disabled_button(src, true, false);
     CHECK(out.error_card);
