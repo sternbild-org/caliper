@@ -378,7 +378,7 @@ function installRunAgainTrace({ instrument, original }) {
   const drawing = document.querySelector('#drawing');
   const rows = [];
   const resolve = {};
-  const trace = { rows, baseline: null, released: false, images: {}, beforeEvidence: {} };
+  const trace = { rows, baseline: null, released: false, images: {}, beforeEvidence: {}, stepBehind: null };
   for (const name of ['before', 'first', 'replacement', 'finished']) {
     trace[name] = new Promise((done) => { resolve[name] = done; });
   }
@@ -433,6 +433,8 @@ function installRunAgainTrace({ instrument, original }) {
       visible: !drawing.classList.contains('quiet') && document.querySelector('#notice')?.hidden === true,
       disconnected: s.disconnected,
     };
+    if (page.readout?.step !== undefined && page.cursor.latest > page.readout.step)
+      trace.stepBehind ??= { run: page.run, step: page.readout.step, kept: page.cursor.latest };
     const panelRegions = () => Object.values(panels).map((rect) =>
       ({ ...rect, x: rect.x - bounds.x, y: rect.y - bounds.y }));
     // The finish event can precede either panel's publication on both
@@ -591,9 +593,11 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const finished = await traceResult('finished');
     if (!validDraw(finished, next)) throw new Error('The finished run did not submit both Class Separation panels');
     const trace = await page.evaluate((end) => {
-      const { rows, images } = window.caliperRunAgainTrace;
-      return { rows: rows.slice(0, end + 1), images };
+      const { rows, images, stepBehind } = window.caliperRunAgainTrace;
+      return { rows: rows.slice(0, end + 1), images, stepBehind };
     }, replacement.index);
+    if (trace.stepBehind)
+      throw new Error(`The run bar of the page was behind the kept steps: ${JSON.stringify(trace.stepBehind)}`);
     if (extraPage || !trace.images.cover || !trace.images.replacement ||
         !trace.rows.slice(first.index, replacement.index).every(covered) ||
         !await page.evaluate((doc) => doc === document, sameDocument))

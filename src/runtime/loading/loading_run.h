@@ -17,6 +17,9 @@ namespace caliper_host {
 using caliper_builder::RunReadout;
 using caliper_builder::RunSample;
 
+// The newest step of the live views of the attached run, or none before the first step.
+std::optional<std::int64_t> newest_view_step(const caliper_live::Attachment& attachment);
+
 // `demo_state` is the state of a demo run that is not attached: "starting", caliper::kRunNotStarted, "failed", or empty.
 // `failure` is why that run, or the attached run whose stream ended, failed.
 //

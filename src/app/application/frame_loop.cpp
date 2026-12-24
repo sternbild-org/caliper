@@ -159,7 +159,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // core's order: poll, then frame). Never waits on the script. The
         // attachment lasts across every page until Detach, so it is
         // polled on every page, for the catalog's live sources.
-        if (live_.attached()) live_.poll();
+        if (live_.attached()) {
+            live_.poll();
+#if CALIPER_WITH_BUILDER
+            // The poll adds the new steps to the history, and a command of this frame can publish them.
+            if (auto* s = session_->session())
+                if (const auto step = caliper_host::newest_view_step(live_)) s->raise_page_run_step(*step);
+#endif
+        }
         if (autoattach_pid_ > 0 && page_ == AppPage::Landing) autoattach();
         note_live_events();
         note_control_lines();
