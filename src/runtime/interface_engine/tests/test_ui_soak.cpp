@@ -1335,7 +1335,7 @@ TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the wind
     }
 }
 
-TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it stays while its own run reconnects") {
+TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it stays at a new attachment to its own run") {
     struct Piece {
         std::string name, folder;
         std::string run, value;   // the state with the run of the result, and one state of the result
@@ -1395,7 +1395,7 @@ TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it 
             in.run = "first";
             evaluate(app);
             const nlohmann::json result = in.states.at(piece.value);
-            in.run_state = "none";   // the connection is lost and comes back
+            in.run_state = "none";   // a new attachment to the same run, before its script sends its controls
             draw(app);
             in.run_state = piece.scans_in;
             draw(app);
