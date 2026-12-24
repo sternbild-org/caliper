@@ -721,7 +721,8 @@ def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, mo
             model.fc2.bias.add_(torch.arange(10, device=device) / 3)
             checkpoint = tmp_path / "checkpoint.pt"
             checkpoint.write_bytes(_managed.TORCH.state(
-                model, extra={"format": _managed.FORMAT, "step": 8, "finished": True}))
+                model, extra={"format": _managed.FORMAT, "version": _managed.CHECKPOINT_VERSION, "step": 8,
+                              "finished": True}))
             monkeypatch.setenv(_managed.ENV_RESUME, str(checkpoint))
         expected = model(inputs)
 
