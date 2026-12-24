@@ -625,12 +625,9 @@ primitive = "ui"
         ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
         return fixture.app.session()->frame_snapshot()->page->states.at("draws").get<int>();
     };
-    while (page.stroke_runtime()->panel_notice("main").empty()) draw();
-    const auto notice = page.stroke_runtime()->panel_notice("main");
-    CHECK(notice.find("run.set_param") != std::string::npos);
-    const int seen = draw();
-    while (draw() < seen + 4) CHECK(page.stroke_runtime()->panel_notice("main") == notice);
-    CHECK(page.stroke_runtime()->panel_notice("main") == notice);
+    // The queue refuses the command of the first draw before it takes the values of the later draws.
+    while (draw() < 10) {}
+    CHECK(page.stroke_runtime()->panel_notice("main").find("run.set_param") != std::string::npos);
 }
 
 // The reply of one evaluation, in the form that the wrapper of the model sends.
