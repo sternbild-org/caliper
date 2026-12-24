@@ -1396,7 +1396,7 @@ inline constexpr CommandRow kCommandRows[] = {
      false, false, false, true, false, false, CommandEffect::read, JobUse::never, ResourceClaims{}},
     {"capture.frame",
      "Returns the current instrument page as a PNG image.",
-     "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.",
+     "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.",
      {k46_args, 1}, {k46_result, 1}, {}, {k46_examples, 1},
      false, false, true, true, false, true, CommandEffect::read, JobUse::never, ResourceClaims{}},
     {"control.create",

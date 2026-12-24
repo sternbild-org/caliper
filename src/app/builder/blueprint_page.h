@@ -261,7 +261,9 @@ public:
     bool scene_probe(const std::string& panel_id, ScenePanelProbe* probe);
     // The scene panel that holds a drag, else the one under (x, y) in window points; "" for none.
     std::string scene_panel_at(float x, float y) const;
-    // Per-panel cursor and source readiness for the existing frame log.
+    // Per-panel cursor and source readiness for the existing frame log. `held` says that the panel kept its last
+    // body and published no new one. `marked_other_step` says that the panel marks its frame, kept or published,
+    // as one of another step than the step of the cursor.
     std::string source_frame_json() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;
