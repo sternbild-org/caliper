@@ -64,7 +64,7 @@ bool act(BlueprintLiveHost& host, Act a, const std::string& control) {
     // A viewer or a replay can move its local history. A published cursor changes only by command.
     const bool session = host.frame != nullptr;
     if (session ? !host.commands : !host.history) return false;
-    const cb::CursorState now = session ? host.frame->cursor : host.history->cursor();
+    const cb::CursorState now = host.window_cursor();
     const bool kept = session ? !host.frame->kept_steps.empty() : !host.history->kept_steps().empty();
     switch (a) {
         case Act::back:
@@ -138,7 +138,7 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
     }
 
     const bool has_history = host.frame || host.history;
-    const cb::CursorState c = host.frame ? host.frame->cursor : host.history ? host.history->cursor() : cb::CursorState{};
+    const cb::CursorState c = host.window_cursor();
     const bool has_kept = host.frame ? !host.frame->kept_steps.empty() : host.history && !host.history->kept_steps().empty();
     const bool run_paused = host.run_state().state == "paused";
 

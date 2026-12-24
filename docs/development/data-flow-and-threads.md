@@ -264,6 +264,8 @@ A piece reads the state variables, parameter values, resources, picks and cursor
 
 The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
 
+The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
+
 Caliper App and Caliper Web use the same draw order for the status strip, instrument and page cover. Each window checks the source phase of its visible panels in the frame. It also waits for its own GPU uploads and first draw. A panel in a hidden tab does not delay the cover.
 
 The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. The app and browser read them from the same frame.
