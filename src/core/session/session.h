@@ -329,7 +329,6 @@ struct PermissionCodeRules {
 // additional observations of the graph and the window's activity indicator.
 struct EvaluationFrame;
 struct FrameGraph {
-    std::uint64_t epoch = 0;
     std::string run;
     CursorState cursor;
     std::size_t kept_steps = 0;

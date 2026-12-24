@@ -1182,6 +1182,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
     in.live_session = "sess-freshness-1";
     in.live_run_state = "running";
     in.session = session.get();
+    session->history().select_run(in.live_session);
 
     // ---- Case 1: Decision Boundary (limits.every = 5) ----
     open_instrument("decision_boundary");
@@ -1581,6 +1582,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
         // The public view and raw owned view can advance before the pen accepts a role.
         host.reset();
+        in.live_session = "owned-freshness";
         session->history().select_run(in.live_session);
         in.managed_run_id.clear();
         in.managed_run_state.clear();

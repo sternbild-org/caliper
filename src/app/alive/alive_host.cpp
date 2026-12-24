@@ -257,8 +257,6 @@ void AliveHost::reset() {
     prev_attached_ = false;
     saw_producer_alive_in_session_ = false;
     disconnected_in_session_ = false;
-    awaiting_history_epoch_ = false;
-    baseline_history_epoch_ = 0;
     last_steady_now_ns_ = 0;
     last_wall_now_ns_ = 0;
     last_workspace_dir_.clear();
@@ -452,16 +450,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     }
 
     // 2. Launch epoch detection, M27 launch.tsv polling, and GPU program counts.
-    auto snapshot_history_epoch_gate = [&]() {
-        if (frame) {
-            baseline_history_epoch_ = frame->graph->epoch;
-            awaiting_history_epoch_ = frame->graph->last_step.has_value();
-        } else {
-            baseline_history_epoch_ = 0;
-            awaiting_history_epoch_ = false;
-        }
-    };
-
     auto begin_new_run_epoch = [&](bool start_launch_log) {
         if (start_launch_log) {
             launch_log_.note_launch_started(steady_now, backend_label);
@@ -469,7 +457,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
         saw_producer_alive_in_session_ = false;
         disconnected_in_session_ = false;
-        snapshot_history_epoch_gate();
         freshness_.clear();
         tabs_.reset_run_epoch();
         view_stamps_.clear();
@@ -574,7 +561,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         if (disconnected_in_session_) {
             disconnected_in_session_ = false;
             launch_control_baseline_.reset();
-            snapshot_history_epoch_gate();
             freshness_.clear();
             view_stamps_.clear();
             series_history_updates_.clear();
@@ -584,7 +570,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         saw_producer_alive_in_session_ = true;
     }
 
-    // Reconcile run step against StepHistory's live retained steps when in the current epoch,
+    // Reconcile run step against StepHistory's live retained steps of the attached run,
     // keeping status-bar step, transport bar ("Live N"), and panel freshness synchronized.
     bool history_matches_current_run = false;
     if (frame) {
@@ -592,10 +578,8 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         const auto kept = history.last_step;
         const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
             : !in.live_url.empty() ? caliper_live::stream_run(in.live_url, live_session) : live_session;
-        const bool same_run = attached && !attached_run.empty() && history.run == attached_run;
-        // The epoch stays when the attached run is the one that the history already has.
-        if (same_run || history.epoch != baseline_history_epoch_ || !kept) awaiting_history_epoch_ = false;
-        history_matches_current_run = !awaiting_history_epoch_ && (!in.live || same_run);
+        // The name of a run has its session or its managed run, thus the steps of an earlier run do not count.
+        history_matches_current_run = attached && !attached_run.empty() && history.run == attached_run;
         if (attached && producer_alive && history_matches_current_run && kept) {
             if (!has_step || *kept > step) {
                 has_step = true;
