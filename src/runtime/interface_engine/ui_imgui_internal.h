@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/base/thread_role.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
@@ -152,6 +153,39 @@ private:
     unsigned first_ = 0;
     std::map<const ImDrawList*, std::vector<Span>> spans_;
     std::size_t bytes_ = 0;
+};
+
+class UiTextRegions {
+public:
+    struct Window {
+        int id;
+        bool check_vertical_clip;
+    };
+
+    void enter_window(bool scroll);
+    void leave_window(bool scroll);
+    void enter_scroll_table();
+    void leave_scroll_table();
+    Window window() const;
+
+    void begin_plot();
+    void begin_canvas();
+    void begin_scene();
+    int plot() const;
+    int canvas() const;
+    int scene() const;
+
+private:
+    int next() CALIPER_REQUIRES(thread_);
+
+    caliper_host::ThreadRole thread_;
+    int next_region_id_ CALIPER_GUARDED_BY(thread_) = 1;
+    std::vector<int> windows_ CALIPER_GUARDED_BY(thread_){0};
+    int scroll_depth_ CALIPER_GUARDED_BY(thread_) = 0;
+    int table_scroll_depth_ CALIPER_GUARDED_BY(thread_) = 0;
+    int plot_ CALIPER_GUARDED_BY(thread_) = 0;
+    int canvas_ CALIPER_GUARDED_BY(thread_) = 0;
+    int scene_ CALIPER_GUARDED_BY(thread_) = 0;
 };
 
 class ImGuiUiBackend final : public UiBackend {
@@ -1050,13 +1084,7 @@ public:
     bool fallback_y_down_ = false;
 
     std::vector<UiTextItem> text_items_;
-    int next_region_id_ = 1;
-    std::vector<int> window_region_stack_{0};
-    int scroll_depth_ = 0;
-    int table_scroll_depth_ = 0;
-    int plot_region_id_ = 0;
-    int canvas_region_id_ = 0;
-    int scene_region_id_ = 0;
+    UiTextRegions text_regions_;
 
     std::vector<AreaScope> area_stack_;
     std::vector<std::pair<ImGuiWindow*, std::vector<AreaChildEntry>>> area_children_by_parent_;

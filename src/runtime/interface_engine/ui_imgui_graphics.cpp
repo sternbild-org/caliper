@@ -357,7 +357,7 @@ bool ImGuiUiBackend::plot_begin(std::string_view title, const UiPlotOptions& opt
     next_plot_capture_active_ = false;
     plot_input_map_saved_ = false;
     plot_has_pre_pan_limits_ = false;
-    plot_region_id_ = next_region_id_++;
+    text_regions_.begin_plot();
 
     // Snapshot pre-input axis ranges and optionally suppress ImPlot navigation
     // before GetPlotPos() locks setup and runs ImPlot::UpdateInput().
@@ -1321,7 +1321,7 @@ void ImGuiUiBackend::plot_draw_text(
         text.data() + text.size());
     if ((color >> 24) != 0u && font) {
         const ImVec2 sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(), text.data() + text.size());
-        record_text_item(text, x, y, x + sz.x, y + sz.y, cmin, cmax, plot_region_id_, true, true);
+        record_text_item(text, x, y, x + sz.x, y + sz.y, cmin, cmax, text_regions_.plot(), true, true);
     }
     ImPlot::PopPlotClipRect();
 }
@@ -1480,12 +1480,12 @@ ImVec2 ImGuiUiBackend::active_surface_clip_max() const {
 
 int ImGuiUiBackend::active_surface_region_id() const {
     switch (active_surface_kind_) {
-        case ActiveSurfaceKind::Plot: return plot_region_id_;
-        case ActiveSurfaceKind::Scene: return scene_region_id_;
+        case ActiveSurfaceKind::Plot: return text_regions_.plot();
+        case ActiveSurfaceKind::Scene: return text_regions_.scene();
         case ActiveSurfaceKind::Canvas:
         case ActiveSurfaceKind::None:
         default:
-            return canvas_region_id_;
+            return text_regions_.canvas();
     }
 }
 
@@ -1630,7 +1630,7 @@ UiCanvasRect ImGuiUiBackend::open_canvas(std::string_view id, float w, float h, 
     canvas_legacy_mode_ = legacy;
     canvas_vector_finished_ = false;
     canvas_saved_hit_.clear();
-    canvas_region_id_ = next_region_id_++;
+    text_regions_.begin_canvas();
 
     const ImRect clip = canvas_.clip();
     const VectorPointerScreen ptr = make_vector_pointer(rect.Min, last_canvas_input_);
@@ -2212,7 +2212,7 @@ void ImGuiUiBackend::canvas_text(
         shown.data() + shown.size());
     dl->PopClipRect();
     if ((color >> 24) != 0u) {
-        record_text_item(text, x, y, x + sz.x, y + sz.y, clip_min, clip_max, canvas_region_id_, true, false);
+        record_text_item(text, x, y, x + sz.x, y + sz.y, clip_min, clip_max, text_regions_.canvas(), true, false);
     }
 }
 
@@ -3067,7 +3067,7 @@ bool ImGuiUiBackend::scene_begin(
         scene_splitter_active_ = true;
     }
     scene_open_ = true;
-    scene_region_id_ = next_region_id_++;
+    text_regions_.begin_scene();
 
     // Bind VectorSurface to the scene overlay channel (channel 1) in viewport-local pixels.
     last_canvas_input_ = last_scene_input_.canvas;
@@ -3281,7 +3281,7 @@ void ImGuiUiBackend::scene_draw_text(
     if ((color >> 24) != 0u && font) {
         const ImVec2 sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(), text.data() + text.size());
         record_text_item(
-            text, pos.x, pos.y, pos.x + sz.x, pos.y + sz.y, scene_clip_min_, scene_clip_max_, scene_region_id_, true, true);
+            text, pos.x, pos.y, pos.x + sz.x, pos.y + sz.y, scene_clip_min_, scene_clip_max_, text_regions_.scene(), true, true);
     }
 }
 

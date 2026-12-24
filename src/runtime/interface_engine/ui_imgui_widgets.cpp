@@ -131,6 +131,71 @@ bool slider_will_open_temp_input(ImGuiID track_id, ImVec2 track_min, ImVec2 trac
 
 // ---- Layout helpers ---------------------------------------------------------
 
+int UiTextRegions::next() {
+    return next_region_id_++;
+}
+
+void UiTextRegions::enter_window(bool scroll) {
+    thread_.check();
+    windows_.push_back(next());
+    if (scroll)
+        ++scroll_depth_;
+}
+
+void UiTextRegions::leave_window(bool scroll) {
+    thread_.check();
+    if (windows_.size() > 1)
+        windows_.pop_back();
+    if (scroll && scroll_depth_ > 0)
+        --scroll_depth_;
+}
+
+void UiTextRegions::enter_scroll_table() {
+    thread_.check();
+    ++table_scroll_depth_;
+}
+
+void UiTextRegions::leave_scroll_table() {
+    thread_.check();
+    if (table_scroll_depth_ > 0)
+        --table_scroll_depth_;
+}
+
+UiTextRegions::Window UiTextRegions::window() const {
+    thread_.check();
+    return {windows_.back(), scroll_depth_ == 0 && table_scroll_depth_ == 0};
+}
+
+void UiTextRegions::begin_plot() {
+    thread_.check();
+    plot_ = next();
+}
+
+void UiTextRegions::begin_canvas() {
+    thread_.check();
+    canvas_ = next();
+}
+
+void UiTextRegions::begin_scene() {
+    thread_.check();
+    scene_ = next();
+}
+
+int UiTextRegions::plot() const {
+    thread_.check();
+    return plot_;
+}
+
+int UiTextRegions::canvas() const {
+    thread_.check();
+    return canvas_;
+}
+
+int UiTextRegions::scene() const {
+    thread_.check();
+    return scene_;
+}
+
 void ImGuiUiBackend::row_begin() {
     before_item();
     ImGui::BeginGroup();
@@ -258,8 +323,7 @@ void ImGuiUiBackend::draw_field_label_column(
             const float ty = origin.y + std::floor((row_h - sz.y) * 0.5f);
             dl->AddText(font, font_size, ImVec2(origin.x, ty), secondary, shown.data(), shown.data() + shown.size());
             if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && !win->SkipItems) {
-                const int region_id = window_region_stack_.empty() ? 0 : window_region_stack_.back();
-                const bool check_vert = (scroll_depth_ == 0 && table_scroll_depth_ == 0);
+                const auto [region_id, check_vert] = text_regions_.window();
                 record_text_item(
                     shown,
                     origin.x,
@@ -304,8 +368,7 @@ void ImGuiUiBackend::draw_field_value_column(
             const float ty = origin.y + std::floor((row_h - sz.y) * 0.5f);
             dl->AddText(font, font_size, ImVec2(tx, ty), text_col, shown.data(), shown.data() + shown.size());
             if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && !win->SkipItems) {
-                const int region_id = window_region_stack_.empty() ? 0 : window_region_stack_.back();
-                const bool check_vert = (scroll_depth_ == 0 && table_scroll_depth_ == 0);
+                const auto [region_id, check_vert] = text_regions_.window();
                 record_text_item(
                     shown,
                     tx,
@@ -516,8 +579,7 @@ bool ImGuiUiBackend::scroll_begin(std::string_view id, float w, float h) {
         ImGuiWindowFlags_NoBackground);
     body_capture.resume();
     flow_stack_.push_back(FlowScope{false, 0});
-    window_region_stack_.push_back(next_region_id_++);
-    ++scroll_depth_;
+    text_regions_.enter_window(true);
     return vis;
 }
 
@@ -526,10 +588,7 @@ void ImGuiUiBackend::scroll_end() {
     finish_open_canvas_for_imgui();
     if (!flow_stack_.empty())
         flow_stack_.pop_back();
-    if (window_region_stack_.size() > 1)
-        window_region_stack_.pop_back();
-    if (scroll_depth_ > 0)
-        --scroll_depth_;
+    text_regions_.leave_window(true);
     body_capture.pause();
     ImGui::EndChild();
     body_capture.resume();
@@ -668,9 +727,7 @@ bool ImGuiUiBackend::area_begin(
 
     panel_min_ = area_min;
     panel_max_ = area_max;
-    window_region_stack_.push_back(next_region_id_++);
-    if (opts.scroll)
-        ++scroll_depth_;
+    text_regions_.enter_window(opts.scroll);
 
     record_rect_item("area", id_label.empty() ? child_id : id_label, area_min, area_max);
     const ImRect clipped = scope.child_window->ClipRect;
@@ -731,10 +788,7 @@ void ImGuiUiBackend::area_end() {
     panel_max_ = scope.saved_panel_max;
     flow_stack_ = std::move(scope.saved_flow_stack);
     manual_same_line_pending_ = scope.saved_manual_same_line_pending;
-    if (window_region_stack_.size() > 1)
-        window_region_stack_.pop_back();
-    if (scope.scroll && scroll_depth_ > 0)
-        --scroll_depth_;
+    text_regions_.leave_window(scope.scroll);
 
     if (scope.parent_window && scope.child_window) {
         const AreaChildEntry entry{scope.child_window, scope.order, scope.seq};
@@ -814,7 +868,7 @@ bool ImGuiUiBackend::begin_table(std::string_view id, int cols, const UiTableOpt
     if (!open) return false;
     table_stack_.push_back(TableScope{pushed_style, opts.booktabs, table_scroll_y, opts.row_height, cols});
     if (table_scroll_y)
-        ++table_scroll_depth_;
+        text_regions_.enter_scroll_table();
     ++open_table_depth_;
     flow_stack_.push_back(FlowScope{false, 0});
     return true;
@@ -975,8 +1029,8 @@ void ImGuiUiBackend::end_table() {
             ImGui::PopStyleColor(kTableStyleColorCount);
     }
     if (scope.scroll_y) body_capture.resume();
-    if (scope.scroll_y && table_scroll_depth_ > 0)
-        --table_scroll_depth_;
+    if (scope.scroll_y)
+        text_regions_.leave_scroll_table();
     if (!flow_stack_.empty())
         flow_stack_.pop_back();
     --open_table_depth_;
@@ -1213,8 +1267,7 @@ void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool m
             const ImVec2 rmax = ImGui::GetItemRectMax();
             const ImVec2 cmin = dl->GetClipRectMin();
             const ImVec2 cmax = dl->GetClipRectMax();
-            const int region_id = window_region_stack_.empty() ? 0 : window_region_stack_.back();
-            const bool check_vert = (scroll_depth_ == 0 && table_scroll_depth_ == 0);
+            const auto [region_id, check_vert] = text_regions_.window();
             record_text_item(content, rmin.x, rmin.y, rmax.x, rmax.y, cmin, cmax, region_id, check_vert, false);
         }
     }
