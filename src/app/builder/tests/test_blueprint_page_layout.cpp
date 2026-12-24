@@ -495,6 +495,28 @@ TEST_CASE("status bar: it shows what the agent does") {
     caliper_alive::alive_host().reset();
 }
 
+TEST_CASE("status bar: it shows the code of a refused builder change in build mode") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("builder-error-item");
+    write_text_panel(ws, "note");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    float rect[4] = {};
+    const auto draw = [&] { ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); }); };
+    page.builder()->set_build_mode(true);
+    draw();
+    CHECK_FALSE(page.item_rect("status:builder-error", rect));
+
+    CHECK_FALSE(page.builder()->remove_panel("absent"));
+    draw();
+    REQUIRE(page.item_rect("status:builder-error", rect));
+    CHECK(rect[1] >= ImGui::GetIO().DisplaySize.y - sternbild::metric::status_bar);
+    page.builder()->set_build_mode(false);
+    draw();
+    CHECK_FALSE(page.item_rect("status:builder-error", rect));
+}
+
 TEST_CASE("run status: the published frame gives how the run of the runner's list failed") {
     const std::filesystem::path ws = blueprint_test::fresh_dir("run-failure");
     write_instrument(ws, "board", "Board");

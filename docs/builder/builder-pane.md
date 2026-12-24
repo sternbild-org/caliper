@@ -47,7 +47,7 @@ Build mode keeps the page bar, the status bar, the jobs tray and the approval ca
 
 The left column is 17 % of the width (18 % with the chat open). The right column is 21 % (28 % with the chat open). On a small window, the text strip goes first, then the right column, then the left. The canvas keeps its minimum.
 
-The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has no tab before its first save, and then the page bar also shows its title. In build mode, it also shows **Text**, **Undo**, **Redo** and **Save**. **Open in browser**, **Chat** and **Command** appear at the right. At narrow widths, click **More** for the other builder controls. Click **Actions** for the controls at the right. Tooltips show the available shortcuts. The code of the last refused or failed change follows the buttons, with its reason in a tooltip.
+The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has no tab before its first save, and then the page bar also shows its title. In build mode, it also shows **Text**, **Undo**, **Redo** and **Save**. **Open in browser**, **Chat** and **Command** appear at the right. At narrow widths, click **More** for the other builder controls. Click **Actions** for the controls at the right. Tooltips show the available shortcuts. The status bar shows the code of the last refused or failed change, with its reason in a tooltip.
 
 ## Sources
 

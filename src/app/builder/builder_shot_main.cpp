@@ -311,6 +311,7 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
                 sternbild::status_item(text);
                 std::snprintf(text, sizeof text, "%zu programs", open->blueprint.programs.size());
                 sternbild::status_item(text);
+                pane.error_status_item();
             }
         }
         sternbild::status_bar_end();
@@ -486,6 +487,7 @@ int main(int argc, char** argv) {
                               open->blueprint.sources.size());
                 sternbild::status_item(text);
                 if (open->dirty) sternbild::status_item("unsaved");
+                pane.error_status_item();
             }
         }
         sternbild::status_bar_end();

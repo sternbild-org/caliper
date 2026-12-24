@@ -1015,6 +1015,8 @@ struct BlueprintPage::Impl {
                 sternbild::status_item(text);
                 if (layout_locked) sternbild::status_item("layout locked");
                 if (dirty) sternbild::status_item("unsaved");
+                if (building() && builder->error_status_item())
+                    items["status:builder-error"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 if (const std::string note = browser_note(); !note.empty()) sternbild::status_item(note.c_str());
             }
             if (!status_note.empty()) sternbild::status_item(status_note.c_str());
