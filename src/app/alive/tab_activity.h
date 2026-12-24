@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,16 +22,13 @@ struct SourceLossReport {
     std::optional<std::uint32_t> subscription;
 };
 
-struct TabMark {
-    std::string tab_id;
-    bool is_active = false;
-    bool has_unread_data = false;
-    bool has_snapshot_loss = false;
+// What the live sources of one instrument brought in the present run. Each window decides from data_version which data
+// it did not show yet (caliper_ui::TabRow).
+struct TabActivity {
+    std::uint64_t data_version = 0;   // the arrivals after the first look at each source
     std::uint64_t lost_events = 0;
-    std::string loss_tooltip;
+    std::string loss;                 // the lost snapshots as text, empty for none
 };
-
-using TabActivityState = TabMark;
 
 SourceLossReport loss_report_from_snapshot_loss(std::string_view source_key,
                                                 const caliper_live::SnapshotLoss& loss,
@@ -46,7 +42,6 @@ SourceLossReport loss_report_from_snapshot_loss(std::string_view source_key,
 
 class TabActivityTracker {
 public:
-    void set_active_tab(std::string_view tab_id);
     void bind_tab_sources(std::string_view tab_id, std::vector<std::string> source_keys);
 
     void observe_source_revision(std::string_view source_key, std::uint64_t revision);
@@ -54,9 +49,7 @@ public:
     void observe_source_loss(const SourceLossReport& report);
 
     void reset_run_epoch();
-    TabMark mark_for(std::string_view tab_id) const;
-
-    const std::string& active_tab() const { return active_tab_; }
+    TabActivity activity(std::string_view tab_id) const;
     void clear();
 
 private:
@@ -70,20 +63,15 @@ private:
     };
 
     struct TabState {
-        std::set<std::string> bound_sources;
-        std::map<std::string, std::uint64_t, std::less<>> seen_source_revisions;
-        bool has_unread_data = false;
+        std::map<std::string, std::uint64_t, std::less<>> arrivals;   // of each bound source
         std::map<std::string, LossState, std::less<>> losses;
         std::uint64_t lost_events = 0;
-        std::string loss_tooltip;
+        std::string loss;
     };
 
     static bool apply_loss_state(LossState& state, const SourceLossReport& report, std::uint64_t* added_events);
     static void rebuild_loss_summary(TabState& tab);
 
-    TabState& ensure_tab(std::string_view tab_id);
-
-    std::string active_tab_;
     std::map<std::string, TabState, std::less<>> tabs_;
     std::map<std::string, std::uint64_t, std::less<>> source_revisions_;
     std::map<std::string, LossState, std::less<>> source_losses_;

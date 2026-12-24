@@ -112,6 +112,12 @@ void InstrumentActions::act(caliper_ui::TabAction action, const std::string& id,
     }
 }
 
+void InstrumentActions::mark_tabs(AppSession& app) {
+    if (!app.session()) return;
+    const auto shown = app.session()->page_blueprint();
+    tabs.mark(saved_rows(app), shown && shown->dirty ? shown->instrument : std::string());
+}
+
 const LandingScreen::SavedRows* InstrumentActions::saved_rows(AppSession& app) {
     // The tab strip reads the last list, and starts one only while none was
     // ever read: a list per change of the workspace would keep the session's

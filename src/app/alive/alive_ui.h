@@ -6,7 +6,7 @@
 #include "app/alive/heartbeat.h"
 #include "app/alive/load_log.h"
 #include "app/alive/reason_line.h"
-#include "app/alive/tab_activity.h"
+#include "runtime/ui/window_bars.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -36,7 +36,9 @@ ImRect draw_view_freshness_inline(const ViewFreshness& fresh);
 // 3. An instrument tab with the marks of its activity (caliper_ui::draw_tab_marks), and the lost snapshots in a tooltip.
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
-                                const TabMark& mark,
+                                bool selected,
+                                const caliper_ui::TabMarks& marks,
+                                const std::string& loss,
                                 bool* clicked = nullptr);
 
 // 4. Agent presence: 1 px square-cornered status plate when kind != none, colored

@@ -1708,57 +1708,43 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
 // ---- 3. Tab Activity and Lost Snapshots -------------------------------------
 
-TEST_CASE("alive tab activity: unread dots, focus clearing, and persistent #351 snapshot loss") {
+TEST_CASE("alive tab activity: the data version of a tab counts its arrivals, and its #351 snapshot loss persists") {
     TabActivityTracker tracker;
-    tracker.set_active_tab("tab_sep");
-    tracker.bind_tab_sources("tab_sep", {"live:embeddings"});
     tracker.bind_tab_sources("tab_occ", {"live:occlusion_map"});
     tracker.bind_tab_sources("tab_str", {"live:stroke_grid"});
+    const auto version = [&](const char* tab) { return tracker.activity(tab).data_version; };
 
-    // Baseline revisions must NOT trigger unread dots.
-    tracker.observe_source_revision("live:embeddings", 1);
+    // The data that a source has at the first look is no arrival.
     tracker.observe_source_revision("live:occlusion_map", 1);
     tracker.observe_source_revision("live:stroke_grid", 1);
-    CHECK_FALSE(tracker.mark_for("tab_sep").has_unread_data);
-    CHECK_FALSE(tracker.mark_for("tab_occ").has_unread_data);
-    CHECK_FALSE(tracker.mark_for("tab_str").has_unread_data);
+    CHECK(version("tab_occ") == 0);
+    CHECK(version("tab_str") == 0);
+    CHECK(version("tab_none") == 0);
 
-    // Active tab source advance never sets unread dot.
-    tracker.observe_source_revision("live:embeddings", 5);
-    CHECK_FALSE(tracker.mark_for("tab_sep").has_unread_data);
-
-    // Hidden tab source advance sets unread dot.
     tracker.observe_source_revision("live:occlusion_map", 4);
-    CHECK(tracker.mark_for("tab_occ").has_unread_data);
-    CHECK_FALSE(tracker.mark_for("tab_occ").is_active);
+    const auto arrived = version("tab_occ");
+    CHECK(arrived > 0);
+    CHECK(version("tab_str") == 0);
+    tracker.observe_source_revision("live:occlusion_map", 4);
+    CHECK(version("tab_occ") == arrived);
+    tracker.observe_source_revision("live:occlusion_map", 5);
+    CHECK(version("tab_occ") > arrived);
 
-    // Focusing hidden tab clears unread dot immediately.
-    tracker.set_active_tab("tab_occ");
-    CHECK(tracker.mark_for("tab_occ").is_active);
-    CHECK_FALSE(tracker.mark_for("tab_occ").has_unread_data);
-
-    // #351 SnapshotLoss on a bound source formats with humanized name and step (never raw live: or seq N)
-    // and persists across tab switches.
+    // #351 SnapshotLoss on a bound source formats with humanized name and step (never raw live: or seq N).
     caliper_live::SnapshotLoss loss{};
     loss.sub = 2;
     loss.seq = 42;
     tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss, 0, 142));
 
-    TabMark str_mark = tracker.mark_for("tab_str");
-    CHECK(str_mark.has_snapshot_loss);
-    CHECK(str_mark.lost_events == 1);
-    CHECK(str_mark.loss_tooltip == "Snapshots lost on Stroke Grid at step 142");
-    CHECK(str_mark.loss_tooltip.find("seq ") == std::string::npos);
-    CHECK(str_mark.loss_tooltip.find("live:") == std::string::npos);
+    const TabActivity lost = tracker.activity("tab_str");
+    CHECK(lost.lost_events == 1);
+    CHECK(lost.data_version == 0);
+    CHECK(lost.loss == "Snapshots lost on Stroke Grid at step 142");
+    CHECK(lost.loss.find("seq ") == std::string::npos);
+    CHECK(lost.loss.find("live:") == std::string::npos);
     tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss, 0, 143));
-    CHECK(tracker.mark_for("tab_str").lost_events == 1);
-    CHECK(tracker.mark_for("tab_str").loss_tooltip == str_mark.loss_tooltip);
-
-    // Switching focus to tab_str and back away must NOT clear snapshot loss.
-    tracker.set_active_tab("tab_str");
-    CHECK(tracker.mark_for("tab_str").has_snapshot_loss);
-    tracker.set_active_tab("tab_sep");
-    CHECK(tracker.mark_for("tab_str").has_snapshot_loss);
+    CHECK(tracker.activity("tab_str").lost_events == 1);
+    CHECK(tracker.activity("tab_str").loss == lost.loss);
 
     // Explicit dropped_count + step formats honestly without seq N or live:.
     SourceLossReport drop_rep;
@@ -1767,47 +1753,48 @@ TEST_CASE("alive tab activity: unread dots, focus clearing, and persistent #351 
     drop_rep.loss_seq = 9;
     drop_rep.at_step = 148;
     tracker.observe_source_loss(drop_rep);
-    CHECK(tracker.mark_for("tab_occ").has_snapshot_loss);
-    CHECK(tracker.mark_for("tab_occ").lost_events == 3);
-    CHECK(tracker.mark_for("tab_occ").loss_tooltip == "3 snapshots lost on Occlusion Map (step 148)");
+    CHECK(tracker.activity("tab_occ").lost_events == 3);
+    CHECK(tracker.activity("tab_occ").loss == "3 snapshots lost on Occlusion Map (step 148)");
 
     // Singular dropped_count without step, and bare loss without count or step.
     TabActivityTracker fmt_tracker;
     fmt_tracker.bind_tab_sources("t1", {"live:probe_grid"});
     fmt_tracker.bind_tab_sources("t2", {"live:stroke_grid"});
     fmt_tracker.observe_source_loss(loss_report_from_snapshot_loss("live:probe_grid", loss, 1));
-    CHECK(fmt_tracker.mark_for("t1").loss_tooltip == "1 snapshot lost on Probe Grid");
+    CHECK(fmt_tracker.activity("t1").loss == "1 snapshot lost on Probe Grid");
     fmt_tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss));
-    CHECK(fmt_tracker.mark_for("t2").loss_tooltip == "Snapshots lost on Stroke Grid");
+    CHECK(fmt_tracker.activity("t2").loss == "Snapshots lost on Stroke Grid");
 
-    // New run epoch clears unread state and snapshot loss flags.
+    // A new run starts with no arrival and no loss, and its first data is the first look again.
     tracker.reset_run_epoch();
-    CHECK_FALSE(tracker.mark_for("tab_str").has_snapshot_loss);
-    CHECK_FALSE(tracker.mark_for("tab_occ").has_snapshot_loss);
-    CHECK(tracker.mark_for("tab_str").loss_tooltip.empty());
-
-    // Rebinding tab sources prunes unbound loss entries and recomputes unread state.
-    tracker.set_active_tab("tab_sep");
-    tracker.bind_tab_sources("tab_occ", {"live:occlusion_map", "live:aux_map"});
+    CHECK(tracker.activity("tab_str").loss.empty());
+    CHECK(tracker.activity("tab_occ").loss.empty());
+    CHECK(version("tab_occ") == 0);
     tracker.observe_source_revision("live:occlusion_map", 1);
+    CHECK(version("tab_occ") == 0);
+
+    // A tab that gets another source keeps the arrivals of its first one, and the source brings no old data.
     tracker.observe_source_revision("live:aux_map", 1);
+    tracker.observe_source_revision("live:aux_map", 9);
     tracker.observe_source_revision("live:occlusion_map", 7);
+    const auto before = version("tab_occ");
+    CHECK(before > 0);
+    tracker.bind_tab_sources("tab_occ", {"live:occlusion_map", "live:aux_map"});
+    CHECK(version("tab_occ") == before);
 
     SourceLossReport rebind_loss;
     rebind_loss.source_key = "live:occlusion_map";
     rebind_loss.loss_seq = 55;
     rebind_loss.dropped_count = 2;
     tracker.observe_source_loss(rebind_loss);
-    REQUIRE(tracker.mark_for("tab_occ").has_unread_data);
-    REQUIRE(tracker.mark_for("tab_occ").has_snapshot_loss);
+    REQUIRE(tracker.activity("tab_occ").lost_events == 2);
 
-    // Drop live:occlusion_map and keep only untouched live:aux_map -> both unread and loss clear.
+    // The arrivals and the losses of a source go with it.
     tracker.bind_tab_sources("tab_occ", {"live:aux_map"});
-    const TabMark rebound = tracker.mark_for("tab_occ");
-    CHECK_FALSE(rebound.has_unread_data);
-    CHECK_FALSE(rebound.has_snapshot_loss);
+    const TabActivity rebound = tracker.activity("tab_occ");
+    CHECK(rebound.data_version == 0);
     CHECK(rebound.lost_events == 0);
-    CHECK(rebound.loss_tooltip.empty());
+    CHECK(rebound.loss.empty());
 }
 
 // ---- 4. Agent Presence ------------------------------------------------------
@@ -2499,18 +2486,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     const ViewFreshness fresh_ok = fresh_tracker.evaluate("caught_up", wall_now, run_148);
     const ViewFreshness fresh_behind = fresh_tracker.evaluate("behind_view", wall_now, run_148);
 
-    TabMark tab_unread;
-    tab_unread.tab_id = "digit_occ";
-    tab_unread.is_active = false;
-    tab_unread.has_unread_data = true;
-
-    TabMark tab_loss;
-    tab_loss.tab_id = "stroke_ev";
-    tab_loss.is_active = false;
-    tab_loss.has_snapshot_loss = true;
-    tab_loss.lost_events = 3;
-    tab_loss.loss_tooltip = "3 snapshots lost on Stroke Grid (step 142)";
-
     AgentPresenceSnapshot presence;
     presence.kind = AgentActivityKind::waiting_approval;
     presence.agent_title = "Caliper Builder";
@@ -2562,9 +2537,10 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         r_fresh_hdr = draw_view_freshness_in_header(ImGui::GetWindowDrawList(),
                                                     ImRect(ImVec2(400.0f, 10.0f), ImVec2(900.0f, 34.0f)),
                                                     fresh_behind);
-        r_tab1 = draw_instrument_tab_item("tab_occ", "Digit Occlusion", tab_unread, &tab_clicked);
+        r_tab1 = draw_instrument_tab_item("tab_occ", "Digit Occlusion", false, {true, false}, "", &tab_clicked);
         ImGui::SameLine(0.0f, 0.0f);
-        r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", tab_loss);
+        r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", false, {false, true},
+                                          "3 snapshots lost on Stroke Grid (step 142)");
         r_pres = draw_agent_presence(presence);
         r_pill = draw_connection_pill(pill);
         r_log_bar = draw_launch_log(log, now_ns, 640.0f, &r_details_btn, &r_close_btn);
@@ -2809,7 +2785,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.live_pending = true;
     in.producer_alive = false;
     in.tabs = {{"tab_a", bp_a.string()}, {"tab_b", bp_b.string()}};
-    in.active_tab_id = "tab_a";
     {
         caliper_builder::ProgramStatus p1;
         p1.id = "p1";
@@ -2828,7 +2803,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.launch_log().should_show_content_bar());
     CHECK(host.launch_log().stage(LaunchStageKey::gpu_programs).detail == "1 / 2");
 
-    // 2. First step arrives: launch content bar leaves immediately; hidden tab gets unread mark + #351 loss.
+    // 2. First step arrives: launch content bar leaves immediately; a tab counts new data + #351 loss.
     in.steady_now_ns = 13 * kNsPerSec;
     in.wall_now_ns += 3 * kNsPerSec;
     in.app_launch_owns_managed_run = false;
@@ -2852,9 +2827,9 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.heartbeat().run_state == "running");
     CHECK(host.connection().state == ConnectionRouteState::local);
     CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 local");
-    CHECK_FALSE(host_tab_activity("tab_b", false).has_unread_data);
+    CHECK(host_tab_activity("tab_b").data_version == 0);
 
-    // Advance hidden tab's source and report a #351 drop.
+    // Advance the source of the tab and report a #351 drop.
     in.steady_now_ns = 14 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
     in.live_step = 4;
@@ -2864,20 +2839,11 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     };
     host.sync(in);
 
-    const TabMark hidden_mark = host_tab_activity("tab_b", false);
-    CHECK(hidden_mark.has_unread_data);
-    CHECK(hidden_mark.has_snapshot_loss);
-    CHECK(hidden_mark.loss_tooltip.find("2 snapshots lost") != std::string::npos);
-    CHECK(hidden_mark.loss_tooltip.find("step ") == std::string::npos);
-    CHECK(hidden_mark.loss_tooltip.find("99") == std::string::npos);
-
-    // Selecting tab_b clears unread immediately while preserving snapshot loss on the selected tab.
-    in.active_tab_id = "tab_b";
-    host.sync(in);
-    const TabMark selected_loss_mark = host_tab_activity("tab_b", true);
-    CHECK_FALSE(selected_loss_mark.has_unread_data);
-    CHECK(selected_loss_mark.has_snapshot_loss);
-    CHECK(selected_loss_mark.loss_tooltip.find("2 snapshots lost") != std::string::npos);
+    const TabActivity activity = host_tab_activity("tab_b");
+    CHECK(activity.data_version > 0);
+    CHECK(activity.loss.find("2 snapshots lost") != std::string::npos);
+    CHECK(activity.loss.find("step ") == std::string::npos);
+    CHECK(activity.loss.find("99") == std::string::npos);
 
     // Run Again after mnist-1 finished ignores the step and the end state of the dead stream of mnist-1.
     in.steady_now_ns = 15 * kNsPerSec;
@@ -3362,40 +3328,37 @@ bind = { y = "loss" }
     AliveHostFrameInput in;
     in.workspace_dir = tmp.string();
     in.tabs = {{"loss_tab", blueprint.string()}};
-    in.active_tab_id = "loss_tab";
     in.attached = in.producer_alive = true;
     in.live_session = "session-a";
     in.live_views = {ObservedLiveView{"loss", 20, 20, 1, caliper_live::SnapshotLoss{1u, 75u}}};
     host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_unread_data);
-    CHECK(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    CHECK(host.tabs().activity("loss_tab").data_version == 0);
+    CHECK_FALSE(host.tabs().activity("loss_tab").loss.empty());
 
-    in.active_tab_id.clear(); // Home retains the core.
-    host.sync(in);
-    CHECK(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    host.sync(in);   // Home keeps the core, thus the host gets the same input there.
+    CHECK_FALSE(host.tabs().activity("loss_tab").loss.empty());
     CHECK(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
 
     in.attached = in.producer_alive = false;
     in.live_session.clear();
     in.live_views.clear();
     host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    CHECK(host.tabs().activity("loss_tab").loss.empty());
     CHECK_FALSE(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
 
-    in.active_tab_id = "other_tab";
     in.tabs.clear(); // Exercise the preserved binding with no repeat of the tab metadata.
     in.attached = in.producer_alive = true;
     in.live_session = "session-b";
     in.live_views = {ObservedLiveView{"loss", 1, 1, 0, std::nullopt}};
     host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_snapshot_loss);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_unread_data);
+    CHECK(host.tabs().activity("loss_tab").loss.empty());
+    CHECK(host.tabs().activity("loss_tab").data_version == 0);
 
     in.live_views[0].updates = 2;
     in.live_views[0].step = 2;
     host.sync(in);
-    CHECK(host.tabs().mark_for("loss_tab").has_unread_data);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    CHECK(host.tabs().activity("loss_tab").data_version > 0);
+    CHECK(host.tabs().activity("loss_tab").loss.empty());
     fs::remove_all(tmp);
 }
 
@@ -3419,7 +3382,6 @@ bind = { y = "scan" }
     in.workspace_dir = (tmp / ".").u8string();
     // Share the saved text and mtime to exercise the instrument identity in the cache.
     in.tabs = {{"scan_a", blueprint.string()}, {"scan_b", blueprint.string()}};
-    in.active_tab_id = "other";
     in.attached = in.producer_alive = true;
     in.live_session = "scan-session";
     const auto wire = [&](const std::string& tab) {
@@ -3431,32 +3393,32 @@ bind = { y = "scan" }
     in.live_views = {ObservedLiveView{a, 1, 9, 0, std::nullopt},
                      ObservedLiveView{b, 1, 9, 0, std::nullopt}};
     host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("scan_a").has_unread_data);
-    CHECK_FALSE(host.tabs().mark_for("scan_b").has_unread_data);
+    CHECK(host.tabs().activity("scan_a").data_version == 0);
+    CHECK(host.tabs().activity("scan_b").data_version == 0);
 
     SUBCASE("First tab receives a revision and second tab receives the loss") {
         in.live_views = {ObservedLiveView{a, 2, 10, 0, std::nullopt}};
         host.sync(in);
-        CHECK(host.tabs().mark_for("scan_a").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_b").has_unread_data);
+        CHECK(host.tabs().activity("scan_a").data_version > 0);
+        CHECK(host.tabs().activity("scan_b").data_version == 0);
 
         in.live_views = {ObservedLiveView{b, 1, 9, 1, caliper_live::SnapshotLoss{1u, 75u}}};
         host.sync(in);
-        CHECK_FALSE(host.tabs().mark_for("scan_b").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_a").has_snapshot_loss);
-        CHECK(host.tabs().mark_for("scan_b").has_snapshot_loss);
+        CHECK(host.tabs().activity("scan_b").data_version == 0);
+        CHECK(host.tabs().activity("scan_a").loss.empty());
+        CHECK_FALSE(host.tabs().activity("scan_b").loss.empty());
     }
     SUBCASE("Second tab receives a revision and first tab receives the loss") {
         in.live_views = {ObservedLiveView{b, 2, 10, 0, std::nullopt}};
         host.sync(in);
-        CHECK(host.tabs().mark_for("scan_b").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_a").has_unread_data);
+        CHECK(host.tabs().activity("scan_b").data_version > 0);
+        CHECK(host.tabs().activity("scan_a").data_version == 0);
 
         in.live_views = {ObservedLiveView{a, 1, 9, 1, caliper_live::SnapshotLoss{1u, 75u}}};
         host.sync(in);
-        CHECK_FALSE(host.tabs().mark_for("scan_a").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_b").has_snapshot_loss);
-        CHECK(host.tabs().mark_for("scan_a").has_snapshot_loss);
+        CHECK(host.tabs().activity("scan_a").data_version == 0);
+        CHECK(host.tabs().activity("scan_b").loss.empty());
+        CHECK_FALSE(host.tabs().activity("scan_a").loss.empty());
     }
     fs::remove_all(tmp);
 }

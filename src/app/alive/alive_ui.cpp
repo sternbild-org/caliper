@@ -814,7 +814,9 @@ ImRect draw_view_freshness_inline(const ViewFreshness& fresh) {
 
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
-                                const TabMark& mark,
+                                bool selected,
+                                const caliper_ui::TabMarks& marks,
+                                const std::string& loss,
                                 bool* clicked) {
     if (clicked) *clicked = false;
     ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -824,7 +826,6 @@ ImRect draw_instrument_tab_item(const char* id,
     const std::string_view text = label ? std::string_view(label) : std::string_view();
     const MeasuredText mt = measure_text(sternbild::fonts().ui, sternbild::font_size::ui_small, text);
 
-    const caliper_ui::TabMarks marks{!mark.is_active && mark.has_unread_data, mark.has_snapshot_loss};
     const float marks_w = caliper_ui::tab_marks_width(marks);
     const float pad_x = std::round(10.0f * scale);
     const float height = std::floor(std::max(mt.size.y + std::round(8.0f * scale),
@@ -845,11 +846,11 @@ ImRect draw_instrument_tab_item(const char* id,
     if (clicked) *clicked = pressed;
 
     ImDrawList* dl = window->DrawList;
-    const ImU32 bg = mark.is_active ? sternbild::col::selection_surface
+    const ImU32 bg = selected ? sternbild::col::selection_surface
                                     : (hovered ? sternbild::col::plate_hover : sternbild::col::ground);
     dl->AddRectFilled(bb.Min, bb.Max, styled_col(bg));
 
-    if (mark.is_active) {
+    if (selected) {
         sternbild::rule_h(dl, bb.Min.x, bb.Max.x, bb.Min.y, styled_col(sternbild::col::selection_mark));
         sternbild::rule_h(dl, bb.Min.x, bb.Max.x, bb.Min.y + 1.0f, styled_col(sternbild::col::selection_mark));
         sternbild::rule_v(dl, bb.Max.x - 1.0f, bb.Min.y, bb.Max.y, styled_col(sternbild::col::rule));
@@ -858,15 +859,13 @@ ImRect draw_instrument_tab_item(const char* id,
         sternbild::rule_v(dl, bb.Max.x - 1.0f, bb.Min.y, bb.Max.y, styled_col(sternbild::col::rule_faint));
     }
 
-    const ImU32 label_col = (mark.is_active || hovered) ? sternbild::col::parchment : sternbild::col::secondary;
+    const ImU32 label_col = (selected || hovered) ? sternbild::col::parchment : sternbild::col::secondary;
     const float label_x = bb.Min.x + pad_x;
     draw_text_sv(dl, mt.font, mt.font_size, ImVec2(label_x, bb.Min.y + text_y_off), label_col, text);
 
     caliper_ui::draw_tab_marks(dl, bb, label_x + mt.size.x, marks);
 
-    if (mark.has_snapshot_loss && !mark.loss_tooltip.empty()) {
-        draw_tooltip_text(mark.loss_tooltip, sternbild::col::warning, false);
-    }
+    if (!loss.empty()) draw_tooltip_text(loss, sternbild::col::warning, false);
     return bb;
 }
 

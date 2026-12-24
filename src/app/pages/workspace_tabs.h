@@ -5,6 +5,7 @@
 #include "app/pages/landing_screen.h"
 #include "runtime/ui/window_bars.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,15 +17,15 @@ struct BuiltInDemo;
 class ProjectTabs {
 public:
     void refresh(const InstrumentLoader& loader, const BuiltInDemo* demo);
-    // The row, when the project has an instrument. `rows` are the marks of the saved instruments (original, read-only),
-    // null while they load. `current_dirty`: the open instrument has unsaved changes, the only one that can have them.
-    caliper_ui::TabRowRequest draw(const std::string& current, bool busy, caliper_ui::BarItems& items,
-                                   const LandingScreen::SavedRows* rows, bool current_dirty, bool new_instrument);
+    // Reads the marks of this frame. `rows` has the saved instruments (original, read-only), null while they load.
+    // `unsaved` is the open instrument when it has unsaved changes, the only one that can have them, else "".
+    void mark(const LandingScreen::SavedRows* rows, const std::string& unsaved);
+    // The instruments, as the row shows them.
+    const std::vector<caliper_builder::PageTab>& list() const { return tabs_; }
+    // The row, when the project has an instrument.
+    caliper_ui::TabRowRequest draw(const std::string& current, bool busy, caliper_ui::BarItems& items, bool new_instrument);
     // Whether the project has no saved instrument, so its page says so.
     bool empty() const { return tabs_.empty(); }
-    // The first tab that opens, "" for none: the one a project opens on when
-    // its session had none open.
-    std::string first_available() const;
     // The marks of a tab as the last draw showed them (the hidden input driver's `tab marks`).
     std::string marks(const std::string& id) const { return row_.marks(id); }
     const std::string& hovered_item() const { return row_.hovered_item(); }
@@ -39,7 +40,8 @@ public:
     std::string ids() const;
 
 private:
-    std::vector<caliper_ui::WindowTab> tabs_;
+    std::vector<caliper_builder::PageTab> tabs_;
+    std::set<std::string> read_only_;
     caliper_ui::TabRow row_;
     bool refreshed_ = false;
 };

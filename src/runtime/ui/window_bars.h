@@ -5,12 +5,15 @@
 // request of the draw, and the caller runs it. A caller draws only the actions that it can run.
 
 #include "runtime/ui/sternbild_theme.h"
+#include <core/session/page_tab.h>
 
 #include <imgui_internal.h>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -18,17 +21,6 @@ namespace caliper_ui {
 
 // The controls that this frame drew, by name.
 using BarItems = std::map<std::string, ImRect>;
-
-struct WindowTab {
-    std::string id, name;
-    std::string refusal;       // why the instrument does not open, for a tab that is not available
-    bool available = true;
-    bool original = false;     // a bundled original, which its tooltip says
-    bool read_only = false;    // no Rename and no Remove
-    bool unsaved = false;
-    bool unread = false;       // data arrived that this window did not show yet
-    std::string loss;          // the snapshots that the tab lost, for its tooltip, empty when it lost none
-};
 
 // The marks after the name of a tab: a dot for data that the window did not show yet, a diamond for lost snapshots.
 struct TabMarks {
@@ -41,11 +33,12 @@ void draw_tab_marks(ImDrawList* dl, const ImRect& tab, float label_end_x, const 
 enum class TabAction { open_copy, duplicate, rename, remove };
 
 struct TabRowInput {
-    const std::vector<WindowTab>& tabs;
+    const std::vector<caliper_builder::PageTab>& tabs;
     const std::string& current;
     bool busy = false;               // a change of the instrument runs: no tab takes a press
     bool file_actions = false;       // the menu of a tab
     bool new_instrument = false;     // the plus at the end of the row
+    const std::set<std::string>* read_only = nullptr;   // the instruments whose menu has no Rename and no Remove
 };
 
 struct TabRowRequest {
@@ -56,7 +49,8 @@ struct TabRowRequest {
 };
 
 // One tab for each instrument, as the tab rows of VS Code, JetBrains and Chrome. The row keeps the selection that ImGui
-// shows equal to the current tab.
+// shows equal to the current tab, and the data that its window showed of each instrument. A dot marks a tab whose data
+// is newer. The first draw of a tab takes its data as shown, thus only a later arrival gives a dot.
 class TabRow {
 public:
     TabRowRequest draw(const TabRowInput& input, BarItems& items);
@@ -69,6 +63,7 @@ public:
 
 private:
     std::map<std::string, std::string> marks_;
+    std::map<std::string, std::uint64_t> shown_data_;   // PageTab::data_version, by instrument
     std::vector<std::string> last_ids_;
     std::string last_current_, hovered_item_;
     bool layout_pending_ = false;

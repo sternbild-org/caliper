@@ -15,11 +15,10 @@ void ProjectTabs::refresh(const InstrumentLoader& loader, const BuiltInDemo* dem
         const auto& entry = loader.at(i);
         const auto id = loader.saved_id(entry);
         if (id.empty()) continue;
-        caliper_ui::WindowTab tab;
+        caliper_builder::PageTab tab;
         tab.id = id;
         tab.name = entry.manifest.name;
-        tab.refusal = entry.status_text;
-        tab.available = entry.status == InstrumentStatus::Ready || entry.status == InstrumentStatus::Active;
+        if (entry.status != InstrumentStatus::Ready && entry.status != InstrumentStatus::Active) tab.refusal = entry.status_text;
         tabs_.push_back(std::move(tab));
     }
     if (demo) {
@@ -29,27 +28,24 @@ void ProjectTabs::refresh(const InstrumentLoader& loader, const BuiltInDemo* dem
     }
 }
 
-caliper_ui::TabRowRequest ProjectTabs::draw(const std::string& current, bool busy, caliper_ui::BarItems& items,
-                                            const LandingScreen::SavedRows* rows, bool current_dirty, bool new_instrument) {
+void ProjectTabs::mark(const LandingScreen::SavedRows* rows, const std::string& unsaved) {
+    read_only_.clear();
     for (auto& tab : tabs_) {
-        const bool selected = tab.id == current;
         const auto row = rows ? rows->find(tab.id) : LandingScreen::SavedRows::const_iterator{};
         const bool listed = rows && row != rows->end();
         tab.original = listed && row->second.original;
-        tab.read_only = listed && row->second.read_only;
-        tab.unsaved = selected && current_dirty;
-        const auto activity = caliper_alive::host_tab_activity(tab.id, selected);
-        tab.unread = activity.has_unread_data;
-        tab.loss = activity.loss_tooltip;
+        if (listed && row->second.read_only) read_only_.insert(tab.id);
+        tab.unsaved = !unsaved.empty() && tab.id == unsaved;
+        auto activity = caliper_alive::host_tab_activity(tab.id);
+        tab.data_version = activity.data_version;
+        tab.loss = std::move(activity.loss);
     }
-    refreshed_ = false;
-    return row_.draw({tabs_, current, busy, /*file_actions=*/true, new_instrument}, items);
 }
 
-std::string ProjectTabs::first_available() const {
-    for (const auto& tab : tabs_)
-        if (tab.available) return tab.id;
-    return {};
+caliper_ui::TabRowRequest ProjectTabs::draw(const std::string& current, bool busy, caliper_ui::BarItems& items,
+                                            bool new_instrument) {
+    refreshed_ = false;
+    return row_.draw({tabs_, current, busy, /*file_actions=*/true, new_instrument, &read_only_}, items);
 }
 
 bool ProjectTabs::has(const std::string& id) const {
@@ -57,7 +53,7 @@ bool ProjectTabs::has(const std::string& id) const {
 }
 
 bool ProjectTabs::available(const std::string& id) const {
-    return std::any_of(tabs_.begin(), tabs_.end(), [&](const auto& tab) { return tab.id == id && tab.available; });
+    return std::any_of(tabs_.begin(), tabs_.end(), [&](const auto& tab) { return tab.id == id && tab.opens(); });
 }
 
 std::string ProjectTabs::ids() const {

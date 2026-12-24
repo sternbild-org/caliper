@@ -100,10 +100,9 @@ struct AliveHostFrameInput {
     // ("owned:<52-hex>", "<key>", or "") when live == nullptr (headless unit tests).
     std::map<std::string, caliper_live::RunControls::EvalDispatch> in_flight_eval_requests;
 
-    // Session, open tabs, GPU programs, and side chat.
+    // Session, the tabs of its project, GPU programs, and side chat.
     caliper_builder::Session* session = nullptr;
     std::vector<AliveTabSpec> tabs;
-    std::string active_tab_id;
     std::vector<caliper_builder::ProgramStatus> program_statuses;
     // The session can receive approvals before the first chat opens.
     const caliper_host::ChatReadout* side_chat = nullptr;
@@ -133,7 +132,6 @@ public:
     const FreshnessTracker& freshness() const { return freshness_; }
     const TabActivityTracker& tabs() const { return tabs_; }
 
-    TabMark tab_mark(std::string_view tab_id, bool is_selected) const;
     std::optional<PanelHeaderFreshness> panel_header_freshness(std::string_view panel_id) const;
 
     // The run and the connection, then the agent when `with_agent` is true, for the status bar of this frame.
@@ -198,7 +196,7 @@ AliveHost& alive_host();
 void set_host_build_mode(bool build_mode);
 std::vector<caliper_ui::StatusItem> host_alive_status_items(bool with_agent);
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
-TabMark host_tab_activity(std::string_view tab_id, bool is_selected);
+TabActivity host_tab_activity(std::string_view tab_id);
 
 }  // namespace caliper_alive
 
@@ -206,24 +204,15 @@ TabMark host_tab_activity(std::string_view tab_id, bool is_selected);
 
 namespace caliper_alive {
 
-struct TabMark {
-    std::string tab_id;
-    bool is_active = false;
-    bool has_unread_data = false;
-    bool has_snapshot_loss = false;
-    std::uint64_t lost_events = 0;
-    std::string loss_tooltip;
+struct TabActivity {
+    std::uint64_t data_version = 0;
+    std::string loss;
 };
 
 inline void set_host_build_mode(bool) {}
 inline std::vector<caliper_ui::StatusItem> host_alive_status_items(bool) { return {}; }
 inline void draw_host_launch_log_overlay(const ImRect&, std::map<std::string, ImRect>* = nullptr) {}
-inline TabMark host_tab_activity(std::string_view tab_id, bool is_selected) {
-    TabMark mark;
-    mark.tab_id = std::string(tab_id);
-    mark.is_active = is_selected;
-    return mark;
-}
+inline TabActivity host_tab_activity(std::string_view) { return {}; }
 
 }  // namespace caliper_alive
 

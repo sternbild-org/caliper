@@ -11,6 +11,8 @@
 
 namespace caliper_ui {
 
+using caliper_builder::PageTab;
+
 namespace {
 
 constexpr const char* kOriginalNote = "Original. Make a copy to rename or remove it.";
@@ -41,7 +43,7 @@ void loss_tooltip(const std::string& loss) {
 
 // The menu of a tab. Each item opens a dialog or asks first, thus each ends with an ellipsis, and Remove stands apart
 // (macOS menus: Finder, Xcode).
-void draw_tab_menu(const WindowTab& tab, TabRowRequest& request, BarItems& items) {
+void draw_tab_menu(const PageTab& tab, bool read_only, TabRowRequest& request, BarItems& items) {
     const auto item = [&](const char* text, const char* name, TabAction action) {
         const std::string control = std::string("tab-menu:") + name;
         if (ControlPress::item(control, text, [](auto id) { return ImGui::MenuItem(id); })) {
@@ -52,7 +54,7 @@ void draw_tab_menu(const WindowTab& tab, TabRowRequest& request, BarItems& items
     };
     item("Open as Copy\xe2\x80\xa6", "open-copy", TabAction::open_copy);
     item("Duplicate\xe2\x80\xa6", "duplicate", TabAction::duplicate);
-    if (!tab.read_only) {
+    if (!read_only) {
         item("Rename\xe2\x80\xa6", "rename", TabAction::rename);
         ImGui::Separator();
         item("Remove\xe2\x80\xa6", "remove", TabAction::remove);
@@ -99,6 +101,7 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
     // and Xcode show a single editor tab, thus the plus is always at hand.
     if (in.tabs.empty()) {
         last_ids_.clear();
+        shown_data_.clear();
         return {};
     }
     TabRowRequest request;
@@ -109,7 +112,7 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
     // current tab after it.
     bool menu_click = false;
     const bool order_changed = !std::equal(in.tabs.begin(), in.tabs.end(), last_ids_.begin(), last_ids_.end(),
-                                           [](const WindowTab& tab, const std::string& id) { return tab.id == id; });
+                                           [](const PageTab& tab, const std::string& id) { return tab.id == id; });
     if (order_changed || in.current != last_current_) sync_selection_ = true;
     last_current_ = in.current;
     sternbild::control_bar_begin();
@@ -125,15 +128,23 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
             auto* bar = ImGui::GetCurrentContext()->CurrentTabBar;
             while (!bar->Tabs.empty()) ImGui::TabBarRemoveTab(bar, bar->Tabs.back().ID);
             last_ids_.clear();
-            for (const auto& tab : in.tabs) last_ids_.push_back(tab.id);
+            std::map<std::string, std::uint64_t> shown_data;
+            for (const auto& tab : in.tabs) {
+                last_ids_.push_back(tab.id);
+                if (const auto it = shown_data_.find(tab.id); it != shown_data_.end()) shown_data.insert(*it);
+            }
+            shown_data_ = std::move(shown_data);
         }
         for (const auto& tab : in.tabs) {
             const bool selected = tab.id == in.current;
-            const bool enabled = tab.available && !in.busy;
+            const bool enabled = tab.opens() && !in.busy;
             std::string marks = tab.original ? "Original" : "";
             if (tab.unsaved) marks += marks.empty() ? "unsaved" : " \xc2\xb7 unsaved";
             marks_[tab.id] = marks;
-            const TabMarks shown{!selected && tab.unread, !tab.loss.empty()};
+            // A lower version belongs to a new run.
+            std::uint64_t& shown_data = shown_data_.try_emplace(tab.id, tab.data_version).first->second;
+            if (selected || tab.data_version < shown_data) shown_data = tab.data_version;
+            const TabMarks shown{tab.data_version > shown_data, !tab.loss.empty()};
             // The marks draw over spaces after the name. ImGui measures the name with them.
             const std::string label = tab.name + (shown.unread && shown.loss ? "     " : shown.any() ? "   " : "") +
                                       "###project-tab-" + tab.id;
@@ -159,13 +170,13 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
                 items["tab:" + tab.id] = rect;
                 if (selected) items["selected-tab:" + tab.id] = rect;
             }
-            sternbild::item_help(nullptr, !tab.available ? tab.refusal.c_str() : tab.original ? kOriginalNote : nullptr);
-            if (tab.available) loss_tooltip(tab.loss);
+            sternbild::item_help(nullptr, !tab.opens() ? tab.refusal.c_str() : tab.original ? kOriginalNote : nullptr);
+            if (tab.opens()) loss_tooltip(tab.loss);
             if (in.file_actions) {
                 ImGui::PushID(tab.id.c_str());
                 if (pressed("tab-actions:" + tab.id, false, enabled)) ImGui::OpenPopup("##tab_menu");
                 if (enabled && ImGui::BeginPopupContextItem("##tab_menu")) {
-                    draw_tab_menu(tab, request, items);
+                    draw_tab_menu(tab, in.read_only && in.read_only->count(tab.id), request, items);
                     ImGui::EndPopup();
                 }
                 ImGui::PopID();

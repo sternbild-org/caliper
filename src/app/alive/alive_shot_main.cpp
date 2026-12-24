@@ -2,6 +2,7 @@
 // live-interface and launch-log scenarios in Sternbild workstation chrome.
 // Opens zero visible windows and writes PNGs atomically.
 #include "app/alive/alive_ui.h"
+#include "app/alive/tab_activity.h"
 
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "core/stores/export_service.h"
@@ -411,12 +412,19 @@ AgentPresenceSnapshot make_agent_idle() {
     return summarize_agent_presence(hdr, {});
 }
 
+struct ShellTab {
+    std::string id, name;
+    bool selected = false;
+    caliper_ui::TabMarks marks = {};
+    std::string loss = {};
+};
+
 struct ShellConfig {
     const AgentPresenceSnapshot* status_presence = nullptr;
     const HeartbeatSnapshot* status_heartbeat = nullptr;
     bool status_has_launch_log = false;
     const ConnectionPillModel* status_pill = nullptr;
-    std::vector<std::pair<std::string, TabMark>> tabs;
+    std::vector<ShellTab> tabs;
     std::vector<ImRect>* out_tab_rects = nullptr;
     std::vector<std::string>* visible_labels = nullptr;
 };
@@ -456,10 +464,10 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
     ImGui::SetCursorPosY(tab_top);
     for (std::size_t i = 0; i < cfg.tabs.size(); ++i) {
         if (i > 0) ImGui::SameLine(0.0f, 0.0f);
-        const std::string id = "tab_" + cfg.tabs[i].second.tab_id;
-        const ImRect r = draw_instrument_tab_item(id.c_str(), cfg.tabs[i].first.c_str(), cfg.tabs[i].second);
+        const ShellTab& tab = cfg.tabs[i];
+        const ImRect r = draw_instrument_tab_item(("tab_" + tab.id).c_str(), tab.name.c_str(), tab.selected, tab.marks, tab.loss);
         if (cfg.out_tab_rects) cfg.out_tab_rects->push_back(r);
-        record_label(cfg.visible_labels, cfg.tabs[i].first);
+        record_label(cfg.visible_labels, tab.name);
     }
     sternbild::control_bar_end();
 
@@ -492,16 +500,11 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
     return ImRect(ImVec2(canvas_area.Min.x, top_y), ImVec2(canvas_area.Max.x, bot_y));
 }
 
-std::vector<std::pair<std::string, TabMark>> default_clean_tabs() {
-    TabActivityTracker tracker;
-    tracker.set_active_tab("class_sep");
-    tracker.bind_tab_sources("class_sep", {"live:embeddings"});
-    tracker.bind_tab_sources("digit_occ", {"live:occlusion_map"});
-    tracker.bind_tab_sources("stroke_ev", {"live:stroke_grid"});
+std::vector<ShellTab> default_clean_tabs() {
     return {
-        {"Class Separation", tracker.mark_for("class_sep")},
-        {"Digit Occlusion", tracker.mark_for("digit_occ")},
-        {"Stroke Evidence", tracker.mark_for("stroke_ev")},
+        {"class_sep", "Class Separation", true},
+        {"digit_occ", "Digit Occlusion"},
+        {"stroke_ev", "Stroke Evidence"},
     };
 }
 
@@ -689,7 +692,6 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
     const ConnectionPillModel pill = make_local_metal_pill();
 
     TabActivityTracker tracker;
-    tracker.set_active_tab("class_sep");
     tracker.bind_tab_sources("class_sep", {"live:embeddings"});
     tracker.bind_tab_sources("digit_occ", {"live:occlusion_map"});
     tracker.bind_tab_sources("stroke_ev", {"live:stroke_grid"});
@@ -697,7 +699,7 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
     tracker.observe_source_revision("live:embeddings", 10);
     tracker.observe_source_revision("live:occlusion_map", 10);
     tracker.observe_source_revision("live:stroke_grid", 10);
-    // Advance hidden Digit Occlusion tab -> unread teal dot.
+    // Digit Occlusion does not show and gets new data -> unread teal dot.
     tracker.observe_source_revision("live:occlusion_map", 14);
     // Report real #351 snapshot loss on hidden Stroke Evidence tab with count and step.
     caliper_live::SnapshotLoss loss{};
@@ -705,20 +707,17 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
     loss.seq = 42;
     tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss, 3, 142));
 
-    const TabMark m_sep = tracker.mark_for("class_sep");
-    const TabMark m_occ = tracker.mark_for("digit_occ");
-    const TabMark m_str = tracker.mark_for("stroke_ev");
-    record_label(labels, m_str.loss_tooltip);
+    const std::string lost = tracker.activity("stroke_ev").loss;
+    record_label(labels, lost);
 
     std::vector<ImRect> tab_rects;
     ShellConfig shell;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
-    shell.tabs = {
-        {"Class Separation", m_sep},
-        {"Digit Occlusion", m_occ},
-        {"Stroke Evidence", m_str},
-    };
+    shell.tabs = default_clean_tabs();
+    shell.tabs[1].marks.unread = tracker.activity("digit_occ").data_version > 0;
+    shell.tabs[2].marks.loss = !lost.empty();
+    shell.tabs[2].loss = lost;
     shell.out_tab_rects = &tab_rects;
     shell.visible_labels = labels;
     const ImRect work = draw_workstation_shell(area, shell);
@@ -743,14 +742,10 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
     const ImRect reg_hdr(ImVec2(work.Min.x, split_y + 1.0f), ImVec2(work.Max.x, split_y + 1.0f + hdr_h));
     draw_pane_header_bar(dl, reg_hdr, "Tab Activity State", "unread data dot and lost snapshot warning", false);
 
-    const struct Row {
-        const char* name;
-        const TabMark* mark;
-        const char* status;
-    } rows[3] = {
-        {"Class Separation", &m_sep, "Active tab (unread cleared on focus)"},
-        {"Digit Occlusion", &m_occ, "Hidden tab updated on Occlusion Map (teal unread dot)"},
-        {"Stroke Evidence", &m_str, "Hidden tab lost 3 snapshots on Stroke Grid at step 142 (warning diamond + tooltip)"},
+    const char* const status[3] = {
+        "Active tab (unread cleared on focus)",
+        "Hidden tab updated on Occlusion Map (teal unread dot)",
+        "Hidden tab lost 3 snapshots on Stroke Grid at step 142 (warning diamond + tooltip)",
     };
     float ry = reg_hdr.Max.y + 12.0f;
     for (int i = 0; i < 3; ++i) {
@@ -760,15 +755,13 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
         ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
         const float ty = std::floor(rbox.Min.y + (rbox.GetHeight() - ImGui::GetFontSize()) * 0.5f);
         const float name_x = rbox.Min.x + 14.0f;
-        const float name_w = ImGui::CalcTextSize(rows[i].name).x;
+        const float name_w = ImGui::CalcTextSize(shell.tabs[i].name.c_str()).x;
         dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(name_x, ty),
-                    sternbild::col::parchment, rows[i].name);
+                    sternbild::col::parchment, shell.tabs[i].name.c_str());
         dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(rbox.Min.x + 190.0f, ty),
-                    rows[i].mark->has_snapshot_loss ? sternbild::col::warning : sternbild::col::secondary,
-                    rows[i].status);
+                    shell.tabs[i].marks.loss ? sternbild::col::warning : sternbild::col::secondary, status[i]);
         ImGui::PopFont();
-        caliper_ui::draw_tab_marks(dl, rbox, name_x + name_w,
-                                   {!rows[i].mark->is_active && rows[i].mark->has_unread_data, rows[i].mark->has_snapshot_loss});
+        caliper_ui::draw_tab_marks(dl, rbox, name_x + name_w, shell.tabs[i].marks);
         ry += 44.0f;
     }
 
@@ -777,7 +770,7 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
         const ImRect& str_tab = tab_rects[2];
         ImDrawList* fg = ImGui::GetForegroundDrawList();
         ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
-        const ImVec2 tip_sz = ImGui::CalcTextSize(m_str.loss_tooltip.c_str());
+        const ImVec2 tip_sz = ImGui::CalcTextSize(lost.c_str());
         const float stem_x = std::floor(str_tab.Max.x - 14.0f);
         const float tip_x = std::floor(std::max(16.0f, stem_x - 14.0f));
         const float tip_y = std::floor(plot_hdr.Max.y + 6.0f);
@@ -789,7 +782,7 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
                            4.0f, sternbild::col::warning, true);
         fg->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
                     ImVec2(tip_bb.Min.x + 26.0f, std::floor(tip_bb.Min.y + 8.0f)),
-                    sternbild::col::warning, m_str.loss_tooltip.c_str());
+                    sternbild::col::warning, lost.c_str());
         ImGui::PopFont();
     }
 }

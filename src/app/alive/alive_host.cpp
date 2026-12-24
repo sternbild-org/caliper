@@ -671,9 +671,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     connection_pill_ = evaluate_connection_pill(ci);
 
     // 4. Tab bindings, live view stamps, freshness, and #351 snapshot loss.
-    if (!in.active_tab_id.empty()) {
-        tabs_.set_active_tab(in.active_tab_id);
-    }
     std::string tab_workspace;
     if (in.session) {
         tab_workspace = in.session->workspace();
@@ -978,21 +975,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     }
 }
 
-TabMark AliveHost::tab_mark(std::string_view tab_id, bool is_selected) const {
-    if (!has_synced_ || tab_id.empty()) {
-        TabMark empty;
-        empty.tab_id = std::string(tab_id);
-        empty.is_active = is_selected;
-        return empty;
-    }
-    TabMark mark = tabs_.mark_for(tab_id);
-    mark.is_active = is_selected;
-    if (is_selected) {
-        mark.has_unread_data = false;
-    }
-    return mark;
-}
-
 std::optional<PanelHeaderFreshness> AliveHost::panel_header_freshness(std::string_view panel_id) const {
     if (!has_synced_ || panel_id.empty()) return std::nullopt;
     const ViewFreshness vf = freshness_.evaluate(panel_id, last_wall_now_ns_, run_ctx_);
@@ -1063,8 +1045,6 @@ void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string,
     alive_host().draw_launch_log_overlay(work_area, items);
 }
 
-TabMark host_tab_activity(std::string_view tab_id, bool is_selected) {
-    return alive_host().tab_mark(tab_id, is_selected);
-}
+TabActivity host_tab_activity(std::string_view tab_id) { return alive_host().tabs().activity(tab_id); }
 
 }  // namespace caliper_alive

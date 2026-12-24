@@ -373,6 +373,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 : page_run_failure_ ? Transition::failed : Transition::none,
                 page_run_failure_ ? page_run_failure_->shared : std::string(),
                 readout ? std::optional(*readout) : std::nullopt);
+            save_prompt_.instruments.mark_tabs(*session_);
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
             // Play goes on while a window shows an instrument: the app window or one of the browser session.
             s->keep_browser_windows(api_.browser_connection());
@@ -1060,7 +1061,6 @@ void CaliperApp::sync_alive_host() {
             }
         }
     }
-    in.active_tab_id = blueprint_page_ ? blueprint_page_->instrument_id() : std::string();
     const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
     in.program_statuses = frame ? frame->graph->programs : program_host_.status();
     in.side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr;

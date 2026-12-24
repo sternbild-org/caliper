@@ -484,7 +484,7 @@ void CaliperApp::resume_project_instrument() {
 void CaliperApp::open_first_instrument() {
     std::string first;
 #if CALIPER_WITH_BUILDER
-    first = save_prompt_.instruments.tabs.first_available();
+    first = caliper_builder::first_available(save_prompt_.instruments.tabs.list());
 #endif
     if (first.empty()) {
         open_blueprint_page();

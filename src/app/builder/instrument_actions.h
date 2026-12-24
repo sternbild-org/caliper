@@ -30,16 +30,15 @@ public:
         scan_.reset();
     }
     ProjectTabs tabs;
+    // Reads the marks of the tabs for this frame. The frame loop calls it one time in each frame, before the session
+    // publishes the frame.
+    void mark_tabs(AppSession& app);
     void bind(LandingScreen::Context& ctx, AppSession& app, SavePrompt& prompt);
     // A file action on a saved instrument, from Instruments' Inspector or a
     // project tab's menu: Open as Copy asks "Save changes to <name>?" first,
     // the others open their dialog (draw()).
     void act(LandingScreen::FileAction action, const std::string& id, SavePrompt& prompt);
     void act(caliper_ui::TabAction action, const std::string& id, SavePrompt& prompt);
-    // The workspace's saved instruments with their marks, as last read (one
-    // list is started when none was read yet); null before the first list or
-    // when it did not read.
-    const LandingScreen::SavedRows* saved_rows(AppSession& app);
     std::optional<bool> original(AppSession& app, const std::string& id);
     // ⌘S of the builder: the Save dialog for an instrument that was never
     // saved, Save as Copy for an original, else `save`. True when the save is
@@ -61,6 +60,10 @@ public:
 
 private:
     using Action = LandingScreen::FileAction;
+    // The workspace's saved instruments with their marks, as last read (one
+    // list is started when none was read yet); null before the first list or
+    // when it did not read.
+    const LandingScreen::SavedRows* saved_rows(AppSession& app);
     bool refresh(AppSession& app);
     bool name_in_use(const std::string& id, bool new_manifest) const;
     std::string available_save_id(const std::string& title) const;

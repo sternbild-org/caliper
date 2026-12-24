@@ -11,12 +11,14 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace {
 
 using namespace caliper_ui;
+using caliper_builder::PageTab;
 
 struct BarsUi {
     ImGuiContext* prev = ImGui::GetCurrentContext();
@@ -63,8 +65,8 @@ struct BarsUi {
     bool taken = false;   // a control took the last press
 };
 
-WindowTab tab(std::string id, std::string name) {
-    WindowTab out;
+PageTab tab(std::string id, std::string name) {
+    PageTab out;
     out.id = std::move(id);
     out.name = std::move(name);
     return out;
@@ -75,8 +77,7 @@ WindowTab tab(std::string id, std::string name) {
 TEST_CASE("tab row: a press gives the tab to open and the row keeps the current tab") {
     BarsUi ui;
     TabRow row;
-    std::vector<WindowTab> tabs = {tab("a", "Class Separation"), tab("b", "Digit Occlusion"), tab("c", "Broken")};
-    tabs[2].available = false;
+    std::vector<PageTab> tabs = {tab("a", "Class Separation"), tab("b", "Digit Occlusion"), tab("c", "Broken")};
     tabs[2].refusal = "It does not load.";
     std::string current = "a";
     bool busy = false;
@@ -109,12 +110,13 @@ TEST_CASE("tab row: a press gives the tab to open and the row keeps the current 
 TEST_CASE("tab row: a window draws only the actions that it has") {
     BarsUi ui;
     TabRow row;
-    std::vector<WindowTab> tabs = {tab("a", "Class Separation"), tab("b", "Digit Occlusion")};
-    tabs[0].original = tabs[0].read_only = true;
+    std::vector<PageTab> tabs = {tab("a", "Class Separation"), tab("b", "Digit Occlusion")};
+    tabs[0].original = true;
+    const std::set<std::string> read_only = {"a"};
     const std::string current = "a";
     bool file_actions = false, make = false;
     const auto draw = [&](const std::string& press = {}) {
-        return ui.frame([&] { return row.draw({tabs, current, false, file_actions, make}, ui.items); }, press);
+        return ui.frame([&] { return row.draw({tabs, current, false, file_actions, make, &read_only}, ui.items); }, press);
     };
     do draw(); while (row.layout_pending());
     CHECK_FALSE(ui.drawn("tab:new"));
@@ -145,7 +147,7 @@ TEST_CASE("tab row: a window draws only the actions that it has") {
 TEST_CASE("tab row: a tab shows its marks and has room for them") {
     BarsUi ui;
     TabRow row;
-    std::vector<WindowTab> tabs = {tab("a", "Class Separation"), tab("b", "Digit Occlusion")};
+    std::vector<PageTab> tabs = {tab("a", "Class Separation"), tab("b", "Digit Occlusion")};
     const std::string current = "a";
     const auto draw = [&] { return row.draw({tabs, current}, ui.items); };
     const auto width = [&](const char* id) {
@@ -156,7 +158,7 @@ TEST_CASE("tab row: a tab shows its marks and has room for them") {
     const float plain = width("b");
     CHECK(row.marks("a").empty());
     tabs[0].original = tabs[0].unsaved = true;
-    tabs[1].unread = true;
+    tabs[1].data_version = 1;
     const float unread = width("b");
     CHECK(unread > plain);
     CHECK(row.marks("a") == "Original \xc2\xb7 unsaved");
@@ -164,11 +166,60 @@ TEST_CASE("tab row: a tab shows its marks and has room for them") {
     tabs[1].loss = "3 snapshots lost on Stroke Grid (step 142)";
     CHECK(width("b") > unread);
     // The current tab shows no dot, because its data is on the page.
-    tabs[1] = tab("b", "Digit Occlusion");
-    tabs[0].unread = false;
     const float shown = width("a");
-    tabs[0].unread = true;
+    tabs[0].data_version = 1;
     CHECK(width("a") == shown);
+}
+
+TEST_CASE("tab row: a dot marks the data that this window did not show") {
+    BarsUi ui;
+    TabRow row;
+    std::vector<PageTab> tabs = {tab("b", "Digit Occlusion"), tab("a", "Class Separation")};
+    std::string current = "a";
+    const auto width = [&] {
+        const auto draw = [&] { return row.draw({tabs, current}, ui.items); };
+        ui.frame(draw);
+        do ui.frame(draw); while (row.layout_pending());
+        return ui.items.at("tab:b").GetWidth();
+    };
+    // The window opens in the middle of a run: the data that came before gives no dot.
+    tabs[0].data_version = 5;
+    const float plain = width();
+    const auto dot = [&](std::uint64_t version) {
+        tabs[0].data_version = version;
+        return width() > plain;
+    };
+    CHECK(dot(6));
+    CHECK(dot(6));
+
+    // The dot goes when this window shows the instrument, and only later data brings it back.
+    current = "b";
+    CHECK_FALSE(dot(6));
+    CHECK_FALSE(dot(8));
+    current = "a";
+    CHECK_FALSE(dot(8));
+    CHECK(dot(9));
+
+    // A new run counts from the start.
+    CHECK_FALSE(dot(0));
+    CHECK(dot(1));
+
+    // A new tab in the row changes nothing for the others.
+    tabs.push_back(tab("c", "Training Steps"));
+    CHECK(dot(1));
+    current = "b";
+    CHECK_FALSE(dot(1));
+    current = "a";
+    tabs.pop_back();
+    CHECK_FALSE(dot(1));
+}
+
+TEST_CASE("tab list: a window without an instrument takes the first one that opens") {
+    std::vector<PageTab> tabs = {tab("a", "Broken"), tab("b", "Digit Occlusion"), tab("c", "Class Separation")};
+    tabs[0].refusal = "It does not load.";
+    CHECK(caliper_builder::first_available(tabs) == "b");
+    CHECK(caliper_builder::first_available({tabs[0]}).empty());
+    CHECK(caliper_builder::first_available({}).empty());
 }
 
 TEST_CASE("page bar: it draws the actions of its window and gives the pressed one") {
