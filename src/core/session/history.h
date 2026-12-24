@@ -199,10 +199,14 @@ struct SeriesSync {
 };
 
 // One instrument that a window shows (StepHistory::show()). `key` names it in the session.
+// With `edit`, the blueprint is a staged edit of the instrument `key`, which comes before it
+// in the list. The edit has its own rings only for the sources that it changes. It reads the
+// other sources from the instrument, thus it adds nothing to the budget for them.
 struct HistoryInstrument {
     std::string key;
     blueprint::Blueprint blueprint;
     std::shared_ptr<const ValueStore> values;
+    bool edit = false;
 };
 
 class InstrumentHistory;
@@ -379,8 +383,11 @@ private:
 // all instruments share. An instrument that no window shows reads the shared data only.
 class InstrumentHistory final : public StepHistorySource {
 public:
-    InstrumentHistory(StepHistory& history, std::string key) : history_(history), key_(std::move(key)) {}
+    // With `edit`, the reader reads as the staged edit of the instrument `key`.
+    InstrumentHistory(StepHistory& history, const std::string& key, bool edit = false);
     StepHistory& history() const { return history_; }
+    // The name of the part that it reads, for StepHistory::clone().
+    const std::string& key() const { return key_; }
 
     std::string run() const override { return history_.run(); }
     std::optional<ResourceVersion> resource_at(const std::string& key, std::int64_t step) const override {

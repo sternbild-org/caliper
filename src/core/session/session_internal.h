@@ -190,12 +190,19 @@ struct PageCursor;
 struct InstrumentState {
     // `part` names the instrument in the step history. It is never used again, and a rename does not change it.
     InstrumentState(std::string name, StepHistory& steps, std::uint64_t part)
-        : key(std::move(name)), part(std::to_string(part)), history(steps, this->part) {}
+        : key(std::move(name)), part(std::to_string(part)), history(steps, this->part), edit_history(steps, this->part, true) {}
     std::string key;                                // Session::Impl::working_key()
     const std::string part;
     InstrumentHistory history;                      // the step history as this instrument reads it
     ValueStore values;
     std::optional<blueprint::Blueprint> blueprint;  // the one that the values were last reset for
+
+    // While a staged edit of this instrument waits: the blueprint that the window shows, and the step history
+    // as the edit reads it. `blueprint` is then the edit. The work of the person is one for both, and each
+    // blueprint reads its own sources. Under doc_mutex, because a worker can resolve a panel.
+    std::optional<blueprint::Blueprint> shown;
+    InstrumentHistory edit_history;
+    InstrumentHistory& open_history() { return shown ? edit_history : history; }
 
     // What a page keeps between two reads (session_page_snapshot.cpp): the page at the cursor of the session,
     // and the last page that asked for a cursor of its own. Then the refusals that the panels show, with the
@@ -243,6 +250,7 @@ struct ShownDocument {
     const blueprint::Blueprint* blueprint = nullptr;
     std::optional<std::string> instrument;
     InstrumentState* state = nullptr;
+    InstrumentHistory* history = nullptr;   // the step history as this blueprint reads it
 };
 
 struct Session::Impl {
@@ -464,7 +472,7 @@ struct Session::Impl {
     CommandOutput resource_cmd(const CommandContext& ctx);
     CommandOutput program_cmd(const CommandContext& ctx);
     CommandOutput interactive_cmd(const CommandContext& ctx);
-    ChainContext chain_context(const InstrumentState& state, const ShownValues& values) const;
+    static ChainContext chain_context(const InstrumentHistory& history, const ShownValues& values);
     void reset_instruments();
     // Rule G3: the raw rings keep the largest depth that a saved instrument of
     // the workspace requests. At open and after each change of the saved instruments.

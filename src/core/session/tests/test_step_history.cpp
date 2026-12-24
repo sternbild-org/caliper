@@ -547,6 +547,50 @@ TEST_CASE("a deeper source takes the earlier steps from the raw view, also from 
     CHECK(h.kept_steps().size() == 8);
 }
 
+TEST_CASE("a staged edit keeps rings only for the sources that it changes, and its instrument takes them") {
+    const auto text = [](int depth, const char* evaluation) {
+        return parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 8\n"
+                     "[[source]]\nid = \"reply\"\ncatalog = \"live:eval.reply\"\nhistory = " + std::to_string(depth) + "\n" +
+                     (*evaluation ? std::string("[[source]]\nid = \"second\"\ncatalog = \"") + evaluation + "\"\nhistory = 8\n" : ""));
+    };
+    StepHistory h;
+    InstrumentHistory window(h, "a"), edit(h, "a", true);
+    h.show({{"a", text(8, ""), {}}});
+    for (int step = 1; step <= 4; ++step) {
+        h.append_view("live:act", step, filled({4}, float(step)));
+        h.append_view("live:eval.reply", step, filled({4}, float(step)));
+    }
+    const std::uint64_t before = h.retained_bytes();
+    h.show({{"a", text(8, ""), {}}, {"a", text(8, ""), {}, true}});
+    CHECK(h.retained_bytes() == before);   // an edit that changes no source adds nothing
+    CHECK(edit.kept().size() == 2);
+    CHECK(edit.at("reply", 2)->second.element(0) == 2);
+
+    // The edit lowers one depth and adds a source of evaluations.
+    h.show({{"a", text(8, ""), {}}, {"a", text(2, "live:eval.second"), {}, true}});
+    h.append_view("live:eval.second", 5, filled({4}, 50));
+    CHECK(window.window("reply", 1, 5).size() == 4);
+    CHECK(edit.window("reply", 1, 5).size() == 2);
+    CHECK(edit.at("second", 5)->second.element(0) == 50);
+    CHECK(edit.kept_steps() == std::vector<std::int64_t>{1, 2, 3, 4, 5});
+    CHECK(window.kept_steps() == std::vector<std::int64_t>{1, 2, 3, 4});
+
+    SUBCASE("the instrument takes the edit") {
+        h.show({{"a", text(2, "live:eval.second"), {}}});
+        CHECK(window.window("reply", 1, 5).size() == 2);
+        REQUIRE(window.at("second", 5));
+        CHECK(window.at("second", 5)->second.element(0) == 50);
+    }
+    SUBCASE("the edit goes") {
+        h.show({{"a", text(8, ""), {}}});
+        CHECK(window.window("reply", 1, 5).size() == 4);
+        CHECK_FALSE(window.at("second", 5));
+        // The next edit starts without the replies of the first one.
+        h.show({{"a", text(8, ""), {}}, {"a", text(8, "live:eval.second"), {}, true}});
+        CHECK_FALSE(edit.at("second", 5));
+    }
+}
+
 TEST_CASE("each shown instrument reads the one cursor within its own steps, and a read changes nothing") {
     const auto deep = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 16\n");
     const auto shallow = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 4\n");

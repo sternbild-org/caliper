@@ -84,6 +84,11 @@ struct RingPlan {
     std::size_t point = 0;        // the chain steps applied to the kept value
     json prefix = json::array();  // their records, which name the chain for a reset
     bool declared = false;        // the source states `history`, so it keeps the steps of a series too
+
+    bool operator==(const RingPlan& other) const {
+        return catalog == other.catalog && evaluation_role == other.evaluation_role && requested == other.requested &&
+               point == other.point && prefix == other.prefix && declared == other.declared;
+    }
 };
 
 // The records of the first `point` steps of a chain, which a kept value has
@@ -457,6 +462,8 @@ struct StepHistory::Impl {
     // What the history keeps for one shown instrument, besides its source rings.
     struct Part {
         std::string key;
+        std::string base;               // for a staged edit, the key of its instrument
+        std::set<std::string> shared;   // the sources that a staged edit leaves as they are
         blueprint::Blueprint blueprint;
         std::shared_ptr<const ValueStore> values;
         std::map<std::string, std::int64_t> depths;          // by catalog ID (requested_depths())
@@ -496,9 +503,19 @@ struct StepHistory::Impl {
         return none;
     }
 
+    // The part of a staged edit of the instrument `key`. An instrument ID has no slash.
+    static std::string edit_key(const std::string& key) { return key + "/edit"; }
+    static bool is_edit(const std::string& key) { return key.find('/') != std::string::npos; }
+
+    // Whether a source ring belongs to a part. A staged edit reads the sources that it does not change
+    // from its instrument.
+    static bool owns(const Part& p, const RingKey& key) {
+        return key.part == p.key || (!p.base.empty() && key.part == p.base && p.shared.count(key.id) != 0);
+    }
+
     // The ring that `source` names for a part: the ring of its own source, else a raw view.
     const Ring* ring_of(const Part& p, const std::string& source) const {
-        auto it = rings.find({p.key, source});
+        auto it = rings.find({p.shared.count(source) ? p.base : p.key, source});
         if (it == rings.end()) it = rings.find(source);
         return it == rings.end() ? nullptr : &it->second;
     }
@@ -736,7 +753,7 @@ struct StepHistory::Impl {
     }
 
     static bool shows_steps(const Part& p, const RingKey& key, const Ring& ring) {
-        if (!ring.raw_view) return key.part == p.key;
+        if (!ring.raw_view) return owns(p, key);
         return is_owned_evaluation_catalog(key.id) && p.depths.count(key.id) != 0;
     }
 
@@ -999,6 +1016,8 @@ struct StepHistory::Impl {
                 rings.emplace(key, std::move(ring));
                 continue;
             }
+            // The instrument of an edit that ended takes the rings that it needs, and the others go.
+            if (is_edit(key.part)) continue;
             if (std::any_of(parts.begin(), parts.end(), [&](const Part& p) { return p.key == key.part; })) continue;
             // An evaluation answers the instrument that asked for it, so its raw ring mixes the replies
             // of every instrument at the same steps: only the instrument's own ring keeps its replies.
@@ -1021,6 +1040,7 @@ struct StepHistory::Impl {
                 saved_instruments.erase(saved);
             }
             p.evaluation_sources.clear();
+            p.shared.clear();
             for (const blueprint::Source& source : p.blueprint.sources) {
                 std::optional<RingPlan> plan = plan_of(p.blueprint, source);
                 if (!plan) continue;
@@ -1030,7 +1050,12 @@ struct StepHistory::Impl {
                     continue;
                 }
                 Ring ring;
-                const auto old = before.find({p.key, source.id});
+                const auto base = p.base.empty() ? rings.end() : rings.find({p.base, source.id});
+                if (base != rings.end() && base->second.plan == *plan) {
+                    p.shared.insert(source.id);
+                    continue;
+                }
+                auto old = before.find({p.key, source.id});
                 const auto saved = restored.find(source.id);
                 const auto other = released.find(source.id);
                 const auto raw = rings.find(plan->catalog);
@@ -1042,12 +1067,17 @@ struct StepHistory::Impl {
                     return existing.plan.catalog == plan->catalog && existing.plan.prefix == plan->prefix &&
                            (!series || evaluation || existing.plan.declared == plan->declared);
                 };
+                if (old == before.end() || !matches(old->second)) old = before.find({edit_key(p.key), source.id});
                 bool seed = !evaluation && raw != rings.end() && (!series || plan->declared);
                 // The same chain keeps its steps, also when another instrument takes the place of the one before.
                 const bool stays = old != before.end() && !old->second.raw_view && matches(old->second);
                 if (stays || (other != released.end() && matches(other->second))) {
                     ring = stays ? std::move(old->second) : other->second;
                     // A deeper source also needs the earlier steps in the raw ring.
+                    seed = seed && plan->requested > ring.plan.requested;
+                } else if (base != rings.end() && matches(base->second)) {
+                    // The edit changes only the depth.
+                    ring = base->second;
                     seed = seed && plan->requested > ring.plan.requested;
                 } else if (saved != restored.end() && matches(saved->second)) {
                     ring = std::move(saved->second);
@@ -1080,15 +1110,20 @@ struct StepHistory::Impl {
             if (ring.raw_view) ring.plan.requested = raw_request(ring.plan.catalog);
             if (!ring.accepted) continue;
             for (auto* lane : {&ring.accepted->full, &ring.accepted->scores}) {
-                std::size_t depth = 0;
-                for (const Part& p : parts)
+                // An instrument and its staged edit read one record. The larger depth serves both.
+                std::size_t depth = 0, occlusion = 0;
+                for (const Part& p : parts) {
+                    std::size_t own = 0;
                     for (const auto& [source, plan] : p.evaluation_sources) {
                         if (plan.catalog != lane->catalog) continue;
                         const auto limit = static_cast<std::size_t>(plan.requested);
-                        if (plan.evaluation_role == "single.occlusion") lane->occlusion_depth = limit;
-                        else depth = depth ? std::min(depth, limit) : limit;
+                        if (plan.evaluation_role == "single.occlusion") occlusion = std::max(occlusion, limit);
+                        else own = own ? std::min(own, limit) : limit;
                     }
+                    depth = std::max(depth, own);
+                }
                 if (depth) lane->depth = depth;
+                if (occlusion) lane->occlusion_depth = occlusion;
             }
         }
         // The shown instruments' instances of pieces, and the resource rings that still belong to them: a
@@ -1286,6 +1321,10 @@ void StepHistory::show(std::vector<HistoryInstrument> instruments) {
     std::vector<Impl::Part> parts(instruments.size());
     for (std::size_t i = 0; i < instruments.size(); ++i) {
         parts[i].key = std::move(instruments[i].key);
+        if (instruments[i].edit) {
+            parts[i].base = parts[i].key;
+            parts[i].key = Impl::edit_key(parts[i].base);
+        }
         parts[i].blueprint = std::move(instruments[i].blueprint);
         parts[i].values = std::move(instruments[i].values);
         parts[i].depths = requested_depths(parts[i].blueprint);
@@ -1306,7 +1345,8 @@ void StepHistory::forget(const std::string& instrument) {
     for (auto& [_, run] : impl_->inactive) {
         drop(*run);
         for (auto it = run->rings.begin(); it != run->rings.end();)
-            it = !it->second.raw_view && it->first.part == instrument ? run->rings.erase(it) : std::next(it);
+            it = !it->second.raw_view && (it->first.part == instrument || it->first.part == Impl::edit_key(instrument))
+                     ? run->rings.erase(it) : std::next(it);
     }
 }
 
@@ -1863,7 +1903,7 @@ std::vector<KeptSource> StepHistory::Impl::kept(const Part& part, std::map<std::
     std::vector<KeptSource> out;
     if (latest) latest->clear();
     for (const auto& [key, r] : rings) {
-        if (!r.raw_view && key.part != part.key) continue;
+        if (!r.raw_view && !owns(part, key)) continue;
         if (latest && !r.values.empty()) latest->emplace(key.id, r.values.rbegin()->first);
         if (r.raw_view) continue;
         KeptSource k;
@@ -1966,6 +2006,9 @@ std::unique_ptr<StepHistory> StepHistory::clone(const std::string& instrument) c
     dst.publish_ids();
     return copy;
 }
+
+InstrumentHistory::InstrumentHistory(StepHistory& history, const std::string& key, bool edit)
+    : history_(history), key_(edit ? StepHistory::Impl::edit_key(key) : key) {}
 
 std::optional<std::pair<std::int64_t, TensorData>> InstrumentHistory::at(const std::string& source, std::int64_t step) const {
     const StepHistory::Impl& h = *history_.impl_;

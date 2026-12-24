@@ -489,7 +489,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     }
 
     const ShownValues values(*working, s);
-    const ChainContext chain = chain_context(*working, values);
+    const ChainContext chain = chain_context(working->open_history(), values);
     std::vector<PanelData> resolved_panels;
     resolved_panels.reserve(s.panels.size());
     blueprint::Blueprint s_draw = s;
@@ -500,7 +500,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
 
     if (!check_opts.gestures.empty()) {
         check_opts.raw_blueprint = &s;
-        std::shared_ptr<StepHistory> hist_clone = history.clone(working->part);
+        std::shared_ptr<StepHistory> hist_clone = history.clone(working->open_history().key());
         std::shared_ptr<ValueStore> val_clone = checking_open ? working->values.clone() : std::make_unique<ValueStore>();
         if (!checking_open) {
             hist_clone->configure(s);
@@ -1024,7 +1024,8 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         const std::string instrument = str_arg(args, "instrument");
         if (doc && (instrument.empty() || doc->instrument_id == instrument)) {
             in.values = &working->values;
-            in.history = &working->history;
+            // A named instrument is the saved one, which the window shows while a staged edit waits.
+            in.history = instrument.empty() ? &working->open_history() : &working->history;
         }
     }
     CursorState cursor = in.cursor();

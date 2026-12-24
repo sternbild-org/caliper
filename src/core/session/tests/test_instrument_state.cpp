@@ -315,6 +315,11 @@ TEST_CASE("instrument state: a draft saved over the instrument of the window giv
     p.set("level", 1.0);
     CHECK(p.page().states.at("level") == 0.75);
     ok(*p.s, "instrument.save", {{"id", "shown"}, {"overwrite", true}});
+    // The draft is this instrument now, and it still waits. The work is one, and the window keeps its sources.
+    CHECK(p.page().states.at("level") == 1.0);
+    REQUIRE(p.s->history().at("act", 1));
+    CHECK(p.s->history().at("act", 1)->second.element(0) == 1);
+    p.accept_edit();
     CHECK(p.page().states.at("level") == 1.0);
     REQUIRE(p.s->history().at("act", 1));
     CHECK(p.s->history().at("act", 1)->second.element(0) == 2);
@@ -369,4 +374,121 @@ TEST_CASE("instrument state: the window has the values and the sources of a stag
     CHECK(p.page().states.at("level") == 1.0);
     REQUIRE(p.s->history().at("act", 1));
     CHECK(p.s->history().at("act", 1)->second.element(0) == 2);
+}
+
+namespace {
+
+// Three sources that a staged edit changes in its three ways, one that it leaves, and the evaluations.
+std::string edit_text(const std::string& catalog, int depth, int first, const std::string& state) {
+    return "caliper_blueprint = 4\n[instrument]\ntitle = \"Edited\"\n" + state +
+           "[[source]]\nid = \"act\"\ncatalog = \"" + catalog + "\"\nhistory = 8\n"
+           "[[source]]\nid = \"deep\"\ncatalog = \"live:act\"\nhistory = " + std::to_string(depth) + "\n"
+           "[[source]]\nid = \"part\"\ncatalog = \"live:pair\"\nhistory = 8\n"
+           "transform = [{ op = \"slice\", axis = 0, index = " + std::to_string(first) + " }]\n"
+           "[[source]]\nid = \"same\"\ncatalog = \"live:pair\"\nhistory = 8\n"
+           "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 8\n"
+           "[[panel]]\nid = \"map\"\nprimitive = \"heatmap\"\nbind = { values = \"act\" }\n";
+}
+
+TensorData values_of(std::vector<float> values) {
+    TensorResult r = TensorData::allocate(DType::f32, {static_cast<std::int64_t>(values.size()), 1});
+    REQUIRE(r.error.ok());
+    std::copy(values.begin(), values.end(), reinterpret_cast<float*>(r.tensor.mutable_data()));
+    return r.tensor;
+}
+
+// The live views of the test. A held step reads the history and not these values.
+class NoLiveValues : public CatalogDataSource {
+public:
+    std::uint64_t generation(const std::string&) override { return 1; }
+    ServedData read(const std::string&, const ServedRequest&) override { return {}; }
+};
+
+struct StagedEdit : Project {
+    explicit StagedEdit(const std::string& name) : Project(name) {
+        const std::string level = "[[state]]\nid = \"level\"\ntype = \"number\"\ndefault = 0.5\nmin = 0.0\nmax = 1.0\n";
+        s->data_sources().set(CatalogKind::live, std::make_shared<NoLiveValues>());
+        saved = edit_text("live:act", 2, 0, level);
+        edited = edit_text("live:other", 8, 1, level);
+        save("shown", saved);
+        for (int step = 1; step <= 4; ++step) add(step);
+        set("level", 0.75);
+        ok(*s, "blueprint.set_text", {{"text", edited}, {"staged", true}});
+    }
+    void add(int step) {
+        const float v = float(step);
+        s->history().append_view("live:act", step, values_of({v}));
+        s->history().append_view("live:other", step, values_of({-v}));
+        s->history().append_view("live:pair", step, values_of({v, 10 * v}));
+        s->history().append_view("live:eval.classification", step, values_of({100 * v}));
+    }
+    static double value(StepHistorySource& h, const char* source, int step) {
+        const auto found = h.at(source, step);
+        REQUIRE(found);
+        return found->second.element(0);
+    }
+    static std::size_t steps(StepHistorySource& h, const char* source) { return h.window(source, 0, 100).size(); }
+    std::string saved, edited;
+};
+
+}  // namespace
+
+TEST_CASE("instrument state: the window and a staged edit of its instrument each read their own sources") {
+    StagedEdit p("instrument-state-edit");
+    p.add(5);   // the run goes on while the edit waits
+    StepHistorySource& window = p.s->history();
+    StepHistorySource& edit = p.s->open_history();
+    CHECK(p.value(window, "act", 5) == 5);
+    CHECK(p.value(edit, "act", 5) == -5);
+    CHECK(p.value(window, "part", 3) == 3);
+    CHECK(p.value(edit, "part", 3) == 30);
+    CHECK(p.steps(window, "deep") == 2);
+    CHECK(p.steps(edit, "deep") == 5);
+    // Both read what the edit leaves as it is. The work of the person is one.
+    for (StepHistorySource* h : {&window, &edit}) {
+        CHECK(p.value(*h, "same", 4) == 4);
+        CHECK(p.value(*h, "eval_result", 4) == 400);
+        CHECK(p.steps(*h, "eval_result") == 5);
+    }
+    CHECK(p.page().states.at("level") == 0.75);
+
+    // The panels of the two pages in one frame, at a held step.
+    ok(*p.s, "cursor.set", {{"step", 4}});
+    const auto shown = p.s->resolve_displayed("map");
+    const auto opened = p.s->resolve("map");
+    REQUIRE_MESSAGE(shown.slots.size() == 1, shown.error.message);
+    REQUIRE(opened.slots.size() == 1);
+    CHECK(shown.slots[0].tensor.element(0) == 4);
+    CHECK(opened.slots[0].tensor.element(0) == -4);
+    p.page();
+    REQUIRE(p.frame->editor.page);
+    CHECK(p.frame->blueprint->blueprint->sources.at(0).catalog == "live:act");
+    CHECK(p.frame->editor.blueprint->blueprint->sources.at(0).catalog == "live:other");
+}
+
+TEST_CASE("instrument state: the window takes the sources of a staged edit that it accepts, and evaluations stay") {
+    StagedEdit p("instrument-state-edit-accepted");
+    p.accept_edit();
+    p.page();
+    for (StepHistorySource* h : {static_cast<StepHistorySource*>(&p.s->history()), &p.s->open_history()}) {
+        CHECK(p.value(*h, "act", 4) == -4);
+        CHECK(p.value(*h, "part", 3) == 30);
+        CHECK(p.steps(*h, "deep") == 4);
+        CHECK(p.value(*h, "eval_result", 1) == 100);
+        CHECK(p.steps(*h, "eval_result") == 4);
+    }
+    CHECK(p.page().states.at("level") == 0.75);
+}
+
+TEST_CASE("instrument state: the window keeps its sources and evaluations when a staged edit goes") {
+    StagedEdit p("instrument-state-edit-refused");
+    ok(*p.s, "history.undo");
+    p.page();
+    for (StepHistorySource* h : {static_cast<StepHistorySource*>(&p.s->history()), &p.s->open_history()}) {
+        CHECK(p.value(*h, "act", 4) == 4);
+        CHECK(p.value(*h, "part", 3) == 3);
+        CHECK(p.steps(*h, "deep") == 2);
+        CHECK(p.value(*h, "eval_result", 1) == 100);
+        CHECK(p.steps(*h, "eval_result") == 4);
+    }
 }

@@ -528,6 +528,7 @@ ShownDocument Session::Impl::shown_document() {
         out.doc = doc;
     }
     out.state = window.get();
+    out.history = &window->history;
     if (const Document* d = out.doc.get()) {
         out.blueprint = !d->staged ? &d->blueprint : (d->displayed_blueprint ? &*d->displayed_blueprint : nullptr);
         out.instrument = !d->staged ? d->instrument_id : d->displayed_instrument_id;
@@ -599,12 +600,13 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     InstrumentState& state = *shown.state;
     const ShownValues shown_values(state, *bp);
     const ValueStore& values = shown_values.get();
-    const CursorState cursor = state.history.cursor();
-    std::vector<std::int64_t> kept = state.history.kept_steps();
+    const InstrumentHistory& steps = *shown.history;
+    const CursorState cursor = steps.cursor();
+    std::vector<std::int64_t> kept = steps.kept_steps();
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
-    const ChainContext chain{&values, &state.history, page_step.value_or(page_live ? cursor.latest : cursor.step),
+    const ChainContext chain{&values, &steps, page_step.value_or(page_live ? cursor.latest : cursor.step),
                              page_live || (!page_step && cursor.live)};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
     // Resolve each panel against the same publication as its generation.
@@ -657,7 +659,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     std::vector<SnapshotKeptValue> text_values;
     // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
     for (const std::string& source : pb.text_sources)
-        if (auto v = kept_value_at(state.history, &resolved, source, chain.cursor_step, &sources);
+        if (auto v = kept_value_at(steps, &resolved, source, chain.cursor_step, &sources);
             v && v->second.sample_rate_hz() == 0)
             text_values.push_back({source, v->first, std::move(v->second)});
     RunControl* control = run_control.load();
@@ -893,7 +895,7 @@ std::shared_ptr<const PreviewPage> Session::Impl::publish_preview(const ShownDoc
         document = std::move(draft);
         preview_pages->preview = view;
     }
-    const ShownDocument preview{document, &document->blueprint, document->instrument_id, working.get()};
+    const ShownDocument preview{document, &document->blueprint, document->instrument_id, working.get(), &working->open_history()};
     auto read = read_page(*preview_pages, preview, PageCursor{}, preview_inputs, &graph);
     if (published && published->preview && published->preview->page == read.frame) return published->preview;
     return std::make_shared<const PreviewPage>(PreviewPage{view->id, std::move(read.blueprint), std::move(read.frame)});
@@ -957,7 +959,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     FrameGraph graph;
     graph.epoch = history.epoch();
     graph.run = history.run();
-    graph.sources = working->history.kept(&graph.latest);
+    graph.sources = working->open_history().kept(&graph.latest);
     if (auto* host = program_host.load()) graph.programs = host->status();
     if (auto* draw = draw_host.load()) graph.draws = draw->status();
     const ShownDocument shown = shown_document();
@@ -974,7 +976,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         const auto& d = *shown.doc;
         if (d.staged) {
             if (!staged_pages) staged_pages = std::make_shared<PageSnapshotCache>();
-            const ShownDocument draft{shown.doc, &d.blueprint, d.instrument_id, working.get()};
+            const ShownDocument draft{shown.doc, &d.blueprint, d.instrument_id, working.get(), &working->open_history()};
             auto staged = read_page(*staged_pages, draft, PageCursor{}, staged_inputs, &graph);
             editor.blueprint = std::move(staged.blueprint);
             editor.page = std::move(staged.frame);
@@ -1035,7 +1037,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
             opened->blueprint = *selected;
             doc = std::move(opened);
         }
-        local = read_page(*file->pages, {doc, &doc->blueprint, {}, file.get()}, PageCursor{}, file->inputs, &graph);
+        local = read_page(*file->pages, {doc, &doc->blueprint, {}, file.get(), &file->history}, PageCursor{}, file->inputs, &graph);
     } else {
         close_window_file();
     }
