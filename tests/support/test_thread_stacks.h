@@ -25,7 +25,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <dirent.h>
-#include <dlfcn.h>
 #include <execinfo.h>
 #include <iterator>
 #include <limits.h>
@@ -151,17 +150,15 @@ struct ThreadTrace {
 };
 static_assert(sizeof(ThreadTrace) <= PIPE_BUF);
 
-using Unwind = int (*)(void**, int);
-std::atomic<Unwind> unwind_thread{nullptr};
 std::atomic<int> trace_output{-1};
-static_assert(std::atomic<Unwind>::is_always_lock_free && std::atomic<int>::is_always_lock_free);
+static_assert(std::atomic<int>::is_always_lock_free);
 
 void trace_here(int, siginfo_t* info, void*) {
     const int saved = errno;
     if (info->si_code == SI_TKILL && info->si_pid == getpid()) {
         ThreadTrace trace;
         trace.tid = int(syscall(SYS_gettid));
-        trace.count = unwind_thread.load()(trace.frames, int(std::size(trace.frames)));
+        trace.count = backtrace(trace.frames, int(std::size(trace.frames)));
         // Each datagram has one stack. The interrupted thread never waits for the reader.
         const size_t size = offsetof(ThreadTrace, frames) + size_t(trace.count > 0 ? trace.count : 0) * sizeof(void*);
         const ssize_t written = send(trace_output.load(), &trace, size, MSG_DONTWAIT | MSG_NOSIGNAL);
@@ -170,25 +167,26 @@ void trace_here(int, siginfo_t* info, void*) {
     errno = saved;
 }
 
+// The workspace lock needs SIGURG for cancellation. Linux ignores SIGWINCH
+// by default, and trace_here accepts only signals from our own threads.
+constexpr int kStackSignal = SIGWINCH;
+
 // Start one reader on the first long case. A thread can exit or block
-// SIGURG. Never wait for a particular thread or a particular trace count.
+// the signal. Never wait for a particular thread or a particular trace count.
 bool start_stack_reader() {
     struct sigaction previous{}, action{};
-    if (sigaction(SIGURG, nullptr, &previous) != 0 || previous.sa_handler != SIG_DFL) return false;
-    void* library = dlopen("libunwind.so.8", RTLD_NOW | RTLD_LOCAL);
-    if (!library) return false;
-    auto unwind = reinterpret_cast<Unwind>(dlsym(library, "unw_backtrace"));
-    if (!unwind) return false;
+    if (sigaction(kStackSignal, nullptr, &previous) != 0 || previous.sa_handler != SIG_DFL) return false;
+    // The first call loads libgcc and can allocate. Make it here, because the
+    // handler must do neither (backtrace(3), Notes).
     ThreadTrace trace;
-    if (unwind(trace.frames, int(std::size(trace.frames))) <= 0) return false;
+    if (backtrace(trace.frames, int(std::size(trace.frames))) <= 0) return false;
     int fds[2];
     if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, fds) != 0) return false;
     action.sa_sigaction = trace_here;
     action.sa_flags = SA_RESTART | SA_SIGINFO;
     sigemptyset(&action.sa_mask);
-    unwind_thread.store(unwind);
     trace_output.store(fds[1]);
-    if (sigaction(SIGURG, &action, nullptr) == 0) {
+    if (sigaction(kStackSignal, &action, nullptr) == 0) {
         try {
             std::thread([fd = fds[0]] {
                 ThreadTrace result;
@@ -202,7 +200,7 @@ bool start_stack_reader() {
             }).detach();
             return true;
         } catch (const std::exception&) {
-            sigaction(SIGURG, &previous, nullptr);
+            sigaction(kStackSignal, &previous, nullptr);
         }
     }
     close(fds[1]);
@@ -217,7 +215,7 @@ bool dump_thread_stacks() {
     if (!tasks) return false;
     while (auto* task = readdir(tasks.get())) {
         const int tid = std::atoi(task->d_name);
-        if (tid > 0) syscall(SYS_tgkill, getpid(), tid, SIGURG);
+        if (tid > 0) syscall(SYS_tgkill, getpid(), tid, kStackSignal);
     }
     return true;
 }

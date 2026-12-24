@@ -65,7 +65,7 @@ A required GPU or real-model test that cannot run reports "not run" or fails. It
 
 ### Sanitizer Runs
 
-In the design, the unit and command-level suites run under ASan, UBSan and TSan on Linux with no window. A Mac sanitizer job keeps ASan and UBSan for the Mac platform files and the Metal backend. That job runs when a change touches the platform folders of `core` and `app` or the Metal backend file in `compute`. Thus the code that the Mac demo depends on keeps its memory checks. All sanitizer jobs run on macOS, as [Sanitizers and Thread Safety](#sanitizers-and-thread-safety) describes.
+The headless unit and command suites run under ASan, UBSan and TSan on Linux without a window. The Mac jobs keep the platform files and Metal backend. [Sanitizers and Thread Safety](#sanitizers-and-thread-safety) gives the selection rules.
 
 ### Design Checks
 
@@ -163,13 +163,50 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The `Sanitizers` workflow runs `asan` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The merge lane excludes the nightly, manual, acceptance, slow and soak labels.
 
-On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards.
+On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
+
+Use Clang and not the GCC of Ubuntu. That GCC sets `_FORTIFY_SOURCE`, which replaces `siglongjmp` with `__longjmp_chk`. ThreadSanitizer does not see this jump and continues as if the signal handler still runs. Each job with a caught fault then gives false reports of a signal-unsafe call.
+
+```sh
+CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
+    -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF \
+    -DCALIPER_BUILDER_TEST_PYTHON="$PYTHON"
+tools/sanitize.sh "$PWD" asan test-cpu
+```
+
+The `Sanitizers` workflow runs `asan-all` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+
+On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
 
 ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The merge lane runs each test once. The nightly `tsan-stress` job repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitize.sh`.
 
 Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
+
+### Offscreen Suites with the NVIDIA Driver
+
+The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu` and `caliper_alive_hub_restart` draw offscreen. These commands run them in the two sanitizer builds:
+
+```sh
+suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart)$'
+export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1 CALIPER_REQUIRE_GPU=1
+for kind in asan tsan; do
+    cmake --build "cmake-build-$kind" --target caliper_builder_pane_tests caliper_alive_tests
+done
+
+VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/dev/null \
+    ctest --test-dir cmake-build-asan --no-tests=error --output-on-failure -R "$suites"
+
+clang++ -shared -fPIC -O1 tools/sanitizer-suppressions/evidence/pthread_lookup.cpp \
+    -o cmake-build-tsan/pthread_lookup.so
+LD_PRELOAD="$PWD/cmake-build-tsan/pthread_lookup.so" TSAN_OPTIONS=halt_on_error=0 \
+    ctest --test-dir cmake-build-tsan --no-tests=error --output-on-failure -R "$suites"
+```
+
+The driver looks up `pthread_create` in the C library itself. ThreadSanitizer does not see the threads that the driver starts, and the process stops at the first allocation of such a thread. The preloaded library gives the driver the functions of the sanitizer. The driver then works, and ThreadSanitizer sees its threads.
+
+LeakSanitizer reports five allocations at the exit of each process that starts the driver, and the exit status is then 1. Two of them have their owner in a driver library that the Vulkan loader removed. The first variable keeps the libraries in the process. The driver does not release the other three, which belong to one message of the system bus. The second variable gives the process no system bus. A suppression entry is not necessary, and Caliper code has no part in these reports. `tools/sanitizer-suppressions/evidence/vulkan_driver.cpp` gives each report without Caliper.
 
 ## Local Test Selection
 

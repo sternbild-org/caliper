@@ -21,6 +21,7 @@ if(APPLE OR UNIX)
 endif()
 add_test(NAME caliper_cpp_wire_tests COMMAND caliper_cpp_wire_tests)
 set_tests_properties(caliper_cpp_wire_tests PROPERTIES LABELS "cpp;wire" TIMEOUT 0)
+caliper_headless_test(caliper_cpp_wire_tests)
 if(WIN32)
     add_custom_command(TARGET caliper_cpp_wire_tests POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -53,6 +54,7 @@ add_test(NAME caliper_cpp_sending_tests COMMAND caliper_cpp_sending_tests)
 set_tests_properties(caliper_cpp_sending_tests PROPERTIES LABELS "cpp;sending" TIMEOUT 0)
 add_test(NAME caliper_cpp_audio_tests COMMAND caliper_cpp_sending_tests --test-suite=audio)
 set_tests_properties(caliper_cpp_audio_tests PROPERTIES LABELS "cpp;sending;audio" TIMEOUT 0)
+caliper_headless_test(caliper_cpp_sending_tests KEEP_MAC TESTS caliper_cpp_sending_tests caliper_cpp_audio_tests)
 if(WIN32)
     add_custom_command(TARGET caliper_cpp_sending_tests POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -75,6 +77,7 @@ target_include_directories(caliper_cpp_controls_tests PRIVATE
 set_target_properties(caliper_cpp_controls_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_cpp_controls_tests COMMAND caliper_cpp_controls_tests)
 set_tests_properties(caliper_cpp_controls_tests PROPERTIES LABELS "cpp;sending" TIMEOUT 0)
+caliper_headless_test(caliper_cpp_controls_tests)
 
 # 3. Lazy GPU producer runtime tests (Apple Metal)
 if(APPLE AND TARGET caliper_producer_shared)

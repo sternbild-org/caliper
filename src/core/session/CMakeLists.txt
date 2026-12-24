@@ -103,7 +103,7 @@ endif()
 add_executable(caliper-builder-host api_stand_in_main.cpp)
 target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
 
-caliper_builder_add_tests(session
+caliper_builder_add_tests(session KEEP_MAC
     SOURCES
         tests/test_control_edit.cpp
         tests/test_events.cpp
