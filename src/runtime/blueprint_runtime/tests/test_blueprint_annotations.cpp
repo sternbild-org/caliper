@@ -15,6 +15,7 @@
 #include <doctest/doctest.h>
 
 #include <core/session/blueprint_edit.h>
+#include <core/session/page_snapshot.h>
 
 #include <cstdlib>
 #include <map>
@@ -64,6 +65,67 @@ TEST_CASE("a bound text reads its references' defaults without a session, and a 
     caliper_builder::blueprint::BoundText bad;
     bad.format = "{nope";
     CHECK(blueprint_bound_text_string(bad, host, {}).empty());
+}
+
+TEST_CASE("a histogram annotation reads the cursor, controls, picks and kept data from one frame") {
+    namespace cb = caliper_builder;
+    using Kind = cb::blueprint::Reference::Kind;
+    cb::blueprint::Blueprint bp;
+    cb::blueprint::Control gain;
+    gain.id = "gain";
+    gain.bind = "param:gain";
+    bp.controls.push_back(gain);
+    cb::PageFrame frame;
+    frame.cursor.step = 17;
+    frame.states["range"] = {2, 9};
+    frame.controls["width"] = 0.5;
+    frame.picks["points"].entity = "cloud";
+    frame.run_state.emplace();
+    frame.run_state->attached = true;
+    cb::RunParam param;
+    param.name = "gain";
+    param.value = 1;
+    param.pending = 2;
+    frame.run_state->params.push_back(param);
+    auto sample = cb::TensorData::allocate(cb::DType::f32, {1});
+    REQUIRE(sample.error.ok());
+    *reinterpret_cast<float*>(sample.tensor.mutable_data()) = 0.25f;
+    frame.kept_values.push_back({"loss", 17, sample.tensor});
+
+    std::vector<cb::CommandInvocation> commands;
+    const BlueprintFrameInput host{bp, frame, commands};
+    cb::blueprint::BoundText label;
+    label.fields["step"] = ref(Kind::state, "cursor", 0, "step");
+    label.fields["right"] = ref(Kind::state, "range", 0, "hi");
+    label.fields["gain"] = ref(Kind::control, "gain", 0);
+    label.fields["width"] = ref(Kind::control, "width", 0);
+    label.fields["picked"] = ref(Kind::selection, "points", "", "entity");
+    label.fields["missing"] = ref(Kind::state, "absent", 3);
+    label.fields["loss"] = std::string("loss");
+    const auto values = blueprint_bound_text_values(label, host);
+    CHECK(values.at("step") == 17);
+    CHECK(values.at("right") == 9);
+    CHECK(values.at("gain") == 2);
+    CHECK(values.at("width") == 0.5);
+    CHECK(values.at("picked") == "cloud");
+    CHECK(values.at("missing") == 3);
+    CHECK(values.at("loss") == 0.25);
+    label.format = "Step {step:d}  Loss {loss:.2f}  Value {value:d}";
+    CHECK(blueprint_bound_text_string(label, host, {{"value", 9}}) == "Step 17  Loss 0.25  Value 9");
+}
+
+TEST_CASE("a plot click from the published frame puts one command in the outbox") {
+    namespace cb = caliper_builder;
+    const cb::blueprint::Blueprint bp;
+    const cb::PageFrame frame;
+    std::vector<cb::CommandInvocation> commands;
+    const BlueprintFrameInput input{bp, frame, commands};
+    AnnotationInput(input).pick("bins", "peak", 1.25, 3.0);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front().name == "annotation.pick");
+    CHECK(commands.front().source_panel == "bins");
+    CHECK(commands.front().origin == cb::CommandOrigin::ui);
+    CHECK(commands.front().args == json{{"panel", "bins"}, {"id", "peak"}, {"x", 1.25}, {"y", 3.0}});
 }
 
 // A bound text field reads an evaluation source by the rule of the resolver:

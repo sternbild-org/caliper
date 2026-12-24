@@ -220,7 +220,7 @@ TEST_CASE("demo launch: Run Again starts on the drain and another client observe
     CHECK(session->registry().pending_approvals().empty());
     const auto result = seen.get();
     REQUIRE(result.ok);
-    const auto& events = result.result.at("events");
+    const auto& events = result.result().at("events");
     REQUIRE(events.size() == 1);
     CHECK(events.front().at("command") == "window.run_again");
     const auto journal = cb::read_journal(d.ws + "/journal/commands.jsonl");

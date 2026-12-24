@@ -679,6 +679,8 @@ bool Hub::hold(ConnId c, const std::string& body) {
     return impl_->server.respond(c, 200, "text/plain", body, {{"X-Content-Type-Options", "nosniff"}}, true);
 }
 
+void Hub::watch_end(ConnId c) { impl_->server.watch_end(c); }
+
 void Hub::respond(ConnId c, int status, std::string content_type, std::string body,
                   std::vector<std::pair<std::string, std::string>> headers) {
     // Woken under the lock: once run() has cleared `running`, nothing touches

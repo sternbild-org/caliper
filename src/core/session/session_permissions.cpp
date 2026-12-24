@@ -159,8 +159,9 @@ bool Session::Impl::starts_run(const std::string& name) { return name == "run.st
 // or loader.create or loader.update of one with run set.
 bool Session::Impl::runs_python(const CommandInvocation& inv) {
     if (inv.name == "loader.run") {
-        LoaderStore::LoaderGet got = store->get(str_arg(inv.args, "id"));
-        return !got.error && is_python(got.loader);
+        const auto current = provider->snapshot();
+        const auto it = current->loaders.find(str_arg(inv.args, "id"));
+        return it != current->loaders.end() && !it->second.error && is_python(it->second.loader);
     }
     if ((inv.name == "loader.create" || inv.name == "loader.update") && bool_arg(inv.args, "run", false)) {
         LoaderParse p = parse_loader(str_arg(inv.args, "text"));
@@ -255,6 +256,7 @@ bool Session::Impl::reload_if_changed() {
     if (options.permissions_file.empty()) return false;
     const FileStamp now = file_stamp();
     if (now == stamp) return false;
+    permission_frame.reset();
     AgentPermissionsRead r = read_agent_permissions(options.permissions_file);
     if (r.readable) stamp = now;
     if (r.readable && r.errors == 0) see_file(r.file);
@@ -346,6 +348,7 @@ Error Session::Impl::failed_save(Error e) {
 // holds. A file that cannot be read, or that has errors, fails the save
 // and stays as it is, byte for byte.
 Error Session::Impl::save_perms() {
+    permission_frame.reset();
     if (options.permissions_file.empty()) {
         saved = perms;
         pending_chat = pending_mcp = false;
@@ -560,15 +563,19 @@ void Session::end_chat_session() {
 }
 
 bool Session::approval_offers_rules(const CommandInvocation& parked) const {
+    return impl_->offers_rules(parked);
+}
+
+bool Session::Impl::offers_rules(const CommandInvocation& parked) {
     const AgentPrincipal who = agent_principal(parked);
     // rule_command_allowed() refuses the commands whose card is bound to
     // content and those that can run Python code (rule_runs_code()), the
     // loader commands included; the check of a Python loader at decision time
     // below stays as a second guard.
     if (who == AgentPrincipal::none || !rule_command_allowed(permission_rule_key(parked))) return false;
-    if (impl_->python_pending(Impl::invocation_key(parked))) return false;
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    return who == AgentPrincipal::mcp || !impl_->rule_agent(who).empty();
+    if (python_pending(invocation_key(parked))) return false;
+    std::lock_guard<std::mutex> lock(perm_mutex);
+    return who == AgentPrincipal::mcp || !rule_agent(who).empty();
 }
 
 Error Session::allow_always(const CommandInvocation& parked, RuleScope scope) {
@@ -634,13 +641,7 @@ std::vector<std::string> Session::permission_problems() const {
     return impl_->perm_problems;
 }
 
-PermissionErrors Session::permission_errors() const {
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    PermissionErrors out;
-    out.count = impl_->perm_errors;
-    if (!impl_->perm_problems.empty()) out.first = impl_->perm_problems.front();
-    return out;
-}
+PermissionErrors Session::permission_errors() const { return permission_snapshot()->errors; }
 
 bool Session::refresh_permissions() {
     impl_->queue->check_sequence();
@@ -650,12 +651,24 @@ bool Session::refresh_permissions() {
     return std::exchange(impl_->perm_reloaded, false);
 }
 
-AgentPermissionsChange Session::permission_change() const {
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    AgentPermissionsChange out = impl_->outside;
-    const AgentPermissionsFile& file = impl_->seen;
+std::shared_ptr<const FramePermissions> Session::Impl::read_permissions() const {
+    std::lock_guard<std::mutex> lock(perm_mutex);
+    if (permission_frame) return permission_frame;
+    auto frame = std::make_shared<FramePermissions>();
+    frame->active = perms;
+    frame->saved_chat = saved.chat;
+    frame->saved_mcp = saved.mcp;
+    frame->save_error = save_error;
+    frame->errors.count = perm_errors;
+    if (!perm_problems.empty()) frame->errors.first = perm_problems.front();
+    for (const auto& r : perms.rules)
+        if (rule_runs_code(r.command) && frame->code_rules.count++ == 0) frame->code_rules.first = r;
+    frame->serial = outside_serial;
+    auto& out = frame->change;
+    out = outside;
+    const AgentPermissionsFile& file = seen;
     // While the file has errors it grants nothing, and End and Revoke have nothing to act on.
-    const bool clean = impl_->perm_errors == 0;
+    const bool clean = perm_errors == 0;
     for (const AgentPermissionsChange::Mode& m : out.modes)
         out.modes_held.push_back(clean && (m.who == AgentPrincipal::mcp ? file.mcp : file.chat) == m.after);
     if (!out.added.empty()) {
@@ -665,8 +678,15 @@ AgentPermissionsChange Session::permission_change() const {
         for (const AgentRule& r : out.added)
             out.added_held.push_back(clean && held.count(r.agent + '\n' + r.command) > 0);
     }
-    return out;
+    permission_frame = std::move(frame);
+    return permission_frame;
 }
+
+std::shared_ptr<const FramePermissions> Session::permission_snapshot() const {
+    return impl_->read_permissions();
+}
+
+AgentPermissionsChange Session::permission_change() const { return permission_snapshot()->change; }
 
 std::uint64_t Session::permission_change_serial() const {
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
@@ -676,16 +696,11 @@ std::uint64_t Session::permission_change_serial() const {
 void Session::dismiss_permission_change() {
     impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
+    impl_->permission_frame.reset();
     impl_->outside = {};
     impl_->outside_serial = next_notice_serial();
 }
 
-PermissionCodeRules Session::permission_code_rules() const {
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    PermissionCodeRules out;
-    for (const AgentRule& r : impl_->perms.rules)
-        if (rule_runs_code(r.command) && out.count++ == 0) out.first = r;
-    return out;
-}
+PermissionCodeRules Session::permission_code_rules() const { return permission_snapshot()->code_rules; }
 
 }  // namespace caliper_builder

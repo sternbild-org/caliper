@@ -291,8 +291,9 @@ struct UiFrameInput {
     std::string run;
     // The host chrome shows the held mark in the panel's title strip; otherwise the panel draws it.
     bool held_mark_in_chrome = false;
-    // The requested cursor still needs a snapshot before the piece can draw at that cursor.
-    bool snapshot_pending = false;
+    // The cursor of a browser page while the snapshot for it is on its way. `cursor` belongs to the snapshot that
+    // supplies the sources, thus a script reads one step. A slider keeps the value that the person gave it.
+    std::optional<UiCursorInfo> page_cursor;
 #ifdef __EMSCRIPTEN__
     // Visible peers on the shared browser page. A standalone view uses its RAF deadline alone.
     std::size_t browser_panels = 0;

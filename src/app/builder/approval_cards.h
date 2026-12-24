@@ -61,6 +61,7 @@
 
 namespace caliper_builder {
 class Session;
+struct ApprovalList;
 }
 
 namespace caliper_host {
@@ -240,7 +241,7 @@ public:
 
 private:
     caliper_builder::Session& session_;
-    std::optional<std::uint64_t> cursor_;
+    std::shared_ptr<const caliper_builder::ApprovalList> approvals_;
 };
 
 // ---- the logic ----------------------------------------------------------------------------

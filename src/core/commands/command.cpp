@@ -4,6 +4,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 
+#include <mutex>
 #include <utility>
 
 namespace caliper_builder {
@@ -256,11 +257,32 @@ CommandInvocationParse command_invocation_from_json(const json& v) {
     return out;
 }
 
+struct CommandResult::Payload {
+    explicit Payload(json data) : value(std::move(data)) {}
+    json value;
+    mutable std::once_flag encode;
+    mutable std::string text;
+};
+
+const json& CommandResult::result() const {
+    static const json empty = json::object();
+    return payload_ ? payload_->value : empty;
+}
+
+const std::string& CommandResult::result_text() const {
+    static const std::string empty = "{}";
+    if (!payload_) return empty;
+    std::call_once(payload_->encode, [this] {
+        payload_->text = result().dump(-1, ' ', false, json::error_handler_t::replace);
+    });
+    return payload_->text;
+}
+
 CommandResult CommandResult::success(std::string id, json result) {
     CommandResult r;
     r.id = std::move(id);
     r.ok = true;
-    r.result = std::move(result);
+    r.payload_ = std::make_shared<const Payload>(std::move(result));
     return r;
 }
 
@@ -283,13 +305,38 @@ CommandResult CommandResult::failure(std::string id, Error error) {
     return r;
 }
 
-json command_result_value(const CommandResult& r) {
-    if (!r.deferred) return r.result;
+json command_result_value(const CommandResult& r, Error* error) {
+    if (!r.deferred) return r.result();
+    Error failure;
     try {
-        return r.deferred->write();
+        json value = r.deferred->write(failure);
+        if (!failure) return value;
     } catch (...) {
-        return nullptr;
+        failure = Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
     }
+    if (error) *error = std::move(failure);
+    return nullptr;
+}
+
+std::string DeferredResult::write_text(Error& error) const {
+    return write(error).dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+std::string command_result_text(const CommandResult& r) {
+    if (!r.ok) return command_result_to_json(r).dump(-1, ' ', false, json::error_handler_t::replace);
+    Error error;
+    try {
+        std::string out = R"({"id":)" + safe_string(r.id).dump() + R"(,"ok":true,"result":)";
+        if (r.deferred) out += r.deferred->write_text(error);
+        else out += r.result_text();
+        if (!error) {
+            out += '}';
+            return out;
+        }
+    } catch (...) {
+        error = Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
+    }
+    return command_result_text(CommandResult::failure(r.id, std::move(error)));
 }
 
 json command_result_to_json(const CommandResult& r) {
@@ -297,7 +344,9 @@ json command_result_to_json(const CommandResult& r) {
     out["id"] = safe_string(r.id);
     out["ok"] = r.ok;
     if (r.ok) {
-        out["result"] = command_result_value(r);
+        Error error;
+        out["result"] = command_result_value(r, &error);
+        if (error) return command_result_to_json(CommandResult::failure(r.id, std::move(error)));
     } else {
         json error = {{"code", safe_string(r.error.code)},
                       {"message", safe_string(r.error.message)},
@@ -326,7 +375,7 @@ CommandResultParse command_result_from_json(const json& v) {
             return fail("A result has no field of this name here.", item.key());
     if (r.ok) {
         if (!v.contains("result")) return fail("An ok result carries its result.", "result");
-        r.result = v["result"];
+        r = CommandResult::success(std::move(r.id), v["result"]);
         return out;
     }
     if (!v.contains("error") || !v["error"].is_object()) return fail("A failed result carries its error.", "error");

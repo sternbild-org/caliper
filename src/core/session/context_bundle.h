@@ -44,9 +44,9 @@
 // entries, and last the selection's rows. The target itself is never cut.
 // Each cut is named in `cuts` and in the first block.
 //
-// The reads run through Session::invoke() from `origin` (the app's, `ui`), so
-// call it on the thread that drains the session's queue: panel.render runs
-// the host. With `preview`, the blueprint is read from that stacked preview, as the
+// Each read goes through the queue with the given origin. A window takes
+// the results of the commands and jobs in subsequent frames. With `preview`,
+// the request reads the blueprint of the stacked preview, as the
 // model will see it. Nothing here throws; an unknown target or an unusable
 // argument is an Error (bundle.bad_target, blueprint.no_open_blueprint,
 // panel.not_found, source.not_found, loader.not_found).
@@ -57,6 +57,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -110,6 +111,14 @@ struct ContextBundle {
     bool over_budget = false;                         // the target alone does not fit
 };
 
+// The window calls the returned function until it gives the bundle, then
+// releases it. The request belongs to this session and ends before it.
+using ContextBundleRead = std::function<std::optional<ContextBundle>()>;
+ContextBundleRead read_context_bundle(Session& session, const WidgetTarget& target,
+                                      const ContextBundleOptions& options = {});
+
+// A headless owner drives the reads. A client of an independent drain
+// waits for the replies. A window uses read_context_bundle instead.
 ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
                                    const ContextBundleOptions& options = {});
 

@@ -63,6 +63,8 @@
 #include "app/platform/desktop_menu.h"
 #endif
 
+namespace caliper_host { class PageCapture; }
+
 namespace caliper_app {
 
 // An empty detail gives the product name. The caller owns the title.
@@ -87,7 +89,8 @@ public:
 private:
     struct FrameTrace;
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
-    std::string pen_frame(const FrameTrace& trace, int width, int height, std::int64_t submit_ns);
+    std::string pen_frame(const FrameTrace& trace, const caliper_builder::PageFrame* page,
+                          int width, int height, std::int64_t submit_ns);
 #endif
     void start_frame_log();
     void log_frame(FrameTrace& trace);
@@ -224,7 +227,7 @@ private:
     void leave_live_page();
     void set_live_title();
     void wait_for_frame_tick();
-    void draw_live_page();
+    void draw_live_page(caliper_host::PageCapture* capture);
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
     void tap_live_events();

@@ -114,6 +114,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     target_compile_definitions(caliper_builder_pane_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/builder-pane-test-tmp"
+        CALIPER_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples"
         CALIPER_BUILDER_SHOT_EXE="$<TARGET_FILE:caliper-builder-shot>")
     set_target_properties(caliper_builder_pane_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_dependencies(caliper_builder_pane_tests caliper-builder-shot)

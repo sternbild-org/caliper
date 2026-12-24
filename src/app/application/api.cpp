@@ -90,7 +90,7 @@ void CaliperApp::serve_api() {
         auto& [ticket, reply] = launch_replies_.front();
         if (reply.wait_for(std::chrono::seconds::zero()) != std::future_status::ready) break;
         const auto result = reply.get();
-        if (result.ok) api_.reply(ticket, 200, result.result.dump());
+        if (result.ok) api_.reply(ticket, 200, result.result().dump());
         else api_.reply_error(ticket, result.error.code == caliper_codes::kAppInstrumentNotFound ? 404 : 409,
                               result.error.message);
         launch_replies_.pop_front();
@@ -105,7 +105,7 @@ void CaliperApp::serve_api() {
                 api_launch(c);
                 break;
             case caliper_api::Call::Kind::Capture:
-                captures_.add(c.ticket);
+                captures_.add(c.ticket, caliper_api::capture_content(c.origin));
                 break;
             case caliper_api::Call::Kind::Audio:
                 api_audio(c);

@@ -467,36 +467,26 @@ void ApprovalCards::read_pending(ApprovalSource& s, double now) {
 }
 
 ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
-    cb::Session& s = session_;
+    const auto frame = session_.frame_snapshot();
+    const auto& review = frame->approvals->reviews.at(p.approval);
     const cb::CommandInvocation& inv = p.invocation;
     ApprovalCard c;
     c.id = p.approval;
     c.name = inv.name;
     c.origin = cb::command_origin_name(inv.origin);
     c.who = approval_who(inv);
-    const std::optional<cb::OpenBlueprint> open = s.open_blueprint();
+    const auto& open = frame->editor.document;
     const blueprint::Blueprint* before = open ? &open->blueprint : nullptr;
-    c.what = approval_what(inv, open ? &*open : nullptr);
-    c.loss = approval_loss(inv, open ? &*open : nullptr);
+    c.what = approval_what(inv, open.get());
+    c.loss = approval_loss(inv, open.get());
     if (inv.name == "run.start") {
         populate_run_start_details(c, inv, cb::run_review_interpreter(p.review).value_or(cb::RunInterpreter{}));
     } else if (inv.name.rfind("run.", 0) == 0 || inv.name == "intervene.set" || inv.name == "intervene.clear") {
-        // The script of the run that the command names (a managed run), else
-        // of the attached script.
-        std::string script;
-        const std::string target = str_arg(inv.args, "run");
-        cb::ModelRunner* runner = s.model_runner();
-        if (!target.empty() && target != cb::kUserRunId && runner) {
-            for (const cb::RunEntry& e : runner->list())
-                if (e.id == target) script = e.script;
-        } else if (cb::RunControl* run = s.run_control()) {
-            script = run->state().script;
-        }
-        c.loss = approval_run_text(inv, script);
+        c.loss = approval_run_text(inv, review.script);
     }
     c.invocation = inv;
     c.rule = cb::permission_rule_key(inv);
-    c.rules = s.approval_offers_rules(inv);
+    c.rules = review.rules;
     const bool diff_review =
         p.review.is_object() && (p.review.contains("diff") || p.review.contains("warnings"));
     if (!diff_review) return c;
@@ -512,7 +502,7 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
     // The compact diff of the edit made on the open blueprint as it is now; the
     // review's unified diff when it no longer applies.
     if (before && cb::is_blueprint_edit_command(inv.name)) {
-        const cb::BlueprintEdit e = cb::apply_blueprint_edit(*before, inv.name, inv.args, s.source_resolver());
+        const cb::BlueprintEdit e = cb::apply_blueprint_edit(*before, inv.name, inv.args, cb::FrameCatalog::resolver(frame->catalog));
         if (!e.error) {
             std::string target;
             if (inv.name == "panel.patch" || inv.name == "panel.remove") target = str_arg(inv.args, "id");
@@ -536,26 +526,17 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
     return c;
 }
 
-std::vector<cb::PendingApproval> SessionApprovals::pending() { return session_.registry().pending_approvals(); }
+std::vector<cb::PendingApproval> SessionApprovals::pending() { return approvals_->pending; }
 
 bool SessionApprovals::changed() {
-    auto& events = session_.events();
-    const cb::EventFilter approvals{{cb::EventKind::approval}, {}};
-    if (!cursor_) {
-        cursor_ = events.snapshot(approvals).cursor;
-        return true;
-    }
-    const auto latest = events.latest();
-    if (*cursor_ == latest) return false;
-    // One change is enough to refresh all private reviews from their owner.
-    // Keep the earlier cursor if another request arrives during that read.
-    const auto changes = events.read(*cursor_, approvals, 1);
-    cursor_ = latest;
-    return changes.lost || !changes.events.empty();
+    const auto frame = session_.window_frame();
+    if (!frame || approvals_ == frame->approvals->list) return false;
+    approvals_ = frame->approvals->list;
+    return true;
 }
 
 std::optional<cb::CommandResult> SessionApprovals::outcome(const std::string& id) {
-    return session_.queue().approval_outcome(id);
+    return approvals_->outcome(id);
 }
 
 std::future<cb::CommandResult> SessionApprovals::decide(const std::string& id, bool approve) {

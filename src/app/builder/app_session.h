@@ -92,6 +92,7 @@ namespace blueprint { struct Blueprint; }
 enum class AppPage;
 struct Error;   // core/error.h
 class Session;
+struct FramePermissions;
 class RunControl;
 class ModelRunner;
 class ProgramHost;
@@ -108,6 +109,7 @@ class Json;   // net/json.h
 
 namespace caliper_api {
 class CommandGateway;
+enum class CaptureContent;
 struct CommandSource;   // api/command_gateway.h
 }
 
@@ -244,7 +246,7 @@ public:
         std::string capture_unavailable;
         // Arms a read-back of the frame drawn next; the app then calls
         // capture_ready() or capture_failed().
-        std::function<void()> request_capture;
+        std::function<void(caliper_api::CaptureContent)> request_capture;
         std::function<bool(const uint8_t* rgba, uint32_t w, uint32_t h, std::string* png)> encode_png;
         // One Activity line (WHEN / EVENT / OBJECT / DETAIL).
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;
@@ -289,6 +291,8 @@ public:
     void start(Options options, Hooks hooks);
     // On the frame thread, once per frame, between two frames.
     void frame();
+    // The renderer has selected the image for this barrier, before the GPU copy.
+    void capture_drawn(bool blueprint);
     // The app's read-back of the frame drawn after request_capture(): RGBA8,
     // top row first. Frame thread.
     void capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba);
@@ -447,7 +451,7 @@ void gate_command_script(AppSession::Options* o, bool scripts_allowed, std::stri
 // second app turned it on (Session::saved_agent_mode()). The session also
 // says it on standard error when it opens, for a run with no status bar.
 // Built with the builder only.
-std::string allow_all_status(const caliper_builder::Session& s);
+std::string allow_all_status(const caliper_builder::FramePermissions& s);
 // The Permissions section's note, "" when the file has no errors and holds
 // what the session holds. While the file has errors: their count and the
 // first (Session::permission_errors()). While it holds rules for commands
@@ -456,7 +460,7 @@ std::string allow_all_status(const caliper_builder::Session& s);
 // mode in use differs from the file's: which mode the file still holds and
 // returns at the next launch. After either, that choosing the mode again
 // saves it.
-std::string permission_save_note(const caliper_builder::Session& s);
+std::string permission_save_note(const caliper_builder::FramePermissions& s);
 // The side chat's notice of a change that another writer made to
 // agent-permissions.json (Session::permission_change()), empty for none: one
 // line for each mode that changed ("Side chat: Allow all, was Ask"), then
@@ -465,7 +469,7 @@ std::string permission_save_note(const caliper_builder::Session& s);
 // became Allow all, "Revoke" for an added rule, "" for the rest and for a
 // line that the file no longer holds. An added rule for a command that can
 // run Python code says that it never applies.
-std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::Session& s);
+std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::FramePermissions& s);
 // What the button of the notice's line `line`, shown with the text `text`,
 // does: End sets that mode to Ask, or never looser than the mode in use, as
 // the Allow all banner's End does, and

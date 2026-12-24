@@ -129,7 +129,7 @@ struct WidgetWorkspace {
         CommandResult r = session->queue().submit_following(std::move(inv)).get();
         INFO(name << ": " << r.error.code << " " << r.error.message);
         REQUIRE(r.ok);
-        return r.result;
+        return r.result();
     }
 
     std::vector<std::string> agent_argv(const std::string& python) const {

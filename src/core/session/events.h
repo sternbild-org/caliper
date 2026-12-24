@@ -82,6 +82,8 @@ public:
     // an update that arrived while the client received its snapshot. The
     // session end is no state, thus the cursor stays before that event.
     EventRead snapshot(const EventFilter& filter = {}) const;
+    // Only the fields the local tray reads. A job result stays with its event.
+    std::shared_ptr<const std::vector<JobEvent>> job_snapshot() const;
 
     // The events after `cursor` that match, at most `limit`.
     EventRead read(std::uint64_t cursor, const EventFilter& filter, std::size_t limit) const;
@@ -96,7 +98,7 @@ public:
     // A disconnected caller no longer owns a wait slot.
     void cancel_wait(std::atomic<bool>& cancelled);
     // The ring owns the worker even if the client drops the result.
-    std::future<CommandResult> read_async(CommandQueue& queue, CommandInvocation invocation,
+    std::future<std::string> read_async(CommandQueue& queue, CommandInvocation invocation,
                                           std::shared_ptr<std::atomic<bool>> cancelled);
     // The seq of the newest event; 0 before the first.
     std::uint64_t latest() const;

@@ -1299,6 +1299,8 @@ Error StoreWriter::save(const Loader& loader) {
 StoreWriter::LoaderGet StoreWriter::get(const std::string& id) { return get_loader(*state_->impl->db, id); }
 std::vector<LoaderRecord> StoreWriter::list() { return list_loaders(*state_->impl->db); }
 
+std::vector<LoadedSource> StoreWriter::sources() { return select_sources(*state_->impl->db, ""); }
+
 std::vector<LoadedSource> StoreWriter::sources_of(const std::string& loader_id) {
     return state_->impl->select_sources("\"loader\" = " + lit(loader_id));
 }

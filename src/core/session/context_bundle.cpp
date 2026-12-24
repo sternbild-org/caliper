@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
+#include <deque>
+#include <future>
 #include <iterator>
 #include <map>
 #include <set>
@@ -528,25 +531,41 @@ std::vector<std::string> widget_tool_scope(const std::vector<CommandDescriptor>&
     return out;
 }
 
-ContextBundle build_context_bundle(Session& session, const WidgetTarget& target, const ContextBundleOptions& options) {
-    ContextBundle bundle;
-    try {
-        auto fail = [&](Error e) {
-            bundle.error = std::move(e);
-            bundle.blocks = json::array();
-            return bundle;
-        };
-        auto run = [&](const std::string& name, json args, bool with_preview) {
-            CommandInvocation inv;
-            inv.name = name;
-            inv.args = std::move(args);
-            inv.origin = options.origin;
-            if (with_preview) inv.preview = options.preview;
-            return session.invoke(std::move(inv));
-        };
+namespace {
 
+struct BundleRead {
+    Session& session;
+    ContextBundleOptions options;
+    Gathered g;
+    ContextBundle bundle;
+    struct Command {
+        std::future<CommandResult> result;
+        std::function<void(CommandResult)> apply;
+    };
+    std::deque<Command> commands;
+
+    BundleRead(Session& owner, const WidgetTarget& target, const ContextBundleOptions& o)
+        : session(owner), options(o) {
+        g.target = target;
+    }
+
+    void fail(Error error) {
+        bundle.error = std::move(error);
+        bundle.blocks = json::array();
+    }
+
+    void submit(const char* name, json args, std::function<void(CommandResult)> apply, bool preview = false) {
+        CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        inv.origin = options.origin;
+        if (preview) inv.preview = options.preview;
+        commands.push_back({session.queue().submit_following(std::move(inv)), std::move(apply)});
+    }
+
+    void start() {
         // The target.
-        const WidgetTarget& t = target;
+        const auto& t = g.target;
         switch (t.kind) {
             case WidgetTargetKind::panel:
             case WidgetTargetKind::selection:
@@ -576,8 +595,6 @@ ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
             return fail(Error(caliper_codes::kBundleBadTarget, "Only a selection target takes a selection.",
                               "selection"));
 
-        Gathered g;
-        g.target = t;
 
         // The blueprint, as the model will see it.
         if (t.kind != WidgetTargetKind::dropped_file) {
@@ -608,48 +625,19 @@ ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
             chains(g.blueprint, starts, &g.fragment_sources, &roots);
             if (roots.size() > kMaxRoots) roots.resize(kMaxRoots);
             for (const std::string& id : roots) g.roots.push_back({id, nullptr, nullptr, {}});
+            describe();
         } else {
-            CommandResult loader = run("loader.describe", {{"id", t.loader}}, false);
-            if (!loader.ok) return fail(loader.error);
-            g.loader = loader.result;
-            std::vector<std::string> outputs = t.catalog;
-            if (outputs.empty() && g.loader.contains("outputs") && g.loader["outputs"].is_array())
-                for (const json& o : g.loader["outputs"])
-                    if (o.is_string()) outputs.push_back(o.get<std::string>());
-            if (outputs.size() > kMaxRoots) outputs.resize(kMaxRoots);
-            for (const std::string& id : outputs) g.roots.push_back({id, nullptr, nullptr, {}});
-        }
-
-        // Each root's catalog entry and a sample.
-        for (RootData& r : g.roots) {
-            CommandResult described = run("catalog.describe", {{"id", r.id}}, false);
-            if (!described.ok) {
-                r.error = described.error.code;
-                continue;
-            }
-            r.entry = described.result.contains("entry") ? described.result["entry"] : described.result;
-            json args{{"id", r.id}};
-            const json shape = r.entry.contains("shape") ? r.entry["shape"] : json();
-            if (shape.is_array() && !shape.empty()) {
-                // A box of at most kTensorValues values: up to 32 along the last
-                // two axes, one along the others.
-                json start = json::array(), count = json::array();
-                std::int64_t values = 1;
-                for (std::size_t i = 0; i < shape.size(); ++i) {
-                    const std::int64_t dim = shape[i].is_number_integer() ? shape[i].get<std::int64_t>() : 0;
-                    std::int64_t n = i + 2 >= shape.size() ? std::min<std::int64_t>(dim, 32) : std::min<std::int64_t>(dim, 1);
-                    if (values * std::max<std::int64_t>(n, 1) > kTensorValues) n = std::max<std::int64_t>(kTensorValues / values, 0);
-                    values *= std::max<std::int64_t>(n, 1);
-                    start.push_back(0);
-                    count.push_back(n);
-                }
-                args["start"] = start;
-                args["count"] = count;
-            } else {
-                args["limit"] = kTableRows;
-            }
-            CommandResult sampled = run("catalog.sample", args, false);
-            if (sampled.ok) r.sample = sampled.result;
+            submit("loader.describe", {{"id", t.loader}}, [this](CommandResult loader) {
+                if (!loader.ok) return fail(loader.error);
+                g.loader = loader.result();
+                std::vector<std::string> outputs = g.target.catalog;
+                if (outputs.empty() && g.loader.contains("outputs") && g.loader["outputs"].is_array())
+                    for (const json& o : g.loader["outputs"])
+                        if (o.is_string()) outputs.push_back(o.get<std::string>());
+                if (outputs.size() > kMaxRoots) outputs.resize(kMaxRoots);
+                for (const std::string& id : outputs) g.roots.push_back({id, nullptr, nullptr, {}});
+                describe();
+            });
         }
 
         // A property: its value and its part of the edit command's schema.
@@ -693,21 +681,67 @@ ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
 
         // The render, when the model reads images and a host can draw it.
         if (options.vision && !t.panel.empty() && t.kind != WidgetTargetKind::dropped_file) {
-            CommandResult rendered = run("panel.render",
-                                         {{"id", t.panel}, {"width", options.render_width}, {"height", options.render_height}},
-                                         true);
-            if (rendered.ok && rendered.result.contains("png_base64") && rendered.result["png_base64"].is_string()) {
-                const std::string& b64 = rendered.result["png_base64"].get_ref<const std::string&>();
-                if (b64.size() / 4 * 3 <= options.max_image_bytes) {
-                    g.png_base64 = b64;
-                    g.width = rendered.result.value("width", options.render_width);
-                    g.height = rendered.result.value("height", options.render_height);
-                } else {
-                    bundle.cuts.push_back("render");
-                }
+            submit("panel.render", {{"id", t.panel}, {"width", options.render_width}, {"height", options.render_height}},
+                   [this](CommandResult rendered) { render(std::move(rendered)); }, true);
+        }
+    }
+
+    void describe() {
+        for (std::size_t i = 0; i < g.roots.size(); ++i) {
+            submit("catalog.describe", {{"id", g.roots[i].id}}, [this, i](CommandResult result) {
+                sample(i, std::move(result));
+            });
+        }
+    }
+
+    void sample(std::size_t i, CommandResult described) {
+        RootData& r = g.roots[i];
+        if (!described.ok) {
+            r.error = described.error.code;
+            return;
+        }
+        r.entry = described.result().contains("entry") ? described.result()["entry"] : described.result();
+        json args{{"id", r.id}};
+        const json shape = r.entry.contains("shape") ? r.entry["shape"] : json();
+        if (shape.is_array() && !shape.empty()) {
+            // A box of at most kTensorValues values: up to 32 along the last
+            // two axes, one along the others.
+            json start = json::array(), count = json::array();
+            std::int64_t values = 1;
+            for (std::size_t i = 0; i < shape.size(); ++i) {
+                const std::int64_t dim = shape[i].is_number_integer() ? shape[i].get<std::int64_t>() : 0;
+                std::int64_t n = i + 2 >= shape.size() ? std::min<std::int64_t>(dim, 32) : std::min<std::int64_t>(dim, 1);
+                if (values * std::max<std::int64_t>(n, 1) > kTensorValues) n = std::max<std::int64_t>(kTensorValues / values, 0);
+                values *= std::max<std::int64_t>(n, 1);
+                start.push_back(0);
+                count.push_back(n);
+            }
+            args["start"] = start;
+            args["count"] = count;
+        } else {
+            args["limit"] = kTableRows;
+        }
+        submit("catalog.sample", std::move(args), [this, i](CommandResult result) {
+            if (result.ok) g.roots[i].sample = result.result();
+            else g.roots[i].error = result.error.code;
+        });
+    }
+
+    void render(CommandResult rendered) {
+        if (rendered.ok && rendered.result().contains("png_base64") && rendered.result()["png_base64"].is_string()) {
+            const std::string& b64 = rendered.result()["png_base64"].get_ref<const std::string&>();
+            if (b64.size() / 4 * 3 <= options.max_image_bytes) {
+                g.png_base64 = b64;
+                g.width = rendered.result().value("width", options.render_width);
+                g.height = rendered.result().value("height", options.render_height);
+            } else {
+                bundle.cuts.push_back("render");
             }
         }
+    }
 
+    void finish() {
+        const auto& t = g.target;
         // Fit the budget, cutting in order.
         const std::size_t text_cap = options.max_text_bytes;
         const std::uint64_t budget = options.context_tokens;  // a quarter of it, at four characters a token
@@ -760,17 +794,57 @@ ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
         json widget{{"target", widget_target_to_json(t)}, {"scope", bundle.scope}};
         if (!options.preview.empty()) widget["preview"] = options.preview;
         bundle.meta = {{"caliper", {{"widget", std::move(widget)}}}};
-        return bundle;
-    } catch (const std::exception& e) {
-        ContextBundle failed;
-        failed.error =
-            Error(caliper_codes::kBundleFailed, std::string("The context bundle could not be built: ") + e.what());
-        return failed;
-    } catch (...) {
-        ContextBundle failed;
-        failed.error = Error(caliper_codes::kBundleFailed, "The context bundle could not be built.");
-        return failed;
     }
+
+    std::optional<ContextBundle> take(bool wait_for_server = false) {
+        try {
+            auto& queue = session.queue();
+            while (!bundle.error && !commands.empty()) {
+                // Only a headless owner can drive its own queue. A client
+                // of a separate drain can wait in get(). A frame must return.
+                while (!wait_for_server &&
+                       commands.front().result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                    if (!queue.can_follow_job()) return std::nullopt;
+                    queue.wait_for_work();
+                    queue.drain();
+                }
+                auto command = std::move(commands.front());
+                commands.pop_front();
+                command.apply(command.result.get());
+            }
+            if (!bundle.error) finish();
+        } catch (const std::exception& e) {
+            fail(Error(caliper_codes::kBundleFailed, std::string("The context bundle could not be built: ") + e.what()));
+        } catch (...) {
+            fail(Error(caliper_codes::kBundleFailed, "The context bundle could not be built."));
+        }
+        return std::move(bundle);
+    }
+};
+
+std::shared_ptr<BundleRead> start_bundle(Session& session, const WidgetTarget& target,
+                                         const ContextBundleOptions& options) {
+    auto read = std::make_shared<BundleRead>(session, target, options);
+    try {
+        read->start();
+    } catch (const std::exception& e) {
+        read->fail(Error(caliper_codes::kBundleFailed, e.what()));
+    }
+    return read;
+}
+
+}  // namespace
+
+ContextBundleRead read_context_bundle(Session& session, const WidgetTarget& target, const ContextBundleOptions& options) {
+    return [read = start_bundle(session, target, options)] { return read->take(); };
+}
+
+ContextBundle build_context_bundle(Session& session, const WidgetTarget& target, const ContextBundleOptions& options) {
+    auto read = start_bundle(session, target, options);
+    if (auto bundle = read->take(session.queue().has_independent_drain())) return std::move(*bundle);
+    ContextBundle failed;
+    failed.error = Error(caliper_codes::kCommandWrongThread, "Read the context bundle over successive frames.");
+    return failed;
 }
 
 }  // namespace caliper_builder

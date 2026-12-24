@@ -1061,6 +1061,82 @@ TEST_CASE("net/ws: plain HTTP is answered with a body; bad and oversized heads a
     REQUIRE(p.until([&] { return server.connections() == 0; }));
 }
 
+TEST_CASE("net/ws: a watched request ends with its client, and another request waits for its answer") {
+    Server server;
+    std::string err;
+    REQUIRE(server.listen(0, &err));
+    Pump p(&server);
+    const auto request = [&](Raw& peer) {
+        const size_t before = p.sev.size();
+        peer.send_all("GET /wait HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        REQUIRE(p.until([&] { return p.sev.size() > before; }));
+        REQUIRE(p.sev.back().type == Type::Request);
+        return p.sev.back().conn;
+    };
+    const auto end_stream = [](Raw& peer) { REQUIRE(::shutdown(peer.fd, RAW_SHUT_WR) == 0); };
+
+    SUBCASE("the end of the stream closes a watched connection") {
+        Raw peer(server.port());
+        const ConnId c = request(peer);
+        server.watch_end(c);
+        end_stream(peer);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn == c);
+        CHECK(server.connections() == 0);
+    }
+    SUBCASE("a connection without the watch still gets its answer after the end of the stream") {
+        Raw plain(server.port()), watched(server.port());
+        const ConnId a = request(plain);
+        end_stream(plain);
+        // The end of the later stream is seen, thus the server had the earlier one before it.
+        server.watch_end(request(watched));
+        end_stream(watched);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn != a);
+        REQUIRE(server.respond(a, 200, "text/plain", "answer"));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += plain.recv_some()).find("answer") != std::string::npos; }));
+    }
+    SUBCASE("more data is dropped, wakes no later round, and ends neither the watch nor the answer") {
+        Raw peer(server.port()), answered(server.port());
+        const ConnId c = request(peer), a = request(answered);
+        for (const auto& [raw, id] : {std::pair{&peer, c}, std::pair{&answered, a}}) {
+            server.watch_end(id);
+            raw->send_all("more");
+            CHECK(server.poll(-1).empty());   // The data wakes this round only.
+        }
+        std::atomic<bool> woken{false};
+        std::thread waker([&] {
+            woken = true;
+            server.wake();
+        });
+        int rounds = 0;
+        do {
+            CHECK(server.poll(-1).empty());
+            ++rounds;
+        } while (!woken);
+        waker.join();
+        CHECK(rounds == 1);
+        REQUIRE(server.respond(a, 200, "text/plain", "answer"));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += answered.recv_some()).find("answer") != std::string::npos; }));
+        end_stream(peer);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed && p.sev.back().conn == c; }));
+    }
+    SUBCASE("a connection that stays open after its answer ends at its next byte") {
+        Raw peer(server.port());
+        const ConnId c = request(peer);
+        REQUIRE(server.respond(c, 200, "text/plain", "answer", {}, /*hold=*/true));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += peer.recv_some()).find("answer") != std::string::npos; }));
+        CHECK(server.connections() == 1);
+        peer.send_all("GET /second HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn == c);
+        CHECK(server.connections() == 0);
+    }
+}
+
 TEST_CASE("net/ws: many connections at once") {
     Server server;
     std::string err;

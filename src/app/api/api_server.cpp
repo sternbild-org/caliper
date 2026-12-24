@@ -439,6 +439,40 @@ bool own_origin(const std::string& origin, uint16_t port) {
     return origin == "http://127.0.0.1" + p || origin == "http://localhost" + p;
 }
 
+// Reads the headers of the person's interface context into `v` (THE COMMAND
+// LAYER). False with a 400 in `v` when a token other than the browser
+// session's sends one, when one is repeated, or when a value does not decode.
+bool control_context(const HttpRequest& r, bool person_window, Verdict* v) {
+    for (const char* h : {kSourcePanelHeader, kParameterDragHeader, kControlAttachmentHeader}) {
+        const size_t n = header_count(r, h);
+        if (n == 0 || (person_window && n == 1)) continue;
+        v->status = 400;
+        v->message = person_window ? std::string("Send the ") + h + " header only once."
+                                   : std::string("The ") + h + " header requires a browser access token.";
+        return false;
+    }
+    std::string panel, attachment;
+    if (header_count(r, kSourcePanelHeader) && !caliper_net::url_decode(r.header(kSourcePanelHeader), &panel)) {
+        v->status = 400;
+        v->message = "Use percent encoding for the x-caliper-source-panel header.";
+        return false;
+    }
+    if (header_count(r, kControlAttachmentHeader) && !caliper_net::url_decode(r.header(kControlAttachmentHeader), &attachment)) {
+        v->status = 400;
+        v->message = "Use percent encoding for the x-caliper-control-attachment header.";
+        return false;
+    }
+    if (header_count(r, kParameterDragHeader) && r.header(kParameterDragHeader) != "1") {
+        v->status = 400;
+        v->message = "Set the x-caliper-parameter-drag header to 1 or omit it.";
+        return false;
+    }
+    v->source_panel = std::move(panel);
+    v->parameter_drag = header_count(r, kParameterDragHeader) > 0;
+    if (header_count(r, kControlAttachmentHeader)) v->control_attachment = std::move(attachment);
+    return true;
+}
+
 // What the browser session's tokens open (THE BROWSER SESSION), and that
 // /v0/session takes them only; status 0 when the request may go on.
 Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const std::string& origin, uint16_t port) {
@@ -455,7 +489,7 @@ Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const 
         // The read-only link's page asks too, with the viewer token, and learns
         // that it reads as the viewer (on_request), without a refused request.
         if (rt == Route::Session && !(origin == "viewer" && r.method == "POST"))
-            return refuse("/v0/session takes the launch code of a browser link (POST) or the browser session token (DELETE)");
+            return refuse("/v0/session takes the launch code of a browser link (POST) or the browser access token (DELETE)");
         return v;
     }
     // Another loopback page never uses them, even when it has one.
@@ -466,10 +500,10 @@ Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const 
     if (asset && rt != Route::BlueprintAsset) return refuse("the asset token opens only the views' files of the blueprint page");
     if (session) {
         const bool ok = (rt == Route::Command && session_command(routed.name)) || rt == Route::Approval ||
-                        rt == Route::BlueprintPage || rt == Route::Audio ||
+                        rt == Route::BlueprintPage || rt == Route::Audio || rt == Route::Capture ||
                         (rt == Route::Session && r.method == "DELETE");
         if (!ok)
-            return refuse("the browser session token runs only the commands of the app's own instrument page, Runs "
+            return refuse("the browser access token runs only the commands of the app's own instrument page, Runs "
                           "panel, project tabs and review cards");
     }
     return v;
@@ -518,7 +552,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     const std::string token_origin = tokens.find(r, query_ok, &token_client,
                                                  &v.agent_turn, &v.turn_open, &from_query, &presented,
                                                  &v.connection);
-    // The browser session token never travels in an address, and a used code
+    // The browser access token never travels in an address, and a used code
     // reaches only the exchange, which revokes its session (THE BROWSER SESSION).
     if (token_origin.empty() || (token_origin == "ui" && from_query) ||
         (token_origin == "used" && !(rt == Route::Session && r.method == "POST"))) {
@@ -547,11 +581,11 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     if (token_origin == "viewer") {
         // The viewer token opens the blueprint page and its read-only commands (and /v0/audio when enabled).
         v.viewer = true;
-        if (rt != Route::BlueprintPage && rt != Route::BlueprintAsset && rt != Route::Audio &&
+        if (rt != Route::BlueprintPage && rt != Route::BlueprintAsset && rt != Route::Audio && rt != Route::Capture &&
             !(rt == Route::Command && viewer_command(v.routed.name)) &&
             !(rt == Route::Session && r.method == "POST")) {
             v.status = 403;
-            v.message = "the viewer token opens only the blueprint page, its views' files, the audio, "
+            v.message = "the viewer token opens only the blueprint page, its views' files, the audio, the capture, "
                         "the exchange of a browser link and these commands: ";
             for (const char* name : kViewerCommands)
                 v.message += (name == kViewerCommands.front() ? "" : ", ") + std::string(name);
@@ -614,6 +648,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
                 return v;
             }
         }
+        if (!control_context(r, token_origin == "ui" && token_client == "browser", &v)) return v;
         // The token decides the origin; X-Caliper-Origin is ignored, so no
         // request becomes api by leaving it out or by naming another origin.
         v.origin = token_origin;
@@ -724,13 +759,23 @@ std::string envelope_refusal(const std::string& reply) {
                                                                             : std::string("The command failed.");
 }
 
+// A read that waits for the next event or the next frame, with no time limit.
+bool follows_without_bound(const CommandRequest& request) {
+    if (request.name != "events.wait" && request.name != "page.snapshot") return false;
+    caliper_net::Json args;
+    std::string why;
+    if (!caliper_net::Json::parse(request.args.data(), request.args.size(), &args, &why, kMaxJsonDepth)) return false;
+    const auto* follow = args.find("follow");
+    return follow && follow->is_bool() && follow->as_bool();
+}
+
 struct Server::Impl {
     struct Pending {
         ConnId conn = 0;
         Call::Kind kind = Call::Kind::Instruments;
         uint64_t deadline_ms = 0;
         bool layer = false;              // a command request or an approval lookup
-        bool event_wait = false;  // A disconnect must release even a bounded poll.
+        bool read_wait = false;  // A disconnect must release even a bounded poll.
         bool held = false;               // a command the frame thread handed to the command layer
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
@@ -1063,6 +1108,9 @@ struct Server::Impl {
                 }
                 layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
+                layer.request.source_panel = v.source_panel;
+                layer.request.parameter_drag = v.parameter_drag;
+                layer.request.control_attachment = v.control_attachment;
                 to_layer = true;
                 break;
             }
@@ -1081,6 +1129,9 @@ struct Server::Impl {
                     return;
                 }
                 call.kind = Call::Kind::Capture;
+                call.origin = v.origin;
+                call.client = v.client;
+                call.connection = v.connection;
                 break;
             case Route::Instruments:
                 call.kind = Call::Kind::Instruments;
@@ -1111,6 +1162,7 @@ struct Server::Impl {
                 answer_error(c, 404, "no such endpoint in " + std::string(caliper_names::kProductHttpApiTitle) + " " CALIPER_VERSION_HTTP_API_PREFIX);
                 return;
         }
+        const bool follows = to_layer && !layer.lookup && follows_without_bound(layer.request);
         std::string busy;
         bool no_layer = false;
         bool workspace_changed = false;
@@ -1138,7 +1190,7 @@ struct Server::Impl {
                 p.kind = call.kind;
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
-                p.event_wait = to_layer && layer.request.name == "events.wait";
+                p.read_wait = to_layer && (layer.request.name == "events.wait" || layer.request.name == "page.snapshot");
                 if (to_layer) {
                     layer.ticket = ticket;
                     layer_queue.push_back(std::move(layer));
@@ -1152,6 +1204,9 @@ struct Server::Impl {
         if (workspace_changed) answer_error(c, 409, "the workspace changed before the command arrived");
         else if (no_layer) answer_error(c, 404, "this app has no command layer");
         else if (!busy.empty()) answer_error(c, 503, busy, {{"Retry-After", "1"}});
+        // A request that waits without a bound ends with its client. After another request, a client can end
+        // its sending side and still read the answer.
+        else if (follows) hub->watch_end(c);
     }
 
     // Answers the held commands that the command layer has answered. Called on
@@ -1173,7 +1228,13 @@ struct Server::Impl {
             }
             publish_counts();
         }
-        for (auto& d : done) answer(d.first, 200, "application/json", d.second->envelope());
+        for (auto& d : done) {
+            std::string envelope = d.second->envelope();
+            std::vector<std::pair<std::string, std::string>> headers;
+            if (const auto completed = d.second->completed())
+                headers.emplace_back("X-Caliper-Completed", std::to_string(completed));
+            answer(d.first, 200, "application/json", std::move(envelope), std::move(headers));
+        }
     }
 
     // Only a call that still needs the frame thread can expire here.
@@ -1485,12 +1546,11 @@ bool Server::start(std::string* err) {
     h.stream_alias = kStreamAlias;
     h.on_request = [p](ConnId c, const HttpRequest& r) { p->on_request(c, r); };
     h.on_disconnect = [this, p](ConnId c) {
-        // Releasing a pending event request wakes its waiter even if this
-        // workspace never produces another matching event.
+        // Release a reader even if the workspace has no more events or frames.
         {
             std::lock_guard<std::mutex> lock(p->mu);
             for (auto it = p->pending.begin(); it != p->pending.end();) {
-                if (it->second.conn != c || !it->second.event_wait) {
+                if (it->second.conn != c || !it->second.read_wait) {
                     ++it;
                     continue;
                 }
