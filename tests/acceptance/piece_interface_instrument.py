@@ -45,7 +45,7 @@ import sys
 import time
 import zlib
 from pathlib import Path
-from platforms.desktop import AppLog, NoGpu, check_gpu
+from platforms.desktop import AppLog, NoGpu, ProcessLog, check_gpu
 
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
@@ -53,7 +53,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, histor
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
-from app_wait import AppWaits
+from app_wait import AppWaits, short
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -1294,8 +1294,8 @@ def check_web_available(require_web: bool) -> bool:
     return False
 
 
-def run_web_viewer(url: str, project: str, shot_path: Path) -> dict:
-    proc = subprocess.run(
+def run_web_viewer(s: AgentSession, url: str, project: str, shot_path: Path, log_path: Path) -> dict:
+    proc = subprocess.Popen(
         [
             "node",
             str(HERE / "piece_interface_viewer.mjs"),
@@ -1304,12 +1304,26 @@ def run_web_viewer(url: str, project: str, shot_path: Path) -> dict:
             "--project", project,
             "--shot", str(shot_path),
         ],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
     )
-    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]
+    log = ProcessLog(proc, log_path)
+    seen: dict = {}
+
+    def ended() -> bool:
+        seen["last step"] = next((line for line in reversed(log.lines) if line.startswith("[step] ")), None)
+        seen["last lines"] = log.lines[-5:]
+        return proc.poll() is not None
+
+    try:
+        s.until(f"the browser check ({project}) ends", ended, seen=seen)
+    finally:
+        end_processes(proc)
+        log.reader.join()
+    lines = [ln for ln in log.lines if ln.startswith("{")]
     if not lines:
-        raise Fail(f"piece_interface_viewer.mjs produced no JSON output (exit {proc.returncode}): {proc.stderr[-1200:]}")
+        raise Fail(f"piece_interface_viewer.mjs gave no result (exit {proc.returncode}): {short(seen)}")
     out = json.loads(lines[-1])
     if out.get("error"):
         raise Fail(f"Caliper Web ({project}) failed: {out['error']}; state={json.dumps(out.get('state'))[:1200]}; console={out.get('console')}")
@@ -1751,7 +1765,7 @@ def drive(args) -> dict:
                     if idx_p == 0
                     else capture_dir / f"mnist_ui_piece_web_{project}.png"
                 )
-                wres = run_web_viewer(viewer_url, project, web_shot)
+                wres = run_web_viewer(s, viewer_url, project, web_shot, work / f"viewer-{project}.log")
                 if wres.get("writeCommands") != []:
                     raise Fail(f"Caliper Web ({project}) expected zero write commands: {wres}")
                 viewer_pause = wres.get("viewerPause") or {}

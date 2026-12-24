@@ -5,6 +5,9 @@
 // (plus live matrix hover readout) to verify page-local cross-panel linking into the 28x28 ui.image
 // digit gallery with zero HTTP write commands, and saves a full 1280x800 PNG screenshot.
 //
+// Each step prints one line when it starts, thus the last line names the step that a waiting run has reached.
+// The result is the last line, as JSON.
+//
 //   node piece_interface_viewer.mjs --web <repo>/web --url <viewer link> --project swiftshader|webgpu --shot <png>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +30,8 @@ const flags = {
   swiftshader: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'],
 }[project] ?? ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'];
 
+const step = (text) => console.log(`[step] ${text}`);
+step('start the browser');
 const browser = await chromium.launch({ headless: true, args: flags, timeout: 0 });
 const out = { project, writeCommands: [], console: [] };
 const consoleLines = [];
@@ -36,8 +41,12 @@ let page = null;
 try {
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   page.setDefaultTimeout(0);
-  page.on('console', (m) => consoleLines.push(`[${m.type()}] ${redactCredentials(m.text())}`));
-  page.on('pageerror', (e) => consoleLines.push(`[pageerror] ${redactCredentials(e.message)}`));
+  const note = (line) => {
+    consoleLines.push(line);
+    console.log(line);
+  };
+  page.on('console', (m) => note(`[${m.type()}] ${redactCredentials(m.text())}`));
+  page.on('pageerror', (e) => note(`[pageerror] ${redactCredentials(e.message)}`));
   page.on('request', (req) => {
     const u = req.url();
     if (req.method() === 'POST' && u.includes('/v0/commands/')) {
@@ -50,8 +59,10 @@ try {
 
   await page.addInitScript(installPanelPixelProbe, { rectKey: 'contentRect', tolerance: 2 });
 
+  step('open the page');
   await page.goto(url, { waitUntil: 'domcontentloaded' });
 
+  step('wait for both pieces');
   // The pieces can publish on different draws. Check each published output.
   await Promise.all(['mnist_ctrl', 'digit_samples'].map(async (panel) => {
     const ready = await page.waitForFunction((panel) => {
@@ -68,6 +79,7 @@ try {
         !widgets.some((w) => w.label?.startsWith('Pick Digit '));
     }, panel);
     await ready.dispose();
+    step(`${panel} is ready`);
   }));
 
   const widgetPt = async (panelId, label, fx, fy) => {
@@ -139,9 +151,11 @@ try {
     return draw;
   };
 
-  const clickWidget = async ({ x, y }) => {
+  const clickWidget = async ({ x, y }, name) => {
+    step(`move to ${name}`);
     await page.mouse.move(x, y);
     await waitForControlDraw();
+    step(`press ${name}`);
     await page.mouse.down();
     await waitForControlDraw();
     await page.mouse.up();
@@ -150,29 +164,35 @@ try {
   // 1. Click a bar in "Per-Class Probe Accuracy (%)" (digit 7 sits near fx=0.79, fy=0.52).
   const barPt = await widgetPt('mnist_ctrl', 'Per-Class Probe Accuracy (%)', 0.79, 0.52);
   if (!barPt) throw new Error('Per-Class Probe Accuracy (%) plot not found in mnist_ctrl widgets');
-  await clickWidget(barPt);
+  await clickWidget(barPt, 'the accuracy bar');
 
+  step('wait for the gallery of the accuracy bar');
   const barPick = await waitForGallery('class_accuracy', false);
 
   // 2. Click a diagonal cell in "Probe Confusion Matrix (512)" (around cell (4, 4) near fx=0.55, fy=0.47).
   const cmPt = await widgetPt('mnist_ctrl', 'Probe Confusion Matrix (512)', 0.55, 0.47);
   if (!cmPt) throw new Error('Probe Confusion Matrix (512) plot not found in mnist_ctrl widgets');
-  await clickWidget(cmPt);
+  await clickWidget(cmPt, 'the matrix cell');
 
+  step('wait for the gallery of the matrix cell');
   await waitForGallery('confusion_matrix', true);
 
   // Click Pause in viewer mode, then check the gallery after the control publishes again.
   const pausePt = await widgetPt('mnist_ctrl', 'Pause', 0.5, 0.5);
   if (!pausePt) throw new Error('Pause button not found in mnist_ctrl widgets');
-  await clickWidget(pausePt);
+  await clickWidget(pausePt, 'Pause');
+  step('wait for the draw after Pause');
   out.viewerPause = await waitForControlDraw();
   const hoverPt = await widgetPt('mnist_ctrl', 'Probe Confusion Matrix (512)', 0.64, 0.56);
   if (hoverPt) {
+    step('hover over the matrix');
     await page.mouse.move(hoverPt.x, hoverPt.y);
     await waitForControlDraw();
   }
 
+  step('measure the panels');
   const uiNonBg = await page.evaluate(() => window.__panelPixels.measure(8, ['mnist_ctrl', 'digit_samples']));
+  step('wait for a draw of both pieces');
   const { ctrl, dig, pick, states } = await page.evaluate(async (capture) => {
     let ctrl, gallery;
     const before = window.caliperBlueprint.debugState().page.uiPieces ?? {};
@@ -220,6 +240,7 @@ try {
   }, Boolean(shot));
 
   if (shot) {
+    step('take the screenshot');
     fs.mkdirSync(path.dirname(shot), { recursive: true });
     await page.screenshot({ path: shot, fullPage: false });
     await page.evaluate(() => {
@@ -257,6 +278,7 @@ try {
   out.writeCommands = writeCommands;
   out.console = consoleLines.slice(-25);
 } finally {
+  step('close the browser');
   await browser.close();
 }
 
