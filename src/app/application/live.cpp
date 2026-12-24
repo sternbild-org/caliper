@@ -13,6 +13,7 @@
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
+#include "runtime/live/live_net_source.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/control_press.h"
@@ -38,9 +39,6 @@
 #include "core/session/session.h"
 #include <cstring>
 #include <nlohmann/json.hpp>
-#endif
-#if defined(__APPLE__)
-#include "runtime/live/live_net_source.h"
 #endif
 
 namespace caliper_app {
@@ -577,10 +575,8 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
 
 // The App keeps the display name for the Event Log and stderr through Detach.
 std::string CaliperApp::live_display_text(const std::string& text, const std::string& fallback) const {
-#ifdef __APPLE__
     if (auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(live_.core())))
         return net->display_text(text, fallback);
-#endif
     return text.empty() ? fallback : text;
 }
 
