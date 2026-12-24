@@ -42,6 +42,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/node_editor_draw.cpp)
 target_include_directories(caliper_builder_pane PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_builder_pane PUBLIC caliper_blueprint_runtime caliper_builder_session)
+target_link_libraries(caliper_builder_pane PUBLIC caliper_shortcuts)
 target_link_libraries(caliper_builder_pane PRIVATE caliper_imnodes)
 set_target_properties(caliper_builder_pane PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
@@ -77,7 +78,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
-    target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_builder_pane doctest::doctest caliper_builder_duckdb
+    target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_demo_workspace caliper_builder_pane caliper_test_support caliper_builder_duckdb
         caliper_builder_acp caliper_widget_surface caliper_catalog_providers)
     if(TARGET caliper_blueprint_page_layout)
         target_sources(caliper_builder_pane_tests PRIVATE
@@ -93,19 +94,13 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)
-        # Select the GPU main for this target only. Other builder tests share test_main.cpp.
-        target_compile_definitions(caliper_builder_pane_tests PRIVATE CALIPER_TEST_APP_GPU)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-        # The link of Open in browser, from the real AppApi to the opener. AppApi::start()
-        # answers /v0/info with info_json() of the command line (src/cli/cli.cpp).
+        # Exercise Open in browser with the app API. Its info endpoint uses the CLI.
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
-            ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp
-            ${CMAKE_SOURCE_DIR}/src/app/platform/open_url.cpp
-            ${CMAKE_SOURCE_DIR}/src/cli/cli.cpp
-            ${CMAKE_SOURCE_DIR}/src/cli/cli_build.cpp)
-        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page caliper_cli_setup
-            caliper_new_template)
+            ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_browser caliper_blueprint_page caliper_cli)
         if(APPLE)
+            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/platform/test_opener_mac.cpp)
             target_link_libraries(caliper_builder_pane_tests PRIVATE "-framework CoreServices")
         endif()
         add_dependencies(caliper_builder_pane_tests caliper)
@@ -115,6 +110,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     target_compile_definitions(caliper_builder_pane_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/builder-pane-test-tmp"
+        CALIPER_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples"
         CALIPER_BUILDER_SHOT_EXE="$<TARGET_FILE:caliper-builder-shot>")
     set_target_properties(caliper_builder_pane_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_dependencies(caliper_builder_pane_tests caliper-builder-shot)
@@ -124,7 +120,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     # Offscreen: caliper-builder-shot builds the dashboard by hand as a process.
     add_test(NAME caliper_builder_pane_gpu COMMAND caliper_builder_pane_tests --test-suite=gpu)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES LABELS "builder;builder_pane" TIMEOUT 0)
-    set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu)
+    set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
     # Workspace changes, browser access and API commands in the hidden app.
@@ -140,7 +136,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
-    target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes doctest::doctest
+    target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
     target_compile_definitions(caliper_node_editor_tests PRIVATE

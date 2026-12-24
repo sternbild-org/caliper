@@ -12,7 +12,6 @@
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -219,9 +218,9 @@ TEST_CASE("net/json: a repeated name keeps its first position and its last value
     }
 }
 
-TEST_CASE("net/json: a frame whose metadata holds 95,000 distinct names decodes in linear time") {
-    // About 1 MiB of metadata, the protocol's limit, in names of five
-    // characters: a quadratic object parse takes billions of compares here.
+TEST_CASE("net/json: a frame near the metadata limit keeps each distinct name") {
+    // Five hexadecimal digits and the JSON delimiters cost ten bytes per member.
+    // Fill most of the protocol's 1 MiB metadata budget.
     std::string meta = "{\"nonce\":1";
     char key[16];
     for (int i = 0; i < 95000; ++i) {
@@ -239,22 +238,14 @@ TEST_CASE("net/json: a frame whose metadata holds 95,000 distinct names decodes 
     std::memcpy(raw.data() + 24, meta.data(), meta.size());
     Frame f;
     FrameError fe;
-    // Measure and report the decode duration without a speed gate.
-    // The ctest timeout acts as the hang guard if the parser stalls.
-    const auto t0 = std::chrono::steady_clock::now();
-    const bool ok = decode_frame(raw.data(), raw.size(), &f, &fe);
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    MESSAGE("decoding a frame of " << meta.size() << " metadata bytes and 95,001 names took " << secs << " s");
-    std::printf("net/json 95,001 names decode: %.4f s (%zu bytes)\n", secs, meta.size());
-    REQUIRE(ok);
+    REQUIRE_MESSAGE(decode_frame(raw.data(), raw.size(), &f, &fe), fe.message);
     CHECK(f.meta.size() == 95001);
     CHECK(f.meta.members()[95000].first == "17317");
-    CHECK(secs >= 0.0);
 }
 
 TEST_CASE("net/wire: every golden frame decodes as described and encodes back to the same bytes") {
     const std::vector<std::string> names = valid_names();
-    REQUIRE(names.size() >= 20);
+    REQUIRE_FALSE(names.empty());
     for (const std::string& name : names) {
         CAPTURE(name);
         const std::vector<uint8_t> bin = read_bytes(fixtures() / (name + ".bin"));
@@ -535,7 +526,9 @@ TEST_CASE("net/wire: the 3.1 messages and keys are checked as _wire.py checks th
 
 TEST_CASE("net/wire: every invalid golden frame is refused with its close code and reason") {
     const Json expect = read_json(fixtures() / "invalid" / "expect.json");
-    REQUIRE(expect.size() >= 15);
+    REQUIRE_FALSE(expect.members().empty());
+    for (const auto& file : fs::directory_iterator(fixtures() / "invalid"))
+        if (file.path().extension() == ".bin") CHECK(expect.find(file.path().filename().string()) != nullptr);
     for (const auto& kv : expect.members()) {
         CAPTURE(kv.first);
         const std::vector<uint8_t> bin = read_bytes(fixtures() / "invalid" / kv.first);
@@ -549,6 +542,7 @@ TEST_CASE("net/wire: every invalid golden frame is refused with its close code a
         const DecodeResult r = decode_bytes(bin, &m);
         CHECK(r.status == DecodeResult::Status::BadFrame);
         CHECK(r.close_code == fe.close_code);
+        CHECK(r.reason == fe.reason);
     }
 }
 

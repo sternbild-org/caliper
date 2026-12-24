@@ -118,7 +118,7 @@ def _admit_parquet_decode(memory, required):
     memory.peak = max(memory.peak, process, memory.peak_reader())
     if memory.peak > memory.limit:
         raise CleanStop("process or MPS allocation exceeds the memory limit")
-    # MemoryGuard already selects the platform budget and checks OS pressure.
+    # MemoryGuard already selects the platform budget.
     # A row must also fit the RAM still available after other processes run.
     headroom = min(memory.limit - process, psutil.virtual_memory().available)
     if required > headroom:

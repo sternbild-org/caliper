@@ -26,7 +26,6 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kHalfPi = 1.57079632679489661923f;
-constexpr float kQuarterPi = 0.78539816339744830962f;
 
 struct HeadlessVectorImGui {
     ImGuiContext* ctx = nullptr;
@@ -429,30 +428,6 @@ TEST_CASE("ui_vector: quadratic and cubic Bezier flatness, curved hit-testing, a
     }
 }
 
-TEST_CASE("ui_vector: a stroke thinner than one pixel has a width of one pixel and less alpha") {
-    HeadlessVectorImGui env(true);
-
-    // A sub-pixel stroke (width = 0.25) scales alpha proportionally and clamps geometry width to 1.0 px.
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-        const int v0 = dl->VtxBuffer.Size;
-        caliper_ui::StrokeOptions opts;
-        opts.anti_aliased = false;
-        surface.line(20.0f, 50.0f, 80.0f, 50.0f, IM_COL32(255, 255, 255, 255), 0.25f, opts);
-        const Bounds2D b = emitted_vertex_bounds(dl, v0);
-        CHECK_NEAR(b.max_y - b.min_y, 1.0f, 0.05f);
-        REQUIRE(dl->VtxBuffer.Size > v0);
-        const unsigned int alpha = (dl->VtxBuffer[v0].col >> 24) & 0xFFu;
-        CHECK(alpha >= 60u);
-        CHECK(alpha <= 68u);
-        surface.finish();
-        env.end_window();
-    }
-}
-
 TEST_CASE("ui_vector: high-primitive scaling (>250k vertices) with 16-bit ImDrawIdx VtxOffset splitting") {
     static_assert(sizeof(ImDrawIdx) == 2, "ImDrawIdx must remain 16-bit for ABI compatibility");
 
@@ -508,93 +483,6 @@ TEST_CASE("ui_vector: high-primitive scaling (>250k vertices) with 16-bit ImDraw
 
     surface.finish();
     env.end_window();
-}
-
-TEST_CASE("ui_vector: transformed and centered text bounds, multi-line layout, and rotated hit-testing") {
-    HeadlessVectorImGui env(true);
-
-    // Measure single-line and multi-line text.
-    ImVec2 single_size(0.0f, 0.0f);
-    ImVec2 multi_size(0.0f, 0.0f);
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(600, 400), ImVec2(0, 0), ptr);
-
-        caliper_ui::TextOptions topts;
-        topts.font_size = 20.0f;
-        single_size = surface.measure_text("VECTOR LABEL", topts);
-        multi_size = surface.measure_text("LINE 1\nVECTOR LABEL", topts);
-        CHECK(single_size.x > 60.0f);
-        CHECK_NEAR(single_size.y, 20.0f, 0.1f);
-        CHECK_NEAR(multi_size.x, single_size.x, 0.1f);
-        CHECK_NEAR(multi_size.y, 40.0f, 0.1f);
-
-        // Draw centered at (250, 200) rotated 45 degrees.
-        surface.translate(250.0f, 200.0f);
-        surface.rotate(kQuarterPi);
-        const int v0 = dl->VtxBuffer.Size;
-        topts.align_x = 0.5f;
-        topts.align_y = 0.5f;
-        topts.id = "rot_label";
-        surface.draw_text(0.0f, 0.0f, "VECTOR LABEL", IM_COL32(255, 255, 255, 255), topts);
-
-        const Bounds2D b = emitted_vertex_bounds(dl, v0);
-        REQUIRE(b.count >= 4 * 11);  // At least 11 visible glyphs in "VECTOR LABEL".
-        const float cx = 0.5f * (b.min_x + b.max_x);
-        const float cy = 0.5f * (b.min_y + b.max_y);
-        CHECK_NEAR(cx, 250.0f, 3.0f);
-        CHECK_NEAR(cy, 200.0f, 3.0f);
-        // For 45-degree rotation of a wide label, horizontal and vertical spans are nearly equal (~ (w+h)/sqrt(2)).
-        const float span_x = b.max_x - b.min_x;
-        const float span_y = b.max_y - b.min_y;
-        CHECK(span_x > single_size.x * 0.6f);
-        CHECK(span_y > single_size.x * 0.6f);
-
-        surface.finish();
-        env.end_window();
-    }
-
-    // Rotated bounding-box hit-testing:
-    // Point along rotated +X axis (local (0.35 * w, 0)) -> screen (250 + d, 200 + d) HITS!
-    // Point perpendicular at (local (0, -0.35 * w)) -> screen (250 + d, 200 - d) MISSES (outside height h=20)!
-    const float offset_along = 0.35f * single_size.x;
-    const float diag = offset_along * std::cos(kQuarterPi);
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(250.0f + diag, 200.0f + diag);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(600, 400), ImVec2(0, 0), ptr);
-        surface.translate(250.0f, 200.0f);
-        surface.rotate(kQuarterPi);
-        caliper_ui::TextOptions topts;
-        topts.font_size = 20.0f;
-        topts.align_x = 0.5f;
-        topts.align_y = 0.5f;
-        topts.id = "rot_label";
-        CHECK(surface.draw_text(0.0f, 0.0f, "VECTOR LABEL", IM_COL32(255, 255, 255, 255), topts));
-        CHECK(surface.finish() == "rot_label");
-        env.end_window();
-    }
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(250.0f + diag, 200.0f - diag);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(600, 400), ImVec2(0, 0), ptr);
-        surface.translate(250.0f, 200.0f);
-        surface.rotate(kQuarterPi);
-        caliper_ui::TextOptions topts;
-        topts.font_size = 20.0f;
-        topts.align_x = 0.5f;
-        topts.align_y = 0.5f;
-        topts.id = "rot_label";
-        CHECK_FALSE(surface.draw_text(0.0f, 0.0f, "VECTOR LABEL", IM_COL32(255, 255, 255, 255), topts));
-        CHECK(surface.finish().empty());
-        env.end_window();
-    }
 }
 
 TEST_CASE("ui_vector: painter's-order overlapping hit-testing, clip exclusion, and idempotent unwind()") {

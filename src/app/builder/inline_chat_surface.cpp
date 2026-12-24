@@ -28,6 +28,7 @@ namespace caliper_host {
 using nlohmann::json;
 namespace blueprint = caliper_builder::blueprint;
 using caliper_builder::CommandResult;
+using caliper_builder::CommandInvocation;
 using caliper_builder::Error;
 
 // ---- the session ------------------------------------------------------------------------
@@ -37,28 +38,32 @@ SessionWidgetSession::SessionWidgetSession(caliper_builder::Session& session, st
 
 bool SessionWidgetSession::ready() const { return !busy_ || !busy_(); }
 
-CommandResult SessionWidgetSession::run(const std::string& name, json args) {
-    caliper_builder::CommandInvocation inv;
-    inv.name = name;
-    inv.args = std::move(args);
+std::future<CommandResult> SessionWidgetSession::submit(CommandInvocation inv) {
     inv.origin = caliper_builder::CommandOrigin::ui;
-    return session_.invoke(std::move(inv));
+    inv.preview_in_window = inv.name == "preview.diff";
+    auto& queue = session_.queue();
+    auto reply = queue.submit_following(std::move(inv));
+    if (queue.can_follow_job()) queue.drain();
+    return reply;
 }
 
-std::optional<caliper_builder::OpenBlueprint> SessionWidgetSession::open_blueprint() const { return session_.open_blueprint(); }
-
-caliper_builder::PreviewState SessionWidgetSession::preview(const std::string& id) const { return session_.preview(id); }
-
-caliper_builder::PanelData SessionWidgetSession::resolve(const std::string& panel, const std::string& preview) const {
-    return session_.resolve(panel, preview);
+static CommandInvocation widget_command(std::string name, json args) {
+    CommandInvocation inv;
+    inv.name = std::move(name);
+    inv.args = std::move(args);
+    return inv;
 }
 
-caliper_builder::ContextBundle SessionWidgetSession::bundle(const WidgetTarget& target, const std::string& preview) {
+std::shared_ptr<const caliper_builder::FrameSnapshot> SessionWidgetSession::frame() const {
+    return session_.window_frame();
+}
+
+caliper_builder::ContextBundleRead SessionWidgetSession::bundle(const WidgetTarget& target, const std::string& preview) {
     caliper_builder::ContextBundleOptions o = bundle_options;
     o.preview = preview;
     o.origin = caliper_builder::CommandOrigin::ui;
     o.selection = target.kind == WidgetTarget::Kind::selection ? target.selection : std::nullopt;
-    return caliper_builder::build_context_bundle(session_, target.to_builder(), o);
+    return caliper_builder::read_context_bundle(session_, target.to_builder(), o);
 }
 
 // ---- names ------------------------------------------------------------------------------
@@ -171,12 +176,12 @@ std::string trimmed(const std::string& s) {
 
 struct WidgetSurface::Sink : WidgetPreviewSink {
     explicit Sink(BlueprintRuntime& r) : runtime(r) {}
-    void show(const blueprint::Panel& panel, const caliper_builder::PanelData& data, const blueprint::Blueprint& s) override {
-        runtime.set_preview(panel, data, &s);
+    void show(const blueprint::Panel& panel, const caliper_builder::PreviewPage& preview) override {
+        runtime.set_preview(panel, preview);
     }
     void clear(const std::string& panel) override { runtime.clear_preview(panel); }
-    void show_blueprint(const blueprint::Blueprint& s, const std::set<std::string>& added) override {
-        runtime.set_blueprint_preview(s, added);
+    void show_blueprint(const caliper_builder::PreviewPage& preview, const std::set<std::string>& added) override {
+        runtime.set_blueprint_preview(preview, added);
     }
     void clear_blueprint() override { runtime.clear_blueprint_preview(); }
     BlueprintRuntime& runtime;
@@ -191,16 +196,12 @@ WidgetSurface::WidgetSurface(WidgetSession& session, WidgetAgent& agent, Hooks h
 }
 
 WidgetSurface::~WidgetSurface() {
-    // As a discard does: the preview goes, with the blueprint.new it needed while
-    // that is still the top step, and the agent's session ends. With the
-    // session busy, the frame thread leaves it alone: the session's idle time
-    // drops the preview, and the new blueprint stays.
-    if (state_ == WidgetState::running) agent_.cancel();
-    const std::uint64_t own = created_step_ ? created_step_ : pending_undo_;
-    if ((!preview_.empty() || !pending_discards_.empty() || own) && session_.ready()) {
-        for (const std::string& id : pending_discards_) session_.run("preview.discard", {{"id", id}});
-        if (!preview_.empty()) session_.run("preview.discard", {{"id", preview_}});
-        undo_own_step(own);
+    if (state_ == WidgetState::running && session_open_) agent_.cancel();
+    if (!preview_.empty() || !opening_.empty() || !pending_discards_.empty() ||
+        !starter_.empty() || !pending_undo_.empty()) {
+        // The sink can already be gone. Only the session needs cleanup here.
+        sink_ = nullptr;
+        drop_preview();
     }
     if (session_open_) agent_.close();
     if (runtime_) detach();
@@ -222,6 +223,7 @@ void WidgetSurface::enter(WidgetState s) {
 }
 
 void WidgetSurface::reset_turn() {
+    pending_bundle_ = {};
     request_.clear();
     progress_.clear();
     reply_.clear();
@@ -267,36 +269,51 @@ void WidgetSurface::submit() {
     begin_turn(t);
 }
 
-bool WidgetSurface::ensure_preview() {
-    if (!preview_.empty()) return true;
-    const std::string id = next_preview_id();
+void WidgetSurface::send(CommandInvocation inv, Completion done) {
+    command_ = session_.submit(std::move(inv));
+    complete_ = std::move(done);
+    finish_command();
+}
+
+void WidgetSurface::finish_command() {
+    if (!command_.valid() || command_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    auto done = std::move(complete_);
+    done(command_.get());
+}
+
+void WidgetSurface::begin_preview(const std::string& id, bool allow_new) {
+    enter(WidgetState::running);
+    opening_ = id;
     json args = target_.preview_scope();
     args["id"] = id;
-    CommandResult r = session_.run("preview.begin", args);
-    if (!r.ok && r.error.code == caliper_codes::kBlueprintNoOpenBlueprint &&
-        target_.kind == WidgetTarget::Kind::dropped_file) {
-        // A preview needs an open blueprint: a new one titled after the loader,
-        // from the ui origin, which Reject undoes again.
-        const CommandResult n = session_.run("blueprint.new", target_.loader.empty() ? json::object() : json{{"title", target_.loader}});
-        if (n.ok) {
-            // Its step, by the id history.list gives the top step now.
-            std::string label;
-            const std::uint64_t step = top_undo_step(&label);
-            created_step_ = label == "blueprint.new" ? step : 0;
-            r = session_.run("preview.begin", args);
+    send(widget_command("preview.begin", std::move(args)), [this, id, allow_new](CommandResult r) {
+        opening_.clear();
+        if (allow_new && !r.ok && r.error.code == caliper_codes::kBlueprintNoOpenBlueprint &&
+            target_.kind == WidgetTarget::Kind::dropped_file) {
+            auto start = widget_command("blueprint.new", target_.loader.empty() ? json::object() : json{{"title", target_.loader}});
+            start.expected_document = 0;
+            start.group = starter_ = id;
+            send(std::move(start), [this, id](CommandResult n) {
+                if (n.ok) return begin_preview(id, false);
+                starter_.clear();
+                error_ = std::move(n.error);
+                enter(WidgetState::failed);
+            });
+            return;
         }
-    }
-    if (!r.ok) {
-        error_ = r.error;
-        return false;
-    }
-    preview_ = r.result.value("id", id);
-    edits_ = 0;
-    diff_.clear();
-    full_diff_.clear();
-    const auto open = session_.open_blueprint();
-    seen_open_text_ = open ? open->text : std::string();
-    return true;
+        if (!r.ok) {
+            error_ = std::move(r.error);
+            enter(WidgetState::failed);
+            return;
+        }
+        preview_ = r.result().value("id", id);
+        edits_ = 0;
+        diff_.clear();
+        full_diff_.clear();
+        const auto open = session_.open_blueprint();
+        seen_open_text_ = open ? open->text : std::string();
+        begin_turn(request_);
+    });
 }
 
 void WidgetSurface::begin_turn(const std::string& text) {
@@ -308,23 +325,31 @@ void WidgetSurface::begin_turn(const std::string& text) {
     error_ = Error();
     limit_ = false;
     request_ = request;
-    if (!session_.ready()) {
+    if (!session_.ready() || command_.valid()) {
         // A long command holds the session: the turn starts at the next
         // update() that finds it free.
         pending_turn_ = request;
         enter(WidgetState::running);
         return;
     }
-    if (!ensure_preview()) {
-        enter(WidgetState::failed);
-        return;
-    }
+    if (preview_.empty()) return begin_preview(next_preview_id(), true);
     json context;
     if (!session_open_ || fresh_session_) {
         // A new session: the context bundle goes before its first request,
         // and its scope with session/new. Without one, the sidecar derives
         // the scope itself and the model reads what it needs.
-        caliper_builder::ContextBundle b = session_.bundle(target_, preview_);
+        if (!pending_bundle_) pending_bundle_ = session_.bundle(target_, preview_);
+        caliper_builder::ContextBundle b;
+        if (pending_bundle_) {
+            auto result = pending_bundle_();
+            if (!result) {
+                pending_turn_ = request;
+                enter(WidgetState::running);
+                return;
+            }
+            b = std::move(*result);
+            pending_bundle_ = {};
+        }
         bundle_error_ = b.error;
         bundle_cuts_ = b.cuts;
         std::vector<std::string> scope;
@@ -390,72 +415,67 @@ void WidgetSurface::finish_turn(const WidgetAgentEvent& e) {
         enter(WidgetState::handoff);
         return;
     }
-    if (!read_preview()) {
-        enter(error_.code == caliper_codes::kHistoryConflict ? WidgetState::conflict : WidgetState::failed);
-        return;
-    }
-    show_preview();
-    if (e.stop_reason == "refusal") {
-        // The declined prompt leaves the conversation, as ACP's refusal means.
-        if (!conversation_.empty()) conversation_.pop_back();
-        enter(WidgetState::declined);
-        return;
-    }
+    const bool declined = e.stop_reason == "refusal";
+    if (declined && !conversation_.empty()) conversation_.pop_back();
     limit_ = e.limit || e.stop_reason == "max_turn_requests" || e.stop_reason == "max_tokens";
-    enter(WidgetState::preview);
+    read_preview(declined ? WidgetState::declined : WidgetState::preview);
 }
 
-bool WidgetSurface::read_preview() {
-    if (preview_.empty()) return false;
-    const CommandResult r = session_.run("preview.diff", {{"id", preview_}});
-    if (!r.ok) {
-        error_ = r.error;
-        return false;
-    }
-    edits_ = r.result.value("edits", 0);
-    full_diff_ = r.result.value("diff", std::string());
-    const caliper_builder::PreviewState ps = session_.preview(preview_);
-    const auto open = session_.open_blueprint();
-    if (ps.error || !open) {
-        error_ = ps.error ? ps.error : Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", "");
-        return false;
-    }
-    diff_ = widget_compact_diff(open->blueprint, ps.blueprint.blueprint, target_.panel);
-    seen_open_text_ = open->text;
-    return true;
+void WidgetSurface::read_preview(std::optional<WidgetState> next) {
+    send(widget_command("preview.diff", {{"id", preview_}}), [this, next](CommandResult r) {
+        if (r.ok) {
+            edits_ = r.result().value("edits", 0);
+            full_diff_ = r.result().value("diff", std::string());
+            const auto frame = session_.frame();
+            if (frame && frame->editor.document && frame->preview && frame->preview->id == preview_) {
+                const auto& open = *frame->editor.document;
+                diff_ = widget_compact_diff(open.blueprint, frame->preview->blueprint->resolved, target_.panel);
+                seen_open_text_ = open.text;
+                show_preview(*frame);
+                if (next) enter(*next);
+                return;
+            }
+            error_ = Error(caliper_codes::kHistoryConflict, "The blueprint changed before the preview was ready.");
+        } else {
+            error_ = std::move(r.error);
+        }
+        enter(error_.code == caliper_codes::kHistoryConflict ? WidgetState::conflict : WidgetState::failed);
+    });
 }
 
 void WidgetSurface::clear_shown() {
+    shown_.reset();
     if (sink_ && !shown_panel_.empty()) sink_->clear(shown_panel_);
     if (sink_ && shown_blueprint_) sink_->clear_blueprint();
     shown_panel_.clear();
     shown_blueprint_ = false;
 }
 
-void WidgetSurface::show_preview() {
+void WidgetSurface::show_preview(const caliper_builder::FrameSnapshot& frame) {
     if (!sink_) return;
     if (edits_ <= 0) {
         clear_shown();
         return;
     }
-    const caliper_builder::PreviewState ps = session_.preview(preview_);
-    const auto open = session_.open_blueprint();
-    if (ps.error || !open) return;
+    if (!frame.preview || frame.preview->id != preview_ || shown_ == frame.preview) return;
+    shown_ = frame.preview;
+    const auto& shadow = shown_->blueprint->resolved;
+    const auto& open = frame.editor.document;
     // A change that adds, removes or moves panels is drawn as the whole
     // blueprint's preview, the added panels in a dashed frame; a change inside
     // the target panel is drawn in that panel.
     std::set<std::string> added;
     bool whole = false;
-    for (const auto& p : ps.blueprint.blueprint.panels)
+    for (const auto& p : shadow.panels)
         if (!open->blueprint.find_panel(p.id)) added.insert(p.id);
     for (const auto& p : open->blueprint.panels)
-        if (!ps.blueprint.blueprint.find_panel(p.id)) whole = true;
+        if (!shadow.find_panel(p.id)) whole = true;
     if (!added.empty()) whole = true;
-    if (caliper_builder::effective_layout(ps.blueprint.blueprint) != caliper_builder::effective_layout(open->blueprint)) whole = true;
+    if (caliper_builder::effective_layout(shadow) != caliper_builder::effective_layout(open->blueprint)) whole = true;
     if (whole) {
         if (!shown_panel_.empty()) sink_->clear(shown_panel_);
         shown_panel_.clear();
-        sink_->show_blueprint(ps.blueprint.blueprint, added);
+        sink_->show_blueprint(*shown_, added);
         shown_blueprint_ = true;
         return;
     }
@@ -464,53 +484,43 @@ void WidgetSurface::show_preview() {
         shown_blueprint_ = false;
     }
     if (target_.panel.empty()) return;
-    const blueprint::Panel* p = ps.blueprint.blueprint.find_panel(target_.panel);
+    const blueprint::Panel* p = shadow.find_panel(target_.panel);
     if (!p) {
         if (!shown_panel_.empty()) sink_->clear(shown_panel_);
         shown_panel_.clear();
         return;
     }
-    sink_->show(*p, session_.resolve(target_.panel, preview_), ps.blueprint.blueprint);
+    sink_->show(*p, *shown_);
     shown_panel_ = target_.panel;
 }
 
 void WidgetSurface::drop_preview() {
-    if (!preview_.empty()) {
-        if (session_.ready()) session_.run("preview.discard", {{"id", preview_}});
-        else pending_discards_.push_back(preview_);
-    }
+    command_ = {};
+    complete_ = {};
+    if (!opening_.empty()) pending_discards_.push_back(opening_);
+    if (!preview_.empty()) pending_discards_.push_back(preview_);
+    if (!starter_.empty()) pending_undo_ = starter_;
+    opening_.clear();
     preview_.clear();
+    starter_.clear();
+    pending_commit_ = false;
+    if (session_.ready()) discard_pending();
     edits_ = 0;
     diff_.clear();
     full_diff_.clear();
     show_full_diff_ = false;
     clear_shown();
-    if (created_step_) {   // the blueprint.new it made
-        pending_undo_ = session_.ready() ? undo_own_step(created_step_) : created_step_;
-    }
-    created_step_ = 0;
 }
 
-// The top undo step's id and label (its first command), from history.list;
-// 0 when there is none.
-std::uint64_t WidgetSurface::top_undo_step(std::string* label) {
-    const CommandResult r = session_.run("history.list", {{"limit", 1}});
-    if (!r.ok || !r.result.contains("undo") || !r.result["undo"].is_array() || r.result["undo"].empty()) return 0;
-    const json& top = r.result["undo"][0];
-    if (label) *label = top.value("label", std::string());
-    return top.value("id", std::uint64_t(0));
-}
-
-// Undoes the preview's own blueprint.new only while its step is the top one: a
-// step committed after it (the person, the side chat, a program over Caliper
-// API) is never undone in its place, and the new blueprint then stays. The list
-// and the undo run on the frame thread with the session free, and every
-// other origin's commands reach the session through the queue, which the app
-// drains between two frames, so nothing commits between them. An edit of the
-// person that waits runs first, and update() then tries the step again.
-std::uint64_t WidgetSurface::undo_own_step(std::uint64_t step) {
-    if (step == 0 || top_undo_step(nullptr) != step) return 0;
-    return session_.run("history.undo", json::object()).error.code == caliper_codes::kCommandBusy ? step : 0;
+void WidgetSurface::discard_pending() {
+    for (const auto& id : pending_discards_)
+        session_.submit(widget_command("preview.discard", {{"id", id}}));
+    pending_discards_.clear();
+    if (pending_undo_.empty()) return;
+    auto undo = widget_command("history.undo", json::object());
+    undo.expected_history_group = std::move(pending_undo_);
+    pending_undo_.clear();
+    session_.submit(std::move(undo));
 }
 
 void WidgetSurface::end_session() {
@@ -521,34 +531,31 @@ void WidgetSurface::end_session() {
 
 void WidgetSurface::accept() {
     if (state_ != WidgetState::preview || edits_ <= 0) return;
-    if (!session_.ready()) {
+    if (!session_.ready() || command_.valid()) {
         pending_commit_ = true;
         return;
     }
     pending_commit_ = false;
-    const CommandResult r = session_.run("preview.commit", {{"id", preview_}});
-    if (r.error.code == caliper_codes::kCommandBusy) {   // An edit of the person that waits runs first.
-        pending_commit_ = true;
-        return;
-    }
-    if (!r.ok) {
-        error_ = r.error;
-        if (r.error.code == caliper_codes::kHistoryConflict) {
-            enter(WidgetState::conflict);
-        } else {
-            drop_preview();
-            end_session();
-            enter(WidgetState::failed);
+    send(widget_command("preview.commit", {{"id", preview_}}), [this](CommandResult r) {
+        pending_commit_ = false;
+        if (!r.ok) {
+            error_ = std::move(r.error);
+            if (error_.code == caliper_codes::kHistoryConflict) {
+                enter(WidgetState::conflict);
+            } else {
+                drop_preview();
+                end_session();
+                enter(WidgetState::failed);
+            }
+            return;
         }
-        return;
-    }
-    // The preview ended with the commit; the panel draws the open blueprint again.
-    preview_.clear();
-    edits_ = 0;
-    created_step_ = 0;   // the new blueprint stays, a step of its own before the change
-    clear_shown();
-    end_session();
-    enter(WidgetState::applied);
+        preview_.clear();
+        edits_ = 0;
+        starter_.clear();
+        clear_shown();
+        end_session();
+        enter(WidgetState::applied);
+    });
 }
 
 void WidgetSurface::reject() {
@@ -586,8 +593,9 @@ void WidgetSurface::escape() {
 
 void WidgetSurface::cancel() {
     if (state_ != WidgetState::running) return;
+    pending_bundle_ = {};
     if (!pending_turn_.empty()) pending_turn_.clear();
-    else agent_.cancel();
+    else if (session_open_) agent_.cancel();
     drop_preview();
     end_session();
     conversation_.clear();
@@ -637,7 +645,7 @@ void WidgetSurface::toggle_diff() {
 }
 
 void WidgetSurface::close() {
-    if (state_ == WidgetState::running && pending_turn_.empty()) agent_.cancel();
+    if (state_ == WidgetState::running && pending_turn_.empty() && session_open_) agent_.cancel();
     pending_turn_.clear();
     pending_commit_ = false;
     drop_preview();
@@ -650,7 +658,7 @@ void WidgetSurface::close() {
 }
 
 void WidgetSurface::abandon() {
-    if (state_ == WidgetState::running && pending_turn_.empty()) agent_.cancel();
+    if (state_ == WidgetState::running && pending_turn_.empty() && session_open_) agent_.cancel();
     pending_turn_.clear();
     pending_discards_.clear();
     pending_commit_ = false;
@@ -659,8 +667,11 @@ void WidgetSurface::abandon() {
     diff_.clear();
     full_diff_.clear();
     show_full_diff_ = false;
-    created_step_ = 0;
-    pending_undo_ = 0;
+    command_ = {};
+    complete_ = {};
+    opening_.clear();
+    starter_.clear();
+    pending_undo_.clear();
     clear_shown();
     end_session();
     text_.clear();
@@ -692,10 +703,9 @@ void WidgetSurface::act(WidgetAction action) {
 
 void WidgetSurface::update() {
     if (session_.ready()) {
-        for (const std::string& id : pending_discards_) session_.run("preview.discard", {{"id", id}});
-        pending_discards_.clear();
-        pending_undo_ = undo_own_step(pending_undo_);
-        if (!pending_turn_.empty() && state_ == WidgetState::running) {
+        discard_pending();
+        finish_command();
+        if (!command_.valid() && !pending_turn_.empty() && state_ == WidgetState::running) {
             const std::string t = pending_turn_;
             pending_turn_.clear();
             begin_turn(t);
@@ -707,12 +717,13 @@ void WidgetSurface::update() {
     // The open blueprint changed under the preview (the side chat, the person):
     // the preview is the open blueprint with its edits applied again, or a
     // conflict when one no longer applies.
-    if ((state_ == WidgetState::preview || refining()) && !preview_.empty() && session_.ready()) {
-        const auto open = session_.open_blueprint();
-        if (open && open->text != seen_open_text_) {
-            if (read_preview()) show_preview();
-            else enter(error_.code == caliper_codes::kHistoryConflict ? WidgetState::conflict : WidgetState::failed);
-        }
+    if ((state_ == WidgetState::preview || refining()) && !preview_.empty() && session_.ready() && !command_.valid()) {
+        const auto frame = session_.frame();
+        if (!frame || !frame->editor.document || frame->editor.document->text != seen_open_text_ ||
+            !frame->preview || frame->preview->id != preview_)
+            read_preview();
+        else
+            show_preview(*frame);
     }
 }
 

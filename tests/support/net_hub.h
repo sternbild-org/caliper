@@ -562,8 +562,9 @@ inline void sync(World& w, Peer& peer) {
 }
 
 // A viewer connected and welcomed (3.1: with these capabilities).
-inline std::unique_ptr<Peer> viewer(World& w, const HubRunner& h, std::vector<std::string> caps = {}) {
-    auto v = std::make_unique<Peer>();
+inline std::unique_ptr<Peer> viewer(World& w, const HubRunner& h, std::vector<std::string> caps = {},
+                                    caliper_net::Options options = {}) {
+    auto v = std::make_unique<Peer>(options);
     REQUIRE(v->connect(h.url()));
     w.add(v.get());
     REQUIRE(w.until([&] { return v->open; }));

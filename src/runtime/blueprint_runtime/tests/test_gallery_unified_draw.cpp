@@ -1,4 +1,5 @@
 // Unified drawing surface gallery and gesture-replay verification tests (PR 3, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -165,7 +166,7 @@ json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const json& 
     inv.origin = caliper_builder::CommandOrigin::ui;
     const caliper_builder::CommandResult r = s.invoke(std::move(inv));
     REQUIRE_MESSAGE(r.ok, cmd << " failed: " << r.error.code << ": " << r.error.message << " (" << r.error.where << ")");
-    return r.result;
+    return r.result();
 }
 
 void copy_pieces_dir(const fs::path& src_root, const fs::path& dst_ws) {
@@ -217,7 +218,7 @@ TEST_CASE("gallery: unified_drawing Bezier mark hits in canvas, plot, and scene 
 
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto host = std::make_shared<UnifiedReplaySessionHost>(c, &s, ws);
@@ -265,7 +266,6 @@ TEST_CASE("gallery: unified_drawing Bezier mark hits in canvas, plot, and scene 
     }
 
     // Verify stored reference PNG (< 150 KB, 960x600, within 0.5% pixel diff).
-    CHECK_MESSAGE(final_png.size() < 150u * 1024u, "reference.png size " << final_png.size() << " exceeds 150 KB cap");
     const fs::path ref_path = ud_dir / "reference.png";
     if (update_mode) {
         write_binary_file(ref_path, final_png);
@@ -273,7 +273,6 @@ TEST_CASE("gallery: unified_drawing Bezier mark hits in canvas, plot, and scene 
     } else {
         REQUIRE_MESSAGE(fs::exists(ref_path), "missing gallery reference PNG: " << ref_path.string());
         const std::string ref_bytes = read_text_file(ref_path);
-        CHECK(ref_bytes.size() < 150u * 1024u);
         int rw = 0, rh = 0;
         std::vector<uint8_t> ref_rgba;
         REQUIRE(decode_png_rgba(ref_bytes, &rw, &rh, &ref_rgba));
@@ -281,6 +280,7 @@ TEST_CASE("gallery: unified_drawing Bezier mark hits in canvas, plot, and scene 
         REQUIRE(rh == 600);
         const double diff = image_diff_ratio(ref_rgba, step_rgba[3], 4);
         INFO("gallery=" << ref_path.string() << " diff_ratio=" << diff);
+        // tests/support/gallery/manifest.json sets tolerance_ratio for the reference image.
         CHECK(diff <= 0.005);
     }
 

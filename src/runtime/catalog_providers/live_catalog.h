@@ -166,6 +166,7 @@ public:
     };
     // The current served state: one shared pointer taken under the lock while nothing changed.
     std::shared_ptr<const ServedState> served_state();
+    caliper_builder::TensorData observed_tensor(const std::string& id) override;
     // A frame's reads of the current served state. A read from the set answers as read() would have
     // answered when the state was made. The views the set serves are marked as read when the set
     // ends, so they stay copied for as long as frames read them, as with read().

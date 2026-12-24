@@ -50,7 +50,8 @@ jobs:
 
   # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
   # cases from other TSan tests to reduce the longer of the two runs.
-  asan:
+  # The ID of a Mac job is its sanitizer and its shard, as in the name of its artifact.
+  asan-all:
     needs: scope
     # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
     if: &shard-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
@@ -93,6 +94,7 @@ jobs:
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
@@ -113,7 +115,7 @@ jobs:
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-cpu" \
             --ctest-exit-code "$rc"
       # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). The blueprint shard
-      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan runs both.
+      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan-all runs both.
       # --require-gpu fails the step if a core GPU suite of the shard skips or lacks native Metal evidence.
       - name: GPU suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD != 'stress' }}
@@ -198,6 +200,95 @@ jobs:
         with:
           mode: save
 
+  # Match the aarch64 Linux build. These jobs use the CPU only. The required
+  # checks asan and tsan read their results.
+  linux-asan:
+    needs: scope
+    # Linux runners are a separate pool, so a draft runs both Linux jobs, as in Build.
+    if: &linux-check ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    env:
+      SANITIZER: asan
+    steps: &linux-steps
+      - if: needs.scope.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: restore
+      - uses: ./.github/actions/linux-dependencies
+      # Ubuntu supplies matching Clang runtimes and the LLVM symbolizer.
+      # The shared sanitizer driver uses zsh for pipeline exit status.
+      - run: sudo apt-get install -y clang libclang-rt-dev llvm zsh
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum supported by the sidecar and loader.
+      # The offline CLI fixture creates its own virtual environment with
+      # the same version of uv as the installer. The test must find it on PATH.
+      - run: |
+          version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
+          python3 -m pip install "uv==${version:?}"
+      - uses: ./.github/actions/agent-python
+      # The runner imports caliper.interp, which checks its full extra
+      # before it starts the service. The native build needs no LibTorch.
+      # The default PyTorch package for Linux needs 2.3 GB of CUDA packages
+      # that this runner cannot use.
+      - name: Model Runner Python
+        run: |
+          python="$RUNNER_TEMP/agent-py/bin/python"
+          uv pip install --torch-backend cpu --python "$python" -r pyproject.toml --extra interp "torch==$ACCEPTANCE_TORCH_VERSION"
+          "$python" -c "import torch; from caliper.interp._service import register_service; register_service()"
+      - id: sccache
+        uses: ./.github/actions/compiler-cache
+      # The sanitizer runtime must observe allocations and frees. DuckDB's
+      # bundled jemalloc reuses blocks internally (run 50931961275). The
+      # separate linux job tests its release build and GNOME keyring service.
+      - id: build
+        name: Headless Build
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          CC: clang
+          CXX: clang++
+        run: >-
+          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
+          -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/agent-py/bin/python"
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      # A clean exit alone cannot establish that the binaries ran or that
+      # no process wrote a sanitizer report. Check both sources of evidence.
+      - name: Headless Tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          build="cmake-build-$SANITIZER"
+          rc=0
+          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu || rc=$?
+          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
+            "$build/sanitize-junit-test-cpu.xml" --require-doctest \
+            --reports-dir "$build/sanitizer-reports-test-cpu" --ctest-exit-code "$rc"
+      - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sanitizer-${{ github.job }}
+          path: |
+            cmake-build-${{ env.SANITIZER }}/sanitizer-reports-*
+            cmake-build-${{ env.SANITIZER }}/sanitize-*.log
+            cmake-build-${{ env.SANITIZER }}/sanitize-junit-*.xml
+          if-no-files-found: error
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+
+  linux-tsan:
+    needs: scope
+    if: *linux-check
+    runs-on: ubuntu-24.04-arm
+    env:
+      SANITIZER: tsan
+    steps: *linux-steps
+
   tsan-main:
     needs: scope
     if: *shard-check
@@ -233,26 +324,48 @@ jobs:
       GPU_STEP: test-stress
     steps: *sanitizer-steps
 
-  # Only TSan needs a separate result because both shards supply one required check.
-  # Report failed or missing shards, but never turn a superseded run into a failure.
-  tsan:
+  # The ruleset of main requires the checks asan and tsan. Each of these two jobs joins the Mac and
+  # Linux results of one sanitizer, thus the ruleset does not name the jobs that run the suites.
+  # Report failed or missing jobs, but never turn a superseded run into a failure.
+  asan:
     # Branch protection counts a skipped job as passed. A skipped job whose name is an expression keeps
-    # the text of the expression as its name. Thus a draft leaves the required check tsan without a
-    # result, and the pull request cannot merge before the native checks of the ready revision end.
-    name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
-    needs: [scope, tsan-main, tsan-blueprint]
-    if: ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
+    # the text of the expression as its name. Thus a draft leaves the required checks asan and tsan
+    # without a result, and the pull request cannot merge before the native checks of the ready
+    # revision end.
+    name: ${{ github.event.pull_request.draft && 'asan-draft' || 'asan' }}
+    needs: [scope, asan-all, linux-asan]
+    if: &required-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
-      - name: Require both TSan shards
+      - name: Require the ASan jobs of both systems
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.scope.outputs.native }}
+          MAC: ${{ needs.asan-all.result }}
+          LINUX: ${{ needs.linux-asan.result }}
+        # Only a positive docs-only result skips both jobs.
+        run: |
+          case "$SCOPE/$NATIVE/$MAC/$LINUX" in
+            success/true/success/success|success/false/skipped/skipped) ;;
+            *) exit 1 ;;
+          esac
+
+  tsan:
+    name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
+    needs: [scope, tsan-main, tsan-blueprint, linux-tsan]
+    if: *required-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both TSan shards and the Linux job
         env:
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
           MAIN: ${{ needs.tsan-main.result }}
           BLUEPRINT: ${{ needs.tsan-blueprint.result }}
-        # Only a positive docs-only result skips both shards.
+          LINUX: ${{ needs.linux-tsan.result }}
+        # Only a positive docs-only result skips the three jobs.
         run: |
-          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT" in
-            success/true/success/success|success/false/skipped/skipped) ;;
+          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT/$LINUX" in
+            success/true/success/success/success|success/false/skipped/skipped/skipped) ;;
             *) exit 1 ;;
           esac

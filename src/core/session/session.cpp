@@ -3,6 +3,7 @@
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
+#include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
 #include "core/session/run_control.h"
@@ -57,23 +58,25 @@ std::shared_ptr<SessionHost> Session::Impl::current_host() const {
     return host;
 }
 
+blueprint::ResolvedSource FrameCatalog::source(const CatalogEntry& e) {
+    blueprint::ResolvedSource r;
+    r.kind = catalog_kind_name(e.kind);
+    if (e.columns) {
+        r.columns.emplace();
+        for (const auto& c : *e.columns) r.columns->push_back({c.name, c.type});
+    }
+    if (e.dtype) r.dtype = catalog_dtype_name(*e.dtype);
+    r.shape = e.shape;
+    r.wire = e.wire;
+    return r;
+}
+
 blueprint::SourceResolver Session::Impl::resolver() const {
     const Catalog* cat = catalog.get();
     return [cat](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
         CatalogDescribeResult d = cat->describe(id);
         if (d.error || !d.entry) return std::nullopt;
-        const CatalogEntry& e = *d.entry;
-        blueprint::ResolvedSource r;
-        r.kind = catalog_kind_name(e.kind);
-        if (e.columns) {
-            std::vector<blueprint::ResolvedColumn> cols;
-            for (const auto& c : *e.columns) cols.push_back({c.name, c.type});
-            r.columns = std::move(cols);
-        }
-        if (e.dtype) r.dtype = catalog_dtype_name(*e.dtype);
-        r.shape = e.shape;
-        r.wire = e.wire;
-        return r;
+        return FrameCatalog::source(*d.entry);
     };
 }
 
@@ -127,7 +130,7 @@ LoadedBlueprint Session::Impl::load_blueprint_file(const std::string& rel_path, 
                         : e;
         return out;
     }
-    BlueprintTextCheck checked = check_blueprint_text(text, res);
+    BlueprintTextCheck checked = check_blueprint_text(checks, text, res);
     if (checked.error) {
         out.error = checked.error;
         return out;
@@ -319,19 +322,19 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
             const auto& inv = request.invocation;
             const bool retained = inv.name == "piece.remove" &&
                 owner.history_pins_piece(inv.args.at("name").get<std::string>(), inv.args.at("version").get<std::uint32_t>());
-            return std::make_tuple(inv, request.descriptor, owner.open_copy(), owner.workspace, retained);
+            return std::make_tuple(inv, request.descriptor, owner.open_copy(), owner.workspace, retained, owner.checks);
         };
         return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
-            auto [inv, descriptor, draft, root, pinned] = std::move(values);
-            return piece_command({inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
+            auto [inv, descriptor, draft, root, pinned, checks] = std::move(values);
+            return piece_command(checks, {inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
     }
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
-        return piece_command(ctx, open_copy(), workspace);
+        return piece_command(checks, ctx, open_copy(), workspace);
 
     std::lock_guard<std::mutex> lock(doc_mutex);
     auto after = doc ? doc->blueprint : blueprint::Blueprint{};
-    auto out = update_workspace_piece(args, workspace, PieceLibrary::builtin(), after, resolver());
+    auto out = update_workspace_piece(checks, args, workspace, PieceLibrary::builtin(), after, resolver());
     if (!out.error && doc && after != doc->blueprint) out.undo = change_blueprint(std::move(after), false);
     return out;
 }
@@ -346,7 +349,7 @@ CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
         return out;
     };
     if (!doc) return quiet(no_open_blueprint());
-    PieceSave saved = save_inline_piece(workspace, doc->blueprint, ctx.invocation.args, dry);
+    PieceSave saved = save_inline_piece(checks, workspace, doc->blueprint, ctx.invocation.args, dry);
     if (saved.error) return quiet(CommandOutput::fail(saved.error));
     if (dry || saved.after == doc->blueprint) return CommandOutput::unchanged(std::move(saved.result));
     return CommandOutput::ok(std::move(saved.result), change_blueprint(std::move(saved.after), false));
@@ -382,7 +385,8 @@ CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
                           workspace};
     const std::string& n = ctx.invocation.name;
     if (n == "state.set" || n == "state.get" || n == "control.set") return state_command(ctx, ic);
-    if (n == "selection.set" || n == "selection.get") return selection_command(ctx, ic);
+    if (n == "selection.set" || n == "selection.input" || n == "selection.get" || n == "annotation.pick")
+        return selection_command(ctx, ic);
     return cursor_command(ctx, ic);
 }
 
@@ -549,8 +553,8 @@ void Session::Impl::bind_all() {
                              "entity.remove", "annotation.set", "annotation.remove", "camera.save"})
         bind(name, &Impl::blueprint_edit);
     // The session state of instruments (design/instrument-interface.md).
-    for (const char* name : {"state.set", "state.get", "control.set", "selection.set", "selection.get", "cursor.get",
-                             "cursor.set", "cursor.step"})
+    for (const char* name : {"state.set", "state.get", "control.set", "annotation.pick", "selection.input", "selection.set",
+                             "selection.get", "cursor.get", "cursor.set", "cursor.step"})
         bind(name, &Impl::interactive_cmd);
     // The programs and interventions (design/gpu-programs.md).
     bind("program.status", &Impl::program_cmd);
@@ -591,14 +595,14 @@ void Session::Impl::bind_all() {
 
 // ---- Session public interface ----------------------------------------------
 
-Session::Session() : impl_(std::make_unique<Impl>()) {}
+Session::Session(LuauChecks checks) : impl_(std::make_unique<Impl>(checks)) {}
 
 Session::~Session() { close(); }
 
-Session::Open Session::open(const std::string& workspace, SessionOptions options) {
+Session::Open Session::open(LuauChecks checks, const std::string& workspace, SessionOptions options) {
     Open out;
     try {
-        std::unique_ptr<Session> s(new Session());
+        std::unique_ptr<Session> s(new Session(checks));
         Impl& im = *s->impl_;
         im.events = options.events ? options.events : std::make_shared<EventRing>();
         im.options = std::move(options);
@@ -636,7 +640,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             return out;
         }
         im.provider = std::make_shared<LoaderCatalogProvider>(*im.store);
-        im.catalog = std::make_unique<Catalog>();
+        im.catalog = std::make_shared<Catalog>();
         if (Error e = im.catalog->add_provider("loaders", im.provider, 10)) {
             out.error = e;
             return out;
@@ -710,8 +714,8 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.checkpoint();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
         im.queue->on_applied([raw](const DrainToken&) { raw->checkpoint(); });
-        im.jobs = std::make_unique<CommandJobs>(im, *im.queue, *im.events, im.options.critical_pressure,
-                                                im.options.job_worker, im.store->take_writer());
+        im.jobs = std::make_unique<CommandJobs>(im, *im.queue, *im.events, im.options.job_worker,
+                                                im.store->take_writer());
         // The registry asks the claim table at admission and starts the
         // history jobs through it.
         im.registry->set_claim_gate({
@@ -721,6 +725,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             }});
         // The jobs give the first three close steps. The session states its own end.
         im.queue->close_steps().ended = [raw](const DrainToken&, const End& end) {
+            raw->end_page_updates();
             raw->events->push(session_end_event(end));
         };
         im.registry->bind("session.close", [raw](const CommandContext& ctx) {
@@ -766,15 +771,6 @@ bool Session::history_job_open() const {
     // A shared claim conflicts only with the exclusive claim of a history job.
     return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
 }
-std::optional<CommandResult> Session::job_end(std::uint64_t job) {
-    const auto records = impl_->events->snapshot({{EventKind::job}, {}, job}).events;
-    // The tray drops the record of a finished job when a client clears it.
-    if (records.empty())
-        return CommandResult::failure({}, Error(caliper_codes::kCommandFailed, "The record of the job is gone.",
-                                                "job " + std::to_string(job)));
-    if (!records.back().end) return std::nullopt;
-    return *records.back().end;
-}
 void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
 void Session::set_run_control(RunControl* control) {
@@ -800,15 +796,50 @@ void Session::set_draw_host(DrawStatusHost* host) {
     impl_->queue->check_sequence();
     impl_->draw_host.store(host);
 }
-void Session::set_page_run_transition(PageRunTransition transition) {
+std::shared_ptr<const FrameSnapshot> Session::publish_frame(double playback_seconds) {
     impl_->queue->check_sequence();
-    impl_->page_run_transition.store(transition);
+    if (playback_seconds > 0) {
+        impl_->history.tick(playback_seconds);
+        impl_->values.set_cursor(impl_->history.cursor());
+    }
+    return impl_->publish_frame();
 }
 
-void Session::set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices) {
-    impl_->queue->check_sequence();
-    impl_->page_notices = std::move(notices);
+std::shared_ptr<const FrameSnapshot> Session::window_frame() {
+    return impl_->queue->can_follow_job() ? publish_frame() : frame_snapshot();
 }
+
+std::shared_ptr<const FrameSnapshot> Session::frame_snapshot() const {
+    impl_->queue->check_sequence();
+    return impl_->published;
+}
+
+void Session::set_page_run_transition(PageRunTransition transition, std::string failure) {
+    impl_->queue->check_sequence();
+    std::lock_guard<std::mutex> lock(impl_->page_run_mutex);
+    impl_->page_run_transition = transition;
+    impl_->page_run_failure = std::move(failure);
+}
+
+void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error,
+                                bool piece_write) {
+    impl_->queue->check_sequence();
+    const auto& frame = impl_->published;
+    if (!frame || !frame->page || error.code == caliper_codes::kCommandNeedsApproval) return;
+    impl_->queue->post_reply([im = impl_.get(), panel, command, error, piece_write, document = frame->blueprint->document,
+                              run = frame->page->run, attachment = frame->page->run_attachment] {
+        if (im->notice_document != document || im->notice_run != run || im->notice_attachment != attachment)
+            im->page_notices.clear();
+        im->notice_document = document;
+        im->notice_run = run;
+        im->notice_attachment = attachment;
+        auto& notices = im->page_notices;
+        const auto it = notices.find(panel);
+        if (error) notices[panel] = {command, error};
+        else if (it != notices.end() && (!piece_write || it->second.command == command)) notices.erase(it);
+    });
+}
+
 DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
 void Session::reconcile_hosts() {
     impl_->queue->check_sequence();
@@ -1019,7 +1050,7 @@ void Session::close() {
     impl_->checkpoint_owner.reset();
 }
 
-BlueprintReplay replay_blueprint_journal(const std::string& workspace) {
+BlueprintReplay replay_blueprint_journal(LuauChecks checks, const std::string& workspace) {
     BlueprintReplay out;
     try {
         std::error_code ec;
@@ -1035,7 +1066,7 @@ BlueprintReplay replay_blueprint_journal(const std::string& workspace) {
             return out;
         }
         // A session-less Impl serves the file reading of blueprint.open and instrument.open.
-        Session::Impl im;
+        Session::Impl im(checks);
         im.workspace = canonical.u8string();
         const blueprint::SourceResolver none;
         std::optional<blueprint::Blueprint> current;
@@ -1074,7 +1105,7 @@ BlueprintReplay replay_blueprint_journal(const std::string& workspace) {
             if (!is_blueprint_edit_command(e.name) || bool_arg(args, "dry_run", false)) return {};
             if (!current)
                 return Error(caliper_codes::kJournalApplyFailed, e.name + " ran with no open blueprint.");
-            BlueprintEdit edit = apply_blueprint_edit(*current, e.name, args, none);
+            BlueprintEdit edit = apply_blueprint_edit(checks, *current, e.name, args, none);
             if (edit.error) return edit.error;
             current = std::move(edit.blueprint);
             return {};

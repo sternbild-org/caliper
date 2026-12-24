@@ -27,14 +27,7 @@ inline const DeviceDescriptor* torch_descriptor(const at::Tensor& tensor) {
 #if __has_include(<caliper/detail/torch_submit.hpp>)
 #  include <caliper/detail/torch_submit.hpp>
 #endif
-#if defined(__linux__)
-#  include <caliper/detail/torch_stream.hpp>
-#else
-namespace caliper::detail {
-// Only the Linux sender writes slots on a stream, and only its package holds the header.
-inline void stage_on_stream(TensorView&, const at::Tensor&, DType) {}
-}  // namespace caliper::detail
-#endif
+#include <caliper/detail/torch_device.hpp>
 
 #include <cmath>
 #include <cstdint>

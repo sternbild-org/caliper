@@ -12,6 +12,7 @@ struct PieceContext {
     ImGuiContext* imgui = nullptr;
     ImPlotContext* implot = nullptr;
     UiPlot3DStore plots3d;
+    UiSliderEdits slider_edits;
     UiPieceFonts fonts;
     std::weak_ptr<UiPlotAppearanceHistory> plot_history;
     ImGuiID plot_body_id = 0;

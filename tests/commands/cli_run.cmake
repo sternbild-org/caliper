@@ -14,6 +14,7 @@
 #           (optional)
 #   STAGE   <from>|<to>: a folder copied to <to> before the run, after CLEAN
 #           (optional)
+cmake_minimum_required(VERSION 3.20)   # `cmake -P` sets no policy by itself, and IN_LIST needs one (CMP0057)
 if(CLEAN)
     file(REMOVE_RECURSE "${CLEAN}")
 endif()

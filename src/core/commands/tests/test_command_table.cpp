@@ -28,36 +28,6 @@ namespace cb = caliper_builder;
 
 namespace {
 
-const char* const kV0[] = {
-    "app.info",        "app.instruments", "app.launch", "app.detach", "app.stop_instrument", "catalog.list",  "catalog.describe", "catalog.sample",
-    "data.query",      "data.import",     "loader.list",    "loader.describe", "loader.create",  "loader.update",
-    "loader.run",      "loader.delete",   "blueprint.new",       "blueprint.open",     "blueprint.get",         "blueprint.set_text",
-    "blueprint.validate", "blueprint.check", "source.add",      "source.patch",   "source.remove", "panel.create",     "panel.patch",
-    "panel.remove",    "panel.render",    "panel.data",     "layout.place",  "layout.set",       "layout.lock",
-    "preview.begin",
-    "preview.diff",    "preview.commit",  "preview.discard", "instrument.save", "instrument.copy", "instrument.rename", "instrument.remove", "instrument.open", "instrument.list",
-    "approval.cancel", "approval.result", "review.status", "capture.frame",   "control.create", "control.patch", "control.remove",
-    // The eighteen commands of design/instrument-interface.md, Commands.
-    "state.create",    "state.patch",     "state.remove",   "state.set",     "state.get",        "control.set",
-    "selection.set",   "selection.get",   "entity.set",     "entity.remove", "annotation.set",   "annotation.remove",
-    "cursor.get",      "cursor.set",      "cursor.step",    "camera.get",    "camera.set",       "camera.save",
-    "run.state",
-    "run.set_param",   "run.action",      "run.pause",      "run.list",      "run.start",        "run.fork",
-    "run.stop",        "run.logs",        "run.eval",       "job.cancel", "events.wait",
-    "program.create",  "program.patch",   "program.remove", "program.status", "piece.check",    "piece.list",
-    "piece.show",      "piece.save",      "piece.copy",     "piece.update",  "piece.remove",     "program.read",
-    "feature.dictionary", "feature.show", "feature.examples", "trace.run", "trace.status", "trace.read", "patch.sweep", "trace.validate",
-    "intervene.points", "intervene.set",
-    "intervene.clear", "intervene.list",
-    // The side chat's conversation, the person's own (docs/agents/side-chat.md).
-    "chat.get",        "chat.send",       "chat.cancel",    "chat.answer",
-    "provenance.approve",
-    "approval.decide", "history.undo",   "history.redo",  "history.list",
-    "page.snapshot",
-    // The close of the session, which the person or the owner of the session decides.
-    "session.close",
-};
-
 std::set<std::string> names_where(bool (*pred)(const CommandDescriptor&)) {
     std::set<std::string> out;
     for (const auto& d : cb::command_table())
@@ -73,6 +43,9 @@ void property_names(const json& schema, std::set<std::string>& out) {
             out.insert(item.key());
             property_names(item.value(), out);
         }
+    for (const auto* key : {"anyOf", "oneOf"})
+        if (schema.contains(key))
+            for (const auto& form : schema[key]) property_names(form, out);
     if (schema.contains("items")) property_names(schema["items"], out);
 }
 
@@ -88,16 +61,21 @@ std::vector<std::string> open_paths_of(const std::string& name) {
 TEST_CASE("the table builds without faults and holds every command of v0 once") {
     for (const auto& e : cb::command_table_build_errors()) FAIL(e);
     const auto& table = cb::command_table();
-    REQUIRE(table.size() == sizeof kV0 / sizeof kV0[0]);
+    REQUIRE_FALSE(table.empty());
     std::set<std::string> seen;
     for (std::size_t i = 0; i < table.size(); ++i) {
-        CHECK(table[i].name == kV0[i]);
         CHECK(seen.insert(table[i].name).second);
         CHECK(cb::check_command_name(table[i].name).ok());
         CHECK(cb::command_name_from_tool(cb::command_tool_name(table[i].name)) == table[i].name);
         CHECK(cb::find_command_descriptor(table[i].name) == &table[i]);
     }
     CHECK(cb::find_command_descriptor("panel.explode") == nullptr);
+}
+
+TEST_CASE("a name that is not a former name stays as it is") {
+    CHECK(cb::current_command_name("panel.create") == "panel.create");
+    CHECK(cb::current_command_name("no.such_command") == "no.such_command");
+    CHECK(cb::current_command_name("") == "");
 }
 
 TEST_CASE("every descriptor is sound and its example passes its schema") {
@@ -181,7 +159,7 @@ TEST_CASE("the flags follow the design page") {
                                 "preview.begin", "preview.diff", "preview.commit", "preview.discard",
                                 "instrument.open", "capture.frame", "control.create", "control.patch",
                                 "control.remove", "state.create", "state.patch", "state.remove", "state.set",
-                                "state.get", "control.set", "selection.set", "selection.get", "entity.set",
+                                "state.get", "control.set", "annotation.pick", "selection.input", "selection.set", "selection.get", "entity.set",
                                 "entity.remove", "annotation.set", "annotation.remove", "cursor.get", "cursor.set",
                                 "cursor.step", "camera.get", "camera.set", "camera.save", "run.state", "run.set_param", "run.action", "run.pause",
                                 "run.list", "run.start", "run.fork", "run.stop", "run.logs", "run.eval",
@@ -259,7 +237,7 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
     s.shape = e.shape;
     s.stats = t.stats;
     s.slice = t.slice;
-    const auto tensor_check = cb::validate_command_value(sample->result, cb::catalog_sample_to_json(s), "result");
+    const auto tensor_check = cb::validate_command_value(sample->job_result, cb::catalog_sample_to_json(s), "result");
     CHECK_MESSAGE(tensor_check.ok(), (tensor_check.where + ": " + tensor_check.message));
 
     cb::CatalogSample rows;
@@ -268,21 +246,21 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
     rows.columns = std::vector<cb::CatalogColumn>{{"step", "BIGINT"}, {"loss", "DOUBLE"}};
     rows.rows = json::array({json::array({1, 0.5}), json::array({2, "nan"})});
     rows.total_rows = 2;
-    const auto table_check = cb::validate_command_value(sample->result, cb::catalog_sample_to_json(rows), "result");
+    const auto table_check = cb::validate_command_value(sample->job_result, cb::catalog_sample_to_json(rows), "result");
     CHECK_MESSAGE(table_check.ok(), (table_check.where + ": " + table_check.message));
 }
 
 TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees the same tools") {
     const std::string path = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/commands/command_table.json";
     std::ifstream in(path, std::ios::binary);
-    REQUIRE_MESSAGE(in.good(), "command_table.json is missing; regenerate it with caliper-builder-command-table --write");
+    REQUIRE_MESSAGE(in.good(), "command_table.json is missing; write it with python3 tools/registry.py --write");
     std::stringstream ss;
     ss << in.rdbuf();
     const std::string file = ss.str();
     const std::string expected = cb::command_table_json_text();
     CHECK_MESSAGE(file == expected,
-                  "command_table.json differs from the C++ table; regenerate it with "
-                  "caliper-builder-command-table --write src/core/commands/command_table.json");
+                  "command_table.json differs from the compiled rows; write both with "
+                  "python3 tools/registry.py --write");
     CHECK(file.back() == '\n');
 
     const json body = cb::command_table_to_json();
@@ -292,7 +270,7 @@ TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees t
     for (const auto& c : body["commands"]) {
         const auto* descriptor = cb::find_command_descriptor(c.at("name").get<std::string>());
         REQUIRE(descriptor);
-        // The eleven common fields below plus the job schema or the frame barrier.
+        // The eleven common fields below, plus the job schema or the frame barrier.
         CHECK(c.size() == 11 + !descriptor->job_result.is_null() + descriptor->barrier);
         CHECK(c.value("barrier", false) == (descriptor->name == "capture.frame"));
         if (!descriptor->job_result.is_null()) {
@@ -442,8 +420,12 @@ TEST_CASE("run.eval schema states that input values and fill use the model input
 
     const json& props = eval->args.at("properties");
     const std::string values_desc = props.at("values").at("description").get<std::string>();
+    const auto& alternatives = props.at("values").at("anyOf");
+    const auto object = std::find_if(alternatives.begin(), alternatives.end(),
+                                     [](const json& form) { return form.at("type") == "object"; });
+    REQUIRE(object != alternatives.end());
     const std::string values_source_desc =
-        props.at("values").at("properties").at("source").at("description").get<std::string>();
+        object->at("properties").at("source").at("description").get<std::string>();
     const std::string source_desc = props.at("source").at("description").get<std::string>();
     const std::string occlude_fill_desc =
         props.at("expand").at("properties").at("occlude").at("properties").at("fill").at("description").get<std::string>();

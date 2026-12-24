@@ -89,7 +89,6 @@
 // with Hub::respond() from any thread.
 #include "caliper/live_net.h"
 #include "protocol/base/machine_budget.h"
-#include "protocol/base/memory_pressure.h"
 #include "protocol/net/control_gate.h"
 #include "protocol/net/ws.h"
 
@@ -249,6 +248,9 @@ public:
 
     // On the hub thread, reply and keep the socket until its peer closes it.
     bool hold(ConnId c, const std::string& body);
+    // On the hub thread: the end of the client's stream closes the connection of this
+    // request while it waits, and on_disconnect follows (Server::watch_end).
+    void watch_end(ConnId c);
     // Any thread: answers a request that on_request took, with a plain HTTP
     // response after which the connection closes. Ignored once run() ended.
     void respond(ConnId c, int status, std::string content_type, std::string body,
@@ -264,15 +266,6 @@ public:
     void abort();
     void replace_viewers();
     bool stopping() const { return stop_.load(); }
-
-    // Any thread: requests that the hub thread evict ended sessions, drop
-    // unwatched idle channel snapshots, and trim series histories to
-    // CALIPER_NET_SERIES_RETAIN_MIN when system memory pressure rises.
-    void shrink_for_pressure();
-
-    // The hub's OS memory-pressure monitor (exposed so tests can drive
-    // notify_for_test() against a running hub).
-    caliper_host::MemoryPressureMonitor& memory_pressure_monitor();
 
     HubStats stats() const;            // any thread
 

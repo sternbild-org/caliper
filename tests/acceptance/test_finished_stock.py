@@ -69,3 +69,17 @@ def test_stock_setup_failure_stops_the_wait_while_the_app_is_open(tmp_path):
     with pytest.raises(Fail, match="setup failed: Python unavailable"):
         stock_app_log(app, tmp_path / "app.log", Future())
     app.wait.assert_not_called()
+
+
+def test_spatial_pass_ends_when_the_held_model_changes():
+    from finished_stock import wait_spatial_measurements
+
+    session = Mock(cursor=0)
+    session.call.side_effect = [
+        {"states": []}, {"attached": True, "state": "paused", "step": 1},
+        {"cursor": 1, "events": [{"kind": "run"}]},
+        {"states": []}, {"attached": True, "state": "running", "step": 2},
+    ]
+    with pytest.raises(Fail, match="lost the held model"):
+        wait_spatial_measurements(session, 1)
+    assert session.cursor == 1

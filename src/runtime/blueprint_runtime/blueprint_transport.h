@@ -3,8 +3,8 @@
 // Transport Control and Latest at the Cursor).
 //
 // The transport control draws a step back, play or hold, a step forward, a
-// live button, a speed menu and the step as text, and moves the cursor of
-// the session's StepHistory. A series panel draws a vertical line at the
+// live button, a speed menu and the step as text. It sends session moves as
+// commands and applies local moves to the history. A series panel draws a vertical line at the
 // cursor when it is not live. Defined in blueprint_transport.cpp.
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 
@@ -23,7 +23,7 @@ bool handle_transport_keys(const caliper_builder::blueprint::Blueprint& blueprin
 
 // Draws the cursor's line inside the current ImPlot plot of a series panel,
 // between BeginPlot and EndPlot, when the cursor is not live.
-void draw_cursor_line(const caliper_builder::blueprint::Panel& panel, const BlueprintLiveHost& host);
+void draw_cursor_line(const caliper_builder::blueprint::Panel& panel, const caliper_builder::CursorState& cursor);
 
 // Advances a playing cursor by the frame's time; called once a frame.
 void tick_transport(BlueprintLiveHost& host, double seconds);

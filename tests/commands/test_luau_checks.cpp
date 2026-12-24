@@ -1,5 +1,6 @@
 // The native session host supplies a Luau compiler. These checks use the
 // command's own input and diagnostics, with no shared workspace or window.
+#include "runtime/interface_engine/luau_checks.h"
 #include "core/session/piece_commands.h"
 #include "compute/programs/pieces.h"
 
@@ -11,7 +12,7 @@ TEST_CASE("piece.check locates a Luau type error in the editor") {
         {"ui", nlohmann::json::object()},
         {"files", {{"ui", "--!strict\nlocal x: number = 'text'\nreturn {}\n"}}},
     };
-    const auto result = caliper_builder::check_piece_json(piece, false, nullptr);
+    const auto result = caliper_builder::check_piece_json(caliper_ui::luau_checks(), piece, false, nullptr);
     REQUIRE(result["ok"] == false);
     REQUIRE_FALSE(result["messages"].empty());
     const auto& error = result["messages"].front();

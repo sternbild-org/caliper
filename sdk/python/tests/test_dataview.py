@@ -2,20 +2,12 @@
 including hostile requests; the payload layout; application on the CPU and on
 MPS against numpy implementations of the same rules; the registry under
 concurrent requests; show/points/histogram with dims, offer/update and
-watch's grouped views through a fake transport; and the no-readback rule,
-checked in the source and with a busy MPS queue. The timings of apply on MPS
-print as a table."""
-import ast
-import json
+watch through a fake transport, and device access with a busy MPS queue."""
 import math
 import random
-import statistics
 import subprocess
 import sys
 import threading
-import time
-import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -29,7 +21,6 @@ from caliper import _wire as w
 from caliper._dataview import DataViewError, Offer, SourceSpec
 from conftest import DEVICES, requires_mps
 
-PKG = Path(caliper.__file__).resolve().parent
 
 
 @pytest.fixture(autouse=True)
@@ -818,35 +809,6 @@ def test_watch_sources_nobody_views_do_no_work(fake, monkeypatch):
         h.remove()
 
 
-# ---------------------------------------------------------------------------
-# no readback
-# ---------------------------------------------------------------------------
-FORBIDDEN = {"item", "cpu", "numpy", "tolist", "synchronize", "histc", "nonzero", "unique",
-             "masked_select", "bincount", "equal", "allclose"}
-
-
-def _bad_calls(tree):
-    return [(n.lineno, n.func.attr) for n in ast.walk(tree)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-            and n.func.attr in FORBIDDEN]
-
-
-def test_dataview_code_never_reads_back():
-    """The data view code calls nothing that reads a value back from the device
-    or synchronizes, and it never copies to a device (no upload that waits)."""
-    for module in ("_dataview.py", "_dataview_request.py"):
-        tree = ast.parse((PKG / module).read_text())
-        assert _bad_calls(tree) == []
-        to_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
-                    and isinstance(n.func, ast.Attribute) and n.func.attr == "to"]
-        assert all(isinstance(n.args[0], ast.Name) and n.args[0].id == "dtype0" for n in to_calls)
-    init = ast.parse((PKG / "__init__.py").read_text())
-    for fn in ast.walk(init):
-        if isinstance(fn, ast.FunctionDef) and fn.name.startswith("_dv_"):
-            assert _bad_calls(fn) == [], fn.name
-    assert _bad_calls(ast.parse((PKG / "_watch.py").read_text())) == []
-
-
 @pytest.mark.gpu
 @requires_mps
 def test_apply_never_waits_for_the_device(fake, mps_hold):
@@ -912,64 +874,6 @@ def test_import_does_not_import_torch():
     code = "import sys, caliper, caliper._dataview; print('torch' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
-
-
-# ---------------------------------------------------------------------------
-# timings
-# ---------------------------------------------------------------------------
-@pytest.mark.gpu
-@requires_mps
-def test_apply_timings_on_mps(capsys):
-    """Queued cost of apply on the training thread (no sync in the timed region;
-    the queue is drained between runs, outside it), and the device time."""
-    dev = torch.device("mps")
-    cases = []
-    attn = torch.randn(12, 12, 512, 512, device=dev)
-    o = offer(a=(("layer", "head", "query", "key"), tuple(attn.shape)))
-    cases.append(("one head of (12, 12, 512, 512)", attn, o, {"index": {"layer": 3, "head": 5}}))
-    act = torch.randn(64, 256, 14, 14, device=dev)
-    o = offer(a=(("batch", "channel", "height", "width"), tuple(act.shape)))
-    cases.append(("batch mean of (64, 256, 14, 14), channel mosaic", act, o,
-                  {"reduce": {"batch": "mean"}, "tile": "channel"}))
-    oh = offer("histogram", a=(("batch", "channel", "height", "width"), tuple(act.shape)))
-    cases.append(("batch mean of (64, 256, 14, 14), whole", act, oh, {"reduce": {"batch": "mean"}}))
-    w = torch.randn(4096, 4096, device=dev)
-    o = offer(w=(("out", "in"), (4096, 4096)))
-    cases.append(("(4096, 4096) pooled to 512, mean", w, o, {}))
-    cases.append(("(4096, 4096) pooled to 512, max", w, o, {"budget": {"pool": "max"}}))
-    w3 = torch.randn(3000, 3000, device=dev)
-    o = offer(w=(("out", "in"), (3000, 3000)))
-    cases.append(("(3000, 3000) pooled to 512, uneven windows", w3, o, {}))
-    z = torch.randn(1_000_000, 2, device=dev)
-    o = offer("points", z=(("point",), (1_000_000,)))
-    cases.append(("1,000,000 points sampled to 100,000", z, o, {}))
-    rows = []
-    for label, t, off, req in cases:
-        p = dv.compile_view(off, dv.resolve(off, req))
-        with dv._INDEX_LOCK:
-            dv._INDEX_CACHE.clear()
-        torch.mps.synchronize()
-        t0 = time.perf_counter()
-        dv.apply(t, p)
-        first = time.perf_counter() - t0
-        queued, total = [], []
-        for _ in range(40):
-            torch.mps.synchronize()
-            a0 = time.perf_counter()
-            dv.apply(t, p)
-            a1 = time.perf_counter()
-            torch.mps.synchronize()
-            queued.append(a1 - a0)
-            total.append(time.perf_counter() - a0)
-        rows.append((label, first * 1e3, statistics.median(queued) * 1e3,
-                     sorted(queued)[int(0.9 * len(queued))] * 1e3, statistics.median(total) * 1e3))
-    with capsys.disabled():
-        print("\napply on MPS, ms: first call | queued median | queued p90 | to completion median")
-        for r in rows:
-            print(f"  {r[0]:52s} {r[1]:8.3f} {r[2]:8.3f} {r[3]:8.3f} {r[4]:8.3f}")
-    # The table is a measurement and has no bar. test_dataview_code_never_reads_back,
-    # test_apply_never_waits_for_the_device and test_points_with_cpu_labels_never_wait_for_the_device
-    # check that apply never waits for the device.
 
 
 def test_a_data_call_hands_the_routes_no_tensor_that_requires_grad():

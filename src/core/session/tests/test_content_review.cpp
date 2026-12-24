@@ -5,6 +5,7 @@
 // history.conflict, so nothing is written that the person did not see; and an
 // agent's blueprint.new or instrument.open over a blueprint with unsaved changes waits for
 // review with the diff of the document it would replace.
+#include "support/builder/format_checks.h"
 #include <core/session/session.h>
 
 #include <core/commands/journal.h>
@@ -36,7 +37,7 @@ struct Fixture {
         ws = fresh_dir(name) + "/workspace";
         write_text(ws + "/data/metrics.csv", "step,loss\n0,1.0\n1,0.5\n2,0.25\n");
         options.registry.check_results = true;
-        auto opened = Session::open(ws, std::move(options));
+        auto opened = Session::open(caliper_test::format_checks, ws, std::move(options));
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         s = std::move(opened.session);
         ok(*s, "data.import", {{"paths", {"data/metrics.csv"}}});

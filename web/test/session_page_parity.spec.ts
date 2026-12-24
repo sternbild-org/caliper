@@ -39,7 +39,6 @@ const APP = process.env.CALIPER_DASHBOARD_PARITY_DIR ?? path.join(REPO, 'cmake-b
 const CAPTURES = process.env.CALIPER_DRAW_PARITY_CAPTURES ?? '';
 const W = 1280, H = 750;
 
-test.describe.configure({ timeout: 0 });
 
 let metrics: Record<string, unknown> | null = null;
 let metricsName = 'session-page';
@@ -68,7 +67,7 @@ async function waitForDashboardDraws(page: Page, ids: { id: string; step: number
     if (failed) throw new Error(`Program ${failed.id} cannot draw: ${JSON.stringify(failed.draw)}`);
     return (!uncovered || s.covered === false) && ids.every((w) => progs.some((p) => p.id === w.id &&
       p.draw?.state === 'running' && p.draw.resource_step === w.step && p.draw.draws > 0));
-  }, { ids, uncovered }, { timeout: 0 });
+  }, { ids, uncovered });
 }
 
 test("the MNIST dashboard draws in Caliper Web with the app's own runtime as in the app", { tag: '@nightly' }, ({ page }, info) => withSessionPage(page, async () => {
@@ -166,7 +165,7 @@ test("the MNIST dashboard shows a paused run in Caliper Web as in the app", { ta
     await sizeArea(page, W, H);
     if (facts.covered) {
       await page.waitForFunction(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}').covered === true,
-        null, { timeout: 0 });
+        null);
     } else {
       // The programs draw the recorded step, as in the app's picture, and the instrument opens.
       const wanted = (report.programs as Json[]).filter((p) => p.draw).map((p) => ({ id: p.id, step: p.draw.resource_step }));

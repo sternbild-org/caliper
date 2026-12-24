@@ -6,6 +6,7 @@
 // the blueprint library at launch and in check_blueprint(), and never opens or calls
 // anything for them. A build without the builder lists them as refused; that
 // path runs in caliper_loader_noblueprint_tests (../../src/runtime/instrument_host/tests/test_blueprint_instrument_noblueprint.cpp).
+#include "platform/blueprint_links.h"
 #include <doctest/doctest.h>
 #include "runtime/instrument_host/instrument_loader.h"
 #include "../support/blueprint_instrument_fixture.h"
@@ -23,16 +24,6 @@ using caliper_test::kWarningBlueprint;
 using caliper_test::write_blueprint_instrument;
 
 namespace {
-
-std::string lib_name(const std::string& stem) {
-#ifdef _WIN32
-    return stem + ".dll";
-#elif defined(__APPLE__)
-    return "lib" + stem + ".dylib";
-#else
-    return "lib" + stem + ".so";
-#endif
-}
 
 HostCaps caps() { return HostCaps{4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1"}}; }
 
@@ -56,7 +47,7 @@ void fake_library(const fs::path& dir, const std::string& stem, const std::strin
     std::ofstream(dir / (stem + ".caliper.toml")) <<
         "[instrument]\nid=\"" << id << "\"\nname=\"Example\"\nversion=\"" << version <<
         "\"\n[compat]\nabi_epoch=4\n";
-    std::ofstream(dir / lib_name(stem)) << "never opened";
+    std::ofstream(dir / instrument_library_name(stem)) << "never opened";
 }
 
 // The entry whose manifest is `manifest`, or -1.
@@ -205,11 +196,7 @@ TEST_CASE("blueprint-based instruments: what a subfolder adds, and what it does 
         << "[instrument]\nid=\"local.half\"\nname=\"Half\"\nversion=\"0.1.0\"\nkind=\"blueprint\"\n";
     // Hidden folders, such as an install's temporaries, are skipped.
     write_blueprint_instrument(user / ".staging", "hidden", "local.hidden", "0.1.0");
-#ifndef _WIN32
-    // A folder that is a link is not followed.
-    write_blueprint_instrument(t.path / "elsewhere", "linked", "local.linked", "0.1.0");
-    fs::create_directory_symlink(t.path / "elsewhere", user / "linked");
-#endif
+    caliper_test::linked_instrument(t.path, user);
     InstrumentLoader L(caps(), t.str("data"));
     L.scan(user.string());
     REQUIRE(L.count() == 2);
@@ -261,13 +248,7 @@ TEST_CASE("blueprint-based instruments: the blueprint never leaves its folder") 
     write_blueprint_instrument(dir / "missing", "missing", "local.missing", "0.1.0", nullptr);
     write_blueprint_instrument(dir / "folder", "folder", "local.folder", "0.1.0", nullptr);
     fs::create_directories(dir / "folder" / "folder.blueprint.toml");
-#ifndef _WIN32
-    write_blueprint_instrument(dir / "out", "out", "local.out", "0.1.0", nullptr);
-    fs::create_symlink(t.path / "outside.blueprint.toml", dir / "out" / "out.blueprint.toml");
-    write_blueprint_instrument(dir / "in", "in", "local.in", "0.1.0", nullptr);
-    std::ofstream(dir / "in" / "real.toml") << kValidBlueprint;
-    fs::create_symlink("real.toml", dir / "in" / "in.blueprint.toml");
-#endif
+    const auto links = caliper_test::linked_blueprints(t.path, dir);
     InstrumentLoader L(caps(), t.str("data"));
     L.scan(dir.string());
     auto text_of = [&](const std::string& stem) {
@@ -279,12 +260,11 @@ TEST_CASE("blueprint-based instruments: the blueprint never leaves its folder") 
     };
     CHECK(text_of("missing") == "blueprint file missing.blueprint.toml not found next to missing.caliper.toml");
     CHECK(text_of("folder") == "blueprint file folder.blueprint.toml is not a regular file");
-#ifndef _WIN32
     const std::string link_text =
         " is a symbolic link; an instrument's blueprint is a regular file in its folder";
-    CHECK(text_of("out") == "blueprint file out.blueprint.toml" + link_text);
-    CHECK(text_of("in") == "blueprint file in.blueprint.toml" + link_text);
-#endif
+    for (const auto& stem : links) {
+        CHECK(text_of(stem) == "blueprint file " + stem + ".blueprint.toml" + link_text);
+    }
 }
 
 TEST_CASE("blueprint-based instruments: an oversized blueprint fails when listed, a blueprint at the limit passes") {

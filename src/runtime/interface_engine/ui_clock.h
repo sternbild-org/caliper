@@ -3,9 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <functional>
-#if defined(__EMSCRIPTEN__)
-#include <emscripten.h>
-#endif
+#include "runtime/interface_engine/platform/schedule.h"
 
 namespace caliper_ui {
 
@@ -23,9 +21,7 @@ struct UiClock {
     static Clock::time_point now() {
         if (auto& fn = override_now()) return fn();
         static const bool fixed = [] {
-#if defined(__EMSCRIPTEN__)
-            if (EM_ASM_INT({ return globalThis.__caliperTestUiClock === true; })) return true;
-#endif
+            if (fixed_clock_requested()) return true;
             const char* value = std::getenv("CALIPER_TEST_UI_CLOCK");
             return value && value[0] == '1';
         }();

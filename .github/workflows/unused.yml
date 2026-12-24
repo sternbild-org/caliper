@@ -86,6 +86,13 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then opts+=(-DCALIPER_TEST_VULKAN_CUDA=ON); fi
           cmake --preset release-notorch -B build/native "${opts[@]}"
           python tools/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # A build without Vulkan selects the renderer fallback. A build
+            # without Secret Service selects the unavailable key store.
+            cmake --preset release-notorch -B build/native -DCALIPER_WITH_BUILDER=ON \
+              -DCALIPER_WITH_VULKAN=OFF -DCALIPER_TEST_VULKAN_CUDA=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
+            python tools/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
+          fi
       # The browser has a separate CMake project. Configure it once with
       # the compiler that produces the WebAssembly views.
       - if: runner.os == 'macOS'

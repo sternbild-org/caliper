@@ -36,16 +36,16 @@ namespace caliper_builder {
 Error not_implemented(std::string_view name);
 
 // state_commands.cpp: state.create, state.patch and state.remove.
-BlueprintEdit apply_state_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_state_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                           const blueprint::SourceResolver& resolver);
 // entity_commands.cpp: entity.set and entity.remove.
-BlueprintEdit apply_entity_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_entity_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                            const blueprint::SourceResolver& resolver);
 // camera_commands.cpp: camera.save, with `orbit` from the app.
-BlueprintEdit apply_camera_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_camera_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                            const blueprint::SourceResolver& resolver);
 // annotation_commands.cpp: annotation.set and annotation.remove.
-BlueprintEdit apply_annotation_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_annotation_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                                const blueprint::SourceResolver& resolver);
 
 // What the session commands read and change. `blueprint` is a copy of the open

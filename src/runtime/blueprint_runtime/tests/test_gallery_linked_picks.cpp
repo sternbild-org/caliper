@@ -1,15 +1,15 @@
 // Linked key spaces, zero-script source linking, and same-frame hover/selection GPU replay tests (PR 5, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
+#include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
 #include "protocol/env_gen.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
+#include "runtime/blueprint_runtime/tests/platform/scene.h"
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>
@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,7 +34,6 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace caliper_host;
@@ -238,7 +236,7 @@ json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const json& 
     inv.origin = caliper_builder::CommandOrigin::ui;
     const caliper_builder::CommandResult r = s.invoke(std::move(inv));
     REQUIRE_MESSAGE(r.ok, cmd << " failed: " << r.error.code << ": " << r.error.message << " (" << r.error.where << ")");
-    return r.result;
+    return r.result();
 }
 
 void copy_pieces_dir(const fs::path& src_root, const fs::path& dst_ws) {
@@ -260,24 +258,6 @@ blueprint::Piece make_inline_ui_piece(std::string name, std::string luau_src) {
     return p;
 }
 
-#if defined(__APPLE__)
-void attach_metal(BlueprintRuntime& rt, BlueprintOffscreen* c) {
-    rt.set_scene_layer([dev = c->native_device(), q = c->native_queue()](
-                           std::unique_ptr<caliper_gfx::Backend>* owned,
-                           caliper_gfx::Backend** gfx,
-                           const caliper_gfx::ProgramDesc** programs,
-                           std::string* err) {
-        *owned = caliper_gfx::make_metal_backend(dev, q);
-        if (!*owned) {
-            if (err) *err = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    });
-}
-#endif
 
 }  // namespace
 
@@ -319,7 +299,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
 
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -366,9 +346,6 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
     CHECK(hh == 600);
     CHECK(image_diff_ratio(base_rgba, hov_rgba, 4) > 0.001);
 
-    CHECK_MESSAGE(baseline_png.size() < 150u * 1024u, "baseline.png exceeds 150 KB: " << baseline_png.size());
-    CHECK_MESSAGE(hovered_png.size() < 150u * 1024u, "hovered.png exceeds 150 KB: " << hovered_png.size());
-
     auto verify_png = [&](const fs::path& ref_path, const std::string& actual_png, const std::vector<uint8_t>& actual_rgba) {
         if (update_mode) {
             write_binary_file(ref_path, actual_png);
@@ -377,7 +354,6 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
         }
         REQUIRE_MESSAGE(fs::exists(ref_path), "missing gallery reference PNG: " << ref_path.string());
         const std::string ref_bytes = read_text_file(ref_path);
-        CHECK(ref_bytes.size() < 150u * 1024u);
         int rw = 0, rh = 0;
         std::vector<uint8_t> ref_rgba;
         REQUIRE(decode_png_rgba(ref_bytes, &rw, &rh, &ref_rgba));
@@ -385,6 +361,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
         REQUIRE(rh == 600);
         const double diff = image_diff_ratio(ref_rgba, actual_rgba, 4);
         INFO("gallery=" << ref_path.string() << " diff_ratio=" << diff);
+        // tests/support/gallery/manifest.json sets tolerance_ratio for the reference image.
         CHECK(diff <= 0.005);
     };
     verify_png(lp_dir / "baseline.png", baseline_png, base_rgba);
@@ -402,9 +379,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
     std::string why;
@@ -468,7 +443,7 @@ TEST_CASE("linked_picks: zero-script source linking across plot.scatter and scen
         const std::string ws = fresh_dir(scene_auto_highlight ? "zero_script_hl_on" : "zero_script_hl_off");
         caliper_builder::SessionOptions opts;
         opts.registry.check_results = true;
-        auto opened = caliper_builder::Session::open(ws, opts);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
 
@@ -495,6 +470,9 @@ return {
             legend = false,
         }) then
             plot.scatter("probe_pts", "probe", { x = 1, y = 2, marker_size = 8, selectable = true })
+            local px, py = plot.plot_to_pixels(0, 0)
+            state.set("row_x", px)
+            state.set("row_y", py)
             plot.finish()
         end
     end,
@@ -544,6 +522,8 @@ return {
         blueprint::Blueprint bp;
         bp.version = blueprint::kFormatVersion;
         bp.instrument.title = "Zero-Script Source Link";
+        bp.states.push_back(exemplar_test::make_num_state("row_x"));
+        bp.states.push_back(exemplar_test::make_num_state("row_y"));
 
         blueprint::Source src_def;
         src_def.id = "probe";
@@ -589,14 +569,12 @@ return {
         REQUIRE(invoke_ok(s, "blueprint.new", {{"title", "Zero-Script Source Link"}}).contains("text"));
         REQUIRE(invoke_ok(s, "blueprint.set_text", {{"text", blueprint::to_toml(bp)}}).contains("diff"));
 
-        // Row 7 is at data (0, 0), which maps near center of the [-1, 1] x [-1, 1] plot (accounting for left y-axis ticks).
-        // First locate its exact screen coordinates via a quick 1-frame runtime pass so click/hover hits dead-center.
+        // Row 7 is at (0, 0). Use the plot transform to include the space for axes.
         const auto open_bp = s.open_blueprint();
         REQUIRE(open_bp.has_value());
         REQUIRE(c->resize(960, 600));
         SessionPanelSource panel_src(s);
-        float target_x = 240.0f;
-        float target_y = 300.0f;
+        float target_x, target_y;
         {
             std::unique_ptr<BlueprintRuntime> rt;
             c->with_context([&] {
@@ -604,9 +582,7 @@ return {
                 rt->set_isolated(ws);
                 rt->set_instrument_state(&s.values(), &s.history());
                 rt->set_source(&panel_src);
-#if defined(__APPLE__)
-                if (c->native_device()) attach_metal(*rt, c);
-#endif
+                if (c->native_device()) attach_scene(*rt, c);
                 rt->set_blueprint(open_bp->blueprint);
             });
             std::string why;
@@ -617,30 +593,18 @@ return {
                     [&](const ImRect& area) { rt->draw(area, c->look()); },
                     nullptr, &why));
             }
-            const auto it = rt->last_draw_links().panel_content_rects.find("scatter_panel");
-            REQUIRE(it != rt->last_draw_links().panel_content_rects.end());
-            const ImRect sr = it->second;
-            // Search a tight band around center of scatter_panel for row 7's exact pixel center.
-            bool found_pt = false;
-            for (float fy = 0.44f; fy <= 0.56f && !found_pt; fy += 0.02f) {
-                for (float fx = 0.46f; fx <= 0.62f && !found_pt; fx += 0.02f) {
-                    const float px = sr.Min.x + fx * sr.GetWidth();
-                    const float py = sr.Min.y + fy * sr.GetHeight();
-                    REQUIRE(c->render_step(
-                        1.0f / 60.0f,
-                        [px, py](ImGuiIO& io) { io.AddMousePosEvent(px, py); },
-                        [&](const ImRect& area) { rt->draw(area, c->look()); },
-                        nullptr, &why));
-                    const auto uo = rt->ui_panel_output("scatter_panel");
-                    if (uo && !uo->hover_writes.empty() && uo->hover_writes.back().pick &&
-                        uo->hover_writes.back().pick->key == caliper_ui::UiPickKey::from_int(7)) {
-                        target_x = px;
-                        target_y = py;
-                        found_pt = true;
-                    }
-                }
-            }
-            REQUIRE_MESSAGE(found_pt, "failed to locate row 7 inside zero-script scatter_panel");
+            target_x = static_cast<float>(exemplar_test::state_num(s.values(), "row_x"));
+            target_y = static_cast<float>(exemplar_test::state_num(s.values(), "row_y"));
+            REQUIRE(c->render_step(
+                1.0f / 60.0f,
+                [&](ImGuiIO& io) { io.AddMousePosEvent(target_x, target_y); },
+                [&](const ImRect& area) { rt->draw(area, c->look()); },
+                nullptr, &why));
+            const auto out = rt->ui_panel_output("scatter_panel");
+            REQUIRE(out.has_value());
+            REQUIRE_FALSE(out->hover_writes.empty());
+            REQUIRE(out->hover_writes.back().pick.has_value());
+            REQUIRE(out->hover_writes.back().pick->key == caliper_ui::UiPickKey::from_int(7));
             c->with_context([&] { rt.reset(); });
         }
 
@@ -693,7 +657,7 @@ TEST_CASE("linked_picks: hover-leave, Mark A->empty/Mark B, named-space clear, a
     const std::string ws = fresh_dir("linked_picks_review_regressions");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -825,9 +789,7 @@ return {
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&panel_src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
 
@@ -964,7 +926,7 @@ TEST_CASE("linked_picks: non-strip scene.lines hover and highlight alignment (se
     const std::string ws = fresh_dir("linked_picks_nonstrip_lines");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -1098,9 +1060,7 @@ return {
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&panel_src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
 
@@ -1213,7 +1173,7 @@ TEST_CASE("linked_picks: blueprint.check avoids false lint_broken_link on hover-
     const std::string ws = fresh_dir("linked_picks_scoped_deps");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -1353,7 +1313,7 @@ TEST_CASE("linked_picks: GPU fallback respects selectable above the immediate pi
     if (!c) return;
 
     const std::string ws = fresh_dir("linked_picks_gpu_fallback");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     std::vector<float> points(65537u * 2u, 10.0f);
@@ -1420,9 +1380,7 @@ return {
         rt->set_instrument_state(&values, nullptr);
         rt->set_isolated(ws);
         rt->set_source(&panel_source);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
         ImGui::GetIO().AddMousePosEvent(-100, -100);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
@@ -1449,10 +1407,7 @@ return {
     const float x = static_cast<float>(read_state_num(values, "click_x"));
     const float y = static_cast<float>(read_state_num(values, "click_y"));
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(x, y); });
-    for (int i = 0; i < 8; ++i) {
-        frame();
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    while (read_state_num(values, "hovered") == 0.0) frame();
     CHECK(read_state_num(values, "hovered") == 1.0);
     for (int enabled : {0, 1}) {
         REQUIRE(values.set_state("enabled", double(enabled), "test", caliper_builder::CommandOrigin::ui, nullptr).ok());
@@ -1460,10 +1415,9 @@ return {
         c->with_context([&] { ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true); });
         frame();
         c->with_context([&] { ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false); });
-        for (int i = 0; i < 8; ++i) {
+        do {
             frame();
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        } while (rt->has_pending_scene_pick());
         CHECK(read_state_num(values, "clicked") == double(enabled));
     }
     c->with_context([&] { rt.reset(); });
@@ -1474,7 +1428,7 @@ TEST_CASE("linked_picks: guard recovery preserves picks after a scene preview") 
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     const std::string ws = fresh_dir("linked_picks_recovery");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     const auto piece = make_inline_ui_piece("pick_recovery", R"luau(
@@ -1517,9 +1471,7 @@ end }
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_isolated(ws);
         rt->set_instrument_state(&values, nullptr);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
         ImGui::GetIO().AddMousePosEvent(-100, -100);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);

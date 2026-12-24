@@ -7,6 +7,7 @@
 // (an edit of that panel, previewed in it). Each session's tool scope is the
 // one the scope rule in inline_chat_scopes.json gives, read through the session
 // library, not written here; and the runtime's selection gives its rows.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/inline_chat_surface.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
@@ -38,12 +39,11 @@ struct Sink : WidgetPreviewSink {
     std::vector<std::string> panels;            // show()
     std::vector<std::set<std::string>> blueprints;   // show_blueprint(): the added panels
     int cleared = 0, cleared_blueprints = 0;
-    void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData&,
-              const caliper_builder::blueprint::Blueprint&) override {
+    void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PreviewPage&) override {
         panels.push_back(panel.id);
     }
     void clear(const std::string&) override { ++cleared; }
-    void show_blueprint(const caliper_builder::blueprint::Blueprint&, const std::set<std::string>& added) override {
+    void show_blueprint(const caliper_builder::PreviewPage&, const std::set<std::string>& added) override {
         blueprints.push_back(added);
     }
     void clear_blueprint() override { ++cleared_blueprints; }
@@ -102,7 +102,7 @@ struct Rig {
         } else {
             write_parquet(root + "/data/validation.parquet",
                           "SELECT range AS step, 0.5 + 0.1 * cos(range / 7.0) AS val_loss FROM range(50)");
-            auto opened = caliper_builder::Session::open(ws);
+            auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
             REQUIRE(opened.error.ok());
             s = std::move(opened.session);
             ok(*s, "data.import", {{"paths", {root + "/data/validation.parquet"}}, {"run", true}});
@@ -319,7 +319,7 @@ TEST_CASE("widget targets: the answer to a preview follows an edit of the person
           "Plot the validation loss");
     REQUIRE(r.surface->state() == WidgetState::preview);
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     caliper_builder::CommandInvocation earlier;
     earlier.name = "panel.remove";   // The blueprint has no such panel, thus the edit adds no step.
     earlier.args = {{"id", "none"}};

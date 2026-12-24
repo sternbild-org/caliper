@@ -63,11 +63,13 @@ class Fake:
         with self.lock:
             self.sent.append((int(type_), meta))
             self.ordered.append(after_data)
+        notify_progress()
 
     def reply(self, conn, meta):
         valid(w.MsgType.CONTROL_REPLY, meta)
         with self.lock:
             self.replies.append((conn, meta))
+        notify_progress()
 
     def may_control(self, conn):
         return self.allow(conn) if callable(self.allow) else self.allow
@@ -134,26 +136,30 @@ def control(route, op, conn="c1", **kw):
     return reply
 
 
+_progress = threading.Condition()
 _loop_errors = []                         # errors of Loop threads that ended
 
 
+def notify_progress():
+    with _progress:
+        _progress.notify_all()
+
+
 def wait_for(fn):
-    while not fn():
+    with _progress:
+        _progress.wait_for(lambda: _loop_errors or fn())
         if _loop_errors:
             raise AssertionError("the training loop thread ended with an error") from _loop_errors[0]
-        time.sleep(0.005)
-    return True
 
 
 class Loop:
     """A training loop on its own thread: caliper.step(), then one count."""
 
-    def __init__(self, delay=0.001, warm=True, between=None):
+    def __init__(self, warm=True, between=None):
         self.warm = warm
         self.count = 0
         self.stop = False
         self.error = None
-        self.delay = delay
         self.between = between
         self.in_wait = False                  # the thread is in a pause's wait (a wait hook ran)
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -161,6 +167,7 @@ class Loop:
     def _hook(self):
         if threading.current_thread() is self.thread:
             self.in_wait = True
+            notify_progress()
 
     def _run(self):
         try:
@@ -170,10 +177,11 @@ class Loop:
                 self.count += 1
                 if self.between is not None:
                     self.between(self.count)
-                time.sleep(self.delay)
+                notify_progress()
         except BaseException as e:            # noqa: BLE001
             self.error = e
-            _loop_errors.append(e)            # a wait for loop progress ends with this error
+            _loop_errors.append(e)
+            notify_progress()
 
     def __enter__(self):
         self.ctl = caliper._CTL
@@ -192,17 +200,10 @@ class Loop:
             _loop_errors.remove(self.error)
         assert self.error is None, self.error
 
-    def still(self, seconds: float = 0.0) -> bool:
-        """The loop is held: its thread has entered the pause's wait (waited
-        for, so a slow thread cannot pass this by not having got there yet).
-        With ``seconds > 0``, also observes that no step follows during that
-        negative-wait window."""
+    def still(self) -> bool:
+        """The pause hook runs on the loop thread before the checkpoint can return."""
         wait_for(lambda: self.in_wait)
-        if seconds <= 0:
-            return self.in_wait and self.ctl.state == "paused"
-        a = self.count
-        time.sleep(seconds)
-        return self.count == a and self.in_wait and self.ctl.state == "paused"
+        return self.in_wait and self.ctl.state == "paused"
 
 
 # ---------------------------------------------------------------------------
@@ -582,16 +583,24 @@ def test_pause_and_resume_from_another_thread(ctl, fast):
 def test_single_steps(ctl, fast, count):
     t = Fake()
     r = ctl.attach(t)
-    with Loop() as loop:
+    advance = threading.Event()
+    advance.set()
+    with Loop(between=lambda _: advance.wait()) as loop:
         control(r, "pause")
-        wait_for(lambda: ctl.state == "paused")
+        assert loop.still()
         before = loop.count
-        reply = control(r, "step", count=count)
-        assert reply["status"] == "ok"
+        # The next checkpoint decrements steps_left. Let the transport
+        # publish the original count before that checkpoint.
+        advance.clear()
+        try:
+            reply = control(r, "step", count=count)
+            assert reply["status"] == "ok"
+            assert any(m["run"].get("steps_left") == count for m in t.controls())
+        finally:
+            advance.set()
         wait_for(lambda: ctl.state == "paused" and loop.count > before)
         assert loop.still()
         assert loop.count - before == count
-        assert any(m["run"].get("steps_left") == count for m in t.controls())
 
 
 def test_step_from_running_pauses_after_that_many_checkpoints(ctl, fast):
@@ -605,7 +614,7 @@ def test_step_from_running_pauses_after_that_many_checkpoints(ctl, fast):
             at_boundary.set()
             go.wait()
 
-    with Loop(delay=0.001, between=between) as loop:
+    with Loop(between=between) as loop:
         try:
             at_boundary.wait()
             assert ctl.state == "running"
@@ -743,6 +752,7 @@ def test_ctrl_c_ends_a_paused_checkpoint(ctl, fast):
             caliper.step()
     finally:
         done.set()
+        notify_progress()
         interrupter.join()
     assert ctl.state == "running"
     caliper.step()                                     # the next call does not wait

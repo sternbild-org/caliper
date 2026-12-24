@@ -163,11 +163,7 @@ Error build_chat_launch(const ChatAgent& agent, const ChatEnvironment& env, Chat
 }
 
 std::string find_caliper_mcp(const std::string& exe_dir) {
-#ifdef _WIN32
-    const char* name = "caliper-mcp.exe";
-#else
-    const char* name = "caliper-mcp";
-#endif
+    const char* name = "caliper-mcp" CALIPER_EXECUTABLE_SUFFIX;
     std::error_code ec;
     if (!exe_dir.empty()) {
         const fs::path beside = fs::path(exe_dir) / name;

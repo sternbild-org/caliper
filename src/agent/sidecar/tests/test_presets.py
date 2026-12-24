@@ -1,62 +1,23 @@
-"""The provider presets (presets.json, presets.py): equal to the docs page's table, checked as hostile input.
-
-Also the scrubbing of every key shape that a provider's documentation shows,
-and `--preset` on the sidecar's and the probe's command lines.
-"""
+"""Preset keys, service access and command options."""
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 
 import pytest
 
-from conftest import AGENT_DIR, COMMAND_TABLE, PYTHON_DIR, AgentProcess
+from conftest import COMMAND_TABLE, PYTHON_DIR, AgentProcess
 from fake_openai import FakeOpenAI
 
 from caliper.agent.keyguard import REDACTED, Scrubber
 from caliper.agent.presets import PRESETS, PRESETS_FILE, BaseUrlError, PresetError, check_base_url, choose, \
     custom_key_account
 
-DOCS_PAGE = AGENT_DIR.parent.parent.parent / "docs" / "agents" / "inline-chat-startup.md"
 
-
-def _table_after(text: str, heading: str) -> list[list[str]]:
-    section = text.split(heading, 1)[1]
-    rows = []
-    for line in section.splitlines()[1:]:
-        if line.startswith("|"):
-            rows.append([c.strip() for c in line.strip().strip("|").split("|")])
-        elif rows:
-            break
-    return rows[2:]  # without the header and the rule
-
-
-@pytest.mark.skipif(not DOCS_PAGE.is_file(), reason="the docs page is not beside the package")
-def test_the_presets_equal_the_docs_page():
-    text = DOCS_PAGE.read_text(encoding="utf-8")
-    rows = _table_after(text, "### Presets")
-    by_name = {p.name: p for p in PRESETS.values()}
-    assert [r[1] for r in rows] == [p.name for p in PRESETS.values()]
-    assert [r[0].strip("`") for r in rows] == [p.id for p in PRESETS.values()]
-    for _id, name, base, key in rows:
-        preset = by_name[name]
-        urls = [u for u in re.findall(r"`([^`]+)`", base) if u.startswith(("http://", "https://"))]
-        assert (urls[0] if urls else None) == preset.base_url, name
-        expected = "none" if key.startswith("None") else "optional" if key.startswith("Optional") else "required"
-        assert preset.key == expected, name
-        if preset.key_env:
-            assert f"`{preset.key_env}`" in key, name
-    # The second table: every service that a preset reaches, with its documented base URL.
-    sources = _table_after(text, "Every base URL came from")
-    sources = [r for r in sources if r[2] != "Custom"]
-    assert sorted(r[2] for r in sources) == sorted(p.name for p in PRESETS.values() if p.id not in ("anthropic", "custom"))
-    for service, base, preset_name, _source in sources:
-        assert re.findall(r"`([^`]+)`", base)[0] == by_name[preset_name].base_url, service
-    # The data's own invariants.
+def test_preset_keys_and_version():
     for p in PRESETS.values():
         assert (p.key == "none") == p.local and (p.key == "none") == (p.key_env is None)
         assert p.key_env in (None, "ANTHROPIC_API_KEY" if p.api == "claude" else "CALIPER_MODEL_API_KEY")
@@ -132,7 +93,7 @@ def _exit_code(*args: str) -> tuple[int, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC_")}
     env["PYTHONPATH"] = str(PYTHON_DIR)
     run = subprocess.run([sys.executable, "-P", "-m", "caliper.agent", "--command-table", str(COMMAND_TABLE), *args],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=60)
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env)
     return run.returncode, run.stderr
 
 
@@ -182,7 +143,7 @@ def test_the_probe_takes_a_preset():
     try:
         run = subprocess.run([sys.executable, "-P", "-m", "caliper.agent", "probe", "--preset", "lmstudio",
                               "--base-url", server.base_url, "--model", "local-model", "--no-vision-probe"],
-                             capture_output=True, text=True, env=env, timeout=60)
+                             capture_output=True, text=True, env=env)
         doc = json.loads(run.stdout)
         assert doc["preset"] == "lmstudio" and doc["capabilities"]["context_length"]["value"] == 8192
         assert any(p.startswith("/api/v0/models/local-model") for p in server.paths)

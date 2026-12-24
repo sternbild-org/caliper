@@ -8,12 +8,6 @@
 // stdout and stderr, NUL takes stdin, and the child has no console window.
 #include "core/platform/child_process.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <windows.h>
 
 #include <cstdlib>

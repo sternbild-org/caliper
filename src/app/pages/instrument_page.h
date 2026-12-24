@@ -29,6 +29,8 @@
 
 namespace caliper_host {
 
+class PageCapture;
+
 // The CaliperHost block every launch hands the loader; the loader fills in
 // the instrument's data folder.
 CaliperHost instrument_host_proto();
@@ -58,7 +60,7 @@ public:
     // instrument faults, the UI state it left open is unwound before this
     // returns, and the caller tears the instrument down after rendering the frame.
     Result draw(InstrumentLoader& loader, int instrument, const CaliperFrameInfo& fi,
-                const char* renderer_name, bool chromeless, JobsTray* tray);
+                const char* renderer_name, bool chromeless, JobsTray* tray, PageCapture* capture = nullptr);
 
     // The layout that the instrument's dock hints go to (set_dock_hint_sink).
     DockLayout& dock_layout() { return dock_layout_; }

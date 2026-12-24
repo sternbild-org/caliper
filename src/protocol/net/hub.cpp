@@ -36,7 +36,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <random>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -44,16 +43,9 @@
 #include <variant>
 #include <vector>
 
-#ifdef _WIN32
-#  include <process.h>
-#else
-#  include <fcntl.h>
-#  include <sys/stat.h>
-#  include <unistd.h>
-#endif
-#ifdef __APPLE__
-#  include <stdlib.h>   // arc4random_buf
-#endif
+#include "protocol/net/platform/discovery.h"
+#include "protocol/platform/random.h"
+#include "protocol/platform/process.h"
 
 namespace caliper_net {
 
@@ -80,49 +72,9 @@ std::string base64url(const uint8_t* p, size_t n) {
     return out;
 }
 
-void secure_random(uint8_t* p, size_t n) {
-#if defined(__APPLE__)
-    arc4random_buf(p, n);
-#elif defined(_WIN32)
-    std::random_device rd;   // rand_s, the system's cryptographic generator, on MSVC
-    for (size_t i = 0; i < n; ++i) p[i] = (uint8_t)rd();
-#else
-    std::ifstream f("/dev/urandom", std::ios::binary);
-    f.read((char*)p, (std::streamsize)n);
-    if (!f) {
-        std::random_device rd;
-        for (size_t i = 0; i < n; ++i) p[i] = (uint8_t)rd();
-    }
-#endif
-}
-
-long this_pid() {
-#ifdef _WIN32
-    return (long)_getpid();
-#else
-    return (long)getpid();
-#endif
-}
-
 }  // namespace
 
-Hub::Impl::Impl(HubOptions o) : opt(std::move(o)), server(ws_options(opt)) {
-    pressure_monitor = std::make_unique<caliper_host::MemoryPressureMonitor>();
-    last_pressure = pressure_monitor->current_level();
-    pressure_sub_id = pressure_monitor->subscribe([this](caliper_host::MemoryPressureLevel lvl) {
-        if (lvl >= caliper_host::MemoryPressureLevel::kWarning) {
-            pressure_shrink.store(true, std::memory_order_release);
-            server.wake();
-        }
-    });
-}
-
-Hub::Impl::~Impl() {
-    if (pressure_monitor) {
-        if (pressure_sub_id != 0) pressure_monitor->unsubscribe(pressure_sub_id);
-        pressure_monitor.reset();
-    }
-}
+Hub::Impl::Impl(HubOptions o) : opt(std::move(o)), server(ws_options(opt)) {}
 
 Options Hub::Impl::ws_options(const HubOptions& h) {
     Options o;
@@ -511,16 +463,9 @@ void Hub::Impl::tick() {
             broadcast_sessions();
         }
     }
-    const caliper_host::MemoryPressureLevel lvl =
-        pressure_monitor ? pressure_monitor->current_level() : caliper_host::current_memory_pressure_level();
-    if (lvl >= caliper_host::MemoryPressureLevel::kWarning && last_pressure < lvl) {
-        pressure_shrink.store(true, std::memory_order_release);
-    }
-    last_pressure = lvl;
 }
 
 int Hub::Impl::timeout_ms(uint64_t now) {
-    if (pressure_shrink.load(std::memory_order_acquire)) return 0;
     int t = 250;
     for (auto& kv : peers) {
         const Peer& p = kv.second;
@@ -624,16 +569,8 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
         if (replace_viewers.exchange(false)) end_peers(true);
         for (Event& e : evs) handle(e);
         write_replies();
-        if (pressure_shrink.exchange(false, std::memory_order_acq_rel)) {
-            do_shrink_for_pressure();
-            publish(true);
-        }
         if (opt.on_tick) opt.on_tick();
         tick();
-        if (pressure_shrink.exchange(false, std::memory_order_acq_rel)) {
-            do_shrink_for_pressure();
-            publish(true);
-        }
         now = now_us();
         for (auto& kv : peers) {
             Peer& p = kv.second;
@@ -710,6 +647,8 @@ bool Hub::hold(ConnId c, const std::string& body) {
     return impl_->server.respond(c, 200, "text/plain", body, {{"X-Content-Type-Options", "nosniff"}}, true);
 }
 
+void Hub::watch_end(ConnId c) { impl_->server.watch_end(c); }
+
 void Hub::respond(ConnId c, int status, std::string content_type, std::string body,
                   std::vector<std::pair<std::string, std::string>> headers) {
     // Woken under the lock: once run() has cleared `running`, nothing touches
@@ -740,15 +679,6 @@ void Hub::replace_viewers() {
     impl_->server.wake();
 }
 
-void Hub::shrink_for_pressure() {
-    impl_->pressure_shrink.store(true, std::memory_order_release);
-    impl_->server.wake();
-}
-
-caliper_host::MemoryPressureMonitor& Hub::memory_pressure_monitor() {
-    return *impl_->pressure_monitor;
-}
-
 HubStats Hub::stats() const {
     std::lock_guard<std::mutex> g(impl_->stats_mu);
     return impl_->published;
@@ -767,22 +697,12 @@ bool valid_token(const std::string& t) {
 
 std::string random_token() {
     uint8_t b[24];
-    secure_random(b, sizeof b);
+    caliper::platform::secure_random(b, sizeof b);
     return base64url(b, sizeof b);
 }
 
 bool read_token_file(const std::string& path, std::string* token, std::string* err) {
-#ifndef _WIN32
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) {
-        *err = "cannot read the token file " + path;
-        return false;
-    }
-    if (st.st_mode & 077) {
-        *err = "the token file " + path + " can be read or written by other users; make it private (chmod 600)";
-        return false;
-    }
-#endif
+    if (!check_token_access(path, err)) return false;
     std::ifstream f(path, std::ios::binary);
     if (!f) {
         *err = "cannot read the token file " + path;
@@ -818,36 +738,8 @@ bool write_hub_file(const std::string& path, const std::string& text, std::strin
     std::error_code ec;
     const fs::path p(path);
     if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
-    const std::string tmp = path + ".tmp" + std::to_string(this_pid());
-#ifndef _WIN32
-    ::unlink(tmp.c_str());
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600);
-    if (fd < 0) {
-        *err = "cannot write " + tmp;
-        return false;
-    }
-    size_t off = 0;
-    while (off < text.size()) {
-        const ssize_t w = ::write(fd, text.data() + off, text.size() - off);
-        if (w <= 0) break;
-        off += (size_t)w;
-    }
-    ::close(fd);
-    if (off != text.size()) {
-        ::unlink(tmp.c_str());
-        *err = "cannot write " + tmp;
-        return false;
-    }
-#else
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << text;
-        if (!f) {
-            *err = "cannot write " + tmp;
-            return false;
-        }
-    }
-#endif
+    const std::string tmp = path + ".tmp" + std::to_string(caliper::platform::process_id());
+    if (!write_private_file(tmp, text, err)) return false;
     fs::rename(tmp, p, ec);
     if (ec) {
         fs::remove(tmp, ec);

@@ -297,16 +297,17 @@ def virtual_docs_anchors(root: pathlib.Path) -> dict[str, set[str]]:
     return anchors
 
 
-def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str]]:
-    ct_path = root / COMMAND_TABLE_REL
-    groups: set[str] = set()
-    known: set[str] = set(DOCUMENTED_DOTTED_FIELDS)
-    if ct_path.is_file():
-        data = json.loads(ct_path.read_text(encoding="utf-8"))
-        for cmd in data.get("commands") or []:
-            name = cmd["name"]
-            known.add(name)
-            groups.add(name.split(".", 1)[0])
+def command_names(root: pathlib.Path) -> set[str]:
+    path = root / COMMAND_TABLE_REL
+    if not path.is_file():
+        return set()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {row["name"] for row in data.get("commands") or []}
+
+
+def load_known_commands_and_codes(root: pathlib.Path, commands: set[str]) -> tuple[set[str], set[str]]:
+    groups = {name.split(".", 1)[0] for name in commands}
+    known = set(DOCUMENTED_DOTTED_FIELDS) | commands
     dotted_str_re = re.compile(r'"([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)"|\'([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)\'')
     for folder in ("src", "sdk/c/include", "sdk/instrument", "sdk/python", "tools/bench", "sdk/js", "web/src"):
         base = root / folder
@@ -444,7 +445,8 @@ def check(root: pathlib.Path) -> list[str]:
     anchor_cache: dict[pathlib.Path, set[str] | None] = {}
     virt_pages = virtual_docs_pages(root)
     virt_anchors = virtual_docs_anchors(root)
-    cmd_groups, known_cmds = load_known_commands_and_codes(root)
+    commands = command_names(root)
+    cmd_groups, known_cmds = load_known_commands_and_codes(root, commands)
     cli_subcmds = load_cli_subcommands(root)
     py_modules, service_ids = load_python_symbols(root)
 
@@ -521,6 +523,11 @@ def check(root: pathlib.Path) -> list[str]:
                 m_cli = cli_re.match(code)
                 if m_cli and cli_subcmds:
                     sub = m_cli.group(1)
+                    if sub in cmd_groups:
+                        words = code.split()
+                        if len(words) < 3 or words[2].startswith(("-", "<")) or f"{sub}.{words[2]}" in commands:
+                            continue
+                        sub += " " + words[2]
                     if sub not in cli_subcmds:
                         problems.append(
                             "%s:%d: unknown CLI subcommand `caliper %s`" % (rel_file, line_no, sub)

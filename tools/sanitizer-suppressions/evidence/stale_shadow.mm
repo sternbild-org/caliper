@@ -13,9 +13,13 @@
 //   ./stale_shadow vm 1048576      one report
 //   ./stale_shadow vm 2097152      no report
 //   ./stale_shadow mach 262144     no report: the runtime intercepts mach_vm_allocate
+//   ./stale_shadow vm 163840       one report: the symbol table of the DuckDB string compression
+//   ./stale_shadow mach 163840     no report
+//   ./stale_shadow metal 163840    one report
 //   ./stale_shadow metal 1048576   one report when a new MTLBuffer lands on the freed block
 // Results on macOS 27.0 with Apple clang 21.0.0, 12 December 2026: as listed. The largest block
-// with a report is between 1 MiB and 2 MiB, and it was not the same in every run.
+// with a report is between 1 MiB and 2 MiB, and it was not the same in every run. The three runs
+// with 163840 bytes are from macOS 27.0.1 with Apple clang 21.0.0, 23 December 2026, three times each.
 //
 // The worker thread starts first. The main thread then writes a malloc block and frees it. The
 // worker maps the same address again and writes it. The threads coordinate through flag accesses

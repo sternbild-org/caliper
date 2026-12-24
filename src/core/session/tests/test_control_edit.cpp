@@ -1,8 +1,5 @@
-// Tests of the control commands of blueprint version 1 (design/instruments.md,
-// Control Commands and Control Layout): the layout steps of control.create,
-// the commands' own refusals, and, once the blueprint library reads and validates
-// version 1, the edits through the session with their diff, review, dry run
-// and undo.
+// Control edits, saved split ratios, refusals, review and undo.
+#include "support/builder/format_checks.h"
 #include "core/session/tests/helpers.h"
 
 #include <core/session/session.h>
@@ -17,7 +14,7 @@ using nlohmann::json;
 using blueprint::LayoutNode;
 
 namespace caliper_builder::control_layout {
-// Defined in control_edit.cpp; no header declares them.
+// control_edit.cpp defines these functions without a header declaration.
 std::optional<blueprint::LayoutNode> layout_with_controls(const blueprint::Blueprint& s);
 blueprint::LayoutNode add_to_control_row(std::optional<blueprint::LayoutNode> layout, const blueprint::Blueprint& s, const std::string& id);
 }  // namespace caliper_builder::control_layout
@@ -114,26 +111,26 @@ TEST_CASE("control commands: their own refusals come before the validator") {
     s.controls = {control("lr")};
     s.version = blueprint::kFormatVersion;
 
-    BlueprintEdit e = apply_blueprint_edit(s, "control.patch", {{"id", "momentum"}, {"patch", {{"title", "M"}}}});
+    BlueprintEdit e = apply_blueprint_edit(caliper_test::format_checks, s, "control.patch", {{"id", "momentum"}, {"patch", {{"title", "M"}}}});
     CHECK(e.error.code == "control.not_found");
     CHECK(e.error.where == "args.id");
-    e = apply_blueprint_edit(s, "control.remove", {{"id", "momentum"}});
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.remove", {{"id", "momentum"}});
     CHECK(e.error.code == "control.not_found");
-    e = apply_blueprint_edit(s, "control.create", {{"id", "lr"}, {"kind", "slider"}, {"bind", "param:lr"}});
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.create", {{"id", "lr"}, {"kind", "slider"}, {"bind", "param:lr"}});
     CHECK(e.error.code == "control.exists");
-    e = apply_blueprint_edit(s, "control.create", {{"id", "world"}, {"kind", "slider"}, {"bind", "param:lr"}});
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.create", {{"id", "world"}, {"kind", "slider"}, {"bind", "param:lr"}});
     CHECK(e.error.code == "blueprint.duplicate_id");
-    e = apply_blueprint_edit(s, "control.create", {{"id", "x"}, {"kind", "dial"}, {"bind", "param:lr"}});
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.create", {{"id", "x"}, {"kind", "dial"}, {"bind", "param:lr"}});
     CHECK(e.error.code == "blueprint.unknown_control_kind");
-    e = apply_blueprint_edit(s, "control.create",
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.create",
                         {{"id", "x"}, {"kind", "slider"}, {"bind", "param:lr"}, {"place", {{"target", "nope"}, {"where", "below"}}}});
     CHECK(e.error.code == "panel.not_found");
     CHECK(e.error.where == "args.place.target");
-    e = apply_blueprint_edit(s, "control.patch", {{"id", "lr"}, {"patch", {{"options", {{"knob", 1}}}}}});
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.patch", {{"id", "lr"}, {"patch", {{"options", {{"knob", 1}}}}}});
     CHECK(e.error.code == "blueprint.unknown_option");
-    e = apply_blueprint_edit(s, "control.patch", {{"id", "lr"}, {"patch", {{"options", {{"min", "low"}}}}}});
+    e = apply_blueprint_edit(caliper_test::format_checks, s, "control.patch", {{"id", "lr"}, {"patch", {{"options", {{"min", "low"}}}}}});
     CHECK(e.error.code == "blueprint.wrong_type");
-    CHECK(apply_control_edit(s, "control.move", json::object(), {}).error.code == "command.unknown");
+    CHECK(apply_control_edit(caliper_test::format_checks, s, "control.move", json::object(), {}).error.code == "command.unknown");
 }
 
 TEST_CASE("control commands: create, patch and remove edit the open blueprint with a diff and undo") {

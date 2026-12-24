@@ -26,7 +26,7 @@ Caliper builds native C++ and Objective-C++ binaries, Python extensions, Rust sh
 
 ### Native Toolchains
 
-Every platform requires Git, CMake 3.20 or later, Ninja and a C++20 compiler. Preset schema 2 supports the configure, build and test commands at that minimum. Caliper App targets (`caliper` and `caliper_host_lib`) compile as C++20, while portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
+Every platform requires Git, CMake 3.20 or later, Ninja and a C++20 compiler. Preset schema 2 supports the configure, build and test commands at that minimum. Caliper App, `caliper_host_lib` and the module tests use C++20. The instrument fixtures use designated initializers. Portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
 
 On macOS, build on macOS 14 (Sonoma) or later on Apple Silicon with Xcode, Command Line Tools, and `xcrun --find metal`. Every Apple binary targets macOS 14.0 (`cmake/CaliperMacOSTarget.cmake`). Set `-DCMAKE_OSX_DEPLOYMENT_TARGET=<version>` or `MACOSX_DEPLOYMENT_TARGET` to choose a different minimum version.
 
@@ -108,6 +108,7 @@ The core build compiles no instruments by default. External C++ instruments buil
 | `CALIPER_STATIC_CRT` | `OFF` | Uses MSVC `/MT` instead of the default dynamic `/MD` runtime |
 | `USE_CUDA` | `ON` | Enables CUDA support when a toolkit exists (turns `OFF` otherwise) |
 | `USE_MPS` | `ON` on macOS with Metal | Enables Apple Silicon MPS support |
+| `CALIPER_TOP_LAYER` | `app` | Includes the named [layer](system-architecture.md#layers) and its prerequisites. Use `compute` for the SDK and sender without a host. |
 | `BUILD_TESTS` | `OFF` (`ON` in presets) | Registers the doctest, Python, and boundary suites in CTest |
 | `CALIPER_BUILDER_TEST_PYTHON` | Auto-detected | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests |
 | `CALIPER_ACCEPTANCE_PYTHON` | Empty | Python interpreter with `torch` and Caliper Py for acceptance and runner tests |
@@ -338,11 +339,11 @@ A single list omits files that only another platform uses.
 
 ## Reference Generation and Documentation Preview
 
-Two scripts generate committed reference pages from repository sources. [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) gives the rule for these pages.
+The registry generator writes the command files and their reference page from `registry/commands.toml`. The piece reference has its own generator. [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) lists the generated files.
 
 | Command | Generated File | Canonical Source |
 |---|---|---|
-| `python3 tools/generate_mcp_reference.py --write` | `docs/reference/mcp-commands.md` | `src/core/commands/command_table.json` |
+| `python3 tools/registry.py --write` | `docs/reference/mcp-commands.md` | `registry/commands.toml` |
 | `python3 tools/generate_piece_reference.py --write` | `docs/reference/piece-format.md` | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
@@ -359,13 +360,13 @@ subprocess.check_call(["uv", "pip", "install", "--python", ".docs-venv/bin/pytho
 PY
 
 .docs-venv/bin/sternbild-docs check-headings
-.docs-venv/bin/python tools/check_api_reference.py
-.docs-venv/bin/python tools/generate_mcp_reference.py --check
 .docs-venv/bin/python tools/generate_piece_reference.py --check
 .docs-venv/bin/python tools/registry.py --check
 .docs-venv/bin/python tools/check_doc_references.py
 .docs-venv/bin/mkdocs build --strict
 ```
+
+To check public Python and C reference coverage locally, run `.docs-venv/bin/python tools/check_api_reference.py`.
 
 Start a live local preview on `127.0.0.1:4450` to inspect edits in a browser. The server reloads when files in `docs/`, `sdk/python/caliper/`, `sdk/instrument/include/caliper/`, or `sdk/c/include/caliper/` change.
 

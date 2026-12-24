@@ -109,10 +109,10 @@ public:
     // Blocking form for owners without a frame loop.
     void shutdown();
 
-    // Tests: waits at most `timeout_ms` until `done` holds for the managed
-    // runs, rechecking whenever the runner changed something. `done` runs
-    // without the runner's lock, so it may read the runner.
-    bool wait_for(const std::function<bool(const std::vector<caliper_builder::RunEntry>&)>& done, int timeout_ms);
+    // Tests wait for run changes until done holds or every run ends. The predicate
+    // can read the runner because it runs without the lock. A caller can also
+    // supply a deadline in milliseconds for the older timed form.
+    bool wait_for(const std::function<bool(const std::vector<caliper_builder::RunEntry>&)>& done, int timeout_ms = -1);
     // Tests: the process ids of the children that have not ended.
     std::vector<std::int64_t> running_pids();
 

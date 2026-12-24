@@ -1,5 +1,6 @@
 // The blueprint tests of the operators surface and path, params and the tensor output
 // (design/instrument-interface.md, Operators).
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <core/blueprint/format.h>
@@ -13,7 +14,7 @@ namespace {
 
 const char* kHead = "caliper_blueprint = 4\n";
 
-cs::ValidationReport check(const std::string& body) { return cs::check_toml(std::string(kHead) + body, fixture_resolver()); }
+cs::ValidationReport check(const std::string& body) { return cs::check_toml(caliper_test::format_checks, std::string(kHead) + body, fixture_resolver()); }
 
 // A (64, 64) slice of the live attention weights, then `steps`.
 std::string live_source(const std::string& steps) {

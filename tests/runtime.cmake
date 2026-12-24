@@ -1,0 +1,59 @@
+# The loader and UI fixtures load real instruments. Separate data roots
+# keep their state private when CTest runs them together.
+add_subdirectory(tests/support/fixtures/throwing)
+function(caliper_instrument_fixture target instrument)
+    add_dependencies(${target} ${instrument})
+    target_compile_definitions(${target} PRIVATE
+        CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments"
+        CALIPER_TEST_FIXTURES_DIR="${CMAKE_BINARY_DIR}/test-instruments"
+        CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data/${target}")
+endfunction()
+
+caliper_module_tests(instrument_host KEEP_MAC SOURCES
+    src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
+    src/runtime/instrument_host/tests/test_manifest.cpp
+    src/runtime/instrument_host/tests/test_negotiation.cpp
+    src/runtime/instrument_host/tests/test_watchdog.cpp
+    src/runtime/instrument_host/tests/test_loader.cpp
+    tests/commands/test_blueprint_instrument.cpp tests/commands/test_instrument_acceptance.cpp
+    LIBS caliper_host_lib caliper::sdk_testing caliper_test_run_marker)
+if(WIN32)
+    target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_win.cpp)
+else()
+    target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_posix.cpp)
+endif()
+caliper_instrument_fixture(caliper_instrument_host_tests hello_world)
+
+caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
+    LIBS caliper_tensor_bridge)
+caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
+    src/runtime/ui/tests/test_work_area.cpp tests/interface/test_ui_recovery.cpp
+    LIBS caliper_host_lib caliper::sdk_testing caliper::ui_stack caliper_test_run_marker)
+caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
+
+# The piece command fixture checks the diagnostics of the real Luau
+# compiler through the session. The core suite needs no compiler.
+if(TARGET caliper_builder_session)
+    add_executable(caliper_piece_commands_tests tests/commands/test_piece_commands.cpp
+        tests/commands/test_luau_checks.cpp)
+    if(UNIX)
+        target_sources(caliper_piece_commands_tests PRIVATE tests/commands/platform/test_piece_links_posix.cpp)
+    endif()
+    target_include_directories(caliper_piece_commands_tests PRIVATE tests)
+    target_link_libraries(caliper_piece_commands_tests PRIVATE caliper_builder_test_main
+        caliper_builder_session caliper_ui_vm)
+    target_compile_definitions(caliper_piece_commands_tests PRIVATE
+        CALIPER_TEST_SOURCE_ROOT="${PROJECT_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-piece-commands")
+    add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)
+    # A diagnostic result ends this test, with no CTest deadline.
+    set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
+endif()
+
+# ProgramSync is inline. The wire fixtures need the header and the codec,
+# but no graphics backend or session.
+caliper_module_tests(live_wire KEEP_MAC SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)
+# These peer tests use the POSIX live source.
+if(NOT WIN32)
+    target_sources(caliper_live_wire_tests PRIVATE tests/commands/platform/test_live_wire_posix.cpp)
+endif()

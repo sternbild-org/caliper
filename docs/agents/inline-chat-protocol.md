@@ -8,6 +8,10 @@ This page defines how Caliper App opens a widget session with Caliper AI, what a
 
 ## Widget Session Startup
 
+Caliper App submits each read for the context bundle to the command queue.
+It collects the results in later frames and waits for each `catalog.sample` job to end.
+The inline prompt and Ask in Chat use the same reads.
+
 Before opening the session, the app begins a stacked preview of the open blueprint with `preview.begin`. The call comes from the `ui` origin with the target as its scope, as [Caliper API](http-api.md) describes for `X-Caliper-Preview`. The app then sends `session/new` with the preview id in `_meta.caliper.widget`:
 
 ```json

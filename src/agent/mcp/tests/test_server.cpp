@@ -10,6 +10,7 @@
 #include <agent/mcp/tools.h>
 
 #include <doctest/doctest.h>
+#include <algorithm>
 
 #include <nlohmann/json.hpp>
 
@@ -70,11 +71,11 @@ struct Harness {
 
     void send(const json& j) { server->handle_line(j.dump()); }
 
-    // The response with this id, waiting up to 10 s for it.
+    // Keep unrelated replies for the requests that own them.
     json wait_id(const json& id) {
         std::unique_lock<std::mutex> g(mu);
         json found;
-        cv.wait_for(g, std::chrono::seconds(10), [&] {
+        cv.wait(g, [&] {
             for (const auto& m : out)
                 if (m.contains("id") && m["id"] == id && !m.contains("method")) {
                     found = m;
@@ -429,7 +430,10 @@ TEST_CASE("tool_schema serves one-level, path, and full-depth schemas locally an
         "ts-arr-sub", "tools/call",
         modern({{"name", "tool_schema"}, {"arguments", {{"name", "source_add"}, {"path", "transform.start"}}}}));
     REQUIRE(r_arr_sub["result"]["isError"] == false);
-    CHECK(r_arr_sub["result"]["structuredContent"]["schema"]["properties"].contains("control"));
+    const auto& choices = r_arr_sub["result"]["structuredContent"]["schema"].at("anyOf");
+    CHECK(std::any_of(choices.begin(), choices.end(), [](const json& form) {
+        return form.at("type") == "object" && form.at("properties").contains("control");
+    }));
 
     // Top-level property literally named "args" on run_start resolves to properties.args, not the root.
     const json r_run_args = h.request(

@@ -21,6 +21,7 @@
 #include <core/commands/command.h>
 #include <core/session/event.h>
 #include <core/session/history.h>
+#include <core/session/page_snapshot.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
 #include <core/session/values.h>
@@ -29,6 +30,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>   // ImRect
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +57,20 @@ struct BlueprintLiveHost {
     // knows where its command path is: a queue in the app, and no queue at all in a browser page.
     // Null draws controls that send nothing.
     std::vector<caliper_builder::CommandInvocation>* commands = nullptr;
+    // Controls of an open instrument read the same version as its panels.
+    const caliper_builder::PageFrame* frame = nullptr;
+    // The cursor that the window asked for, until the frame includes the request.
+    std::optional<caliper_builder::CursorState> asked_cursor;
+
+    // The cursor that the window has: its next request starts from it.
+    caliper_builder::CursorState window_cursor() const {
+        if (asked_cursor) return *asked_cursor;
+        return frame ? frame->cursor : history ? history->cursor() : caliper_builder::CursorState{};
+    }
+    caliper_builder::RunState run_state() const {
+        if (frame) return frame->run_state.value_or(caliper_builder::RunState{});
+        return run ? run->state() : caliper_builder::RunState{};
+    }
 };
 
 // Applies a control's command where no session is present: the browser page and the gesture replay
@@ -64,9 +80,7 @@ caliper_builder::CommandResult apply_local_control(const caliper_builder::Comman
                                                    caliper_builder::ValueStore* values,
                                                    caliper_builder::EventSink* events);
 
-// Records a pick of a scene panel in the session's values (the panel's last
-// pick and its `select` write), after the runtime pushed its `pick` event.
-// Defined in blueprint_controls.cpp.
+// The outbox carries the fields of the displayed frame. A private page records its own picks.
 void record_blueprint_pick(const std::string& panel, const caliper_builder::Event& pick, BlueprintLiveHost& host);
 
 // The height that a control of this kind takes in a vertical split: one row

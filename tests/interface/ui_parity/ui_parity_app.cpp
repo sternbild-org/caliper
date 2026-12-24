@@ -10,8 +10,8 @@
 //      plot.begin/plot.hline/plot.shaded/plot.line/plot.finish with PlotSpec
 //      over bound series data, canvas.reserve/canvas.rect_filled/canvas.rect
 //      with theme.colormap("viridis", ...), params.get, state.get, and
-//      state.set. Captures healthy_before.{rgba,png}, clicks the "Boost +0.5"
-//      button center via ImGuiIO, flushes UI state writes, settles, and
+//      state.set. Captures healthy_before.{rgba,png}, presses "Boost +0.5"
+//      by name, flushes UI state writes, and
 //      captures healthy_after.{rgba,png}.
 //   2. error_card: opens plot.begin("Broken") and trips program.ui_over_memory
 //      mid-plot via a 65 MiB buffer allocation, exercising UiCheckpoint::recover()
@@ -36,6 +36,7 @@
 // for the comparisons in web/test/session_ui_parity.spec.ts.
 //
 // Exits 77 and writes <out>/skipped.txt when no Metal device is available.
+#include "runtime/ui/control_press.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -979,7 +980,7 @@ int main(int argc, char** argv) {
     if (!c) return skip(out, "no Metal device (" + why + ")");
     if (!c->native_device()) return skip(out, "no Metal device (the canvas has no device)");
 
-    // ---- 1. Healthy UI piece: before click -> click "Boost +0.5" -> after click ----
+    // ---- 1. Healthy UI piece: before and after the Boost press ----
     const blueprint::Blueprint bp_healthy = make_healthy_blueprint();
     const PanelData pd_healthy = make_signal_panel_data("explorer");
     caliper_builder::StepHistory history_healthy;
@@ -1032,6 +1033,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "could not locate Boost +0.5 button widget rect\n");
         return 1;
     }
+    // The browser fixture still uses the published button bounds for its pointer input.
     const float click_x = std::round(boost_btn->rect[0] + boost_btn->rect[2] * 0.5f);
     const float click_y = std::round(boost_btn->rect[1] + boost_btn->rect[3] * 0.5f);
 
@@ -1040,32 +1042,21 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Simulate left click on the button center, then park mouse away and settle 2 frames.
+    caliper_ui::ControlPress press;
+    c->with_context([&] { press.offer("ui:explorer:Boost +0.5"); });
+    if (!c->render(1, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, nullptr, &why)) {
+        std::fprintf(stderr, "render press: %s\n", why.c_str());
+        return 1;
+    }
+    if (!press.finish()) {
+        std::fprintf(stderr, "Boost +0.5 did not accept the press\n");
+        return 1;
+    }
+    rt_healthy.flush_ui_state_writes();
+
+    // The next draw uses the state written by the press.
     std::vector<std::uint8_t> px_after;
-    c->with_context([&] {
-        ImGuiIO& io = ImGui::GetIO();
-        io.AddMousePosEvent(click_x, click_y);
-        io.AddMouseButtonEvent(0, true);
-    });
-    if (!c->render(1, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, nullptr, &why)) {
-        std::fprintf(stderr, "render click down: %s\n", why.c_str());
-        return 1;
-    }
-    rt_healthy.flush_ui_state_writes();
-
-    c->with_context([&] {
-        ImGuiIO& io = ImGui::GetIO();
-        io.AddMousePosEvent(click_x, click_y);
-        io.AddMouseButtonEvent(0, false);
-    });
-    if (!c->render(1, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, nullptr, &why)) {
-        std::fprintf(stderr, "render click up: %s\n", why.c_str());
-        return 1;
-    }
-    rt_healthy.flush_ui_state_writes();
-
-    c->with_context([] { ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX); });
-    if (!c->render(2, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, &px_after, &why)) {
+    if (!c->render(1, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, &px_after, &why)) {
         std::fprintf(stderr, "render healthy_after: %s\n", why.c_str());
         return 1;
     }
@@ -1074,14 +1065,14 @@ int main(int argc, char** argv) {
     const json states_after = snapshot_states(bp_healthy, values_healthy);
     const int clicks_after = states_after.value("boost_clicks", 0);
     const double gain_after = states_after.value("gain", 0.0);
-    if (clicks_after != 1 || std::fabs(gain_after - 2.0) > 1e-6) {
-        std::fprintf(stderr, "expected boost_clicks=1 and gain=2.0 after click, got %s\n",
+    if (clicks_after != 1 || gain_after != 2.0) {
+        std::fprintf(stderr, "expected boost_clicks=1 and gain=2.0 after the press, got %s\n",
                      states_after.dump().c_str());
         return 1;
     }
     const std::optional<caliper_ui::UiPanelDrawOutput> out_after = rt_healthy.ui_panel_output("explorer");
     if (!out_after || out_after->error_card || out_after->canvas_primitives_drawn == 0) {
-        std::fprintf(stderr, "healthy piece faulted or drew zero canvas primitives after click\n");
+        std::fprintf(stderr, "healthy piece faulted or drew zero canvas primitives after the press\n");
         return 1;
     }
     if (!save_capture(out / "app", "healthy_after", W, H, px_after)) {

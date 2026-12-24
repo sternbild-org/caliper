@@ -29,14 +29,8 @@
 
 namespace caliper_host {
 
-#ifdef __APPLE__
 void use_background_activation_policy();
 bool background_activation_policy_active();
 bool has_window_server();
-#else
-inline void use_background_activation_policy() {}
-inline bool background_activation_policy_active() { return true; }
-inline bool has_window_server() { return true; }
-#endif
 
 } // namespace caliper_host

@@ -82,6 +82,11 @@ public:
     static bool fill_required_limits(WGPUAdapter adapter, WGPULimits* required_out);
     ~WebGpuBackend() override;
 
+    // WebGPU specification, 3.4.1 Timelines and 19.2 GPUQueue: writeBuffer, writeTexture and submit all run on the
+    // queue timeline, in the order of their calls. The submit of a frame thus sees each write before it, and no
+    // frame waits for a write.
+    bool uploads_pending() const override { return false; }
+
     // The texture views of textures destroyed since the last call. A destroyed texture's view is
     // kept to the end of the frame, because imgui_impl_wgpu keys its per-frame bind groups by the
     // view's address (the renderer calls this after it recorded and submitted ImGui's frame).

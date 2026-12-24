@@ -8,6 +8,7 @@
 #include <stb_image.h>
 
 #include "blueprint_test_workspace.h"
+#include "../../../../tests/support/gpu_skip.h"
 
 #include <core/platform/subprocess.h>
 #include <core/blueprint/format.h>
@@ -70,15 +71,13 @@ TEST_CASE("caliper-builder-shot: the dashboard built by hand equals the fixture"
               "--files", data + "/run42_metrics.parquet", data + "/attn.safetensors",
               "--out-dir", out, "--size", "1440x900", "--prefix", "t", "--suffix", "-small"};
     caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 240000;
-    lim.max_output_bytes = 64u << 20;
+    // Wait for the child to finish all six captures, including the undo.
+    lim.timeout_ms = -1;
     const auto run = caliper_builder::acp::run_process(o, lim);
-    INFO("stderr: " << run.err);
+    INFO("Dashboard child ended with " << run.status.describe() << "\n" << run.err);
     REQUIRE(run.error.ok());
-    if (!run.status.success() && run.err.find("cannot draw offscreen") != std::string::npos) {
-        MESSAGE("skipped: no offscreen canvas");
-        return;
-    }
+    if (!run.status.success() && run.err.find("cannot draw offscreen") != std::string::npos)
+        CALIPER_SKIP_NO_GPU("no offscreen canvas");
     REQUIRE(run.status.success());
     const size_t nl = run.out.rfind('\n', run.out.size() - 2);
     const json summary = json::parse(nl == std::string::npos ? run.out : run.out.substr(nl + 1));

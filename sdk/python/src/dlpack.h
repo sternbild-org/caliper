@@ -1,5 +1,6 @@
 /* Vendored for caliper._native from libtorch's ATen/dlpack.h (DLPack v0.8,
- * https://github.com/dmlc/dlpack, Apache License 2.0). Unmodified below. */
+ * https://github.com/dmlc/dlpack, Apache License 2.0).
+ * The binding uses the data types only. This copy omits the unused DLPACK_DLL annotation. */
 /*!
  *  Copyright (c) 2017 by Contributors
  * \file dlpack.h
@@ -22,17 +23,6 @@
 
 /*! \brief The current ABI version of dlpack */
 #define DLPACK_ABI_VERSION 1
-
-/*! \brief DLPACK_DLL prefix for windows */
-#ifdef _WIN32
-#ifdef DLPACK_EXPORTS
-#define DLPACK_DLL __declspec(dllexport)
-#else
-#define DLPACK_DLL __declspec(dllimport)
-#endif
-#else
-#define DLPACK_DLL
-#endif
 
 #include <stdint.h>
 #include <stddef.h>

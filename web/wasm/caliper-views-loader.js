@@ -22,6 +22,9 @@
 //                   // 'session': the app's own runtime draws the instrument page from page.snapshot answers
 //     instrument,   // feed 'session': the saved instrument of the page's address; '' for the one open in the app
 //     onStopped,    // feed 'session': (message) => {}, the module's frame stopped with an error
+//     onPageCommand, // feed 'session': (ticket, name, argsJson, contextJson) => {}, a command of the person's
+//                   // control, which the page sends to the app; given, the page is the person's own window,
+//                   // and handle.pageReply(ticket, envelopeText, completed) gives back each answer
 //     onFrame,      // feed 'frames': (bytes, handle) => {}, outgoing wire v3 frames from the viewer
 //     onUiState,    // feed 'ui': (id, value, panel) => {}, local state writes emitted by a UI piece
 //     onUiPick,     // feed 'ui': (pick, panel) => {}, local pick updates (object or null to clear) emitted by a UI piece
@@ -98,7 +101,7 @@ export function preloadCaliperViews(assetBase, assetQuery = '') {
 export async function mountCaliperViews(container, options = {}) {
   const { src = '', view = '', kind = '', height, header = true, assetBase, onSelect, onEvent, onInfo, onToggle, augment, onDataView,
           onFrame, onUiState, onUiPick, onUiCursor, onUiAudio, audio = false, compat = globalThis.caliperViewsCompat ?? false, feed = '', scene, assetQuery = '',
-          instrument = '', onStopped, onPageDraw } = options;
+          instrument = '', onStopped, onPageDraw, onPageCommand } = options;
   if (!container) throw new Error('caliper-views: no container element');
   if (!navigator.gpu) throw webGpuUnavailable('caliper-views: this browser has no WebGPU');
 
@@ -202,7 +205,8 @@ export async function mountCaliperViews(container, options = {}) {
     onUiAudio(panel, actionsJson);
   };
   const caliperConfig = { src, view, kind, header: header ? 'true' : 'false', compat: compat ? 'true' : 'false',
-                          feed, scene: scene ? JSON.stringify(scene) : '', instrument };
+                          feed, scene: scene ? JSON.stringify(scene) : '', instrument,
+                          commands: feed === 'session' && typeof onPageCommand === 'function' ? 'true' : 'false' };
   if (audio === true) caliperConfig['audio'] = true;
   try {
     let failInstantiation;
@@ -222,6 +226,9 @@ export async function mountCaliperViews(container, options = {}) {
       onPageFailure,
       onPageDraw: (covered) => {
         if (!destroyed && readiness !== 'failed') onPageDraw?.(covered);
+      },
+      onPageCommand: (ticket, name, argsJson, contextJson) => {
+        if (!destroyed && readiness !== 'failed') onPageCommand?.(ticket, name, argsJson, contextJson);
       },
       onDataView: (v, dataView) => { if (onDataView && (!view || v === view)) onDataView(dataView, v); },
       onEvent: (v, type, detail) => {
@@ -411,6 +418,18 @@ export async function mountCaliperViews(container, options = {}) {
     setPageConnection(state) {
       if (destroyed || feed !== 'session') return;
       module._caliper_views_page_connection(state === 'connected' ? 1 : state === 'offline' ? 2 : 0);
+    },
+    // feed 'session': the answer of the command that onPageCommand gave as `ticket`: the command's whole
+    // envelope as JSON text, or '' when the command did not reach the app. `completed` is the number in the
+    // response header X-Caliper-Completed, or 0 without one.
+    pageReply(ticket, envelopeText, completed = 0) {
+      if (destroyed || feed !== 'session' || !Number.isInteger(ticket)) return;
+      const ptr = module.stringToNewUTF8(typeof envelopeText === 'string' ? envelopeText : '');
+      try {
+        module._caliper_views_page_reply(ticket, ptr, completed);
+      } finally {
+        module._free(ptr);
+      }
     },
     // feed 'frames': one wire protocol v3 binary frame (Uint8Array) from the page.
     feedFrame(bytes) {

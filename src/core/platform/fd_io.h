@@ -2,7 +2,6 @@
 // Internal to the acp module: reads and writes on POSIX file descriptors with
 // a timeout, shared by Process and the pipe channels. A write never raises
 // SIGPIPE; a closed reader shows as IoStatus::eof.
-#ifndef _WIN32
 
 #include <core/platform/subprocess.h>
 
@@ -24,5 +23,3 @@ IoStatus write_fd(int fd, const char* data, std::size_t size, std::size_t* writt
 IoStatus write_fd_all(int fd, const char* data, std::size_t size, int timeout_ms);
 
 }  // namespace caliper_builder::acp::detail
-
-#endif

@@ -58,6 +58,10 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Built-in and external demos, pinned commits, Python features, licenses, and asset downloads.",
     ),
     "events": ("Command Events", "Event kinds, public fields and state records for jobs and the app."),
+    "commands": (
+        "Commands",
+        "Commands with their parameters, results, job use and approval need.",
+    ),
     "offerings": (
         "Offerings",
         "Caliper offerings, summaries, availability status, order, and documentation paths.",
@@ -431,10 +435,6 @@ def render_registries_index(
             f"{generated_page_cell} |"
         )
 
-    mcp_sources = (
-        f"{_github_link('src/core/commands/command_table.json')} "
-        f"(generated from {_github_link('src/core/commands/command_table.cpp')})"
-    )
     piece_sources = (
         f"{_github_link('src/compute/programs/piece.h')}, "
         f"{_github_link('src/compute/programs/pieces.h')}, "
@@ -503,17 +503,12 @@ def render_registries_index(
         "",
         "## Generated Reference Pages",
         "",
-        "Three standalone scripts build reference pages directly from command tables, piece headers, and package manifests instead of TOML files.",
-        "Two scripts write committed Markdown pages under `docs/reference/`, and continuous integration checks both against their C++ and JSON sources.",
-        "The third script (`tools/generate_packages_reference.py`) runs through `mkdocs-gen-files` during the MkDocs build, thus dependency updates need no committed Markdown file.",
+        "Two standalone scripts build reference pages directly from piece headers and package manifests instead of TOML files.",
+        "The first script writes a committed Markdown page under `docs/reference/`, and continuous integration checks it against its C++ and JSON sources.",
+        "The second script (`tools/generate_packages_reference.py`) runs through `mkdocs-gen-files` during the MkDocs build, thus dependency updates need no committed Markdown file.",
         "",
         "| Reference | Source Files | What It Holds | Generated Page |",
         "|---|---|---|---|",
-        (
-            f"| MCP Commands | {mcp_sources} | "
-            "Command-layer descriptors, MCP tool names, argument schemas, result schemas, and execution flags. | "
-            "[MCP Command Reference](mcp-commands.md) |"
-        ),
         (
             f"| Piece Format | {piece_sources} | "
             "Manifest keys for `piece.toml`, WGSL stage rules, resource limits, and validation codes. | "

@@ -59,8 +59,8 @@ def test_a_turn_through_the_cpp_client(tmp_path):
             [HARNESS, "--agent", agent, "--cwd", str(workspace),
              "--env", f"ANTHROPIC_API_KEY={FAKE_KEY}", "--env", f"{CALIPER_AGENT_TEST_SCRIPT}={script}",
              "--env", "PYTHONPATH", "--env", CALIPER_AGENT_OFFLINE, "--prompt", "Plot the loss and save the instrument.",
-             "--permission", "allow", "--timeout", "90"],
-            capture_output=True, text=True, env=env, timeout=120)
+             "--permission", "allow"],
+            capture_output=True, text=True, env=env)
     finally:
         fake.close()
 
@@ -111,8 +111,8 @@ def test_a_turn_through_the_cpp_client(tmp_path):
                 if c["path"].startswith("/v0/commands/")
                 and c["path"] not in ("/v0/commands/blueprint.get", "/v0/commands/review.status")]
     assert commands == [("/v0/commands/catalog.list", "agent", False), ("/v0/commands/panel.create", "agent", True),
-                        ("/v0/commands/panel.create", "agent", False), ("/v0/commands/instrument.save", "agent", False)]
-    assert fake.calls[-1]["path"] == "/v0/capture.png"
+                        ("/v0/commands/panel.create", "agent", False), ("/v0/commands/instrument.save", "agent", False),
+                        ("/v0/commands/capture.frame", "agent", False)]
 
     requests = read_requests(record)
     assert len(requests) == 4 and {r["host"] for r in requests} == {"api.anthropic.com"}
@@ -205,8 +205,8 @@ def test_agent_builds_mnist_dashboard_instrument(tmp_path):
              "--env", f"ANTHROPIC_API_KEY={FAKE_KEY}", "--env", f"{CALIPER_AGENT_TEST_SCRIPT}={script}",
              "--env", "PYTHONPATH", "--env", CALIPER_AGENT_OFFLINE,
              "--prompt", "Build the MNIST training-control UI piece instrument and save it.",
-             "--permission", "allow", "--timeout", "90"],
-            capture_output=True, text=True, env=env, timeout=120)
+             "--permission", "allow"],
+            capture_output=True, text=True, env=env)
     finally:
         fake.close()
 

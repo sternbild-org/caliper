@@ -141,6 +141,13 @@ void frame(void* self, const CaliperFrameInfo*) {
             inst->jobs->submit("throwing_instrument: job-fault", &job_faults, nullptr);
     }
 #ifdef CALIPER_THROWING_REBUILT
+    // A new docked window can stay hidden on its first frame. Draw the
+    // capture marker directly on the surface, from the first frame on.
+    if (inst->ui) {
+        const ImVec2 size = ImGui::GetIO().DisplaySize;
+        ImGui::GetForegroundDrawList()->AddRectFilled({size.x / 4, size.y / 4},
+                                                     {3 * size.x / 4, 3 * size.y / 4}, IM_COL32(0, 255, 0, 255));
+    }
     if (inst->frames == 1) say(inst, "The rebuilt instrument drew its first frame.");
 #else
     if (throws_in("frame")) throw std::runtime_error("throwing_instrument.frame");

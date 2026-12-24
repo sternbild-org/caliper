@@ -53,13 +53,12 @@ struct View {
         std::string why;
         REQUIRE_MESSAGE(scene->request_pick(float(x) + 0.5f, float(y) + 0.5f, &why), why);
         auto result = caliper_scene::PickResult::Pending;
-        for (int attempt = 0; attempt < 10000 && result == caliper_scene::PickResult::Pending; ++attempt) {
-            if (scene->id_target()) backend->wait(backend->last_use(scene->id_target()));
-            if (scene->depth_target()) backend->wait(backend->last_use(scene->depth_target()));
+        while (result == caliper_scene::PickResult::Pending) {
+            if (scene->id_target()) REQUIRE(backend->wait(backend->last_use(scene->id_target())));
+            if (scene->depth_target()) REQUIRE(backend->wait(backend->last_use(scene->depth_target())));
             backend->poll();
             result = scene->poll_pick(hit);
         }
-        REQUIRE(result != caliper_scene::PickResult::Pending);
         return result;
     }
 };

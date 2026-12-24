@@ -9,7 +9,9 @@
 // One module instance draws on one canvas (Module.canvas) and shows one view,
 // or every view of the session when no view is named. The instance reads its
 // settings from Module.caliperConfig: {src, view, kind, header, compat, feed,
-// scene}; compat "true" asks for a WebGPU device in compatibility mode.
+// scene, instrument, commands}; compat "true" asks for a WebGPU device in
+// compatibility mode, and with feed "session", commands "true" makes the page
+// the person's own window, whose host sends the commands of its controls.
 //
 // With feed "page" there is no stream: the instance draws one scene of its own
 // over the whole canvas, as the app's blueprint runtime draws a scene panel that
@@ -1110,7 +1112,7 @@ void start() {
     g.programs = std::make_unique<caliper_web::WebPrograms>(g.device);
 
     if (g.cfg.session_feed) {
-        caliper_web::page_runtime_start(g.core, config_string("instrument"));
+        caliper_web::page_runtime_start(g.core, config_string("instrument"), config_string("commands") == "true");
         g.ready = true;
         EM_ASM({
             var f = Module["onReady"];

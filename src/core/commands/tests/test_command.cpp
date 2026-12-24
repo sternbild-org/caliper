@@ -134,7 +134,7 @@ TEST_CASE("a result is ok with a result, or not ok with an error") {
     REQUIRE(back.error.ok());
     CHECK(back.result.approval == "ap-1");
     CHECK(back.result.error.code == "command.needs_approval");
-    CHECK(cb::command_result_from_json(ok).result.result["id"] == "heat");
+    CHECK(cb::command_result_from_json(ok).result.result()["id"] == "heat");
 
     CHECK(cb::command_result_from_json(json::parse(R"({"id": "c", "ok": true})")).error);
     CHECK(cb::command_result_from_json(json::parse(R"({"id": "c", "ok": false, "error": {"message": "x"}})")).error);

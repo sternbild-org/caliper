@@ -764,8 +764,8 @@ TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, ne
 }
 
 TEST_CASE("live/producer: kernel exit ends the attachment before the owner reaps the process") {
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    REQUIRE((device != nil));
+    id<MTLDevice> device = caliper_test::force_no_gpu() ? nil : MTLCreateSystemDefaultDevice();
+    if (device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     const auto token = test_session("exit");
     auto* client = open_client(token);
     REQUIRE(client);

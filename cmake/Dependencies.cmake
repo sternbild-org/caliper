@@ -18,6 +18,8 @@
 # ============================================================================
 
 # Single-source-of-truth FetchContent pins.
+# The headers, loader and shader compiler must use the same Vulkan SDK.
+set(_VK_TAG "vulkan-sdk-1.3.290.0")
 set(CALIPER_TOMLPLUSPLUS_TAG v3.4.0)
 set(CALIPER_TOMLPLUSPLUS_SHA256 8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155)
 set(CALIPER_NLOHMANN_JSON_VERSION 3.11.3)
@@ -217,25 +219,41 @@ function(caliper_fetch_luau)
     endforeach()
 endfunction()
 
+function(caliper_fetch_vulkan)
+    include(FetchContent)
+    # The headless producer needs only Vulkan headers and the runtime loader.
+    # The Windows renderer also compiles GLSL for its desktop shaders.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        option(CALIPER_WITH_VULKAN "Build the headless Vulkan compute backend" ON)
+    endif()
+    if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN))
+        caliper_declare_archive(vulkan-headers
+            URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/${_VK_TAG}.tar.gz
+            URL_HASH SHA256=5b186e1492d97c44102fe858fb9f222b55524a8b6da940a8795c9e326ae6d722
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        if(WIN32)
+            set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR)
+        endif()
+        caliper_declare_archive(volk
+            URL https://github.com/zeux/volk/archive/refs/tags/${_VK_TAG}.tar.gz
+            URL_HASH SHA256=bb6a6d616c0f2bbd5d180da982a6d92a0948581cec937de69f17883980c6ca06
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        FetchContent_MakeAvailable(vulkan-headers)
+        set(VULKAN_HEADERS_INSTALL_DIR "${vulkan-headers_SOURCE_DIR}" CACHE PATH "" FORCE)
+        FetchContent_MakeAvailable(volk)
+        set_target_properties(volk PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
+endfunction()
+
 if(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY)
     return()
 endif()
 
 message(STATUS "Configuring Caliper dependencies...")
 
-# Two link lists come out of this file:
-#   CALIPER_DEPENDENCY_LIBS — everything the caliper exe / gfx + export tests
-#                             link (UI chrome widgets, DuckDB, ...).
-#   CALIPER_CORE_LIBS       — ONLY what libcaliper's own sources + the Metal and
-#                             Vulkan backends need (the Apple frameworks, GLFW
-#                             and ImGui's GLFW backend). libcaliper
-#                             PRIVATE-links this, so an
-#                             embedder that links just libcaliper (embed_host,
-#                             the Python extension) never pulls in the chrome
-#                             widgets. DuckDB reaches
-#                             it through caliper_host_lib; imgui/implot/implot3d/
-#                             ImGuiFileDialog through caliper::ui_stack.
-set(CALIPER_CORE_LIBS "")
+# The desktop, embed host and graphics fixtures share the native window
+# backend. Store and instrument dependencies belong to their own targets.
+set(CALIPER_WINDOW_LIBS "")
 
 # Set third-party root directory
 set(THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
@@ -301,8 +319,7 @@ if(APPLE)
         "-framework IOKit"
         "-framework CoreVideo"
     )
-    list(APPEND CALIPER_DEPENDENCY_LIBS ${_caliper_apple_frameworks})
-    list(APPEND CALIPER_CORE_LIBS ${_caliper_apple_frameworks})
+    list(APPEND CALIPER_WINDOW_LIBS ${_caliper_apple_frameworks})
 endif()
 
 # ============================================================================
@@ -328,8 +345,7 @@ set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY_DIR}/glfw EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS glfw)
-list(APPEND CALIPER_CORE_LIBS glfw)
+list(APPEND CALIPER_WINDOW_LIBS glfw)
 message(STATUS "    ✓ GLFW configured")
 
 # --- Sternbild design tokens (theme values and house fonts) ---
@@ -346,30 +362,9 @@ if(CALIPER_WITH_BUILDER)
     caliper_fetch_nlohmann_json()
 endif()
 
-# --- ImGui (UI library) ---
-message(STATUS "  Configuring ImGui...")
-set(IMGUI_SRC_DIR "${THIRD_PARTY_DIR}/imgui")
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/imgui EXCLUDE_FROM_ALL)
-# imgui is the core library (part of caliper::ui_stack); imgui_backends holds the
-# GLFW platform backend, which only the host links. The renderer backends
-# (imgui_impl_metal, imgui_impl_vulkan) compile with the Metal and Vulkan backends.
-list(APPEND CALIPER_DEPENDENCY_LIBS imgui imgui_backends)
-list(APPEND CALIPER_CORE_LIBS imgui_backends)
-message(STATUS "    ✓ ImGui configured")
-
-# --- ImPlot (Plotting library) ---
-message(STATUS "  Configuring ImPlot...")
-set(IMPLOT_SRC_DIR "${THIRD_PARTY_DIR}/implot")
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/implot EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS implot)
-message(STATUS "    ✓ ImPlot configured")
-
-# --- ImPlot3D (3D Plotting library) ---
-message(STATUS "  Configuring ImPlot3D...")
-set(IMPLOT3D_SRC_DIR "${THIRD_PARTY_DIR}/implot3d")
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/implot3d EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS implot3d)
-message(STATUS "    ✓ ImPlot3D configured")
+# The desktop also needs the GLFW backend of the instrument UI.
+include("${CMAKE_CURRENT_LIST_DIR}/CaliperPlots.cmake")
+list(APPEND CALIPER_WINDOW_LIBS imgui_backends)
 
 # --- DuckDB (Embedded analytical database) ---
 # Heavy dep. We disable the shell, unit tests, benchmarks, and python module so
@@ -459,21 +454,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL "3
     set(CALIPER_DUCKDB_LIBS "$<LINK_GROUP:RESCAN,${_caliper_duckdb_archives}>")
     unset(_caliper_duckdb_archives)
 endif()
-list(APPEND CALIPER_DEPENDENCY_LIBS ${CALIPER_DUCKDB_LIBS})
 message(STATUS "    ✓ DuckDB configured (target: duckdb_static)")
 
 # --- ImGuiColorTextEdit (Syntax-highlighted text editor widget) ---
 message(STATUS "  Configuring ImGuiColorTextEdit...")
 set(IMGUI_COLOR_TEXT_EDIT_SRC_DIR "${THIRD_PARTY_DIR}/ImGuiColorTextEdit")
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/imgui-color-text-edit EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS imgui-color-text-edit)
 message(STATUS "    ✓ ImGuiColorTextEdit configured")
 
 # --- ImTerm (Header-only ImGui terminal/console widget) ---
 message(STATUS "  Configuring ImTerm...")
 set(IMTERM_SRC_DIR "${THIRD_PARTY_DIR}/ImTerm")
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/imterm EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS imterm)
 message(STATUS "    ✓ ImTerm configured")
 
 # --- CUDA architectures on Windows ---
@@ -498,7 +490,6 @@ set_target_properties(ImGuiFileDialog PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # the UI-stack hash stay as they are.
 target_include_directories(ImGuiFileDialog PUBLIC ${CMAKE_SOURCE_DIR}/src/runtime/ui)
 target_compile_definitions(ImGuiFileDialog PUBLIC CUSTOM_IMGUIFILEDIALOG_CONFIG="file_dialog_config.h")
-list(APPEND CALIPER_DEPENDENCY_LIBS ImGuiFileDialog)
 message(STATUS "    ✓ ImGuiFileDialog configured")
 
 # --- CURL + ZLIB (Windows only) ---
@@ -553,29 +544,7 @@ if(WIN32)
 
 endif()
 
-# The headless producer needs only Vulkan headers and the runtime loader.
-# The Windows renderer also compiles GLSL for its desktop shaders.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    option(CALIPER_WITH_VULKAN "Build the headless Vulkan compute backend" ON)
-endif()
-if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN))
-    set(_VK_TAG "vulkan-sdk-1.3.290.0")
-    caliper_declare_archive(vulkan-headers
-        URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/${_VK_TAG}.tar.gz
-        URL_HASH SHA256=5b186e1492d97c44102fe858fb9f222b55524a8b6da940a8795c9e326ae6d722
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-    if(WIN32)
-        set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR)
-    endif()
-    caliper_declare_archive(volk
-        URL https://github.com/zeux/volk/archive/refs/tags/${_VK_TAG}.tar.gz
-        URL_HASH SHA256=bb6a6d616c0f2bbd5d180da982a6d92a0948581cec937de69f17883980c6ca06
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-    FetchContent_MakeAvailable(vulkan-headers)
-    set(VULKAN_HEADERS_INSTALL_DIR "${vulkan-headers_SOURCE_DIR}" CACHE PATH "" FORCE)
-    FetchContent_MakeAvailable(volk)
-    set_target_properties(volk PROPERTIES POSITION_INDEPENDENT_CODE ON)
-endif()
+caliper_fetch_vulkan()
 
 if(WIN32)
     set(ENABLE_OPT OFF CACHE BOOL "" FORCE)              # no SPIRV-Tools dep
@@ -597,7 +566,7 @@ endif()
 # ============================================================================
 # INSTRUMENT-ONLY. libcaliper / the caliper exe / embed_host never link libtorch:
 # TORCH_LIBRARIES is consumed by examples/mnist and the
-# torch-labelled tests, never appended to CALIPER_DEPENDENCY_LIBS. With
+# torch-labelled tests. With
 # CALIPER_WITH_TORCH=OFF the whole category is skipped (no download, no
 # find_package(Torch)) and TORCH_LIBRARIES stays empty.
 #
@@ -882,22 +851,6 @@ if(WIN32)
     set_property(TARGET torch APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS NOMINMAX)
 endif()
 
-# TORCH_LIBRARIES is deliberately NOT appended to CALIPER_DEPENDENCY_LIBS:
-# only instruments / torch tests link it (torch-free libcaliper).
-
 message(STATUS "  ✓ PyTorch ${Torch_VERSION} configured via find_package(Torch) (${LIBTORCH_DIR})")
 
 endif()  # CALIPER_WITH_TORCH
-
-# ============================================================================
-# Export dependency list
-# ============================================================================
-
-# CALIPER_DEPENDENCY_LIBS is already in the correct scope
-# (include() doesn't create a new scope, so no PARENT_SCOPE needed)
-
-message(STATUS "")
-message(STATUS "Dependencies configured successfully:")
-message(STATUS "  Total libraries to link: ${CALIPER_DEPENDENCY_LIBS}")
-message(STATUS "  libcaliper core libs:    ${CALIPER_CORE_LIBS}")
-message(STATUS "")

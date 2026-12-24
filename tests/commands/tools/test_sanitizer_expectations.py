@@ -53,12 +53,12 @@ TEST CASE:  api: hidden app restart
     <system-out>[doctest] doctest version is "2.4.11"
 [doctest] run with "--help" for options
 ===============================================================================
-../../../src/protocol/net/tests/test_net_ws.cpp:1091:
+../../../src/protocol/net/tests/platform/test_net_ws_posix.cpp:1091:
 TEST CASE:  net/ws: read budget
 
-../../../src/protocol/net/tests/test_net_ws.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
+../../../src/protocol/net/tests/platform/test_net_ws_posix.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
   values: REQUIRE( false )
-../tests/commands/test_net_hub.cpp:77: ERROR: CHECK( x ) is NOT correct!
+../tests/commands/platform/test_hub_app_mac.cpp:77: ERROR: CHECK( x ) is NOT correct!
   values: CHECK( false )
 
 ===============================================================================
@@ -239,12 +239,24 @@ class SanitizerExpectationsTest(unittest.TestCase):
                 rc = se.main([args[0], str(e_path), str(j_path), "--reports-dir", str(r_dir), *args[1:]])
             return rc, buf.getvalue(), s_path.read_text(encoding="utf-8")
 
+    def test_headless_selection_requires_cases_in_each_binary(self):
+        cases = """<testsuite>
+          <testcase name="unit"><system-out>[doctest] test cases: 1 | 1 passed | 0 failed</system-out></testcase>
+          <testcase name="other"><system-out>{}</system-out></testcase>
+        </testsuite>"""
+        for output in ("", "[doctest] test cases: 0 | 0 passed | 0 failed"):
+            rc, log, _ = self.run_main(["asan", "--require-doctest"], cases.format(output))
+            self.assertEqual(rc, 1)
+            self.assertIn("other did not run any doctest cases", log)
+        valid = cases.format("[doctest] test cases: 2 | 2 passed | 0 failed")
+        self.assertEqual(self.run_main(["tsan", "--require-doctest"], valid)[0], 0)
+
     def test_only_listed_failures_are_accepted_under_asan(self):
         accepted, annotated, rejected = self.run_judge("asan", JUNIT)
         self.assertEqual([t for t, _ in accepted], ["app_hidden"])
         self.assertEqual(annotated, [])
         self.assertEqual({t for t, _ in rejected}, {"big_suite", "other"})
-        self.assertIn("tests/commands/test_net_hub.cpp:77", dict(rejected)["big_suite"])
+        self.assertIn("tests/commands/platform/test_hub_app_mac.cpp:77", dict(rejected)["big_suite"])
 
     def test_tsan_ignores_the_list_and_annotates_every_plain_failure(self):
         accepted, annotated, rejected = self.run_judge("tsan", JUNIT)
@@ -469,7 +481,7 @@ FOOTER</system-out>
         # Passing test with 1 KiB CTest truncation must fail both judge() and main().
         passing_truncated = f"""<?xml version="1.0" encoding="UTF-8"?>
 <testsuite name="(empty)" tests="1" failures="0" disabled="0" skipped="0" hostname="" time="2.0" timestamp="2026-12-09T00:00:00">
-  <testcase name="caliper_tests" classname="caliper_tests" time="2.0" status="run">
+  <testcase name="caliper_hub_tests" classname="caliper_hub_tests" time="2.0" status="run">
     <properties/>
     <system-out>[doctest] doctest version is "2.4.11"
 [jobs] job #1 "thrower-int" fail...
@@ -480,7 +492,7 @@ FOOTER</system-out>
 """
         accepted, _, rejected = self.run_judge("asan", passing_truncated)
         self.assertEqual(accepted, [])
-        self.assertEqual(dict(rejected)["caliper_tests"], "passed with truncated CTest output")
+        self.assertEqual(dict(rejected)["caliper_hub_tests"], "passed with truncated CTest output")
         with tempfile.TemporaryDirectory() as tmp:
             e_path = Path(tmp, "e.txt")
             j_path = Path(tmp, "j.xml")

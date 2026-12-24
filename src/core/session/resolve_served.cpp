@@ -7,6 +7,7 @@
 
 #include <core/catalog/catalog_entry.h>
 #include <core/session/history.h>
+#include <core/session/shown_panel.h>
 #include <core/session/values.h>
 #include <compute/programs/reference.h>
 
@@ -186,23 +187,7 @@ void DataSources::store_cached(const std::string& key, std::uint64_t generation,
 }
 
 blueprint::Panel panel_with_values(const blueprint::Panel& panel, const ChainContext* chain) {
-    blueprint::Panel out = panel;
-    auto read = [&](const blueprint::Reference& r) {
-        json v = chain && chain->values ? chain->values->value(r) : r.fallback;
-        return v.is_null() ? r.fallback : v;
-    };
-    for (const auto& [key, ref] : panel.options.references) {
-        const json v = read(ref);
-        if (key == "colormap") {
-            if (v.is_string()) out.options.colormap = v.get<std::string>();
-            continue;
-        }
-        if (!v.is_array() || v.size() != 2 || !v[0].is_number() || !v[1].is_number()) continue;
-        const std::array<double, 2> pair{v[0].get<double>(), v[1].get<double>()};
-        if (key == "range") out.options.range = pair;
-        else if (key == "x_range") out.options.x_range = pair;
-        else if (key == "y_range") out.options.y_range = pair;
-    }
+    blueprint::Panel out = panel_with_options(panel, panel_option_values(panel, chain));
     for (blueprint::Entity& e : out.entities) {
         if (!e.options.is_object()) continue;
         for (auto it = e.options.begin(); it != e.options.end(); ++it) {

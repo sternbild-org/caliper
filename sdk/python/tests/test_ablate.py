@@ -10,10 +10,12 @@ Needs torch and pytest:
 """
 from __future__ import annotations
 
+import json
 import sys
 import time
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +26,7 @@ sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from caliper import _ablate  # noqa: E402
 from caliper import _controls as C  # noqa: E402
 from caliper._adapter import TORCH  # noqa: E402
+from caliper.agent.schema import validate  # noqa: E402
 
 nn = torch.nn
 
@@ -529,6 +532,47 @@ class TinyConv(nn.Module):
         h = self.relu(self.conv1(x))
         _ = self.single(h)
         return self.head(h.mean(dim=(-2, -1)))
+
+
+class HookedLayer(nn.Module):
+    """One decoder layer with the hook modules that a TransformerLens model gives. It runs no forward pass."""
+
+    def __init__(self):
+        super().__init__()
+        block = nn.Module()
+        for name in ("hook_resid_pre", "hook_attn_out", "hook_mlp_in", "hook_mlp_out"):
+            block.add_module(name, nn.Identity())
+        block.attn = nn.Module()
+        block.attn.hook_pattern = nn.Identity()
+        self.blocks = nn.ModuleList([block])
+        self.cfg = SimpleNamespace(n_layers=1, use_hook_mlp_in=True)
+
+    @property
+    def hook_dict(self):
+        return {name: module for name, module in self.named_modules() if "hook_" in name}
+
+
+def test_semantic_points_name_their_probe_layer_and_pattern():
+    points = TORCH.points(HookedLayer())
+    semantic = {p["point"]: (p["probe"], p["layer"], p["pattern"]) for p in points if "probe" in p}
+    assert semantic == {
+        "layers.0.resid_pre": ("resid_pre", 0, None),
+        "layers.0.attn_out": ("attn_out", 0, None),
+        "layers.0.attn_pattern": ("attn_pattern", 0, "softmax"),
+        "layers.0.mlp_in": ("mlp_in", 0, None),
+        "layers.0.mlp_out": ("mlp_out", 0, None),
+    }
+    # A module or head point has no semantic form.
+    for model in (HookedLayer(), Tiny()):
+        plain = [p for p in TORCH.points(model) if not p["point"].startswith("layers.")]
+        assert plain and not any({"probe", "layer", "pattern"} & p.keys() for p in plain)
+
+
+def test_points_have_the_form_of_the_command_result():
+    table = json.loads((ROOT / "src/core/commands/command_table.json").read_text(encoding="utf-8"))
+    result = next(c["result"] for c in table["commands"] if c["name"] == "intervene.points")
+    for model in (HookedLayer(), Tiny()):
+        assert validate({"points": TORCH.points(model), "step": None}, result) is None
 
 
 def _conv_model():

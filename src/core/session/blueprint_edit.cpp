@@ -135,9 +135,9 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
 
 // Validates the edited blueprint: the first error refuses the edit; otherwise the
 // warnings are kept.
-BlueprintEdit finish(blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
+BlueprintEdit finish(const LuauChecks& checks, blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -166,7 +166,7 @@ std::string str_arg(const json& args, const char* key) {
     return it != args.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
-BlueprintEdit source_add(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit source_add(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     if (s.find_source(id))
         return refuse(fail(caliper_codes::kSourceExists,
@@ -175,7 +175,7 @@ BlueprintEdit source_add(const blueprint::Blueprint& s, const json& args, const 
     if (!decoded.ok()) return refuse(first_blueprint_error(decoded.diagnostics));
     blueprint::Blueprint next = s;
     next.sources.push_back(std::move(decoded.value));
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
 // Maps the patch library's refusals to the command layer's codes.
@@ -189,10 +189,10 @@ Error patch_refusal(const std::vector<blueprint::Diagnostic>& diagnostics, const
     return err;
 }
 
-BlueprintEdit source_patch(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit source_patch(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const json patch = args.contains("patch") ? args["patch"] : json::object();
-    blueprint::PatchResult r = blueprint::patch_source(s, id, patch, resolver);
+    blueprint::PatchResult r = blueprint::patch_source(checks, s, id, patch, resolver);
     if (!r.applied || !r.ok())
         return refuse(patch_refusal(r.diagnostics, caliper_codes::kSourceNotFound, caliper_codes::kSourceIdImmutable));
     const blueprint::Source* src = r.blueprint.find_source(id);
@@ -205,7 +205,7 @@ BlueprintEdit source_patch(const blueprint::Blueprint& s, const json& args, cons
     return out;
 }
 
-BlueprintEdit source_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit source_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     std::size_t index = s.sources.size();
     for (std::size_t i = 0; i < s.sources.size(); ++i)
@@ -227,7 +227,7 @@ BlueprintEdit source_remove(const blueprint::Blueprint& s, const json& args, con
                                index_path("source", i) + ".from"));
     blueprint::Blueprint next = s;
     next.sources.erase(next.sources.begin() + static_cast<std::ptrdiff_t>(index));
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
 // Whether every leaf under `node` names a control of the blueprint.
@@ -240,7 +240,7 @@ bool only_controls(const LayoutNode& node, const blueprint::Blueprint& s, int de
     return true;
 }
 
-BlueprintEdit panel_create(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit panel_create(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     if (layout_is_locked(s)) return refuse(layout_locked_error("add a panel"));
     const std::string id = str_arg(args, "id");
     if (s.find_panel(id))
@@ -303,13 +303,13 @@ BlueprintEdit panel_create(const blueprint::Blueprint& s, const json& args, cons
     next.layout = std::move(layout);
     // A scene panel raises a version 0 blueprint to version 1 in the same step.
     next.version = std::max(next.version, blueprint::required_version(next));
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
-BlueprintEdit panel_patch(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit panel_patch(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const json patch = args.contains("patch") ? args["patch"] : json::object();
-    blueprint::PatchResult r = blueprint::patch_panel(s, id, patch, resolver);
+    blueprint::PatchResult r = blueprint::patch_panel(checks, s, id, patch, resolver);
     if (!r.applied || !r.ok())
         return refuse(patch_refusal(r.diagnostics, caliper_codes::kPanelNotFound, caliper_codes::kPanelIdImmutable));
     const blueprint::Panel* panel = r.blueprint.find_panel(id);
@@ -322,7 +322,7 @@ BlueprintEdit panel_patch(const blueprint::Blueprint& s, const json& args, const
     return out;
 }
 
-BlueprintEdit panel_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit panel_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     std::size_t index = s.panels.size();
     for (std::size_t i = 0; i < s.panels.size(); ++i)
@@ -343,10 +343,10 @@ BlueprintEdit panel_remove(const blueprint::Blueprint& s, const json& args, cons
     }
     // A program that draws in the panel stays, and the validator refuses the
     // removal until it moves.
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
-BlueprintEdit layout_place(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit layout_place(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     if (layout_is_locked(s)) return refuse(layout_locked_error("move a panel or control"));
     const std::string panel = str_arg(args, "panel");
     const std::string target = str_arg(args, "target");
@@ -375,20 +375,20 @@ BlueprintEdit layout_place(const blueprint::Blueprint& s, const json& args, cons
     blueprint::Blueprint next = s;
     next.layout = std::move(layout);
     json flat = layout_to_flat(*next.layout, next);
-    return finish(std::move(next), resolver, json{{"layout", std::move(flat)}});
+    return finish(checks, std::move(next), resolver, json{{"layout", std::move(flat)}});
 }
 
-BlueprintEdit layout_set(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit layout_set(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     if (layout_is_locked(s)) return refuse(layout_locked_error("change the layout"));
     FlatLayoutParse parsed = layout_from_flat(args.contains("layout") ? args["layout"] : json(), s);
     if (parsed.error) return refuse(std::move(parsed.error));
     blueprint::Blueprint next = s;
     next.layout = std::move(parsed.root);
     json flat = layout_to_flat(*next.layout, next);
-    return finish(std::move(next), resolver, json{{"layout", std::move(flat)}});
+    return finish(checks, std::move(next), resolver, json{{"layout", std::move(flat)}});
 }
 
-BlueprintEdit layout_lock(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit layout_lock(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const auto it = args.find("locked");
     if (it == args.end() || !it->is_boolean())
         return refuse(fail(caliper_codes::kCommandInvalidArgs, "locked must be true or false.", "args.locked"));
@@ -399,13 +399,13 @@ BlueprintEdit layout_lock(const blueprint::Blueprint& s, const json& args, const
     } else {
         next.instrument.layout_locked.reset();
     }
-    return finish(std::move(next), resolver, json{{"locked", locked}});
+    return finish(checks, std::move(next), resolver, json{{"locked", locked}});
 }
 
 // No command writes the provenance table (design/gpu-programs.md,
 // Provenance): a new text keeps the open blueprint's table as it is.
-BlueprintEdit set_text(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
-    BlueprintTextCheck checked = check_blueprint_text(str_arg(args, "text"), resolver);
+BlueprintEdit set_text(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+    BlueprintTextCheck checked = check_blueprint_text(checks, str_arg(args, "text"), resolver);
     if (checked.error) return refuse(std::move(checked.error));
     if (!(checked.blueprint.provenance == s.provenance))
         return refuse(fail(caliper_codes::kBlueprintProvenanceLocked,
@@ -663,31 +663,31 @@ bool is_blueprint_edit_command(std::string_view name) {
            name == "annotation.remove" || name == "camera.save";
 }
 
-BlueprintEdit apply_blueprint_edit(const blueprint::Blueprint& s, std::string_view name, const json& raw_args,
+BlueprintEdit apply_blueprint_edit(const LuauChecks& checks, const blueprint::Blueprint& s, std::string_view name, const json& raw_args,
                          const blueprint::SourceResolver& resolver) {
     try {
         const json args = without_dry_run(raw_args);
-        if (name == "blueprint.set_text") return set_text(s, args, resolver);
-        if (name == "source.add") return source_add(s, args, resolver);
-        if (name == "source.patch") return source_patch(s, args, resolver);
-        if (name == "source.remove") return source_remove(s, args, resolver);
-        if (name == "panel.create") return panel_create(s, args, resolver);
-        if (name == "panel.patch") return panel_patch(s, args, resolver);
-        if (name == "panel.remove") return panel_remove(s, args, resolver);
-        if (name == "layout.place") return layout_place(s, args, resolver);
-        if (name == "layout.set") return layout_set(s, args, resolver);
-        if (name == "layout.lock") return layout_lock(s, args, resolver);
+        if (name == "blueprint.set_text") return set_text(checks, s, args, resolver);
+        if (name == "source.add") return source_add(checks, s, args, resolver);
+        if (name == "source.patch") return source_patch(checks, s, args, resolver);
+        if (name == "source.remove") return source_remove(checks, s, args, resolver);
+        if (name == "panel.create") return panel_create(checks, s, args, resolver);
+        if (name == "panel.patch") return panel_patch(checks, s, args, resolver);
+        if (name == "panel.remove") return panel_remove(checks, s, args, resolver);
+        if (name == "layout.place") return layout_place(checks, s, args, resolver);
+        if (name == "layout.set") return layout_set(checks, s, args, resolver);
+        if (name == "layout.lock") return layout_lock(checks, s, args, resolver);
         if (name == "control.create" || name == "control.patch" || name == "control.remove")
-            return apply_control_edit(s, name, args, resolver);
+            return apply_control_edit(checks, s, name, args, resolver);
         if (name == "program.create" || name == "program.patch" || name == "program.remove")
-            return apply_program_edit(s, name, args, resolver);
+            return apply_program_edit(checks, s, name, args, resolver);
         // design/instrument-interface.md (interactive_commands.h)
         if (name == "state.create" || name == "state.patch" || name == "state.remove")
-            return apply_state_edit(s, name, args, resolver);
-        if (name == "entity.set" || name == "entity.remove") return apply_entity_edit(s, name, args, resolver);
+            return apply_state_edit(checks, s, name, args, resolver);
+        if (name == "entity.set" || name == "entity.remove") return apply_entity_edit(checks, s, name, args, resolver);
         if (name == "annotation.set" || name == "annotation.remove")
-            return apply_annotation_edit(s, name, args, resolver);
-        if (name == "camera.save") return apply_camera_edit(s, name, args, resolver);
+            return apply_annotation_edit(checks, s, name, args, resolver);
+        if (name == "camera.save") return apply_camera_edit(checks, s, name, args, resolver);
         return refuse(
             fail(caliper_codes::kCommandUnknown, "This is not a command that edits the open blueprint.", std::string(name)));
     } catch (const std::exception& e) {
@@ -706,7 +706,7 @@ blueprint::Blueprint new_blueprint_from_args(const json& args) {
     return s;
 }
 
-BlueprintTextCheck check_blueprint_text(std::string_view text, const blueprint::SourceResolver& resolver) {
+BlueprintTextCheck check_blueprint_text(const LuauChecks& checks, std::string_view text, const blueprint::SourceResolver& resolver) {
     BlueprintTextCheck out;
     try {
         caliper_load::Span parse{"instrument.parse", "blueprint"};
@@ -718,7 +718,7 @@ BlueprintTextCheck check_blueprint_text(std::string_view text, const blueprint::
             return out;
         }
         caliper_load::Span validate{"instrument.validate", "blueprint"};
-        blueprint::ValidationReport report = blueprint::validate(parsed.blueprint, resolver);
+        blueprint::ValidationReport report = blueprint::validate(checks, parsed.blueprint, resolver);
         blueprint::locate(report.diagnostics, parsed.positions);
         out.diagnostics = std::move(report.diagnostics);
         out.error = first_blueprint_error(out.diagnostics);

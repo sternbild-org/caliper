@@ -16,7 +16,8 @@
 #             data_dir: CALIPER_DATA_DIR on data/ in the run's folder, which must then
 #             hold the instrument's data folder and no imgui.ini
 # The run's HOME, TMPDIR (TMP and TEMP on Windows) and user instruments folder are
-# inside the run's folder, so it touches nothing of the user's own. When the
+# inside the run's folder, so it touches nothing of the user's own. The caches of
+# the GPU driver have a folder there too, thus what stays in HOME comes from Caliper. When the
 # renderer cannot draw offscreen (no GPU) the run is reported as skipped,
 # unless CALIPER_REQUIRE_GPU=1 makes that a failure.
 foreach(var EXE CHECK INSTRUMENTS ID SIZE FRAMES WORK_DIR MODE)
@@ -27,13 +28,14 @@ endforeach()
 
 string(RANDOM LENGTH 12 ALPHABET "0123456789abcdef" run_id)
 set(WORK_DIR "${WORK_DIR}/run-${run_id}")
-foreach(dir tmp home user-instruments)
+foreach(dir tmp home user-instruments driver-cache)
     file(MAKE_DIRECTORY "${WORK_DIR}/${dir}")
 endforeach()
 set(out "${WORK_DIR}/shot.png")
 set(env --unset=CALIPER_INSTRUMENT_PATH --unset=CALIPER_CHROMELESS
     "CALIPER_USER_INSTRUMENTS_DIR=${WORK_DIR}/user-instruments"
-    "HOME=${WORK_DIR}/home" "TMPDIR=${WORK_DIR}/tmp"
+    "HOME=${WORK_DIR}/home" --unset=XDG_DATA_HOME "TMPDIR=${WORK_DIR}/tmp"
+    "CUDA_CACHE_PATH=${WORK_DIR}/driver-cache" "XDG_CACHE_HOME=${WORK_DIR}/driver-cache"
     "TMP=${WORK_DIR}/tmp" "TEMP=${WORK_DIR}/tmp")
 if(MODE STREQUAL "temp")
     list(APPEND env --unset=CALIPER_DATA_DIR)

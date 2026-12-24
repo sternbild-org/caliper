@@ -564,6 +564,21 @@ size_t stall(World32& w, const Runner& h, SceneProducer& p, Client& slow, uint32
     REQUIRE(w.until([&] { return h.hub->stats().scenes_out > out && h.hub->stats().queued_bytes >= waiting; }));
     return slow.scene_log(sub).size();
 }
+// Sends versions of one resource until the hub replaced three that waited for a viewer that reads
+// nothing. The queue size proves no lasting stall, because the socket can take in more bytes later
+// without a read. Each version goes out, gets replaced or waits, at most one for each viewer. Thus
+// the case fails here when the hub closes a viewer or loses a version.
+void stall_resources(World32& w, const Runner& h, size_t viewers, const std::function<void(uint64_t)>& send) {
+    caliper_net::HubStats s;
+    for (uint64_t step = 1; s.resources_superseded < 3; ++step) {
+        const uint64_t taken = s.resources_in;
+        send(step);
+        REQUIRE(w.until([&] { return h.hub->stats().resources_in > taken; }));
+        s = h.hub->stats();
+        REQUIRE(s.viewers == viewers);
+        REQUIRE(s.resources_in * viewers <= s.resources_out + s.resources_superseded + viewers);
+    }
+}
 // Reads `slow` again until `done` holds for its scene log of `sub`.
 // False when the hub closed `slow` first.
 bool resume(Client& slow, uint32_t sub, const std::function<bool(const std::vector<std::string>&)>& done) {
@@ -1330,38 +1345,41 @@ TEST_CASE("net/hub 3.2: slow viewer backpressures PROGRAM_STATE, draw halves, an
                                      {(int64_t)payload.size()}, payload.data(), payload.size());
         p->send(r);
     };
-    // Each resource waits until the hub took it in: the stall then shows in the statistics.
-    for (uint64_t step = 1;
-         h.hub->stats().queued_bytes == 0 || h.hub->stats().resources_superseded < 3;
-         ++step) {
-        const uint64_t taken = h.hub->stats().resources_in;
-        send_res(step);
-        REQUIRE(w.until([&] { return h.hub->stats().resources_in > taken; }));
-    }
-    REQUIRE(h.hub->stats().queued_bytes > 0);
-    REQUIRE(h.hub->stats().resources_superseded >= 3);
+    stall_resources(w, h, 1, send_res);
 
-    // Burst unrequested PROGRAM_STATEs, draw-half relays, and final resource while stalled.
-    for (uint64_t k = 1; k <= 25; ++k) {
+    // Burst unrequested PROGRAM_STATEs and draw-half relays until the hub held one back, at least 25 of
+    // each. Before that, each frame goes out at once. Then send the final resource.
+    uint64_t last_step = 500;
+    for (bool held = false; last_step < 525 || !held;) {
+        const uint64_t taken = h.hub->stats().program_relays_in;
         wire::ProgramState ps = program_state(std::nullopt);
-        ps.step = 500 + k;
+        ps.step = ++last_step;
         p->send(ps);
         p->send(draw);
+        REQUIRE(w.until([&] { return h.hub->stats().program_relays_in > taken; }));
+        const auto s = h.hub->stats();
+        REQUIRE(s.viewers == 1);
+        held = s.backpressured > 0;
+        if (held) continue;
+        REQUIRE(s.program_states_out == last_step - 500);
+        REQUIRE(s.program_relays_out == s.program_relays_in);
     }
+    const uint64_t taken = h.hub->stats().resources_in;
     send_res(9999);
-    // Wait until the hub has ingested the burst.
-    REQUIRE(w.until([&] { return h.hub->stats().program_relays_in >= 26 && h.hub->stats().backpressured > 0; }));
+    REQUIRE(w.until([&] { return h.hub->stats().resources_in > taken; }));
     CHECK(h.hub->stats().overflow_closes == 0);
     CHECK(h.hub->stats().viewers == 1);
 
     // Resume reading on `slow`: it gets the latest PROGRAM_STATE, draw half, and resource step 9999.
     w.peers.push_back(slow.get());
     REQUIRE(w.until([&] {
+        if (slow->closed) return true;
         const auto* ps = slow->last<wire::ProgramState>();
         const auto* res = slow->last<wire::Resource>();
-        return ps && ps->step && *ps->step == 525 && res && res->step == 9999 &&
+        return ps && ps->step && *ps->step == last_step && res && res->step == 9999 &&
                slow->all<wire::Program>().size() >= 2;
     }));
+    REQUIRE_FALSE(slow->closed);
     CHECK(h.hub->stats().overflow_closes == 0);
     CHECK(h.hub->stats().backpressured > 0);
 }
@@ -1630,6 +1648,7 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
     REQUIRE(v->connect(h.url()));
     auto drain_v = [&] {
         for (int i = 0; i < 64; ++i) v->poll();
+        REQUIRE_FALSE(v->closed);
     };
     REQUIRE(w.until([&] {
         drain_v();
@@ -1687,16 +1706,7 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
                                      {(int64_t)payload.size()}, payload.data(), payload.size());
         p->send(r);
     };
-    // Each resource waits until the hub took it in: the stall then shows in the statistics.
-    for (uint64_t step = 1;
-         h.hub->stats().queued_bytes == 0 || h.hub->stats().resources_superseded < 3;
-         ++step) {
-        const uint64_t taken = h.hub->stats().resources_in;
-        send_res(step);
-        REQUIRE(w.until([&] { return h.hub->stats().resources_in > taken; }));
-    }
-    REQUIRE(h.hub->stats().queued_bytes > 0);
-    REQUIRE(h.hub->stats().resources_superseded >= 3);
+    stall_resources(w, h, 2, send_res);
 
     bool pending_queued = false;
     // v reads nothing, thus its queue fills and a later CONTROLS goes pending.
@@ -1707,10 +1717,13 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
         compact.interventions.erase("points");
         p->send(compact);
         REQUIRE(w.until([&] {
+            if (obs->closed) return true;
             const auto* c = obs->last<wire::Controls>();
             const Json* st = c ? c->run.find("step") : nullptr;
             return st && st->as_double() == (double)step && h.hub->stats().controls_out > co_before;
         }));
+        REQUIRE_FALSE(obs->closed);
+        REQUIRE(h.hub->stats().viewers == 2);
         if (h.hub->stats().controls_out == co_before + 1) pending_queued = true;
     }
     REQUIRE(pending_queued);
@@ -1724,7 +1737,8 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
     reattach.session = p->session_id;
     v->send(reattach);
     v->poll();   // flush ATTACH to the hub while reading at most 512 bytes
-    REQUIRE(w.until([&] { return h.hub->stats().controls_held == 1; }));
+    REQUIRE(w.until([&] { return h.hub->stats().controls_held == 1 || h.hub->stats().viewers < 2; }));
+    REQUIRE(h.hub->stats().viewers == 2);
     // The read in v's poll can let the socket take the hub's send queue before the hub handles the
     // ATTACH, and thread scheduling decides this order. The hub can then send the pending CONTROLS
     // before the re-attach. Thus the checks below look only at the CONTROLS after the re-attach

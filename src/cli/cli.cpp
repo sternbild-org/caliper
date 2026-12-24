@@ -17,11 +17,7 @@
 #include <string_view>
 #include <utility>
 
-#ifdef _WIN32
-#include <process.h>   // _getpid
-#else
-#include <unistd.h>    // getpid
-#endif
+#include "protocol/platform/process.h"
 
 namespace caliper_host {
 namespace cli_detail {
@@ -650,11 +646,7 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
     }
     std::string hub_text;
     if (!ctx.hub_file.empty()) {
-#ifdef _WIN32
-        const long pid = (long)_getpid();
-#else
-        const long pid = (long)getpid();
-#endif
+        const long pid = caliper::platform::process_id();
         hub_text = caliper_net::hub_file_text(hub.port(), hub.token(), pid);
         if (!caliper_net::write_hub_file(ctx.hub_file, hub_text, &why)) {
             err << "caliper: " << why << "; producers must be given the hub's address\n";
@@ -686,6 +678,9 @@ int run_subcommand(const CommandLine& cl, const CliContext& ctx,
                           std::ostream& out, std::ostream& err) {
     using C = CommandLine::Command;
     switch (cl.command) {
+#ifdef CALIPER_WITH_BUILDER
+        case C::Session: return run_command(cl, ctx, out, err);
+#endif
         case C::List: return run_list(cl, ctx, out, err);
         case C::Check: return run_check(cl, ctx, out, err);
         case C::Install: return run_install(cl, ctx, out, err);

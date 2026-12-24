@@ -18,6 +18,9 @@ enum class ConnectionRouteState {
     ended,
 };
 
+// A local device without a backend label uses the native renderer name.
+bool default_to_metal();
+
 struct ConnectionInput {
     std::string device_name;
     std::string backend_name;
@@ -30,11 +33,7 @@ struct ConnectionInput {
     bool starting = false;
     std::string endpoint;
     std::string problem;
-#ifdef __APPLE__
-    bool on_apple_host = true;
-#else
-    bool on_apple_host = false;
-#endif
+    bool on_apple_host = default_to_metal();
 };
 
 struct ConnectionPillModel {

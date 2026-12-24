@@ -5,6 +5,7 @@
 #pragma once
 
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "../../support/gpu_skip.h"
 
@@ -232,7 +233,7 @@ inline bool load_piece(const std::string& name, cs::Piece* piece, std::string* w
 // composed and compiled. Every pass must compile; a build without the composers or the compiler
 // fails here, because the match needs both.
 inline void check_piece(const cs::Piece& piece) {
-    const nlohmann::json r = caliper_builder::check_piece_json(cs::to_json(piece), false, nullptr);
+    const nlohmann::json r = caliper_builder::check_piece_json(caliper_ui::luau_checks(), cs::to_json(piece), false, nullptr);
     std::string messages;
     for (const nlohmann::json& m : r["messages"]) messages += m.dump() + "\n";
     CHECK_MESSAGE(r["ok"] == true, messages);
@@ -425,7 +426,8 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
     d.params = params.data();
     d.param_types = param_types.data();
     d.param_count = params.size();
-    d.time_limit_ms = piece.derive->time_ms.value_or(4.0);
+    // caliper_producer_derive_desc uses zero for an absent time limit. GPU Programs specifies 64 MiB by default.
+    d.time_limit_ms = piece.derive->time_ms.value_or(0.0);
     d.memory_limit_bytes = std::uint64_t(piece.derive->memory_mb.value_or(64)) << 20;
     std::uint32_t program = 0;
     if (caliper_producer_compile_derive(rt, &d, &program, &e) != CALIPER_PRODUCER_OK) return fail("compile_derive");

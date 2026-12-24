@@ -52,7 +52,7 @@ FONTS = (
 REC_PATH = "docs/assets/animations/zero-copy-handoff/record.py"
 TORCH_PATH = "sdk/instrument/include/caliper/adapters/torch.hpp"
 EMBED_VIEWS_PATH = "src/runtime/embed/embed_views.cpp"
-METAL_RENDERER_PATH = "src/runtime/renderer/metal_renderer.mm"
+METAL_RENDERER_PATH = "src/runtime/renderer/platform/metal_renderer_mac.mm"
 
 
 def esc(s: object) -> str:

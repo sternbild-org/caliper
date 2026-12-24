@@ -1,3 +1,4 @@
+#include "protocol/platform/paths.h"
 #include "app/shell/demo_workspace.h"
 
 #include <toml++/toml.hpp>
@@ -342,11 +343,7 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
         demo.runs = spec.runs;
         demo.demo_dir = (fs::path(demos_root) / spec.id).string();
         demo.source_dir = (fs::path(demo.demo_dir) / "repo").string();
-#ifdef _WIN32
-        demo.python = (fs::path(demo.demo_dir) / "venv/Scripts/python.exe").string();
-#else
-        demo.python = (fs::path(demo.demo_dir) / "venv/bin/python").string();
-#endif
+        demo.python = (fs::path(demo.demo_dir) / "venv" / caliper::platform::venv_python()).string();
         demo.status = "Not installed";
         demo.launchable = false;
         demo.launch_note = "Install with caliper demo install " + spec.id + ".";

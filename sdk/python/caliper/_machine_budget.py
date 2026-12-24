@@ -11,15 +11,17 @@ from __future__ import annotations
 from . import _device
 from ._device import MachineInfo, stream_memory as _stream_memory
 
-import ctypes
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from functools import lru_cache
 import os
-from pathlib import Path
 import re
 import sys
 from typing import Any
+
+from ._platform import host
+from ._platform.system_linux import (
+    _linux_available_memory_bytes, _linux_cgroup_memory_max, parse_cgroup_memory_max,
+)
 
 from ._env_gen import (
     CALIPER_CONTROL_QUEUE_BYTES,
@@ -174,19 +176,6 @@ def parse_byte_size(text: str) -> int:
     return result
 
 
-def parse_cgroup_memory_max(text: str) -> int | None:
-    """Return a numeric cgroup v2 limit, including zero, or None for max or invalid input."""
-    if not isinstance(text, str):
-        return None
-    stripped = text.strip()
-    if not stripped.isascii() or not stripped.isdigit():
-        return None
-    try:
-        return int(stripped)
-    except ValueError:
-        return None
-
-
 def _env_byte_size(env_var: str) -> int | None:
     raw = os.environ.get(env_var)
     if raw is None or not raw.strip():
@@ -196,148 +185,6 @@ def _env_byte_size(env_var: str) -> int | None:
     except ValueError as exc:
         print(f"[budget] ignoring invalid {env_var}={raw!r}: {exc}", file=sys.stderr, flush=True)
         return None
-
-
-@lru_cache(maxsize=1)
-def _darwin_sysctlbyname():
-    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
-    fn = ctypes.CFUNCTYPE(
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.c_void_p,
-        ctypes.c_size_t,
-    )(("sysctlbyname", lib))
-    return fn
-
-
-def _darwin_physical_ram_bytes() -> int:
-    try:
-        sysctlbyname = _darwin_sysctlbyname()
-        mem = ctypes.c_uint64(0)
-        size = ctypes.c_size_t(ctypes.sizeof(mem))
-        if sysctlbyname(b"hw.memsize", ctypes.byref(mem), ctypes.byref(size), None, 0) == 0:
-            return int(mem.value)
-    except (OSError, AttributeError):
-        pass
-    return 0
-
-
-def _linux_cgroup_dirs() -> tuple[Path, ...]:
-    root = Path("/sys/fs/cgroup")
-    try:
-        proc_cgroup = Path("/proc/self/cgroup").read_text(encoding="utf-8")
-    except OSError:
-        proc_cgroup = ""
-    for line in proc_cgroup.splitlines():
-        parts = line.split(":", 2)
-        if len(parts) == 3 and parts[0] == "0":
-            rel = parts[2].strip().lstrip("/")
-            cur = root / rel if rel else root
-            directories = []
-            while cur != root:
-                directories.append(cur)
-                cur = cur.parent
-            return (*directories, root)
-    return (root,)
-
-
-def _linux_cgroup_memory_max(cgroup_max_text: str | None = None) -> int | None:
-    if cgroup_max_text is not None:
-        return parse_cgroup_memory_max(cgroup_max_text)
-    limits: list[int] = []
-    for path in _linux_cgroup_dirs():
-        try:
-            parsed = parse_cgroup_memory_max((path / "memory.max").read_text(encoding="utf-8"))
-        except OSError:
-            continue
-        if parsed is not None:
-            limits.append(parsed)
-    return min(limits) if limits else None
-
-
-def _parse_linux_mem_available(text: str) -> int | None:
-    for line in text.splitlines():
-        name, _, rest = line.partition(":")
-        if name != "MemAvailable":
-            continue
-        parts = rest.split()
-        if len(parts) == 2 and parts[1] == "kB" and parts[0].isascii() and parts[0].isdigit():
-            try:
-                return int(parts[0]) * 1024
-            except ValueError:
-                break
-        break
-    return None
-
-
-def _linux_available_memory_bytes() -> int | None:
-    """Read room for additional allocations in the Linux shared pool."""
-    try:
-        available = _parse_linux_mem_available(
-            Path("/proc/meminfo").read_text(encoding="ascii", errors="replace")
-        )
-    except OSError:
-        available = None
-
-    for directory in _linux_cgroup_dirs():
-        try:
-            limit = parse_cgroup_memory_max((directory / "memory.max").read_text(encoding="ascii"))
-            if limit is None:
-                continue
-            if limit == 0:
-                return 0
-            current = (directory / "memory.current").read_text(encoding="ascii").strip()
-            if current.isascii() and current.isdigit():
-                room = max(0, limit - int(current))
-                available = room if available is None else min(available, room)
-        except (OSError, ValueError):
-            continue
-    return available
-
-
-def _linux_physical_ram_bytes(cgroup_max_text: str | None = None) -> int | None:
-    host_ram = 0
-    try:
-        pages = os.sysconf("SC_PHYS_PAGES")
-        page_size = os.sysconf("SC_PAGE_SIZE")
-        if pages > 0 and page_size > 0:
-            host_ram = int(pages) * int(page_size)
-    except (AttributeError, OSError, ValueError):
-        host_ram = 0
-    cg_limit = _linux_cgroup_memory_max(cgroup_max_text=cgroup_max_text)
-    if cg_limit is not None:
-        return min(host_ram, cg_limit) if host_ram > 0 else cg_limit
-    return host_ram or None
-
-
-def _win32_physical_ram_bytes() -> int:
-    windll = getattr(ctypes, "windll", None)
-    if windll is None:
-        return 0
-
-    class _MemoryStatusEx(ctypes.Structure):
-        _fields_ = [
-            ("dwLength", ctypes.c_uint32),
-            ("dwMemoryLoad", ctypes.c_uint32),
-            ("ullTotalPhys", ctypes.c_uint64),
-            ("ullAvailPhys", ctypes.c_uint64),
-            ("ullTotalPageFile", ctypes.c_uint64),
-            ("ullAvailPageFile", ctypes.c_uint64),
-            ("ullTotalVirtual", ctypes.c_uint64),
-            ("ullAvailVirtual", ctypes.c_uint64),
-            ("ullAvailExtendedVirtual", ctypes.c_uint64),
-        ]
-
-    status = _MemoryStatusEx()
-    status.dwLength = ctypes.sizeof(_MemoryStatusEx)
-    try:
-        if windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return int(status.ullTotalPhys)
-    except (OSError, AttributeError):
-        pass
-    return 0
 
 
 def _psutil_physical_ram_bytes() -> int:
@@ -354,18 +201,8 @@ def _ram_capacity_bytes(*, platform: str | None = None, cgroup_max_text: str | N
     if override is not None:
         return override
 
-    plat = sys.platform if platform is None else platform
-    total = 0
-    if plat == "darwin":
-        total = _darwin_physical_ram_bytes()
-    elif plat.startswith("linux"):
-        total = _linux_physical_ram_bytes(cgroup_max_text=cgroup_max_text)
-        if total is not None:
-            return total
-    elif plat == "win32":
-        total = _win32_physical_ram_bytes()
-
-    return total or _psutil_physical_ram_bytes() or None
+    total = host(platform).ram_capacity(cgroup_max_text)
+    return total if total is not None else (_psutil_physical_ram_bytes() or None)
 
 
 def physical_ram_bytes(*, platform: str | None = None, cgroup_max_text: str | None = None) -> int:

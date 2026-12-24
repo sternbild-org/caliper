@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 struct GLFWwindow;
+struct ImDrawData;
 namespace caliper_live { struct SlotSource; }
 
 namespace caliper_gfx {
@@ -200,18 +201,14 @@ public:
 
     // ---- Window capture (the swapchain path; Caliper API's capture in the
     // app, api/window_captures.h) -------------------------------------------
-    // A read-back of the window's frame as it is presented, with no extra
-    // render and no wait on the frame thread. window_capture_request(), called
-    // before new_frame(), asks for the frame that the next render() presents
-    // to be copied out as it is presented; window_capture_poll() says, without
-    // waiting, whether that copy has finished on the GPU and then hands it
-    // over: tightly packed opaque RGBA8 at the framebuffer's size, top row
-    // first. A frame without a drawable leaves the request armed for the next
-    // one. Default: unsupported (request returns false). Metal implements it;
-    // the Vulkan backend keeps the default.
+    // A whole-window request copies the normal draw. A page request draws
+    // only the supplied geometry to a separate target. The renderer calls
+    // the provider after ImGui::Render, on the frame that it copies. A null
+    // result selects the full window.
+    using PageDraw = std::function<ImDrawData*()>;
     enum class WindowCapture { None, Pending, Ready, Failed };
     virtual bool window_capture_supported() const { return false; }
-    virtual bool window_capture_request() { return false; }
+    virtual bool window_capture_request(PageDraw = {}) { return false; }
     virtual WindowCapture window_capture_poll(std::vector<uint8_t>* /*rgba*/, int* /*w*/,
                                               int* /*h*/) {
         return WindowCapture::None;
@@ -335,13 +332,13 @@ private:
     std::string start_error_;
 };
 
-// Metal factory (metal_renderer.mm, C2; Apple-only translation unit). Returns
+// Metal factory (metal_renderer_mac.mm, C2; Apple-only translation unit). Returns
 // the Metal backend, still un-init'd — the caller runs window_hints()/init(),
 // or canvas_init(), and refuses with start_error() if that fails. Not defined
 // on non-Apple.
 std::unique_ptr<HostRenderer> make_metal_renderer();
 
-// Vulkan factory (vulkan_renderer.cpp, Phase 4; Windows-only translation unit
+// Vulkan factory (vulkan_renderer_win.cpp, Phase 4; Windows-only translation unit
 // today). Same contract as the Metal factory: un-init'd, and the caller refuses
 // if its start fails. Device-resident CUDA tensors via VK_KHR_external_memory
 // + the runtime-loaded CUDA driver API (docs/python/zero-copy-tensors.md). Not defined elsewhere.

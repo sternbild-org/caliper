@@ -9,9 +9,7 @@
 // per level, its first key, the next level's first key and its colour), u32 inputs, the inputs
 // (u32 bits) and the expected (u32 packed RGBA).
 //
-// Plain C++17 with no GPU. Outside CMake (the web workflow) it builds with one command:
-//   c++ -std=c++17 -O2 -Isrc -Isdk/instrument/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
-//       src/runtime/tensor_bridge/tensor_bridge.cpp -o caliper_colormap_cases
+// The browser job builds the same CPU target from tests/support/shaders.
 #include "colormap_cases.h"
 
 #include <cstdio>

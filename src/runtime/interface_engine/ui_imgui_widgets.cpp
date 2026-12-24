@@ -1320,14 +1320,9 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
     const char* raw = label_str.c_str();
     const char* label_end = ImGui::FindRenderedTextEnd(raw);
     if (label_end <= raw) {
-        const bool changed = ImGui::SliderScalar(
-            raw,
-            ImGuiDataType_Double,
-            &current,
-            &lo,
-            &hi,
-            fmt,
-            flags);
+        const bool changed = draw_slider(ImGui::GetID(raw), current, [&] {
+            return ImGui::SliderScalar(raw, ImGuiDataType_Double, &current, &lo, &hi, fmt, flags);
+        });
         record_last_item("slider", label_str);
         return {current, changed};
     }
@@ -1353,14 +1348,9 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
         slider_will_open_temp_input(track_id, track_pos, ImVec2(ctrl_x + m.control_w, origin.y + row_h));
     const char* track_fmt = editing_text ? fmt : "";
     const ImGuiSliderFlags track_flags = flags | (editing_text ? 0 : ImGuiSliderFlags_NoRoundToFormat);
-    const bool changed = ImGui::SliderScalar(
-        "##track",
-        ImGuiDataType_Double,
-        &current,
-        &lo,
-        &hi,
-        track_fmt,
-        track_flags);
+    const bool changed = draw_slider(track_id, current, [&] {
+        return ImGui::SliderScalar("##track", ImGuiDataType_Double, &current, &lo, &hi, track_fmt, track_flags);
+    });
     const LastFieldItemState track_state{
         /*valid=*/true,
         /*active=*/ImGui::IsItemActive(),
@@ -1417,7 +1407,9 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
     const char* raw = label_str.c_str();
     const char* label_end = ImGui::FindRenderedTextEnd(raw);
     if (label_end <= raw) {
-        const bool changed = ImGui::SliderInt(raw, &current, lo, hi, fmt, flags);
+        const bool changed = draw_slider(ImGui::GetID(raw), current, [&] {
+            return ImGui::SliderInt(raw, &current, lo, hi, fmt, flags);
+        });
         record_last_item("slider_int", label_str);
         return {current, changed};
     }
@@ -1442,7 +1434,9 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
     const bool editing_text =
         slider_will_open_temp_input(track_id, track_pos, ImVec2(ctrl_x + m.control_w, origin.y + row_h));
     const char* track_fmt = editing_text ? fmt : "";
-    const bool changed = ImGui::SliderInt("##track", &current, lo, hi, track_fmt, flags);
+    const bool changed = draw_slider(track_id, current, [&] {
+        return ImGui::SliderInt("##track", &current, lo, hi, track_fmt, flags);
+    });
     const LastFieldItemState track_state{
         /*valid=*/true,
         /*active=*/ImGui::IsItemActive(),

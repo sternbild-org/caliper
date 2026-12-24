@@ -4,6 +4,8 @@
 #include "app/application/window_input.h"
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/platform/background_process.h"
+#include "app/platform/desktop.h"
+#include "app/platform/desktop_menu.h"
 #include "app/shell/stderr_line.h"
 #include "core/jobs/job_system.h"
 #include "core/names_gen.h"
@@ -30,10 +32,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#if defined(__APPLE__)
-#include "app/platform/desktop_menu.h"
-#endif
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+#if CALIPER_WITH_BUILDER
 #include "app/builder/builder_pane.h"
 #endif
 
@@ -321,15 +320,7 @@ bool CaliperApp::create_window_and_init(int ww, int wh) {
     glfwSetWindowCloseCallback(window_, [](GLFWwindow* w) {
         if (auto* app = static_cast<CaliperApp*>(glfwGetWindowUserPointer(w))) app->on_close_request();
     });
-    // A press at the pointer's place, on macOS only: GLFW's macOS backend gives a mouse press without the
-    // place of its event (cocoa_window.m, mouseDown:), and the window gets no cursor moves
-    // while it is not the key window or while moves do not reach it, so ImGui would put the
-    // press at the last place it was given, often hundreds of points away, and the drag's
-    // first move would then carry that whole distance in one frame. The pointer's place goes
-    // to ImGui first: ImGui's GLFW backend (installed by the renderer below) calls the
-    // callback it finds here before it adds the button.
-#ifdef __APPLE__
-    glfwSetMouseButtonCallback(window_, [](GLFWwindow* w, int, int action, int) {
+    caliper_host::install_press_callback(window_, [](GLFWwindow* w, int, int action, int) {
         auto* app = static_cast<CaliperApp*>(glfwGetWindowUserPointer(w));
         if (action != GLFW_PRESS || !app || !ImGui::GetCurrentContext()) return;
         double x = 0.0, y = 0.0;
@@ -341,13 +332,11 @@ bool CaliperApp::create_window_and_init(int ww, int wh) {
         }
         ImGui::GetIO().AddMousePosEvent(float(x), float(y));
     });
-#endif
     if (!renderer_->init(window_)) return false;
     caliper_host::mouse_latency_start(window_);
     return true;
 }
 
-#ifdef __APPLE__
 bool CaliperApp::desktop_menu_enabled(caliper_host::DesktopMenu::Action action) {
     using Action = caliper_host::DesktopMenu::Action;
     if (glfwWindowShouldClose(window_)) return false;
@@ -405,7 +394,6 @@ bool CaliperApp::desktop_menu_enabled(caliper_host::DesktopMenu::Action action) 
     return home && (action == Action::open_project || action == Action::attach_session ||
                     action == Action::find || action == Action::command || (action == Action::live_page && live_.attached()));
 }
-#endif
 
 void CaliperApp::request_window_close() {
     glfwSetWindowShouldClose(window_, GLFW_TRUE);

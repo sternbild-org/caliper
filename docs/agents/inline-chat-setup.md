@@ -133,6 +133,8 @@ After the address, model and key checks pass, settings show **`No tool calling`*
 
 To undo an accepted change, press ⌘Z. In build mode, you can also click **Undo** in the page bar.
 
+Inline chat sends preview requests to the command queue. If you cancel before the preview opens, Caliper discards it when the request completes. For a file drop, Caliper can create a temporary blueprint. Reject removes that blueprint only if its creation is still the last change.
+
 A settings change takes effect at once. An open ⌘K prompt closes, its preview discards, and an active request cancels. The next ⌘K uses the new settings. When an error occurs, the prompt shows a short tag, such as DECLINED or NO PROVIDER, with recovery actions:
 
 - **No provider is set up**, or the model lacks tool support. ⌘K offers Setup and Ask in chat. Setup opens settings.

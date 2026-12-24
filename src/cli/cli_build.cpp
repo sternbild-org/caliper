@@ -13,14 +13,8 @@
 #include <system_error>
 #include <thread>
 
-#ifndef _WIN32
-#include <fcntl.h>
-#include <poll.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-extern char** environ;
-#endif
+#include "cli/platform/tools.h"
+#include "protocol/platform/process.h"
 
 namespace caliper_host {
 
@@ -33,59 +27,7 @@ bool holds_sdk(const fs::path& prefix) {
     return !prefix.empty() && fs::is_regular_file(prefix / sdk_config_file(), ec);
 }
 
-bool is_program(const fs::path& p) {
-    std::error_code ec;
-    if (!fs::is_regular_file(p, ec)) return false;
-#ifdef _WIN32
-    return true;
-#else
-    return ::access(p.c_str(), X_OK) == 0;
-#endif
-}
-
 bool contains(const std::string& text, const char* what) { return text.find(what) != std::string::npos; }
-
-#ifndef _WIN32
-// Runs argv (argv[0] is a path), with its standard output and error copied to
-// `out` as they come and kept in *text. The exit code, or -1 when it could
-// not start or did not exit normally.
-int run_process(const std::vector<std::string>& args, std::ostream& out, std::string* text) {
-    text->clear();
-    int fds[2];
-    if (::pipe(fds) != 0) return -1;
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, fds[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
-    posix_spawn_file_actions_addclose(&fa, fds[0]);
-    std::vector<std::string> copy = args;
-    std::vector<char*> argv;
-    for (std::string& a : copy) argv.push_back(a.data());
-    argv.push_back(nullptr);
-    pid_t pid = -1;
-    const int rc = posix_spawn(&pid, argv[0], &fa, nullptr, argv.data(), environ);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(fds[1]);
-    if (rc != 0) {
-        ::close(fds[0]);
-        return -1;
-    }
-    char buf[8192];
-    for (;;) {
-        const ssize_t n = ::read(fds[0], buf, sizeof buf);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
-        text->append(buf, (size_t)n);
-        out.write(buf, n);
-        out.flush();
-    }
-    ::close(fds[0]);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-#endif
 
 }  // namespace
 
@@ -119,14 +61,6 @@ SdkSearch find_sdk_prefix(const char* sdk_dir_env, const std::string& exe_dir, c
     return s;
 }
 
-std::vector<std::string> default_cmake_fallbacks() {
-#ifdef __APPLE__
-    return {"/Applications/CMake.app/Contents/bin/cmake"};
-#else
-    return {};
-#endif
-}
-
 std::string find_cmake(const char* cmake_env, const char* path_env, const std::vector<std::string>& fallbacks,
                        std::string* error) {
     if (cmake_env && *cmake_env) {
@@ -134,13 +68,8 @@ std::string find_cmake(const char* cmake_env, const char* path_env, const std::v
         *error = std::string(caliper_env::kCmake) + " is " + cmake_env + ", which is not a program";
         return {};
     }
-#ifdef _WIN32
-    const char sep = ';';
-    const char* name = "cmake.exe";
-#else
-    const char sep = ':';
-    const char* name = "cmake";
-#endif
+    const char sep = caliper::platform::path_list_separator();
+    const auto name = program_name("cmake");
     const std::string path = path_env ? path_env : "";
     size_t at = 0;
     while (at <= path.size()) {
@@ -184,14 +113,13 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
             << " has no CMakeLists.txt; build takes an instrument's folder, such as one that caliper new made\n";
         return 1;
     }
-#ifdef _WIN32
-    (void)ctx;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper build")
-        << "; configure and build the folder with CMake and the " << caliper_names::kProductSdkTitle
-        << " prefix on CMAKE_PREFIX_PATH, then run caliper check on its build folder\n";
-    return 1;
-#else
+    const auto* runner = tool_runner();
+    if (!runner) {
+        err << "caliper: " << windows_unavailable_message("caliper build")
+            << "; configure and build the folder with CMake and the " << caliper_names::kProductSdkTitle
+            << " prefix on CMAKE_PREFIX_PATH, then run caliper check on its build folder\n";
+        return 1;
+    }
     std::string why;
     const std::string cmake =
         find_cmake(std::getenv(caliper_env::kCmake), std::getenv("PATH"), default_cmake_fallbacks(), &why);
@@ -218,7 +146,7 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
     if (!sdk.prefix.empty()) configure.push_back("-DCMAKE_PREFIX_PATH=" + sdk.prefix);
     out << "configuring " << build.string() << " with " << cmake << std::endl;
     std::string text;
-    int rc = run_process(configure, out, &text);
+    int rc = runner->build(configure, out, &text);
     if (rc != 0) {
         switch (configure_lack(text)) {
             case BuildLack::Compiler:
@@ -253,7 +181,7 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
 
     const unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
     out << "building " << build.string() << std::endl;
-    rc = run_process({cmake, "--build", build.string(), "--config", "Release", "--parallel", std::to_string(jobs)},
+    rc = runner->build({cmake, "--build", build.string(), "--config", "Release", "--parallel", std::to_string(jobs)},
                      out, &text);
     if (rc != 0) {
         err << "caliper: building " << folder.string() << " failed (see the output above)\n";
@@ -265,7 +193,6 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
     check.command = CommandLine::Command::Check;
     check.operands = {build.string()};
     return run_check(check, ctx, out, err);
-#endif
 }
 
 }  // namespace caliper_host

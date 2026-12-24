@@ -739,8 +739,9 @@ return {
     CHECK(find_write(f5.frame, "scene_hits").get<std::string>() == "bezier_mark|");
     CHECK(sn5.at(6).get<double>() == doctest::Approx(1.0));
     CHECK(sn5.at(9).get<double>() == doctest::Approx(1.0));
-    CHECK(sn5.at(4).get<double>() == doctest::Approx(scene_lx).epsilon(1.0));
-    CHECK(sn5.at(5).get<double>() == doctest::Approx(scene_ly).epsilon(1.0));
+    // Dear ImGui keeps whole mouse positions, thus the read position is less than one pixel from the target.
+    CHECK(std::fabs(sn5.at(4).get<double>() - scene_lx) < 1.0);
+    CHECK(std::fabs(sn5.at(5).get<double>() - scene_ly) < 1.0);
     CHECK(vm.last_canvas_hit("plot:UnifiedPlot").empty());
     CHECK(vm.last_canvas_hit("scene:UnifiedScene") == "bezier_mark");
 

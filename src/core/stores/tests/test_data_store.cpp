@@ -14,13 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#ifdef _WIN32
-#include <process.h>
-#define getpid _getpid
-#define unsetenv(k) _putenv_s(k, "")   // MSVC has no unsetenv; "" removes
-#else
-#include <unistd.h>
-#endif
+#include "protocol/platform/process.h"
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -114,7 +108,7 @@ TEST_CASE("data_store: DuckDB opens with explicit thread and memory limits") {
     for (const char* k : {caliper_env::kDuckdbThreads, caliper_env::kDuckdbMemoryLimit,
                           caliper_env::kDuckdbDataThreads,
                           caliper_env::kDuckdbDataMemoryLimit})
-        unsetenv(k);
+        caliper::platform::set_environment(k, nullptr);
     const caliper_host::DuckDBLimits want = caliper_host::duckdb_default_limits(
         caliper_host::kDataDuckDBLimits, caliper_host::machine_resources());
     const int64_t want_bytes = std::stoll(want.memory_limit) * 1000000;   // "<n>MB"
@@ -134,7 +128,7 @@ TEST_CASE("data_store: DuckDB opens with explicit thread and memory limits") {
 
 TEST_CASE("data_store: register + open a csv dataset round-trips") {
     fs::path csv = fs::temp_directory_path() /
-                   ("caliper-data-test-" + std::to_string(::getpid()) + ".csv");
+                   ("caliper-data-test-" + std::to_string(caliper::platform::process_id()) + ".csv");
     {
         std::ofstream f(csv);
         f << "a,b\n10,0.25\n20,0.75\n";

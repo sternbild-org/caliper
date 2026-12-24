@@ -225,10 +225,8 @@ struct UiAudioClipMeta {
     std::uint32_t channels = 0;
     std::uint64_t frames = 0;
     double duration_s = 0.0;
-#ifdef __EMSCRIPTEN__
     // The source, step and generation of the clip that a sliced draw can control.
     std::string key;
-#endif
 };
 
 struct UiAudioInfo {
@@ -291,12 +289,11 @@ struct UiFrameInput {
     std::string run;
     // The host chrome shows the held mark in the panel's title strip; otherwise the panel draws it.
     bool held_mark_in_chrome = false;
-    // The requested cursor still needs a snapshot before the piece can draw at that cursor.
-    bool snapshot_pending = false;
-#ifdef __EMSCRIPTEN__
+    // The cursor of a browser page while the snapshot for it is on its way. `cursor` belongs to the snapshot that
+    // supplies the sources, thus a script reads one step. A slider keeps the value that the person gave it.
+    std::optional<UiCursorInfo> page_cursor;
     // Visible peers on the shared browser page. A standalone view uses its RAF deadline alone.
     std::size_t browser_panels = 0;
-#endif
     bool flush_padding = false;
     bool control_chrome = false;
     std::function<void()> plot_overlay_hook;

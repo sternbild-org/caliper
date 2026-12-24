@@ -19,30 +19,10 @@
 
 using caliper_host::FeedStore;
 
-#if defined(__APPLE__) || defined(_WIN32)
-#ifdef __APPLE__
-#include "core/platform/feed_provider_mac.h"
-#else
-#include "core/platform/feed_provider_win.h"
-#endif
+#include "feed_channels.h"
 
 namespace {
 
-#ifdef __APPLE__
-// The channel ids the guaranteed tier must always vend on a Mac.
-const char* const kGuaranteed[] = {
-    "sys.cpu.util", "sys.mem.used", "sys.thermal.state", "sys.gpu.util"};
-// Never fails on a Mac (public ProcessInfo API) — always ticks.
-const char* const kAlwaysTicks = "sys.thermal.state";
-#else
-// The channel ids the guaranteed tier must always vend on Windows. Battery and
-// the NVML GPU channels are box-dependent (probe tier), so they are not here.
-const char* const kGuaranteed[] = {"sys.cpu.util", "sys.mem.used"};
-// GetSystemTimes is unconditional on Windows — always ticks.
-const char* const kAlwaysTicks = "sys.cpu.util";
-#endif
-constexpr uint32_t kGuaranteedCount =
-    (uint32_t)(sizeof(kGuaranteed) / sizeof(kGuaranteed[0]));
 
 // Waits until the always-ticking channel holds a sample newer than `after`,
 // and returns the newest seq. The sampler pushes every available channel in
@@ -172,16 +152,3 @@ TEST_CASE("feed provider: live smoke — each guaranteed channel yields a sample
 
     caliper_host::feed_provider_stop();
 }
-
-#else  // no provider on this platform: zero channels (honest degradation, T1)
-
-TEST_CASE("feed provider: absent on hosts without a provider (zero channels)") {
-    FeedStore store;
-    uint32_t count = store.channel_count();
-    uint32_t caps = store.caps();
-    CHECK(count == 0u);
-    CHECK(caps == 0u);
-    MESSAGE("no telemetry provider on this platform — feed stays inert");
-}
-
-#endif

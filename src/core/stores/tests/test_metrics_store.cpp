@@ -12,15 +12,7 @@
 
 #include <algorithm>
 #include <filesystem>
-#ifdef _WIN32
-#include <process.h>
-#define getpid _getpid
-// POSIX setenv/unsetenv don't exist on MSVC; _putenv_s with "" removes.
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#else
-#include <unistd.h>
-#endif
+#include "protocol/platform/process.h"
 #include <atomic>
 #include <numeric>
 #include <random>
@@ -230,7 +222,7 @@ TEST_CASE("metrics_store: a throwing DuckDB open degrades to closed, never termi
     // leave an inert store; an uncaught exception here terminated the whole
     // host before this guard.
     auto dir = std::filesystem::temp_directory_path() /
-               ("caliper-metrics-dir-" + std::to_string(::getpid()));
+               ("caliper-metrics-dir-" + std::to_string(caliper::platform::process_id()));
     std::filesystem::create_directories(dir);
     MetricsStore store;
     CHECK_FALSE(store.open(dir.string()));    // path is a directory: throws
@@ -486,7 +478,7 @@ void clear_duckdb_env() {
                           caliper_env::kDuckdbDataMemoryLimit,
                           caliper_env::kDuckdbArtifactsThreads,
                           caliper_env::kDuckdbArtifactsMemoryLimit})
-        unsetenv(k);
+        caliper::platform::set_environment(k, nullptr);
 }
 }  // namespace
 
@@ -552,13 +544,9 @@ TEST_CASE("duckdb sizing: memory and threads follow the machine, within bounds")
 }
 
 TEST_CASE("duckdb sizing: this machine's RAM and cores are read") {
-#if defined(__APPLE__) || defined(__linux__)
     const MachineResources m = caliper_host::machine_resources();
     CHECK(m.ram_bytes > 0);   // the query answered, with no size this test can know
     CHECK(m.cores >= 1u);
-#else
-    MESSAGE("RAM query written for this platform but not exercised here");
-#endif
 }
 
 TEST_CASE("duckdb sizing: overrides win over the computed defaults") {
@@ -571,13 +559,13 @@ TEST_CASE("duckdb sizing: overrides win over the computed defaults") {
         CHECK(l.memory_limit == defaults.memory_limit);
     }
     SUBCASE("global, then per-store on top") {
-        setenv(caliper_env::kDuckdbThreads, "3", 1);
-        setenv(caliper_env::kDuckdbMemoryLimit, "1GB", 1);
+        caliper::platform::set_environment(caliper_env::kDuckdbThreads, "3");
+        caliper::platform::set_environment(caliper_env::kDuckdbMemoryLimit, "1GB");
         DuckDBLimits l = duckdb_limits_for("DATA", defaults);
         CHECK(l.threads == 3);
         CHECK(l.memory_limit == "1GB");
-        setenv(caliper_env::kDuckdbDataThreads, "5", 1);
-        setenv(caliper_env::kDuckdbDataMemoryLimit, "40GB", 1);   // above the ceiling
+        caliper::platform::set_environment(caliper_env::kDuckdbDataThreads, "5");
+        caliper::platform::set_environment(caliper_env::kDuckdbDataMemoryLimit, "40GB");   // above the ceiling
         l = duckdb_limits_for("DATA", defaults);
         CHECK(l.threads == 5);
         CHECK(l.memory_limit == "40GB");          // an override is not clamped
@@ -585,7 +573,7 @@ TEST_CASE("duckdb sizing: overrides win over the computed defaults") {
         CHECK(duckdb_limits_for("METRICS", defaults).threads == 3);
     }
     SUBCASE("an unparsable thread count keeps the computed default") {
-        setenv(caliper_env::kDuckdbThreads, "lots", 1);
+        caliper::platform::set_environment(caliper_env::kDuckdbThreads, "lots");
         CHECK(duckdb_limits_for("DATA", defaults).threads == defaults.threads);
     }
     clear_duckdb_env();
@@ -606,26 +594,26 @@ TEST_CASE("metrics_store: DuckDB limits honor the environment, bad values fall b
     const DuckDBLimits want = duckdb_default_limits(
         kMetricsDuckDBLimits, caliper_host::machine_resources());
     SUBCASE("global override") {
-        setenv(caliper_env::kDuckdbThreads, "1", 1);
-        setenv(caliper_env::kDuckdbMemoryLimit, "256MB", 1);
+        caliper::platform::set_environment(caliper_env::kDuckdbThreads, "1");
+        caliper::platform::set_environment(caliper_env::kDuckdbMemoryLimit, "256MB");
         MetricsStore store;
         REQUIRE(store.open(":memory:"));
         CHECK(setting_threads(store) == 1);
         CHECK(memory_limit_is(store, 256000000));
     }
     SUBCASE("per-store override wins over the global one") {
-        setenv(caliper_env::kDuckdbThreads, "1", 1);
-        setenv(caliper_env::kDuckdbMetricsThreads, "3", 1);
-        setenv(caliper_env::kDuckdbMemoryLimit, "256MB", 1);
-        setenv(caliper_env::kDuckdbMetricsMemoryLimit, "300MB", 1);
+        caliper::platform::set_environment(caliper_env::kDuckdbThreads, "1");
+        caliper::platform::set_environment(caliper_env::kDuckdbMetricsThreads, "3");
+        caliper::platform::set_environment(caliper_env::kDuckdbMemoryLimit, "256MB");
+        caliper::platform::set_environment(caliper_env::kDuckdbMetricsMemoryLimit, "300MB");
         MetricsStore store;
         REQUIRE(store.open(":memory:"));
         CHECK(setting_threads(store) == 3);
         CHECK(memory_limit_is(store, 300000000));
     }
     SUBCASE("unparsable values fall back to the defaults, the store still opens") {
-        setenv(caliper_env::kDuckdbThreads, "lots", 1);
-        setenv(caliper_env::kDuckdbMemoryLimit, "a bucket", 1);
+        caliper::platform::set_environment(caliper_env::kDuckdbThreads, "lots");
+        caliper::platform::set_environment(caliper_env::kDuckdbMemoryLimit, "a bucket");
         MetricsStore store;
         REQUIRE(store.open(":memory:"));
         CHECK(setting_threads(store) == want.threads);

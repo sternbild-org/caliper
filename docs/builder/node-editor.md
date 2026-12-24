@@ -35,7 +35,7 @@ Catalog nodes and the built-in `cursor` node are read-only virtual nodes. The ed
 
 ## Graph Edits and Connections
 
-Drag from an output pin to a compatible input pin to create a wire. Drag a catalog output pin to a panel slot. The editor adds a blueprint source and binds that slot in one atomic step. Every wire edit passes through the blueprint validator before the session commits it. If a connection fails validation, the blueprint stays unchanged and the page bar shows the refusal code with the validator reason in its tooltip.
+Drag from an output pin to a compatible input pin to create a wire. Drag a catalog output pin to a panel slot. The editor adds a blueprint source and binds that slot in one atomic step. Every wire edit passes through the blueprint validator before the session commits it. If a connection fails validation, the blueprint stays unchanged and the status bar shows the refusal code with the validator reason in its tooltip.
 
 Edit nodes, wires, and camera pan with direct controls:
 

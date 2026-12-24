@@ -1,3 +1,4 @@
+#include "protocol/base/load_log.h"
 // caliper_live_tests, network part: the native viewer of wire protocol v3
 // (src/runtime/live/live_net_source.h, caliper_core_live_attach_url) end to end in
 // ONE process. A fake producer (the WebSocket server of net/ws.h and the
@@ -377,12 +378,7 @@ public:
 
 private:
     static uint64_t stamp_now() {
-#ifdef __APPLE__
-        return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-#else
-        using namespace std::chrono;
-        return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-#endif
+        return caliper_load::now();
     }
 
     void add_view(uint64_t vid, const char* name, int kind, std::vector<std::pair<const char*, int>> dims) {
@@ -776,7 +772,7 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     std::string no_gpu;
     CoreGuard guard{net_core(64, 64, &no_gpu)};
     auto* core = guard.core;
-    REQUIRE_MESSAGE(core, no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no offscreen canvas: " << no_gpu);
     FakeProducer producer;
     caliper_alive::AliveHost host;
     caliper_alive::AliveHostFrameInput in;

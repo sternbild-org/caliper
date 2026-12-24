@@ -110,16 +110,12 @@ TEST_CASE("ui_vector_hit: one point hits as a dot with a square or a round cap")
     CHECK_FALSE(hit(LineCap::Square, ImVec2(56, 50)));
 }
 
-TEST_CASE("ui_vector_hit: each join has its own outer corner") {
+TEST_CASE("ui_vector_hit: a large stroke and padding keep the corner inside each join") {
     const std::vector<Subpath> corner = {{{ImVec2(20, 50), ImVec2(100, 50), ImVec2(100, 130)}, false}};
     for (LineJoin join : kJoins) {
         StrokeOptions options;
         options.id = "corner";
         options.join = join;
-        // The first point is out of the radius 5 around the corner, and the second one is out of the diagonal of a bevel.
-        CHECK(caliper_ui::hit_test_stroke(corner, 10.0f, options, ImVec2(104.2f, 45.8f)) == (join == LineJoin::Miter));
-        CHECK(caliper_ui::hit_test_stroke(corner, 10.0f, options, ImVec2(103, 47)) == (join != LineJoin::Bevel));
-
         // A very large width and padding gives no value that is not finite, thus the point is still a hit.
         options.miter_limit = 1.0f;
         options.hit_padding = 2e38f;

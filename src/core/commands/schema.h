@@ -2,7 +2,7 @@
 // The built-in validator for the subset of JSON Schema that command
 // descriptors use (design/command-layer.md, The schema subset): type (a
 // name or a list), properties, required, additionalProperties (a boolean or a
-// schema), oneOf (exactly one alternative), items, minItems, maxItems, enum, minimum, maximum, minLength and
+// schema), anyOf (one or more alternatives), oneOf (exactly one), items, minItems, maxItems, enum, minimum, maximum, minLength and
 // maxLength (in code points), pattern (ECMAScript, searched, on strings of at
 // most 4096 bytes), and the annotations description, title and default.
 //
@@ -36,6 +36,10 @@ struct CommandSchemaLimits {
     static constexpr std::size_t max_schema_depth = 32;
     static constexpr std::size_t max_pattern_input = 4096;
 };
+
+// Look up one path segment in a command schema. The result borrows the node
+// from the schema. Choices and list elements do not require a path segment.
+const nlohmann::json* command_schema_child(const nlohmann::json& node, const std::string& key);
 
 Error check_command_schema(const nlohmann::json& schema);
 

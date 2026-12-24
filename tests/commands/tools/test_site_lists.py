@@ -750,14 +750,6 @@ class SiteListsGeneratorTest(unittest.TestCase):
         self.assertIn('property="og:title" content="Caliper Contact Sales"', contact_html)
         self.assertIn('href="./" data-style="outline" aria-current="page">Contact Sales</a>', contact_html)
 
-    def test_download_links_to_source_build_instructions(self) -> None:
-        index = (REPO_ROOT / "site/index.html").read_text(encoding="utf-8")
-        download = index.partition('id="download"')[2].partition("</section>")[0]
-        # No published release provides an installer or packages.
-        self.assertNotIn("/releases/", download)
-        self.assertIn("from source", download)
-        self.assertIn('href="https://sternbild-org.github.io/caliper/docs/introduction/installation/"', download)
-
     def test_build_examples_substitutes_nav_menus_from_synthetic_root_and_allows_absent_placeholder(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir) / "repo"

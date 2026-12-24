@@ -7,9 +7,7 @@
 #include "runtime/draw/draw_runtime.h"
 #include "runtime/draw/draw_runtime_impl.h"
 #include "runtime/interface_engine/luau_checks.h"
-#if defined(__linux__)
-#include "gpu/shaders/generated/programs_vulkan.h"
-#endif
+#include "runtime/draw/platform/region_program.h"
 
 #include <compute/programs/sandbox.h>
 
@@ -1400,31 +1398,27 @@ Verdict DrawRuntime::install(const caliper_builder::blueprint::Piece& piece, con
 
     // Check Order 6 and 7: compose and compile each pass, then make its program.
     m.user_pass_count = draw.passes.size();
+    const gfx::ProgramDesc* mask = nullptr;
     if (m.uses_key_mask && m.piece.draw->pick && m.piece.draw->pick->position) {
         m.region_pass = m.user_pass_count;
         cs::DrawPass region;
         region.kind = cs::PassKind::compute;
         region.entry = "caliper_pick_region";
-#if defined(__linux__)
-        // Naga 30 cannot emit a checked indexed atomic in SPIR-V. On Vulkan the composed pass
-        // reads the piece's inputs with checked access and writes one key per item. The
-        // built-in region_mask pass then sets the selection bits.
-        if (std::strcmp(m.gfx->caps().backend, "vulkan") == 0) {
+        mask = region_program(*m.gfx);
+        if (mask) {
             region.entry = "caliper_pick_region_keys";
             m.piece.draw->passes.push_back(region);
             m.region_mask_pass = m.piece.draw->passes.size();
             region.entry = "caliper_region_mask";
         }
-#endif
         m.piece.draw->passes.push_back(region);
     }
     m.passes.resize(m.piece.draw->passes.size());
     for (std::size_t k = 0; k < m.passes.size(); ++k) {
         Impl::PassSlot& s = m.passes[k];
         s.label = instance.program + " " + pass_where(k);
-#if defined(__linux__)
         if (m.region_mask_pass && *m.region_mask_pass == k) {
-            const auto& desc = gfx::shaders::kVulkanPrograms[std::size_t(gfx::shaders::ProgramId::region_mask)];
+            const auto& desc = *mask;
             s.names.emplace_back(desc.entries[0].name);
             s.bindings.assign(desc.bindings, desc.bindings + desc.binding_count);
             s.program = m.gfx->create_program(desc);
@@ -1434,7 +1428,6 @@ Verdict DrawRuntime::install(const caliper_builder::blueprint::Piece& piece, con
                                       pass_where(k)));
             continue;
         }
-#endif
         const cp::Composed composed = cp::compose_draw(m.piece, resolved, k, m.region_pass && k == *m.region_pass);
         if (!composed.verdict.ok()) return refuse(composed.verdict);
         s.wgsl = composed.text;

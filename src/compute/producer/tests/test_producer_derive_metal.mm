@@ -4,11 +4,11 @@
 // rules of one-pass programs for every pass (read-only tensors, bounds checks, sizes bounded
 // before allocation, the pass time that sets the rate, a long run waited for and the memory budget), a
 // rebind, and a texture. A shared MTLBuffer stands for the training tensors. Without a Metal
-// device or the WGSL compiler, the cases return early with a message.
+// device each case counts as skipped. Without the WGSL compiler a case returns early with a message.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
-#include <doctest/doctest.h>
+#include "../../../../tests/support/gpu_skip.h"
 
 #include "compute/gfx/metal_backend.h"
 #include "compute/producer/caliper_producer.h"
@@ -28,6 +28,9 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+
+// The device in test_producer_metal.mm reports 125 ms at real command completion.
+id<MTLDevice> caliper_test_timed_device(id<MTLDevice> device);
 
 namespace {
 
@@ -183,8 +186,8 @@ struct Fixture {
     caliper_producer* rt = nullptr;
     uint32_t attn[2] = {0, 0};
 
-    Fixture() {
-        device = MTLCreateSystemDefaultDevice();
+    explicit Fixture(bool timed = false) {
+        device = caliper_test::force_no_gpu() ? nil : MTLCreateSystemDefaultDevice();
         if (device == nil) return;
         tensor = [device newBufferWithLength:2 * kAttn * 4 options:MTLResourceStorageModeShared];
         auto* w = static_cast<float*>([tensor contents]);
@@ -193,7 +196,8 @@ struct Fixture {
                 for (uint32_t i = 0; i < kT; ++i)
                     for (uint32_t j = 0; j < kT; ++j) w[l * kAttn + (h * kT + i) * kT + j] = weight(l, h, i, j);
         caliper_producer_error e{};
-        REQUIRE(caliper_producer_create(nullptr, &rt, &e) == CALIPER_PRODUCER_OK);
+        id<MTLDevice> clock_device = timed ? caliper_test_timed_device(device) : nil;
+        REQUIRE(caliper_producer_create((__bridge void*)clock_device, &rt, &e) == CALIPER_PRODUCER_OK);
         for (uint32_t l = 0; l < kL; ++l) {
             caliper_producer_tensor t{};
             t.name = l ? "blocks.1.attn.weights.act" : "blocks.0.attn.weights.act";
@@ -280,9 +284,11 @@ std::vector<T> read(caliper_producer* rt, uint32_t prog, const char* name, calip
 
 }  // namespace
 
+TEST_SUITE("gpu") {
+
 TEST_CASE("the arcs piece publishes the arcs of a fixed tensor in three passes") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.arcs();
     const caliper_producer_derive_desc d = p.desc();
     uint32_t prog = 0;
@@ -364,7 +370,7 @@ TEST_CASE("the arcs piece publishes the arcs of a fixed tensor in three passes")
 
 TEST_CASE("passes run in order, resources keep their contents, clears zero them and counters restart") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece(R"(@compute @workgroup_size(64)
 fn grow(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x < 64u) { a[id.x] = a[id.x] + 1.0; secret[id.x] = 1u; }
@@ -447,7 +453,7 @@ fn b(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("each derive pass binds only what its entry point uses: eleven storage buffers over two passes run") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = wide_piece(f, false);
     const caliper_producer_derive_desc d = p.desc();
     uint32_t prog = 0;
@@ -502,7 +508,7 @@ fn run(@builtin(local_invocation_index) i: u32) {
 
 TEST_CASE("an optional tensor input left unbound reads as an empty array with the shape (0, 0, 0, 0)") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // extra is optional and unbound: shapes.extra is zero and every read of it gives zero.
     Piece p = f.piece(R"(@compute @workgroup_size(4)
 fn look(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -554,7 +560,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("the compile refuses a store into a tensor and a binding of a derive pass's own") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece("@compute @workgroup_size(1)\nfn run() {\n    attn0[0] = 1.0;\n    a[0] = attn0[1];\n}\n");
     p.buffer("a", "f32", 4);
     p.pass("run", 1, {"a"});
@@ -581,7 +587,7 @@ fn run() { sneak[0] = attn0[0]; a[0] = 1.0; }
 
 TEST_CASE("an access out of range stays inside its binding in every pass") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     auto* w = static_cast<const float*>([f.tensor contents]);
     const std::vector<float> before(w, w + 2 * kAttn);
     Piece p = f.piece(R"(@compute @workgroup_size(64)
@@ -615,7 +621,7 @@ fn far(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("sizes, layouts, passes and the memory budget are refused before allocation") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     const char* kOne = "@compute @workgroup_size(1)\nfn run() { a[0] = attn0[0]; }\n";
     auto base = [&] {
         Piece p = f.piece(kOne);
@@ -690,31 +696,19 @@ TEST_CASE("sizes, layouts, passes and the memory budget are refused before alloc
 }
 
 TEST_CASE("a derive program over its time keeps running, and a long run is waited for") {
-    Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
-    // The middle pass loops n times in one invocation; n comes from a param.
+    Fixture f(/*timed=*/true);
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece(R"(@compute @workgroup_size(1)
-fn first() { a[0] = 1.0; }
+fn first() { a[0] = attn0[0]; }
 @compute @workgroup_size(1)
-fn slow() {
-    var s = a[0];
-    for (var k = 0u; k < params.n; k++) { s = s * 0.999999 + attn0[k % 8u]; }
-    a[1] = s;
-}
+fn middle() { a[1] = a[0] + 1.0; }
 @compute @workgroup_size(1)
-fn last() { a[2] = a[1]; }
+fn last() { a[2] = a[1] + 1.0; }
 )");
-    constexpr uint32_t kShortN = 100000u;
-    constexpr uint32_t kMidMinN = 400000u;
-    constexpr uint32_t kMidMaxN = 50000000u;
-    constexpr uint32_t kLongMaxN = 3000000000u;
-    p.buffer("a", "f32", 4);
+    p.buffer("a", "f32", 3);
     p.pass("first", 1, {"a"});
-    p.pass("slow", 1, {"a"});
+    p.pass("middle", 1, {"a"});
     p.pass("last", 1, {"a"});
-    p.params.push_back({"n", static_cast<double>(kShortN)});
-    p.param_types = {"u32"};
-    p.time_ms = 0.01;
     const caliper_producer_derive_desc d = p.desc();
     uint32_t prog = 0;
     caliper_producer_error e{};
@@ -722,81 +716,30 @@ fn last() { a[2] = a[1]; }
     caliper_producer_frame frame{1, 0.0, 3};
     caliper_producer_pass pass{};
     caliper_producer_program_status st{};
-    // Stage 1: run 3 short warmup passes and keep the minimum GPU time so brief contention does
-    // not inflate the baseline.
-    double t_short = 0.0;
-    for (int i = 0; i < 3; ++i) {
+    // The producer must complete every pass and stay live on the next run.
+    for (uint64_t run : {1u, 2u}) {
+        frame.step = run;
         REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-        CHECK(pass.ran == 1);
         REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-        REQUIRE(st.last_pass_ms > 0.0);
-        t_short = (i == 0) ? st.last_pass_ms : std::min(t_short, st.last_pass_ms);
-    }
-    CHECK(pass.stopped == 0);   // over its time limit on 3 passes: it keeps running (the library lowers its rate)
-    CHECK(st.state == CALIPER_PRODUCER_RUNNING);
-    CHECK(st.runs == 3);
-    CHECK(st.stop_code == nullptr);
-    REQUIRE(st.last_pass_ms > 0.0);
-    CHECK(st.last_pass_ms > p.time_ms);   // the run was over its wish
-
-    // Stage 2: compile the long-run program at an intermediate (~40 ms) count, run 2 warm passes
-    // so GPU clocks boost and settle, and re-measure kShortN while boosted so cold Stage 1 clocks
-    // cannot collapse the marginal slope. Then set params.n for about 450 ms, longer than the old
-    // wait of max(100 ms, 10 x 1 ms).
-    const uint32_t n_mid = static_cast<uint32_t>(std::clamp(
-        std::ceil(static_cast<double>(kShortN) * 40.0 / std::max(t_short, 1e-3)),
-        static_cast<double>(kMidMinN), static_cast<double>(kMidMaxN)));
-    p.id = "slow";
-    p.time_ms = 1.0;
-    p.params[0].value = static_cast<double>(n_mid);
-    const caliper_producer_derive_desc d2 = p.desc();
-    uint32_t again = 0;
-    REQUIRE(caliper_producer_compile_derive(f.rt, &d2, &again, &e) == CALIPER_PRODUCER_OK);
-    double t_mid = 0.0;
-    for (int i = 0; i < 2; ++i) {
-        REQUIRE(caliper_producer_run(f.rt, &again, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
         CHECK(pass.ran == 1);
-        REQUIRE(caliper_producer_read_status(f.rt, again, &st) == CALIPER_PRODUCER_OK);
-        REQUIRE(st.last_pass_ms > 0.0);
-        t_mid = (i == 0) ? st.last_pass_ms : std::min(t_mid, st.last_pass_ms);
+        CHECK(pass.stopped == 0);
+        CHECK(st.state == CALIPER_PRODUCER_RUNNING);
+        CHECK(st.runs == run);
+        CHECK(st.stop_code == nullptr);
+        CHECK(st.last_pass_ms > p.time_ms);
+        CHECK(st.last_pass_ms == pass.gpu_ms);
+        caliper_producer_output out{};
+        const auto result = read<float>(f.rt, prog, "a", &out);
+        REQUIRE(result.size() == 3);
+        CHECK(result[0] == weight(0, 0, 0, 0));
+        CHECK(result[1] == result[0] + 1.0f);
+        CHECK(result[2] == result[1] + 1.0f);
     }
-
-    const caliper_producer_param short_n{"n", static_cast<double>(kShortN)};
-    REQUIRE(caliper_producer_set_params(f.rt, again, &short_n, 1, &e) == CALIPER_PRODUCER_OK);
-    REQUIRE(caliper_producer_run(f.rt, &again, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-    CHECK(pass.ran == 1);
-    REQUIRE(caliper_producer_read_status(f.rt, again, &st) == CALIPER_PRODUCER_OK);
-    REQUIRE(st.runs == 3);
-    REQUIRE(st.last_pass_ms > 0.0);
-    const double t_warm_short = st.last_pass_ms;
-    const double t_base = std::min(t_short, t_warm_short);
-
-    const double avg_slope = std::max(t_mid, 0.05) / static_cast<double>(n_mid);
-    const double raw_slope = (n_mid > kShortN && t_mid > t_base + 1.0)
-                                 ? (t_mid - t_base) / static_cast<double>(n_mid - kShortN)
-                                 : avg_slope;
-    const double slope = std::max(0.5 * avg_slope, raw_slope);
-    const double raw_long = static_cast<double>(n_mid) + std::ceil(std::max(0.0, 450.0 - t_mid) / slope);
-    const uint32_t n_long = static_cast<uint32_t>(std::clamp(
-        raw_long, static_cast<double>(n_mid), static_cast<double>(kLongMaxN)));
-    const caliper_producer_param long_n{"n", static_cast<double>(n_long)};
-    REQUIRE(caliper_producer_set_params(f.rt, again, &long_n, 1, &e) == CALIPER_PRODUCER_OK);
-    MESSAGE("calibration: ", kShortN, " iterations=", t_short, " ms (warm=", t_warm_short, " ms, base=", t_base,
-            " ms), ", n_mid, " iterations=", t_mid, " ms; the long run executes ", n_long, " of them");
-
-    REQUIRE(caliper_producer_run(f.rt, &again, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-    CHECK(pass.ran == 1);
-    REQUIRE(caliper_producer_read_status(f.rt, again, &st) == CALIPER_PRODUCER_OK);
-    MESSAGE("the long run took ", st.last_pass_ms, " ms of GPU time");
-    CHECK(st.state == CALIPER_PRODUCER_RUNNING);
-    CHECK(st.runs == 4);
-    CHECK(st.stop_code == nullptr);
-    CHECK(st.last_pass_ms >= 300.0);
 }
 
 TEST_CASE("a rebind gives a derive program new storage and its shape, and a texture is packed texels") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece(R"(@compute @workgroup_size(8)
 fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x == 0u) { s[0] = shapes.attn0; v[0] = attn0[162]; }
@@ -847,7 +790,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("a resource and an input that no pass uses still compile, and a private resource stays in the script") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece("@compute @workgroup_size(1)\nfn run() { a[0] = 2.0; }\n", 2);
     p.buffer("a", "f32", 4);
     p.buffer("unused", "vec4<f32>", 8).counted = 1;
@@ -880,7 +823,7 @@ TEST_CASE("a resource and an input that no pass uses still compile, and a privat
 
 TEST_CASE("a derive resource named count binds its own buffer, not the count of a one-pass program") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece("@compute @workgroup_size(4)\nfn run(@builtin(global_invocation_id) id: vec3<u32>) {\n"
                       "    count[id.x] = 10u + id.x;\n}\n");
     p.buffer("count", "u32", 4);
@@ -901,7 +844,7 @@ TEST_CASE("a derive resource named count binds its own buffer, not the count of 
 #if CALIPER_PRODUCER_HAVE_LIB_MODULES
 TEST_CASE("a derive half compiles when common carries lib modules that read the draw prelude") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // The section common as the app sends it: the lib modules in the order of imports, then common.wgsl.
     std::string lib;
     for (const char* m : {"colormap@1", "easing@1", "pick@1", "camera@1"}) {
@@ -927,7 +870,7 @@ TEST_CASE("a derive half compiles when common carries lib modules that read the 
 
 TEST_CASE("a typed tensor input reads u8, u16, i32 and f32 tensors in place through its checked accessor") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // One shared buffer holds a u8 tensor of 7 elements (its last word holds 1 byte of the next
     // tensor), a u16 tensor of 5, an i32 tensor of 3 and an f32 tensor of 3, each at a multiple of 16.
     id<MTLBuffer> buf = [f.device newBufferWithLength:4096 options:MTLResourceStorageModeShared];
@@ -1070,7 +1013,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("a texture's version takes the size that the derive half sets, and a narrow buffer packs its elements") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // grey: r8unorm of at most 8 by 8 and 30 texels; the pass sets 5 by 3 and writes 15 bytes in 4 words.
     // ids: u16 elements, counted, of which the pass writes 5 in 3 words. full: rgba8unorm left at its
     // largest size by a pass that never sets it.
@@ -1164,3 +1107,5 @@ fn run() {
     CHECK(refused(f.rt, n) == "program.bad_resource");
     caliper_producer_error_free(&e);
 }
+
+}  // TEST_SUITE("gpu")

@@ -41,9 +41,8 @@ def run_suite(tmp_path: Path, *args: str, env_extra: dict | None = None,
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("ANTHROPIC_", "CALIPER_MODEL", "OPENAI_")) and k not in env_remove}
     env.update(env_extra or {})
-    # Hang guard: stops a stuck conformance runner, not a speed bar.
     run = subprocess.run([RUNNER, "--python", sys.executable, "--out", str(tmp_path / "out"),
-                          "--work", str(tmp_path / "work"), *args], capture_output=True, text=True, env=env, timeout=600)
+                          "--work", str(tmp_path / "work"), *args], capture_output=True, text=True, env=env)
     files = sorted((tmp_path / "out").glob("conformance-*.json")) if (tmp_path / "out").is_dir() else []
     doc = json.loads(files[0].read_text()) if files else None
     md = files[0].with_suffix(".md").read_text() if files else ""

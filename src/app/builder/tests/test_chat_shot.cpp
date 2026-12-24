@@ -6,6 +6,8 @@
 // the window and that the chat drew in its own.
 #include <stb_image.h>
 
+#include "../../../../tests/support/gpu_skip.h"
+
 #include <core/platform/subprocess.h>
 
 #include <doctest/doctest.h>
@@ -91,10 +93,7 @@ const json* item(const json& items, const std::string& kind, const std::string& 
 TEST_CASE("caliper-chat-shot: the side chat's scenario, the agent adding a panel through the command layer" *
           doctest::test_suite("gpu")) {
     const Run r = run_shot("chat-shot", "off");
-    if (r.skipped) {
-        MESSAGE("skipped: no offscreen canvas");
-        return;
-    }
+    if (r.skipped) CALIPER_SKIP_NO_GPU("no offscreen canvas");
     const json& s = r.summary;
     INFO(s.dump(2));
     std::vector<std::string> names, states;
@@ -159,10 +158,7 @@ TEST_CASE("caliper-chat-shot: the side chat's scenario, the agent adding a panel
 TEST_CASE("caliper-chat-shot: with review on, the agent's edit waits for the approval mirrored in the chat" *
           doctest::test_suite("gpu")) {
     const Run r = run_shot("chat-shot-review", "on");
-    if (r.skipped) {
-        MESSAGE("skipped: no offscreen canvas");
-        return;
-    }
+    if (r.skipped) CALIPER_SKIP_NO_GPU("no offscreen canvas");
     const json& s = r.summary;
     INFO(s.dump(2));
     CHECK(s["approval"]["command"] == "panel.create");

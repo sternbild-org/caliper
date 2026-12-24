@@ -19,7 +19,7 @@
 namespace caliper_builder {
 
 // program.create, program.patch and program.remove, by name. Defined in program_edit.cpp.
-BlueprintEdit apply_program_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_program_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                             const blueprint::SourceResolver& resolver);
 
 // program.status, by the invocation's name. `blueprint` is the open blueprint

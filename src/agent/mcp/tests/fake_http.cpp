@@ -3,7 +3,6 @@
 
 #include <arpa/inet.h>
 #include <cerrno>
-#include <chrono>
 #include <cstring>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -69,15 +68,13 @@ bool FakeConnection::write(const std::string& bytes) {
     return true;
 }
 
-void FakeConnection::sleep_ms(int ms) {
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
-    while (std::chrono::steady_clock::now() < end && !stopping_->load())
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-}
-
-bool FakeConnection::peer_closed() {
+bool FakeConnection::wait_closed(int interval_ms) {
     pollfd p{fd_, POLLIN, 0};
-    if (::poll(&p, 1, 0) <= 0) return false;
+    int result;
+    do {
+        result = ::poll(&p, 1, interval_ms);
+    } while (result < 0 && errno == EINTR);
+    if (result <= 0) return false;
     char c;
     const ssize_t n = ::recv(fd_, &c, 1, MSG_PEEK);
     return n == 0;
@@ -175,9 +172,7 @@ void FakeHttpServer::serve(int fd) {
     std::size_t head_end = std::string::npos;
     std::size_t want = 0;
     bool have_length = false;
-    // Hang guard: stops a stuck connection read, not a speed bar.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!stopping_.load() && std::chrono::steady_clock::now() < deadline) {
+    while (!stopping_.load()) {
         if (head_end != std::string::npos && buf.size() >= head_end + 4 + want) break;
         pollfd p{fd, POLLIN, 0};
         if (::poll(&p, 1, 50) <= 0) continue;

@@ -10,14 +10,7 @@
 // parse_byte_size(); an invalid value logs one stderr line and falls back to
 // the computed default.
 //
-// Header-only C++17, zero framework/toolkit link requirements:
-//   - macOS: sysctlbyname("hw.memsize") for RAM.
-//   - Linux: sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGE_SIZE), capped by
-//     cgroup v2 memory.max when smaller. The caller supplies device capacity.
-//   - Windows: forward-declared Win32 kernel32 symbols without including
-//     <windows.h>, using exact SDK parameter tags so translation units that
-//     also include <windows.h> or <winsock2.h> compile cleanly.
-//   - Emscripten: returns 0 for RAM and GPU probes so the floors apply.
+// Platform probes report capacity without a graphics framework dependency.
 #include "protocol/env_gen.h"
 
 #include <algorithm>
@@ -34,37 +27,6 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-
-#if defined(__EMSCRIPTEN__)
-// WebAssembly has no physical RAM or native GPU query; floors apply.
-#elif defined(__APPLE__)
-#include <sys/sysctl.h>
-#include <sys/types.h>
-#elif defined(_WIN32)
-// Forward-declare Win32 types and kernel32 functions without including
-// <windows.h> (the ../../core/stores/duckdb_sizing.h / vulkan_renderer.cpp discipline). Using
-// the exact SDK struct tags (`struct _MEMORYSTATUSEX`)
-// keeps these declarations identical to <windows.h> so translation units that
-// also include <windows.h> or <winsock2.h> before or after this header
-// compile cleanly.
-struct _MEMORYSTATUSEX;
-struct CaliperMemoryStatusEx {
-    unsigned long dwLength;
-    unsigned long dwMemoryLoad;
-    unsigned long long ullTotalPhys;
-    unsigned long long ullAvailPhys;
-    unsigned long long ullTotalPageFile;
-    unsigned long long ullAvailPageFile;
-    unsigned long long ullTotalVirtual;
-    unsigned long long ullAvailVirtual;
-    unsigned long long ullAvailExtendedVirtual;
-};
-extern "C" {
-__declspec(dllimport) int __stdcall GlobalMemoryStatusEx(struct _MEMORYSTATUSEX* lpBuffer);
-}
-#else
-#include <unistd.h>
-#endif
 
 namespace caliper_host {
 
@@ -244,35 +206,10 @@ inline std::optional<uint64_t> linux_available_memory_bytes(const Read& read) {
     return available;
 }
 
-
-inline uint64_t probe_os_physical_ram_bytes() {
-#if defined(__EMSCRIPTEN__)
-    return 0;
-#elif defined(__APPLE__)
-    uint64_t bytes = 0;
-    size_t len = sizeof(bytes);
-    if (sysctlbyname("hw.memsize", &bytes, &len, nullptr, 0) != 0) return 0;
-    return bytes;
-#elif defined(_WIN32)
-    CaliperMemoryStatusEx ms{};
-    ms.dwLength = sizeof(ms);
-    return GlobalMemoryStatusEx(reinterpret_cast<struct _MEMORYSTATUSEX*>(&ms)) ? ms.ullTotalPhys : 0;
-#elif defined(__linux__)
-    const long pages = sysconf(_SC_PHYS_PAGES);
-    const long page = sysconf(_SC_PAGE_SIZE);
-    uint64_t host_ram = 0;
-    if (pages > 0 && page > 0) {
-        const uint64_t p = static_cast<uint64_t>(pages);
-        const uint64_t s = static_cast<uint64_t>(page);
-        if (p <= std::numeric_limits<uint64_t>::max() / s) host_ram = p * s;
-    }
-    return host_ram;
-#else
-    const long pages = sysconf(_SC_PHYS_PAGES);
-    const long page = sysconf(_SC_PAGE_SIZE);
-    return (pages > 0 && page > 0) ? static_cast<uint64_t>(pages) * static_cast<uint64_t>(page) : 0;
-#endif
-}
+// Installed RAM for the hardware label. A zero means that the OS did not
+// report it. The allocation budget below also applies process limits.
+uint64_t physical_memory_bytes();
+std::optional<uint64_t> system_ram();
 
 // Total usable physical RAM in bytes (capped by cgroup v2 memory.max on
 // Linux). Overridable via CALIPER_MACHINE_RAM_BYTES for testing and expert
@@ -286,12 +223,7 @@ inline std::optional<uint64_t> ram_capacity_bytes() {
                      "(want positive byte size, e.g. \"64GiB\"); using detected physical RAM\n",
                      caliper_env::kMachineRamBytes, v);
     }
-    const uint64_t host_ram = probe_os_physical_ram_bytes();
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    return linux_ram_capacity(host_ram, read_small_file);
-#else
-    return host_ram ? std::optional{host_ram} : std::nullopt;
-#endif
+    return system_ram();
 }
 
 }  // namespace machine_budget_detail

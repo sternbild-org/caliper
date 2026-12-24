@@ -58,4 +58,4 @@ Verify every new piece across manifest checks, native GPU execution, interpretab
 
 Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Set `CALIPER_WASM_DIR` to the folder with the WebAssembly views. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 
-For interpretability pieces, run the contract, hover, layout, and GPU tests in `tests/interface/interp_pieces/` with `web/test/interp_pieces.spec.ts`.
+For interpretability pieces, run the contract, hover, and GPU tests in `tests/interface/interp_pieces/` with `web/test/interp_pieces.spec.ts`.

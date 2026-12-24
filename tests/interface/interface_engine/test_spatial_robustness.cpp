@@ -80,7 +80,7 @@ struct Backend final : caliper_ui::UiBackend {
 };
 
 std::string read_piece() {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/2/ui.luau";
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/3/ui.luau";
     std::ifstream in(path, std::ios::binary);
     REQUIRE_MESSAGE(in.good(), path.string());
     std::ostringstream ss;
@@ -443,7 +443,7 @@ TEST_CASE("landscape: a panel that cannot evaluate sends nothing, shows no loadi
     CHECK_FALSE(h.backend.shows("View Loading"));
     CHECK_FALSE(h.backend.shows("Waiting for scores"));
     CHECK_FALSE(h.backend.shows("of 775 grid points"));
-    CHECK(h.input.states.at("sr_land_done") == 0);
+    CHECK_FALSE(h.input.states.contains("sr_land_done"));
     CHECK(h.backend.shows("Read-only view: model evaluation is unavailable."));
     CHECK(h.backend.digit_images == 1);
     CHECK(h.backend.shows("Digit 0  label 3"));

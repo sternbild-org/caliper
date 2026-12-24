@@ -105,12 +105,11 @@ TEST_CASE("a refused undo or a failed history job leaves the chat edit in place 
         return step;
     };
     caliper_builder::Error refusal("command.busy", "An earlier edit waits.");
-    hooks.undo_step = [&](std::uint64_t id, std::uint64_t* job) {
-        *job = id;
-        return refusal;
+    std::promise<caliper_builder::CommandResult> reply;
+    hooks.undo_step = [&](std::uint64_t id) {
+        CHECK(id == 1);
+        return reply.get_future();
     };
-    std::optional<caliper_builder::Error> reply;
-    hooks.undo_end = [&](std::uint64_t) { return reply; };
     SideChat chat(f.options(), hooks);
     say(chat, "Copy this instrument.");
     while (!turn_over(chat)) {
@@ -119,23 +118,26 @@ TEST_CASE("a refused undo or a failed history job leaves the chat edit in place 
         REQUIRE(chat.state() != ChatState::exited);
     }
     chat.applied(1, "instrument.copy", "session_rule");
-    CHECK_FALSE(chat.undo_turn(1));
+    REQUIRE(chat.undo_turn(1));
+    reply.set_value(caliper_builder::CommandResult::failure({}, refusal));
+    chat.update();
     CHECK(find(chat, K::applied)->answer.empty());
     REQUIRE(chat.items().back().kind == K::notice);
     CHECK(chat.items().back().detail == refusal.code);
     CHECK(chat.items().back().lines == std::vector<std::string>{refusal.message});
-    refusal = {};
+    reply = {};
     REQUIRE(chat.undo_turn(1));
     chat.update();
     CHECK_FALSE(chat.undo_turn(1));
-    reply.emplace("history.undo_failed", "The copy changed.");
+    const caliper_builder::Error failure("history.undo_failed", "The copy changed.");
+    reply.set_value(caliper_builder::CommandResult::failure({}, failure));
     chat.update();
     REQUIRE(find(chat, K::applied));
     CHECK(find(chat, K::applied)->answer.empty());
     const auto& notice = chat.items().back();
     REQUIRE(notice.kind == K::notice);
-    CHECK(notice.detail == reply->code);
-    CHECK(notice.lines == std::vector<std::string>{reply->message});
+    CHECK(notice.detail == failure.code);
+    CHECK(notice.lines == std::vector<std::string>{failure.message});
 }
 
 TEST_CASE("side chat: a mode that was not saved shows its error") {
@@ -287,7 +289,11 @@ TEST_CASE("side chat: a stalled agent shows STALLED with Restart until it speaks
     REQUIRE(n);
     CHECK(n->text == "STALLED");
     CHECK(n->detail == "acp.stalled");
+    // The stub holds its normal reply until it receives session/cancel.
+    chat.cancel();
     REQUIRE(pump_until(chat, [&] { return turn_over(chat); }));
+    REQUIRE(find(chat, K::agent));
+    CHECK(find(chat, K::agent)->text == "Back.");
     CHECK_FALSE(chat.stalled());
     CHECK(chat.items().back().text == "DONE");
     CHECK(chat.header_actions().empty());

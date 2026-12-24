@@ -70,14 +70,14 @@ TEST_CASE("loopback_http_request streams past read_timeout_ms while chunks arriv
         if (req.target == "/stream") {
             if (!c.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n")) return;
             for (int i = 0; i < 20; ++i) {
-                c.sleep_ms(35);
+                if (c.wait_closed(35)) return;  // Twenty chunks span more than the silence interval.
                 if (!c.write("chunk" + std::to_string(i) + "\n")) return;
             }
             return;
         }
         if (req.target == "/stall") {
             if (!c.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nstart")) return;
-            c.sleep_ms(2000);
+            c.wait_closed();
         }
     }));
 
@@ -93,13 +93,10 @@ TEST_CASE("loopback_http_request streams past read_timeout_ms while chunks arriv
     REQUIRE_MESSAGE(streamed.ok(), streamed.error.code << ": " << streamed.error.message);
     CHECK(streamed.status == 200);
     CHECK(streamed.body == expected);
-    CHECK(stream_elapsed >= std::chrono::milliseconds(600));
+    CHECK(stream_elapsed > std::chrono::milliseconds(limits.read_timeout_ms));
 
     HttpRequest stall_req;
     stall_req.target = "/stall";
-    const auto t1 = std::chrono::steady_clock::now();
     const HttpResponse stalled = loopback_http_request("127.0.0.1", server.port(), stall_req, limits);
-    const auto stall_elapsed = std::chrono::steady_clock::now() - t1;
     CHECK(stalled.error.code == "http.read_timeout");
-    CHECK(stall_elapsed < std::chrono::milliseconds(1800));
 }

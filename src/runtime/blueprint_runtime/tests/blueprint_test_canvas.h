@@ -3,7 +3,7 @@
 // that do not depend on exact pixels: colours present in a region, their
 // centroid, and lines of text.
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
-#include "protocol/env_gen.h"
+#include "../../../../tests/support/gpu_skip.h"
 
 #include <doctest/doctest.h>
 
@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -35,26 +34,20 @@ inline void reset_canvas() {
     if (detail::canvas_tried) detail::canvas_owner().reset();
 }
 
-// One canvas per test process, made on first use; null without a GPU.
+// One canvas per test process, made on first use. Without one, each call counts its case as skipped
+// for want of a GPU, or fails it when CALIPER_REQUIRE_GPU=1. The case then returns.
 inline caliper_host::BlueprintOffscreen* canvas() {
+    static std::string why;
     auto& c = detail::canvas_owner();
     if (!detail::canvas_tried) {
         detail::canvas_tried = true;
-        std::string why;
         c = caliper_host::BlueprintOffscreen::create(640, 400, 1.0f, &why);
         if (c) {
             std::printf("[blueprint] renderer: %s\n", c->renderer_name());
             std::fflush(stdout);
-        } else {
-            std::printf("[blueprint] skipped: no offscreen canvas (%s)\n", why.c_str());
-            std::fflush(stdout);
-            const char* req = std::getenv(caliper_env::kRequireGpu);
-            if (req && std::strcmp(req, "1") == 0) {
-                FAIL(caliper_env::kRequireGpu << "=1 but no offscreen canvas: " << why);
-            }
-            MESSAGE("skipped: no offscreen canvas (" << why << ")");
         }
     }
+    if (!c) CALIPER_NOTE_NO_GPU("no offscreen canvas: " << why);
     return c.get();
 }
 

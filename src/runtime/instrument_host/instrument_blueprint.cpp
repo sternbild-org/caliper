@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/instrument_host/instrument_blueprint.h"
 #include <core/blueprint/format.h>
 #include <filesystem>
@@ -56,7 +57,7 @@ BlueprintFile read_blueprint_file(const std::string& blueprint_path, const bluep
     blueprint::ParseResult parsed = blueprint::parse_toml(text);
     std::vector<blueprint::Diagnostic> found;
     if (parsed.ok()) {
-        blueprint::ValidationReport report = blueprint::validate(parsed.blueprint, resolver);
+        blueprint::ValidationReport report = blueprint::validate(caliper_ui::luau_checks(), parsed.blueprint, resolver);
         blueprint::locate(report.diagnostics, parsed.positions);
         found = std::move(report.diagnostics);
         out.sources = std::move(report.sources);

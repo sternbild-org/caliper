@@ -1,29 +1,4 @@
-// Tests of the widget agent's context bundle: each kind of target over the
-// workspace of the dashboard fixture (its Parquet table, its safetensors
-// tensor and dashboard.blueprint.toml open), a preview read as the model sees it,
-// refused targets, the budgets (a huge table sample cut to its part's bound,
-// the render dropped before the blueprint's text, the target never cut), hostile
-// content kept inside its data block, and the scope rule: embedded from the
-// same file caliper-agent reads, generic about the table, and equal to the
-// sidecar's derivation when a Python interpreter is configured.
-#include <core/session/context_bundle.h>
-#include <core/session/session.h>
-
-#include <core/platform/subprocess.h>
-#include <core/commands/command_table.h>
-#include <core/blueprint/format.h>
-
-#include <doctest/doctest.h>
-
-#include <algorithm>
-#include <cctype>
-
-#include "core/session/tests/helpers.h"
-#include "core/session/tests/parquet_writer.h"
-
-using namespace caliper_builder;
-using namespace session_test;
-using nlohmann::json;
+#include "core/session/tests/context_bundle_fixture.h"
 
 namespace {
 
@@ -110,7 +85,20 @@ TEST_CASE("a panel's bundle holds its fragment, its sources' entries and samples
     ContextBundleOptions options;
     options.preview = "widget-curves";
     ok(*d.s, "preview.begin", {{"id", "widget-curves"}, {"panel", "curves"}});
-    const ContextBundle b = build_context_bundle(*d.s, panel_target("curves"), options);
+    auto& queue = d.s->queue();
+    queue.bind_to_current_thread([](auto) { return true; });
+    auto receive = [&] {
+        auto read = read_context_bundle(*d.s, panel_target("curves"), options);
+        REQUIRE_FALSE(read());
+        std::optional<ContextBundle> result;
+        while (!result) {
+            queue.wait_for_work();
+            queue.drain();
+            result = read();
+        }
+        return std::move(*result);
+    };
+    const ContextBundle b = receive();
     REQUIRE_MESSAGE(b.error.ok(), b.error.message);
     CHECK(b.cuts.empty());
     CHECK_FALSE(b.over_budget);
@@ -159,7 +147,7 @@ TEST_CASE("a panel's bundle holds its fragment, its sources' entries and samples
     // embedded context off, the parts are text blocks.
     options.vision = false;
     options.embedded_context = false;
-    const ContextBundle blind = build_context_bundle(*d.s, panel_target("curves"), options);
+    const ContextBundle blind = receive();
     REQUIRE(blind.error.ok());
     CHECK_FALSE(blind.has_image);
     CHECK_FALSE(has(blind.scope, "panel.render"));
@@ -229,9 +217,18 @@ TEST_CASE("a selection, a dropped file and a property each get their parts and t
     const json property = data_of(part(p, "property"));
     CHECK(property["value"] == "magma");
     CHECK(property["command"] == "panel.patch");
-    const json values = property["schema"].value("enum", json::array());
+    const auto& choices = property.at("schema").at("anyOf");
+    const auto colors = std::find_if(choices.begin(), choices.end(),
+                                     [](const json& form) { return form.at("type") == "string"; });
+    REQUIRE(colors != choices.end());
+    const json values = colors->at("enum");
     CHECK(std::find(values.begin(), values.end(), "rdbu") != values.end());
     CHECK(p.scope == std::vector<std::string>{"catalog.describe", "blueprint.get", "panel.patch"});
+    prop.path = "bind.x.control";
+    const auto nested = build_context_bundle(*d.s, prop);
+    REQUIRE(nested.error.ok());
+    const auto field = data_of(part(nested, "property"));
+    CHECK(field["schema"].is_object());
     CHECK(!part(p, "blueprint", "attention").empty());
 
     WidgetTarget src_prop;
@@ -437,42 +434,3 @@ TEST_CASE("the scope rule is the file caliper-agent reads, applied to the table 
     CHECK_FALSE(has(changed, "panel.render"));
     CHECK(has(changed, "panel.remove"));
 }
-
-#ifndef _WIN32
-TEST_CASE("the app and the sidecar derive the same scope for every kind of target") {
-    const std::string python = CALIPER_BUILDER_TEST_PYTHON;
-    if (python.empty()) {
-        MESSAGE("skipped: CALIPER_BUILDER_TEST_PYTHON names no interpreter for caliper-agent");
-        return;
-    }
-    const std::string builder = CALIPER_TEST_SOURCE_ROOT;
-    const std::string python_src = (fs::path(builder) / "sdk" / "python").string();
-    const std::string code =
-        "import json, sys\n"
-        "sys.path.insert(0, sys.argv[2])\n"
-        "from caliper.agent.tools import load_command_table\n"
-        "from caliper.agent.inline_chat import ScopeRule\n"
-        "commands = load_command_table(sys.argv[1] + '/src/core/commands/command_table.json')\n"
-        "rule = ScopeRule.load(sys.argv[1] + '/src/core/commands/inline_chat_scopes.json')\n"
-        "print(json.dumps({k + ('' if v else ':blind'): rule.scope(k, commands, vision=v)\n"
-        "                  for k in sorted(rule.targets) for v in (True, False)}))\n";
-    acp::SpawnOptions spawn;
-    spawn.argv = {python, "-I", "-c", code, builder, python_src};
-    spawn.env = {{"PYTHONDONTWRITEBYTECODE", "1"}, {"PYTHONPATH", python_src}};
-    const acp::RunResult run = acp::run_process(spawn, {});
-    INFO(run.err);
-    REQUIRE(run.error.ok());
-    REQUIRE(run.status.success());
-    const json python_scopes = json::parse(run.out, nullptr, false);
-    REQUIRE(python_scopes.is_object());
-    CHECK(python_scopes.size() == 10);
-    for (const auto& item : python_scopes.items()) {
-        const std::string key = item.key();
-        const json& names = item.value();
-        CAPTURE(key);
-        const bool blind = key.find(":blind") != std::string::npos;
-        const std::string k = key.substr(0, key.find(':'));
-        CHECK(json(widget_tool_scope(command_table(), k, !blind)) == names);
-    }
-}
-#endif

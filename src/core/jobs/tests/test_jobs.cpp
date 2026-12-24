@@ -126,8 +126,10 @@ TEST_CASE("jobs: runs to completion, progress reported") {
 TEST_CASE("jobs: worker observes cancel before completion" * doctest::test_suite("nightly")) {
     struct State {
         Event ready, release;
-        bool cancelled_before_request = false;
-        bool cancelled_after_request = false;
+        // The controller reads these results after the worker exits. Publish
+        // each value directly because the promise is set before the callback starts.
+        std::atomic<bool> cancelled_before_request{false};
+        std::atomic<bool> cancelled_after_request{false};
     } state;
     auto fn = [](void* user, const CaliperJobControl* ctl) {
         auto& s = *static_cast<State*>(user);
@@ -146,16 +148,16 @@ TEST_CASE("jobs: worker observes cancel before completion" * doctest::test_suite
     js.request_cancel(id);
     state.release.signal();
     job.wait();
-    CHECK_FALSE(state.cancelled_before_request);
+    CHECK_FALSE(state.cancelled_before_request.load());
     CHECK(was_running);
-    CHECK(state.cancelled_after_request);
+    CHECK(state.cancelled_after_request.load());
     CHECK_FALSE(js.is_running(id));
 }
 
 TEST_CASE("jobs: progress + message visible in views") {
     struct State {
         Event published, release;
-        bool cancelled = false;
+        std::atomic<bool> cancelled{false};
     } state;
     auto fn = [](void* user, const CaliperJobControl* ctl) {
         auto& s = *static_cast<State*>(user);
@@ -186,7 +188,7 @@ TEST_CASE("jobs: progress + message visible in views") {
             CHECK(v.running);
         }
     CHECK(found);
-    CHECK(state.cancelled);
+    CHECK(state.cancelled.load());
 }
 
 TEST_CASE("jobs: unknown id is inert") {

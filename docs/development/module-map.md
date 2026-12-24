@@ -24,17 +24,17 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 | Folder | CMake Targets | Role |
 |---|---|---|
-| `src/protocol/base/` | `caliper_app_paths`, `caliper_thread_role` | App paths, hashes and the thread role |
-| `src/protocol/net/` | `caliper_net` | Caliper Net codecs, WebSocket client and hub |
+| `src/protocol/base/` | `caliper_app_paths`, `caliper_sha256`, `caliper_thread_role` | App paths, hashes and the thread role |
+| `src/protocol/net/` | `caliper_wire`, `caliper_sender`, `caliper_net` | Caliper Net codecs, WebSocket client and hub |
 | `src/compute/device/` | `caliper_device` | Device registry, external memory and `host`, `metal` and `cuda` adapters |
 | `src/compute/gfx/` | `caliper_gfx`, `caliper_view_layer` | Graphics interface and backend implementations |
 | `src/compute/live/` | `caliper_live_posix` | Shared memory client and session reader |
 | `src/compute/producer/` | `caliper_producer` | GPU programs in the producer process |
-| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_host_lib` | Jobs, data stores and crash guard |
+| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard` | Jobs, data stores and crash guard |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
-| `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_blueprint_runtime`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
+| `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
 | `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
-| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
+| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
 | `src/runtime/live/` | `libcaliper`, `caliper-viewer` | Live sources, views and Caliper Viewer |
@@ -44,7 +44,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout and shared marks |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
-| `src/cli/` | `caliper_cli_setup`, `caliper` | Command line, setup and demos |
+| `src/cli/` | `caliper_cli_setup`, `caliper_cli` | Command line, setup and demos |
 | `src/app/application/` | `caliper` | Class declaration, method definitions and shared helpers for `CaliperApp` |
 | `src/app/alive/`, `src/app/api/` | `caliper_alive`, `caliper_api`, `caliper_api_session` | Connection state, tokens, commands and snapshots |
 | `src/app/chat/` | `caliper_side_chat` | Conversation data and agent presence input |
@@ -97,6 +97,9 @@ The patch commands accept no `x` key. Thus a node drag writes the positions into
 
 ### Caliper CLI
 
+`src/cli/cli_commands.cpp` reads the compiled command rows for the verbs and help.
+It uses the loopback client in `src/agent/mcp/` to send each command and read its events.
+
 `src/cli/cli.h` parses the arguments and declares the commands. `src/cli/cli.cpp` dispatches the commands and implements instrument operations, reports and the hub. Build, setup and demo commands keep their own source files.
 
 ### UI Piece Runtime
@@ -111,18 +114,18 @@ In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The se
 
 The files in `src/core/session/` implement `Session` and its command handlers. `session.cpp` handles lifecycle and journal replay, `session_catalog.cpp` handles catalog and loader commands, and `session_blueprint.cpp` handles open-blueprint and `panel.data` commands. `session_preview.cpp` handles review and stacked previews, while `session_permissions.cpp` handles approvals and policy files. Dedicated handler files cover interventions (`intervene_commands.cpp`), run controls (`run_commands.cpp`), hosted runs (`runner_commands.cpp`), and browser blueprint reads (`panel_data_viewer.cpp`). Additional handler files cover pieces (`piece_commands.cpp`), GPU programs (`program_commands.cpp`), resources (`resource_commands.cpp`), annotations, cameras, cursors, entities, selection, and state.
 
-The file `src/core/commands/command_table.cpp` defines the typed commands. The executable `caliper-builder-command-table` writes `src/core/commands/command_table.json`. [Caliper MCP Commands](../reference/mcp-commands.md) documents every agent-visible command derived from that table.
+The command table in `registry/commands.toml` defines the typed commands. `tools/registry.py` generates the C++ rows in `src/core/commands/command_rows.gen.h` and the JSON table in `src/core/commands/command_table.json`. It also generates the Caliper Py bindings, the Caliper JS types and [Caliper MCP Commands](../reference/mcp-commands.md).
 
 The library in `src/compute/programs/library/` holds shared WGSL modules in `lib/` and built-in pieces in `pieces/`. The modules are `camera`, `colormap`, `easing` and `pick`. Each piece version has a `piece.toml` manifest. The native and WebAssembly builds use `src/compute/programs/programs_text.cmake` for the library.
 
 | Module | Header | Targets | Role |
 |---|---|---|---|
 | `src/core/blueprint/` | `blueprint.h` | `caliper_builder_blueprint` | Blueprint format 4, TOML and JSON codecs, schemas, validators |
-| `src/compute/programs/` | `program.h` | `caliper_builder_programs` | WGSL sandbox, reflection, library modules and pieces |
+| `src/compute/programs/` | `program.h` | `caliper_programs` | WGSL sandbox, reflection, library modules and pieces |
 | `src/core/text/` | `bound_text.h` | `caliper_builder_text` | Bound text templates (`bound_text.cpp`) |
 | `src/core/operators/` | `operators.h` | `caliper_builder_operators` | Built-in WGSL compute operators (`path.wgsl`, `surface.wgsl`) |
 | `src/core/catalog/` | `catalog.h` | `caliper_builder_catalog` | Source catalog entries, memory providers, tensor samples |
-| `src/core/commands/` | `command_table.h` | `caliper_builder_commands`, `caliper-builder-command-table` | Registry, schema checks, command table, history, queue |
+| `src/core/commands/` | `command_table.h` | `caliper_builder_commands` | Registry, schema checks, command table, history, queue |
 | `src/core/loaders/` | `loader.h` | `caliper_builder_loaders` | DuckDB tabular, native tensor/media, Python subprocess loaders |
 | `src/agent/acp/` | `acp_client.h` | `caliper_builder_acp`, `caliper-acp-harness` | ACP v1 `AcpClient`, JSON-RPC, subprocess wrapper |
 | `src/core/session/` | `session.h` | `caliper_builder_session`, `caliper_builder_session_host`, `caliper-builder-host` | Workspace `Session`, resolver, event ring, command handlers |
@@ -147,7 +150,7 @@ Python modules in `sdk/python/caliper/` split protocol and runtime logic into fo
 
 The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels.
 
-`_memory.py` checks memory use and system memory pressure. For hosted models other than `tiny-lm`, `_hosted_resources.py` checks the budget before it calls `load_backend()`. [Memory Checks](model-family-addition.md#memory-checks) describes the checks at each load stage.
+`_memory.py` checks memory use. For hosted models other than `tiny-lm`, `_hosted_resources.py` checks the budget before it calls `load_backend()`. [Memory Checks](model-family-addition.md#memory-checks) describes the checks at each load stage.
 
 Hosted interpretability RPC and interactive inference runs live in the final eight modules of `sdk/python/caliper/interp/`. `_service.py` owns the step-boundary `InterpretationService` queue. `_entry.py` serves as the native managed-run entry point into `_hosted.py` (`HostedInference`). Three helper modules handle resources (`_hosted_resources.py`), RPC dispatch (`_hosted_service.py`), and selection or slider clamps (`_hosted_controls.py`). Two final helpers handle circuit presets (`_hosted_presets.py`) and progress status parameters (`_hosted_progress.py`).
 

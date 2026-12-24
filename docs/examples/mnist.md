@@ -29,7 +29,9 @@ This Caliper Web replay loads `examples/mnist/recording/recording.calrec`, a ful
 
 MNIST ships in Caliper App under `examples/mnist/`.
 On Home, select **Projects**, then **Launch MNIST**.
-Caliper opens Class Separation and starts the stock training script.
+Caliper opens Class Separation, and no run starts. The run bar shows **Run Not Started**.
+Select **Run** in the page bar to start the stock training script. The run bar then shows the state of the run, and the views fill with live data.
+If the script fails, the run bar and the views without data show **Run Failed**. The run bar of Caliper App gives the last line of the script output and the location of the output log in the workspace. The views and Caliper Web say how the script ended instead of that line. Correct the cause, and then select **Run Again**.
 When the `examples` Python feature is absent, Caliper offers its installation through `caliper setup examples`.
 
 Home shows one question for each instrument. The instrument shows its question and a short instruction while it waits for data.
@@ -49,7 +51,7 @@ The demo stores instrument blueprints in `examples/mnist/instruments/` and share
 
 In an empty **Chat** with an agent selected, select a starter question to fill the draft. Select **Send** when the draft is ready.
 
-After the run finishes, select **Run Again** in the instrument header. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The instrument shows a guide while it waits for the new run to connect.
+After the run finishes, the control in the page bar shows **Run Again**. Select it to start another run. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The instrument shows a guide while it waits for the new run to connect.
 
 ![The Run Again button at the end of the MNIST run.](../assets/readme/mnist-run-again.webp)
 
@@ -210,7 +212,7 @@ In a held or read-only view, **Square** shows the size from the displayed result
 
 ## Decision Boundary
 
-**Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`) selects two digits from the 80-digit probe bank with `morph_digit_selector@3` and the WGSL programs `probe_digit_bank` and `probe_digit_meta`. The `morph_boundary_stage@5` piece blends the digits. It estimates each class crossing by interpolating the logit difference between adjacent samples with different predictions.
+**Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`) selects two digits from the 80-digit probe bank with `morph_digit_selector@3` and the WGSL programs `probe_digit_bank` and `probe_digit_meta`. The `morph_boundary_stage@6` piece blends the digits. It estimates each class crossing by interpolating the logit difference between adjacent samples with different predictions.
 
 The linear mode uses the input interpolation formula from mixup, `x = lambda * x_i + (1 - lambda) * x_j`, with `lambda = 1 - alpha`. [Zhang, Cisse, Dauphin, and Lopez-Paz, ICLR 2018](https://arxiv.org/abs/1710.09412)
 The sharp mode multiplies the linear blend by `1 + 0.55 * 4 * alpha * (1 - alpha)`. It clips the result to the pixel range.
@@ -286,14 +288,14 @@ Run `tests/acceptance/agent_instrument.py` to build a live analysis instrument a
 python tests/acceptance/agent_instrument.py
 ```
 
-The script launches a hidden Caliper App instance and starts `sdk/python/caliper/examples/mnist.py` as a managed run. Through Caliper MCP, it creates four live components:
+The script starts a hidden Caliper App and a managed run of the MNIST example. The launcher in `tests/acceptance/agent_mnist.py` adds a switch for weight updates. The script uses Caliper MCP to create four live components.
 
 1. A row-normalized `10x10` confusion matrix on the GPU built from a WGSL compute program and a `heatmap` panel.
 2. A paginated `image_grid@1` misclassified-digit grid inside a `scene` panel wired to a `page` state slider.
 3. A live `accuracy` chart of training batches in a `series` panel.
-4. A toggle control bound to the `conv1#3` intervention point on a first-layer filter from `caliper.watch`.
+4. A pause button and a page slider for the grid.
 
-After 80 training steps, the script pauses the run and captures the baseline instrument. It then ablates `conv1#3` or another candidate filter, checks that per-digit accuracy changes, records misclassified tiles, and captures the second frame. Finally, it clears the intervention and verifies that per-digit accuracy recovers toward baseline.
+After at least 80 training steps, the script pauses the run and turns off weight updates. It captures the baseline and ablates `conv1#3` or the next candidate that changes per-digit accuracy. The run advances until both GPU programs show the probe results. The script captures the second frame and clears the intervention. Each digit must then have the same accuracy as at the baseline.
 
 ## Visual Signals
 
@@ -316,7 +318,7 @@ During the agent intervention, watch the confusion matrix diagonal and off-diago
 | `class_projection` | `mnist_class_axes@8` (`ui`) | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
 | `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
 | Stroke Evidence | `digit_draw_pad@6`, `conv_layer_maps@4`, `pool_and_channel_detail@4`, `dense_layer_response@4`, `stroke_evidence@3` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
-| Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@3`, `morph_boundary_stage@5` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
+| Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@3`, `morph_boundary_stage@6` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
 
 ## Model and Training Views
 

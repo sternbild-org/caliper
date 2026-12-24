@@ -12,7 +12,7 @@
 #include "protocol/env_gen.h"
 #include "gpu/colormaps/colormap_keys.h"
 #include "../support/shaders/colormap_cases.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "gpu/colormaps/colormap_ref.h"
 
 #include <algorithm>
 #include <atomic>
@@ -24,9 +24,7 @@
 #include <thread>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <unistd.h>   // getloadavg; the load is reported as 0 on Windows
-#endif
+#include "platform/system_load.h"
 
 using namespace caliper_gfx;
 
@@ -76,12 +74,9 @@ int main() {
     size_t range_count = ranges.size();
     if (const char* n = std::getenv(caliper_env::kExhaustiveRanges))
         range_count = size_t(std::max(1, std::min(int(ranges.size()), std::atoi(n))));
-    double load[3] = {};
-#if !defined(_WIN32)
-    getloadavg(load, 3);
-#endif
+    const double initial_load = caliper_test::system_load();
     std::printf("caliper_colormap_exhaustive: all 2^32 inputs per range, %d threads, load %.2f at the start\n", threads,
-                load[0]);
+                initial_load);
     std::fflush(stdout);
     const auto all = std::chrono::steady_clock::now();
     int failed = 0;
@@ -128,11 +123,8 @@ int main() {
         std::printf("FAILED: only %zu of %zu ranges ran (%s)\n", range_count, ranges.size(), caliper_env::kExhaustiveRanges);
         failed = 1;
     }
-#if !defined(_WIN32)
-    getloadavg(load, 3);
-#endif
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - all).count();
     std::printf("%s: %llu inputs over %zu ranges in %.1f s with %d threads, load %.2f at the end\n",
-                failed ? "FAILED" : "passed", (unsigned long long)total, range_count, s, threads, load[0]);
+                failed ? "FAILED" : "passed", (unsigned long long)total, range_count, s, threads, caliper_test::system_load());
     return failed ? 1 : 0;
 }

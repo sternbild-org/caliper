@@ -414,14 +414,10 @@ def render_colormaps_gen_ts(data: dict[str, Any]) -> str:
     rdbu_flat = [x for row in rdbu for x in row]
     names = [e["name"] for e in entries]
     sampled = [e for e in entries if e["kind"] == "lut256"]
-    untok = {u["name"]: u["rgba"] for u in data["theme"]["untokenized"]}
-    flat = untok["flat_point"][:3]
 
     lines = [
         f"// {GEN_BANNER}",
         "// All 16 built-in colormaps (ids 0 to 15), matching src/gpu/colormaps/colormap_tables.h.",
-        "",
-        "import type { Rgb } from './palette.gen.js';",
         "",
         "const f = Math.fround;",
         "",
@@ -479,9 +475,6 @@ def render_colormaps_gen_ts(data: dict[str, Any]) -> str:
         "  }",
         "  return out;",
         "}",
-        "",
-        "/** Default colour of points without per-item colour (sternbild::col::flat_point). */",
-        f"export const FLAT_POINT: Rgb = [{flat[0]}, {flat[1]}, {flat[2]}];",
         "",
         "export const BLUEPRINT_COLORMAP_NAMES = [",
         "  " + ", ".join(f"'{n}'" for n in names[:8]) + ",",

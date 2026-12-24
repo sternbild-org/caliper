@@ -1,0 +1,13 @@
+# The standalone builds and the in-tree example use the same host services.
+if(APPLE)
+    set(_mnist_host mac)
+else()
+    set(_mnist_host other)
+endif()
+if(WIN32)
+    set(_mnist_system win)
+else()
+    set(_mnist_system posix)
+endif()
+configure_file(platform/environment_${_mnist_system}.hpp mnist_environment.hpp COPYONLY)
+configure_file(platform/device_${_mnist_host}.hpp mnist_device.hpp COPYONLY)

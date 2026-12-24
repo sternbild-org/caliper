@@ -87,7 +87,7 @@ class _AudioClient:
 
     async def __aenter__(self):
         self.ws = await connect(
-            self.url, max_size=None, compression=None, ping_interval=None, close_timeout=1,
+            self.url, max_size=None, compression=None, ping_interval=None, close_timeout=None,
             open_timeout=None,
         ).__aenter__()
         try:

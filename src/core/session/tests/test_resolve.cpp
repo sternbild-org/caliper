@@ -2,6 +2,7 @@
 // chain of `from`, columns and tables of catalog tables and `sql` sources, the
 // table panel's columns option, the bounds on rows, cells and tensor sizes,
 // and the sources the session cannot read yet.
+#include "support/builder/format_checks.h"
 #include <core/session/history.h>
 #include <core/session/panel_data.h>
 #include <core/session/resolve.h>
@@ -41,7 +42,7 @@ struct Fixture {
         SessionOptions options;
         options.registry.check_results = true;
         options.resolve = limits;
-        auto opened = Session::open(ws, options);
+        auto opened = Session::open(caliper_test::format_checks, ws, options);
         REQUIRE(opened.error.ok());
         s = std::move(opened.session);
         ok(*s, "data.import", {{"paths", {"data/metrics.csv", "data/acts.safetensors"}}});

@@ -21,7 +21,7 @@ namespace {
 const std::vector<std::string>& interactive_commands() {
     static const std::vector<std::string> names = {
         "state.create",  "state.patch",   "state.remove",   "state.set",         "state.get",  "control.set",
-        "selection.set", "selection.get", "entity.set",     "entity.remove",     "annotation.set",
+        "annotation.pick", "selection.input", "selection.set", "selection.get", "entity.set",      "entity.remove", "annotation.set",
         "annotation.remove", "cursor.get", "cursor.set",    "cursor.step",       "camera.get", "camera.set",
         "camera.save"};
     return names;
@@ -29,7 +29,7 @@ const std::vector<std::string>& interactive_commands() {
 
 }  // namespace
 
-TEST_CASE("the eighteen interactive commands are in the table and reach their handlers") {
+TEST_CASE("the interactive commands are in the table and reach their handlers") {
     const std::string ws = fresh_dir("interactive-commands");
     auto s = open_session(ws);
     ok(*s, "blueprint.new");

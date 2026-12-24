@@ -11,30 +11,7 @@
 
 namespace caliper_builder {
 
-namespace {
-
 using session_detail::cut_utf8;
-
-CatalogListResult list_impl(LoaderStore& store, const CatalogFilter& filter) {
-    CatalogListResult out;
-    std::string kind;
-    if (filter.kind) {
-        if (*filter.kind != CatalogKind::table && *filter.kind != CatalogKind::tensor) return out;
-        kind = catalog_kind_name(*filter.kind);
-    }
-    const std::size_t limit = filter.limit == 0 ? CatalogSampleLimits::default_list : filter.limit;
-    const std::vector<LoadedSource> sources = store.sources(kind, filter.prefix, limit + 1);
-    for (const LoadedSource& s : sources) {
-        if (out.entries.size() >= limit) {
-            out.truncated = true;
-            break;
-        }
-        out.entries.push_back(LoaderCatalogProvider::entry_of(s));
-    }
-    return out;
-}
-
-}  // namespace
 
 std::string quote_sql_identifier(const std::string& name) {
     std::string out = "\"";
@@ -45,7 +22,22 @@ std::string quote_sql_identifier(const std::string& name) {
     return out + "\"";
 }
 
-LoaderCatalogProvider::LoaderCatalogProvider(LoaderStore& store) : store_(store) {}
+LoaderCatalog::LoaderCatalog(std::vector<LoaderRecord> records, std::vector<LoadedSource> sources) {
+    for (auto& record : records) {
+        auto parsed = parse_loader(record.recipe);
+        auto& got = loaders[record.id];
+        got.record = std::move(record);
+        got.error = std::move(parsed.error);
+        got.loader = std::move(parsed.loader);
+    }
+    for (const auto& source : sources) {
+        outputs[source.loader].push_back(source.id);
+        entries.emplace(source.id, LoaderCatalogProvider::entry_of(source));
+    }
+}
+
+LoaderCatalogProvider::LoaderCatalogProvider(LoaderStore& store)
+    : store_(store.read_handle()), catalog_(std::make_shared<const LoaderCatalog>(store.list(), store.sources())) {}
 
 CatalogEntry LoaderCatalogProvider::entry_of(const LoadedSource& s) {
     CatalogEntry e;
@@ -76,44 +68,44 @@ CatalogEntry LoaderCatalogProvider::entry_of(const LoadedSource& s) {
 }
 
 CatalogListResult LoaderCatalogProvider::list(const CatalogFilter& filter) {
-    try {
-        return list_impl(store_, filter);
-    } catch (const std::exception& ex) {
-        CatalogListResult out;
-        out.error = Error(caliper_codes::kCatalogProviderFailed, ex.what());
-        return out;
+    CatalogListResult out;
+    const auto current = snapshot();
+    const auto limit = filter.limit ? filter.limit : CatalogSampleLimits::default_list;
+    for (const auto& [id, entry] : current->entries) {
+        if (filter.kind && *filter.kind != entry.kind) continue;
+        if (entry.name.compare(0, filter.prefix.size(), filter.prefix)) continue;
+        if (out.entries.size() == limit) {
+            out.truncated = true;
+            break;
+        }
+        out.entries.push_back(entry);
     }
+    return out;
 }
 
 CatalogDescribeResult LoaderCatalogProvider::describe(const std::string& id) {
     CatalogDescribeResult out;
-    try {
-        LoaderStore::SourceGet got = store_.describe(id);
-        if (got.error) {
-            if (got.error.code != caliper_codes::kCatalogNotFound) out.error = got.error;
-            return out;
-        }
-        out.entry = entry_of(got.source);
-    } catch (const std::exception& ex) {
-        out.error = Error(caliper_codes::kCatalogProviderFailed, ex.what());
-    }
+    const auto current = snapshot();
+    const auto it = current->entries.find(id);
+    if (it != current->entries.end()) out.entry = it->second;
     return out;
 }
 
 CatalogSampleResult LoaderCatalogProvider::sample(const std::string& id, const CatalogSampleRequest& request) {
     CatalogSampleResult out;
     try {
-        LoaderStore::SourceGet got = store_.describe(id);
-        if (got.error) {
-            out.error = got.error;
+        const auto current = snapshot();
+        const auto it = current->entries.find(id);
+        if (it == current->entries.end()) {
+            out.error = Error(caliper_codes::kCatalogNotFound, "The source is no longer in the catalog.", "id");
             return out;
         }
-        const CatalogEntry entry = entry_of(got.source);
+        const auto& entry = it->second;
         CatalogSample& s = out.sample;
         s.id = id;
         s.kind = entry.kind;
         if (entry.kind == CatalogKind::table) {
-            QueryResult q = store_.query("SELECT * FROM " + quote_sql_identifier(got.source.name), request.limit, 10000);
+            QueryResult q = store_.query("SELECT * FROM " + quote_sql_identifier(entry.name), request.limit, 10000);
             if (q.error) {
                 out.error = Error(caliper_codes::kCatalogProviderFailed, q.error.message, "id");
                 return out;
@@ -156,6 +148,13 @@ CatalogSampleResult LoaderCatalogProvider::sample(const std::string& id, const C
 
 std::uint64_t LoaderCatalogProvider::revision() const { return revision_.load(); }
 
-void LoaderCatalogProvider::touch() { revision_.fetch_add(1); }
+std::shared_ptr<const LoaderCatalog> LoaderCatalogProvider::snapshot() const {
+    return std::atomic_load(&catalog_);
+}
+
+void LoaderCatalogProvider::publish(std::shared_ptr<const LoaderCatalog> catalog) {
+    std::atomic_store(&catalog_, std::move(catalog));
+    revision_.fetch_add(1);
+}
 
 }  // namespace caliper_builder

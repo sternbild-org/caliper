@@ -3,6 +3,7 @@
 #include "core/end.h"
 
 #include "protocol/base/app_paths.h"
+#include "protocol/platform/paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "core/runner/run_connection.h"
@@ -14,6 +15,7 @@
 #include <core/loaders/paths.h>
 #include <core/loaders/python_loader.h>
 #include <core/loaders/tensor.h>
+#include <core/platform/subprocess.h>
 
 #include <algorithm>
 #include <atomic>
@@ -848,11 +850,7 @@ cb::RunInterpreter runner_interpreter(const ModelRunner::Options& options, std::
         }
     }
     if (configured.empty()) {
-#ifdef _WIN32
-        const fs::path venv = fs::u8path(options.workspace) / ".venv" / "Scripts" / "python.exe";
-#else
-        const fs::path venv = fs::u8path(options.workspace) / ".venv" / "bin" / "python";
-#endif
+        const fs::path venv = fs::u8path(options.workspace) / ".venv" / caliper::platform::venv_python();
         std::error_code ec;
         if (!shipped && fs::exists(venv, ec)) return invocation_path(venv, "workspace");
         if (const std::string managed = caliper::managed_python_executable(); !managed.empty())
@@ -1442,8 +1440,14 @@ bool ModelRunner::wait_for(const std::function<bool(const std::vector<cb::RunEnt
         }
         // Without the lock: `done` may read the runner, such as its sources.
         if (done(entries)) return true;
+        if (timeout_ms < 0 && std::all_of(entries.begin(), entries.end(), [](const auto& run) {
+                return finished(run.state);
+            })) return false;
         std::unique_lock<std::mutex> lock(s.m);
-        if (!s.changed.wait_until(lock, until, [&] { return s.changes != seen; })) {
+        const auto changed = [&] { return s.changes != seen; };
+        if (timeout_ms < 0) {
+            s.changed.wait(lock, changed);
+        } else if (!s.changed.wait_until(lock, until, changed)) {
             lock.unlock();
             entries.clear();
             return done(list());
@@ -1604,8 +1608,22 @@ void ModelRunner::loop() {
                 // when the runner ended it after the limit. A script that ends on its
                 // own with another code during a stop failed, as without a stop.
                 const bool clean = (code == 0 || (r.entry.stopping && r.terminated_at.has_value())) && !r.entry.error;
-                if (!clean && !r.entry.error)
-                    r.entry.error = "The script ended with exit code " + std::to_string(code) + "; run.logs shows its output.";
+                if (!clean && !r.entry.error) {
+                    // ChildProcess gives a signal as its negative number.
+                    const std::string end =
+                        code < 0 ? "did not end by itself but by " +
+                                       cb::acp::ExitStatus{false, -1, static_cast<int>(-code)}.describe()
+                                 : "ended with exit code " + std::to_string(code);
+                    r.entry.exit_failure = "The script " + end;
+                    r.entry.error = r.entry.exit_failure + "; run.logs shows its output.";
+                    if (code > 0) {   // a signal ends a script at any line, thus its last line gives no reason
+                        const auto lines = tail_lines(r.output);
+                        const auto last = std::find_if(lines.rbegin(), lines.rend(), [](const std::string& line) {
+                            return line.find_first_not_of(" \t") != std::string::npos;
+                        });
+                        if (last != lines.rend()) r.entry.last_line = *last;
+                    }
+                }
                 set_state(r, clean ? "exited" : "failed");
                 for (const std::string& other : s.order) {   // forks that wait for its checkpoint
                     Run& f = *s.runs.at(other);

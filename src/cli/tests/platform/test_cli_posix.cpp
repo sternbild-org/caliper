@@ -1,0 +1,179 @@
+#include "commands/cli_support.h"
+#include "stdin_link.h"
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+// Not on Windows, which refuses serve before it runs: a Hub opens a socket
+// even when it fails before listening (caliper_net_tests in tests/CMakeLists.txt).
+TEST_CASE("cli: serve refuses a token file it cannot use, before it listens") {
+    TempDir t("serve-refuse");
+    CommandLine cl = parse({"serve", "--port", "0"});
+    cl.token_file = t.str("missing");
+    CliContext ctx;
+    std::ostringstream out, err;
+    CHECK(run_serve(cl, ctx, out, err) == 1);
+    CHECK(err.str().find("cannot read the token file") != std::string::npos);
+    std::ofstream(t.str("short")) << "too-short\n";
+    fs::permissions(t.str("short"), fs::perms::owner_read | fs::perms::owner_write);
+    cl.token_file = t.str("short");
+    std::ostringstream out2, err2;
+    CHECK(run_serve(cl, ctx, out2, err2) == 1);
+    CHECK(err2.str().find("does not start with a session token") != std::string::npos);
+    cl.token_file.clear();
+    cl.assets_dir = t.str("no-such-folder");
+    std::ostringstream out3, err3;
+    CHECK(run_serve(cl, ctx, out3, err3) == 1);
+    CHECK(err3.str().find("not a folder") != std::string::npos);
+    CHECK(out.str().empty());
+}
+namespace {
+
+// A client that says HELLO and collects what the hub sends.
+struct HubClient {
+    caliper_net::Client c;
+    std::vector<caliper_net::wire::Message> got;
+    bool open = false, closed = false;
+    uint16_t code = 0;
+    void poll() {
+        for (auto& e : c.poll(-1)) {
+            using T = caliper_net::Event::Type;
+            if (e.type == T::Open) open = true;
+            if (e.type == T::Closed) {
+                closed = true;
+                code = e.code;
+            }
+            if (e.type == T::Message) {
+                caliper_net::wire::Message m;
+                if (caliper_net::wire::decode(e.data.data(), e.data.size(), &m).ok()) got.push_back(m);
+            }
+        }
+    }
+    template <typename T>
+    const T* find() const {
+        for (const auto& m : got)
+            if (auto* p = std::get_if<T>(&m)) return p;
+        return nullptr;
+    }
+    bool until(const std::function<bool()>& f) {
+        while (!closed && !f()) poll();
+        return f();
+    }
+    void send(const caliper_net::wire::Message& m) {
+        std::vector<uint8_t> b;
+        REQUIRE(caliper_net::wire::encode(m, &b));
+        c.send(b.data(), b.size());
+    }
+};
+
+}  // namespace
+
+TEST_CASE("cli: --url stdin keeps the input out of startup errors") {
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    if (!exe || !*exe) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_url_stdin");
+        return;
+    }
+    TempDir t("url-stdin");
+    const std::string data = t.str("data");
+    const StdinLink request{exe, t.path, data};
+    request.check({"--url", "-", "--help"}, request.marker, 0, "usage: caliper");
+    request.check({"list", "--url=-"}, request.marker, 2, "--url applies only to starting the app and dev");
+    request.check({"--url=-", "--api-port", "0"}, request.marker, 2, "--api-port needs --api");
+    request.check({"dev", t.str("missing"), "--url=-"}, "", 1, "not a folder");
+    request.check_attachment();
+}
+
+TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and leaves nothing behind") {
+    namespace wire = caliper_net::wire;
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    if (!exe || !*exe) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_serve");
+        return;
+    }
+    TempDir t("serve-process");
+    const std::string token = "cli_serve_token-0123456789abcdef";
+    std::ofstream(t.str("token")) << token << "\n";
+    fs::permissions(t.str("token"), fs::perms::owner_read | fs::perms::owner_write);
+    const std::string hub_file = t.str("hub.json");
+
+    Proc p;
+    REQUIRE(p.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")}, {"CALIPER_HUB_FILE=" + hub_file}));
+    REQUIRE_MESSAGE(p.read_until("stop with Ctrl-C"), p.text);
+    // viewers   http://127.0.0.1:<port>/?token=<token>
+    const std::string tag = "viewers   http://127.0.0.1:";
+    const size_t at = p.text.find(tag);
+    REQUIRE(at != std::string::npos);
+    const int port = std::atoi(p.text.c_str() + at + tag.size());
+    REQUIRE(port > 0);
+    CHECK(p.text.find("http://127.0.0.1:" + std::to_string(port) + "/?token=" + token + "\n") != std::string::npos);
+    CHECK(p.text.find("producers ws://127.0.0.1:" + std::to_string(port) + "/v3/stream") != std::string::npos);
+    // The hub file: owner only, with the address and the token.
+    REQUIRE(fs::exists(hub_file));
+    CHECK((fs::status(hub_file).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+    std::ifstream hf(hub_file);
+    const std::string hub_text((std::istreambuf_iterator<char>(hf)), std::istreambuf_iterator<char>());
+    CHECK(hub_text.find("\"token\":\"" + token + "\"") != std::string::npos);
+    CHECK(hub_text.find("\"port\":" + std::to_string(port)) != std::string::npos);
+
+    const std::string url = "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token;
+    std::string err;
+    HubClient producer, viewer;
+    REQUIRE(producer.c.connect(url, &err));
+    REQUIRE(producer.until([&] { return producer.open; }));
+    wire::Hello ph;
+    ph.role = CALIPER_NET_ROLE_PRODUCER;
+    ph.session = wire::Identity{"cli-session", "train.py", 77, 1}.to_json();
+    producer.send(ph);
+    REQUIRE(producer.until([&] { return producer.find<wire::Welcome>() != nullptr; }));
+    CHECK(producer.find<wire::Welcome>()->role == CALIPER_NET_ROLE_HUB);
+    REQUIRE(viewer.c.connect(url, &err));
+    REQUIRE(viewer.until([&] { return viewer.open; }));
+    wire::Hello vh;
+    vh.role = CALIPER_NET_ROLE_VIEWER;
+    viewer.send(vh);
+    REQUIRE(viewer.until([&] {
+        auto* s = viewer.find<wire::Sessions>();
+        return s && s->list.size() == 1 && viewer.find<wire::Views>();
+    }));
+    CHECK(viewer.find<wire::Sessions>()->list[0].identity.id == "cli-session");
+    REQUIRE(p.read_until("session cli-session started"));
+
+    p.stop();
+    REQUIRE(viewer.until([&] { return viewer.closed; }));
+    REQUIRE(producer.until([&] { return producer.closed; }));
+    REQUIRE(viewer.find<wire::Bye>());
+    CHECK(viewer.find<wire::Bye>()->reason == CALIPER_NET_BYE_SHUTDOWN);
+    CHECK(viewer.code == CALIPER_NET_CLOSE_GOING_AWAY);
+    REQUIRE(producer.find<wire::Bye>());
+    CHECK(producer.code == CALIPER_NET_CLOSE_GOING_AWAY);
+    CHECK(p.wait() == 0);
+    CHECK(p.text.find("hub stopped") != std::string::npos);
+    CHECK(p.text.find(token, p.text.find("producers")) == std::string::npos);   // the log never repeats it
+
+    // Nothing left: no hub file, nothing listening on the port.
+    CHECK_FALSE(fs::exists(hub_file));
+    for (const auto& e : fs::directory_iterator(t.path))
+        CHECK_MESSAGE(e.path().filename() == "token", e.path().string());
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons((uint16_t)port);
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    CHECK(::connect(fd, (sockaddr*)&a, sizeof a) != 0);
+    ::close(fd);
+
+    // A token file other users can read is refused, and nothing is written.
+    fs::permissions(t.str("token"), fs::perms::owner_read | fs::perms::owner_write | fs::perms::others_read);
+    Proc q;
+    REQUIRE(q.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")}, {"CALIPER_HUB_FILE=" + hub_file}));
+    CHECK(q.wait() == 1);
+    CHECK(q.text.find("chmod 600") != std::string::npos);
+    CHECK_FALSE(fs::exists(hub_file));
+}

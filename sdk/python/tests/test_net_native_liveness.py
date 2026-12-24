@@ -10,6 +10,7 @@ import sys
 import threading
 
 import pytest
+from _platform import posix_processes
 
 from caliper import _controls, _wire as w
 
@@ -316,20 +317,20 @@ async def gil_probe_hub():
             if not done.done():
                 done.set_exception(exc)
 
-    async with serve(hub, "127.0.0.1", 0, ping_interval=None, close_timeout=1, open_timeout=None) as server:
+    async with serve(hub, "127.0.0.1", 0, ping_interval=None, close_timeout=None, open_timeout=None) as server:
         print(server.sockets[0].getsockname()[1], flush=True)
         await done
 
 
 async def gil_probe_viewer(url):
-    async with connect(url, ping_interval=None, close_timeout=1, open_timeout=None) as ws:
+    async with connect(url, ping_interval=None, close_timeout=None, open_timeout=None) as ws:
         await ws.send(w.encode(w.Hello("viewer", CAPS)))
         await receive(ws, w.Views)
         print("ready", flush=True)
         await gil_probe(ws)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="The GIL probe uses POSIX waitpid.")
+@pytest.mark.skipif(not posix_processes, reason="The GIL probe uses POSIX waitpid.")
 @pytest.mark.parametrize("upstream", [False, True], ids=["direct-viewer", "hub"])
 def test_native_heartbeats_do_not_need_the_gil(upstream):
     nio = nio_module.Server(-1 if upstream else 0, "t" * 32, json.dumps(IDENTITY), "{}", [], 4, 16,

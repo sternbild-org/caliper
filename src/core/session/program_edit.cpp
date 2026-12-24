@@ -112,10 +112,10 @@ Error verdict_error(const Verdict& v, const std::string& base) {
 
 // Validates the edited blueprint: the first error refuses the edit; otherwise the
 // warnings are kept, and an unchecked source adds program.not_checked.
-BlueprintEdit finish(blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result, bool checked,
+BlueprintEdit finish(const LuauChecks& checks, blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result, bool checked,
                 const std::string& source_path) {
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -232,7 +232,7 @@ Error add_inline_piece(blueprint::Blueprint& next, const json& args, json& item)
     return {};
 }
 
-BlueprintEdit program_create(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit program_create(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     json item = args;
     item.erase("dry_run");
     item.erase("inline");
@@ -257,10 +257,10 @@ BlueprintEdit program_create(const blueprint::Blueprint& s, const json& args, co
     next.programs.push_back(std::move(p));
     // The path is made before the call, which moves `next`.
     const std::string source_path = "program[" + std::to_string(next.programs.size() - 1) + "].wgsl";
-    return finish(std::move(next), resolver, json{{"id", id}}, checked, source_path);
+    return finish(checks, std::move(next), resolver, json{{"id", id}}, checked, source_path);
 }
 
-BlueprintEdit program_patch(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit program_patch(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const std::size_t index = program_index(s, id);
     if (index == s.programs.size())
@@ -290,27 +290,27 @@ BlueprintEdit program_patch(const blueprint::Blueprint& s, const json& args, con
     next.programs[index] = p;
     // An unchanged source needs no new warning.
     const bool same_source = s.programs[index].wgsl == p.wgsl;
-    return finish(std::move(next), resolver, json{{"program", program_result_json(p)}}, checked || same_source,
+    return finish(checks, std::move(next), resolver, json{{"program", program_result_json(p)}}, checked || same_source,
                   "program[" + std::to_string(index) + "].wgsl");
 }
 
-BlueprintEdit program_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit program_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const std::size_t index = program_index(s, id);
     if (index == s.programs.size())
         return refuse(fail(programs::kProgramNotFound, "The blueprint has no program " + id + ".", "args.id"));
     blueprint::Blueprint next = s;
     next.programs.erase(next.programs.begin() + static_cast<std::ptrdiff_t>(index));
-    return finish(std::move(next), resolver, json{{"id", id}}, true, "");
+    return finish(checks, std::move(next), resolver, json{{"id", id}}, true, "");
 }
 
 }  // namespace
 
-BlueprintEdit apply_program_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_program_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                             const blueprint::SourceResolver& resolver) {
-    if (name == "program.create") return program_create(blueprint, args, resolver);
-    if (name == "program.patch") return program_patch(blueprint, args, resolver);
-    if (name == "program.remove") return program_remove(blueprint, args, resolver);
+    if (name == "program.create") return program_create(checks, blueprint, args, resolver);
+    if (name == "program.patch") return program_patch(checks, blueprint, args, resolver);
+    if (name == "program.remove") return program_remove(checks, blueprint, args, resolver);
     return refuse(fail(caliper_codes::kCommandUnknown, "This is not a command that edits the blueprint's programs.",
                        std::string(name)));
 }

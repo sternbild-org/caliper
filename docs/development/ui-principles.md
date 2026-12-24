@@ -28,6 +28,15 @@ These rules apply to the text of the interface. [Documentation](code-conventions
 - **Different questions get different tabs** and not more panes.
 - **Caliper App chrome takes its own space.** The page bar, the status bar and the jobs tray are strips at the window edges. The panes fill only the space the strips leave. Nothing the app shows covers a pane unless the user opens it, as with a popup. A strip that comes and goes waits a moment before it takes its space and before it gives the space back, so the panes do not jump.
 
+## Window Regions
+
+An instrument or live page has bars around its panels. Each bar has one purpose, and a new item goes into the bar with its purpose.
+
+- **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. It also holds the name of the page when no tab names it. It shows no reading of the run, the data or the agent.
+- **Tab row.** It holds the instruments of the project and the choice between them. It holds no control of the run.
+- **Run bar.** It holds the state of the run, its last readings and its controls.
+- **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
+
 ## Behavior
 
 - **Open quietly.** Nothing plays or animates until the user picks something to look at.

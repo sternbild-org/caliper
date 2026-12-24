@@ -27,7 +27,8 @@ import time
 
 import numpy as np
 
-from agent_instrument import Fail, Mcp, ROOT, Session, Skip
+from agent_instrument import Fail, Mcp, ROOT, Session
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from mnist_exemplars import decode_values
 from process_end import end_processes
@@ -206,6 +207,7 @@ class AppHarness:
             if time.monotonic() > deadline:
                 raise Fail(f"timed out waiting for {api_file}:\n{self.app_log.read_text()[-1600:]}")
             time.sleep(0.05)
+        check_renderer(self.app_log.read_text(errors="replace"), Fail)
         self.mcp = Mcp([mcp_exe, "--api-file", str(api_file)], self.env)
         self.mcp.request("server/discover", {})
         self.session = Session(self.mcp, self.approvals, self.captures, self.transcript)
@@ -297,7 +299,7 @@ def drive(args: argparse.Namespace) -> dict:
     mcp_exe = args.mcp or find_built("caliper-mcp")
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{label} binary is not built")
+            raise Fail(f"{label} binary is not built")
 
     base_env = {
         k: v for k, v in os.environ.items()
@@ -305,22 +307,10 @@ def drive(args: argparse.Namespace) -> dict:
         and not k.startswith("CALIPER_RUN_")
     }
     base_env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
-    pre = subprocess.run(
-        [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=base_env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=base_env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    check_gpu(args.python, base_env, Fail)
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
     base_env[CALIPER_RUN_PYTHON] = args.python
     base_env[CALIPER_MNIST_DATA_DIR] = str(data_dir)
 
@@ -430,7 +420,7 @@ def main() -> int:
     t0 = time.monotonic()
     try:
         drive(args)
-    except Skip as exc:
+    except NoGpu as exc:
         print(f"caliper_chart_history_acceptance skipped: {exc}", flush=True)
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (SKIP_CODE if args.ctest else 2)
     except Fail as exc:

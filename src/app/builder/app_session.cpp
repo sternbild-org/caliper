@@ -1,10 +1,10 @@
+#include "protocol/platform/process.h"
 // The builder session in the app (app_session.h).
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
-
-#include "compute/gfx/backend_caches.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
@@ -18,6 +18,9 @@
 #include <core/workspace/workspace_files.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
+#include <core/session/frame_snapshot.h>
+#include <core/session/page_snapshot.h>
+#include <core/session/shown_panel.h>
 
 #include "caliper/live_net.h"   // the ops and run states of wire protocol 3.1
 #include "runtime/live/live_attach.h"     // RunLink, Controls
@@ -50,11 +53,7 @@ namespace {
 
 // `path` with the home folder written as "~", as the Activity pane shows paths.
 std::string shown_path(const std::string& path) {
-#ifdef _WIN32
-    const char* home = std::getenv("USERPROFILE");
-#else
-    const char* home = std::getenv("HOME");
-#endif
+    const char* home = std::getenv(caliper::platform::home_variable());
     if (!home || !*home) return path;
     std::string h = home;
     while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) h.pop_back();
@@ -545,16 +544,6 @@ struct AppSession::Impl {
         std::string event, object, detail;
     };
 
-    Impl() : pressure_monitor(std::make_unique<MemoryPressureMonitor>()) {
-        pressure_sub_id = pressure_monitor->subscribe([this](MemoryPressureLevel level) {
-            on_memory_pressure(level);
-        });
-    }
-
-    ~Impl() {
-        stop_pressure_monitor();
-    }
-
     // SessionHost for the session, alive while the session holds it.
     struct HostBinding final : cb::SessionHost {
         Impl* im;
@@ -621,7 +610,6 @@ struct AppSession::Impl {
     std::thread open_worker;   // The single workspace open without a host job system.
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
-    std::vector<MemoryPressureLevel> opening_pressure;  // under m until adoption
     std::atomic<cb::ModelRunner*> runner{nullptr};   // the session's model runner from its adoption until close()
     std::atomic<cb::ProgramHost*> program_host{nullptr};   // the hosts of GPU programs and draw halves, likewise
     std::atomic<cb::DrawStatusHost*> draw_host{nullptr};
@@ -647,6 +635,7 @@ struct AppSession::Impl {
     Capture cap = Capture::none;
     uint32_t cap_w = 0, cap_h = 0;
     std::vector<uint8_t> cap_px;
+    std::vector<std::string> cap_unsettled;
     std::string cap_why;
 
     std::mutex renderer_m;
@@ -657,23 +646,6 @@ struct AppSession::Impl {
     std::atomic<bool> script_on{false};
 
     std::mutex err_m;
-    std::mutex pressure_mu;
-    std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
-    uint64_t pressure_sub_id = 0;
-
-    void stop_pressure_monitor() {
-        std::unique_ptr<MemoryPressureMonitor> mon;
-        {
-            std::lock_guard<std::mutex> lock(pressure_mu);
-            if (pressure_monitor && pressure_sub_id != 0) {
-                pressure_monitor->unsubscribe(pressure_sub_id);
-                pressure_sub_id = 0;
-            }
-            mon = std::move(pressure_monitor);
-        }
-        mon.reset();
-    }
-
     void queue_activity_log(std::string event, std::string object, std::string detail) {
         std::lock_guard<std::mutex> lock(lines_m);
         activity_logs.push_back({std::move(event), std::move(object), std::move(detail)});
@@ -690,59 +662,6 @@ struct AppSession::Impl {
             im->cv.notify_all();
         }
     };
-
-    void on_memory_pressure(MemoryPressureLevel level) {
-        std::lock_guard<std::mutex> lock(m);
-        if (state == State::closed) return;
-        // The monitor can run on any thread. Submit while the session is still attached.
-        if (state == State::ready) {
-            post_pressure(*session, level);
-        } else {
-            // Until adoption the workspace has no queue. Preserve transitions in order.
-            opening_pressure.push_back(level);
-        }
-    }
-
-    void post_pressure(cb::Session& s, MemoryPressureLevel level) {
-        s.queue().post_reply([this, &s, level] { apply_pressure(s, level); });
-    }
-
-    void apply_pressure(cb::Session& s, MemoryPressureLevel level) {
-        if (level == MemoryPressureLevel::kNormal) {
-            // The step history refills the series that the pressure cut.
-            s.history().resume_after_pressure();
-            return;
-        }
-        s.history().shrink_for_pressure();
-        caliper_gfx::shrink_backend_caches();
-        if (level == MemoryPressureLevel::kWarning) {
-            say("system memory pressure warning: shrank step history and shader caches");
-            queue_activity_log("memory pressure", "caches", "warning: shrank caches");
-            return;
-        }
-
-        // kCritical: shrink caches (done above), refuse/stop active managed runs,
-        // and emit a clear diagnostic.
-        say("critical system memory pressure: shrank caches and refusing active managed runs");
-        queue_activity_log("memory pressure", "system", "refused: critical system memory pressure");
-        if (cb::ModelRunner* r = runner.load(std::memory_order_acquire)) {
-            const std::vector<cb::RunEntry> runs = r->list();
-            for (const cb::RunEntry& entry : runs) {
-                if (!entry.managed || entry.stopping) continue;
-                if (entry.state != "running" && entry.state != "starting" && entry.state != "paused" && entry.state != "finished") continue;
-                cb::RunEntry stopped;
-                const cb::Error err = r->stop(entry.id, 2.0, &stopped);
-                if (err.ok()) {
-                    say("critical system memory pressure: refused managed run " + entry.id + "; stopping it");
-                    queue_activity_log("memory pressure", entry.id,
-                                       "refused: stopped due to critical system memory pressure");
-                } else {
-                    say("critical system memory pressure: failed to stop managed run " + entry.id + ": " +
-                        err.message);
-                }
-            }
-        }
-    }
 
     void say(const std::string& line) {
         std::lock_guard<std::mutex> lock(err_m);
@@ -800,7 +719,6 @@ struct AppSession::Impl {
             }
             cb::SessionOptions so;
             so.events = opt.events;
-            so.critical_pressure = hooks.critical_pressure;
             so.scope_instrument_evaluations = true;
             so.on_instruments_changed = [this] {
                 instruments_saved.fetch_add(1, std::memory_order_acq_rel);
@@ -818,7 +736,7 @@ struct AppSession::Impl {
             so.on_state_problem = [this](const cb::Error& e) { queue_activity_log("session", e.code, e.message); };
             so.permissions_file = opt.permissions_file;
             so.protected_files = opt.protected_files;
-            cb::Session::Open o = cb::Session::open(opt.workspace, std::move(so));
+            cb::Session::Open o = cb::Session::open(caliper_ui::luau_checks(), opt.workspace, std::move(so));
             const bool recovered_document = o.session && o.session->displayed_open_blueprint().has_value();
             std::lock_guard<std::mutex> lock(m);
             open_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
@@ -868,12 +786,13 @@ struct AppSession::Impl {
             return;
         }
         if (!s) return;
-        s->queue().bind_to_current_thread([this] {
+        s->queue().bind_to_current_thread([this](cb::CommandOrigin origin) {
             // An unsupported renderer must reach the handler to report its reason.
             if (!hooks.capture_unavailable.empty() || !hooks.request_capture) return true;
             if (cap == Capture::none) {
+                cap_unsettled.clear();
                 cap = Capture::armed;
-                hooks.request_capture();
+                hooks.request_capture(caliper_api::capture_content(cb::command_origin_name(origin)));
             }
             return cap != Capture::armed;
         });
@@ -888,8 +807,6 @@ struct AppSession::Impl {
         {
             std::lock_guard<std::mutex> lock(m);
             session = std::move(s);
-            for (auto level : opening_pressure) post_pressure(*session, level);
-            opening_pressure.clear();
             state = State::ready;
             if (close_request) submit_close();
             cv.notify_all();
@@ -899,7 +816,7 @@ struct AppSession::Impl {
         say("workspace " + opt.workspace + " (" + opt.from + ") opened in " + took);
         log("workspace", shown_path(opt.workspace), opt.from);
         // Said once where it shows in every run, also one with no status bar.
-        if (const std::string allow_all = allow_all_status(*raw); !allow_all.empty()) {
+        if (const std::string allow_all = allow_all_status(*raw->permission_snapshot()); !allow_all.empty()) {
             say(allow_all + ", as saved in agent-permissions.json");
             log("allow all", allow_all, "");
         }
@@ -913,7 +830,7 @@ struct AppSession::Impl {
     // all while it is on, and the count of errors while the file has any.
     void say_permissions_reloaded(const cb::Session& s) {
         std::string detail = "reloaded";
-        if (const std::string allow_all = allow_all_status(s); !allow_all.empty()) detail += ", " + allow_all;
+        if (const std::string allow_all = allow_all_status(*s.permission_snapshot()); !allow_all.empty()) detail += ", " + allow_all;
         if (const std::size_t n = s.permission_errors().count; n > 0)
             detail += ", " + std::to_string(n) + (n == 1 ? " error" : " errors") + ", so it grants nothing";
         say("agent-permissions.json " + detail);
@@ -1192,16 +1109,35 @@ struct AppSession::Impl {
         return seam(name, args);
     }
 
+    struct CapturedImage final : cb::DeferredResult {
+        decltype(Hooks::encode_png) encode;
+        std::vector<std::string> unsettled;
+        std::vector<uint8_t> pixels;
+        uint32_t width, height;
+
+        json write(cb::Error& error) const override {
+            std::string png;
+            if (!encode || !encode(pixels.data(), width, height, &png)) {
+                error = cb::Error(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
+                return nullptr;
+            }
+            return {{"png_base64", base64(png)}, {"width", width}, {"height", height}, {"unsettled", unsettled}};
+        }
+    };
+
     cb::CommandOutput capture_frame() {
         const Capture c = cap;
         cap = Capture::none;
         if (c == Capture::ready) {
-            std::string png;
-            const std::vector<uint8_t> px = std::move(cap_px);
-            cap_px.clear();
-            if (!hooks.encode_png || !hooks.encode_png(px.data(), cap_w, cap_h, &png))
-                return failed(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
-            return cb::CommandOutput::ok({{"png_base64", base64(png)}, {"width", cap_w}, {"height", cap_h}});
+            auto image = std::make_shared<CapturedImage>();
+            image->encode = hooks.encode_png;
+            image->pixels = std::move(cap_px);
+            image->unsettled = std::move(cap_unsettled);
+            image->width = cap_w;
+            image->height = cap_h;
+            auto result = cb::CommandOutput::ok(json::object());
+            result.deferred = std::move(image);
+            return result;
         }
         if (c == Capture::failed) return failed(caliper_codes::kCaptureUnavailable, cap_why);
         if (!hooks.capture_unavailable.empty()) return failed(caliper_codes::kCaptureUnavailable, hooks.capture_unavailable);
@@ -1271,6 +1207,12 @@ struct AppSession::Impl {
                 }
             }
             ++count;
+            if (r.deferred) {
+                cb::Error error;
+                auto value = cb::command_result_value(r, &error);
+                r = error ? cb::CommandResult::failure(r.id, std::move(error))
+                          : cb::CommandResult::success(r.id, std::move(value));
+            }
             if (!r.ok) {
                 ++failures;
                 say("script line " + std::to_string(line_no) + ": " + name + ": " + r.error.code + ": " +
@@ -1311,7 +1253,6 @@ struct AppSession::Impl {
 
     // `end` is the reason that the session event gives to each reader.
     void detach(cb::End end) {
-        stop_pressure_monitor();
         // Commands the API still holds answer command.shutdown from now on.
         std::shared_ptr<GatewayCore> current_gateway;
         {
@@ -1386,7 +1327,7 @@ public:
                 inner_ = caliper_api::ready_command(shutdown_envelope(inv_.id));
             } else if (cb::Session* s = core_->im->ready_session()) {
                 // events.wait: a long poll; page.snapshot: written on the encoder's thread
-                inner_ = caliper_api::session_command(*s, std::move(inv_), &core_->encoder);
+                inner_ = caliper_api::session_command(*s, std::move(inv_), core_->encoder);
             } else {
                 const std::string why = core_->im->open_failure();
                 if (why.empty()) return false;   // still opening
@@ -1402,8 +1343,13 @@ public:
         return inner_ ? inner_->envelope() : shutdown_envelope(inv_.id);
     }
 
+    std::uint64_t completed() const override {
+        std::lock_guard<std::mutex> lock(m_);
+        return inner_ ? inner_->completed() : 0;
+    }
+
 private:
-    std::mutex m_;
+    mutable std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
@@ -1506,6 +1452,17 @@ void AppSession::request_instrument_stop(const std::string& id) {
     open_for_action();
 }
 
+void AppSession::capture_drawn(bool blueprint) {
+    auto& im = *impl_;
+    im.cap_unsettled.clear();
+    if (!blueprint || !im.session) return;
+    const auto frame = im.session->frame_snapshot();
+    if (!frame || !frame->page) return;
+    for (const auto& panel : frame->page->shown)
+        if (panel && panel->phase() != caliper_builder::ShownPanel::Phase::settled)
+            im.cap_unsettled.push_back(panel->panel());
+}
+
 void AppSession::capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
     Impl& im = *impl_;
     if (im.cap != Impl::Capture::armed) return;
@@ -1554,7 +1511,6 @@ void AppSession::close() {
     if (std::this_thread::get_id() == impl_->frame_thread) impl_->flush_lines();
 }
 
-void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
 
 void AppSession::ensure_open() { impl_->ensure_open(); }
 
@@ -1748,7 +1704,7 @@ std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_buil
 
 }  // namespace
 
-std::string allow_all_status(const caliper_builder::Session& s) {
+std::string allow_all_status(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     std::vector<std::string> on, kept;
     for (const auto& who : {std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::chat, "side chat"},
@@ -1763,19 +1719,19 @@ std::string allow_all_status(const caliper_builder::Session& s) {
     return out;
 }
 
-std::string permission_save_note(const caliper_builder::Session& s) {
+std::string permission_save_note(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     // The count and the first error only: the note is measured on each
     // frame, and a reload shows the next error at once after each fix.
     std::string errors;
-    if (const cb::PermissionErrors e = s.permission_errors(); e.count > 0) {
+    if (const auto& e = s.errors; e.count > 0) {
         errors = "The agent permissions file has " + std::to_string(e.count) + (e.count == 1 ? " error" : " errors") +
                  ", so it grants nothing until you fix them. First error: " + e.first;
         if (errors.back() != '.') errors += '.';
     }
     // Rules that the file holds for a command that can run Python code: no
     // error of the file, but none of them applies (permissions.h).
-    if (const cb::PermissionCodeRules code = s.permission_code_rules(); code.count > 0)
+    if (const auto& code = s.code_rules; code.count > 0)
         errors += std::string(errors.empty() ? "" : " ") +
                   (code.count == 1 ? std::string("A rule of the agent permissions file has an error: ")
                                    : std::to_string(code.count) +
@@ -1783,7 +1739,7 @@ std::string permission_save_note(const caliper_builder::Session& s) {
                   "Always allow " + rule_words(code.first) +
                   " never applies, because no rule lets a Python loader or a run start run without a card. The "
                   "other rules apply.";
-    std::string save = s.permission_save_error();
+    std::string save = s.save_error;
     if (!save.empty() && save.back() != '.') save += '.';
     // A mode in use that the file does not hold: after a failed save, and
     // also once a reload cleared the message of a save that errors refused.
@@ -1802,8 +1758,8 @@ std::string permission_save_note(const caliper_builder::Session& s) {
     return out;
 }
 
-std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::Session& s) {
-    return notice_lines(s.permission_change());
+std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::FramePermissions& s) {
+    return notice_lines(s.change);
 }
 
 bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {
@@ -1832,30 +1788,6 @@ struct AppSession::Impl {
     std::function<bool(const std::string&)> detach;
     std::function<bool(const std::string&)> stop_instrument;
     Options opt;
-    std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
-    uint64_t pressure_sub_id = 0;
-
-    Impl() : pressure_monitor(std::make_unique<MemoryPressureMonitor>()) {
-        pressure_sub_id = pressure_monitor->subscribe([this](MemoryPressureLevel level) {
-            on_memory_pressure(level);
-        });
-    }
-
-    ~Impl() {
-        if (pressure_monitor && pressure_sub_id != 0) {
-            pressure_monitor->unsubscribe(pressure_sub_id);
-            pressure_sub_id = 0;
-        }
-        pressure_monitor.reset();
-    }
-
-    void on_memory_pressure(MemoryPressureLevel level) {
-        if (level == MemoryPressureLevel::kNormal) return;
-        caliper_gfx::shrink_backend_caches();
-        if (level == MemoryPressureLevel::kCritical) {
-            caliper_host::StderrLine() << "[session] critical system memory pressure: shrank caches";
-        }
-    }
 };
 
 AppSession::AppSession(std::unique_ptr<AppSession>) : impl_(std::make_unique<Impl>()) {}
@@ -1880,18 +1812,12 @@ void AppSession::request_instrument_stop(const std::string& id) {
     // This build has no command registry.
     if (impl_->stop_instrument) impl_->stop_instrument(id);
 }
+void AppSession::capture_drawn(bool) {}
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
 void AppSession::begin_close(caliper_builder::End) {}
 bool AppSession::closed() const { return true; }
-void AppSession::close() {
-    if (impl_->pressure_monitor && impl_->pressure_sub_id != 0) {
-        impl_->pressure_monitor->unsubscribe(impl_->pressure_sub_id);
-        impl_->pressure_sub_id = 0;
-    }
-    impl_->pressure_monitor.reset();
-}
-void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
+void AppSession::close() {}
 void AppSession::ensure_open() {}
 void AppSession::open_for_action() {}
 caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds) { return nullptr; }

@@ -99,6 +99,9 @@ struct ResourceVersion {
     std::uint64_t nbytes() const { return bytes ? bytes->size() : 0; }
 };
 
+// Native prefetch uses the versions that were present at publication.
+using ResourceFrames = std::map<std::string, std::shared_ptr<const std::vector<ResourceVersion>>>;
+
 // What one resource keeps, for program.read.
 struct KeptResource {
     std::string key;                         // "<program>/<resource>"
@@ -120,6 +123,9 @@ struct CursorState {
     double speed = 10;          // steps per second of play, 0.1 to 1,000
 };
 nlohmann::json cursor_json(const CursorState& cursor);
+// The cursor that the arguments of cursor.set ask for, from `cursor`. A step or play holds the view unless `live`
+// says otherwise, and `live` = true wins over both.
+CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args);
 
 // The cursor's moves over a sorted list of kept steps, as StepHistory makes them, for a host that keeps
 // its steps elsewhere (the browser's mirror of the session): the kept step nearest a step (the older one
@@ -186,9 +192,6 @@ struct SeriesCorrections {
 
 // What sync_series() reports of one stamped live series.
 struct SeriesSync {
-    // The memory pressure handler suspended refills (shrink_for_pressure()), so the rings
-    // keep only the values that arrive.
-    bool suspended = false;
     // The first step that a ring keeps when the budget gives it fewer steps than it
     // requests and than the series has; nullopt when no ring is cut short.
     std::optional<std::int64_t> budget_first;
@@ -208,15 +211,6 @@ public:
     // The total byte budget this history shares across sources and published
     // resources.
     std::uint64_t budget_bytes() const;
-
-    // Drops older kept steps and resource versions when OS memory pressure
-    // reaches warning or critical, keeping the cursor step (when held) and
-    // the latest step per ring.
-    // Until resume_after_pressure(), sync_series() does not refill what the
-    // pressure dropped. series_events() still keeps the values that arrive.
-    void shrink_for_pressure();
-    // The pressure returned to normal: the next sync_series() refills each ring.
-    void resume_after_pressure();
 
     // Sets each source's depth and history point from the blueprint, keeps what
     // still fits and clears what changed. A saved instrument's evaluation rings survive
@@ -291,8 +285,7 @@ public:
     // repeats, one value for each step of the current epoch. Entries from
     // `changed_from` on are new or changed since the last call. A ring that
     // already holds the entries before `changed_from` receives the rest. Any
-    // other ring (a new or deeper ring, a ring after memory pressure) receives
-    // all of the content. The call erases nothing: series_events() keeps each
+    // other ring (a new or deeper ring) receives all of the content. The call erases nothing: series_events() keeps each
     // appended value and erases steps that a correction takes away, so this call only refills. `changed_from` ==
     // steps.size() only checks the rings, at the cost of a few lookups.
     // `seen_epoch` is epoch() as the caller read it when it made the content:
@@ -322,7 +315,7 @@ public:
     std::vector<KeptResource> kept_resources() const override;
     // Capture the metadata and version at the cursor together for the given program pins.
     std::vector<std::pair<KeptResource, ResourceVersion>> resources_at(
-        const std::map<std::string, std::string>& pins, std::int64_t step) const;
+        const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const;
 
     // The newest kept value of `source` at or before `step`.
     std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;
@@ -330,7 +323,8 @@ public:
     // The kept values of `source` from `lo` to `hi`, both included, oldest first.
     std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
                                                             std::int64_t hi) const override;
-    std::vector<KeptSource> kept() const;
+    // The window also needs the newest stamps of raw views for panel freshness.
+    std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
     // The union of kept source and resource steps within the usable range.
     // A required UI window limits the range to steps all timed bindings can serve.
     std::vector<std::int64_t> kept_steps() const override;

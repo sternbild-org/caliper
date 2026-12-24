@@ -5,11 +5,12 @@ import { attachUiPiece } from './ui-snapshot.js';
 import { shotPath } from '../../tests/support/browser/util.js';
 
 const instrument = 'class_separation';
+const firstPanel = (primitive: string, fields: Json = {}) => ({ id: 'first', primitive, title: 'First', ...fields });
 const blueprint = {
   caliper_blueprint: 4,
   instrument: { title: 'Class Separation' },
   panel: [
-    { id: 'first', primitive: 'text', title: 'First', options: { text: 'One' } },
+    firstPanel('text', { options: { text: 'One' } }),
     { id: 'second', primitive: 'text', title: 'Second', options: { text: 'Two' } },
   ],
 };
@@ -25,12 +26,11 @@ async function waitForDraw(page: Page, version: string, covered: boolean) {
     const state = (window as any).caliperBlueprint?.debugState();
     return state?.page.frameVersion === wanted && state.page.covered === cover &&
       (document.querySelector('#drawing') as HTMLElement).inert === cover;
-  }, [version, covered], { timeout: 0 });
+  }, [version, covered]);
 }
 
 test.describe('Browser Display Transitions', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
-  test.describe.configure({ timeout: 0 });
 
   test('the app session covers an incomplete tab and a same-name workspace replacement', async ({ page }, info) => {
     const paused = { state: 'paused', shaders: null };
@@ -44,7 +44,7 @@ test.describe('Browser Display Transitions', () => {
     answer = frame('digit_occlusion', 'tab', 'a', { panels: panels.slice(0, 1), load: paused });
     await waitForDraw(page, 'first', true);
     expect((await pageState(page)).instrument).toBe(instrument);
-    await page.screenshot({ path: shotPath(info, 'tab-replacement-cover'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'tab-replacement-cover') });
     answer = frame('digit_occlusion', 'tab', 'a', { load: paused });
     await waitForDraw(page, 'tab', false);
     expect((await pageState(page)).instrument).toBe('digit_occlusion');
@@ -66,7 +66,7 @@ test.describe('Browser Display Transitions', () => {
     await waitForDraw(page, 'resumed-tab', true);
     expect((await pageState(page)).workspaceGeneration).toBe('a');
     expect((await pageState(page)).layoutLocked).toBe(true);
-    await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover') });
     answer = frame('digit_occlusion', 'workspace', 'b');
     await waitForDraw(page, 'workspace', false);
     expect((await pageState(page)).workspaceGeneration).toBe('b');
@@ -78,12 +78,12 @@ test.describe('Browser Display Transitions', () => {
     expect(calls.filter((r) => r.name === 'events.wait').map((r) => r.args)).toEqual([{ kinds: ['app'], snapshot: true }]);
     expect(calls.filter((r) => r.name !== 'events.wait').every((r) =>
       r.name === 'page.snapshot' && r.args.instrument === undefined)).toBe(true);
-    await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn') });
   });
 
   test('stale Run Again replies keep the cover, and a terminal outcome releases it', async ({ page }) => {
-    const runFrame = (version: string, run: string, state: string) =>
-      frame(instrument, version, 'a', { run, load: { state, shaders: null } });
+    const runFrame = (version: string, run: string, state: string, reason = '') =>
+      frame(instrument, version, 'a', { run, load: { state, reason, shaders: null } });
     let answer = runFrame('original', 'old', 'finished');
     await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
     await openBlueprint(page, instrument);
@@ -94,21 +94,24 @@ test.describe('Browser Display Transitions', () => {
       answer = runFrame('starting', 'old', 'starting');
       await waitForDraw(page, 'original', true);
       await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.loadState === 'starting',
-        null, { timeout: 0 });
+        null);
       const observed = page.waitForResponse((reply) => reply.url().endsWith('/page.snapshot') && reply.ok() &&
-        reply.json().then((env) => env.result?.frame_version === 'stale').catch(() => false), { timeout: 0 });
+        reply.json().then((env) => env.result?.frame_version === 'stale').catch(() => false));
       answer = runFrame('stale', 'old', 'failed');
       await observed;
       // The next request follows application of the stale reply.
-      await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'), { timeout: 0 });
+      await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'));
       expect((await pageState(page)).page.frameVersion).toBe('original');
       expect((await pageState(page)).page.covered).toBe(true);
       expect(await page.locator('#drawing').evaluate((drawing: HTMLElement) => drawing.inert)).toBe(true);
     };
 
     await begin();
-    answer = runFrame('failed', 'old', 'restart_failed');
+    const reason = 'The script ended with exit code 1. The output is in runs/new/output.log.';
+    answer = runFrame('failed', 'old', 'restart_failed', reason);
     await waitForDraw(page, 'failed', false);
+    expect((await pageState(page)).page.loadState).toBe('failed');
+    expect((await pageState(page)).page.loadReason).toBe(reason);
 
     answer = runFrame('independent', 'attached', 'finished');
     await waitForDraw(page, 'independent', false);
@@ -124,8 +127,43 @@ test.describe('Browser Display Transitions', () => {
     expect(await element?.evaluate((canvas) => canvas === document.querySelector('#canvas'))).toBe(true);
   });
 
+  test('a run that failed before its attachment names its reason in the run bar and in the view without data', async ({ page }, info) => {
+    const live = {
+      ...blueprint,
+      source: [{ id: 'loss', catalog: 'live:loss' }],
+      panel: [firstPanel('series', { bind: { y: 'loss' } }), blueprint.panel[1]],
+    };
+    const waiting = panelData('first', 'series', [], {
+      sources: [{ source: 'live:loss', slot: 'y', state: 'unavailable', on_demand: false }],
+      error: { code: 'resolve.unavailable', message: 'No script is attached.', where: 'loss' },
+    });
+    const reply = (version: string, state: string, reason: string) => snapshot(instrument, live, {
+      frame_version: version,
+      frame: { panels: [waiting, panels[1]], run: '', workspace_generation: 'a', load: { state, reason, shaders: null } },
+    });
+    const code = (n: number) => `The script ended with exit code ${n}. The output is in runs/mnist-1/output.log.`;
+    let answer = reply('code-1', 'failed', code(1));
+    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
+    await openBlueprint(page, instrument);
+    const draw = async (version: string) => {
+      await waitForDraw(page, version, false);
+      await page.screenshot({ path: shotPath(info, `failed-run-${version}`), timeout: 0 });
+      // The run bar is the first row under the page bar. The view without data fills the upper half below its title.
+      const { width, height } = page.viewportSize()!;
+      const part = (y: number, h: number) => page.screenshot({ clip: { x: 0, y, width, height: h }, timeout: 0 });
+      return { bar: await part(28, 22), view: await part(80, height / 2 - 80), other: await part(height / 2 + 50, 100) };
+    };
+    const first = await draw('code-1');
+    answer = reply('code-2', 'failed', code(2));
+    const second = await draw('code-2');
+    expect((await pageState(page)).page.loadReason).toBe(code(2));
+    expect(second.bar.equals(first.bar)).toBe(false);
+    expect(second.view.equals(first.view)).toBe(false);
+    expect(second.other.equals(first.other)).toBe(true);
+  });
+
   test('Run Again keeps input disabled until the first complete UI draw', async ({ page }) => {
-    const view = { ...blueprint, panel: [{ id: 'first', primitive: 'ui', title: 'First' }, blueprint.panel[1]] };
+    const view = { ...blueprint, panel: [firstPanel('ui'), blueprint.panel[1]] };
     // A loop forces Luau to suspend before publication, independent of the browser's speed.
     attachUiPiece(view, 'first', `--!strict
 return { draw = function(ctx: UiContext): ()
@@ -184,21 +222,20 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await page.mouse.move(box.x + lock.x + lock.w / 2, box.y + lock.y + lock.h / 2);
     await page.mouse.down();
     failure = 'abort';
-    await page.getByText('Disconnected from Caliper server', { exact: true }).waitFor({ timeout: 0 });
+    await page.getByText('Disconnected from Caliper server', { exact: true }).waitFor();
     await page.mouse.up();
     expect(await page.locator('#drawing').evaluate((element: HTMLElement) => element.inert)).toBe(true);
     expect((await pageState(page)).layoutLocked).toBe(false);
-    await page.screenshot({ path: shotPath(info, 'disconnected-viewer'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'disconnected-viewer') });
 
-    const expired = page.waitForResponse((response) => response.url().endsWith('/page.snapshot') && response.status() === 408,
-      { timeout: 0 });
+    const expired = page.waitForResponse((response) => response.url().endsWith('/page.snapshot') && response.status() === 408);
     failure = 408;
     await expired;
-    await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'), { timeout: 0 });
+    await page.waitForRequest((request) => request.url().endsWith('/page.snapshot'));
     expect((await pageState(page)).disconnected).toBe(true);
     answer = { ok: false, error: { code: 'command.shutdown' } };
     failure = undefined;
-    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().answer === 'command.shutdown', null, { timeout: 0 });
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().answer === 'command.shutdown', null);
     expect((await pageState(page)).disconnected).toBe(true);
 
     await page.evaluate(() => {
@@ -218,7 +255,7 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await page.waitForFunction(() => {
       const app = window as any;
       return app.fixtureSurface.skipped && app.caliperBlueprint.debugState().page.frameVersion === 'recovered';
-    }, null, { timeout: 0 });
+    }, null);
     // The recovery body was applied, but its draw has not reached the queue.
     expect((await pageState(page)).disconnected).toBe(true);
     expect(await page.locator('#drawing').evaluate((drawing: HTMLElement) => drawing.inert)).toBe(true);
@@ -226,10 +263,10 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await waitForDraw(page, 'recovered', false);
     expect((await pageState(page)).disconnected).toBe(false);
     expect((await pageState(page)).layoutLocked).toBe(false);
-    await page.screenshot({ path: shotPath(info, 'reconnected-viewer'), timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'reconnected-viewer') });
 
     failure = 401;
-    await page.getByRole('heading', { name: 'Access refused' }).waitFor({ timeout: 0 });
+    await page.getByRole('heading', { name: 'Access refused' }).waitFor();
     expect(await canvas.count()).toBe(0);
     expect(mock.requests.filter((r) => !r.name.startsWith('GET ')).every((r) =>
       r.name === 'page.snapshot' && r.args.instrument === instrument)).toBe(true);

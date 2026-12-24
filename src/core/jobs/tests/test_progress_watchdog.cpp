@@ -13,10 +13,7 @@
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#endif
+#include "support/scoped_env.h"
 
 using namespace caliper_host;
 
@@ -24,24 +21,7 @@ namespace {
 
 constexpr int64_t kMs = 1000000LL;
 
-struct ScopedEnv {
-    std::string key;
-    bool had_old = false;
-    std::string old_val;
-
-    ScopedEnv(const char* name, const char* value) : key(name) {
-        if (const char* cur = std::getenv(name)) {
-            had_old = true;
-            old_val = cur;
-        }
-        if (value) setenv(key.c_str(), value, 1);
-        else unsetenv(key.c_str());
-    }
-    ~ScopedEnv() {
-        if (had_old) setenv(key.c_str(), old_val.c_str(), 1);
-        else unsetenv(key.c_str());
-    }
-};
+using caliper_test::ScopedEnv;
 
 }  // namespace
 
@@ -312,7 +292,8 @@ TEST_CASE("progress_watchdog: non-positive silence_ms disables expiry and huge v
 }
 
 TEST_CASE("progress_watchdog: concurrent touch and inspection are thread-safe") {
-    ProgressWatchdog wd(5000);  // real steady_clock_ns
+    // Hold the clock fixed. The writers compete on progress counts, independent of elapsed time.
+    ProgressWatchdog wd(kDefaultSilenceMs, [] { return int64_t{0}; });
     constexpr int kWriters = 4;
     constexpr int kTouchesPerWriter = 5000;
     std::atomic<bool> stop_readers{false};

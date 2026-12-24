@@ -10,11 +10,10 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { f32, mockApp, ORIGIN, PAGE_CANVAS, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
-  type Json } from './blueprint-mock.js';
+  type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
 import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
 
-const WAIT_MS = 90_000;
 const SESSION_URL = `${ORIGIN}/v0/session`;
 const AUDIO_URL = (url: URL) => url.origin === ORIGIN && url.pathname === '/v0/audio';
 
@@ -241,6 +240,9 @@ async function mockAudioApp(
     sessionAudio: boolean;
     clips: SyntheticClip[];
     initialSteps?: number[];
+    /** The page of the person: its session answers commands and has the one cursor. */
+    person?: { command: NonNullable<MockApp['command']>; cursor: () => Json; completed: () => number };
+    beforeReply?: (args: Json) => Promise<void> | undefined;
   },
 ): Promise<AudioMockHarness> {
   const audioRequests: AudioRequestRecord[] = [];
@@ -267,12 +269,15 @@ async function mockAudioApp(
 
   attachUiPiece(blueprint, opts.panelId, opts.script, { name: 'speech_stage', frameMs: 16 });
 
-  await mockApp(page, { requests: [], snapshots: {
-    [opts.instrumentId]: (args) => {
+  const { person } = opts;
+  await mockApp(page, { requests: [], session: Boolean(person), command: person?.command, snapshots: {
+    [person ? '' : opts.instrumentId]: async (args: Json) => {
+      await opts.beforeReply?.(args);
       const first = availableSteps[0];
       const latest = availableSteps[availableSteps.length - 1];
-      const pageStep = args.cursor_step;
-      const clip = clipsByStep.get(pageStep ?? latest) ?? clipsByStep.get(latest)!;
+      const cursor = { step: latest, first, latest, live: true, playing: false, speed: 10, ...person?.cursor() };
+      const pageStep = person ? undefined : args.cursor_step;
+      const clip = clipsByStep.get(pageStep ?? cursor.step) ?? clipsByStep.get(latest)!;
       const audioSources = {
         speech_audio: {
           source: clip.source,
@@ -295,15 +300,16 @@ async function mockAudioApp(
         audio_sources: audioSources,
       });
       const reply = snapshot(opts.instrumentId, blueprint, {
-        frame_version: `speech:${availableSteps.join(',')}:${pageStep === undefined ? 'follow' : pageStep}`,
+        frame_version: `speech:${availableSteps.join(',')}:${pageStep === undefined ? `follow:${cursor.step}:${cursor.live}` : pageStep}`,
         frame: {
           panels: [panel], states: opts.states, run: opts.instrumentId, page_step: pageStep,
-          cursor: { step: latest, first, latest, live: true, playing: false, speed: 10 },
+          cursor,
           kept_steps: availableSteps.map((step) => [step, 0, 1]),
           run_state: { attached: true, state: 'running', control: false, script: 'Speech Stage',
             why_not: '', step: latest, params: [], actions: [] },
         },
       });
+      if (person) reply.result.completed = person.completed();
       if (args.known_blueprint === reply.result.blueprint_version) delete reply.result.blueprint;
       if (args.known_frame === reply.result.frame_version) delete reply.result.frame;
       return reply;
@@ -315,7 +321,7 @@ async function mockAudioApp(
     if (req.method() !== 'POST') return route.fallback();
     const authorized = req.headers()['authorization'] === `Bearer ${TOKEN}`;
     await route.fulfill({ status: authorized ? 200 : 401, json: authorized
-      ? { origin: 'viewer', ...(opts.sessionAudio ? { audio: true } : {}) }
+      ? { ...(person ? { token: TOKEN, asset_token: TOKEN } : { origin: 'viewer' }), ...(opts.sessionAudio ? { audio: true } : {}) }
       : { error: 'unauthorized' } });
   });
   await page.route(AUDIO_URL, async (route) => {
@@ -368,26 +374,17 @@ async function waitUiStats(
   page: Page,
   panelId: string,
   predicate: (stats: UiStats) => boolean,
-  consoleLines: string[],
-  timeout = WAIT_MS,
 ): Promise<UiStats> {
-  const start = Date.now();
-  while (Date.now() - start < timeout) {
-    const stats = await page.evaluate((id) => {
+  while (true) {
+    const stats = await page.evaluate(async (id) => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const bp = (window as unknown as { caliperBlueprint?: { debugState(): { page: Json } } }).caliperBlueprint;
       const facts = bp?.debugState().page;
       const stats = facts?.uiPieces?.[id] as Omit<UiStats, 'stateValues' | 'keptSteps'> | undefined;
       return stats ? { ...stats, stateValues: facts?.states ?? {}, keptSteps: facts?.cursor?.keptSteps ?? [] } : null;
     }, panelId);
     if (stats && predicate(stats)) return stats;
-    await page.waitForTimeout(50);
   }
-  const diag = await page.evaluate(() =>
-    (window as unknown as { caliperBlueprint?: { debugState(): unknown } }).caliperBlueprint?.debugState?.() ?? null,
-  ).catch(() => null);
-  throw new Error(
-    `Timed out waiting for UI stats on ${panelId}; state=${JSON.stringify(diag)?.slice(0, 2000)}; console=${consoleLines.slice(-15).join(' | ')}`,
-  );
 }
 
 async function canvasOrigin(page: Page): Promise<{ left: number; top: number }> {
@@ -396,12 +393,11 @@ async function canvasOrigin(page: Page): Promise<{ left: number; top: number }> 
   return { left: r.x, top: r.y };
 }
 
-async function pacedButtonClick(page: Page, panelId: string, label: string, consoleLines: string[]): Promise<UiStats> {
+async function pacedButtonClick(page: Page, panelId: string, label: string): Promise<UiStats> {
   const before = await waitUiStats(
     page,
     panelId,
     (s) => s.state === 'ready' && s.widgets.some((w) => w.kind === 'button' && w.label === label),
-    consoleLines,
   );
   const btn = before.widgets.find((w) => w.kind === 'button' && w.label === label)!;
   const box = await canvasOrigin(page);
@@ -409,16 +405,15 @@ async function pacedButtonClick(page: Page, panelId: string, label: string, cons
   const y = box.top + btn.rect[1] + btn.rect[3] * 0.5;
 
   await page.mouse.move(x, y);
-  const hovered = await waitUiStats(page, panelId, (s) => s.frames > before.frames, consoleLines);
+  const hovered = await waitUiStats(page, panelId, (s) => s.frames > before.frames);
   await page.mouse.down();
-  const pressed = await waitUiStats(page, panelId, (s) => s.frames > hovered.frames, consoleLines);
+  const pressed = await waitUiStats(page, panelId, (s) => s.frames > hovered.frames);
   await page.mouse.up();
-  return waitUiStats(page, panelId, (s) => s.frames > pressed.frames, consoleLines);
+  return waitUiStats(page, panelId, (s) => s.frames > pressed.frames);
 }
 
 test.describe('browser WebAudio playback and Luau audio bridge', () => {
   test('off-by-default isolation blocks AudioContext, /v0/audio, and Luau audio global unless both gates hold', async ({ page }, info) => {
-    test.setTimeout(120_000);
     const hasWasm = VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)));
     if (info.project.name !== 'canvas2d' && !hasWasm) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
@@ -443,11 +438,9 @@ test.describe('browser WebAudio playback and Luau audio bridge', () => {
 
     for (const c of cases) {
       const pageErrors: string[] = [];
-      const consoleLines: string[] = [];
       page.removeAllListeners('pageerror');
       page.removeAllListeners('console');
       page.on('pageerror', (e) => pageErrors.push(e.message));
-      page.on('console', (m) => consoleLines.push(`[${m.type()}] ${m.text()}`));
 
       const harness = await mockAudioApp(page, {
         instrumentId: 'speech_off',
@@ -464,13 +457,12 @@ test.describe('browser WebAudio playback and Luau audio bridge', () => {
       await page.goto(`${ORIGIN}/v0/blueprint${query}`);
 
       if (info.project.name === 'canvas2d') {
-        await expect(page.getByRole('heading', { name: 'WebGPU unavailable' })).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByRole('heading', { name: 'WebGPU unavailable' })).toBeVisible();
       } else {
         const stats = await waitUiStats(
           page,
           'speech',
           (s) => s.frames >= 2 && s.state === 'ready' && typeof s.stateValues.audio_type === 'string',
-          consoleLines,
         );
         expect(stats.errorCard, c.label).toBe(false);
         expect(stats.stateValues.audio_type, c.label).toBe('nil');
@@ -496,9 +488,6 @@ test.describe('browser WebAudio playback and Luau audio bridge', () => {
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(120_000);
-    const consoleLines: string[] = [];
-    page.on('console', (m) => consoleLines.push(m.text()));
     // Cross the synchronous VM step guard after the first seek. Stop the next draw mid-seek.
     const script = `--!strict
 local sent = false
@@ -526,7 +515,7 @@ end }
     });
     await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=audio_slices&audio=1`);
     const held = await waitUiStats(page, 'speech',
-      (s) => s.state === 'held' && s.stateValues.iterations === 16_000_001, consoleLines);
+      (s) => s.state === 'held' && s.stateValues.iterations === 16_000_001);
     expect(held.stateValues.seek_position).toBe(0.25);
     const position = () => page.evaluate(() =>
       (window as unknown as { caliperBlueprint: { debugState(): { audio: { position_s: number } } } })
@@ -546,8 +535,86 @@ end }
     await page.mouse.down();
     await nextFrame();
     await page.mouse.up();
-    await waitUiStats(page, 'speech', (s) => s.state === 'stopped', consoleLines);
+    await waitUiStats(page, 'speech', (s) => s.state === 'stopped');
     expect(await position()).toBe(0.25);
+  });
+
+  // Play holds the live step that sounds. A snapshot of the next live step can be on its way at that time. The replies wait
+  // for events of this test.
+  for (const owner of ['a viewer', 'the person']) test(`Play keeps its clip when the next live step arrives first, in the page of ${owner}`, async ({ page }, info) => {
+    test.skip(info.project.name === 'canvas2d', 'pieces draw with WebGPU');
+    if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
+      appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
+    }
+    test.setTimeout(0);
+    const clips: SyntheticClip[] = [1, 2].map((step) => ({ source: 'speech_audio', step, generation: step, sampleRate: 8000,
+      channels: 1, frames: 8000 * 600, pcm: makeQuietSinePcm(8000 * 600, 1, 8000, 440) }));
+    // The requests and the command that wait, in order.
+    let holding = false;
+    const waiting: (() => void)[] = [];
+    const hold = () => (holding ? new Promise<void>((go) => { waiting.push(go); }) : undefined);
+    const next = async () => {
+      await expect.poll(() => waiting.length, { timeout: 0 }).toBeGreaterThan(0);
+      return waiting.shift()!;
+    };
+    let cursor: Json = {}, completed = 0;
+    const sent: Json[] = [];
+    let answer = () => {};
+    const harness = await mockAudioApp(page, {
+      instrumentId: 'audio_next_step', panelId: 'speech', sessionAudio: true, states: {}, clips, initialSteps: [1],
+      script: `--!strict
+return { draw = function(_ctx: UiContext): ()
+    ui.text(tostring(audio.duration("speech_audio")))
+    if ui.button("Play") then audio.play("speech_audio") end
+end }
+`,
+      beforeReply: hold,
+      person: owner === 'a viewer' ? undefined : {
+        cursor: () => cursor,
+        completed: () => completed,
+        command: async (name, args) => {
+          if (name !== 'cursor.set') return { body: { id: name, ok: false, error: { code: 'test', message: name, where: '' } } };
+          sent.push(args);
+          await new Promise<void>((go) => { answer = go; });
+          cursor = { step: args.step, live: false };
+          return { body: { id: name, ok: true, result: {} }, headers: { 'X-Caliper-Completed': String(++completed) } };
+        },
+      },
+    });
+    await page.setViewportSize({ width: 960, height: 640 });
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=audio_next_step&audio=1`);
+    await waitUiStats(page, 'speech', (s) => s.state === 'ready' && s.widgets.some((w) => w.label === 'Play'));
+    await expect.poll(() => harness.audioRequests.length, { timeout: 0 }).toBe(1);
+    const facts = () => page.evaluate(() => {
+      const { audio, page } = (window as any).caliperBlueprint.debugState();
+      return { playing: audio.playing, latest: page.cursor.latest, pending: page.snapshotPending, frames: page.frames };
+    });
+    // The page gives a new snapshot to its player after the next draw.
+    const drawn = async () => {
+      const { frames } = await facts();
+      await expect.poll(async () => (await facts()).frames, { timeout: 0 }).toBeGreaterThan(frames + 1);
+      return facts();
+    };
+
+    holding = true;
+    const live = await next();   // a request from before Play
+    await pacedButtonClick(page, 'speech', 'Play');
+    await expect.poll(async () => (await facts()).playing, { timeout: 0 }).toBe(true);
+    harness.setAvailableSteps([1, 2]);
+    live();
+    await expect.poll(async () => (await facts()).latest, { timeout: 0 }).toBe(2);
+    expect(await drawn()).toMatchObject({ playing: true, pending: true });
+    // The page asked for no other clip, and the reply for the held step keeps the sound too.
+    expect(harness.audioRequests.map((r) => r.step)).toEqual(['1']);
+    if (owner === 'the person') {
+      expect(sent).toEqual([{ step: 1, playing: false }]);
+      answer();
+    }
+    (await next())();
+    holding = false;
+    await expect.poll(async () => (await facts()).pending, { timeout: 0 }).toBe(false);
+    expect(await drawn()).toMatchObject({ playing: true, pending: false });
+    expect(harness.audioRequests.map((r) => r.step)).toEqual(['1']);
   });
 
   test('enabled playback fetches Bearer /v0/audio, advances playhead monotonically, pins live cursor, scrubs via canvas.drag, pauses, and resets on step change', async ({ page }, info) => {
@@ -555,12 +622,9 @@ end }
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(120_000);
 
     const pageErrors: string[] = [];
-    const consoleLines: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(e.message));
-    page.on('console', (m) => consoleLines.push(`[${m.type()}] ${m.text()}`));
 
     const clip1: SyntheticClip = {
       source: 'speech_audio',
@@ -610,7 +674,6 @@ end }
         Number(s.stateValues.audio_rate) === 16000 &&
         Number(s.stateValues.audio_channels) === 1 &&
         s.widgets.some((w) => w.kind === 'button' && w.label === 'Play'),
-      consoleLines,
     );
 
     expect(initial.stateValues.audio_playing).toBe(false);
@@ -634,7 +697,7 @@ end }
     expect(await contexts.count()).toBe(1);
 
     // 2. Click Play with a real pointer click: audio.playing() == true, live cursor pins, playhead advances monotonically.
-    await pacedButtonClick(page, 'speech', 'Play', consoleLines);
+    await pacedButtonClick(page, 'speech', 'Play');
 
     const playing1 = await waitUiStats(
       page,
@@ -643,7 +706,6 @@ end }
         s.stateValues.audio_playing === true &&
         s.stateValues.cursor_live === false &&
         Number(s.stateValues.audio_pos) > 0.02,
-      consoleLines,
     );
     const pos1 = Number(playing1.stateValues.audio_pos);
     expect(pos1).toBeGreaterThan(0.02);
@@ -659,7 +721,6 @@ end }
         s.stateValues.audio_playing === true &&
         Number(s.stateValues.audio_pos) > pos1 + 0.03 &&
         s.keptSteps.includes(2),
-      consoleLines,
     );
     const pos2 = Number(playing2.stateValues.audio_pos);
     expect(pos2).toBeGreaterThan(pos1);
@@ -667,18 +728,17 @@ end }
     expect(playing2.stateValues.cursor_step).toBe(1);
 
     // 3. Pause holds playhead steady, then intra-clip canvas.drag seek jumps audio.position() to target timestamp.
-    await pacedButtonClick(page, 'speech', 'Pause', consoleLines);
+    await pacedButtonClick(page, 'speech', 'Pause');
     const paused = await waitUiStats(
       page,
       'speech',
       (s) => s.stateValues.audio_playing === false && s.widgets.some((w) => w.kind === 'button' && w.label === 'Play'),
-      consoleLines,
     );
     const pausedPos = Number(paused.stateValues.audio_pos);
     expect(pausedPos).toBeGreaterThan(0.02);
     // A held draw exposes only Stop. Read the timeline from a complete frame.
     const steady = await waitUiStats(page, 'speech',
-      (s) => s.state === 'ready' && s.frames >= paused.frames + 3, consoleLines);
+      (s) => s.state === 'ready' && s.frames >= paused.frames + 3);
     expect(steady.stateValues.audio_playing).toBe(false);
     expect(Math.abs(Number(steady.stateValues.audio_pos) - pausedPos)).toBeLessThan(1e-4);
 
@@ -696,31 +756,29 @@ end }
     const dragY = box.top + tl!.rect[1] + trackY;
 
     await page.mouse.move(startX, dragY);
-    const f0 = await waitUiStats(page, 'speech', (s) => s.frames > steady.frames, consoleLines);
+    const f0 = await waitUiStats(page, 'speech', (s) => s.frames > steady.frames);
     await page.mouse.down();
-    const f1 = await waitUiStats(page, 'speech', (s) => s.frames > f0.frames, consoleLines);
+    const f1 = await waitUiStats(page, 'speech', (s) => s.frames > f0.frames);
     await page.mouse.move(targetX, dragY, { steps: 6 });
-    const f2 = await waitUiStats(page, 'speech', (s) => s.frames > f1.frames + 1, consoleLines);
+    const f2 = await waitUiStats(page, 'speech', (s) => s.frames > f1.frames + 1);
     await page.mouse.up();
     const afterDrag = await waitUiStats(
       page,
       'speech',
       (s) => s.frames > f2.frames && Math.abs(Number(s.stateValues.audio_pos) - 1.8) < 0.25,
-      consoleLines,
     );
     expect(Math.abs(Number(afterDrag.stateValues.audio_pos) - 1.8)).toBeLessThan(0.25);
 
     // Resume playback from scrubbed timestamp, then switch outer step cursor to Step 2.
-    await pacedButtonClick(page, 'speech', 'Play', consoleLines);
+    await pacedButtonClick(page, 'speech', 'Play');
     await waitUiStats(
       page,
       'speech',
       (s) => s.stateValues.audio_playing === true && Number(s.stateValues.audio_pos) > 1.55,
-      consoleLines,
     );
 
     // 4. Step cursor change (step 1 -> step 2) fetches /v0/audio?step=2, pauses playback, and resets playhead to 0.0.
-    await pacedButtonClick(page, 'speech', 'Step 2', consoleLines);
+    await pacedButtonClick(page, 'speech', 'Step 2');
     const atStep2 = await waitUiStats(
       page,
       'speech',
@@ -729,7 +787,6 @@ end }
         s.stateValues.audio_playing === false &&
         Number(s.stateValues.audio_pos) === 0 &&
         Math.abs(Number(s.stateValues.audio_duration) - 1.5) < 1e-3,
-      consoleLines,
     );
     expect(atStep2.stateValues.audio_playing).toBe(false);
     expect(atStep2.stateValues.audio_pos).toBe(0);

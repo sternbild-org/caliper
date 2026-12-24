@@ -213,12 +213,13 @@ bind = { loss = "loss", images_0 = "images_0", images_1 = "images_1", images_2 =
 [[program]]
 id = "probe_stage_ui"
 panel = "probe_stage"
-piece = { from = "workspace", name = "mnist_transform_probe", version = 8, hash = "sha256:0aba376ae2b69c1c3f21409a21dbd2e64115457090a9afcc4141e8a518df4482" }
+piece = { from = "workspace", name = "mnist_transform_probe", version = 9, hash = "sha256:f8163d820221573576c91a5fe69479a0a974f96becf0ec07c782fe4eb12c2bcf" }
 
 [[panel]]
 id = "probe_scores"
 primitive = "ui"
 title = "Scores And Measures"
+bind = { labels = "labels" }
 
 [[program]]
 id = "probe_scores_ui"

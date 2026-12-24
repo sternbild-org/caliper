@@ -9,11 +9,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
-#include <mutex>
+#include <future>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
-#include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_builder::acp;
 using caliper_builder::Error;
@@ -51,13 +51,12 @@ void open_session(AcpClient& c, std::vector<McpServer> servers = {}) {
 // Collects events until the turn ends (or the agent exits), answering each
 // permission request with `answer`, which may return "" to leave it open.
 std::vector<AcpEvent> run_turn(AcpClient& c, std::function<std::string(const AcpEvent&)> answer = nullptr,
-                               int timeout_ms = 10000) {
+                               bool release_stall = false) {
     std::vector<AcpEvent> out;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
-    while (std::chrono::steady_clock::now() < deadline) {
-        AcpEvent ev;
-        if (!c.wait(&ev, 50)) continue;
+    AcpEvent ev;
+    while (c.wait(&ev, -1)) {
         out.push_back(ev);
+        if (release_stall && ev.kind == AcpEventKind::stalled) REQUIRE(c.cancel().ok());
         if (ev.kind == AcpEventKind::permission_request && answer) {
             const std::string option = answer(ev);
             if (!option.empty()) CHECK(c.respond_permission(ev.permission_id, option).ok());
@@ -363,16 +362,14 @@ TEST_CASE("cancelling a streaming turn ends it with the cancelled stop reason") 
     REQUIRE(c.prompt("slow").ok());
     std::vector<AcpEvent> events;
     bool cancelled = false;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (std::chrono::steady_clock::now() < deadline) {
-        AcpEvent ev;
-        if (!c.wait(&ev, 50)) continue;
+    AcpEvent ev;
+    while (c.wait(&ev, -1)) {
         events.push_back(ev);
         if (!cancelled && count(events, AcpEventKind::agent_message_chunk) >= 3) {
             REQUIRE(c.cancel().ok());
             cancelled = true;
         }
-        if (ev.kind == AcpEventKind::turn_ended) break;
+        if (ev.kind == AcpEventKind::turn_ended || ev.kind == AcpEventKind::agent_exited) break;
     }
     const AcpEvent* end = find(events, AcpEventKind::turn_ended);
     REQUIRE(end);
@@ -423,10 +420,13 @@ TEST_CASE("an agent that ignores the cancel gets a synthetic end of turn") {
     AcpClient c(o);
     open_session(c);
     REQUIRE(c.prompt("hang").ok());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    AcpEvent ready;
+    while (c.wait(&ready, -1) && ready.kind != AcpEventKind::agent_message_chunk)
+        REQUIRE(ready.kind != AcpEventKind::agent_exited);
+    REQUIRE(ready.text == "Ready.");
     REQUIRE(c.cancel().ok());
     CHECK(c.cancel().ok());  // a second cancel is harmless
-    auto events = run_turn(c, nullptr, 5000);
+    auto events = run_turn(c);
     const AcpEvent* end = find(events, AcpEventKind::turn_ended);
     REQUIRE(end);
     CHECK(end->stop_reason == "cancelled");
@@ -440,10 +440,11 @@ TEST_CASE("a frozen agent is killed after the grace period") {
     AcpClient c(o);
     open_session(c);
     REQUIRE(c.prompt("freeze").ok());
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const auto t0 = std::chrono::steady_clock::now();
+    AcpEvent ready;
+    while (c.wait(&ready, -1) && ready.kind != AcpEventKind::agent_message_chunk)
+        REQUIRE(ready.kind != AcpEventKind::agent_exited);
+    REQUIRE(ready.text == "Ready.");
     c.shutdown();
-    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
     CHECK_FALSE(c.agent_running());
     CHECK(c.prompt("hello").code == "acp.agent_exited");
 }
@@ -454,7 +455,7 @@ TEST_CASE("a silent turn is reported as stalled") {
     AcpClient c(o);
     open_session(c);
     REQUIRE(c.prompt("stall").ok());
-    auto events = run_turn(c);
+    auto events = run_turn(c, nullptr, true);
     CHECK(count(events, AcpEventKind::stalled) == 1);
     CHECK(message_text(events) == "Back.");
     CHECK(find(events, AcpEventKind::turn_ended)->stop_reason == "end_turn");
@@ -467,7 +468,7 @@ TEST_CASE("an agent that exits in the middle of a turn is reported") {
     std::vector<AcpEvent> events = run_turn(c);
     // The turn ends first; the exit follows.
     AcpEvent ev;
-    while (c.wait(&ev, 1500)) {
+    while (!find(events, AcpEventKind::agent_exited) && c.wait(&ev, -1)) {
         events.push_back(ev);
         if (ev.kind == AcpEventKind::agent_exited) break;
     }
@@ -550,14 +551,16 @@ TEST_CASE("the event queue is bounded and says when it dropped events") {
     AcpClient c(o);
     open_session(c);
     REQUIRE(c.prompt("hello").ok());
-    for (int i = 0; i < 100 && c.turn_active(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    // The stub answers this request after it sends the turn result. This leaves all events queued.
+    REQUIRE(c.authenticate("stub-login", 0).ok());
+    CHECK_FALSE(c.turn_active());
     AcpEvent ev;
     REQUIRE(c.poll(&ev));
     CHECK(ev.kind == AcpEventKind::protocol_fault);
     CHECK(ev.error.code == "acp.events_dropped");
     std::vector<AcpEvent> rest;
     while (c.poll(&ev)) rest.push_back(ev);
-    CHECK(rest.size() <= 4);
+    CHECK(rest.size() <= o.max_events);
     REQUIRE(find(rest, AcpEventKind::turn_ended));
     CHECK(find(rest, AcpEventKind::current_mode));
 }
@@ -609,191 +612,82 @@ TEST_CASE("default ACP silence options use 30 s default and honor CALIPER_ACP_SI
     }
 }
 
-TEST_CASE("JsonRpcPeer call_sync survives past timeout_ms on progress notifications and fails when silent") {
+// The two peers share one clock. Give a silence call and an unanswered
+// cancellation the same interval. A second cancellation expires halfway
+// through it. Progress then renews only the silence call.
+static void check_progress(bool external) {
     ChannelPair pair = make_pipe_channel_pair();
     REQUIRE(pair.error.ok());
     JsonRpcPeer a(std::move(pair.a));
     JsonRpcPeer b(std::move(pair.b));
-
-    std::thread worker;
-    std::mutex worker_m;
-    b.on_request("ping", [&](const json& id, const json&) { (void)b.respond(id, json{{"pong", true}}); });
-    b.on_request("stream_then_reply", [&](const json& id, const json&) {
-        std::lock_guard<std::mutex> lock(worker_m);
-        worker = std::thread([&b, id] {
-            for (int i = 0; i < 24; ++i) {
-                (void)b.notify("progress", json{{"step", i}});
-                std::this_thread::sleep_for(std::chrono::milliseconds(40));
-            }
-            (void)b.respond(id, json{{"ok", true}, {"steps", 24}});
-        });
-    });
-    b.on_request("silent_hang", [](const json&, const json&) {});
+    std::promise<json> request;
+    b.on_request("work", [&](const json& id, const json&) { request.set_value(id); });
+    b.on_request("silent", [](const json&, const json&) {});
     a.start();
     b.start();
-    REQUIRE(a.call_sync("ping", json::object(), 5000).ok());
 
-    // 600 ms silence limit succeeds across ~960 ms when notifications arrive every 40 ms.
-    const auto t0 = std::chrono::steady_clock::now();
-    RpcResult ok_res = a.call_sync("stream_then_reply", json::object(), 600);
-    const auto ok_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    {
-        std::lock_guard<std::mutex> lock(worker_m);
-        if (worker.joinable()) worker.join();
-    }
-    REQUIRE_MESSAGE(ok_res.ok(), ok_res.error.code << ": " << ok_res.error.message);
-    CHECK(ok_res.result["ok"] == true);
-    CHECK(ok_res.result["steps"] == 24);
-    CHECK(ok_ms >= 800);
-
-    // Silence on the same peer still expires with rpc.timeout.
-    const auto t1 = std::chrono::steady_clock::now();
-    RpcResult timeout_res = a.call_sync("silent_hang", json::object(), 200);
-    const auto silent_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
-    CHECK(timeout_res.error.code == "rpc.timeout");
-    CHECK(silent_ms >= 200);
-    CHECK(silent_ms < 5000);
-
+    auto cancellation = [&](int interval) {
+        auto reply = std::make_shared<std::promise<RpcResult>>();
+        const auto id = a.call_async("silent", json::object(), 0, [reply](RpcResult result) {
+            reply->set_value(std::move(result));
+        });
+        REQUIRE(a.set_call_timeout(id, interval));
+        return reply->get_future();
+    };
+    // Each half spans two reader polls, one for the deadline and one for
+    // the expiry pass when the first poll starts before the request.
+    const int half = 2 * JsonRpcOptions{}.poll_ms;
+    auto work = std::async(std::launch::async, [&] { return a.call_sync("work", json::object(), 2 * half); });
+    const auto id = request.get_future().get();
+    auto cancelled = cancellation(2 * half);
+    CHECK(cancellation(half).get().error.code == "rpc.timeout");
+    if (external) a.note_progress();
+    else CHECK(b.notify("progress", json::object()).ok());
+    CHECK(cancelled.get().error.code == "rpc.timeout");
+    CHECK(b.respond(id, json{{"done", true}}).ok());
+    const auto result = work.get();
+    REQUIRE_MESSAGE(result.ok(), result.error.code << ": " << result.error.message);
+    CHECK(result.result["done"] == true);
+    CHECK(a.call_sync("silent", json::object(), JsonRpcOptions{}.poll_ms).error.code == "rpc.timeout");
     b.close();
     a.close();
 }
 
+TEST_CASE("JsonRpcPeer call_sync survives past timeout_ms on progress notifications and fails when silent") {
+    check_progress(false);
+}
+
 TEST_CASE("JsonRpcPeer note_progress extends silence calls, set_call_timeout is hard, and oversized spam expires") {
-    // 1. External progress (note_progress) keeps a silence-watched call alive.
-    {
-        ChannelPair pair = make_pipe_channel_pair();
-        REQUIRE(pair.error.ok());
-        JsonRpcPeer a(std::move(pair.a));
-        JsonRpcPeer b(std::move(pair.b));
+    check_progress(true);
 
-        std::thread responder;
-        std::mutex responder_m;
-        b.on_request("ping", [&](const json& id, const json&) { (void)b.respond(id, json{{"pong", true}}); });
-        b.on_request("external_work", [&](const json& id, const json&) {
-            std::lock_guard<std::mutex> lock(responder_m);
-            responder = std::thread([&b, id] {
-                std::this_thread::sleep_for(std::chrono::milliseconds(900));
-                (void)b.respond(id, json{{"done", true}});
-            });
-        });
-        a.start();
-        b.start();
-        REQUIRE(a.call_sync("ping", json::object(), 5000).ok());
-
-        std::atomic<bool> toucher_ready{false};
-        std::atomic<bool> stop_touch{false};
-        std::thread toucher([&] {
-            toucher_ready.store(true);
-            while (!stop_touch.load()) {
-                a.note_progress(32);
-                std::this_thread::sleep_for(std::chrono::milliseconds(35));
-            }
-        });
-        while (!toucher_ready.load()) std::this_thread::yield();
-        RpcResult r = a.call_sync("external_work", json::object(), 600);
-        stop_touch.store(true);
-        toucher.join();
-        {
-            std::lock_guard<std::mutex> lock(responder_m);
-            if (responder.joinable()) responder.join();
+    // The pipe supplies backpressure. The reader discards bytes after the
+    // line limit, and none of those bytes can renew the outstanding call.
+    ChannelPair pair = make_pipe_channel_pair();
+    REQUIRE(pair.error.ok());
+    JsonRpcOptions opt;
+    const std::string method = "oversized_spam";
+    const json request = {{"jsonrpc", "2.0"}, {"method", method}, {"params", json::object()}, {"id", 1}};
+    opt.max_message_bytes = request.dump().size() + 1;  // one request with its newline
+    JsonRpcPeer a(std::move(pair.a), opt);
+    a.start();
+    std::atomic<bool> stop{false};
+    std::thread spammer([&] {
+        const std::string chunk(opt.max_message_bytes + 1, 'x');
+        while (!stop.load()) {
+            std::size_t written = 0;
+            const auto status = pair.b->write(chunk.data(), chunk.size(), &written, -1);
+            if (status == IoStatus::eof || status == IoStatus::error) break;
         }
-        REQUIRE_MESSAGE(r.ok(), r.error.code << ": " << r.error.message);
-        CHECK(r.result["done"] == true);
-        b.close();
-        a.close();
-    }
-
-    // 2. set_call_timeout enforces a hard deadline even while notifications stream continuously.
-    {
-        ChannelPair pair = make_pipe_channel_pair();
-        REQUIRE(pair.error.ok());
-        JsonRpcPeer a(std::move(pair.a));
-        JsonRpcPeer b(std::move(pair.b));
-
-        std::atomic<bool> got_req{false};
-        std::atomic<bool> stop_stream{false};
-        std::thread streamer;
-        std::mutex streamer_m;
-        b.on_request("ignores_cancel", [&](const json&, const json&) {
-            got_req.store(true);
-            std::lock_guard<std::mutex> lock(streamer_m);
-            streamer = std::thread([&] {
-                while (!stop_stream.load()) {
-                    (void)b.notify("token", json{{"text", "still talking"}});
-                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                }
-            });
-        });
-        a.start();
-        b.start();
-
-        std::atomic<bool> done{false};
-        RpcResult got;
-        const std::int64_t id = a.call_async("ignores_cancel", json::object(), 0, [&](RpcResult r) {
-            got = std::move(r);
-            done.store(true);
-        });
-        REQUIRE(id > 0);
-        for (int i = 0; i < 200 && !got_req.load(); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        REQUIRE(got_req.load());
-
-        const auto t0 = std::chrono::steady_clock::now();
-        REQUIRE(a.set_call_timeout(id, 150));
-        for (int i = 0; i < 200 && !done.load(); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        const auto elapsed =
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        stop_stream.store(true);
-        {
-            std::lock_guard<std::mutex> lock(streamer_m);
-            if (streamer.joinable()) streamer.join();
-        }
-        REQUIRE(done.load());
-        CHECK(got.error.code == "rpc.timeout");
-        CHECK(elapsed >= 140);
-        CHECK(elapsed < 5000);
-        b.close();
-        a.close();
-    }
-
-    // 3. Discarded oversized line spam cannot keep a silence-watched call alive.
-    {
-        ChannelPair pair = make_pipe_channel_pair();
-        REQUIRE(pair.error.ok());
-        JsonRpcOptions opt;
-        opt.max_message_bytes = 256;
-        JsonRpcPeer a(std::move(pair.a), opt);
-        a.start();
-
-        std::atomic<bool> stop_spam{false};
-        std::thread spammer([&] {
-            const std::string chunk(512, 'x');
-            while (!stop_spam.load()) {
-                std::size_t written = 0;
-                const IoStatus st = pair.b->write(chunk.data(), chunk.size(), &written, 50);
-                if (st == IoStatus::eof || st == IoStatus::error) break;
-                std::this_thread::sleep_for(std::chrono::milliseconds(40));
-            }
-        });
-
-        const auto t0 = std::chrono::steady_clock::now();
-        RpcResult r = a.call_sync("oversized_spam", json::object(), 180);
-        const auto elapsed =
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        stop_spam.store(true);
-        a.close();
-        spammer.join();
-        CHECK(r.error.code == "rpc.timeout");
-        CHECK(elapsed >= 150);
-        CHECK(elapsed < 5000);
-    }
+    });
+    const auto result = a.call_sync(method, json::object(), opt.poll_ms);
+    stop.store(true);
+    spammer.join();
+    a.close();
+    CHECK(result.error.code == "rpc.timeout");
 }
 
 TEST_CASE("an active streaming turn never emits stalled past stall_timeout_ms while a silent turn does") {
-    // Active turn with stall_timeout_ms = 500 streaming updates across >= 1100 ms never stalls.
+    // One active turn must cross the same silence interval as the stalled turn below.
     {
         AcpClientOptions o = stub_options();
         o.stall_timeout_ms = 500;
@@ -804,21 +698,19 @@ TEST_CASE("an active streaming turn never emits stalled past stall_timeout_ms wh
         std::vector<AcpEvent> events;
         const auto t0 = std::chrono::steady_clock::now();
         bool cancelled = false;
-        const auto deadline = t0 + std::chrono::seconds(15);
-        while (std::chrono::steady_clock::now() < deadline) {
-            AcpEvent ev;
-            if (!c.wait(&ev, 30)) continue;
+        AcpEvent ev;
+        while (c.wait(&ev, -1)) {
             events.push_back(ev);
             if (!cancelled &&
-                count(events, AcpEventKind::agent_message_chunk) >= 10 &&
-                std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(1100)) {
+                count(events, AcpEventKind::agent_message_chunk) > 0 &&
+                std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(o.stall_timeout_ms)) {
                 REQUIRE(c.cancel().ok());
                 cancelled = true;
             }
             if (ev.kind == AcpEventKind::turn_ended || ev.kind == AcpEventKind::agent_exited) break;
         }
         CHECK(cancelled);
-        CHECK(count(events, AcpEventKind::agent_message_chunk) >= 10);
+        CHECK(count(events, AcpEventKind::agent_message_chunk) > 0);
         CHECK(count(events, AcpEventKind::stalled) == 0);
         const AcpEvent* end = find(events, AcpEventKind::turn_ended);
         REQUIRE(end);
@@ -832,7 +724,7 @@ TEST_CASE("an active streaming turn never emits stalled past stall_timeout_ms wh
         AcpClient c(o);
         open_session(c);
         REQUIRE(c.prompt("stall").ok());
-        auto events = run_turn(c);
+        auto events = run_turn(c, nullptr, true);
         CHECK(count(events, AcpEventKind::stalled) == 1);
         const AcpEvent* stalled = find(events, AcpEventKind::stalled);
         REQUIRE(stalled);

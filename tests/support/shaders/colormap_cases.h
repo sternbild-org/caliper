@@ -8,7 +8,7 @@
 // (caliper_colormap_cases) all take their cases from here.
 #include "gpu/colormaps/colormap_keys.h"
 #include "gpu/shaders/generated/uniforms.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "gpu/colormaps/colormap_ref.h"
 
 #include <cfloat>
 #include <cmath>

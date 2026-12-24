@@ -6,6 +6,7 @@
 #include "runtime/catalog_providers/live_catalog.h"
 #include "compute/live/live_source.h"
 
+#include <caliper/live_net.h>
 #include <caliper/live_views.h>
 #include <core/loaders/store.h>
 #include <core/session/events.h>
@@ -81,6 +82,30 @@ struct Fixture {
 };
 
 }  // namespace
+
+TEST_CASE("scene messages keep one generation through the frame and change it on the next batch") {
+    Fixture f;
+    LiveCatalog::ViewFrame scene;
+    scene.name = "model";
+    scene.kind = CALIPER_NET_KIND_SCENE;
+    scene.updates = 1;
+    f.catalog->apply(true, "run", {scene});
+    DataSources sources;
+    sources.set(CatalogKind::live, f.catalog);
+    const auto first = sources.generation("live:model");
+    REQUIRE(first != 0);
+    {
+        const DataSources::Frame frame(sources);
+        CHECK(sources.generation("live:model") == first);
+        ++scene.updates;
+        f.catalog->apply(true, "run", {scene});
+        CHECK(sources.generation("live:model") == first);
+    }
+    const auto second = sources.generation("live:model");
+    CHECK(second != first);
+    f.catalog->apply(true, "run", {scene});
+    CHECK(sources.generation("live:model") == second);
+}
 
 TEST_CASE("live evaluation: receipt and control have independent, scoped outcomes") {
     using Signal = caliper_live::EvaluationEvent;
@@ -1031,26 +1056,6 @@ TEST_CASE("a spent history budget shortens the chart, says so, and never stops t
     const auto warnings = warnings_of(catalog, "live:act");
     REQUIRE(warnings.size() == 1);
     CHECK(warnings[0].find("is unavailable, because the history budget") != std::string::npos);
-}
-
-TEST_CASE("memory pressure leaves the series live and the history returns afterwards") {
-    Fixture f("history = 64\n");
-    std::vector<float> values{0, 1, 2, 3};
-    std::vector<std::int64_t> steps{0, 1, 2, 3};
-    f.catalog->apply(true, "s1", {stamped_series("act", 1, values, steps)});
-    f.history.shrink_for_pressure();
-    values.push_back(4);
-    steps.push_back(4);
-    f.catalog->apply(true, "s1", {stamped_series("act", 2, values, steps)});
-    CHECK(kept_steps_of(f.history, "act") == std::vector<std::int64_t>{3, 4});
-    REQUIRE(warnings_of(*f.catalog, "live:act").size() == 1);
-    CHECK(warnings_of(*f.catalog, "live:act")[0].find("memory pressure") != std::string::npos);
-    CHECK(f.catalog->read("live:act", {}).tensor.numel() == 5);
-
-    f.history.resume_after_pressure();
-    f.catalog->apply(true, "s1", {stamped_series("act", 2, values, steps)});
-    CHECK(kept_steps_of(f.history, "act") == std::vector<std::int64_t>{0, 1, 2, 3, 4});
-    CHECK(warnings_of(*f.catalog, "live:act").empty());
 }
 
 TEST_CASE("a series without step stamps says that it keeps only arriving values") {

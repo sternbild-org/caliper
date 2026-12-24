@@ -174,7 +174,6 @@ struct State {
     uint64_t import_bytes = 0;
     bool own_target_refused = false;
     gfx::Serial alias_serial = 0;
-    int waits = 0;   // polls after the readbacks, while the expected submit error has not arrived
 };
 State S;
 std::vector<SelftestImage> g_images;
@@ -547,7 +546,8 @@ bool gfx_selftest_poll(gfx::Backend& b, std::string* report) {
             else errors += (errors.empty() ? "" : " | ") + m;
         }
     }
-    if (!reported && ++S.waits < 240) return false;   // a frame more for the scope's callback
+    // The WebGPU error scope can complete after every readback.
+    if (!reported && errors.empty()) return false;
 
     const Expect e = expected();
     auto u32 = [](const std::vector<uint8_t>& v, size_t i) {
@@ -589,7 +589,7 @@ bool gfx_selftest_poll(gfx::Backend& b, std::string* report) {
                     bad_copy += S.out[kCopyTex][(size_t(y) * CW + x) * 4 + c] != copy_byte(x, y, c);
     }
     const bool ok = bad_color == 0 && bad_id == 0 && bad_depth == 0 && bad_fill == 0 && bad_copy == 0 &&
-                    S.import_path == std::string("copied-from-host") && S.import_bytes == 24 &&
+                    S.import_path == std::string("copied-from-host") && S.import_bytes == sizeof(kInst) / sizeof(kInst[0]) * sizeof(uint32_t) &&
                     S.own_target_refused && reported && errors.empty();
     char buf[640];
     std::snprintf(buf, sizeof buf,

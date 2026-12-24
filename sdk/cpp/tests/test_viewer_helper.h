@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -69,7 +68,7 @@ public:
 
     bool connect(const std::string& ws_url, wire::Welcome* out_welcome = nullptr) {
         std::string err;
-        if (!client_ || !client_->connect(ws_url, &err, {}, {}, std::numeric_limits<int>::max())) return false;
+        if (!client_ || !client_->connect(ws_url, &err)) return false;
         while (!welcomed_) {
             if (!pump()) return false;
         }

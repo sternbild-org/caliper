@@ -42,7 +42,7 @@ A manifest cannot catch a null dereference in the frame code of an instrument. T
 - **C++ exceptions:** The guard catches an exception that escapes an instrument entry point and treats it like a signal. It reports `C++ exception: <what()>`, or `C++ exception (non-std type)` for a type not derived from `std::exception`. Instruments built with the `CALIPER_INSTRUMENT` macro already catch exceptions at the Instrument ABI boundary. The guard catches what a hand-written instrument lets through.
 - **Windows:** The instrument call sits inside a `__try/__except (EXCEPTION_EXECUTE_HANDLER)` frame. The guard reports a hardware exception by its exception code, and it reports a C++ exception by name from a frame beside it. Under `/EHsc`, MSVC may report a C++ throw by its SEH code `0xE06D7363` and not by name. The app still quarantines it as a signal, thus it offers no in-process restart.
 
-The guard does not contain a fault outside a guarded region or on a thread that never guards. It restores the handler that it replaced and re-raises, so the fault reaches the default action or the crash reporter of a Caliper C++ view part host. If another library replaces the handlers later, the guard re-arms them around each instrument call and passes other faults to that library. It then prints one line on stderr.
+The guard does not contain a fault outside a guarded region or on a thread that never guards. It restores the handler that it replaced and returns. The fault then occurs again and reaches the default action or the crash reporter of a Caliper C++ view part host with its original address. If another library replaces the handlers later, the guard re-arms them around each instrument call and passes other faults to that library. It then prints one line on stderr.
 
 ## Best-Effort Containment
 
@@ -69,7 +69,7 @@ On macOS, process exit unmaps the instrument library. Restart maps the current f
 
 ## Frame Watchdog
 
-The frame watchdog applies to in-process instrument pages. The instrument host times each `frame()` call. When a call exceeds the budget of about 250 ms for three consecutive frames, the instrument bar shows `slow: long work belongs in background jobs`. The flag stays until the instrument relaunches. The instrument continues to run, and the instrument host tears nothing down.
+The frame watchdog applies to in-process instrument pages. The instrument host times each `frame()` call. When a call exceeds the budget of about 250 ms for three consecutive frames, the status bar shows `slow: long work belongs in background jobs`. The flag stays until the instrument relaunches. The instrument continues to run, and the instrument host tears nothing down.
 
 The macOS app cannot time a call inside another process from its own frame loop. A delayed frame instead leaves the app responsive and exposes Stop.
 

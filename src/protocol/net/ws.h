@@ -60,11 +60,8 @@
 // is no name resolution. Applying the protocol's 403 rules (token, Host,
 // Origin) is the caller's job; Event::Request carries what it needs.
 //
-// PORTABILITY. BSD sockets; the few Winsock differences (closesocket,
-// WSAGetLastError, WSAPoll, ioctlsocket, WSAStartup) sit behind macros in
-// ws.cpp. The Windows branch has been checked against the documented Winsock
-// declarations but not yet compiled with MSVC; WSAPoll gets no entry for a
-// connection that asks for no event.
+// CMake selects the socket interface for the transport. The interface owns
+// startup, readiness, error codes and the address policy for a listener.
 #include "protocol/base/machine_budget.h"
 
 #include <algorithm>
@@ -268,6 +265,12 @@ public:
                  const std::vector<std::pair<std::string, std::string>>& extra_headers = {}, bool hold = false);
     // reject: respond(status) with a short text body ("403 Forbidden").
     bool reject(ConnId c, int status);
+    // watch_end: from now on, the end of the client's stream closes the connection of
+    //   this pending Request. Without it the server does not see a client that closes
+    //   while its request waits, because the end of a stream is no hang-up. A client
+    //   that ends only its sending side loses the answer. The server drops the bytes that
+    //   arrive during the wait.
+    void watch_end(ConnId c);
 
     // Queues one data message (binary unless `binary` is false). False when the
     // connection is not open (or closing) or the queue limit would be passed.

@@ -9,13 +9,7 @@
 #include <cstring>
 #include <limits>
 
-#if defined(_WIN32)
-#  include <locale.h>
-#elif defined(__APPLE__)
-#  include <xlocale.h>
-#else
-#  include <locale.h>
-#endif
+#include "protocol/net/platform/decimal.h"
 
 namespace caliper_net {
 namespace {
@@ -31,20 +25,6 @@ namespace {
 // Apple's libc++ offers it only from macOS 26.0, and the macOS builds target
 // earlier versions. It is the planned replacement once the macOS floor allows
 // it.
-
-#if defined(_WIN32)
-_locale_t c_locale() {
-    static _locale_t l = _create_locale(LC_NUMERIC, "C");
-    return l;
-}
-double strtod_c(const char* s, char** end) { return _strtod_l(s, end, c_locale()); }
-#else
-locale_t c_locale() {
-    static locale_t l = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
-    return l;
-}
-double strtod_c(const char* s, char** end) { return strtod_l(s, end, c_locale()); }
-#endif
 
 // The shortest digits that read back to v (finite, non-zero, positive), and
 // the decimal exponent of the first digit: std::to_chars's shortest

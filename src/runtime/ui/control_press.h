@@ -42,6 +42,14 @@ public:
         return std::exchange(accepted_, false);
     }
 
+    // A command callback can claim the accepted name once during the draw.
+    // Keep the acceptance for finish() when the driver advances the script.
+    bool take_accepted(std::string_view name) {
+        if (pending_ != this || !accepted_ || name_.empty() || name_ != name) return false;
+        name_.clear();
+        return true;
+    }
+
     // A piece draws in a private context. Pass the name with its draw
     // request and acknowledge only the frame that publishes the edit.
     static std::string panel_request(const std::string& panel) {

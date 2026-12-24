@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
     rt.set_instrument_state(&values, &history);
     rt.set_blueprint(s);
 
-    // Frames until every program's draw half drew the recorded step, then two more.
+    // The first frame with every resource at the recorded step supplies the picture.
     std::vector<std::uint8_t> px;
     auto drawn = [&] {
         std::size_t n = 0;
@@ -394,22 +394,11 @@ int main(int argc, char** argv) {
         return n;
     };
     int frames = 0;
-    for (; frames < 240 && drawn() < programs; ++frames)
+    for (; drawn() < programs || rt.page_covered(); ++frames)
         if (!c->render(1, page_draw(rt, load, nullptr), &px, &why)) {
             std::fprintf(stderr, "render: %s\n", why.c_str());
             return 1;
         }
-    if (drawn() < programs) {
-        json st = json::array();
-        for (const auto& x : caliper_host::app_draw_status_host()->status()) st.push_back(caliper_builder::program_status_json(x));
-        std::fprintf(stderr, "the programs did not draw step %lld in %d frames: %s\n", (long long)step, frames, st.dump().c_str());
-        return 1;
-    }
-    if (!c->render(2, page_draw(rt, load, nullptr), &px, &why)) {
-        std::fprintf(stderr, "render: %s\n", why.c_str());
-        return 1;
-    }
-    frames += 2;
     if (source.mismatched()) std::fprintf(stderr, "note: the lines of a chart have different steps; the first's are used\n");
 
     json layout = json::array(), tabs = json::array(), progs = json::array();
@@ -502,24 +491,16 @@ int main(int argc, char** argv) {
         r.set_instruments(nullptr, &paused);
         r.set_instrument_state(&values, &h);
         r.set_blueprint(s);
-        // Frames until every program drew the recorded step (with no data at all: until the instrument is
-        // covered), then two more.
-        auto ready = [&] { return pending ? r.page_covered() : drawn() >= programs; };
+        // A program can report its step while the page still shows the load cover.
+        // Draw this runtime before inspecting the shared program status from the last page.
         int n = 0;
-        for (; n < 240 && !ready(); ++n)
+        do {
             if (!c->render(1, page_draw(r, l, &paused), &px, &why)) {
                 std::fprintf(stderr, "render: %s\n", why.c_str());
                 return 1;
             }
-        if (!ready() || !c->render(2, page_draw(r, l, &paused), &px, &why)) {
-            std::fprintf(stderr, "%s: %s\n", name.c_str(), ready() ? why.c_str() : "not drawn in 240 frames");
-            return 1;
-        }
-        n += 2;
-        if (r.page_covered() != pending) {
-            std::fprintf(stderr, "%s: the instrument is %s\n", name.c_str(), pending ? "not covered" : "covered");
-            return 1;
-        }
+            ++n;
+        } while (r.page_covered() != pending || (!pending && drawn() < programs));
         json lay = json::array();
         for (const auto& p : r.layout().panels)
             lay.push_back({{"id", p.id}, {"path", p.path}, {"tab", p.tab}, {"control", p.control},

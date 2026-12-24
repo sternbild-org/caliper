@@ -6,15 +6,7 @@
 #include <cstring>
 #include <limits>
 
-#ifdef _WIN32
-#include <cstdio>
-#include <fstream>
-#else
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "core/loaders/tensor_storage.h"
 
 namespace caliper_builder {
 
@@ -128,17 +120,6 @@ Error check_shape(const std::vector<int64_t>& shape, DType dtype, uint64_t* nume
     return {};
 }
 
-struct TensorData::Storage {
-    std::vector<uint8_t> bytes;
-    void* map_base = nullptr;
-    std::size_t map_length = 0;
-    ~Storage() {
-#ifndef _WIN32
-        if (map_base) munmap(map_base, map_length);
-#endif
-    }
-};
-
 TensorData::TensorData() = default;
 
 uint8_t* TensorData::mutable_data() {
@@ -202,70 +183,8 @@ TensorResult TensorData::map_file(const std::string& path, uint64_t offset, DTyp
     t.mapped_ = true;
     t.file_ = path;
     t.file_offset_ = offset;
-#ifdef _WIN32
-    // Windows reads the bytes instead of mapping them; the file and offset are kept.
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
-    if (!in) {
-        r.error = Error(caliper_codes::kLoaderIo, "The file could not be opened.", path);
-        return r;
-    }
-    const uint64_t size = static_cast<uint64_t>(in.tellg());
-    if (offset > size || nbytes > size - offset) {
-        r.error = Error(caliper_codes::kLoaderTruncated, "The file is shorter than the tensor it should hold.", path);
-        return r;
-    }
-    try {
-        t.storage_->bytes.resize(static_cast<std::size_t>(nbytes));
-    } catch (...) {
-        r.error = Error(caliper_codes::kTensorTooLarge, "Memory for the tensor could not be allocated.", path);
-        return r;
-    }
-    in.seekg(static_cast<std::streamoff>(offset));
-    if (nbytes && !in.read(reinterpret_cast<char*>(t.storage_->bytes.data()), static_cast<std::streamsize>(nbytes))) {
-        r.error = Error(caliper_codes::kLoaderIo, "The file could not be read.", path);
-        return r;
-    }
-    t.data_ = nbytes ? t.storage_->bytes.data() : nullptr;
-#else
-    const int fd = ::open(path.c_str(), O_RDONLY);
-    if (fd < 0) {
-        r.error = Error(caliper_codes::kLoaderIo, "The file could not be opened.", path);
-        return r;
-    }
-    struct stat st {};
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
-        ::close(fd);
-        r.error = Error(caliper_codes::kLoaderIo, "The path is not a regular file.", path);
-        return r;
-    }
-    const uint64_t size = static_cast<uint64_t>(st.st_size);
-    if (offset > size || nbytes > size - offset) {
-        ::close(fd);
-        r.error = Error(caliper_codes::kLoaderTruncated, "The file is shorter than the tensor it should hold.", path);
-        return r;
-    }
-    if (nbytes > 0) {
-        const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
-        const uint64_t aligned = offset - offset % page;
-        const uint64_t length = nbytes + (offset - aligned);
-        if (length > std::numeric_limits<std::size_t>::max()) {
-            ::close(fd);
-            r.error = Error(caliper_codes::kTensorTooLarge, "The tensor is too large to map.", path);
-            return r;
-        }
-        void* base = mmap(nullptr, static_cast<std::size_t>(length), PROT_READ, MAP_PRIVATE, fd,
-                          static_cast<off_t>(aligned));
-        if (base == MAP_FAILED) {
-            ::close(fd);
-            r.error = Error(caliper_codes::kLoaderIo, "The file could not be mapped.", path);
-            return r;
-        }
-        t.storage_->map_base = base;
-        t.storage_->map_length = static_cast<std::size_t>(length);
-        t.data_ = static_cast<const uint8_t*>(base) + (offset - aligned);
-    }
-    ::close(fd);
-#endif
+    r.error = t.storage_->read_range(path, offset, nbytes, t.data_);
+    if (r.error) return r;
     r.tensor = std::move(t);
     return r;
 }

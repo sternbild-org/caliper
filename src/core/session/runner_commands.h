@@ -76,21 +76,36 @@ struct RunEntry {
     bool attached = false;                  // the app shows this run now
     bool stopping = false;                  // run.stop asked it to stop
     std::optional<std::string> error;       // why it failed
+    std::string exit_failure;               // how the script ended, when its end is why the run failed
+    // The last line of a script that gave its own exit code, for the app's own window (RunFailure::app).
+    // run_entry_json() leaves it out, because run.logs gives the output to each caller that may read it.
+    std::string last_line;
 };
+
+// Why a run failed, as a person reads it. Both texts name the file of the output relative to the workspace.
+struct RunFailure {
+    // For the app's own window: the last line of the output, or the runner's error.
+    std::string app;
+    // For each reader of page.snapshot and panel.data, which can have no right to run.logs: the end of the script.
+    std::string shared;
+};
+RunFailure run_failure(const RunEntry& entry);
 
 // A RunEntry in the command table's form.
 nlohmann::json run_entry_json(const RunEntry& entry);
 
-// The state of the run that an instrument page waits for, as its loading surfaces show it
-// (src/runtime/loading/workspace_loading.h): the attached run's `state`, or when that is empty or "none", the
-// state of the session's run `run` in the runner's list, else of the entry that the app shows, else of
-// the only entry when no run is named and none is attached.
-inline std::string run_load_state(std::string state, bool attached, const std::string& run,
-                                  const std::vector<RunEntry>& entries) {
-    if (!state.empty() && state != "none") return state;
-    for (const RunEntry& entry : entries)
-        if (entry.id == run || entry.attached || (entries.size() == 1 && !attached && run.empty())) return entry.state;
-    return state;
+// The entry of the runner's list that gives the state of the run that the app's page waits for, which the page's
+// loading surfaces and page.snapshot read (src/runtime/loading/workspace_loading.h). It is the session's run `run`, else
+// the entry that the app shows, else the only entry when no run is named and none is attached. The attached run's own
+// `state` stands, and the answer is null, unless its process ended before the script reported "finished".
+inline const RunEntry* awaited_run(const std::string& state, bool attached, const std::string& run,
+                                   const std::vector<RunEntry>& entries) {
+    for (const RunEntry& entry : entries) {
+        if (entry.id != run && !entry.attached && (entries.size() != 1 || attached || !run.empty())) continue;
+        const bool ended = entry.state == "exited" || entry.state == "failed";
+        return state.empty() || state == "none" || (ended && state != "finished") ? &entry : nullptr;
+    }
+    return nullptr;
 }
 
 // Whether `id` is a valid run id: 1 to 40 bytes of a-z, 0-9 and '-'.

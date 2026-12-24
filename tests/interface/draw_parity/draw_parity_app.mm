@@ -39,7 +39,6 @@
 #include <stb_image_write.h>
 #pragma clang diagnostic pop
 
-#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -80,12 +79,6 @@ bool decode_all(const std::vector<std::uint8_t>& file, Decoded* out, std::string
     return true;
 }
 
-// Waits for one submit and gives the runtime its GPU time when the layer measured it.
-bool wait(gfx::Backend& g, gfx::Serial s) {
-    if (!g.wait(s)) return false;
-    return true;
-}
-
 std::vector<std::uint8_t> read(gfx::Backend& g, gfx::Texture t, std::uint32_t size, std::string* why) {
     std::vector<std::uint8_t> out;
     const gfx::Readback rb = g.read_texture(t, 0, 0, size, size);
@@ -112,13 +105,12 @@ bool draw(gfx::Backend& g, const dp::Plan& plan, const dp::ProgramPlan& pp, cons
             const cd::FrameInputs in = dp::frame_inputs(pp, plan, i, caliper_web::pack_params(piece, values));
             if (!target.frame(rt, in, &serials, why)) return false;
             for (std::size_t k = 0; k < serials.size(); ++k) {
-                if (!wait(g, serials[k])) return (*why = "a submit did not complete: " + g.last_error(), false);
+                if (!g.wait(serials[k])) return (*why = "a submit did not complete: " + g.last_error(), false);
                 if (k == 0) continue;   // the clear is the scene's, not the program's
                 double ms = -1;
-                const auto start = std::chrono::steady_clock::now();
-                while (!g.submit_gpu_ms(serials[k], &ms) &&
-                       std::chrono::steady_clock::now() - start < std::chrono::milliseconds(200))
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                // Metal publishes the timestamp in a completion handler after the serial can finish.
+                if (g.caps().has(gfx::kCapTimestamps))
+                    while (!g.submit_gpu_ms(serials[k], &ms)) std::this_thread::yield();
                 if (ms >= 0) rt.frame_done(ms);
             }
         }

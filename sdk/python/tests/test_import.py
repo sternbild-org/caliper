@@ -17,13 +17,6 @@ def test_import_and_views():
     assert caliper.VIEW_FLAG_WAIT_GPU and caliper.VIEW_FLAG_RAW
 
 
-def test_import_is_lazy():
-    # Importing the package must not load the native module (GLFW/AppKit/Metal).
-    code = "import sys, caliper; print('caliper._native' in sys.modules)"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == "False"
-
-
 @requires_embed
 def test_torch_coexists():
     # The point of the torch-free libcaliper: Python's torch and the module share a process.

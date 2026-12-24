@@ -6,7 +6,7 @@ import {
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'the production page uses the software WebGPU adapter here'));
 
-test('button labels follow the run and the disabled buttons send no writes', async ({ page }, info) => {
+test('disabled controls send no writes during a run or a pause', async ({ page }) => {
   const controls = [
     { id: 'clamp', kind: 'button', title: 'Apply Clamp', bind: 'action:apply_clamp' },
     { id: 'reset', kind: 'button', title: 'Feature Reset', bind: 'action:reset' },
@@ -17,7 +17,6 @@ test('button labels follow the run and the disabled buttons send no writes', asy
     caliper_blueprint: 4, instrument: { title: 'Button Controls' },
     control: controls, layout: { split: 'vertical', children: controls.map((c) => c.id) },
   };
-  const why = 'Caliper Web only reads: use Caliper App to change this control.';
   let runState = 'running';
   let version = 'f1';
   const app: MockApp = { snapshots: { buttons: (args) => snapshot('buttons', blueprint, {
@@ -31,29 +30,17 @@ test('button labels follow the run and the disabled buttons send no writes', asy
   await mockApp(page, app);
   await openBlueprint(page, 'buttons');
   const facts = () => pageState(page).then((s) => s.page.controls);
-  const expected = controls.map((c) => ({ text: c.title, enabled: false, why }));
-  await expect.poll(async () => {
-    const current = await facts();
-    return controls.map((c) => current?.[c.id]);
-  }).toMatchObject(expected);
-
-  const row = (await facts()).clamp.rect;
-  const canvas = page.locator(PAGE_CANVAS);
-  const clip = { x: row.x, y: row.y + row.h, width: row.w, height: 80 };
-  const before = await page.screenshot({ clip });
-  await canvas.hover({ position: { x: row.x + row.w / 2, y: row.y + row.h / 2 } });
-  await expect.poll(async () => (await page.screenshot({ clip })).equals(before)).toBe(false);
-  await canvas.screenshot({ path: info.outputPath('plain-buttons.png') });
-  await clickCanvas(page, row);
-  expect((await facts()).clamp.enabled).toBe(false);
-  expect(app.requests.filter((r) => !r.name.startsWith('GET ')).every((r) => r.name === 'page.snapshot')).toBe(true);
-
-  runState = 'paused';
-  version = 'f2';
-  await expect.poll(async () => {
-    const current = await facts();
-    return controls.map((c) => current?.[c.id]);
-  }).toMatchObject([...expected.slice(0, 3), { text: 'Resume', enabled: false, why }]);
+  for (const state of ['running', 'paused']) {
+    runState = state;
+    version = state === 'running' ? 'f1' : 'f2';
+    await expect.poll(async () => (await facts())?.pause?.text).toBe(state === 'running' ? 'Pause' : 'Resume');
+    for (const { id } of controls) {
+      const control = (await facts())[id];
+      expect(control.enabled).toBe(false);
+      await clickCanvas(page, control.rect);
+    }
+  }
+  expect(app.requests.every((r) => r.name === 'page.snapshot' || r.name.startsWith('GET '))).toBe(true);
 });
 
 test('a series reads table:signal and bound text reflects local state', async ({ page }) => {

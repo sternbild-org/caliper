@@ -53,11 +53,8 @@ struct Fixture {
         CommandContext ctx{inv, d};
         InteractiveContext ic{blueprint, true, values, history, &events, nullptr, nullptr, {}};
         CommandOutput out = cursor_command(ctx, ic);
-        CommandResult r;
-        r.ok = out.error.ok();
-        r.result = out.result;
-        r.error = out.error;
-        return r;
+        if (out.error) return CommandResult::failure({}, std::move(out.error));
+        return CommandResult::success({}, std::move(out.result));
     }
 };
 
@@ -78,11 +75,11 @@ TEST_CASE("cursor.get gives the cursor and each source's kept steps") {
     for (int step : {5, 6, 7}) f.history.append("live:act", step, one(float(step)));
     const CommandResult r = f.run("cursor.get", json::object());
     REQUIRE(r.ok);
-    CHECK(r.result["cursor"]["step"] == 7);
-    CHECK(r.result["cursor"]["live"] == true);
-    CHECK(r.result["cursor"]["first"] == 5);
-    REQUIRE(r.result["sources"].size() == 1);
-    CHECK(r.result["sources"][0] == json{{"id", "act"}, {"first", 5}, {"last", 7}, {"steps", 3},
+    CHECK(r.result()["cursor"]["step"] == 7);
+    CHECK(r.result()["cursor"]["live"] == true);
+    CHECK(r.result()["cursor"]["first"] == 5);
+    REQUIRE(r.result()["sources"].size() == 1);
+    CHECK(r.result()["sources"][0] == json{{"id", "act"}, {"first", 5}, {"last", 7}, {"steps", 3},
                                          {"requested", 64}, {"bytes", 12}, {"note", nullptr}});
 }
 
@@ -91,17 +88,17 @@ TEST_CASE("cursor.set and cursor.step move the cursor and add one cursor event e
     for (int step : {10, 20, 30}) f.history.append("live:act", step, one(float(step)));
     CommandResult r = f.run("cursor.set", {{"step", 18}});
     REQUIRE(r.ok);
-    CHECK(r.result["cursor"]["step"] == 20);   // the nearest kept step
-    CHECK(r.result["cursor"]["live"] == false);
+    CHECK(r.result()["cursor"]["step"] == 20);   // the nearest kept step
+    CHECK(r.result()["cursor"]["live"] == false);
     r = f.run("cursor.step", {{"count", -1}});
-    CHECK(r.result["cursor"]["step"] == 10);
+    CHECK(r.result()["cursor"]["step"] == 10);
     r = f.run("cursor.set", {{"playing", true}, {"speed", 2.5}});
-    CHECK(r.result["cursor"]["playing"] == true);
-    CHECK(r.result["cursor"]["speed"] == 2.5);
+    CHECK(r.result()["cursor"]["playing"] == true);
+    CHECK(r.result()["cursor"]["speed"] == 2.5);
     r = f.run("cursor.set", {{"playing", false}});
     r = f.run("cursor.set", {{"live", true}});
-    CHECK(r.result["cursor"]["step"] == 30);
-    CHECK(r.result["cursor"]["live"] == true);
+    CHECK(r.result()["cursor"]["step"] == 30);
+    CHECK(r.result()["cursor"]["live"] == true);
     CHECK(f.run("cursor.set", {{"speed", 5000}}).error.code == "command.invalid_args");
 
     std::vector<std::string> changes;

@@ -3,11 +3,13 @@
 // and v4 fixtures, all eight edge mechanisms, deterministic column layout,
 // x.node_editor saved coordinate overrides, and headless ImGui rendering with
 // item_rect() registration and node-click focus sync.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
 #include "app/builder/node_editor_layout.h"
 #include "app/builder/node_editor_model.h"
+#include "app/pages/page_capture.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/env_gen.h"
@@ -137,26 +139,14 @@ public:
         ++version_;
     }
 
-    cb::CommandResult run(cb::CommandInvocation inv) override {
-        if (inv.name == "catalog.list") {
-            cb::CommandResult r;
-            r.ok = true;
-            r.result = {{"entries", json::array()}, {"truncated", false}};
-            return r;
-        }
-        ++mutating_calls;
-        cb::CommandResult r;
-        r.ok = false;
-        r.error = cb::Error("test.readonly", "Read-only port refused command " + inv.name, "");
-        return r;
+    std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+        return submit(std::move(edits.front()));   // This port refuses all edits.
     }
-
     std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
         std::promise<cb::CommandResult> p;
         cb::CommandResult r;
         if (inv.name == "piece.list") {
-            r.ok = true;
-            r.result = piece_list_result_;
+            r = cb::CommandResult::success(inv.id, piece_list_result_);
         } else {
             ++mutating_calls;
             r.ok = false;
@@ -168,7 +158,6 @@ public:
 
     std::optional<cb::OpenBlueprint> open_blueprint() const override { return open_; }
     blueprint::SourceResolver resolver() const override { return {}; }
-    uint64_t catalog_revision() const override { return 1; }
     uint64_t version() const override { return version_; }
     bool can_undo() const override { return false; }
     bool can_redo() const override { return false; }
@@ -227,7 +216,7 @@ struct HeadlessImGui {
         ImGui::SetCurrentContext(prev);
     }
 
-    void draw_frame(BuilderPane& pane, bool run_keys = false) {
+    void draw_frame(BuilderPane& pane, bool run_keys = false, PageCapture* capture = nullptr) {
         ImGuiIO& io = ImGui::GetIO();
         ImGui::NewFrame();
         if (run_keys) pane.keys(false);
@@ -237,7 +226,7 @@ struct HeadlessImGui {
         ImGui::Begin("##headless_builder_pane", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoScrollWithMouse);
-        pane.draw(area, *runtime, look);
+        pane.draw(area, *runtime, look, nullptr, capture);
         ImGui::End();
         ImGui::Render();
     }
@@ -279,6 +268,30 @@ TEST_CASE("node_editor: Graph is available in Build mode by default") {
     CHECK(pane.graph_mode());
     CHECK(pane.item_rect("graph:canvas", &graph_canvas));
     CHECK(pane.sent().empty());
+}
+
+TEST_CASE("node_editor: a page capture has the graph and not the rest of Build") {
+    ScopedEnvVar unset_gate(caliper_env::kNodeEditor, std::nullopt);
+    BuilderPane pane(std::make_unique<ReadOnlyMemoryPort>(parse_file(mnist_path("class_separation"))));
+    pane.set_build_mode(true);
+    pane.set_graph_mode(true);
+    HeadlessImGui ui;
+    ui.draw_frame(pane);
+    PageCapture capture;
+    ui.draw_frame(pane, false, &capture);
+    BlueprintRect r;
+    REQUIRE(pane.item_rect("graph:canvas", &r));
+    // The edge of a shape can pass the canvas by one pixel.
+    const ImRect canvas(r.x - 1, r.y - 1, r.right() + 1, r.bottom() + 1);
+    int graph = 0, rest = 0;
+    for (const auto* list : capture.compose(*ImGui::GetDrawData())->CmdLists)
+        for (const auto& cmd : list->CmdBuffer) {
+            const bool clipped = canvas.Contains(ImRect(cmd.ClipRect));
+            for (unsigned i = cmd.IdxOffset; i < cmd.IdxOffset + cmd.ElemCount; ++i)
+                ++(clipped || canvas.Contains(list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[i]].pos) ? graph : rest);
+        }
+    CHECK(graph > 0);
+    CHECK(rest == 0);
 }
 
 TEST_CASE("node_editor: explicit CALIPER_NODE_EDITOR gate and option precedence") {
@@ -1486,7 +1499,7 @@ SessionGraphRig open_session_rig(const std::string& name, bool with_mnist_pieces
 
     cb::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = cb::Session::open(rig.ws, opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), rig.ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     rig.session = std::move(opened.session);
 
@@ -1504,7 +1517,7 @@ SessionGraphRig open_session_rig(const std::string& name, bool with_mnist_pieces
                                        rig.data + "/bad_i32.safetensors"}},
                                      {"run", true}});
         REQUIRE_MESSAGE(imp.ok, imp.error.code << ": " << imp.error.message);
-        REQUIRE(imp.result["refused"].empty());
+        REQUIRE(imp.result()["refused"].empty());
     }
 
     BuilderPane::Options po;
@@ -1665,7 +1678,7 @@ TEST_CASE("node_editor: lossless round-trip across all 5 MNIST blueprints and al
         std::string parse_diags;
         for (const auto& d : reparsed.diagnostics) parse_diags += d.code + ": " + d.message + "\n";
         REQUIRE_MESSAGE(reparsed.ok(), parse_diags);
-        const auto val = blueprint::validate(reparsed.blueprint);
+        const auto val = blueprint::validate(caliper_ui::luau_checks(), reparsed.blueprint);
         std::string val_diags;
         for (const auto& d : val.diagnostics)
             if (d.severity == blueprint::Severity::error) val_diags += d.code + ": " + d.message + "\n";
@@ -2375,7 +2388,7 @@ panel = "curves"
         req.arg = "";
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req), rig.pane->error().message);
         CHECK(rig.current_bp().controls.size() == 1);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 4. Add Panels (scene + ui), verifying [layout] remains valid.
@@ -2390,7 +2403,7 @@ panel = "curves"
         req_ui.arg = "ui";
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req_ui), rig.pane->error().message);
         CHECK(rig.current_bp().panels.size() == 3);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 5. Add inline Piece (auto-binds to UI panel).
@@ -2401,7 +2414,7 @@ panel = "curves"
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req), rig.pane->error().message);
         REQUIRE(rig.current_bp().programs.size() == 1);
         CHECK(rig.current_bp().programs[0].panel.has_value());
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 6. Add Scene Entity into the newly created scene panel.
@@ -2416,7 +2429,7 @@ panel = "curves"
         req.target_panel = scene_panel_id;
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req), rig.pane->error().message);
         REQUIRE(rig.current_bp().find_panel(scene_panel_id)->entities.size() == 1);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 7. Refusals: virtual nodes cannot be deleted; referenced source cannot be deleted.
@@ -2442,11 +2455,11 @@ panel = "curves"
 
         REQUIRE_MESSAGE(rig.pane->graph_delete_nodes({"panel:" + scene_panel_id}), rig.pane->error().message);
         CHECK(rig.current_bp().find_panel(scene_panel_id) == nullptr);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
 
         REQUIRE_MESSAGE(rig.pane->graph_delete_nodes({"control:" + ctrl_id}), rig.pane->error().message);
         CHECK(rig.current_bp().find_control(ctrl_id) == nullptr);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
 
         // Entity add with no scene panel left must cleanly refuse.
         NodeAddRequest bad_ent;
@@ -3368,7 +3381,7 @@ children = ["chart", "ui_p"]
     CHECK(ui->bind.count("pick") == 0);
     CHECK(ui->bind.count("entities") == 0);
     CHECK(ui->bind.size() == 6);
-    CHECK(blueprint::validate(bp_after).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), bp_after).ok());
 }
 
 TEST_CASE("node_editor: F5 post-add popup selection persists to next frame and slider bounds stay ordered") {
@@ -3666,7 +3679,7 @@ children = [
     CHECK(after.find_control("c_dep") == nullptr);
     CHECK(after.find_panel("p_pick") == nullptr);
     CHECK(after.find_panel("keep_txt") != nullptr);
-    CHECK(blueprint::validate(after).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), after).ok());
 }
 
 // ============================================================================

@@ -16,6 +16,8 @@ that this script writes:
   as empty files, and the headers the Windows build generates or fetches
   (volk, the Vulkan headers, the SPIR-V headers, and zlib, which the core
   build provides there), as empty files;
+- the headers of CPython that nanobind includes, as empty files with the
+  version of the language, because the Mac's own pyconfig.h describes a Mac;
 - every macOS-only or POSIX-only header that MSVC lacks (unistd.h, libproc.h,
   pthread.h, dlfcn.h, sys/mman.h, sys/socket.h, mach/..., ...), as a file
   whose only line is an #error.
@@ -28,7 +30,8 @@ preprocessed output, on the Windows path only, for identifiers that MSVC's
 headers do not declare although the headers exist (sigaction, kill, SIGKILL,
 O_CLOEXEC, S_ISDIR, clock_gettime, M_PI without _USE_MATH_DEFINES, ...) and
 for GCC and Clang extensions MSVC does not have (__attribute__, __builtin_*,
-__atomic_*).
+__atomic_*). A function that the first-party code of the unit declares itself,
+such as the member Server::poll(int), is not the POSIX function of that name.
 
 The translation units are those of the macOS build's compile_commands.json,
 minus the macOS-only ones and plus the Windows-only ones, as CMakeLists.txt,
@@ -60,20 +63,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
     # The Mac instrument session transfers a private socket over its inherited descriptor.
-    "src/core/stores/service_channel.cpp",
     "tests/commands/test_service_proxies.cpp",
-    "src/runtime/live/live_core.cpp",
-    "src/runtime/live/live_attach.cpp",
-    # Windows maps named sections and excludes the POSIX session targets.
-    "src/compute/device/host/segment_posix.cpp",
+    # The POSIX client maps shared memory. Windows builds live_unsupported.cpp.
     "src/compute/live/live_client.cpp",
+    "src/compute/live/discovery.cpp",
     "src/compute/live/live_run.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
+    "src/runtime/live/live_core.cpp",
+    "src/runtime/live/live_attach.cpp",
+    # The Windows job uses the release preset without Python bindings.
     "sdk/python/src/_live.cpp",
-    "src/protocol/net/tests/test_net_ws.cpp",
-    "tests/commands/test_net_hub.cpp",
+    "sdk/python/src/_netio.cpp",
+    # The sidecar fixtures and the run controls require POSIX.
+    "tests/commands/conformance_main.cpp",
+    "tests/commands/test_inline_chat_e2e.cpp",
     "tests/commands/test_run_controls.cpp",
-    "src/app/api/tests/test_api.cpp",
     "tests/interface/test_live.cpp",
     "tests/interface/test_live_controls.cpp",
     "tests/interface/test_live_net.cpp",
@@ -92,10 +96,14 @@ OFF_ON_WINDOWS = (
     "src/core/commands/",
     "src/core/loaders/",
     "src/core/operators/",
+    "src/core/platform/time_posix.cpp",
+    "src/core/platform/file_time_mac.cpp",
     "src/core/platform/child_process_posix.cpp",
     "src/core/platform/child_process_win.cpp",
-    "src/core/platform/fd_io.cpp",
-    "src/core/platform/subprocess.cpp",
+    "src/core/platform/fd_io_posix.cpp",
+    "src/core/platform/subprocess_posix.cpp",
+    "src/core/platform/spawn_mac.cpp",
+    "src/core/platform/pipe_mac.cpp",
     "src/core/platform/tests/test_subprocess.cpp",
     "src/core/session/",
     "src/core/text/",
@@ -109,6 +117,8 @@ OFF_ON_WINDOWS = (
     "tests/support/builder/test_main.cpp",
     "tests/support/live_attention_producer.cpp",
     "tests/commands/test_api_commands.cpp",
+    "tests/commands/test_command_claims.cpp",
+    "tests/commands/test_job_events.cpp",
     "tests/interface/test_app_live.cpp",
     "tests/interface/test_app_route.cpp",
     "tests/commands/test_app_session.cpp",
@@ -117,8 +127,21 @@ OFF_ON_WINDOWS = (
 
 
 def off_on_windows(rel: str) -> bool:
-    # The host also uses these workspace file operations when the builder is off.
-    if rel in {"src/core/workspace/workspace_files.cpp", "src/app/builder/demo_files.cpp"}:
+    # The app builds its stubs and the agent platform tests use the key store
+    # and the digest even when the builder is off.
+    if rel in {
+        "src/core/workspace/workspace_files.cpp",
+        "src/core/commands/sha256.cpp",
+        "src/agent/sidecar/key_store.cpp",
+        "src/app/builder/demo_files.cpp",
+        "src/app/builder/app_providers.cpp",
+        "src/app/builder/app_session.cpp",
+        "src/app/builder/approval_cards.cpp",
+        "src/app/builder/blueprint_page.cpp",
+        "src/app/builder/chat_pane.cpp",
+        "src/app/builder/demo_navigation.cpp",
+        "src/app/builder/instrument_actions.cpp",
+    }:
         return False
     return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in OFF_ON_WINDOWS)
 
@@ -126,18 +149,75 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/agent/acp/platform/channel_win.cpp": "src/agent/acp/platform/channel_posix.cpp",
+    "src/agent/acp/tests/platform/test_spawn_win.cpp": "src/agent/acp/tests/platform/test_jsonrpc_posix.cpp",
+    "src/agent/sidecar/platform/store_unsupported.cpp": "src/agent/sidecar/key_store.cpp",
+    "src/agent/sidecar/tests/platform/test_store_unsupported.cpp": "src/agent/sidecar/tests/test_key_store.cpp",
+    "src/core/platform/subprocess_win.cpp": "src/core/platform/subprocess.cpp",
+    "src/compute/device/cuda/tests/stream.cpp": "src/compute/device/tests/conformance.cpp",
+    "src/runtime/renderer/platform/backend_win.cpp": "src/runtime/renderer/platform/backend_mac.cpp",
+    "src/runtime/instrument_process/platform/surface_unsupported.cpp": "src/app/main.cpp",
+    "src/cli/platform/tools_win.cpp": "src/cli/platform/tools_posix.cpp",
+    "src/app/alive/platform/device_names_desktop.cpp": "src/app/alive/platform/device_names_mac.cpp",
+    "src/app/api/platform/startup_win.cpp": "src/app/api/platform/startup_posix.cpp",
+    "src/app/pages/platform/recent_lock_win.cpp": "src/app/pages/platform/recent_lock_posix.cpp",
+    "src/app/pages/tests/platform/test_recent_win.cpp": "src/app/pages/tests/platform/test_recent_posix.cpp",
+    "src/app/platform/stream_win.cpp": "src/app/main.cpp",
+    "src/app/platform/background_process_other.cpp": "src/app/platform/background_process_mac.mm",
+    "src/app/platform/browser_other.cpp": "src/app/platform/browser_mac.cpp",
+    "src/app/platform/desktop_other.cpp": "src/app/platform/desktop_mac.cpp",
+    "src/app/platform/login_shell_env_other.cpp": "src/app/platform/login_shell_env_mac.cpp",
+    "src/app/platform/shortcuts_desktop.cpp": "src/app/platform/shortcuts_mac.cpp",
+    "src/app/platform/tests/test_login_shell_env_other.cpp": "src/app/platform/tests/test_login_shell_env_mac.cpp",
+    "sdk/cpp/src/platform/local_shm_win.cpp": "sdk/cpp/src/platform/local_shm_mac.cpp",
+    "sdk/cpp/src/platform/producer_unsupported.cpp": "sdk/cpp/src/platform/producer_mac.cpp",
+    "sdk/cpp/src/platform/run_link_win.cpp": "sdk/cpp/src/platform/run_link_posix.cpp",
+    "sdk/cpp/tests/platform/test_embed_win.cpp": "sdk/cpp/tests/platform/test_embed_mac.cpp",
+    "sdk/cpp/tests/platform/test_sending_win.cpp": "sdk/cpp/tests/platform/test_sending_mac.cpp",
+    "sdk/cpp/tests/platform/torch_audio_win.cpp": "sdk/cpp/tests/platform/torch_audio_mac.cpp",
+    "examples/mnist/platform/attach_other.cpp": "examples/mnist/platform/attach_mac.cpp",
+    "examples/mnist/platform/local_win.cpp": "examples/mnist/platform/local_posix.cpp",
+    "tests/commands/platform/blueprint_links_win.cpp": "tests/commands/platform/blueprint_links_posix.cpp",
+    "tests/interface/platform/load_win.cpp": "tests/interface/platform/load_posix.cpp",
+    "tests/interface/platform/test_embed_other.cpp": "tests/interface/platform/test_embed_mac.cpp",
+    "tests/interface/platform/stderr_win.cpp": "tests/interface/platform/stderr_posix.cpp",
+    "tests/interface/platform/test_export_win.cpp": "tests/interface/test_export.cpp",
+    "tests/support/platform/child_win.cpp": "tests/support/platform/child_posix.cpp",
+    "tests/support/platform/stacks_win.cpp": "tests/support/platform/stacks_mac.cpp",
+    "tests/support/platform/reference_other.cpp": "tests/support/platform/reference_mac.cpp",
+    "tests/interface/gfx/platform/test_import_win.cpp": "tests/support/gfx/gfx_main.cpp",
+    "src/runtime/ui/platform/symbol_face_none.cpp": "src/runtime/ui/platform/symbol_face_mac.cpp",
+    "src/core/platform/crash_guard_win.cpp": "src/core/platform/crash_guard_posix.cpp",
+    "src/core/platform/mouse_latency_unsupported.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
+    "src/core/platform/tests/test_device_cuda.cpp": "src/core/platform/tests/test_device_mac.cpp",
+    "tests/commands/platform/test_guard_win.cpp": "tests/commands/platform/test_guard_posix.cpp",
+    "src/core/stores/platform/query_files_win.cpp": "src/core/stores/platform/query_files_posix.cpp",
+    "src/core/workspace/platform/files_win.cpp": "src/core/workspace/platform/files_posix.cpp",
+    "src/compute/device/cuda/platform/host_pages_win.cpp": "src/compute/gfx/core.cpp",
+    "src/compute/device/cuda/tests/platform/test_cuda_storage_win.cpp": "src/compute/producer/tests/test_producer.cpp",
+    "src/protocol/net/platform/decimal_win.cpp": "src/protocol/net/platform/decimal_posix.cpp",
+    "src/protocol/net/platform/discovery_win.cpp": "src/protocol/net/platform/discovery_posix.cpp",
+    "src/compute/device/cuda/platform/driver_win.cpp": "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/clock_standard.cpp": "src/protocol/platform/clock_mac.cpp",
+    "src/protocol/platform/memory_win.cpp": "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/paths_win.cpp": "src/protocol/platform/paths_mac.cpp",
+    "src/protocol/platform/process_win.cpp": "src/protocol/platform/process_posix.cpp",
+    "src/protocol/platform/random_win.cpp": "src/protocol/platform/random_mac.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
-    "src/compute/device/host/segment_win.cpp": "src/compute/device/host/host.cpp",
+    "src/runtime/instrument_host/platform/loader_win.cpp": "src/runtime/instrument_host/platform/loader_posix.cpp",
+    "src/runtime/instrument_host/tests/platform/open_stamp_win.cpp": "src/runtime/instrument_host/tests/platform/open_stamp_posix.cpp",
+    "src/compute/device/host/platform/segment_win.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda_driver.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda_storage.cpp": "src/compute/device/host/host.cpp",
-    "src/compute/device/cuda/interop_win.cpp": "src/compute/device/host/host.cpp",
-    "src/compute/gfx/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
+    "src/compute/device/cuda/platform/interop_win.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/gfx/platform/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
     "src/compute/device/cuda/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
-    "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",
+    "src/runtime/renderer/platform/vulkan_renderer_win.cpp": "src/runtime/embed/core_lifecycle.cpp",
     "examples/embed_host/main_win32.cpp": "tests/interface/test_embed.cpp",
-    "tests/install/sdk_install_probe/probe.cpp": "sdk/instrument/tests/test_sugar.cpp",
+    # Both fixtures use doctest, the SDK fixture host and the full UI stack.
+    "tests/install/sdk_install_probe/probe.cpp": "tests/interface/test_ui_recovery.cpp",
 }
 # tests/install/sdk_install_probe/no_embed/no_embed.cpp is left out: it is built to fail
 # (an instrument that includes <caliper/embed.h> must not compile).
@@ -146,7 +226,9 @@ INSTRUMENT_DONORS = ["examples/hello_world/hello_world.cpp"]
 # Standalone example instruments checked in addition to any already in compile_commands.json.
 EXAMPLE_INSTRUMENTS = ("examples/hello_world", "examples/mnist")
 EXTRA_DEFINES = ["WIN32", "_WINDOWS", "_MBCS", "VK_USE_PLATFORM_WIN32_KHR", "IMGUI_IMPL_VULKAN_USE_VOLK"]
-MACOS_DEFINES = {"CALIPER_HAVE_METAL"}
+# Definitions that the CMake files set only for macOS.
+MACOS_DEFINES = {"CALIPER_HAVE_METAL", "CALIPER_CPP_LOCAL_MAPPING", "CALIPER_CPP_PRODUCER_DYLIB",
+                 "CALIPER_CPP_ARC4RANDOM", "MA_NO_RUNTIME_LINKING"}
 
 # ---- the stand-in headers -----------------------------------------------------------------
 CXX_STD = """algorithm any array atomic barrier bit bitset charconv chrono codecvt compare complex
@@ -183,6 +265,8 @@ GL/gl.h GL/glu.h powerbase.h windowsx.h""".split()
 WINDOWS_GENERATED = """volk.h vulkan/vulkan.h vulkan/vulkan_core.h vulkan/vulkan_win32.h
 vulkan/vk_platform.h colormap_spv.h cmap_direct_ptx.h
 zlib.h""".split()   # zlib.h: the core build provides zlib on Windows (ZLIB::ZLIB)
+# The CPython headers that nanobind includes.
+PYTHON = "Python.h frameobject.h pythread.h datetime.h".split()
 # macOS-only or POSIX-only headers that MSVC lacks.
 POISON = """unistd.h libproc.h pthread.h sched.h semaphore.h dlfcn.h spawn.h poll.h netdb.h dirent.h
 libgen.h pwd.h grp.h termios.h execinfo.h xlocale.h crt_externs.h copyfile.h strings.h fnmatch.h
@@ -223,8 +307,10 @@ M_E M_LOG2E M_LOG10E M_LN2 M_LN10 M_PI M_PI_2 M_PI_4 M_1_PI M_2_PI M_2_SQRTPI M_
 # (MSVC's math.h defines the M_ constants only with _USE_MATH_DEFINES, as the stand-in does.)
 
 
-# What the preprocessor needs from the empty standard headers, as MSVC on x64 (LLP64) defines it.
+# What the preprocessor needs from the empty standard headers, as MSVC on x64 (LLP64) defines it,
+# and from Python.h: the version that the Windows lane builds the modules for.
 STD_MACROS = {
+    "Python.h": "#define PY_VERSION_HEX 0x030C0000\n",
     "climits": "limits.h", "limits.h": """#pragma once
 #define CHAR_BIT 8
 #define SCHAR_MIN (-128)
@@ -282,7 +368,7 @@ STD_MACROS = {
 
 def write_standins(base: str) -> list[str]:
     dirs = []
-    for name, files, text in (("std", CXX_STD + C_AND_CRT, ""),
+    for name, files, text in (("std", CXX_STD + C_AND_CRT + PYTHON, ""),
                               ("windows", WINDOWS_SDK + WINDOWS_GENERATED, ""),
                               ("poison", POISON, None)):
         d = os.path.join(base, name)
@@ -296,14 +382,38 @@ def write_standins(base: str) -> list[str]:
                 fh.write(body if text is not None and name == "std" else text if text is not None else
                          f'#error "MSVC has no <{f}>: an unguarded include on the Windows path"\n')
         dirs.append(d)
+    # The Mac build directory contains the POSIX socket interface. Use the
+    # Windows source selected by the sender target for the Windows probe.
+    # The workspace library also uses private types from its selected header.
+    with open(os.path.join(base, "feed_channels.h"), "w") as header:
+        header.write('#include "core/platform/tests/feed_win.h"\n')
+    with open(os.path.join(base, "workspace_handles.h"), "w") as header:
+        header.write('#include "core/workspace/platform/handles_win.h"\n')
+    with open(os.path.join(base, "caliper_net_sockets.h"), "w") as header:
+        header.write('#include "protocol/net/platform/sockets_win.h"\n')
+    # CMake copies these headers into the build tree. The Windows lane uses
+    # Windows handles, direct views and the CPU LibTorch package.
+    for name, source in {
+        "settings_file.h": "src/app/shell/platform/settings_win.h",
+        "caliper/detail/torch_device.hpp": "sdk/cpp/src/platform/torch_host.hpp",
+        "caliper/adapters/detail/pool.hpp": "sdk/instrument/platform/pool_cpu.hpp",
+        "caliper/adapters/detail/queue.hpp": "sdk/instrument/platform/queue_cpu.hpp",
+        "mnist_environment.hpp": "examples/mnist/platform/environment_win.hpp",
+        "mnist_device.hpp": "examples/mnist/platform/device_other.hpp",
+        "mnist_presentation.hpp": "examples/mnist/platform/presentation_other.hpp",
+        "mnist_viewer.hpp": "examples/mnist/platform/viewer_other.hpp",
+    }.items():
+        target = os.path.join(base, name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, source), target)
     return dirs
 
 
 # ---- the commands -------------------------------------------------------------------------
 def first_party(path: str) -> bool:
     rel = os.path.relpath(path, ROOT)
-    parts = rel.split(os.sep)
-    return not rel.startswith("..") and "third_party" not in parts and "_deps" not in parts
+    # _deps holds what CMake downloads, and site-packages what a Python environment in the checkout holds.
+    return not rel.startswith("..") and not {".venv", "third_party", "_deps", "site-packages"} & set(rel.split(os.sep))
 
 
 def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
@@ -314,7 +424,10 @@ def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
     while i < len(args):
         a = args[i]
         if a in ("-I", "-isystem", "-iquote") and i + 1 < len(args):
-            if args[i + 1].startswith(ROOT) or args[i + 1].startswith(build):
+            # The LibTorch headers can live in the shared dependency cache.
+            # Keep both Torch include roots, but omit the macOS SDK headers.
+            path = args[i + 1]
+            if path.startswith((ROOT, build)) or os.path.isdir(os.path.join(path, "torch")):
                 out += [a, args[i + 1]]
             i += 2
             continue
@@ -336,6 +449,9 @@ def translation_units(build: str) -> list[tuple[str, list[str], str]]:
         by_rel[os.path.relpath(f, ROOT)] = e
     units = []
     for rel, e in sorted(by_rel.items()):
+        # CMake excludes these units on Windows. Keep them as flag donors.
+        if "/platform/" in rel and rel.endswith(("_mac.cpp", "_posix.cpp")):
+            continue
         if not first_party(os.path.join(ROOT, rel)) or rel in MACOS_ONLY or off_on_windows(rel):
             continue
         if not rel.endswith((".cpp", ".cc", ".c")):
@@ -378,36 +494,34 @@ def translation_units(build: str) -> list[tuple[str, list[str], str]]:
 INCLUDED_FROM = re.compile(r"^In file included from (.+?):(\d+):")
 DIAG = re.compile(r"^(.+?):(\d+):\d+: (fatal error|error): (.*)$")
 LINEMARK = re.compile(r'^# (\d+) "(.*)"')
-TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z_0-9]*|->|::|\S')
+TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z_0-9]*|->|::|&&|\S')
 SUSPECT_SET = set(SUSPECT)
 # A function name counts only where it is called as a free function: not after
 # '.', '->' or 'X::', and not where a type or a name precedes it (a declaration).
 NOT_A_CALL_AFTER = {".", "->", ">", "*", "&", "~"}
-# Sites read and found harmless: file, identifier and a piece of the source line.
-REVIEWED = {
-    ("src/protocol/net/ws.cpp", "poll", "ev = poll((int)"),   # Server::poll, called inside the class
-    # caliper_gfx::Backend::poll(), with no arguments, called inside the class
-    # (src/compute/gfx/gfx.h); POSIX poll takes three.
-    ("src/compute/gfx/core.cpp", "poll", "poll();"),
-    ("src/compute/gfx/recording_backend.cpp", "poll", "poll();"),
-}
-
 
 def rel_of(path: str) -> str:
     return os.path.relpath(path, ROOT)
 
 
-def reviewed(path: str, lineno: int, ident: str) -> bool:
-    try:
-        with open(path, errors="replace") as fh:
-            text = fh.read().splitlines()[lineno - 1]
-    except (OSError, IndexError):
-        return False
-    return any(f == rel_of(path) and i == ident and piece in text for f, i, piece in REVIEWED)
+def arguments(tokens: list[str], k: int) -> int:
+    """How many arguments, or parameters, stand between the parenthesis at tokens[k] and its end."""
+    depth = commas = 0
+    for i in range(k, len(tokens)):
+        if tokens[i] in ("(", "[", "{"):
+            depth += 1
+        elif tokens[i] in (")", "]", "}"):
+            depth -= 1
+            if depth == 0:
+                return commas + (i > k + 1)
+        elif tokens[i] == "," and depth == 1:
+            commas += 1
+    return commas
 
 
-def scan_line(tokens: list[str]) -> list[str]:
-    hits = []
+def scan(tokens: list[str]) -> list[int]:
+    """The indexes of the suspect identifiers in the first-party tokens of one unit."""
+    hits, calls, declared = [], [], {}
     for k, t in enumerate(tokens):
         if t not in SUSPECT_SET:
             continue
@@ -417,16 +531,18 @@ def scan_line(tokens: list[str]) -> list[str]:
             continue
         if prev == "::" and (prev2[:1].isalnum() or prev2[:1] == "_" or prev2 == ">"):
             continue   # qualified: std::getline, Server::poll
-        function_like = t[:1].islower() and not t.startswith("__")
-        if function_like:
-            nxt = tokens[k + 1] if k + 1 < len(tokens) else ""
-            if nxt != "(":
-                continue
+        if not t[:1].islower() or t.startswith("__"):
+            hits.append(k)
+        elif tokens[k + 1:k + 2] == ["("]:
+            count = arguments(tokens, k + 1)
             if prev in NOT_A_CALL_AFTER or (prev[:1].isalnum() or prev[:1] == "_") and prev not in (
                     "return", "else", "do", "case", "throw", "co_return", "co_await"):
-                continue
-        hits.append(t)
-    return hits
+                declared[t] = max(count, declared.get(t, 0))
+            else:
+                calls.append((k, count, prev == "::"))
+    # An unqualified call that fits a first-party declaration calls that function.
+    hits += [k for k, count, is_global in calls if is_global or count > declared.get(tokens[k], -1)]
+    return sorted(hits)
 
 
 def check(unit, standins, keep):
@@ -435,7 +551,7 @@ def check(unit, standins, keep):
     cmd = (["clang", "-E", "-target", "x86_64-pc-windows-msvc", "-fms-extensions", "-fms-compatibility",
             "-fms-compatibility-version=19.40", "-nostdinc", "-nostdinc++", "-U__clang__",
             "-Wno-builtin-macro-redefined", "-Wno-pragma-system-header-outside-header"]
-           + lang + ["-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
+           + lang + ["-I", os.path.dirname(standins[0]), "-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
            + sum((["-isystem", d] for d in standins), []) + [os.path.join(ROOT, rel)])
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
     findings = []
@@ -452,7 +568,7 @@ def check(unit, standins, keep):
         if not line.startswith(" "):
             chain = []
     # What first-party files contribute on the Windows path.
-    current, lineno, seen = None, 0, set()
+    current, lineno, seen, tokens, places = None, 0, set(), [], []
     for line in r.stdout.splitlines():
         m = LINEMARK.match(line)
         if m:
@@ -461,12 +577,13 @@ def check(unit, standins, keep):
         lineno += 1
         if not current or not first_party(current) or not os.path.isabs(current):
             continue
-        for ident in scan_line(TOKENS.findall(line)):
-            key = (rel_of(current), ident)
-            if (key, lineno) in seen or reviewed(current, lineno, ident):
-                continue
-            seen.add((key, lineno))
-            findings.append(("identifier", f"{ident} at {rel_of(current)}:{lineno}"))
+        found = TOKENS.findall(line)
+        tokens += found
+        places += [f"{rel_of(current)}:{lineno}"] * len(found)
+    for k in scan(tokens):
+        if (tokens[k], places[k]) not in seen:
+            seen.add((tokens[k], places[k]))
+            findings.append(("identifier", f"{tokens[k]} at {places[k]}"))
     if keep:
         with open(os.path.join(keep, rel.replace("/", "__") + ".i"), "w") as fh:
             fh.write(r.stdout)

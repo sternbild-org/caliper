@@ -37,9 +37,9 @@ The layers of [System Architecture](system-architecture.md#layers) decide where 
 
 ### Current Build Boundaries
 
-The CMake targets keep the headless builder separate from Caliper App. The file `src/core/CMakeLists.txt` configures eleven modules in `src/core/`, `src/compute/programs/` and `src/agent/`. Each module contains its headers. The headless builder links no GLFW, ImGui, Metal, Vulkan or LibTorch.
+The builder modules in `src/core/` use `caliper_programs` and `caliper_subprocess` without a window or an agent. The blueprint module declares `LuauChecks`. The program and session libraries have no link to the Luau compiler.
 
-The blueprint module declares `LuauChecks`. The root build links `caliper_session_checks` into `caliper` and `caliper-builder-host`. This object registers the runtime provider before the first session starts. The program and session libraries have no link to the Luau compiler.
+Each host passes `LuauChecks` to `Session::open` and to blueprint validation. The session keeps the same source and lint functions for all commands. Core tests and the development host supply format checks for fixture sources. Runtime hosts supply the Luau compiler.
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 
@@ -49,7 +49,7 @@ Under `src/`, foundation folders (`gfx`, `scene`, `renderer`, `net`, `api`) incl
 
 The top `CMakeLists.txt` defines four link tiers under `src/`:
 
-1. **Headless host core (`caliper_host_lib`):** Owns manifest checks, negotiation, crash guard, loader, jobs, DuckDB stores, and `FeedStore`. It links `caliper::sdk` and `sternbild::tokens`, never links any renderer or LibTorch, and hides DuckDB behind pimpl (`src/core/stores/metrics_store.h`).
+1. **Instrument host (`caliper_host_lib`)** checks manifests, negotiates services and loads instruments. The separate `caliper_stores` target keeps DuckDB types private. The `caliper_jobs` target uses `caliper_crash_guard`.
 2. **Portable headless subsystems (`caliper_net`, `caliper_api`, `caliper_gfx`, `caliper_scene`):** Depend on no window chrome or ML runtime, so headless tests and `web/wasm/` compile them directly.
 3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). Only `libcaliper` exposes `sdk/c/include/` (`sdk/c/include/caliper/embed.h`) for the Caliper C++ view part, while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
 4. **Caliper App (`caliper`):** The target compiles `src/app/main.cpp` and the source files in `src/app/application/`. It links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
@@ -152,7 +152,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 |---|---|---|
 | `tools/shared_colors.json`, `cmake/SternbildTokens.cmake` | `python3 tools/shared_colors.py --write` and `--check` (also run by `tools/check_theme_colors.py`) | C++ (`src/gpu/colormaps/colormap_coeffs.h`, `src/gpu/colormaps/colormap_tables.h`, `src/core/blueprint/colormaps.cpp`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/scene/scene_palette.h`), TypeScript (`sdk/js/colors/palette.gen.ts`, `sdk/js/colors/colormaps.gen.ts`), HTML token blocks (`web/src/page/index.html`, `web/src/blueprint/index.html`), Python (`sdk/python/caliper/_colors_gen.py`) for all 16 colormaps, Sternbild v2 tokens, and the categorical palette |
 | `src/gpu/shaders/`, `src/gpu/shaders/manifest.json` | `python3 tools/shaders/generate.py` and `--check` (uses `tools/shaders/naga-driver/`) | `src/gpu/shaders/generated/` (WGSL, MSL, SPIR-V headers, `uniforms.h`, `programs.h`, `programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`, `programs.json`) |
-| `src/core/commands/command_table.cpp` -> `src/core/commands/command_table.json` | `caliper-builder-command-table --write src/core/commands/command_table.json`, then `python3 tools/generate_mcp_reference.py --write` and `--check` | `src/core/commands/command_table.json` and [Caliper MCP Commands](../reference/mcp-commands.md) (`docs/reference/mcp-commands.md`) |
+| `registry/commands.toml` | `python3 tools/registry.py --write` and `--check` | `src/core/commands/command_rows.gen.h`, `src/core/commands/former_names.gen.h`, `src/core/commands/command_table.json`, `src/app/api/command_callers.gen.h`, `sdk/python/caliper/agent/_commands_gen.py`, `sdk/python/caliper/_probes_gen.py`, `sdk/js/commands.gen.ts` and [Caliper MCP Commands](../reference/mcp-commands.md) (`docs/reference/mcp-commands.md`) |
 | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` | `python3 tools/generate_piece_reference.py --write` and `--check` | [Piece Format](../reference/piece-format.md) (`docs/reference/piece-format.md`) |
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `sdk/js/`, `web/src/`, `web/wasm/` | `python3 tools/build_web.py` (`--check`) and `python3 tools/build_wasm.py` (or `tools/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
@@ -186,7 +186,7 @@ These rules keep the documentation correct and in one place:
 - **Canonical demo.** The built-in MNIST demo is the canonical example of the docs. Language-model examples, such as Circuit Trace, live in their own repositories, and `registry/examples.toml` lists them.
 - **Published result.** After a docs or site change merges, check the published page when the Deploy Pages workflow ends.
 
-CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, the two reference generator checks, `tools/registry.py --check`, and `tools/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
+CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, `tools/generate_piece_reference.py --check`, `tools/registry.py --check`, and `tools/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
 
 ## Commits and Pull Requests
 

@@ -9,14 +9,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import weakref
 
 import numpy as np
 import torch
 
 from .._autorelease_mac import autorelease_scope as _device_scope
 from .._machine_budget import CleanStop
-from .._memory_pressure import register_warning_handler
 from ._labels import token_label
 from ._memory import MemoryGuard
 
@@ -123,24 +121,6 @@ def resolve_index_dir(path: str | os.PathLike | None) -> Path | None:
     return None
 
 
-def _register_index_pressure_handler(instance):
-    ref = weakref.ref(instance)
-    holder: list = []
-
-    def _on_warning() -> None:
-        obj = ref()
-        if obj is None:
-            if holder:
-                holder[0]()
-            return
-        obj.clear_cache()
-
-    unregister = register_warning_handler(_on_warning)
-    holder.append(unregister)
-    weakref.finalize(instance, unregister)
-    return unregister
-
-
 class FeatureIndex(_PromotedLabelsMixin):
     """Memory-mapped on-disk feature example table and promoted-token summaries."""
 
@@ -159,7 +139,6 @@ class FeatureIndex(_PromotedLabelsMixin):
         self.closed = False
         self._cache: OrderedDict = OrderedDict()
         self._summaries: OrderedDict = OrderedDict()
-        self._pressure_unregister = None
 
         idx_dir = resolve_index_dir(self.root)
         if idx_dir is None:
@@ -183,7 +162,6 @@ class FeatureIndex(_PromotedLabelsMixin):
                                         shape=(doc_bytes // _DOCUMENT.itemsize,))
                               if doc_bytes else np.empty((0,), dtype=_DOCUMENT))
             self._label_identity = ("caliper.feature-labels.v1", self.metadata["index_hash"])
-            self._pressure_unregister = _register_index_pressure_handler(self)
         except BaseException:
             self.close()
             raise
@@ -199,10 +177,6 @@ class FeatureIndex(_PromotedLabelsMixin):
 
     def close(self) -> None:
         self.closed = True
-        unregister = getattr(self, "_pressure_unregister", None)
-        self._pressure_unregister = None
-        if unregister is not None:
-            unregister()
         self.clear_cache()
         for name in ("table", "counts", "tokens", "documents"):
             val = getattr(self, name, None)
@@ -382,7 +356,6 @@ class LiveFeatureIndex(_PromotedLabelsMixin):
             "index_hash": hashlib.sha256(f"live:{dict_id}".encode()).hexdigest(),
         }
         self._label_identity = ("caliper.live-feature-labels.v1", self.metadata["index_hash"])
-        self._pressure_unregister = _register_index_pressure_handler(self)
 
     @property
     def label_identity(self):
@@ -395,10 +368,6 @@ class LiveFeatureIndex(_PromotedLabelsMixin):
 
     def close(self) -> None:
         self.closed = True
-        unregister = getattr(self, "_pressure_unregister", None)
-        self._pressure_unregister = None
-        if unregister is not None:
-            unregister()
         self.clear_cache()
 
     def __enter__(self):

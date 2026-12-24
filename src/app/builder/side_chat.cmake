@@ -32,6 +32,7 @@ add_library(caliper_side_chat STATIC
     ${_chat_dir}/chat_markdown.cpp)
 target_include_directories(caliper_side_chat PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_side_chat PUBLIC caliper_widget_surface caliper_builder_acp caliper_builder_commands)
+target_compile_definitions(caliper_side_chat PRIVATE CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}")
 # A development build finds caliper-mcp in its build tree when it is not
 # beside the executable (find_caliper_mcp()); packaging puts it beside.
 if(NOT CALIPER_PACKAGE_BUILD)
@@ -70,7 +71,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         ${_chat_dir}/tests/test_chat_markdown.cpp
         ${_chat_dir}/tests/test_chat_display.cpp
         ${_chat_dir}/tests/test_chat_shot.cpp)
-    target_link_libraries(caliper_side_chat_tests PRIVATE caliper_side_chat caliper_api_session doctest::doctest
+    target_link_libraries(caliper_side_chat_tests PRIVATE caliper_side_chat caliper_api_session caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_side_chat_tests PRIVATE ${THIRD_PARTY_DIR}/stb
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)
@@ -95,7 +96,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     # and the panel the agent added through the command layer.
     add_test(NAME caliper_side_chat_gpu COMMAND caliper_side_chat_tests --test-suite=gpu)
     set_tests_properties(caliper_side_chat caliper_side_chat_gpu PROPERTIES LABELS "builder;chat" TIMEOUT 0)
-    set_tests_properties(caliper_side_chat_gpu PROPERTIES RESOURCE_LOCK gpu)
+    set_tests_properties(caliper_side_chat_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     # No test of the chat may reach a model or an agent off this machine; the
     # agents here are the stubs, and the switch keeps caliper-agent offline.
     set_tests_properties(caliper_side_chat caliper_side_chat_gpu PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
@@ -116,7 +117,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
         ${_chat_dir}/chat_pane.cpp
         ${_chat_dir}/app_session.cpp)
     target_link_libraries(caliper_chat_pane_tests PRIVATE caliper_side_chat caliper_api_session caliper_host_lib
-        doctest::doctest caliper_builder_duckdb)
+        caliper_test_support caliper_builder_duckdb)
     target_include_directories(caliper_chat_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
     target_compile_definitions(caliper_chat_pane_tests PRIVATE
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/chat-pane-test-tmp"
@@ -137,5 +138,5 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
     set_tests_properties(caliper_chat_pane PROPERTIES LABELS "builder;chat" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
     set_tests_properties(caliper_side_chat_app PROPERTIES LABELS "builder;chat;cli" TIMEOUT 0 COST 59
-        RESOURCE_LOCK gpu ENVIRONMENT "${_chat_app_env}" SKIP_REGULAR_EXPRESSION "caliper_side_chat_app skipped")
+        RESOURCE_LOCK gpu ENVIRONMENT "${_chat_app_env}" SKIP_RETURN_CODE 77)
 endif()

@@ -53,7 +53,7 @@ export async function openSessionPage(page: Page, instrument: string, w = 400, h
   });
   await page.goto(`${ORIGIN}/`);
   await page.waitForFunction(() => (globalThis as any).caliperReady === true && Boolean((globalThis as any).M),
-    null, { timeout: 0 });
+    null);
 }
 
 /**
@@ -81,8 +81,7 @@ export async function pageStats(page: Page): Promise<Json> {
 /** Waits until the module has drawn `n` more frames. */
 export async function moreFrames(page: Page, n: number): Promise<void> {
   const start = await page.evaluate(() => ((globalThis as any).M.caliperStats ?? {}).frames ?? 0);
-  await page.waitForFunction(([s, k]) => (((globalThis as any).M.caliperStats ?? {}).frames ?? 0) >= s + k, [start, n],
-    { timeout: 0 });
+  await page.waitForFunction(([s, k]) => (((globalThis as any).M.caliperStats ?? {}).frames ?? 0) >= s + k, [start, n]);
 }
 
 /** Sizes the canvas so that the instrument's area is `w` by `h`: the bars keep their heights. */
@@ -99,7 +98,7 @@ export async function sizeArea(page: Page, w: number, h: number): Promise<void> 
   await page.waitForFunction(([aw, ah]) => {
     const s = JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}');
     return s.area && s.area[2] === aw && s.area[3] === ah;
-  }, [w, h], { timeout: 0 });
+  }, [w, h]);
 }
 
 /** The instrument's area of the canvas, `w` by `h` RGBA8, top row first. */

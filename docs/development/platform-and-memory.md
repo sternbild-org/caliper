@@ -19,7 +19,7 @@ frame p50 0.116 p99 0.472 max 0.924 (364); copies 224 (344024 bytes)
 [](){#vulkan-and-cuda}
 ## Windows Vulkan and CUDA Interoperability
 
-On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/vulkan_renderer.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
+On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows canno
 [](){#windows-verification}
 ## Windows Hardware Verification
 
-Run this checklist on a Windows machine with an NVIDIA GPU after changes to Vulkan, CUDA, or torch adapters. Specifically, test edits to `src/runtime/renderer/vulkan_renderer.cpp`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, and CUDA kernels because macOS excludes those paths.
+Run this checklist on a Windows machine with an NVIDIA GPU after changes to Vulkan, CUDA, or torch adapters. Specifically, test edits to `src/runtime/renderer/platform/vulkan_renderer_win.cpp`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, and CUDA kernels because macOS excludes those paths.
 
 ```mermaid
 flowchart LR
@@ -281,7 +281,7 @@ With no viewer attached, 100,000 calls per benchmark row (`tools/bench/bench_cal
 | `caliper.show` (no viewer) | 0.167 µs | p99 0.291 to 0.292 µs |
 | `scene.mesh`, `scene.lines`, `scene.points` (no viewer) | 2.33 to 2.83 µs | p99 3.08 to 3.63 µs, host metadata checks only |
 | `caliper.show` with MPS snapshot (256² to 2048²) | 35 to 57 µs | Flat with size, skipped call 1.7 to 2.2 µs |
-| Hub relay (512 × 512 heatmap, 60 Hz, 4 viewers) | 1.4 ms | p99 below 3 ms at 240 MiB/s (`caliper_tests`) |
+| Hub relay (512 × 512 heatmap, 60 Hz, 4 viewers) | 1.4 ms | p99 below 3 ms at 240 MiB/s (`caliper_hub_tests`) |
 | Native 1024² f32 embed view (`WAIT_GPU` vs CPU) | 0.174 ms vs 0.680 ms | 2048² is 0.270 ms Metal vs 2.991 ms CPU staging |
 
 [](){#live-streaming-overhead}
@@ -320,12 +320,8 @@ On Linux, a request for `cuda` uses the current Torch device for the shared pool
 
 The native adapter reports access through host page tables and shared physical memory separately. The first property permits shared slots. The second determines the memory budget. For an integrated device, `MemoryGuard` uses one limit of 80 percent of physical RAM after the cgroup v2 `memory.max` cap. An explicit `limit_gb` takes precedence over `CALIPER_INTERP_MEMORY_BUDGET`, which takes precedence over the default. Caliper App derives the same limit in `src/protocol/base/machine_budget.h`. `MachineBudget::shared_limit_bytes` holds it for an integrated device, and `shared_headroom_bytes` gives the room that stays after resident memory and CUDA reservations. That room is never more than `MemAvailable` or the room in a cgroup. A cgroup limit of zero is a capacity of zero.
 
-The shared pool estimate adds process RSS and the device bytes that the standard Torch allocator reserves. RSS already includes resident shared mappings. A reservation compares only the requested increase with Linux `MemAvailable` and the space left under each visible cgroup limit. Each finite limit and its `memory.current` give the available space for that cgroup. A zero limit or zero available space prevents any increase. If a measurement is unavailable, the other limits and pressure checks still apply.
+The shared pool estimate adds process RSS and the device bytes that the standard Torch allocator reserves. RSS already includes resident shared mappings. A reservation compares only the requested increase with Linux `MemAvailable` and the space left under each visible cgroup limit. Each finite limit and its `memory.current` give the available space for that cgroup. A zero limit or zero available space prevents any increase. If a measurement is unavailable, the other limits still apply.
 
-By default, each call to `MemoryGuard.check()` measures memory. With `force=False`, the guard can reuse a measurement for 15 seconds. At normal pressure, the guard checks pressure every 15 seconds. After a warning, the next measurement also checks pressure. The guard writes JSON telemetry to stderr. On macOS, the probe reads the process footprint and the kernel pressure level. Windows uses memory resource notifications. Warning pressure shrinks caches. Critical pressure or a budget excess raises `CleanStop`.
-
-On Linux, the probe reads PSI from `/proc/pressure/memory`. The `some` stall signal can cause a warning. The first `full avg10` value above 60 percent starts a monotonic timer. A later value above 60 percent causes critical pressure when the elapsed time is at least 30 seconds. The timer keeps its start across delays between valid high samples. The kernel computes `avg10` as a moving average with a period of 10 seconds. When two high samples are more than 10 seconds apart, they do not show the pressure between them. The timer then continues only if the cumulative `full` stall time shows a mean above 60 percent for that interval. Caliper Py also samples every 0.5 seconds while the timer runs. Both implementations check the cumulative stall time after a gap. A value at or below 60 percent, a missing or invalid metric, or an invalid or backward clock clears the timer. [systemd 255 Manual](https://www.freedesktop.org/software/systemd/man/255/oomd.conf.html) · [systemd 255 Implementation](https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L66-L100)
-
-An increase in the cgroup v2 `memory.events` counter `high` causes a warning. Increases in `max`, `oom`, or `oom_kill` cause critical pressure. `CALIPER_MEMORY_PRESSURE_OVERRIDE` sets the reported pressure immediately.
+By default, each call to `MemoryGuard.check()` measures memory. With `force=False`, the guard can reuse a measurement for 15 seconds. The guard writes JSON telemetry to stderr. On macOS, it reads the process footprint. A budget excess raises `CleanStop`.
 
 `BudgetMemory` wraps an active `MemoryGuard` with a tighter scoped cap for sub-tasks, and `StopControl` converts `SIGINT` and `SIGTERM` into boundary `CleanStop` exits. On macOS MPS, `autorelease_scope()` and `buffer_batch_pool_scope()` push and pop Objective-C autorelease pools (`objc_autoreleasePoolPush` and `objc_autoreleasePoolPop`) around batch attribution calls. Temporary Metal objects thus drain promptly after each batch instead of growth across batches.

@@ -5,6 +5,7 @@
 // document it checks is also written to schema-docs/ in the test's build
 // folder (".bad.json" for the refused ones), so that a reference validator can
 // check the same files.
+#include "support/builder/format_checks.h"
 #include <filesystem>
 #include <fstream>
 #include <ostream>
@@ -50,7 +51,7 @@ void keep(const json& doc, bool valid) {
 bool library_accepts(const json& doc) {
     auto parsed = cs::from_json(doc);
     if (!parsed.ok()) return false;
-    return cs::validate(parsed.blueprint).ok();
+    return cs::validate(caliper_test::format_checks, parsed.blueprint).ok();
 }
 
 }  // namespace
@@ -112,7 +113,7 @@ TEST_CASE("the canonical JSON of every valid fixture passes the schema") {
         CAPTURE(name);
         auto parsed = cs::parse_toml(fixture(name));
         REQUIRE(parsed.ok());
-        REQUIRE(cs::validate(parsed.blueprint, fixture_resolver()).ok());
+        REQUIRE(cs::validate(caliper_test::format_checks, parsed.blueprint, fixture_resolver()).ok());
         const json doc = cs::to_json(parsed.blueprint);
         keep(doc, true);
         const auto errors = checker().errors(doc);
@@ -420,11 +421,11 @@ options = { text = "hi" }
 )");
     REQUIRE(base.ok());
     CHECK(cs::required_version(base.blueprint) == 4);
-    const auto patched = cs::patch_panel(base.blueprint, "note", json{{"closable", false}});
+    const auto patched = cs::patch_panel(caliper_test::format_checks, base.blueprint, "note", json{{"closable", false}});
     REQUIRE(patched.ok());
     CHECK(patched.blueprint.version == cs::kFormatVersion);
     CHECK(patched.blueprint.panels[0].closable == std::optional<bool>(false));
-    const auto cleared = cs::patch_panel(patched.blueprint, "note", json{{"closable", nullptr}});
+    const auto cleared = cs::patch_panel(caliper_test::format_checks, patched.blueprint, "note", json{{"closable", nullptr}});
     REQUIRE(cleared.ok());
     CHECK_FALSE(cleared.blueprint.panels[0].closable.has_value());
 

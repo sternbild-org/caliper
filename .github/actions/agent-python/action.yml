@@ -1,0 +1,30 @@
+name: Agent Python
+description: Install the sidecar, loader and parity dependencies without Torch or a second Caliper wheel.
+runs:
+  using: composite
+  steps:
+    - name: Make the agent and parity Python
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/agent-py"
+        # Select only the sidecar and parity tools from the test extra.
+        python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
+        import re, tomllib
+        with open("pyproject.toml", "rb") as source:
+            project = tomllib.load(source)["project"]
+        print(*project["dependencies"], *project["optional-dependencies"]["agent"], sep="\n")
+        tools = project["optional-dependencies"]["test"]
+        for requirement in tools:
+            if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
+                print(requirement)
+        PY
+        "$RUNNER_TEMP/agent-py/bin/python" -m pip install -r "$RUNNER_TEMP/agent-tools.txt"
+        "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
+        import os, pathlib, sysconfig
+        purelib = pathlib.Path(sysconfig.get_path("purelib"))
+        (purelib / "caliper_repo.pth").write_text(
+            f"{os.getcwd()}/sdk/python\n",
+            encoding="utf-8",
+        )
+        PY
+        PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"

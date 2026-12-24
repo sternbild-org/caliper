@@ -27,7 +27,7 @@ def test_show_cpu_ramp():
     caliper.frame()
     px = caliper.read_pixels()
     assert px.shape == (256, 256, 4) and px.dtype == np.uint8
-    # Offscreen clear color (0.05, 0.05, 0.08, 1.0) in src/runtime/renderer/metal_renderer.mm:236.
+    # Offscreen clear color (0.05, 0.05, 0.08, 1.0) in src/runtime/renderer/metal_renderer_mac.mm:236.
     clear = np.array([13, 13, 20, 255], dtype=np.uint8)
     lut = unpack_lut(caliper.colormap_lut("viridis"))
     assert (px != clear).any()

@@ -409,11 +409,19 @@ function installRunAgainTrace({ instrument, original }) {
     };
     const panelRegions = () => Object.values(panels).map((rect) =>
       ({ ...rect, x: rect.x - bounds.x, y: rect.y - bounds.y }));
+    // The finish event can precede either panel's publication on both
+    // runs. Only a panel with an explicit wait can defer this draw.
+    const panelsReady = (phase) => {
+      if (Object.values(pieces).some((piece) => piece.terminal))
+        throw new Error(`The submitted finished ${phase} has a terminal Class Separation panel`);
+      const missing = Object.entries(pieces).filter(([id]) => !panels[id]);
+      if (missing.some(([, piece]) => !piece.region || (!piece.loading && !piece.running)))
+        throw new Error(`The submitted finished ${phase} has an invalid Class Separation panel`);
+      return !missing.length;
+    };
     if (trace.baseline === null) {
       if (trace.beforeEvidence.accepted || row.run !== original || row.load !== 'finished' ||
           !row.visible || row.inert || row.covered) return;
-      // A finished run and an uncovered canvas can precede a panel's first
-      // publication. Only an explicit UI wait can defer this submitted draw.
       const evidence = {
         snapshot: row.snapshot, finished: row.load === 'finished', originalRun: row.run === original,
         visible: row.visible, inert: row.inert, covered: row.covered, instrumentMatches: row.instrument === instrument,
@@ -424,12 +432,7 @@ function installRunAgainTrace({ instrument, original }) {
       if (!evidence.instrumentMatches || !evidence.generationPresent || !evidence.framePresent ||
           !evidence.open || !evidence.answerOk || !evidence.connected)
         throw new Error('The submitted finished baseline has invalid page state');
-      if (Object.values(pieces).some((piece) => piece.terminal))
-        throw new Error('The submitted finished baseline has a terminal Class Separation panel');
-      const missing = Object.entries(pieces).filter(([id]) => !panels[id]);
-      if (missing.length) {
-        if (missing.some(([, piece]) => !piece.region || (!piece.loading && !piece.running)))
-          throw new Error('The submitted finished baseline has an invalid Class Separation panel');
+      if (!panelsReady('baseline')) {
         trace.beforeEvidence.pending = evidence;
         delete trace.beforeEvidence.rejected;
         return;
@@ -455,6 +458,7 @@ function installRunAgainTrace({ instrument, original }) {
         resolve.replacement({ row, index });
       }
       if (row.run !== original && row.load === 'finished') {
+        if (!panelsReady('replacement')) return;
         resolve.finished(row);
         return true;
       }
@@ -465,7 +469,7 @@ function installRunAgainTrace({ instrument, original }) {
   return document;
 }
 
-function runAgainBoundary(page) {
+function runAgainBoundary() {
   let arm;
   let dispatch;
   let checked;
@@ -479,6 +483,8 @@ function runAgainBoundary(page) {
   const pattern = '**/v0/commands/page.snapshot';
   const route = async (intercept) => {
     if (!first) {
+      // Let the page load. Its first follow waits for a new frame.
+      if (!intercept.request().postDataJSON().follow) return intercept.continue();
       first = intercept.request();
       arm(first);
       await sent;
@@ -492,7 +498,7 @@ function runAgainBoundary(page) {
   return { pattern, route, armed, next, dispatch, checked };
 }
 
-async function runAgain(page, instrument, original, messages, emit, verify, verifySession, captures) {
+async function runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures) {
   const sameDocument = await page.evaluateHandle(installRunAgainTrace, { instrument, original });
   const traceResult = async (key) => {
     const result = await verify(page.evaluate((name) => window.caliperRunAgainTrace[name], key));
@@ -508,14 +514,10 @@ async function runAgain(page, instrument, original, messages, emit, verify, veri
     row.generation === before.generation;
   if (!validDraw(before, original)) throw new Error('The old run did not submit both Class Separation panels');
   await page.screenshot({ path: path.join(captures, 'browser-before-run-again.png'), timeout: 0 });
-  const boundary = runAgainBoundary(page);
   let extraPage = false;
   const markExtraPage = () => { extraPage = true; };
   page.context().on('page', markExtraPage);
-  await page.route(boundary.pattern, boundary.route);
   try {
-    // The page issues one read at a time. Any request already dispatched
-    // finishes before this intercepted request can reach the route handler.
     const request = await verify(boundary.armed);
     const baseline = await page.evaluate(() => {
       const version = window.caliperBlueprint.debugState().page.snapshots;
@@ -700,10 +702,14 @@ async function main() {
     const stopped = waitForStoppedPage(page);
     const verify = (operation) => Promise.race([operation, stopped, crashed]);
     if (mode === 'session') await page.addInitScript(installDisplayTrace);
+    // Register before navigation. By the first draw the page can already
+    // have its one outstanding follow at the server, waiting for Run Again.
+    const boundary = mode === 'run-again' ? runAgainBoundary() : null;
+    if (boundary) await page.route(boundary.pattern, boundary.route);
     const response = await verify(page.goto(url, { timeout: 0 }));
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
-      result = await runAgain(page, instrument, original, messages, emit, verify, verifySession, captures);
+      result = await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures);
     } else if (mode === 'read-only') {
       result = await readOnlyPad(page, instrument, captures, writes, verify);
     } else if (mode === 'not-open') {

@@ -1,6 +1,7 @@
 // The session tests of entity.set, entity.remove and camera.save
 // (design/instrument-interface.md, Commands), through apply_blueprint_edit(), and
 // of the entities in panel.data (encode_scene_entities).
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <array>
@@ -36,7 +37,7 @@ json entity_json(const std::string& path, const std::string& draw = "surface", c
 }
 
 BlueprintEdit set_entity(const blueprint::Blueprint& s, const std::string& panel, const json& entity) {
-    return apply_blueprint_edit(s, "entity.set", {{"panel", panel}, {"entity", entity}});
+    return apply_blueprint_edit(caliper_test::format_checks, s, "entity.set", {{"panel", panel}, {"entity", entity}});
 }
 
 const blueprint::Panel& world(const BlueprintEdit& e) { return *e.blueprint.find_panel("world"); }
@@ -48,7 +49,7 @@ json orbit(double distance) {
 BlueprintEdit save_view(const blueprint::Blueprint& s, const std::string& panel, const std::string& name, const json& o) {
     json args{{"panel", panel}, {"name", name}};
     if (!o.is_null()) args["orbit"] = o;
-    return apply_blueprint_edit(s, "camera.save", args);
+    return apply_blueprint_edit(caliper_test::format_checks, s, "camera.save", args);
 }
 
 SlotData tensor_slot(const std::string& slot, std::vector<std::int64_t> shape) {
@@ -92,7 +93,7 @@ TEST_CASE("entity commands: remove takes an entity out") {
     BlueprintEdit a = set_entity(s, "world", entity_json("one"));
     BlueprintEdit b = set_entity(a.blueprint, "world", entity_json("two"));
     REQUIRE(b.error.ok());
-    BlueprintEdit r = apply_blueprint_edit(b.blueprint, "entity.remove", {{"panel", "world"}, {"path", "one"}});
+    BlueprintEdit r = apply_blueprint_edit(caliper_test::format_checks, b.blueprint, "entity.remove", {{"panel", "world"}, {"path", "one"}});
     INFO(r.error.code << ": " << r.error.message);
     REQUIRE(r.error.ok());
     CHECK(r.result["panel"] == "world");
@@ -103,10 +104,10 @@ TEST_CASE("entity commands: remove takes an entity out") {
 TEST_CASE("entity commands: refusals of the panel and the path") {
     const blueprint::Blueprint s = make_blueprint();
     CHECK(set_entity(s, "flat", entity_json("t")).error.code == "entity.not_scene_panel");
-    CHECK(apply_blueprint_edit(s, "entity.remove", {{"panel", "flat"}, {"path", "t"}}).error.code ==
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, s, "entity.remove", {{"panel", "flat"}, {"path", "t"}}).error.code ==
           "entity.not_scene_panel");
     CHECK(set_entity(s, "nowhere", entity_json("t")).error.code == "panel.not_found");
-    CHECK(apply_blueprint_edit(s, "entity.remove", {{"panel", "world"}, {"path", "t"}}).error.code == "entity.not_found");
+    CHECK(apply_blueprint_edit(caliper_test::format_checks, s, "entity.remove", {{"panel", "world"}, {"path", "t"}}).error.code == "entity.not_found");
 }
 
 TEST_CASE("entity commands: a bad entity is refused with the codec's diagnostic") {
@@ -116,7 +117,7 @@ TEST_CASE("entity commands: a bad entity is refused with the codec's diagnostic"
     CHECK(e.error.code.rfind("blueprint.", 0) == 0);
     BlueprintEdit f = set_entity(s, "world", {{"path", "t"}, {"draw", "cube"}, {"bind", "grid"}});
     CHECK_FALSE(f.error.ok());
-    BlueprintEdit g = apply_blueprint_edit(s, "entity.set", {{"panel", "world"}, {"entity", "text"}});
+    BlueprintEdit g = apply_blueprint_edit(caliper_test::format_checks, s, "entity.set", {{"panel", "world"}, {"entity", "text"}});
     CHECK_FALSE(g.error.ok());
 }
 

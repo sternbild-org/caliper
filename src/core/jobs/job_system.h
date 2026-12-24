@@ -3,7 +3,6 @@
 // serializes its progress and end before it releases its last worker reference.
 #include "core/end.h"
 #include "core/jobs/job_events.h"
-#include "protocol/base/memory_pressure.h"
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
 #include <chrono>
@@ -143,20 +142,11 @@ public:
     // child keeps the final views for its last publication and stays closed.
     void cancel_all_and_join(bool keep_finished = false);
 
-    // Reacts to an OS memory-pressure level transition:
-    //   - kCritical: cancels every running job, marks it failed with
-    //     "refused: stopped due to critical system memory pressure", and
-    //     refuses new submissions immediately until pressure subsides.
-    //   - kNormal / kWarning: clears the critical refusal latch.
-    void on_memory_pressure(MemoryPressureLevel level);
-    bool critical_pressure() const;
-
 private:
     struct Job;
     struct RemoteJob {
         JobView view;
         bool cancel_requested = false;
-        bool pressure_stopped = false;
         std::unique_ptr<caliper_builder::JobPublication> events;
         caliper_builder::EndReason cancel_reason = caliper_builder::EndReason::cancelled;
     };
@@ -170,7 +160,6 @@ private:
     std::vector<std::unique_ptr<Job>> jobs_;
     std::map<uint64_t, RemoteJob> remote_jobs_;
     bool stopped_ = false;
-    std::atomic<bool> critical_pressure_{false};
 };
 
 } // namespace caliper_host

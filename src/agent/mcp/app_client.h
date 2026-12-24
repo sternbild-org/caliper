@@ -2,7 +2,8 @@
 // caliper_builder::mcp::AppClient: how caliper-mcp reaches the running app
 // through Caliper API (design/mcp-server.md, "Reaching the app").
 //
-// - The API file is read at every call, so the client follows the app when it
+// - Unless a CLI verb fixes the endpoint for one request and its replies,
+//   the API file is read at every call, so the client follows the app when it
 //   restarts on another port with another token. When a request is refused
 //   with 401 or the connection is refused, the file is read once more and the
 //   request is sent again if the file now names another port or token; neither
@@ -33,6 +34,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,11 +43,12 @@ namespace caliper_builder::mcp {
 
 struct AppClientOptions {
     std::string api_file;                    // the API file to read
-    std::string origin = "mcp";              // the X-Caliper-Origin of command calls: "mcp" or "agent"
+    std::string origin = "mcp";              // the X-Caliper-Origin of command calls: "mcp", "agent" or "api"
     int app_timeout_ms = default_mcp_silence_ms();    // silence limit for the API v0 endpoints
     int table_timeout_ms = default_mcp_silence_ms();  // silence limit for GET /v0/commands
     std::size_t max_response_bytes = 64u << 20;
     std::size_t max_table_bytes = 8u << 20;
+    std::optional<ApiEndpoint> endpoint;     // A CLI verb keeps one endpoint through the final reply.
     std::vector<CommandDescriptor> builtin;  // empty: command_table()
 };
 
@@ -66,6 +69,10 @@ public:
     // `args` must be a JSON object.
     nlohmann::json call(const CommandDescriptor& descriptor, const nlohmann::json& args,
                         const std::atomic<bool>* cancel = nullptr, std::string_view turn_id = {});
+
+    // POST a command and read its envelope before any tool formatting.
+    CommandResult post(const std::string& name, const nlohmann::json& args,
+                       const std::atomic<bool>* cancel = nullptr, std::string_view turn_id = {});
 
     // Every session token read from the API file so far.
     std::vector<std::string> known_tokens() const;

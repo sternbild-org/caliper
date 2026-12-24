@@ -16,8 +16,8 @@ matches a listed entry for that test on the exact TEST CASE name and the diagnos
 file:line of an assertion is not a key, because it moves when lines above it change.
 
 Under tsan, the job fails on a sanitizer report, a crash, an abort, a timeout, or an exception. A
-plain failure becomes a warning annotation and does not fail the job, because the macos and asan
-jobs run the same assertions, and an unlisted failure fails them. The expectations file does not
+plain failure becomes a warning annotation and does not fail the job, because the macos job and
+the ASan jobs run the same assertions, and an unlisted failure fails them. The expectations file does not
 apply. A child process that ends on a signal with no report file shows as a plain failure of its
 parent test.
 
@@ -58,7 +58,7 @@ DOCTEST_ASSERTIONS = re.compile(
     re.MULTILINE,
 )
 DOCTEST_CASES = re.compile(
-    r"^\[doctest\] test cases:\s*\d+\s*\|\s*\d+\s*passed\s*\|\s*(?P<failed>\d+)\s*failed\b",
+    r"^\[doctest\] test cases:\s*(?P<count>\d+)\s*\|\s*\d+\s*passed\s*\|\s*(?P<failed>\d+)\s*failed\b",
     re.MULTILINE,
 )
 DOCTEST_STATUS_FAILURE = re.compile(r"^\[doctest\] Status:\s*FAILURE!\s*$", re.MULTILINE)
@@ -691,7 +691,7 @@ def render(
             "#### Assertion Failures Without a Sanitizer Finding",
             "",
             "These tests failed an assertion with no crash, timeout, or exception, and the suite has no "
-            "sanitizer report. They do not fail the tsan job. The macos and asan jobs run the same "
+            "sanitizer report. They do not fail the TSan jobs. The macos job and the ASan jobs run the same "
             "assertions, and an unlisted failure fails them.",
             "",
             "| Test | Location | Test Case | Assertion |",
@@ -745,6 +745,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="Classify changed paths and print native=true or native=false.",
     )
+    parser.add_argument("--require-doctest", action="store_true",
+                        help="Every selected headless executable must report a nonempty doctest run.")
     parser.add_argument("--reports-dir", type=Path, help="Directory of sanitizer report files to review.")
     parser.add_argument(
         "--require-gpu",
@@ -832,6 +834,11 @@ def main(argv: list[str] | None = None) -> int:
         rejected.sort()
         annotated = []
     ctest_errors: list[str] = []
+    if args.require_doctest:
+        for name in sorted(all_names):
+            cases = DOCTEST_CASES.search(outputs[name])
+            if name not in ran_names or cases is None or not int(cases["count"]):
+                ctest_errors.append(f"{name} did not run any doctest cases")
     if args.ctest_exit_code not in (None, 0):
         if not accepted and not annotated:
             ctest_errors.append(

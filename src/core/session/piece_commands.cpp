@@ -503,7 +503,7 @@ struct Given {
     std::map<std::string, std::string> samples;  // input to bytes
 };
 
-Given given_piece(const json& args) {
+Given given_piece(const LuauChecks& checks, const json& args) {
     Given g;
     json piece_json = args.contains("piece") ? args["piece"] : json::object();
     if (piece_json.is_object() && piece_json.contains("sample") && piece_json["sample"].is_array()) {
@@ -519,7 +519,7 @@ Given given_piece(const json& args) {
             s.erase("data");
         }
     }
-    g.check = check_piece_json(piece_json, false, &g.piece);
+    g.check = check_piece_json(checks, piece_json, false, &g.piece);
     for (const json& m : g.check["messages"]) {
         if (m.value("severity", "") != "error") continue;
         std::string text = m.value("message", "");
@@ -570,9 +570,9 @@ json warnings_of(const json& check) {
 
 // ---- the commands
 
-CommandOutput piece_check(const json& args) {
+CommandOutput piece_check(const LuauChecks& checks, const json& args) {
     blueprint::Piece piece;
-    json result = check_piece_json(args.contains("piece") ? args["piece"] : json::object(),
+    json result = check_piece_json(checks, args.contains("piece") ? args["piece"] : json::object(),
                                    args.value("headers", false), &piece);
     return CommandOutput::ok(std::move(result));
 }
@@ -653,7 +653,7 @@ Error inherit_samples(const fs::path& root, const blueprint::Piece& source, cons
     return {};
 }
 
-CommandOutput piece_copy(const json& args, const blueprint::Blueprint& blueprint, const std::string& workspace,
+CommandOutput piece_copy(const LuauChecks& checks, const json& args, const blueprint::Blueprint& blueprint, const std::string& workspace,
                          const PieceLibrary& library) {
     const std::string name = str_arg(args, "name");
     const std::string as = args.contains("as") ? str_arg(args, "as") : name;
@@ -672,7 +672,7 @@ CommandOutput piece_copy(const json& args, const blueprint::Blueprint& blueprint
     blueprint::Piece copy = source.piece;
     std::map<std::string, std::string> samples;
     if (from == blueprint::PieceFrom::workspace) {
-        if (const auto v = check_manifest(copy); !v.ok())
+        if (const auto v = check_manifest(checks, copy); !v.ok())
             return CommandOutput::fail(fail(v.code, v.message, v.where));
         if (Error e = inherit_samples(root, source.piece, copy, samples)) return CommandOutput::fail(e);
         if (Error e = check_samples(copy, samples)) return CommandOutput::fail(e);
@@ -689,9 +689,9 @@ CommandOutput piece_copy(const json& args, const blueprint::Blueprint& blueprint
 
 }  // namespace
 
-CommandOutput update_workspace_piece(const json& args, const std::string& workspace, const PieceLibrary& library,
+CommandOutput update_workspace_piece(const LuauChecks& checks, const json& args, const std::string& workspace, const PieceLibrary& library,
                                      blueprint::Blueprint& after, const blueprint::SourceResolver& resolver) {
-    Given g = given_piece(args);
+    Given g = given_piece(checks, args);
     if (g.error) return CommandOutput::fail(g.error);
     blueprint::Piece piece = std::move(g.piece);
     fs::path root;
@@ -1080,7 +1080,7 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
     return {};
 }
 
-json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* out) {
+json check_piece_json(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out) {
     json messages = json::array();
     json passes = json::array();
     json result = {{"ok", false}, {"hash", nullptr}, {"messages", json::array()}, {"passes", json::array()},
@@ -1094,7 +1094,7 @@ json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* ou
     }
     blueprint::Piece piece = std::move(parsed.piece);
     // piece.check and piece.update take the name alone: a missing version is 1.
-    const cp::Verdict manifest = check_manifest(piece);
+    const cp::Verdict manifest = check_manifest(checks, piece);
     if (!manifest.ok())
         messages.push_back(verdict_message(manifest, manifest.where == "ui.luau" ? "ui.luau" : "piece.toml"));
     for (const auto& [file, text] : piece.files) {
@@ -1118,9 +1118,9 @@ json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* ou
             if (piece.draw) check_half(piece, resolved, cp::Half::draw, messages, passes, &draw_header);
             if (headers) result["headers"] = {{"derive", derive_header}, {"draw", draw_header}};
         }
-        if (const auto* checks = luau_checks(); piece.ui && checks) {
+        if (piece.ui) {
             if (auto it = piece.files.find("ui.luau"); it != piece.files.end() && !it->second.empty()) {
-                const LuauAnalysis analysis = checks->analyze(it->second);
+                const LuauAnalysis analysis = checks.analyze(it->second);
                 for (const LuauFinding& f : analysis.lint) {
                     messages.push_back(message("warning", f.code, f.message, "ui.luau",
                                                f.line > 0 ? static_cast<std::uint32_t>(f.line) : 0u,
@@ -1139,7 +1139,7 @@ json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* ou
     return result;
 }
 
-PieceSave save_inline_piece(const std::string& workspace, const blueprint::Blueprint& blueprint, const json& args, bool dry) {
+PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspace, const blueprint::Blueprint& blueprint, const json& args, bool dry) {
     PieceSave out;
     const std::string name = str_arg(args, "name");
     const std::optional<std::uint32_t> version = version_arg(args);
@@ -1150,7 +1150,7 @@ PieceSave save_inline_piece(const std::string& workspace, const blueprint::Bluep
         return out;
     }
     blueprint::Piece piece = found.piece;
-    const json check = check_piece_json(blueprint::to_json(piece), false, nullptr);
+    const json check = check_piece_json(checks, blueprint::to_json(piece), false, nullptr);
     for (const json& m : check["messages"]) {
         if (m.value("severity", "") != "error") continue;
         out.error = fail(m.value("code", caliper_codes::kPieceBadManifest), m.value("message", ""), "args.name");
@@ -1196,22 +1196,22 @@ PieceSave save_inline_piece(const std::string& workspace, const blueprint::Bluep
     return out;
 }
 
-CommandOutput piece_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace) {
-    return piece_command(context, blueprint, workspace, PieceLibrary::builtin());
+CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace) {
+    return piece_command(checks, context, blueprint, workspace, PieceLibrary::builtin());
 }
 
-CommandOutput piece_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
+CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
                             const PieceLibrary& library, bool retained_by_history, JobControl* control) {
     const std::string& name = context.invocation.name;
     const json& args = context.invocation.args;
     try {
-        if (name == "piece.check") return piece_check(args);
+        if (name == "piece.check") return piece_check(checks, args);
         if (name == "piece.list") return piece_list(args, blueprint, workspace, library, control);
         if (name == "piece.show") return piece_show(args, blueprint, workspace, library);
-        if (name == "piece.copy") return piece_copy(args, blueprint, workspace, library);
+        if (name == "piece.copy") return piece_copy(checks, args, blueprint, workspace, library);
         if (name == "piece.update") {
             auto after = args.contains("base_version") ? blueprint : blueprint::Blueprint{};
-            return update_workspace_piece(args, workspace, library, after, {});
+            return update_workspace_piece(checks, args, workspace, library, after, {});
         }
         if (name == "piece.remove") return piece_remove(args, blueprint, workspace, library, retained_by_history, control);
     } catch (const std::exception& e) {

@@ -9,7 +9,7 @@
 /** The name of the one symbol that every instrument exports, as a string. */
 #define CALIPER_DESCRIPTOR_SYMBOL "caliper_instrument_descriptor"
 
-#if defined(_WIN32)
+#if defined(_MSC_VER) || defined(__declspec)
   #define CALIPER_EXPORT __declspec(dllexport)
 #else
   #define CALIPER_EXPORT __attribute__((visibility("default")))

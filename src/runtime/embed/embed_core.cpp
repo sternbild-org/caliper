@@ -13,7 +13,7 @@
 // freed-instrument 139) bind here identically. Do not reorder.
 //
 // This TU is plain C++: all Metal lives behind the HostRenderer canvas_* seam
-// (metal_renderer.mm), so ObjC stays scoped to the backend .mm files.
+// (metal_renderer_mac.mm), so ObjC stays scoped to the backend .mm files.
 // ===========================================================================
 #include "caliper/embed.h"
 
@@ -45,11 +45,6 @@
 
 #include <cstdlib>
 #include <filesystem>
-#ifdef _WIN32
-#  define WIN32_LEAN_AND_MEAN
-#  define NOMINMAX
-#  include <windows.h>
-#endif
 
 using namespace caliper_host;
 

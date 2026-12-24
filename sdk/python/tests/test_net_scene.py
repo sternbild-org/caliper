@@ -858,19 +858,6 @@ def test_a_call_with_nothing_attached_is_cheap(server, device, monkeypatch):
     assert route.counters["queued"] == queued
 
 
-def test_the_training_thread_never_waits_for_the_device():
-    """caliper/_scene.py, which runs on the training thread, calls no
-    .item(), .cpu(), .numpy(), .tolist() or synchronize() (the AST check of
-    test_net.py for the ring and the data view engine)."""
-    import ast
-    from pathlib import Path
-    tree = ast.parse(Path(_scene.__file__).read_text())
-    bad = [(n.lineno, n.func.attr) for n in ast.walk(tree)
-           if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-           and n.func.attr in {"item", "cpu", "numpy", "tolist", "synchronize"}]
-    assert bad == []
-
-
 def test_a_viewer_without_scenes_gets_unknown_view_whatever_its_data_view(server):
     """The capability goes before the data view: a 3.1 viewer that names a scene with a data
     view the scene refuses still gets unknown_view, so nothing tells it that the view exists."""

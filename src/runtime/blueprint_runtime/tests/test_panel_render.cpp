@@ -4,17 +4,21 @@
 // run headless.
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#include "runtime/interface_engine/luau_checks.h"
 #include <stb_image.h>
 
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
+#include "support/builder/panel.h"
 #include "../../../../tests/support/interface_engine/test_clock.h"
 
 #include <compute/programs/pieces.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/panel_data.h>
 #include <core/blueprint/format.h>
 
@@ -290,7 +294,153 @@ private:
     caliper_builder::Session* session_ = nullptr;
 };
 
+// Leave the panel source detached. Only the published frame can supply a ready view.
+const PreparedPanel& prepared_from_frame(BlueprintRuntime& runtime, caliper_builder::Session& session,
+                                         const std::string& id) {
+    auto frame = session.publish_frame();
+    REQUIRE(frame);
+    REQUIRE(frame->blueprint);
+    REQUIRE(frame->page);
+    const auto* shown = caliper_builder::shown_panel(*frame->page, id);
+    REQUIRE(shown);
+    while (shown->wait() && shown->wait()->loader_busy) {
+        REQUIRE(session.has_command_jobs());
+        session.queue().wait_for_work();
+        session.queue().drain();
+        frame = session.publish_frame();
+        shown = caliper_builder::shown_panel(*frame->page, id);
+        REQUIRE(shown);
+    }
+    REQUIRE(shown->phase() == caliper_builder::ShownPanel::Phase::settled);
+    runtime.set_blueprint(frame->blueprint->resolved);
+    runtime.set_frame_snapshot(frame->blueprint, frame->page);
+    runtime.update();
+    const auto* prepared = runtime.prepared(id);
+    REQUIRE(prepared);
+    REQUIRE_MESSAGE(prepared->state.ready(), prepared->state.detail);
+    return *prepared;
+}
+
 }  // namespace
+
+TEST_CASE("a scene sends the hit from the displayed frame through the command queue") {
+    const std::string root = fresh_dir("frame-scene");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", caliper_test::panel_args("world", "scene", {{"scene", "live:model"}}));
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    CHECK(prepared_from_frame(runtime, *session, "world").scene == "model");
+    const auto frame = session->publish_frame();
+    std::vector<caliper_builder::CommandInvocation> commands;
+    BlueprintLiveHost host;
+    host.frame = frame->page.get();
+    host.commands = &commands;
+    caliper_builder::Event hit;
+    hit.kind = caliper_builder::EventKind::pick;
+    hit.view = "model";
+    hit.fields = {{"entity", "dots"}, {"index", 4}, {"position", {3.5, 4.5, 5.5}}};
+    record_blueprint_pick("world", hit, host);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front().name == "selection.input");
+    CHECK(commands.front().origin == caliper_builder::CommandOrigin::ui);
+    CHECK(commands.front().args.at("view") == "model");
+    CHECK(commands.front().args.at("fields") == hit.fields);
+    ok(*session, commands.front().name, commands.front().args);
+    CHECK(frame->page->picks.empty());
+    const auto next = session->publish_frame();
+    const auto& pick = next->page->picks.at("world");
+    CHECK(pick.index == 4);
+    REQUIRE(pick.position);
+    CHECK((*pick.position)[2] == 5.5);
+    ok(*session, "selection.input", {{"panel", "world"}, {"kind", "select"}, {"fields", {{"entities", json::array()}}}});
+    CHECK(session->publish_frame()->page->picks.empty());
+    CHECK(pick.index == 4);
+}
+
+TEST_CASE("the runtime prepares the image from the published tensor") {
+    const std::string root = fresh_dir("frame-image");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", caliper_test::panel_args("picture", "image", {{"values", "attn"}}));
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& image = prepared_from_frame(runtime, *session, "picture");
+    CHECK(image.grid.rows == 8);
+    CHECK(image.grid.cols == 8);
+    REQUIRE(image.grid.values.size() == 64);
+    // The dashboard tensor has a bright diagonal after normalization.
+    CHECK(image.grid.values[0] == 1.0f);
+    CHECK(image.grid.values[1] == 0.0f);
+}
+
+TEST_CASE("the runtime prepares the selected table columns from the published rows") {
+    const std::string root = fresh_dir("frame-table");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& table = prepared_from_frame(runtime, *session, "rows").table;
+    CHECK(table.columns == std::vector<std::string>{"step", "loss"});
+    CHECK(table.total_rows == 200);
+    REQUIRE_FALSE(table.cells.empty());
+    REQUIRE(table.cells.front().size() == 2);
+    CHECK(table.cells.front().front() == "0");
+}
+
+TEST_CASE("the runtime counts histogram samples from the published tensor") {
+    const std::string root = fresh_dir("frame-histogram");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", caliper_test::panel_args("bins", "histogram", {{"values", "attn"}}));
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& histogram = prepared_from_frame(runtime, *session, "bins").histogram;
+    CHECK(histogram.total == 64);
+    REQUIRE_FALSE(histogram.counts.empty());
+    CHECK(histogram.counts.back() == 8);
+}
+
+TEST_CASE("the runtime takes both series from the published dashboard") {
+    const std::string root = fresh_dir("frame-series");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& series = prepared_from_frame(runtime, *session, "curves").series;
+    REQUIRE(series.lines.size() == 2);
+    for (const auto& line : series.lines) {
+        REQUIRE(line.x.size() == 200);
+        CHECK(line.y.size() == line.x.size());
+        CHECK(line.x.front() == 0);
+        CHECK(line.x.back() == 199);
+    }
+}
+
+TEST_CASE("the published points pair each step with its loss") {
+    const std::string root = fresh_dir("frame-points");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", caliper_test::panel_args("samples", "points",
+                                                         {{"x", "metrics.step"}, {"y", "metrics.loss"}}));
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& points = prepared_from_frame(runtime, *session, "samples").points;
+    REQUIRE(points.x.size() == 200);
+    REQUIRE(points.y.size() == points.x.size());
+    for (std::size_t i = 0; i < points.x.size(); ++i) {
+        CHECK(points.x[i] == i);
+        CHECK(points.y[i] == doctest::Approx(0.1 + 2.0 * std::exp(-static_cast<double>(i) / 50.0)));
+    }
+}
+
+TEST_CASE("a text panel shows the last step of the published column") {
+    const std::string root = fresh_dir("frame-text");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    auto readout = caliper_test::panel_args("readout", "text", {{"value", "metrics.step"}});
+    readout["options"] = {{"format", "Step {value:d}"}};
+    ok(*session, "panel.create", readout);
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& text = prepared_from_frame(runtime, *session, "readout").text;
+    REQUIRE(text.bound);
+    REQUIRE(text.has_value);
+    CHECK(text.value_json == 199);
+}
 
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
@@ -386,75 +536,6 @@ TEST_CASE("panel.render: the session's panel drawn by the host's renderer, as a 
     s->close();
 }
 
-#if defined(__APPLE__)
-TEST_CASE("panel.render: OffscreenPanelRenderer renders a ui panel with scene.begin and scene.points on Metal") {
-    if (!canvas()) return;
-
-    caliper_builder::blueprint::Piece ui_piece;
-    ui_piece.name = "offscreen_scene_ui";
-    ui_piece.version = 1;
-    ui_piece.ui = caliper_builder::blueprint::Ui{8.0};
-    ui_piece.files["ui.luau"] = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        if scene.begin("vp", 240, 180, { center_x = 0.0, center_y = 0.0, half_height = 1.0 }) then
-            scene.points("pts", {
-                xs = { 0.0 },
-                ys = { 0.0 },
-                color = theme.rgba(255, 48, 48, 255),
-                size = 36.0,
-            })
-            scene.finish()
-        end
-    end,
-}
-)luau";
-    ui_piece.hash = caliper_builder::programs::piece_hash(ui_piece);
-
-    caliper_builder::blueprint::Blueprint bp;
-    bp.version = caliper_builder::blueprint::kFormatVersion;
-    caliper_builder::blueprint::Panel panel;
-    panel.id = "scene_ui";
-    panel.primitive = caliper_builder::blueprint::Primitive::ui;
-    bp.panels.push_back(panel);
-    bp.pieces.push_back(ui_piece);
-    caliper_builder::blueprint::Program prog;
-    prog.id = "ui_prog";
-    prog.panel = "scene_ui";
-    prog.piece = caliper_builder::blueprint::PieceRef{
-        ui_piece.name, ui_piece.version, ui_piece.hash, caliper_builder::blueprint::PieceFrom::inline_piece};
-    bp.programs.push_back(prog);
-
-    caliper_builder::PanelData pd;
-    pd.panel = "scene_ui";
-    pd.primitive = caliper_builder::blueprint::Primitive::ui;
-
-    OffscreenPanelRenderer renderer(canvas());
-    const PanelPng png = renderer.render_panel(bp, pd, 320, 260);
-    REQUIRE_MESSAGE(png.ok(), png.error);
-    CHECK(png.width == 320);
-    CHECK(png.height == 260);
-
-    int w = 0, h = 0, ch = 0;
-    unsigned char* px = stbi_load_from_memory(
-        reinterpret_cast<const unsigned char*>(png.png.data()), static_cast<int>(png.png.size()), &w, &h, &ch, 4);
-    REQUIRE(px != nullptr);
-    CHECK(w == 320);
-    CHECK(h == 260);
-    Image img;
-    img.w = w;
-    img.h = h;
-    img.px.assign(px, px + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-    stbi_image_free(px);
-
-    const auto red = img.count([](uint32_t rgb) {
-        const int r = int(rgb & 0xff), g = int((rgb >> 8) & 0xff), b = int((rgb >> 16) & 0xff);
-        return r > 200 && g < 80 && b < 80;
-    });
-    CHECK(red.n > 300);
-}
-#endif
 
 // The app's panel renderer draws on a canvas that shares the host's font atlas. The canvas keeps
 // the texture list of its last frame, and its renderer's backend reads each entry of that list
@@ -547,7 +628,7 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
         fs::copy(mnist_dir / "pieces", fs::path(ws) / "pieces", fs::copy_options::recursive);
         fs::copy(mnist_dir / "instruments", fs::path(ws) / "instruments", fs::copy_options::recursive);
 
-        auto opened = caliper_builder::Session::open(ws);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
         auto live = make_mnist_live_source(c.include_eval);
@@ -609,7 +690,7 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
 
 TEST_CASE("Decision Boundary offers steps with retained digit metadata for both panels") {
     const std::string ws = fresh_dir("decision-boundary-retained-metadata");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE(opened.error.ok());
     auto& s = *opened.session;
     auto live = make_mnist_live_source(true);
@@ -671,17 +752,6 @@ TEST_CASE("Decision Boundary offers steps with retained digit metadata for both 
     check(10, 10, 10, 10);
     check(11, 11, 10, 11);
     check(400, 400, 400, 399);
-
-    auto current = s.history().cursor();
-    current.live = true;
-    s.history().set_cursor(current);
-    s.history().shrink_for_pressure();
-    REQUIRE(s.history().at("train_accuracy", 399));
-    REQUIRE(s.history().at("train_loss", 399));
-    CHECK_FALSE(s.history().at("digit_meta", 399));
-    CHECK(s.history().kept_steps() == std::vector<std::int64_t>{400});
-    check(10, 400, 400, 399);
-    check(399, 400, 400, 399);
 }
 
 
@@ -696,7 +766,7 @@ TEST_CASE("blueprint.check: old M9 MNIST dashboard is rejected with dashboard li
     fs::copy(fixture_dir / "pieces", fs::path(ws) / "pieces", fs::copy_options::recursive);
     const std::string bp_text = read_file_text((fixture_dir / "mnist_dashboard.blueprint.toml").string());
 
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.data_sources().set(caliper_builder::CatalogKind::live, make_mnist_live_source(false));
@@ -723,7 +793,7 @@ TEST_CASE("blueprint.check: design lints return warnings with ok true while corr
     if (!canvas()) return;
 
     const std::string ws = fresh_dir("check-design-warnings");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.set_review(caliper_builder::CommandOrigin::agent, false);
@@ -1230,7 +1300,7 @@ TEST_CASE("blueprint.check: detects runtime error, NaN, missing source, clipped 
     };
 
     const std::string ws = fresh_dir("check-faults");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto live = std::make_shared<SyntheticLiveSource>();
@@ -1651,7 +1721,7 @@ TEST_CASE("blueprint.check reports peak heap, heap growth, guard_usage, and slow
     };
 
     const std::string ws = fresh_dir("check-telemetry");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto host = std::make_shared<FakeHost>(canvas(), &s);
@@ -2073,7 +2143,7 @@ return {
     bp.programs.push_back(prog);
 
     const std::string ws = fresh_dir("check-map256");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -2104,7 +2174,7 @@ TEST_CASE("blueprint.check: size matrix and bad-data probes preserve live source
     if (!canvas()) return;
     namespace bp = caliper_builder::blueprint;
     const auto ws = fresh_dir("check-probes");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto source = std::make_shared<SyntheticLiveSource>();
@@ -2241,7 +2311,7 @@ end}
 
 TEST_CASE("prepare_panel uses window step stamps on native series panels and multi-rank UI piece windows") {
     const std::string ws = fresh_dir("window-step-stamps");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.data_sources().set(caliper_builder::CatalogKind::live, std::make_shared<SyntheticLiveSource>());

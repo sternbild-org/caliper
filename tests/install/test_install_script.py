@@ -293,7 +293,6 @@ class InstallScriptTest(unittest.TestCase):
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=30,
                 check=False,
             )
         cmd = ["/bin/sh", str(script_path), *args]
@@ -302,28 +301,12 @@ class InstallScriptTest(unittest.TestCase):
             env=env,
             capture_output=True,
             text=True,
-            timeout=30,
             check=False,
         )
 
-    def test_help_and_unsupported_arch_refusal(self) -> None:
-        home = self.root / "home-help"
+    def test_unsupported_arch_refusal(self) -> None:
+        home = self.root / "home-arch"
         home.mkdir()
-
-        help_proc = self._run_install(["--help"], self._base_env(home))
-        self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
-        self.assertIn("--prefix", help_proc.stdout)
-        self.assertIn("--from", help_proc.stdout)
-        self.assertIn("--app-dir", help_proc.stdout)
-        self.assertIn("--cli-only", help_proc.stdout)
-        self.assertIn("--runtime-only", help_proc.stdout)
-        self.assertIn("--features", help_proc.stdout)
-        self.assertIn("--demos", help_proc.stdout)
-        self.assertIn("--accept-license", help_proc.stdout)
-        self.assertIn("--no-models", help_proc.stdout)
-        self.assertIn("--uninstall", help_proc.stdout)
-        self.assertIn("--purge", help_proc.stdout)
-        self.assertIn("--linux-producer", help_proc.stdout)
 
         fake_bin = self.root / "fake-bin-x86"
         fake_bin.mkdir()

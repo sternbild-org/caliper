@@ -10,9 +10,7 @@
 #include <thread>
 #include <utility>
 
-#if defined(__linux__)
-#include <unistd.h>
-#endif
+#include "compute/device/cuda/platform/host_pages.h"
 
 namespace caliper_producer_linux {
 namespace {
@@ -297,26 +295,10 @@ bool CudaStorage::range_available(uint64_t cuda_base, uint64_t bytes, std::strin
 std::shared_ptr<Allocation> CudaStorage::allocate(uint64_t logical_bytes, uint64_t host_alignment,
                                                    std::string* error) {
     if (!check_thread(error) || !collect(error)) return {};
-#if defined(__linux__)
-    const long page_size = sysconf(_SC_PAGESIZE);
-    if (!logical_bytes || !power_of_two(host_alignment) || page_size <= 0 ||
-        !power_of_two(uint64_t(page_size))) {
-        fail(error, "The CUDA host allocation size or alignment is invalid.");
-        return {};
-    }
-    const uint64_t alignment = std::max(host_alignment, uint64_t(page_size));
     uint64_t allocation_bytes = 0;
-    if (!add(logical_bytes, alignment - 1, &allocation_bytes) ||
-        (allocation_bytes &= ~(alignment - 1)) > std::numeric_limits<size_t>::max() ||
-        alignment > std::numeric_limits<size_t>::max() || !impl_->next_generation) {
-        fail(error, "The CUDA host allocation exceeds the address range.");
-        return {};
-    }
-    void* host = nullptr;
-    if (posix_memalign(&host, size_t(alignment), size_t(allocation_bytes)) != 0) {
-        fail(error, "The CUDA host allocation failed.");
-        return {};
-    }
+    void* host = allocate_host_pages(logical_bytes, host_alignment, impl_->next_generation,
+                                     &allocation_bytes, error);
+    if (!host) return {};
     std::unique_ptr<void, decltype(&std::free)> host_guard(host, &std::free);
     std::memset(host, 0, size_t(allocation_bytes));
     AllocationInfo info{host, 0, allocation_bytes, impl_->next_generation++, impl_->ordinal, impl_->uuid};
@@ -346,12 +328,6 @@ std::shared_ptr<Allocation> CudaStorage::allocate(uint64_t logical_bytes, uint64
     impl_->allocations.emplace(uint64_t(pointer),
                                Impl::AllocationRecord{allocation, allocation_bytes, allocation->info_.generation});
     return allocation;
-#else
-    (void)logical_bytes;
-    (void)host_alignment;
-    fail(error, "Registered producer storage requires Linux.");
-    return {};
-#endif
 }
 
 std::shared_ptr<Allocation> CudaStorage::register_segment(uint64_t cuda_base, uint64_t bytes,

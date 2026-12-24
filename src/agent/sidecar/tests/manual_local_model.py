@@ -47,7 +47,7 @@ PROMPT = (
 
 
 def _get(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=3) as response:  # loopback only
+    with urllib.request.urlopen(url) as response:  # loopback only
         return json.loads(response.read())
 
 
@@ -97,12 +97,14 @@ def main() -> int:
     api_dir = root / "api"
     host = subprocess.Popen([args.host_exe, "--workspace", str(ws), "--api-dir", str(api_dir), "--origin", "agent",
                              "--approve", "allow"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
-        for _ in range(200):
-            if (api_dir / "api.json").exists():
+        # The host announces its endpoints after it writes the API file.
+        for line in host.stderr:
+            if (api_dir / "api.json").is_file():
                 break
-            time.sleep(0.05)
+        else:
+            raise RuntimeError("caliper-builder-host exited before it wrote the API file.")
         agent = " ".join(shlex.quote(a) for a in [
             sys.executable, "-P", "-m", "caliper.agent", "--provider", "openai-compatible",
             "--base-url", args.base_url, "--model", args.model, "--command-table", str(COMMAND_TABLE),
@@ -116,7 +118,7 @@ def main() -> int:
                                "--env", "CALIPER_AGENT_OFFLINE",
                                "--prompt", PROMPT, "--permission", "allow", "--timeout", str(args.timeout),
                                "--stall", str(args.timeout)],
-                              capture_output=True, text=True, env=env, timeout=args.timeout + 60)
+                              capture_output=True, text=True, env=env)
         elapsed = time.monotonic() - started
     finally:
         end_processes(host)

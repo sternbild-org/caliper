@@ -36,10 +36,9 @@ struct ChildSpec {
     // A managed run rotates its file. Inherit a pipe in that case because
     // an inherited file handle stays with the old file after a rename.
     bool pipe_output = false;
-#ifndef _WIN32
-    bool inherit_stderr = false;  // send native instrument log lines to the app console
+    // Only the POSIX launcher can inherit native instrument descriptors.
+    bool inherit_stderr = false;
     int input_fd = -1;   // optional descriptor to duplicate onto stdin during spawn
-#endif
     // A reviewed start checks its selection immediately before the platform starts the program.
     std::function<bool()> check_program;
 };

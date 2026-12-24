@@ -1,5 +1,6 @@
 // The API file: its strict parse, its errors (which never hold the token) and
 // where it is found.
+#include "protocol/platform/process.h"
 #include <agent/mcp/api_file.h>
 
 #include <doctest/doctest.h>
@@ -137,20 +138,18 @@ TEST_CASE("the default API file follows CALIPER_DATA_DIR") {
     const char* before = std::getenv("CALIPER_DATA_DIR");
     const std::string saved = before ? before : "";
     const fs::path dir = tmp_dir("data-dir");
-#ifndef _WIN32
-    setenv("CALIPER_DATA_DIR", dir.string().c_str(), 1);
+    caliper::platform::set_environment("CALIPER_DATA_DIR", dir.string().c_str());
     CHECK(default_api_file_path() == (dir / "api.json").string());
-    setenv("CALIPER_DATA_DIR", "", 1);
+    caliper::platform::set_environment("CALIPER_DATA_DIR", "");
     const std::string os_default = default_api_file_path();
     CHECK(os_default != (dir / "api.json").string());
     if (!os_default.empty()) CHECK(fs::path(os_default).filename() == "api.json");
     // A test or hidden run without CALIPER_DATA_DIR reads no API file of your
     // own app (src/protocol/base/app_paths.h, THE GUARD), and says why.
-    setenv("CALIPER_TEST_API_FILE_GUARD", "1", 1);
+    caliper::platform::set_environment("CALIPER_TEST_API_FILE_GUARD", "1");
     CHECK(default_api_file_path().empty());
     CHECK(read_api_file(default_api_file_path()).error.message.find("a test or hidden run") != std::string::npos);
-    unsetenv("CALIPER_TEST_API_FILE_GUARD");
-    if (before) setenv("CALIPER_DATA_DIR", saved.c_str(), 1);
-    else unsetenv("CALIPER_DATA_DIR");
-#endif
+    caliper::platform::set_environment("CALIPER_TEST_API_FILE_GUARD", nullptr);
+    if (before) caliper::platform::set_environment("CALIPER_DATA_DIR", saved.c_str());
+    else caliper::platform::set_environment("CALIPER_DATA_DIR", nullptr);
 }

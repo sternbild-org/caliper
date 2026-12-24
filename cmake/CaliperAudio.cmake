@@ -9,17 +9,12 @@ endif()
 
 get_filename_component(_CALIPER_AUDIO_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-if(EMSCRIPTEN)
-    add_library(caliper_audio_engine INTERFACE)
-    target_include_directories(caliper_audio_engine INTERFACE
-        "${_CALIPER_AUDIO_ROOT}/src"
-    )
-    return()
-endif()
 
+include("${_CALIPER_AUDIO_ROOT}/src/compute/live/audio.cmake")
 add_library(caliper_audio_engine STATIC
     "${_CALIPER_AUDIO_ROOT}/src/runtime/audio/audio_engine.cpp"
 )
+target_link_libraries(caliper_audio_engine PUBLIC caliper_audio_config)
 target_include_directories(caliper_audio_engine PUBLIC
     "${_CALIPER_AUDIO_ROOT}/src"
 )
@@ -36,14 +31,16 @@ if(NOT MSVC)
 endif()
 
 if(APPLE)
-    # audio_engine.cpp defines MA_NO_RUNTIME_LINKING under __APPLE__ so
-    # macOS compile_commands.json does not leak it into Windows include scans.
+    # The Mac links CoreAudio directly. miniaudio must use those symbols.
+    target_compile_definitions(caliper_audio_engine PRIVATE MA_NO_RUNTIME_LINKING)
     target_link_libraries(caliper_audio_engine PRIVATE
         "-framework CoreAudio"
         "-framework AudioToolbox"
         "-framework CoreFoundation"
     )
 elseif(WIN32)
+    # Windows SDK min and max macros conflict with the C++ overloads.
+    target_compile_definitions(caliper_audio_engine PRIVATE NOMINMAX)
     target_link_libraries(caliper_audio_engine PRIVATE ole32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Threads REQUIRED)

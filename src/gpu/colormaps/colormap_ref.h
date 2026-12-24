@@ -1,6 +1,6 @@
 #pragma once
 // colormap_ref.h: declarations for the CPU reference colormap LUTs and
-// conversion functions (defined in src/runtime/tensor_bridge/tensor_bridge.cpp).
+// conversion functions (defined in colormap_ref.cpp).
 //
 // Kept in src/gpu/colormaps/ so graphics-layer headers (colormap_keys.h,
 // colormap_tables.h) and renderers (webgpu_renderer.cpp) depend downward on

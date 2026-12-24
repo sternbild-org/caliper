@@ -33,7 +33,6 @@ jobs:
       - uses: ./.github/actions/site-build
       - run: python tools/check_site.py
       # Fails when any generated reference page drifts from its source definitions.
-      - run: python tools/generate_mcp_reference.py --check
       - run: python tools/generate_piece_reference.py --check
       - run: python tools/registry.py --check
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,

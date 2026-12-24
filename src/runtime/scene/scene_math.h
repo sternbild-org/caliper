@@ -185,7 +185,7 @@ inline Mat4 perspective_z01(double fovy, double aspect, double zn, double zf) {
 }
 
 // Columns of transpose(inverse(upper 3 x 3 of a)), the normal matrix of the geometry service
-// (src/runtime/renderer/metal_renderer.mm, normal_matrix_columns): identity when singular.
+// (src/runtime/renderer/metal_renderer_mac.mm, normal_matrix_columns): identity when singular.
 inline void normal_matrix_columns(const Mat4& a, float c0[4], float c1[4], float c2[4]) {
     const double a00 = a.m[0], a01 = a.m[4], a02 = a.m[8];
     const double a10 = a.m[1], a11 = a.m[5], a12 = a.m[9];

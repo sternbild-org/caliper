@@ -14,8 +14,6 @@
 //   that; a clear keeps static items and a static clear removes them.
 // - An update of one batch reuses its buffers and redraws; nothing is compiled or submitted while
 //   nothing changes; a larger batch gets new buffers.
-// - The timing row (CALIPER_GFX_SCENE_VIEW_BENCH=1) reports the view's cost per frame for the demo
-//   scene (compile, submit, GPU time) and the cost of applying one mesh update.
 //
 // CALIPER_GFX_CAPTURE_DIR=<folder> writes scene-view-row.png and scene-view-row-update.png there.
 // Compiled as Objective-C++ with ARC on Apple.
@@ -53,7 +51,6 @@
 #pragma clang diagnostic pop
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -894,44 +891,6 @@ TEST_CASE("gfx/Metal scene view: a 2-D scene has no up-axis switch and an exact 
     CHECK(b.label.find("at target") == std::string::npos);
 }
 
-TEST_CASE("gfx/Metal scene view: timing — the demo scene's cost per frame and of applying one mesh update") {
-    const char* on = std::getenv(caliper_env::kGfxSceneViewBench);
-    if (!on || std::string(on) != "1") return;   // opt-in, like the other timing rows
-    ViewRig rig;
-    if (!rig.init()) CALIPER_SKIP_NO_GPU("no Metal device");
-    const scene_fixtures::SurfaceRowFixture fx;
-    DemoMessages dm(fx);
-    Wire w;
-    draw_demo(rig, w, dm);
-    SceneView& v = *rig.view;
-    constexpr int kRuns = 50;
-    std::vector<double> compile, submit, gpu, apply_ms;
-    std::string why;
-    for (int i = 0; i < kRuns; ++i) {
-        v.orbit(1.0f, 0.0f);   // a moved camera: the whole frame again, no upload
-        REQUIRE(v.render(fx.kSize, fx.kSize, 1.0f, fx.kClear, &why));
-        compile.push_back(v.cost().compile_ms);
-        submit.push_back(v.cost().submit_ms);
-        REQUIRE(v.backend().wait(v.backend().last_use(v.color())));
-        v.poll();
-        gpu.push_back(v.cost().gpu_ms);
-    }
-    const wire::Message m = w.roundtrip(dm.surface(7));
-    for (int i = 0; i < kRuns; ++i) {
-        const auto t0 = std::chrono::steady_clock::now();
-        REQUIRE(feed(v, m));
-        apply_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-        REQUIRE(v.render(fx.kSize, fx.kSize, 1.0f, fx.kClear, &why));
-        REQUIRE(v.backend().wait(v.backend().last_use(v.color())));
-    }
-    auto median = [](std::vector<double> x) {
-        std::sort(x.begin(), x.end());
-        return x[x.size() / 2];
-    };
-    MESSAGE("[scene-view-bench] demo scene at 512 x 512, median of ", kRuns, ": compile ", median(compile),
-            " ms, submit ", median(submit), " ms, gpu ", median(gpu), " ms; one mesh update of 1,681 vertices and 3,200 "
-            "triangles applied in ", median(apply_ms), " ms");
-}
 // ---- Shapes drawn by library pieces (draw/scene_pieces.h) ------------------------------------------
 
 namespace {

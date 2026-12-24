@@ -6,13 +6,14 @@
 #include "compute/live/audio_gate.h"
 #include "protocol/env_gen.h"
 
+#include "support/scoped_env.h"
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
+#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -23,35 +24,6 @@
 namespace {
 
 using namespace caliper_audio;
-
-struct EnvGuard {
-    std::string key;
-    bool had = false;
-    std::string old_val;
-
-    explicit EnvGuard(const char* k) : key(k) {
-        if (const char* v = std::getenv(k)) {
-            had = true;
-            old_val = v;
-        }
-    }
-
-    void set(const char* v) {
-#if defined(_WIN32)
-        _putenv_s(key.c_str(), v ? v : "");
-#else
-        if (v) ::setenv(key.c_str(), v, 1);
-        else ::unsetenv(key.c_str());
-#endif
-    }
-
-    void unset() { set(nullptr); }
-
-    ~EnvGuard() {
-        if (had) set(old_val.c_str());
-        else unset();
-    }
-};
 
 std::shared_ptr<const AudioClipData> make_tone_clip(std::uint32_t sample_rate,
                                                     std::uint32_t channels,
@@ -77,19 +49,17 @@ std::shared_ptr<const AudioClipData> make_tone_clip(std::uint32_t sample_rate,
     return clip;
 }
 
-// Waits until `pred` holds. A wait that does not end gets the long test notice.
-template <typename Pred>
-void wait_until(Pred&& pred) {
-    while (!pred()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));   // a poll slice
-    }
+// The callback that renders the last sample publishes the clock before
+// it clears the playing bit. An entry count cannot prove end of playback.
+void wait_for_end(const AudioEngine& engine) {
+    while (engine.playing()) std::this_thread::yield();
 }
 
-// Waits until the device ran `n` more callbacks. The null backend calls back also while the
-// transport is paused.
-void wait_callbacks(const AudioEngine& engine, std::uint64_t n) {
-    const std::uint64_t before = engine.callback_count();
-    wait_until([&] { return engine.callback_count() >= before + n; });
+// A paused device still enters the callback. The next entry proves that
+// the previous callback returned, even when it did not read the clock.
+void wait_for_next_callback(const AudioEngine& engine) {
+    const auto entered = engine.callback_count();
+    while (engine.callback_count() == entered) std::this_thread::yield();
 }
 
 // Holds the audio thread at each read of the clock, which is one read in each callback of a playing clip.
@@ -133,13 +103,11 @@ private:
 TEST_SUITE("audio_engine") {
 
 TEST_CASE("off-by-default zero-init check when CALIPER_AUDIO is unset or 0") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
-    backend_env.set("null");
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, nullptr);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
 
     for (const char* mode : {static_cast<const char*>(nullptr), "0"}) {
-        if (mode) audio_env.set(mode);
-        else audio_env.unset();
+        audio_env.set(mode);
 
         CHECK_FALSE(caliper_audio::enabled());
         AudioEngine engine;
@@ -238,12 +206,12 @@ TEST_CASE("deterministic PCM sanitization, clamping, upmix, and EOF zero-fill") 
 }
 
 TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic clock, seek, EOF, and shutdown") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, nullptr);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
     audio_env.set("1");
-    backend_env.set("null");
 
-    AudioEngine engine;
+    AudioEngine engine(&HeldClock::now_ns);
+    HeldClock clock;
     auto clip16 = make_tone_clip(16000, 1, 32000);  // 2.0 s mono 16 kHz
 
     REQUIRE(engine.set_clip(clip16));
@@ -270,36 +238,37 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
     CHECK(engine.device_sample_rate() == 16000);
     CHECK(engine.playing());
 
-    wait_until([&] { return engine.callback_count() >= 3; });
-
-    // Verify monotonic sub-period clock progression with zero backward steps across 200 queries.
+    // Each new clock read follows publication of the previous block.
+    // Take two samples within each block and compare across blocks too.
+    clock.wait_for(1);
     double prev = engine.position();
-    for (int i = 0; i < 200; ++i) {
-        const double cur = engine.position();
-        CHECK(cur >= prev);
-        CHECK(cur <= 2.0);
-        prev = cur;
-        if (i % 20 == 0) {
-            wait_callbacks(engine, 1);   // the clock moves on between the groups of queries
-        }
+    // Advance until the playhead clears the device latency.
+    for (int block = 1; prev == 0.0; ++block) {
+        clock.release(block);
+        clock.wait_for(block + 1);
+        const double first = engine.position();
+        const double second = engine.position();
+        CHECK(first >= prev);
+        CHECK(second >= first);
+        CHECK(second <= engine.duration());
+        prev = second;
     }
     CHECK(prev > 0.0);
 
     // Seek while playing: forward and backward accuracy.
     REQUIRE(engine.seek(1.25));
     CHECK(engine.playing());
-    CHECK(engine.position() >= 1.25);
+    CHECK(engine.position() == 1.25);
     REQUIRE(engine.seek(0.25));
     CHECK(engine.playing());
-    const double after_back_seek = engine.position();
-    CHECK(after_back_seek >= 0.25);
-    CHECK(after_back_seek < 0.75);
+    CHECK(engine.position() == 0.25);
 
     // Pause freezes playhead.
     engine.pause();
     CHECK_FALSE(engine.playing());
     const double paused_pos = engine.position();
-    wait_callbacks(engine, 2);   // the device keeps calling back while paused
+    clock.release(std::numeric_limits<int>::max());
+    wait_for_next_callback(engine);   // the held callback returned before this one began
     CHECK(engine.position() == doctest::Approx(paused_pos));
 
     // Mono <-> stereo hot-swap at same rate requires zero device reopens.
@@ -323,13 +292,13 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
     auto short_clip = make_tone_clip(16000, 1, 1600);  // 0.10 s
     REQUIRE(engine.set_clip(short_clip, true));
     REQUIRE(engine.play());
-    wait_until([&] { return !engine.playing(); });
+    wait_for_end(engine);
     CHECK_FALSE(engine.playing());
     CHECK(engine.position() == doctest::Approx(0.10));
 
     // Calling play() at EOF restarts from 0.0 and reaches EOF again.
     REQUIRE(engine.play());
-    wait_until([&] { return !engine.playing(); });
+    wait_for_end(engine);
     CHECK_FALSE(engine.playing());
     CHECK(engine.position() == doctest::Approx(0.10));
 
@@ -345,7 +314,7 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
     }
     REQUIRE(engine.set_clip(dirty, true));
     REQUIRE(engine.play());
-    wait_until([&] { return !engine.playing(); });
+    wait_for_end(engine);
     CHECK(engine.sanitized_non_finite_total() > 0);
     CHECK(engine.clamped_samples_total() > 0);
 
@@ -357,10 +326,8 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
 }
 
 TEST_CASE("a clip that stopped at its end shows the end position") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
-    audio_env.set("1");
-    backend_env.set("null");
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, "1");
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
 
     AudioEngine engine(&HeldClock::now_ns);
     HeldClock clock;
@@ -371,15 +338,13 @@ TEST_CASE("a clip that stopped at its end shows the end position") {
     CHECK(engine.playing());
     CHECK(engine.position() == 0.0);
     clock.release(1);
-    wait_until([&] { return !engine.playing(); });
+    wait_for_end(engine);
     CHECK(engine.position() == engine.duration());
 }
 
 TEST_CASE("seek, play and pause during the last callback of a clip keep their effect") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
-    audio_env.set("1");
-    backend_env.set("null");
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, "1");
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
 
     AudioEngine engine(&HeldClock::now_ns);
     HeldClock clock;
@@ -408,16 +373,15 @@ TEST_CASE("seek, play and pause during the last callback of a clip keep their ef
 
     engine.pause();
     clock.release(4);
-    wait_callbacks(engine, 1);
+    wait_for_next_callback(engine);
     CHECK_FALSE(engine.playing());
     CHECK(engine.position() == last_frame);
 }
 
 TEST_CASE("rapid clip replacement and zero-copy backing remain data-race-free under concurrent polling") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, nullptr);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
     audio_env.set("1");
-    backend_env.set("null");
 
     AudioEngine engine;
     auto initial = make_tone_clip(16000, 1, 16000);
@@ -425,18 +389,23 @@ TEST_CASE("rapid clip replacement and zero-copy backing remain data-race-free un
     REQUIRE(engine.play());
 
     std::atomic<bool> stop_reader{false};
-    std::atomic<std::uint64_t> polls{0};
+    std::promise<void> first_read;
     std::thread reader([&] {
+        bool first = true;
         while (!stop_reader.load(std::memory_order_relaxed)) {
             const auto [pos, dur] = engine.position_and_duration();
             (void)engine.playing();
             CHECK(std::isfinite(pos));
             CHECK(pos >= 0.0);
-            CHECK(pos <= dur + 1e-6);
-            polls.fetch_add(1, std::memory_order_relaxed);
+            CHECK(pos <= dur);
+            if (first) {
+                first_read.set_value();
+                first = false;
+            }
         }
     });
 
+    first_read.get_future().wait();
     // Rapidly swap owned and zero-copy external-backed clips across mono/stereo and sample rates.
     for (int i = 0; i < 200; ++i) {
         if (i % 3 == 0) {
@@ -460,13 +429,13 @@ TEST_CASE("rapid clip replacement and zero-copy backing remain data-race-free un
 
     stop_reader.store(true, std::memory_order_relaxed);
     reader.join();
-    CHECK(polls.load() > 0);
 
     // Wait for quiescent audio callback and verify all deferred clips reclaim cleanly. A short
     // clip can reach its end during the swaps, and a change of the sample rate then leaves the
     // device stopped. play() starts the device again, or it fails.
     REQUIRE(engine.play());
-    wait_callbacks(engine, 2);
+    wait_for_next_callback(engine);   // start a new callback after play()
+    wait_for_next_callback(engine);   // that callback returned
     CHECK(engine.retired_queue_size() == 0);
 
     engine.clear_clip();

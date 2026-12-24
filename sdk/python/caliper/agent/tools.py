@@ -13,10 +13,7 @@ naming rule, never a particular command's schema.
   strict Claude API tool does not take (`minimum`, `maximum`, `minLength`,
   `maxLength`, `minItems`, `maxItems`, `pattern`, `default` and their kin). The
   full schema is kept for the check the sidecar runs before each call.
-- A type list (`"type": ["string", "null"]`) becomes an `anyOf` of one schema
-  per type, with the keywords that belong to each, because the Claude SDK's
-  `transform_schema()`, which Pydantic AI runs on every strict tool, accepts only
-  a single type. The meaning is the same.
+- The command table supplies `anyOf` with one type per branch for strict tools.
 - A tool can be strict when every object in its schema is closed
   (`additionalProperties: false`) and lists `required`, and has no `$ref`.
   Each schema node must declare a type, alternatives, or literal values.
@@ -183,66 +180,6 @@ def strip_for_strict(schema: Any) -> Any:
     return out
 
 
-_TYPE_KEYWORDS = {
-    "object": ("properties", "required", "additionalProperties"),
-    "array": ("items", "prefixItems"),
-}
-
-
-def _value_has_type(value: Any, name: str) -> bool:
-    if name == "null":
-        return value is None
-    if name == "boolean":
-        return isinstance(value, bool)
-    if name in ("integer", "number"):
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if name == "string":
-        return isinstance(value, str)
-    return True
-
-
-def split_type_lists(schema: Any) -> Any:
-    """A copy of `schema` in which every type list is an `anyOf` of single types."""
-    if not isinstance(schema, dict):
-        return copy.deepcopy(schema)
-    out: dict = {}
-    for key, value in schema.items():
-        if key == "properties" and isinstance(value, dict):
-            out[key] = {name: split_type_lists(sub) for name, sub in value.items()}
-        elif key in ("items", "additionalProperties", "not") and isinstance(value, dict):
-            out[key] = split_type_lists(value)
-        elif key in ("anyOf", "allOf", "oneOf", "prefixItems") and isinstance(value, list):
-            out[key] = [split_type_lists(v) for v in value]
-        else:
-            out[key] = copy.deepcopy(value)
-    types = out.get("type")
-    if not isinstance(types, list) or len(types) < 2 or "anyOf" in out:
-        if isinstance(types, list) and len(types) == 1:
-            out["type"] = types[0]
-        return out
-    shared = {k: v for k, v in out.items()
-              if k not in ("type", "enum", "description", "title") and not any(k in kws for kws in _TYPE_KEYWORDS.values())}
-    branches = []
-    for name in types:
-        branch: dict = {"type": name}
-        if name != "null":
-            branch.update(shared)
-            for kw in _TYPE_KEYWORDS.get(name, ()):
-                if kw in out:
-                    branch[kw] = out[kw]
-            if isinstance(out.get("enum"), list):
-                values = [v for v in out["enum"] if _value_has_type(v, name)]
-                if not values:
-                    continue
-                branch["enum"] = values
-        branches.append(branch)
-    result: dict = {"anyOf": branches}
-    for k in ("description", "title"):
-        if k in out:
-            result[k] = out[k]
-    return result
-
-
 def is_strict_compatible(schema: Any) -> bool:
     """Every node has a type, alternatives, or literals. Objects are closed and have `required`."""
     if not isinstance(schema, dict):
@@ -398,7 +335,7 @@ def derive_tools(commands: list[Command], include: Callable[[Command], bool] | N
     for c in commands:
         if not offered_to_the_model(c) or (include is not None and not include(c)):
             continue
-        stripped = split_type_lists(strip_for_strict(c.args))
+        stripped = strip_for_strict(c.args)
         tools.append(ToolSpec(name=tool_name(c.name), command=c, input_schema=stripped,
                               strict=is_strict_compatible(stripped)))
     return choose_strict(tools)

@@ -6,15 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <system_error>
-#ifdef _WIN32
-#include <windows.h>
-#include <cwctype>
-#else
-#include <cerrno>
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
-#endif
+#include "app/pages/platform/recent_lock.h"
 
 namespace caliper_host {
 
@@ -33,45 +25,13 @@ public:
         const auto dir = fs::absolute(fs::path(file).parent_path(), ec);
         if (!ec) fs::create_directories(dir, ec);
         if (ec) { if (why) *why = ec.message(); return; }
-#ifdef _WIN32
-        auto name = fs::weakly_canonical(dir, ec).wstring();
-        if (ec) { if (why) *why = ec.message(); return; }
-        std::uint64_t hash = 14695981039346656037ull;
-        for (wchar_t c : name) { hash ^= static_cast<std::uint64_t>(std::towlower(c)); hash *= 1099511628211ull; }
-        const auto mutex_name = L"Local\\CaliperRecentProjects-" + std::to_wstring(hash);
-        handle_ = CreateMutexW(nullptr, FALSE, mutex_name.c_str());
-        if (handle_) {
-            const DWORD result = WaitForSingleObject(handle_, busy ? 0 : INFINITE);
-            locked_ = result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
-            if (busy && result == WAIT_TIMEOUT) *busy = true;
-        }
-        if (!locked_ && why) *why = std::system_category().message(static_cast<int>(GetLastError()));
-#else
-        fd_ = ::open(dir.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd_ >= 0) {
-            int result;
-            do { result = ::flock(fd_, LOCK_EX | (busy ? LOCK_NB : 0)); } while (result < 0 && errno == EINTR);
-            locked_ = result == 0;
-            if (busy && result < 0 && (errno == EWOULDBLOCK || errno == EAGAIN)) *busy = true;
-        }
-        if (!locked_ && why) *why = std::generic_category().message(errno);
-#endif
-    }
-    ~RecentLock() {
-#ifdef _WIN32
-        if (handle_) { if (locked_) ReleaseMutex(handle_); CloseHandle(handle_); }
-#else
-        if (fd_ >= 0) ::close(fd_);
-#endif
+        lock_ = lock_projects(dir, why, busy);
+        locked_ = bool(lock_);
     }
     bool locked() const { return locked_; }
 private:
     bool locked_ = false;
-#ifdef _WIN32
-    HANDLE handle_ = nullptr;
-#else
-    int fd_ = -1;
-#endif
+    std::unique_ptr<ProjectLock> lock_;
 };
 
 void json_string(std::string& out, const std::string& s) {

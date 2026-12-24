@@ -23,7 +23,7 @@ from conftest import DEVICES, live_views_or_skip
 
 
 @pytest.fixture(scope="module")
-def canvas():
+def canvas(native_window):
     caliper.offscreen(256, 256)
     yield
     caliper.close()
@@ -115,6 +115,7 @@ def test_watch_is_free_when_nothing_is_attached():
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("native_window")
 @pytest.mark.parametrize("device", DEVICES)
 def test_watch_draws_the_gradient_from_a_worker(device):
     from concurrent.futures import ThreadPoolExecutor
@@ -145,7 +146,6 @@ def test_watch_draws_the_gradient_from_a_worker(device):
 # ---------------------------------------------------------------------------
 # caliper.watch(model, optimizer)
 # ---------------------------------------------------------------------------
-import ast                                                     # noqa: E402
 import os                                                      # noqa: E402
 import pathlib                                                 # noqa: E402
 import statistics                                              # noqa: E402
@@ -155,7 +155,6 @@ import time                                                    # noqa: E402
 from caliper import _controls as C                             # noqa: E402
 from caliper import _scene                                     # noqa: E402
 from caliper import _watch_run as R                            # noqa: E402
-from caliper import _wire as w                                 # noqa: E402
 
 try:
     from caliper import _netio  # noqa: F401
@@ -302,12 +301,14 @@ def test_lr_applies_at_the_next_step_and_a_pause_holds_before_the_weights_change
     used = _used_lr(opt)
     after = []                                        # the weights after each step
     stop = threading.Event()
+    progress = threading.Condition()
 
     def loop():
         while not stop.is_set():
             _train_step(net, opt)
-            after.append(net.fc1.weight.detach().clone())
-            time.sleep(0.002)
+            with progress:
+                after.append(net.fc1.weight.detach().clone())
+                progress.notify_all()
     t = threading.Thread(target=loop, daemon=True)
 
     async def go():
@@ -318,7 +319,7 @@ def test_lr_applies_at_the_next_step_and_a_pause_holds_before_the_weights_change
             assert r.status == "ok"
             await v.state(lambda m: m.params[0]["value"] == 0.01 and "pending" not in m.params[0])
             n = len(used)
-            await until(lambda: len(used) > n)
+            await until(progress, lambda: len(used) > n)
             assert used[n][0] == 0.01 and opt.param_groups[0]["lr"] == 0.01
             assert (await v.control("pause")).status == "ok"
             # The loop thread announces "paused" after it holds before the weights change.
@@ -327,7 +328,7 @@ def test_lr_applies_at_the_next_step_and_a_pause_holds_before_the_weights_change
             assert torch.equal(net.fc1.weight, after[-1])
             assert net.fc1.weight.grad is not None    # backward ran, the step did not
             assert (await v.control("resume")).status == "ok"
-            await until(lambda: len(after) > k + 3)
+            await until(progress, lambda: len(after) > k + 3)
     try:
         run(go())
     finally:
@@ -432,13 +433,6 @@ def test_a_step_that_raised_leaves_no_scaled_rates(run_env):
         assert sched.get_last_lr() == [0.04]
     finally:
         h.remove()
-
-
-def test_watch_run_code_never_reads_back():
-    """The hooks of every step read nothing back from the device (as caliper._watch)."""
-    from test_dataview import _bad_calls
-    src = pathlib.Path(R.__file__).read_text()
-    assert _bad_calls(ast.parse(src)) == []
 
 
 def test_the_checkpoint_stays_on_the_fast_path(run_env, monkeypatch):

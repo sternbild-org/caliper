@@ -15,6 +15,8 @@ namespace caliper_builder::mcp::test {
 inline nlohmann::json sample_for_schema(const nlohmann::json& s, int depth = 0) {
     using nlohmann::json;
     if (depth > 24 || !s.is_object()) return nullptr;
+    if (s.contains("anyOf") && !s.at("anyOf").empty())
+        return sample_for_schema(s.at("anyOf").front(), depth + 1);
     const auto e = s.find("enum");
     if (e != s.end() && e->is_array() && !e->empty()) return (*e)[0];
     std::string type;

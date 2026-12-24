@@ -7,8 +7,10 @@
 #include "core/workspace/workspace_files.h"
 #include "core/session/tests/helpers.h"
 
+#include <functional>
 #include <future>
 #include <stdexcept>
+#include <system_error>
 
 using namespace caliper_builder;
 using nlohmann::json;
@@ -30,14 +32,20 @@ struct Bench {
     std::shared_ptr<EventRing> ring;
     std::unique_ptr<Session> session;
     caliper_host::JobSystem jobs;
-    bool critical = false;
+    using Worker = std::function<void(std::function<void()>)>;
 
-    explicit Bench(const std::string& name, std::size_t capacity = EventRing::kCapacity)
+    // The system has no thread left for the worker.
+    static void refuse(std::function<void()>) {
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    }
+
+    // Without a worker of the test, the session runs the jobs on its own thread.
+    explicit Bench(const std::string& name, std::size_t capacity = EventRing::kCapacity, Worker worker = {})
         : ring(std::make_shared<EventRing>(capacity)) {
         jobs.set_events(ring);
         SessionOptions options;
         options.events = ring;
-        options.critical_pressure = [this] { return critical; };
+        options.job_worker = std::move(worker);
         session = session_test::open_session(session_test::fresh_dir(name), std::move(options));
     }
 
@@ -69,7 +77,9 @@ struct Bench {
         session->queue().drain();
         auto result = answer.get();
         REQUIRE_MESSAGE(result.ok, result.error.message);
-        return result.result;
+        const auto wire = json::parse(command_result_text(result));
+        REQUIRE(wire.at("ok") == true);
+        return wire.at("result");
     }
 
     // One drain can only accept the job. The worker cannot publish an end
@@ -97,8 +107,8 @@ struct Bench {
         REQUIRE(queue.drain(1) == 1);
         auto receipt = response.get();
         REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
-        REQUIRE(receipt.result.size() == 1);
-        const auto id = receipt.result.at("job").get<std::uint64_t>();
+        REQUIRE(receipt.result().size() == 1);
+        const auto id = receipt.result().at("job").get<std::uint64_t>();
         const auto snapshot = ring->snapshot({{EventKind::job}, {}, id});
         REQUIRE_FALSE(snapshot.events.empty());
         const auto& state = snapshot.events.back().fields;
@@ -137,7 +147,7 @@ struct Bench {
         CHECK(end.at("end") == (cancel ? "cancelled" : result.ok ? "normal" : "error"));
         for (const auto& event : events)
             if (&event != &end) CHECK(event.at("end") == "");
-        if (result.ok) CHECK(end.at("result") == result.result);
+        if (result.ok) CHECK(end.at("result") == result.result());
         else {
             CHECK_FALSE(end.at("reason").get<std::string>().empty());
             CHECK(end.at("code") == result.error.code);
@@ -177,17 +187,52 @@ TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job
     SUBCASE("page") {
         const auto reply = bench.job("data.query", page);
         REQUIRE(reply.ok);
-        CHECK(reply.result.at("rows") == json::array({json::array({42})}));
-        CHECK(reply.result.at("columns").front().at("name") == "answer");
-        CHECK(reply.result.at("total_rows") == 1);
-        CHECK(reply.result.at("next_cursor").is_null());
-        CHECK(reply.result.at("truncated") == false);
-        CHECK(reply.result.contains("elapsed_ms"));
+        CHECK(reply.result().at("rows") == json::array({json::array({42})}));
+        CHECK(reply.result().at("columns").front().at("name") == "answer");
+        CHECK(reply.result().at("total_rows") == 1);
+        CHECK(reply.result().at("next_cursor").is_null());
+        CHECK(reply.result().at("truncated") == false);
+        CHECK(reply.result().contains("elapsed_ms"));
     }
     SUBCASE("failure") {
         CHECK(bench.job("data.query", {{"sql", "SELECT * FROM missing"}}).error.code == "data.sql_error");
     }
     SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
+}
+
+TEST_CASE("the queue follower and the event record share the query result") {
+    Bench bench("query-follower");
+    auto& queue = bench.session->queue();
+    CommandInvocation query;
+    query.name = "data.query";
+    query.args = {{"sql", "SELECT 42 AS answer"}};
+    auto future = queue.submit_following(std::move(query));
+    while (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        queue.wait_for_work();
+        queue.drain();
+    }
+    const auto answer = future.get();
+    REQUIRE_MESSAGE(answer.ok, answer.error.message);
+    const auto read = bench.ring->snapshot({{EventKind::job}, {}, 0});
+    REQUIRE(read.events.size() == 1);
+    const auto& end = read.events.front().end;
+    REQUIRE(end);
+    CHECK(&answer.result() == &end->result());
+    const auto held_jobs = bench.session->publish_frame()->jobs;
+    REQUIRE(held_jobs->size() == 1);
+    auto call = Bench::reader(CommandOrigin::ui);
+    call.args = {{"kinds", {"job"}}, {"snapshot", true}};
+    auto events = queue.submit(std::move(call));
+    queue.drain();
+    const auto held = events.get();
+    REQUIRE(held.deferred);
+    bench.session->clear_finished_jobs();
+    CHECK(bench.session->publish_frame()->jobs->empty());
+    CHECK(held_jobs->front().state == JobState::Done);
+    const auto wire = json::parse(command_result_text(held));
+    CHECK(wire.at("result").at("events").front().at("result") == answer.result());
+    CHECK(&answer.result_text() == &end->result_text());
+    CHECK(answer.result().at("rows") == json::array({json::array({42})}));
 }
 
 TEST_CASE("a job end gives its answer only to the submitting connection and the person, live and in a late snapshot") {
@@ -213,7 +258,7 @@ TEST_CASE("a job end gives its answer only to the submitting connection and the 
             CAPTURE(owner->connection);
             const auto cursor = bench.ring->latest();
             const auto receipt = bench.start(*owner, "data.query", {{"sql", sql}});
-            const auto job = receipt.result.at("job");
+            const auto job = receipt.result().at("job");
             const auto end = bench.session->follow_job(receipt);
             // The last event of each read is the end. A late reader that
             // replays the record of the job gets the same end as a live reader.
@@ -228,7 +273,7 @@ TEST_CASE("a job end gives its answer only to the submitting connection and the 
             const json answered = read_end(person);
             if (end.ok) {
                 CHECK(answered.at("state") == "done");
-                CHECK(answered.at("result") == end.result);
+                CHECK(answered.at("result") == end.result());
             } else {
                 CHECK(answered.at("state") == "failed");
                 CHECK(answered.at("code") == end.error.code);
@@ -254,7 +299,7 @@ TEST_CASE("only the submitting connection and the person cancel a command job") 
     REQUIRE_FALSE(ec);
     const auto scan = bench.start(first, "instrument.list", json::object());
     const auto receipt = bench.start(first, "data.query", {{"sql", "SELECT 42 AS answer"}});
-    const auto job = receipt.result.at("job").get<std::uint64_t>();
+    const auto job = receipt.result().at("job").get<std::uint64_t>();
     auto cancel = [&](CommandInvocation caller) {
         caller.name = "job.cancel";
         caller.args = {{"job", job}};
@@ -267,7 +312,7 @@ TEST_CASE("only the submitting connection and the person cancel a command job") 
     SUBCASE("the person") { caller = Bench::reader(CommandOrigin::ui); }
     const auto stopped = cancel(caller);
     REQUIRE_MESSAGE(stopped.ok, stopped.error.message);
-    CHECK(stopped.result.at("requested") == true);
+    CHECK(stopped.result().at("requested") == true);
     hold.reset();
     CHECK(bench.session->follow_job(receipt).error.code == "command.cancelled");
     CHECK(bench.session->follow_job(scan).ok);
@@ -281,7 +326,7 @@ TEST_CASE("the label of a command job names its argument only to the submitter a
     bench.session->follow_job(receipt);
     auto labels = [&](const CommandInvocation& reader) {
         std::vector<std::string> out;
-        const json page = bench.read({{"job", receipt.result.at("job")}, {"cursor", 0}}, reader);
+        const json page = bench.read({{"job", receipt.result().at("job")}, {"cursor", 0}}, reader);
         for (const auto& event : page.at("events")) out.push_back(event.at("label"));
         REQUIRE_FALSE(out.empty());
         return out;
@@ -292,10 +337,9 @@ TEST_CASE("the label of a command job names its argument only to the submitter a
 }
 
 TEST_CASE("each job descriptor starts a job for its example") {
-    Bench bench("declared-jobs");
-    session_test::ok(*bench.session, "blueprint.new");
     // Refuse work after admission to exercise every handler without writing example files.
-    bench.critical = true;
+    Bench bench("declared-jobs", EventRing::kCapacity, Bench::refuse);
+    session_test::ok(*bench.session, "blueprint.new");
     for (const auto& row : command_table()) {
         if (row.job != JobUse::always) continue;
         CAPTURE(row.name);
@@ -304,8 +348,53 @@ TEST_CASE("each job descriptor starts a job for its example") {
         inv.args = row.examples.front();
         auto receipt = bench.session->invoke(std::move(inv));
         REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
-        REQUIRE(receipt.result.contains("job"));
-        CHECK(bench.session->follow_job(receipt).error.code == "command.failed");
+        REQUIRE(receipt.result().contains("job"));
+        CHECK_FALSE(bench.session->follow_job(receipt).ok);
+    }
+}
+
+TEST_CASE("a refused worker fails each job with one end and leaves the session usable") {
+    bool refused = false;
+    const auto worker = [&](std::function<void()> leg) {
+        if (refused) Bench::refuse(leg);
+        leg();
+    };
+    Bench bench("refused-worker", EventRing::kCapacity, worker);
+    Session& session = *bench.session;
+    session_test::ok(session, "blueprint.new", {{"title", "Draft"}});
+
+    SUBCASE("a job of the person") {
+        refused = true;
+        CHECK(bench.job("instrument.save", {{"id", "unsaved"}}).error.code == "command.failed");
+        CHECK(bench.job("piece.list", {{"from", "workspace"}}).error.code == "command.failed");
+        session_test::ok(session, "blueprint.get");
+        CHECK_FALSE(std::filesystem::exists(session.workspace() + "/instruments/unsaved"));
+        refused = false;
+        CHECK(bench.job("piece.list", {{"from", "workspace"}}).ok);
+    }
+    SUBCASE("an approved job") {
+        REQUIRE(bench.job("instrument.save", {{"id", "draft"}}).ok);
+        CommandInvocation save;
+        save.name = "instrument.save";
+        save.id = "approved-save";
+        save.args = {{"id", "draft"}, {"overwrite", true}};
+        save.origin = CommandOrigin::mcp;
+        auto asked = session.queue().submit(std::move(save));
+        session.queue().drain();
+        const auto request = asked.get();
+        REQUIRE(request.error.code == "command.needs_approval");
+        refused = true;
+        auto decide = session.queue().approve(request.approval, true);
+        session.queue().drain();
+        const auto decision = decide.get();
+        CHECK(decision.id == "approved-save");
+        CHECK(decision.error.code == "command.failed");
+        CHECK(session.registry().pending_approvals().empty());
+        const auto outcome = session.queue().approval_outcome(request.approval);
+        REQUIRE(outcome);
+        REQUIRE(outcome->ok);
+        CHECK(outcome->result().contains("job"));
+        session_test::ok(session, "blueprint.get");
     }
 }
 
@@ -333,7 +422,7 @@ TEST_CASE("an immediate write and a history move get command.busy and a job wait
     REQUIRE_FALSE(error);
     const auto scan = submit("instrument.list");
     REQUIRE(scan.ok);
-    const auto id = scan.result.at("job").get<std::uint64_t>();
+    const auto id = scan.result().at("job").get<std::uint64_t>();
     const auto snapshot = bench.ring->snapshot({{EventKind::job}, {}, id});
     REQUIRE_FALSE(snapshot.events.empty());
     if (snapshot.events.front().fields.at("state") == "accepted")
@@ -344,17 +433,17 @@ TEST_CASE("an immediate write and a history move get command.busy and a job wait
         CHECK(result.error.code == "command.busy");
         const auto parsed = command_result_from_json(command_result_to_json(result));
         REQUIRE_FALSE(parsed.error);
-        CHECK(parsed.result.error.job == holder.result.at("job").get<std::uint64_t>());
+        CHECK(parsed.result.error.job == holder.result().at("job").get<std::uint64_t>());
     };
     refused(submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}}), scan);
     refused(submit("history.undo"), scan);
     // The deletion is a job, and it waits behind the import for the store writer.
     const auto removal = submit("loader.delete", {{"id", loader}});
     REQUIRE(removal.ok);
-    REQUIRE(removal.result.contains("job"));
+    REQUIRE(removal.result().contains("job"));
     // A job that waits for its claims ends in the turn of its cancellation.
     for (const auto* waiting : {&removal, &writer}) {
-        REQUIRE(submit("job.cancel", waiting->result).ok);
+        REQUIRE(submit("job.cancel", waiting->result()).ok);
         CHECK(session.follow_job(*waiting).error.code == "command.cancelled");
     }
     lock.reset();
@@ -371,7 +460,7 @@ TEST_CASE("the headless follower drains a marker before the worker can finish th
     auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(session.workspace(), error);
     REQUIRE_FALSE(error);
     const auto receipt = bench.start(Bench::reader(CommandOrigin::ui), "instrument.list", json::object());
-    const auto id = receipt.result.at("job").get<std::uint64_t>();
+    const auto id = receipt.result().at("job").get<std::uint64_t>();
     const EventFilter filter{{EventKind::job}, {}, id};
     const auto page = bench.ring->snapshot(filter);
     REQUIRE(page.events.size() == 1);
@@ -385,7 +474,7 @@ TEST_CASE("the headless follower drains a marker before the worker can finish th
     }
     SUBCASE("cancellation after pickup") {
         marker.name = "job.cancel";
-        marker.args = receipt.result;
+        marker.args = receipt.result();
     }
     const bool cancel = marker.name == "job.cancel";
     auto answer = queue.submit(std::move(marker));
@@ -394,7 +483,7 @@ TEST_CASE("the headless follower drains a marker before the worker can finish th
     queue.post_reply([&] {
         const auto result = answer.get();
         CHECK(result.ok);
-        if (cancel) CHECK(result.result.at("requested") == true);
+        if (cancel) CHECK(result.result().at("requested") == true);
         const auto current = bench.ring->snapshot(filter);
         REQUIRE(current.events.size() == 1);
         CHECK(current.events.front().fields.at("state") == "started");
@@ -431,13 +520,13 @@ TEST_CASE("only the headless owner outside a drain can follow a job receipt") {
         CHECK(session.follow_job(receipt).error.code == "command.wrong_thread");
     });
     REQUIRE(session.queue().drain() == 1);
-    session.queue().bind_to_current_thread([] { return true; });
+    session.queue().bind_to_current_thread([](auto) { return true; });
     CHECK(session.follow_job(receipt).error.code == "command.wrong_thread");
 }
 
 TEST_CASE("a foreign close waits for the owner to publish a job end") {
-    Bench bench("foreign-close");
-    bench.critical = true; // The refusal posts a reply before the close request.
+    // The refusal posts a reply before the close request.
+    Bench bench("foreign-close", EventRing::kCapacity, Bench::refuse);
     auto& queue = bench.session->queue();
     CommandInvocation query;
     query.name = "data.query";
@@ -454,6 +543,23 @@ TEST_CASE("a foreign close waits for the owner to publish a job end") {
     const auto page = bench.ring->snapshot({{EventKind::job}});
     REQUIRE(page.events.size() == 1);
     CHECK(page.events.front().fields.at("code") == end.error.code);
+}
+
+TEST_CASE("a close before the reply of a refused worker gives the job one end") {
+    Bench bench("refused-close", EventRing::kCapacity, Bench::refuse);
+    auto& queue = bench.session->queue();
+    CommandInvocation query;
+    query.name = "data.query";
+    query.args = {{"sql", "SELECT 1"}};
+    auto end = queue.submit_following(std::move(query));
+    REQUIRE(queue.drain(1) == 1);  // The refusal waits in the queue as a reply.
+    queue.shutdown(End(EndReason::shutdown, "The test closed the queue."));  // The close goes before it.
+    const auto result = end.get();
+    CHECK(result.error.code == "command.cancelled");
+    CHECK(result.error.message == "The test closed the queue.");
+    const auto page = bench.ring->snapshot({{EventKind::job}});
+    REQUIRE(page.events.size() == 1);
+    CHECK(page.events.front().fields.at("code") == result.error.code);
 }
 
 TEST_CASE("shutdown resolves a local follower and publishes the same query cancellation") {
@@ -503,7 +609,7 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     for (int i = 0; i < 8; ++i) REQUIRE(submit("data.query", {{"sql", "SELECT 1"}}).ok);
     const auto query = submit("data.query", {{"sql", "SELECT 42"}});
     REQUIRE(query.ok);
-    const auto id = query.result.at("job").get<std::uint64_t>();
+    const auto id = query.result().at("job").get<std::uint64_t>();
 
     // The reader follows the query. Its first read finds no event, thus it
     // waits in the ring, or it enters the wait after the close. Both orders
@@ -514,13 +620,13 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     queue.wait_for_work();
     REQUIRE(queue.drain() == 1);
 
-    REQUIRE(submit("session.close").result.at("closing") == true);
+    REQUIRE(submit("session.close").result().at("closing") == true);
     // The scan can already be done. Admission stays closed in either state.
     CHECK(submit("history.list").error.code == "command.shutdown");
     const auto read = held.get();
     REQUIRE_MESSAGE(read.ok, read.error.message);
-    REQUIRE(read.result.at("events").size() == 1);
-    const auto& end = read.result.at("events").front();
+    REQUIRE(read.result().at("events").size() == 1);
+    const auto& end = read.result().at("events").front();
     CHECK(end.at("state") == "cancelled");
     CHECK(end.at("end") == "shutdown");
     CHECK(end.at("reason") == "The person closed the workspace.");
@@ -532,7 +638,7 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
         queue.drain();
     }
     hold.reset();
-    const auto scanned = bench.ring->snapshot({{EventKind::job}, {}, scan.result.at("job").get<std::uint64_t>()});
+    const auto scanned = bench.ring->snapshot({{EventKind::job}, {}, scan.result().at("job").get<std::uint64_t>()});
     REQUIRE_FALSE(scanned.events.empty());
     CHECK(scanned.events.back().fields.at("end") == "shutdown");
     const auto all = bench.ring->read(0, {}, 1000);
@@ -540,7 +646,7 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     CHECK(all.events.back().kind == EventKind::session);
     CHECK(all.events.back().fields.at("end") == "normal");
     for (const auto& event : all.events)
-        if (event.fields.value("state", "") == "started") CHECK(event.fields.at("job") == scan.result.at("job"));
+        if (event.fields.value("state", "") == "started") CHECK(event.fields.at("job") == scan.result().at("job"));
     CHECK(submit("history.list").error.code == "command.shutdown");
 }
 
@@ -550,7 +656,7 @@ TEST_CASE("instrument.list publishes its scan, workspace failure or cancellation
     SUBCASE("empty workspace") {
         const auto reply = bench.job("instrument.list", args);
         REQUIRE(reply.ok);
-        CHECK(reply.result == json{{"instruments", json::array()}, {"occupied_ids", json::array()}});
+        CHECK(reply.result() == json{{"instruments", json::array()}, {"occupied_ids", json::array()}});
     }
     SUBCASE("unreadable folder") {
         const auto folder = bench.session->workspace() + "/instruments";
@@ -567,12 +673,12 @@ TEST_CASE("piece.list publishes its workspace entries, refusal or cancellation")
     SUBCASE("empty workspace") {
         const auto reply = bench.job("piece.list", args);
         REQUIRE(reply.ok);
-        CHECK(reply.result.at("pieces").empty());
-        CHECK(reply.result.at("modules").is_array());
+        CHECK(reply.result().at("pieces").empty());
+        CHECK(reply.result().at("modules").is_array());
     }
     SUBCASE("refusal") {
-        bench.critical = true;
-        CHECK(bench.job("piece.list", args).error.code == "command.failed");
+        Bench refused("piece-scan-refused", EventRing::kCapacity, Bench::refuse);
+        CHECK(refused.job("piece.list", args).error.code == "command.failed");
     }
     SUBCASE("cancel") { CHECK_FALSE(bench.job("piece.list", args, true).ok); }
 }
@@ -585,7 +691,7 @@ TEST_CASE("piece.remove reports the detached version, missing version or cancell
     SUBCASE("remove") {
         auto removed = bench.job("piece.remove", args);
         REQUIRE(removed.ok);
-        CHECK(removed.result == json{{"name", "chart"}, {"version", 1}, {"removed", true}});
+        CHECK(removed.result() == json{{"name", "chart"}, {"version", 1}, {"removed", true}});
         CHECK_FALSE(std::filesystem::exists(folder));
     }
     SUBCASE("missing version") {
@@ -617,7 +723,7 @@ TEST_CASE("piece.remove deletes a fork but preserves the version of a saved inst
     const auto fork = ok(session, "piece.copy", copy);
     const auto removed = bench.job("piece.remove", {{"name", fork.at("name")}, {"version", fork.at("version")}});
     REQUIRE(removed.ok);
-    CHECK(removed.result.at("removed") == true);
+    CHECK(removed.result().at("removed") == true);
     const std::filesystem::path workspace(session.workspace());
     CHECK_FALSE(std::filesystem::exists(workspace / fork.at("path").get<std::string>()));
 
@@ -628,7 +734,7 @@ TEST_CASE("piece.remove deletes a fork but preserves the version of a saved inst
     CHECK(refused.error.code == "piece.in_use");
     const auto listed = bench.job("piece.list", {{"from", "workspace"}});
     REQUIRE(listed.ok);
-    const auto& versions = listed.result.at("pieces");
+    const auto& versions = listed.result().at("pieces");
     REQUIRE(versions.size() == 2);
     CHECK(versions.at(0).at("instruments") == json::array({"original"}));
     CHECK(versions.at(0).at("pinned_by").empty());
@@ -646,12 +752,12 @@ TEST_CASE("data.import reports recipes, rejected paths, refusal or cancellation"
     SUBCASE("one readable path") {
         const auto reply = bench.job("data.import", args);
         REQUIRE(reply.ok);
-        CHECK(reply.result.at("loaders").front().at("ran") == true);
-        CHECK(reply.result.at("refused").front().at("path") == "missing.csv");
+        CHECK(reply.result().at("loaders").front().at("ran") == true);
+        CHECK(reply.result().at("refused").front().at("path") == "missing.csv");
     }
     SUBCASE("refusal") {
-        bench.critical = true;
-        CHECK(bench.job("data.import", args).error.code == "command.failed");
+        Bench refused("import-refused", EventRing::kCapacity, Bench::refuse);
+        CHECK(refused.job("data.import", args).error.code == "command.failed");
     }
     SUBCASE("cancel") {
         CHECK_FALSE(bench.job("data.import", args, true).ok);
@@ -667,9 +773,9 @@ TEST_CASE("loader.run reports the committed sources, missing loader or cancellat
     SUBCASE("run") {
         const auto reply = bench.job("loader.run", args);
         REQUIRE(reply.ok);
-        CHECK(reply.result.at("outputs").front().at("id") == "table:points");
-        CHECK(reply.result.at("id") == "points");
-        CHECK(reply.result.contains("elapsed_ms"));
+        CHECK(reply.result().at("outputs").front().at("id") == "table:points");
+        CHECK(reply.result().at("id") == "points");
+        CHECK(reply.result().contains("elapsed_ms"));
     }
     SUBCASE("missing loader") {
         CHECK(bench.job("loader.run", {{"id", "missing"}}).error.code == "loader.not_found");
@@ -696,7 +802,7 @@ TEST_CASE("loader.create reports the new recipe, parse error or cancellation") {
     SUBCASE("create") {
         const auto reply = bench.job("loader.create", args);
         REQUIRE(reply.ok);
-        CHECK(reply.result == json{{"id", "points"}, {"outputs", json::array()}});
+        CHECK(reply.result() == json{{"id", "points"}, {"outputs", json::array()}});
     }
     SUBCASE("invalid text") {
         CHECK(bench.job("loader.create", {{"text", "invalid"}}).error.code == "loader.invalid");
@@ -714,7 +820,7 @@ TEST_CASE("loader.update reports the saved recipe, missing loader or cancellatio
         session_test::ok(*bench.session, "loader.create", {{"text", points_recipe}});
         const auto reply = bench.job("loader.update", args);
         REQUIRE(reply.ok);
-        CHECK(reply.result == json{{"id", "points"}, {"outputs", json::array()}});
+        CHECK(reply.result() == json{{"id", "points"}, {"outputs", json::array()}});
     }
     SUBCASE("missing loader") { CHECK(bench.job("loader.update", args).error.code == "loader.not_found"); }
     SUBCASE("cancel") { CHECK_FALSE(bench.job("loader.update", args, true).ok); }
@@ -727,7 +833,7 @@ TEST_CASE("instrument.save reports published paths, conflict or cancellation") {
     SUBCASE("save") {
         const auto saved = bench.job("instrument.save", args);
         REQUIRE(saved.ok);
-        CHECK(saved.result == json{{"id", "draft"}, {"manifest", "instruments/draft/draft.caliper.toml"},
+        CHECK(saved.result() == json{{"id", "draft"}, {"manifest", "instruments/draft/draft.caliper.toml"},
                                    {"blueprint", "instruments/draft/draft.blueprint.toml"}});
     }
     SUBCASE("already saved") {
@@ -748,12 +854,12 @@ TEST_CASE("instrument.copy reports the affected instrument, missing files or can
     SUBCASE("copy") {
         const auto changed = bench.job("instrument.copy", args);
         REQUIRE(changed.ok);
-        CHECK(changed.result == json{{"id", "another"}});
+        CHECK(changed.result() == json{{"id", "another"}});
     }
     SUBCASE("another writer takes the destination after the scan") {
         const auto scan = bench.job("instrument.list", {{"include_occupied", true}});
         REQUIRE(scan.ok);
-        REQUIRE(scan.result.at("occupied_ids") == json::array({"draft"}));
+        REQUIRE(scan.result().at("occupied_ids") == json::array({"draft"}));
         const auto folder = bench.session->workspace() + "/instruments/another";
         REQUIRE(std::filesystem::create_directory(folder));
         CHECK(bench.job("instrument.copy", args).error.code == "instrument.exists");
@@ -775,7 +881,7 @@ TEST_CASE("instrument.rename reports the affected instrument, missing files or c
     SUBCASE("rename") {
         const auto changed = bench.job("instrument.rename", args);
         REQUIRE(changed.ok);
-        CHECK(changed.result == json{{"id", "another"}});
+        CHECK(changed.result() == json{{"id", "another"}});
     }
     SUBCASE("missing source") { CHECK_FALSE(bench.job("instrument.rename", {{"id", "missing"}, {"to", "another"}}).ok); }
     SUBCASE("cancel") {
@@ -793,7 +899,7 @@ TEST_CASE("instrument.remove reports the affected instrument, missing files or c
     SUBCASE("remove") {
         const auto changed = bench.job("instrument.remove", args);
         REQUIRE(changed.ok);
-        CHECK(changed.result == json{{"id", "draft"}});
+        CHECK(changed.result() == json{{"id", "draft"}});
     }
     SUBCASE("missing source") { CHECK_FALSE(bench.job("instrument.remove", {{"id", "missing"}}).ok); }
     SUBCASE("cancel") {
@@ -967,7 +1073,7 @@ TEST_CASE("a failed open leaves the job stream available") {
     Bench bench("busy-owner");
     SessionOptions options;
     options.events = bench.ring;
-    const auto busy = Session::open(bench.session->workspace(), std::move(options));
+    const auto busy = Session::open(caliper_test::format_checks, bench.session->workspace(), std::move(options));
     REQUIRE(busy.error.code == caliper_codes::kSessionStateOwned);
     std::promise<void> exited;
     const auto job = bench.jobs.submit("scan", [&] { exited.set_value_at_thread_exit(); });
@@ -1038,7 +1144,7 @@ TEST_CASE("follow through the command queue returns the frame or releases a disc
         queue.drain();
         const auto result = pending.get();
         REQUIRE(result.ok);
-        CHECK(result.result.at("events").at(0).get<AppEvent>().attachment == "live");
+        CHECK(result.result().at("events").at(0).get<AppEvent>().attachment == "live");
     }
     SUBCASE("disconnect") {
         bench.ring->cancel_wait(disconnected);

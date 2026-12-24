@@ -1,7 +1,4 @@
-// Tests of the event ring, events.wait, wait_for_events() and the session's
-// feeds of blueprint and approval events (events.h, design/instruments.md,
-// Events). Waits end on futures, the ring or the published state, never on a
-// fixed sleep; the frame thread of a test drains the queue between frames.
+// The event ring, its readers and the session feeds for blueprint edits and approvals.
 #include "core/session/tests/helpers.h"
 
 #include <core/session/events.h>
@@ -16,7 +13,6 @@
 #include <future>
 #include <regex>
 #include <thread>
-#include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_builder;
 using namespace session_test;
@@ -47,38 +43,6 @@ std::vector<json> ring_events(Session& s, EventKind kind) {
         out.push_back(event_json(e));
     return out;
 }
-
-// A frame thread: drains the session's queue between short frames and
-// counts its frames, until it stops.
-struct FrameThread {
-    Session& s;
-    std::atomic<bool> stop{false};
-    std::atomic<std::uint64_t> frames{0};
-    std::thread t;
-    explicit FrameThread(Session& session) : s(session) {
-        t = std::thread([this] {
-            while (!stop) {
-                s.queue().drain();
-                ++frames;
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));   // one frame
-            }
-            s.queue().shutdown(End(EndReason::shutdown, "The test closed the queue.")); // The owner must still exist to publish final replies.
-        });
-    }
-    ~FrameThread() {
-        stop = true;
-        t.join();
-    }
-    // Waits until `n` more frames have run; false after 10 s.
-    bool more_frames(std::uint64_t n) const {
-        const std::uint64_t until = frames + n;
-        const auto deadline = Clock::now() + std::chrono::seconds(caliper_test::scaled_wait(10));
-        while (frames < until)
-            if (Clock::now() > deadline) return false;
-            else std::this_thread::yield();
-        return true;
-    }
-};
 
 CommandInvocation wait_call(json args) {
     CommandInvocation inv;
@@ -222,33 +186,20 @@ TEST_CASE("events: a waiter wakes for a matching event, not for another, and clo
     const EventFilter picks{{EventKind::pick}, {}};
     CHECK(ring.wait(0, EventFilter{{EventKind::run}, {}}, Clock::now()));   // one waits already
     CHECK_FALSE(ring.wait(0, picks, Clock::now()));
-    CHECK_FALSE(ring.wait(0, picks, Clock::now() + std::chrono::milliseconds(20)));
 
-    auto waiter = std::async(std::launch::async, [&] {
-        // The 30 s deadline is a hang guard.
-        return ring.wait(1, picks, Clock::now() + std::chrono::seconds(30));
-    });
-    // Wait until the waiter enters wait(), bounded by a 10 s hang guard.
-    const auto entered_deadline = Clock::now() + std::chrono::seconds(10);
-    while (ring.waiting() == 0 && Clock::now() < entered_deadline) std::this_thread::yield();
-    REQUIRE(ring.waiting() == 1);
+    auto waiter = std::async(std::launch::async, [&] { return ring.wait(1, picks); });
+    while (ring.waiting(EventKind::pick) == 0) std::this_thread::yield();
 
     ring.push(make(EventKind::control, "lr"));
-    // This 50 ms timeout is a negative-wait observation window because EventRing::wait uses steady_clock with no fake clock.
-    CHECK(waiter.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout);
     CHECK(ring.waiting(EventKind::pick) == 1);
     ring.push(make(EventKind::pick, "", "model"));
-    // The 10 s wait is a hang guard.
-    REQUIRE(waiter.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
     CHECK(waiter.get());
 
     auto closed = std::async(std::launch::async, [&] {
-        // The 30 s deadline is a hang guard.
-        return ring.wait(ring.latest(), picks, Clock::now() + std::chrono::seconds(30));
+        return ring.wait(ring.latest(), picks);
     });
+    while (ring.waiting(EventKind::pick) == 0) std::this_thread::yield();
     ring.close();
-    // The 10 s wait is a hang guard.
-    REQUIRE(closed.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
     CHECK_FALSE(closed.get());
 }
 
@@ -286,52 +237,49 @@ TEST_CASE("events: events.wait answers with the events after the cursor in the c
 
 TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until a matching event comes") {
     auto s = open_session(fresh_dir("events-long-poll") + "/workspace");
-    FrameThread frame(*s);
+    s->queue().start_headless();
     s->events().push(make(EventKind::pick, "", "model"));   // 1
 
     // A matching event waits: the answer comes at once.
-    CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 30}}));
+    CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].size() == 1);
+    CHECK(r.result()["events"].size() == 1);
 
-    // No event matches yet, and wait_for_events holds the call while the frame thread runs.
-    // The 30 s timeout_s is a hang guard.
+    // The queue owner must answer another command while the pick reader waits.
     auto held = std::async(std::launch::async, [&] {
         return wait_for_events(s->queue(), s->events(),
-                               wait_call({{"cursor", 1}, {"kinds", {"pick"}}, {"timeout_s", 30}}));
+                               wait_call({{"cursor", 1}, {"kinds", {"pick"}}, {"follow", true}}));
     });
-    REQUIRE(frame.more_frames(20));
-    // This negative-wait check confirms after 20 drained frames that the caller stays blocked.
-    CHECK(held.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
-    s->events().push(make(EventKind::control, "lr"));         // 2: no match
-    REQUIRE(frame.more_frames(20));
-    // This negative-wait check confirms after 20 drained frames that an unrelated event does not wake the caller.
-    CHECK(held.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
-    s->events().push(make(EventKind::pick, "world", "model"));   // 3
-    // The 10 s wait is a hang guard.
-    REQUIRE(held.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    while (s->events().waiting(EventKind::pick) == 0) std::this_thread::yield();
+    s->events().push(make(EventKind::control, "lr"));
+    const auto control = s->queue().submit(wait_call({{"cursor", 1}, {"kinds", {"control"}}})).get();
+    CHECK(control.ok);
+    CHECK(s->events().waiting(EventKind::pick) == 1);
+    s->events().push(make(EventKind::pick, "world", "model"));
+    REQUIRE(control.result().at("events").size() == 1);
+    CHECK(control.result().at("events").front().at("seq") == 2);
     r = held.get();
     REQUIRE(r.ok);
-    REQUIRE(r.result["events"].size() == 1);
-    CHECK(r.result["events"][0]["seq"] == 3);
-    CHECK(r.result["cursor"] == 3);
+    REQUIRE(r.result()["events"].size() == 1);
+    CHECK(r.result()["events"][0]["seq"] == 3);
+    CHECK(r.result()["cursor"] == 3);
 
-    // timeout_s ends a wait without an event with an empty answer.
-    r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"timeout_s", 0.05}}));
+    // A zero timeout requests the current page without a wait.
+    r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"timeout_s", 0}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].empty());
-    CHECK(r.result["cursor"] == 3);
+    CHECK(r.result()["events"].empty());
+    CHECK(r.result()["cursor"] == 3);
 }
 
 TEST_CASE("events: a hold taken before a thread starts keeps the session's close waiting until it goes") {
     auto s = open_session(fresh_dir("events-hold") + "/workspace");
     auto hold = std::make_unique<EventWaitHold>(s->events());
     auto closed = std::async(std::launch::async, [&] { s->close(); });
-    // This 100 ms timeout is a negative-wait observation window because EventRing::close waits on a condition variable with no fake clock.
-    CHECK(closed.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout);
+    // The session publishes its end before it joins the readers.
+    CHECK(s->events().wait(0, EventFilter{{EventKind::session}, {}}));
+    CHECK(closed.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
     hold.reset();
-    // The 10 s wait is a hang guard.
-    CHECK(closed.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    closed.get();
 }
 
 TEST_CASE("events: the ring counts the callers it holds, by the kinds their filters take") {
@@ -339,9 +287,7 @@ TEST_CASE("events: the ring counts the callers it holds, by the kinds their filt
     CHECK(ring.waiting() == 0);
     EventFilter picks;
     picks.kinds = {EventKind::pick};
-    auto held = std::async(std::launch::async, [&] {
-        return ring.wait(0, picks, std::chrono::steady_clock::now() + std::chrono::seconds(30));
-    });
+    auto held = std::async(std::launch::async, [&] { return ring.wait(0, picks); });
     while (ring.waiting() == 0) std::this_thread::yield();   // the waiter is held
     CHECK(ring.waiting(EventKind::pick) == 1);
     CHECK(ring.waiting(EventKind::run) == 0);
@@ -361,36 +307,72 @@ TEST_CASE("events: session close joins an API reader after its first empty page"
     s->close();
     CHECK(s->events().waiting() == 0);
     s.reset();
-    const auto got = held.get();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
     REQUIRE_MESSAGE(got.ok, got.error.message);
-    REQUIRE(got.result.at("events").size() == 1);
-    CHECK(got.result.at("events").front().at("kind") == "session");
-    CHECK(got.result.at("events").front().at("end") == "shutdown");
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
+    CHECK(got.result().at("events").front().at("end") == "shutdown");
+}
+
+TEST_CASE("events: a reader that wakes before the statement of the session end still reads that end") {
+    auto s = open_session(fresh_dir("events-close-wake") + "/workspace");
+    auto held = s->events().read_async(s->queue(), wait_call({{"kinds", {"session"}}, {"follow", true}}),
+                                       std::make_shared<std::atomic<bool>>(false));
+    s->queue().wait_for_work();
+    REQUIRE(s->queue().drain() == 1);
+    while (s->events().waiting() == 0) std::this_thread::yield();   // the reader is held
+    auto& steps = s->queue().close_steps();
+    steps.ended = [&, publish = std::move(steps.ended)](const DrainToken& token, const End& end) {
+        // An event of another kind wakes the reader while the ring has no end.
+        s->events().push(make(EventKind::pick));
+        // The queue is shut down only after this step. In the opposite order
+        // the reader can leave now, and the end waits until it has its answer.
+        if (s->queue().is_shut_down()) held.wait();
+        publish(token, end);
+    };
+    s->close();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
+    REQUIRE_MESSAGE(got.ok, got.error.message);
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
+}
+
+TEST_CASE("events: a close on another thread keeps the session end that the owner states") {
+    auto s = open_session(fresh_dir("events-close-foreign") + "/workspace");
+    std::future<void> closed;
+    auto& steps = s->queue().close_steps();
+    steps.ended = [&, publish = std::move(steps.ended)](const DrainToken& token, const End& end) {
+        closed = std::async(std::launch::async, [&] { s->close(); });
+        // The queue is shut down only after this step. In the opposite order
+        // the other thread can close the ring now, and it then takes no event.
+        if (s->queue().is_shut_down()) closed.wait();
+        publish(token, end);
+    };
+    s->queue().shutdown(End(EndReason::normal, "The person closed the workspace."));
+    closed.get();
+    const auto ends = ring_events(*s, EventKind::session);
+    REQUIRE(ends.size() == 1);
+    CHECK(ends.front().at("reason") == "The person closed the workspace.");
 }
 
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {
     auto s = open_session(fresh_dir("events-bound") + "/workspace");
     std::vector<std::future<CommandResult>> held;
-    std::optional<CommandResult> over, now;
-    {
-        FrameThread frame(*s);
-        for (std::size_t i = 0; i < kMaxEventWaits; ++i)
-            held.push_back(std::async(std::launch::async, [&] {
-                return wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 60}}));
-            }));
-        while (s->events().waiting() < kMaxEventWaits) std::this_thread::yield();
-        over = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 60}}));
-        now = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 0}}));
-        CHECK(s->events().waiting() == kMaxEventWaits);
-        Event e;
-        e.kind = EventKind::pick;
-        s->events().push(e);   // the held calls answer with it
-        for (auto& f : held) CHECK(f.get().ok);
-    }
-    REQUIRE_FALSE(over->ok);
-    CHECK(over->error.code == kEventsTooManyWaits);
-    CHECK(over->error.where == "timeout_s");
-    CHECK(now->ok);
+    s->queue().start_headless();
+    for (std::size_t i = 0; i < kMaxEventWaits; ++i)
+        held.push_back(std::async(std::launch::async, [&] {
+            return wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+        }));
+    while (s->events().waiting() < kMaxEventWaits) std::this_thread::yield();
+    const auto over = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+    const auto now = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 0}}));
+    CHECK(s->events().waiting() == kMaxEventWaits);
+    s->events().push(make(EventKind::pick));
+    for (auto& f : held) CHECK(f.get().ok);
+    REQUIRE_FALSE(over.ok);
+    CHECK(over.error.code == kEventsTooManyWaits);
+    CHECK(over.error.where == "timeout_s");
+    CHECK(now.ok);
     CHECK(s->events().waiting() == 0);
 }
 
@@ -520,7 +502,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         const auto decision = answer.get();
         if (state == "cancelled") {
             REQUIRE(decision.ok);
-            CHECK(decision.result.at("approval") == id);
+            CHECK(decision.result().at("approval") == id);
         } else CHECK(decision.error.code == code);
         auto duplicate = s->queue().deny(id);
         s->queue().drain();
@@ -539,7 +521,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         };
         const auto own = response_for(edit.connection);
         REQUIRE(own.ok);
-        const auto& reply = own.result.at("response");
+        const auto& reply = own.result().at("response");
         CHECK(response_for("second").error.code == "command.not_allowed");
         CHECK(response_for("").error.code == "command.not_allowed");
         CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));

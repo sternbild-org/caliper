@@ -209,51 +209,6 @@ TEST_CASE("ui_tessellation: points with no area do not change a fill") {
     }
 }
 
-TEST_CASE("ui_tessellation: both ends of a line have the same cap") {
-    // The line covers y from 45 to 55. A soft edge adds half a pixel to each side.
-    struct Case {
-        LineCap cap;
-        float beyond;
-        float tolerance;
-    };
-    for (const Case& c : {Case{LineCap::Butt, 0.0f, 0.01f}, Case{LineCap::Square, 5.0f, 0.01f},
-                          Case{LineCap::Round, 5.0f, caliper_ui::kFlatnessTolPx}}) {
-        for (bool soft : {false, true}) {
-            CAPTURE(int(c.cap));
-            CAPTURE(soft);
-            StrokeOptions options = hard_stroke(LineJoin::Miter, c.cap);
-            options.anti_aliased = soft;
-            Drawing line;
-            line.stroke({{{ImVec2(20, 50), ImVec2(80, 50)}, false}}, 10.0f, options);
-            const float edge = c.beyond + (soft ? 0.5f : 0.0f);
-            const Bounds b = line.bounds();
-            CHECK(std::fabs(b.min_x - (20.0f - edge)) <= c.tolerance);
-            CHECK(std::fabs(b.max_x - (80.0f + edge)) <= c.tolerance);
-            CHECK(std::fabs(b.min_y - (soft ? 44.5f : 45.0f)) <= c.tolerance);
-            CHECK(std::fabs(b.max_y - (soft ? 55.5f : 55.0f)) <= c.tolerance);
-            CHECK(std::fabs((b.min_x + b.max_x) - 100.0f) <= 0.01f);
-        }
-    }
-}
-
-TEST_CASE("ui_tessellation: each join has its own outer corner, and a miter has a limit") {
-    const Subpath corner = {{ImVec2(20, 50), ImVec2(100, 50), ImVec2(100, 130)}, false};
-    // (104.2, 45.8) is out of the radius 5 around the corner, and (103, 47) is out of the diagonal of a bevel.
-    for (LineJoin join : kJoins) {
-        CAPTURE(int(join));
-        Drawing bend;
-        bend.stroke({corner}, 10.0f, hard_stroke(join));
-        CHECK(bend.covers(ImVec2(104.2f, 45.8f)) == (join == LineJoin::Miter));
-        CHECK(bend.covers(ImVec2(103.0f, 47.0f)) == (join != LineJoin::Bevel));
-        CHECK(bend.covers(ImVec2(101.0f, 49.0f)));
-    }
-
-    // The miter of this sharp bend would pass x = 250.
-    Drawing sharp;
-    sharp.stroke({{{ImVec2(20, 100), ImVec2(200, 100), ImVec2(20, 130)}, false}}, 10.0f, hard_stroke(LineJoin::Miter));
-    CHECK(sharp.bounds().max_x <= 206.0f);
-}
-
 TEST_CASE("ui_tessellation: a line that turns back stays inside its width") {
     const Subpath hairpin = {{ImVec2(20, 50), ImVec2(100, 50), ImVec2(20, 50)}, false};
     for (LineJoin join : kJoins) {

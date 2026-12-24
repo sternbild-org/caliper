@@ -61,6 +61,20 @@ struct Session::Impl::LoaderWork {
     JobControl* control;
     std::map<std::string, double> elapsed;
 
+    // A failed run can change the stored status. Each reply carries the
+    // records and outputs of the same writer, also for undo and redo.
+    struct Update {
+        std::map<std::string, double> elapsed;
+        std::shared_ptr<const LoaderCatalog> catalog;
+        void apply(Impl& owner) const {
+            for (const auto& [id, ms] : elapsed) owner.last_elapsed[id] = ms;
+            owner.provider->publish(catalog);
+        }
+    };
+    Update update() {
+        return {std::move(elapsed), std::make_shared<const LoaderCatalog>(store->list(), store->sources())};
+    }
+
     RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
     Error check_loader_input(const Loader& l, CommandOrigin origin);
     CommandOutput loader_start(const CommandInvocation& inv);
@@ -87,9 +101,8 @@ CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
         auto& [writer, root, inv, run, python] = values;
         LoaderWork work{&writer.value(), std::move(root), python, &control, {}};
         CommandJobs::Reply out = (work.*run)(inv);
-        out.apply = [elapsed = std::move(work.elapsed)](const DrainToken&, Session::Impl& owner, CommandOutput&) {
-            for (const auto& [id, ms] : elapsed) owner.last_elapsed[id] = ms;
-            owner.provider->touch();
+        out.apply = [update = work.update()](const DrainToken&, Session::Impl& owner, CommandOutput&) {
+            update.apply(owner);
         };
         return out;
     }, operation, allow_python);
@@ -127,12 +140,6 @@ json Session::Impl::run_outputs(const RunResult& r) {
     json outputs = json::array();
     for (const LoadedSource& s : r.sources) outputs.push_back(s.id);
     return outputs;
-}
-
-std::map<std::string, std::vector<std::string>> Session::Impl::outputs_by_loader() {
-    std::map<std::string, std::vector<std::string>> out;
-    for (const LoadedSource& s : store->sources()) out[s.loader].push_back(s.id);
-    return out;
 }
 
 // Runs a loader and records how long it took.
@@ -175,14 +182,28 @@ CommandOutput Session::Impl::catalog_describe(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::catalog_sample(const CommandContext& ctx) {
-    const json& a = ctx.invocation.args;
-    CatalogSampleRequest req;
-    req.limit = static_cast<std::size_t>(int_arg(a, "limit", 20));
-    req.start = int_list_arg(a, "start");
-    req.count = int_list_arg(a, "count");
-    CatalogSampleResult r = catalog->sample(str_arg(a, "id"), req);
-    if (r.error) return CommandOutput::fail(r.error);
-    return CommandOutput::ok(catalog_sample_to_json(r.sample));
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+        const json& a = request.invocation.args;
+        CatalogSampleRequest sample;
+        sample.limit = static_cast<std::size_t>(int_arg(a, "limit", 20));
+        sample.start = int_list_arg(a, "start");
+        sample.count = int_list_arg(a, "count");
+        return std::make_tuple(std::shared_ptr<const Catalog>(owner.catalog), str_arg(a, "id"), std::move(sample),
+                               owner.provider->snapshot());
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl&) -> CommandJobs::Reply {
+        auto [catalog, id, request, inputs] = std::move(values);
+        CatalogSampleResult sample = catalog->sample(id, request);
+        if (sample.error) return CommandOutput::fail(sample.error);
+        CommandJobs::Reply reply = CommandOutput::ok(catalog_sample_to_json(sample.sample));
+        if (inputs->entries.count(id)) {
+            reply.apply = [inputs = std::move(inputs)](const DrainToken&, Impl& owner, CommandOutput& out) {
+                if (inputs != owner.provider->snapshot())
+                    out = fail(caliper_codes::kCatalogProviderFailed, "The loader catalog changed during the sample.", "id");
+            };
+        }
+        return reply;
+    });
 }
 
 CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
@@ -312,34 +333,35 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
 
 // ---- loaders ---------------------------------------------------------------
 
-json Session::Impl::loader_summary(const LoaderRecord& r,
+json Session::Impl::loader_summary(const StoreWriter::LoaderGet& got,
                                    const std::map<std::string, std::vector<std::string>>& outputs) {
-    LoaderParse p = parse_loader(r.recipe);
+    const auto& r = got.record;
     const auto it = outputs.find(r.id);
     return {{"id", r.id},
             {"title", r.title},
-            {"reader", p.error ? std::string() : reader_text(p.loader)},
-            {"path", p.error ? std::string() : p.loader.path},
+            {"reader", got.error ? std::string() : reader_text(got.loader)},
+            {"path", got.error ? std::string() : got.loader.path},
             {"status", loader_status(r.last_status)},
             {"outputs", it == outputs.end() ? json::array() : json(it->second)},
             {"updated_at", r.updated_at.empty() ? json(nullptr) : json(r.updated_at)}};
 }
 
 CommandOutput Session::Impl::loader_list(const CommandContext&) {
-    const auto outputs = outputs_by_loader();
+    const auto current = provider->snapshot();
     json loaders = json::array();
-    for (const LoaderRecord& r : store->list()) loaders.push_back(loader_summary(r, outputs));
+    for (const auto& [id, got] : current->loaders) loaders.push_back(loader_summary(got, current->outputs));
     return CommandOutput::ok({{"loaders", std::move(loaders)}});
 }
 
 CommandOutput Session::Impl::loader_describe(const CommandContext& ctx) {
     const std::string id = str_arg(ctx.invocation.args, "id");
-    LoaderStore::LoaderGet got = store->get(id);
-    if (got.error.code == caliper_codes::kLoaderNotFound)
+    const auto current = provider->snapshot();
+    const auto it = current->loaders.find(id);
+    if (it == current->loaders.end())
         return fail(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + "; loader.list shows them.",
                     "args.id");
-    const auto outputs = outputs_by_loader();
-    json out = loader_summary(got.record, outputs);
+    const auto& got = it->second;
+    json out = loader_summary(got, current->outputs);
     out.erase("updated_at");
     out["text"] = got.record.recipe;
     json last_run = nullptr;
@@ -545,8 +567,7 @@ void Session::Impl::bind_loader_undo() {
     // are values, and the writer is the handle of the claim. The drain part
     // is the only one that touches the session.
     const UndoApply apply = [this](json&, bool, std::any& data) -> Error {
-        for (const auto& [id, ms] : std::any_cast<const std::map<std::string, double>&>(data)) last_elapsed[id] = ms;
-        provider->touch();
+        std::any_cast<const LoaderWork::Update&>(data).apply(*this);
         return {};
     };
     const auto bind = [&](const char* kind, CommandRegistry::UndoValidator valid,
@@ -559,7 +580,7 @@ void Session::Impl::bind_loader_undo() {
                 worked.error = (work.*part)(fields, undo);
                 // A part that failed can have changed the store before its
                 // fault. A cancellation before the commit point changed nothing.
-                if (worked.error.code != caliper_codes::kCommandCancelled) worked.data = std::move(work.elapsed);
+                if (worked.error.code != caliper_codes::kCommandCancelled) worked.data = work.update();
                 return worked;
             }, apply);
     };

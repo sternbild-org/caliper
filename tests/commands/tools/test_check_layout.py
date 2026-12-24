@@ -68,6 +68,10 @@ class TestLocations(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.check({name: 'TEST_CASE("a") {}'}), [])
 
+    def test_a_single_module_can_have_platform_files(self):
+        files = {"src/cli/platform/tools.cpp": "", "src/cli/tests/platform/test_cli_posix.cpp": 'TEST_CASE("a") {}'}
+        self.assertEqual(self.check(files), [])
+
     def test_a_layer_with_modules_has_no_tests_folder_of_its_own(self):
         files = {"src/core/jobs/job.cpp": "", "src/core/tests/a.cpp": 'TEST_CASE("a") {}'}
         self.assertIn("src/core/tests/a.cpp", self.check(files).pop())

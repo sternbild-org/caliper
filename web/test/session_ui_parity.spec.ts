@@ -28,7 +28,6 @@ import {
 const APP = process.env.CALIPER_UI_PARITY_DIR ?? path.join(REPO, 'cmake-build-release', 'tests', 'ui_parity', 'out');
 const CAPTURES = process.env.CALIPER_DRAW_PARITY_CAPTURES ?? '';
 
-test.describe.configure({ timeout: 0 });
 
 let metrics: Record<string, unknown> | null = null;
 test.afterEach(async ({}, info) => {
@@ -76,7 +75,7 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
       const ui = st.uiPieces?.[panel];
       if (ui?.stopped || ui?.errorCard) throw new Error(`Panel ${panel} cannot draw: ${JSON.stringify(ui)}`);
       return st.states;
-    }, { timeout: 0 }).toMatchObject(states);
+    }).toMatchObject(states);
   };
   const interaction = async () => {
     const { actions, after_states: state, panel_id: panel } = report.interaction;
@@ -134,7 +133,7 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
       const ui = s.uiPieces?.[panel];
       if (ui?.stopped || (!errorCard && ui?.errorCard)) throw new Error(`Panel ${panel} cannot draw: ${JSON.stringify(ui)}`);
       return s.covered === false && ui?.errorCard === errorCard && (errorCard || ui.canvasPrimitivesDrawn > 0);
-    }, { panel, errorCard: Boolean(k.error) }, { timeout: 0 });
+    }, { panel, errorCard: Boolean(k.error) });
     if (k.act) await k.act();
     await page.mouse.move(1, 1);
     await moreFrames(page, 4);

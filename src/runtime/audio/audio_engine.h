@@ -195,36 +195,6 @@ inline RenderStats render_pcm_stereo(const AudioClipData* clip,
     return stats;
 }
 
-#if defined(__EMSCRIPTEN__)
-
-// Zero-dependency Emscripten no-op stub so BlueprintRuntime compiles cleanly under Wasm.
-class AudioEngine {
-public:
-    AudioEngine() = default;
-    ~AudioEngine() = default;
-    AudioEngine(const AudioEngine&) = delete;
-    AudioEngine& operator=(const AudioEngine&) = delete;
-
-    bool set_clip(std::shared_ptr<const AudioClipData>, bool = true) { return false; }
-    void clear_clip() {}
-    bool play() { return false; }
-    void pause() {}
-    bool seek(double) { return false; }
-    double position() const { return 0.0; }
-    double duration() const { return 0.0; }
-    std::pair<double, double> position_and_duration() const { return {0.0, 0.0}; }
-    bool playing() const noexcept { return false; }
-    bool device_initialized() const { return false; }
-    std::uint32_t device_sample_rate() const { return 0; }
-    std::uint64_t callback_count() const noexcept { return 0; }
-    std::uint64_t device_reopen_count() const { return 0; }
-    std::uint64_t sanitized_non_finite_total() const noexcept { return 0; }
-    std::uint64_t clamped_samples_total() const noexcept { return 0; }
-    std::size_t retired_queue_size() const { return 0; }
-    void shutdown() {}
-};
-
-#else
 
 class AudioEngine {
 public:
@@ -270,6 +240,5 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-#endif
 
 }  // namespace caliper_audio

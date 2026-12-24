@@ -128,7 +128,6 @@ struct UiPieceInput::State {
     Host* host = nullptr;
     int observed_frame = -1;
     int presented_frame = -1;
-    ImGuiContext* held_piece = nullptr;
     ImGuiID child_id = 0;
     ImGuiID viewport_id = 0;
     ImVec2 body_origin;
@@ -397,9 +396,6 @@ struct UiPieceInput::Host {
                 state->input.release();
         }
         host.collect(true);
-        for (auto* state : host.pieces)
-            if (state->held_piece)
-                host.finish_hold(*state);
         host.publish();
     }
 
@@ -754,9 +750,11 @@ struct UiPieceInput::Host {
     void send(State& state, const ImGuiInputEvent& event) const {
         // Collapse adjacent motion only. Never cross a button, wheel,
         // focus, key or text boundary, including a short press and release.
-        if (state.live && event.Type == ImGuiInputEventType_MousePos && !state.batches.empty()) {
+        if (event.Type == ImGuiInputEventType_MousePos && !state.batches.empty()) {
             auto& last = state.batches.back();
-            if (!last.blur && !last.dismiss_popup && last.events.size() == 1 &&
+            // A synchronous piece still takes every motion of one display frame.
+            if ((state.live || last.frame != context.FrameCount) &&
+                !last.blur && !last.dismiss_popup && last.events.size() == 1 &&
                 last.events.front().Type == ImGuiInputEventType_MousePos) {
                 last.events.front() = event;
                 last.frame = context.FrameCount;
@@ -940,7 +938,6 @@ struct UiPieceInput::Host {
 
     void sample_events();
     void collect(bool final = false);
-    void finish_hold(State& state);
     static ImGuiID wheel_claim_id() { return ImHashStr("##ui_piece_wheel"); }
     void claim_wheel();
     void claim_navigation();
@@ -1532,91 +1529,39 @@ void UiPieceInput::collect_live(ImGuiContext& host, bool clipped) {
     }
 }
 
-void UiPieceInput::collect_hold(ImGuiContext& host, ImGuiContext& piece) {
+void UiPieceInput::dismiss_popups(ImGuiContext& host, ImGuiContext& piece) {
     auto& state = *state_;
-    state.held_piece = &piece;
     if (state.popup_order)
         Host::get(host).collect();
 
     bool dismiss_popup = std::exchange(state.dismiss_popup, false);
-    bool escape_pressed = false;
+    std::vector<ImGuiInputEvent>* now = nullptr;
     for (auto& batch : state.batches) {
         dismiss_popup |= std::exchange(batch.dismiss_popup, false);
-        if (batch.frame == host.FrameCount) {
-            escape_pressed |= std::any_of(batch.events.begin(), batch.events.end(), [](const ImGuiInputEvent& event) {
-                return event.Type == ImGuiInputEventType_Key && event.Key.Key == ImGuiKey_Escape && event.Key.Down;
-            });
-        }
+        if (batch.frame == host.FrameCount) now = &batch.events;
     }
+    const auto escape = [](const ImGuiInputEvent& event) {
+        return event.Type == ImGuiInputEventType_Key && event.Key.Key == ImGuiKey_Escape && event.Key.Down;
+    };
     // A held combo has no NewFrame to process NavCancel. Keep active item and menu priority.
     const auto* popup = piece.OpenPopupStack.Size == 1 ? piece.OpenPopupStack.back().Window : nullptr;
-    if (escape_pressed && state.popup_order && popup && piece.NavWindow == popup &&
+    if (now && std::any_of(now->begin(), now->end(), escape) && state.popup_order && popup && piece.NavWindow == popup &&
         !(popup->Flags & ImGuiWindowFlags_Modal) && (host.IO.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) &&
         !host.IO.AppFocusLost && piece.ActiveId == 0 && piece.NavLayer == ImGuiNavLayer_Main) {
         const CurrentContext current(piece);
-        dismiss_popup |= ImGui::TestKeyOwner(ImGuiKey_Escape, ImGuiKeyOwner_NoOwner);
+        if (ImGui::TestKeyOwner(ImGuiKey_Escape, ImGuiKeyOwner_NoOwner)) {
+            dismiss_popup = true;
+            // The next script frame must not take the same key for its own cancel.
+            now->erase(std::remove_if(now->begin(), now->end(), escape), now->end());
+        }
     }
     if (dismiss_popup)
         close_popups(piece);
 }
 
-void UiPieceInput::Host::finish_hold(State& state) {
-    auto& piece = *std::exchange(state.held_piece, nullptr);
-    const bool blur = !focused || std::any_of(state.batches.begin(), state.batches.end(),
-        [](const InputBatch& batch) { return batch.blur; });
-    // No private frame runs on this display frame, including cached promotion.
-    // Expire input after the final collection, whether another piece collected it early or late.
-    state.batches.clear();
-    state.activate_body = false;
-    for (auto& button : buttons)
-        if (button.hit.state == &state)
-            button.cancelled = true;
-    for (auto& key : keys)
-        if (key.owner == &state)
-            key.cancelled = true;
-
-    const CurrentContext current(piece);
-    auto& io = piece.IO;
-    io.ClearEventsQueue();
-    io.ClearInputKeys();
-    io.ClearInputMouse();
-    io.MousePos = io.MousePosPrev = state.pointer;
-    io.MouseSource = mouse_source;
-    io.AppFocusLost = !focused;
-    if (focused && !(io.ConfigFlags & ImGuiConfigFlags_NoKeyboard)) {
-        for (const auto mod : modifiers) {
-            const auto& host_key = keys[key_index(mod)];
-            if (!host_key.down)
-                continue;
-            auto& key = io.KeysData[key_index(mod)];
-            key.Down = true;
-            key.AnalogValue = host_key.analog;
-            key.DownDuration = key.DownDurationPrev = 0.0f;
-            io.KeyMods |= mod;
-        }
-        io.KeyCtrl = (io.KeyMods & ImGuiMod_Ctrl) != 0;
-        io.KeyShift = (io.KeyMods & ImGuiMod_Shift) != 0;
-        io.KeyAlt = (io.KeyMods & ImGuiMod_Alt) != 0;
-        io.KeySuper = (io.KeyMods & ImGuiMod_Super) != 0;
-    }
-    for (int key = 0; key < ImGuiKey_NamedKey_COUNT; ++key)
-        if (!io.KeysData[key].Down)
-            piece.KeysOwnerData[key] = ImGuiKeyOwnerData{};
-
-    // A released or cancelled private capture does not change the host press owner.
-    if (piece.ActiveId && (blur || piece.ActiveId != piece.InputTextState.ID))
-        ImGui::ClearActiveID();
-    if (blur) {
-        ImGui::FocusWindow(nullptr);
-        state.ime = {};
-        state.active_text = state.capture_keyboard = false;
-    }
-}
-
 void UiPieceInput::begin(ImGuiContext& host, ImGuiContext& piece) {
     auto& state = *state_;
     auto& router = Host::get(host);
-    state.held_piece = nullptr;
     state.private_frame_time = host.Time;
     state.private_frame_origin = state.display_origin;
     if (router.sampled_frame != host.FrameCount || !router.pending_events.empty() ||
@@ -1866,7 +1811,6 @@ void UiPieceInput::release() {
     if (state.host)
         state.host->forget(state);
     state.observed_frame = -1;
-    state.held_piece = nullptr;
     state.private_body = nullptr;
     state.captured_button = -1;
     state.activate_body = false;

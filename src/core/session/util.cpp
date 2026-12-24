@@ -10,17 +10,9 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <sys/stat.h>
-
-#ifndef _WIN32
-#include <fcntl.h>
-#include <unistd.h>
-#else
-#include <windows.h>
-#include <fcntl.h>
-#include <io.h>
-#include <process.h>
-#endif
+#include "core/platform/file_time.h"
+#include "core/session/checkpoint_files.h"
+#include "protocol/platform/process.h"
 
 namespace caliper_builder::session_detail {
 
@@ -50,27 +42,11 @@ void fix_nonfinite(QueryResult& result) {
 
 std::string utc_text(std::int64_t seconds) {
     const std::time_t t = static_cast<std::time_t>(seconds);
-    std::tm tm{};
-#ifdef _WIN32
-    gmtime_s(&tm, &t);
-#else
-    gmtime_r(&t, &tm);
-#endif
+    const std::tm tm = caliper::platform::utc_time(t);
     char buf[32];
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                   tm.tm_hour, tm.tm_min, tm.tm_sec);
     return buf;
-}
-
-std::optional<std::string> file_mtime_utc(const std::string& path) {
-#ifdef _WIN32
-    struct _stat64 st;
-    if (_wstat64(fs::u8path(path).wstring().c_str(), &st) != 0) return std::nullopt;
-#else
-    struct stat st;
-    if (::stat(path.c_str(), &st) != 0) return std::nullopt;
-#endif
-    return utc_text(static_cast<std::int64_t>(st.st_mtime));
 }
 
 Error read_file_bounded(const std::string& path, std::size_t max, std::string* out, const std::string& too_large_code) {
@@ -93,29 +69,6 @@ Error read_file_bounded(const std::string& path, std::size_t max, std::string* o
     return {};
 }
 
-#ifndef _WIN32
-static void sync_checkpoint_entry(const fs::path& path, int flags) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | flags);
-    if (fd < 0) throw std::system_error(errno, std::generic_category(), "Open checkpoint for sync");
-#ifdef __APPLE__
-    const int status = ::fcntl(fd, F_FULLFSYNC);
-#else
-    const int status = ::fsync(fd);
-#endif
-    const int error = errno;
-    ::close(fd);
-    if (status < 0) throw std::system_error(error, std::generic_category(), "Sync workspace checkpoint");
-}
-#endif
-
-void sync_checkpoint_directory(const fs::path& path) {
-#ifndef _WIN32
-    sync_checkpoint_entry(path, O_DIRECTORY);
-#else
-    (void)path;
-#endif
-}
-
 Error write_file_atomic(const std::string& path, const std::string& text,
                         const std::function<void()>& before_rename) {
     static std::atomic<unsigned> counter{0};
@@ -125,11 +78,7 @@ Error write_file_atomic(const std::string& path, const std::string& text,
         return Error(caliper_codes::kSessionProtectedFile,
                      "The file is, or leads to, a protected settings file, so it was not written.", path);
     fs::create_directories(target.parent_path(), ec);
-#ifdef _WIN32
-    const long pid = static_cast<long>(_getpid());
-#else
-    const long pid = static_cast<long>(::getpid());
-#endif
+    const long pid = caliper::platform::process_id();
     const fs::path temp = target.parent_path() / fs::u8path("." + target.filename().u8string() + ".tmp-" +
                                                             std::to_string(pid) + "-" + std::to_string(counter++));
     // A name that is already there, such as a link, is removed, not written through.
@@ -148,22 +97,9 @@ Error write_file_atomic(const std::string& path, const std::string& text,
             return Error(caliper_codes::kSessionIo, "The file could not be written.", path);
         }
     }
-#ifdef _WIN32
-    const int fd = _wopen(temp.c_str(), _O_WRONLY | _O_BINARY);
-    if (fd < 0) return Error(caliper_codes::kSessionIo, "The checkpoint could not open for sync.", path);
-    const int status = _commit(fd);
-    _close(fd);
-    if (status != 0) return Error(caliper_codes::kSessionIo, "The checkpoint could not sync.", path);
-#else
-    sync_checkpoint_entry(temp, 0);
-#endif
+    if (auto error = sync_checkpoint_file(temp, path)) return error;
     if (before_rename) before_rename();
-#ifdef _WIN32
-    if (!MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        ec.assign(static_cast<int>(GetLastError()), std::system_category());
-#else
-    fs::rename(temp, target, ec);
-#endif
+    publish_checkpoint(temp, target, ec);
     if (ec) {
         fs::remove(temp, ec);
         return Error(caliper_codes::kSessionIo, "The file could not be put in place.", path);

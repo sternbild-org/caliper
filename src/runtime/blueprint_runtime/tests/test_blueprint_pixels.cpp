@@ -4,6 +4,7 @@
 // catalog id `live:program.p1`. The first case is headless and feeds the live
 // catalog the frame a core would give it; the second, in the suite "gpu",
 // feeds a real core through caliper_core_live_apply and draws the panel.
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -57,7 +58,7 @@ struct Setup {
     caliper_builder::blueprint::Blueprint blueprint;
 
     Setup(const std::string& dir_name) {
-        auto opened = caliper_builder::Session::open(fresh_dir(dir_name), {});
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), fresh_dir(dir_name), {});
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         providers = register_catalog_providers(*session, nullptr, nullptr);
@@ -72,7 +73,7 @@ struct Setup {
         caliper_builder::CommandResult r = session->invoke(std::move(inv));
         INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
         REQUIRE(r.ok);
-        return r.result;
+        return r.result();
     }
     void build_blueprint() {
         run("blueprint.new", json::object());
@@ -152,11 +153,9 @@ TEST_CASE("pixels: a core's image view program.p1, drawn by an image panel, show
     cv.width = 64;
     cv.height = 64;
     cv.content_scale = 1.0f;
-    if (caliper_core_attach_canvas(core, nullptr, &cv) != 1) {
-        MESSAGE("skipped: no offscreen canvas for the embed core");
-        caliper_core_shutdown(core);
-        return;
-    }
+    const bool attached = caliper_core_attach_canvas(core, nullptr, &cv) == 1;
+    if (!attached) caliper_core_shutdown(core);
+    REQUIRE(attached);
     // Left half red, right half blue.
     const auto w = words([](int x, int) { return x < kW / 2 ? pack4x8unorm(255, 0, 0, 255) : pack4x8unorm(0, 0, 255, 255); });
     const std::vector<uint8_t> px = bytes_of(w);

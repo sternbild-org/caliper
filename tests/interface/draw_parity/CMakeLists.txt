@@ -22,7 +22,7 @@ function(caliper_draw_parity_targets)
     # graphics suite compiles them.
     add_executable(caliper_draw_parity_tests "${_dir}/test_draw_parity.cpp")
     target_include_directories(caliper_draw_parity_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
-    target_link_libraries(caliper_draw_parity_tests PRIVATE caliper_draw caliper_net caliper_tensor_bridge caliper::sdk doctest::doctest
+    target_link_libraries(caliper_draw_parity_tests PRIVATE caliper_draw caliper_net caliper_tensor_bridge caliper::sdk caliper_test_support
         $<TARGET_NAME_IF_EXISTS:caliper_builder_blueprint>)
     set_target_properties(caliper_draw_parity_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_draw_parity_tests COMMAND caliper_draw_parity_tests)

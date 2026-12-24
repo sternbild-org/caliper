@@ -3,9 +3,7 @@
 // (show/points/histogram), and data-view resolution & execution for caliper_cpp.
 #include "caliper/caliper.hpp"
 #include "caliper/live_net.h"
-#ifdef __linux__
 #include "caliper/detail/local_stream.hpp"
-#endif
 #include "protocol/net/json.h"
 
 #include <cstdint>
@@ -84,7 +82,6 @@ PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux
 PreparedSnapshot prepare_histogram(const TensorView& vals_cpu, int bins, std::optional<double> lo_opt,
                                    std::optional<double> hi_opt);
 
-#ifdef __linux__
 struct StreamPlan {
     PreparedSnapshot meta;
     StreamSlot slot;
@@ -95,7 +92,6 @@ std::optional<StreamPlan> stream_heatmap(const SourceDesc& src, int64_t kind, co
                                      std::optional<double> vmax, bool raw);
 StreamPlan stream_points(const TensorView& xyz, const TensorView* aux, const PointsOptions& opts, int32_t cmap);
 StreamPlan stream_histogram(const TensorView& tensor, const HistogramOptions& opts);
-#endif
 
 // Data-view helpers (matching sdk/python/caliper/_dataview.py).
 bool is_image_hwc(const TensorView& tv);

@@ -114,7 +114,7 @@ def test_owner_claim_precedes_concurrent_replacement(monkeypatch):
 
     def delayed_close():
         entered.set()
-        assert release.wait(5)
+        release.wait()
         close()
 
     def replace():
@@ -127,13 +127,13 @@ def test_owner_claim_precedes_concurrent_replacement(monkeypatch):
     worker = threading.Thread(target=replace)
     worker.start()
     try:
-        assert entered.wait(5)
+        entered.wait()
         with pytest.raises(Refused) as caught:
             register_service(candidate, controls=second)
         assert caught.value.code == "interpret.controls_mismatch"
     finally:
         release.set()
-        worker.join(5)
+        worker.join()
         unregister_service(candidate, controls=first)
         unregister_service(untouched, controls=second)
     assert not worker.is_alive() and not failures

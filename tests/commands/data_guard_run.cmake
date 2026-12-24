@@ -40,8 +40,13 @@ foreach(dir tmp home data)
     file(MAKE_DIRECTORY "${WORK_DIR}/${dir}")
 endforeach()
 set(home "${WORK_DIR}/home")
-# The app-data folder the stand-in home would give: macOS, then Linux.
-set(real_folders "${home}/Library/Application Support/Caliper" "${home}/.local/share/caliper")
+# The app-data folder that the stand-in home gives on this platform (os_app_data_dir() in
+# src/protocol/base/app_paths.cpp).
+if(APPLE)
+    set(real_folder "${home}/Library/Application Support/Caliper")
+else()
+    set(real_folder "${home}/.local/share/caliper")
+endif()
 set(base_env --unset=CALIPER_DATA_DIR --unset=CALIPER_TEST_RUN --unset=CALIPER_TEST_UI_CLOCK
     --unset=CALIPER_TEST_NO_WINDOW
     --unset=CALIPER_USER_INSTRUMENTS_DIR
@@ -57,12 +62,10 @@ function(step name)
         RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err
         WORKING_DIRECTORY "${WORK_DIR}")
     message(STATUS "step ${name}: exit ${code}\n--- stdout\n${out}--- stderr\n${err}---")
-    foreach(folder ${real_folders})
-        if(EXISTS "${folder}")
-            file(GLOB_RECURSE made LIST_DIRECTORIES true RELATIVE "${folder}" "${folder}/*")
-            message(FATAL_ERROR "step ${name} created the stand-in's app-data folder ${folder} (${made})")
-        endif()
-    endforeach()
+    if(EXISTS "${real_folder}")
+        file(GLOB_RECURSE made LIST_DIRECTORIES true RELATIVE "${real_folder}" "${real_folder}/*")
+        message(FATAL_ERROR "step ${name} created the stand-in's app-data folder ${real_folder} (${made})")
+    endif()
     if(NOT "${s_EXIT}" STREQUAL "" AND NOT code EQUAL s_EXIT)
         message(FATAL_ERROR "step ${name} ended with ${code}, not ${s_EXIT}")
     endif()
@@ -84,7 +87,7 @@ expect_refusal(hidden_refused "the hidden app \\(--hidden\\)")
 # 1b. caliper --hidden with a data folder named inside the app-data folder is
 # refused too, before it creates anything.
 step(hidden_inside_refused EXIT 1
-     ENV "CALIPER_DATA_DIR=${WORK_DIR}/home/Library/Application Support/Caliper/inside" CALIPER_EXIT_AFTER=5
+     ENV "CALIPER_DATA_DIR=${real_folder}/inside" CALIPER_EXIT_AFTER=5
      ARGS "${EXE}" --hidden --instruments "${INSTRUMENTS}")
 if(NOT step_out MATCHES "was given a data folder inside your app-data folder")
     message(FATAL_ERROR "step hidden_inside_refused did not print the guard's refusal")
@@ -97,7 +100,7 @@ if(step_code EQUAL 0)
     if(NOT EXISTS "${WORK_DIR}/data/metrics.duckdb")
         message(FATAL_ERROR "the hidden app with CALIPER_DATA_DIR opened no metrics store there")
     endif()
-elseif(NOT step_out MATCHES "\\[renderer\\] metal" AND NOT "$ENV{CALIPER_REQUIRE_GPU}" STREQUAL "1")
+elseif(NOT step_out MATCHES "\\[renderer\\] (metal|vulkan)" AND NOT "$ENV{CALIPER_REQUIRE_GPU}" STREQUAL "1")
     message(STATUS "step hidden_data_dir: run skipped: no GPU")
 else()
     message(FATAL_ERROR "the hidden app with CALIPER_DATA_DIR failed (exit ${step_code})")

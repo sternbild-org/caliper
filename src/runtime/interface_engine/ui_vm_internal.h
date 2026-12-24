@@ -58,7 +58,6 @@ struct UiVm::Impl {
         UiCursorWrite area_cursor;
         std::size_t write_count = 0;
     };
-#ifdef __EMSCRIPTEN__
     double deadline_ms = 0;
     double late_slice_ms = 0;
     bool resume_instruction = false;
@@ -67,7 +66,6 @@ struct UiVm::Impl {
     CursorFrameState cursor;
     ScopedUiAudioFrame::State audio;
     std::chrono::steady_clock::time_point paused_at{};
-#endif
 
     // Active frame execution state.
     std::chrono::steady_clock::time_point frame_start{};

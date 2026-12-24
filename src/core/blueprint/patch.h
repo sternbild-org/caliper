@@ -33,13 +33,13 @@ struct PatchResult {
     bool ok() const { return applied && !has_errors(diagnostics); }
 };
 
-PatchResult patch_panel(const Blueprint& blueprint, std::string_view panel_id, const nlohmann::json& patch,
+PatchResult patch_panel(const LuauChecks& checks, const Blueprint& blueprint, std::string_view panel_id, const nlohmann::json& patch,
                         const SourceResolver& resolver = {});
-PatchResult patch_source(const Blueprint& blueprint, std::string_view source_id, const nlohmann::json& patch,
+PatchResult patch_source(const LuauChecks& checks, const Blueprint& blueprint, std::string_view source_id, const nlohmann::json& patch,
                          const SourceResolver& resolver = {});
 // A patch of one control (blueprint version 1), which control.patch calls: the
 // same rules as a panel's, with the control's canonical JSON form.
-PatchResult patch_control(const Blueprint& blueprint, std::string_view control_id, const nlohmann::json& patch,
+PatchResult patch_control(const LuauChecks& checks, const Blueprint& blueprint, std::string_view control_id, const nlohmann::json& patch,
                           const SourceResolver& resolver = {});
 
 // RFC 7386 applied to any JSON value. The caller bounds the patch's depth.

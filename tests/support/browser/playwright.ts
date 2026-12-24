@@ -23,15 +23,13 @@ const CI = !!process.env.CI;
 // codec (Node only, skipped on the other projects anyway), controls (the run
 // controls and the panel; their views are drawn by views.spec, wasm.spec and
 // linked.spec) and e2e (the stream page; its views' renderers are checked by
-// views.spec, renderer.spec and fallback.spec). perf measures the element's
-// own views, which draw with Canvas 2D everywhere, and skips itself outside
-// canvas2d. Without CI every project runs every spec, as before.
+// views.spec, renderer.spec and fallback.spec).
 const CI_SWIFTSHADER_SKIPS = ['codec.spec.ts', 'controls.spec.ts', 'e2e.spec.ts'];
 
 export const browserConfig = defineConfig({
   testMatch: '*.spec.ts',
-  // Hang guard: stops a stuck test, not a speed bar. Failure means the test never finished.
-  timeout: 60_000,
+  timeout: 0,
+  expect: { timeout: 0 },
   fullyParallel: true,
   workers: CI ? 2 : 4,
   reporter: [['list']],

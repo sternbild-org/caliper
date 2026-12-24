@@ -9,9 +9,7 @@ const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'c
 test('GPU lasso updates both views and its versioned browser copy converges @nightly', async ({ page }, info) => {
   test.skip(info.project.name === 'canvas2d', 'GPU selection needs WebGPU');
   test.skip(!VIEWS_FILES.every(f => fs.existsSync(path.join(WASM, f))), 'needs the WebAssembly build');
-  test.setTimeout(180_000);
   // SwiftShader input can delay the final copy poll.
-  test.slow(info.project.name === 'swiftshader');
   // SwiftShader checks the same path at 10,000 rows. Hardware WebGPU checks one million.
   const layers = info.project.name === 'swiftshader' ? 1 : 100;
   const count = layers * 10_000;
@@ -185,7 +183,7 @@ return {
     const box = canvas.getBoundingClientRect();
     const [x, y, w, h] = front.rect;
     return { x: box.left + x, y: box.top + y, w, h };
-  }, PAGE_CANVAS, { timeout: 90_000 });
+  }, PAGE_CANVAS);
   const rect = (await scene.jsonValue())!;
   await scene.dispose();
   // Pair every rendered frame with its CPU expectations from the gesture vertices.
@@ -251,7 +249,7 @@ return {
         state.copy_version >= mask.selectionVersion &&
         [state.expected_1, state.expected_2, state.expected_3].every((selected: boolean, i: number) =>
           selected === state[`copy_${i + 1}`]);
-    }, selectedCount), { timeout: 60_000 }).toBe(true);
+    }, selectedCount)).toBe(true);
   };
   await waitForCopy(count);
   // Clear the selection and hold the empty state, then cancel a replacement lasso.

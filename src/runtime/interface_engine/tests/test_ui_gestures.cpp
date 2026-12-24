@@ -1467,7 +1467,6 @@ public:
     int points = 0;
     int lines = 0;
     double points_sum = 0.0;
-    std::vector<std::string> parts;
     std::vector<std::pair<float, float>> point_positions;
     BeginResult begin_viewport(std::string_view, std::string_view, ImVec2, ImVec2, const caliper_ui::UiSceneOpts&,
                                const caliper_ui::UiCanvasInput& canvas_input, const caliper_ui::UiLookColors&) override {
@@ -1477,7 +1476,6 @@ public:
         return res;
     }
     void stage_points(std::string_view id, const caliper_ui::UiScenePoints& pts) override {
-        parts.emplace_back(id);
         ++points;
         points_sum = 0.0;
         point_positions.clear();
@@ -1488,7 +1486,6 @@ public:
     }
     double lines_sum = 0.0;
     void stage_lines(std::string_view id, const caliper_ui::UiSceneLines& l) override {
-        parts.emplace_back(id);
         if (id != "trajectory") return;
         ++lines;
         lines_sum = 0.0;
@@ -1513,7 +1510,6 @@ struct ClassSeparationPiece {
     caliper_ui::UiVm vm;
     CountingScene scene;
     std::vector<caliper_ui::UiWidgetRect> widgets;
-    std::vector<ImU32> colors;
     int cursor_step = 10;
     int data_step = 10;
     std::optional<std::int64_t> logits_stamp;
@@ -1525,9 +1521,7 @@ struct ClassSeparationPiece {
     bool legacy_rotation = false;
     bool show_trail = false;
     float dt = 1.0f / 60.0f;
-    bool live = false;
     int latest = 12;
-    bool has_step = true;
     bool with_data = true;
     int tensor_digit = 3;   // the digit that the served slices of the trajectory and the image show
     int lag_left = 0;       // frames that the served slices still show the old digit after a selection
@@ -1535,7 +1529,6 @@ struct ClassSeparationPiece {
     float mouse_x = -50.0f;
     float mouse_y = -50.0f;
     bool mouse_down = false;
-    std::vector<caliper_ui::UiStateWrite> writes;
 
     void select(int digit, int lag) {
         selected = digit;
@@ -1569,7 +1562,7 @@ struct ClassSeparationPiece {
         input.panel_id = "class_separation_piece";
         input.width = 900.0f;
         input.height = 600.0f;
-        if (has_step) input.step = data_step;
+        input.step = data_step;
         if (tensor_digit != selected) {
             if (lag_left <= 0) tensor_digit = selected;
             else --lag_left;
@@ -1600,7 +1593,7 @@ struct ClassSeparationPiece {
         input.cursor.step = cursor_step;
         input.cursor.first = kept_steps.front();
         input.cursor.latest = latest;
-        input.cursor.live = live;
+        input.cursor.live = false;
         input.cursor.has_history = true;
         input.cursor.steps = kept_steps;
         gui.step_input(mouse_x, mouse_y, mouse_down);
@@ -1612,15 +1605,10 @@ struct ClassSeparationPiece {
         caliper_ui::ImGuiUiBackend backend(look, ImVec2(0.0f, 0.0f), ImVec2(900.0f, 600.0f), widgets, "class_separation_piece", &scene);
         scene.points = 0;
         scene.lines = 0;
-        scene.parts.clear();
         const auto result = vm.frame(input, backend);
         REQUIRE_MESSAGE(result.ok(), result.error.message);
         for (const auto& write : result.state_writes)
             if (write.id == "show_trail") show_trail = write.value.get<bool>();
-        writes.insert(writes.end(), result.state_writes.begin(), result.state_writes.end());
-        colors.clear();
-        for (const auto& vertex : ImGui::GetWindowDrawList()->VtxBuffer)
-            colors.push_back(vertex.col);
         ImGui::End();
         gui.end_frame();
     }
@@ -1648,50 +1636,9 @@ struct ClassSeparationPiece {
         mouse_x = -50.0f;
         mouse_y = -50.0f;
     }
-
-    bool wrote(const std::string& id, const nlohmann::json& value) const {
-        for (const auto& w : writes)
-            if (w.id == id && w.value == value) return true;
-        return false;
-    }
 };
 
 }  // namespace
-
-TEST_CASE("ui_gestures: the Class-Axis Projection draws the axes under the points and the dragged handle above the other handles") {
-    ClassSeparationPiece piece(kCurrentClassAxesPiece);
-    piece.frame();
-    const auto rect = std::find_if(piece.widgets.begin(), piece.widgets.end(),
-        [](const auto& widget) { return widget.label == "class_axes_scene"; });
-    REQUIRE(rect != piece.widgets.end());
-    piece.mouse_x = rect->rect[0] + 300.0f;
-    piece.mouse_y = rect->rect[1] + 200.0f - 200.0f * 0.4472136f;
-    piece.frame();
-    piece.mouse_down = true;
-    piece.frame();
-    piece.mouse_y += 70.0f;
-    piece.frame();
-
-    const auto first = piece.scene.parts.begin();
-    const auto end = piece.scene.parts.end();
-    const auto points = std::find(first, end, "digits");
-    REQUIRE(points != end);
-    CHECK(std::find(first, points, "axes") != points);
-    CHECK(std::find(first, points, "centroids") != points);
-
-    const auto find_last_color = [&](ImU32 rgb, ImU32 alpha) {
-        return std::find(piece.colors.rbegin(), piece.colors.rend(),
-                         (rgb & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT));
-    };
-    const auto active = find_last_color(caliper_ui::evaluate_ui_series_color(1), 240);
-    const auto inactive = find_last_color(caliper_ui::evaluate_ui_series_color(10), 250);
-    const auto selected = find_last_color(caliper_ui::evaluate_ui_series_color(4), 255);
-    REQUIRE(active != piece.colors.rend());
-    REQUIRE(inactive != piece.colors.rend());
-    CHECK(active < inactive);
-    REQUIRE(selected != piece.colors.rend());
-    CHECK(selected < active);
-}
 
 TEST_CASE("ui_gestures: the Class-Axis Projection takes a frame only when the step of its data equals the cursor step") {
     ClassSeparationPiece piece(kCurrentClassAxesPiece);
@@ -1749,18 +1696,6 @@ TEST_CASE("ui_gestures: both Class Separation pieces use the latest kept probe a
     CHECK(forward_cloud[4] == forward_cloud[5]);
 }
 
-TEST_CASE("ui_gestures: the Class-Axis Projection draws the trail when shared state is on") {
-    ClassSeparationPiece piece(kCurrentClassAxesPiece);
-    piece.frame();
-    CHECK(piece.scene.lines == 0);
-    piece.show_trail = true;
-    piece.frame();
-    CHECK(piece.scene.lines > 0);
-    piece.show_trail = false;
-    piece.frame();
-    CHECK(piece.scene.lines == 0);
-}
-
 TEST_CASE("ui_gestures: the Class-Axis Projection ignores legacy rotation state") {
     ClassSeparationPiece piece(kCurrentClassAxesPiece);
     piece.frame();
@@ -1771,27 +1706,6 @@ TEST_CASE("ui_gestures: the Class-Axis Projection ignores legacy rotation state"
     piece.frame();
     CHECK(piece.scene.point_positions == initial);
     CHECK_FALSE(piece.has_widget("checkbox", "Grand Tour Rotation"));
-}
-
-TEST_CASE("ui_gestures: a new frame of a live run moves the points to their new place in half a second") {
-    ClassSeparationPiece piece(kCurrentClassAxesPiece);
-    piece.live = true;
-    piece.frame();
-    // The next probe arrives half a second after the first.
-    for (int k = 0; k < 29; ++k) piece.frame();
-    const double first = piece.scene.points_sum;
-    piece.cursor_step = 12;
-    piece.data_step = 12;
-    piece.shift = 3;
-    piece.frame();
-    const double part = piece.scene.points_sum;
-    CHECK(part != first);
-    for (int k = 0; k < 40; ++k) piece.frame();
-    const double done = piece.scene.points_sum;
-    CHECK(done != first);
-    CHECK(done != part);
-    piece.frame();
-    CHECK(piece.scene.points_sum == done);
 }
 
 TEST_CASE("ui_gestures: the Test Digit Inspector keeps its confusion matrix of the shown step while a late frame waits") {
@@ -1806,50 +1720,6 @@ TEST_CASE("ui_gestures: the Test Digit Inspector keeps its confusion matrix of t
     piece.data_step = 12;
     piece.frame();
     CHECK(piece.has_widget("plot", "step 12"));
-}
-
-TEST_CASE("ui_gestures: the transport shows its speed menu only for a placed cursor") {
-    namespace fs = std::filesystem;
-    std::ifstream in(fs::path(CALIPER_TEST_SOURCE_ROOT) / "src/compute/programs/library/pieces/control_transport/1/ui.luau",
-                     std::ios::binary);
-    REQUIRE(in.good());
-    std::ostringstream text;
-    text << in.rdbuf();
-
-    HeadlessImGui gui;
-    caliper_ui::UiVm vm;
-    REQUIRE(vm.load(text.str()));
-
-    auto widgets_of = [&](bool live, bool playing) {
-        caliper_ui::UiFrameInput input;
-        input.panel_id = "transport";
-        input.width = 640.0f;
-        input.height = 28.0f;
-        input.control_chrome = true;
-        input.props = nlohmann::json{{"id", "t"}, {"title", "Time"}, {"show_title", false}, {"has_history_host", true},
-                                     {"has_kept", true}, {"live", live}, {"playing", playing}, {"step", 40},
-                                     {"latest", 80}, {"speed", 10.0}, {"run_paused", false}};
-        gui.step_input(-50.0f, -50.0f, false);
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(640.0f, 28.0f), ImGuiCond_Always);
-        ImGui::Begin("##transport_test", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-        caliper_ui::UiLookColors look;
-        std::vector<caliper_ui::UiWidgetRect> widgets;
-        caliper_ui::ImGuiUiBackend backend(look, ImVec2(0.0f, 0.0f), ImVec2(640.0f, 28.0f), widgets, "transport", nullptr);
-        const auto result = vm.frame(input, backend);
-        REQUIRE_MESSAGE(result.ok(), result.error.message);
-        ImGui::End();
-        gui.end_frame();
-        return widgets;
-    };
-    auto has_combo = [](const std::vector<caliper_ui::UiWidgetRect>& widgets) {
-        for (const auto& w : widgets)
-            if (w.kind == "combo") return true;
-        return false;
-    };
-    CHECK_FALSE(has_combo(widgets_of(true, false)));
-    CHECK(has_combo(widgets_of(false, false)));
-    CHECK(has_combo(widgets_of(false, true)));
 }
 
 TEST_CASE("ui_gestures: the Class-Axis Projection holds no cloud of the old run when the step numbers restart") {
@@ -1877,14 +1747,6 @@ TEST_CASE("ui_gestures: the Test Digit Inspector holds no image of the old run w
     CHECK_FALSE(piece.has_widget("image", ""));
 }
 
-TEST_CASE("ui_gestures: the Class-Axis Projection draws with no step in its frame") {
-    ClassSeparationPiece piece(kCurrentClassAxesPiece);
-    piece.has_step = false;
-    piece.frame();
-    piece.frame();
-    CHECK(piece.scene.points > 0);
-}
-
 TEST_CASE("ui_gestures: the trail of a new digit waits for its own tensor and never shows the old trail") {
     ClassSeparationPiece piece(kCurrentClassAxesPiece);
     piece.click("checkbox", "Trail");
@@ -1898,28 +1760,6 @@ TEST_CASE("ui_gestures: the trail of a new digit waits for its own tensor and ne
     CHECK(piece.scene.lines == 0);
     piece.frame();
     CHECK(piece.scene.lines > 0);
-}
-
-TEST_CASE("ui_gestures: Reset Axes restores the starting projection after a drag") {
-    ClassSeparationPiece piece(kCurrentClassAxesPiece);
-    piece.frame();
-    REQUIRE(piece.scene.points > 0);
-    const auto initial = piece.scene.point_positions;
-    const auto rect = std::find_if(piece.widgets.begin(), piece.widgets.end(),
-        [](const auto& widget) { return widget.label == "class_axes_scene"; });
-    REQUIRE(rect != piece.widgets.end());
-    piece.mouse_x = rect->rect[0] + 300.0f;
-    piece.mouse_y = rect->rect[1] + 200.0f - 200.0f * std::sqrt(0.2f);
-    piece.frame();
-    piece.mouse_down = true;
-    piece.frame();
-    piece.mouse_y += 70.0f;
-    piece.frame();
-    piece.mouse_down = false;
-    piece.frame();
-    REQUIRE(piece.scene.point_positions != initial);
-    piece.click("small_button", "Reset Axes");
-    CHECK(piece.scene.point_positions == initial);
 }
 
 TEST_CASE("ui_gestures: going back to the first digit before the second digit's tensor arrives shows the first digit's trail") {

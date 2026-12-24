@@ -602,8 +602,8 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
         } else {
             problem_.clear();
             if (pending_name_ == "run.start" || pending_name_ == "run.fork") {
-                if (r.result.contains("run") && r.result["run"].contains("id") && r.result["run"]["id"].is_string())
-                    last_run_ = r.result["run"]["id"].get<std::string>();
+                if (r.result().contains("run") && r.result()["run"].contains("id") && r.result()["run"]["id"].is_string())
+                    last_run_ = r.result()["run"]["id"].get<std::string>();
                 fork_of_.clear();
                 id_edited_ = false;
                 id_.clear();
@@ -619,7 +619,9 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
 void RunsPanel::read_card() {
     // The command ID can survive a new review. Only the approval ID
     // identifies the interpreter and script that this decision covers.
-    for (const cb::PendingApproval& p : session_->registry().pending_approvals()) {
+    const auto frame = session_->window_frame();
+    if (!frame) return;
+    for (const cb::PendingApproval& p : frame->approvals->list->pending) {
         if (p.approval != approval_) continue;
         const auto interpreter = cb::run_review_interpreter(p.review);
         card_ = cb::run_card_text(p.invocation, card_script_, interpreter ? &*interpreter : nullptr);

@@ -4,6 +4,8 @@
 
 namespace caliper_builder {
 
+struct EvaluationHistory;
+
 // The native pair owner validates packed frames outside the history lock.
 // A scores ring with an empty list still requires a receipt for every new pair.
 struct AcceptedEvaluations {
@@ -42,9 +44,36 @@ struct AcceptedEvaluations {
     void accept(StepHistorySource& history, const std::string& run, Record record,
                 const Live& current, bool stamped) const;
 
+    // Read both the raw ring and the decisions that govern it under one lock.
+    static EvaluationHistory snapshot(const StepHistory& history, const std::string& catalog);
+
     // No selection means that this catalog still uses raw history.
     static std::optional<Selection> select(const StepHistorySource& history, const std::string& catalog,
                                            std::optional<std::int64_t> cursor);
+};
+
+struct EvaluationHistory {
+    bool can_claim = false;
+    std::map<std::int64_t, TensorData> raw;
+    std::optional<AcceptedEvaluations> accepted;
+    TensorData selected;
+};
+
+// A claim precedes the first request. A completed pair follows the installation
+// of every panel of the group. Both changes belong to the same run and epoch.
+struct EvaluationChange {
+    std::uint64_t epoch;
+    std::string run;
+    AcceptedEvaluations lanes;
+    AcceptedEvaluations::Live current;
+    std::optional<AcceptedEvaluations::Record> record;
+    bool stamped = false;
+
+    void apply(StepHistory& history) {
+        if (history.epoch() != epoch) return;
+        if (record) lanes.accept(history, run, std::move(*record), current, stamped);
+        else lanes.claim(history, run, current);
+    }
 };
 
 }  // namespace caliper_builder

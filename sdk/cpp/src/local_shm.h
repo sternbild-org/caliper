@@ -10,7 +10,6 @@
 
 namespace caliper::detail {
 
-#ifdef __linux__
 struct StreamReservation;
 class LocalShmClient;
 
@@ -34,7 +33,6 @@ private:
     LocalShmClient* client_ = nullptr;
     std::shared_ptr<StreamReservation> reservation_;
 };
-#endif
 
 class LocalShmClient {
 public:
@@ -52,7 +50,7 @@ public:
     std::string session_file() const;
     bool attached() const;
 
-#ifdef __linux__
+    static bool implicit_source(const OfferDesc& offer, const std::string& source);
     // Whether a stream on this device can write the slots of the open session.
     // A reader needs the session file, and the device must read pageable memory
     // through the host page tables.
@@ -67,7 +65,6 @@ public:
     // Set the current epoch of a view. A reservation with another epoch is
     // never published.
     void set_view_epoch(const std::string& name, uint64_t epoch);
-#endif
     bool publish_snapshot(const std::string& name, const PreparedSnapshot& snap, uint64_t stamp_ns);
     bool append_series(const std::string& name, const float* values, size_t count, uint64_t stamp_ns,
                        bool publish = true);
@@ -76,9 +73,7 @@ public:
                                 uint32_t sample_rate);
 
 private:
-#ifdef __linux__
     friend class StreamTicket;
-#endif
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

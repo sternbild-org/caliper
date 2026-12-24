@@ -1,6 +1,7 @@
-"""Unit tests for generate_mcp_reference.py, generate_piece_reference.py, generate_packages_reference.py, and generate_examples_docs.py."""
+"""Unit tests for generate_piece_reference.py, generate_packages_reference.py, and generate_examples_docs.py."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,77 +12,129 @@ HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(HERE))
 
 import generate_examples_docs as gen_examples
-import generate_mcp_reference as gen_mcp
 import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
+import registry
+import registry_command_docs
+import registry_command_types
+import registry_commands
+import registry_events
 import registry_examples
 
 
 class McpGeneratorTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        table = {
-            "version": 0,
-            "commands": [
-                {
-                    "name": "app.info",
-                    "agents": True,
-                    "effect": "read",
-                    "mutates": False,
-                    "destructive": False,
-                    "frame_thread": False,
-                    "args": {"type": "object", "properties": {}, "required": []},
-                    "result": {"type": "object", "properties": {"host": {"type": "string"}}},
-                    "brief": "Return Caliper App version and runtime details.",
-                    "summary": "Return host info.",
-                },
-                {
-                    "name": "history.undo",
-                    "agents": False,
-                    "effect": "edit",
-                    "mutates": True,
-                    "destructive": False,
-                    "frame_thread": False,
-                    "args": {"type": "object", "properties": {}, "required": []},
-                    "result": {"type": "object", "properties": {}},
-                    "summary": "Undo last step.",
-                },
-            ],
-        }
-        p = self.root / gen_mcp.TABLE_REL
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(table), encoding="utf-8")
-
-    def tearDown(self):
-        self.tmp.cleanup()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        folder = self.root / "registry"
+        folder.mkdir()
+        for name in ("commands", "versions", "codes", "events"):
+            source = HERE.parent / "registry" / f"{name}.toml"
+            (folder / source.name).write_bytes(source.read_bytes())
+        registry.write_registries(self.root, ["commands"])
+        self.out = self.root / registry_command_docs.REFERENCE_REL
 
     def test_write_and_check_passes(self):
-        problems, rendered = gen_mcp.run(self.root, write=True)
-        self.assertEqual(problems, [])
-        self.assertIn("`app_info`", rendered)
-        self.assertIn("`history.undo`", rendered)
-        self.assertIn("`tool_schema`", rendered)
-        self.assertIn("| MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |", rendered)
-        self.assertIn("| Command | Effect | Flags | Arguments | Brief | Summary |", rendered)
-        self.assertIn("Return Caliper App version and runtime details.", rendered)
-        self.assertIn("code-conventions.md#generated-files-and-manual-mirrors", rendered)
-        self.assertIn("[Caliper MCP](../agents/mcp-server.md)", rendered)
-        self.assertIn("[Caliper API](../agents/http-api.md)", rendered)
-        self.assertNotIn("the host", gen_mcp.GROUP_INFO["events"][1])
-        problems, _ = gen_mcp.run(self.root, write=False)
-        self.assertEqual(problems, [])
+        rendered = self.out.read_text(encoding="utf-8")
+        for text in ("`app_info`", "`history.undo`", "`tool_schema`", "Effect", "Flags",
+                     "Parameters", "Summary", "code-conventions.md#generated-files-and-manual-mirrors",
+                     "[Caliper MCP](../agents/mcp-server.md)", "[Caliper API](../agents/http-api.md)"):
+            self.assertIn(text, rendered)
+        data = registry.load_registry(self.root, "commands")
+        self.assertIn(data["commands"][0]["brief"], rendered)
+        self.assertNotIn("the host", data["groups"]["events"]["summary"])
+        self.assertEqual(registry.check_registries(self.root, ["commands"]), [])
+
+    def test_type_lists_are_refused_in_command_and_event_schemas(self):
+        bad = {"type": "array", "items": {"type": ["string", "null"]}}
+        with self.assertRaisesRegex(ValueError, "anyOf"):
+            registry_commands.check_schema(bad, "args")
+        data = registry.load_registry(self.root, "events")
+        data["fields"]["index"] = bad
+        with self.assertRaisesRegex(ValueError, "anyOf"):
+            registry_events.validate(data)
+
+    def test_each_command_has_a_section_with_its_arguments_and_codes(self):
+        data = registry.load_registry(self.root, "commands")
+        page = self.out.read_text(encoding="utf-8")
+        summaries = {row["name"]: row["summary"] for row in data["commands"]}
+        codes = registry.load_registry(self.root, "codes")["entries"]
+        for command in registry_commands.build(data):
+            title = f"### `{command.name}`"
+            self.assertEqual(page.count(title), 1)
+            section = page.split(title)[1].split("\n### ")[0]
+            for key in command.args["properties"]:
+                self.assertIn(f"| `$.{key}` |", section)
+            for word in re.findall(r"[\w.]+", summaries[command.name]):
+                if (code := word.rstrip(".")) in codes:
+                    self.assertIn(f"`{code}`", section)
+        self.assertIn("`$.transform[*].start`", page)
+        self.assertIn("maxLength `", page)
+        for group in ("approval", "chat", "page"):
+            self.assertIn("## " + data["groups"][group]["title"], page)
+            title = data["groups"][group]["title"]
+            data["groups"][group]["title"] = ""
+            with self.assertRaisesRegex(ValueError, "title"):
+                registry_commands.validate(data)
+            data["groups"][group]["title"] = title
+
+    def test_snapshot_frame_keeps_required_keys_without_a_value_schema(self):
+        data = registry.load_registry(self.root, "commands")
+        snapshot = next(row for row in registry_commands.build(data) if row.name == "page.snapshot")
+        frame = snapshot.value_schema["properties"]["frame"]
+        fields = registry_command_types.read(frame).fields
+        self.assertEqual({f.name for f in fields if f.required}, set(frame["required"]))
+        for field in fields:
+            if field.name not in frame.get("properties", {}):
+                self.assertEqual(field.type.kind, "any", field.name)
 
     def test_group_count_covers_session_only_commands(self):
-        _, rendered = gen_mcp.run(self.root, write=True)
+        data = registry.load_registry(self.root, "commands")
+        data["commands"] = [row for row in data["commands"] if row["name"] in ("app.info", "history.undo")]
+        rendered = registry_command_docs.render_reference(data)
         self.assertIn("defines 2 commands across 2 groups: 1 MCP tools for agents and 1 session-only commands.", rendered)
 
-    def test_drift_fails(self):
-        gen_mcp.run(self.root, write=True)
-        out = self.root / gen_mcp.OUTPUT_REL
-        out.write_text("changed\n", encoding="utf-8")
-        problems, _ = gen_mcp.run(self.root, write=False)
-        self.assertTrue(any("out of date" in p for p in problems), problems)
+    def test_former_name_stays_with_its_row(self):
+        data = registry.load_registry(self.root, "commands")
+        row = next(row for row in data["commands"] if row["name"] == "panel.data")
+        release = data["_versions"]["entries"]["product"]["value"]
+        row["former_names"] = [{"name": "plot.data", "since": release}]
+        registry_commands.validate(data)
+        self.assertIn('{"plot.data", "panel.data"},', registry_commands.render_former_names_header(data))
+        self.assertNotIn("plot.data", registry_commands.render_table_json(data))
+        self.assertIn("Former names include `plot.data`.", registry_command_docs.render_reference(data))
+        later = f"{int(release.split('.')[0]) + 1}.0.0"
+        for bad, why in ((("panel.create", release), "twice"), (("no dot", release), "former name"),
+                         (("plot.data", later), "release"), (("plot.data", "3.2"), "release")):
+            row["former_names"] = [{"name": bad[0], "since": bad[1]}]
+            with self.assertRaisesRegex(ValueError, why):
+                registry_commands.validate(data)
+                registry_commands.build(data)
+
+    def test_limited_callers_reach_the_api_header_and_the_reference(self):
+        data = registry.load_registry(self.root, "commands")
+        row = next(row for row in data["commands"] if row["name"] == "panel.data")
+        row["callers"] = ["session"]
+        viewer, session = registry_commands.render_callers_header(data).split("kSessionCommands")
+        self.assertNotIn('"panel.data"', viewer)
+        self.assertIn('"panel.data"', session)
+        page = registry_command_docs.render_reference(data)
+        section = page.split("### `panel.data`\n")[1].split("\n### ")[0]
+        self.assertIn("**Callers** Person, Agent, Browser session\n", section)
+        for bad in (["unknown"], ["session", "viewer"], ["viewer", "viewer"], "viewer"):
+            row["callers"] = bad
+            with self.assertRaisesRegex(ValueError, "panel.data.*callers"):
+                registry_commands.validate(data)
+
+    def test_drift_in_each_output_fails(self):
+        for target in registry.HANDLERS["commands"].full_targets:
+            path = self.root / target.rel
+            text = path.read_text(encoding="utf-8")
+            path.write_text(text + "\n", encoding="utf-8")
+            self.assertEqual(registry.check_registries(self.root, ["commands"]),
+                             [f"{target.rel}: drifted from registry/commands.toml"])
+            path.write_text(text, encoding="utf-8")
 
 
 class PieceGeneratorTest(unittest.TestCase):

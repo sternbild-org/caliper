@@ -18,7 +18,7 @@ from .text_stream import TextStream, fineweb_documents
 
 
 # build_index accepts at most 256 tokens per context. Read one model
-# context at a time to check memory pressure between batches.
+# context at a time to check memory use between batches.
 MAX_CONTEXT = 256
 
 

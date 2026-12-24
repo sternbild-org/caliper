@@ -416,6 +416,16 @@ struct StepHistory::Impl {
         std::int64_t stride = 0;              // steps between kept versions; 0 keeps every version
         bool provisional = false;             // the newest version is kept only until a later one comes
         std::map<std::int64_t, ResourceVersion> versions;
+        mutable std::shared_ptr<const std::vector<ResourceVersion>> published;
+        const auto& publish() const {
+            if (!published) {
+                auto list = std::make_shared<std::vector<ResourceVersion>>();
+                list->reserve(versions.size());
+                for (const auto& [step, version] : versions) list->push_back(version);
+                published = std::move(list);
+            }
+            return published;
+        }
         std::uint64_t bytes = 0;
         std::size_t committed() const { return versions.size() - (provisional && !versions.empty() ? 1 : 0); }
         KeptResource summary(const std::string& key) const {
@@ -456,8 +466,6 @@ struct StepHistory::Impl {
     std::shared_ptr<CatalogIds> ids = std::make_shared<CatalogIds>();
 
     std::uint64_t epochs = 0;                 // changes of run or attachment
-    // Memory pressure is at warning or critical: sync_series() does not refill.
-    bool pressure = false;
     std::string run;
     blueprint::Blueprint blueprint;
     std::string instrument_id;
@@ -705,7 +713,6 @@ struct StepHistory::Impl {
     }
 
     void restore_direct_windows() {
-        if (pressure) return;
         for (auto& [_, ring] : rings) {
             const auto* archive = archive_of(ring);
             if (!archive) continue;
@@ -740,6 +747,7 @@ struct StepHistory::Impl {
     void drop_version(ResourceRing& r, std::map<std::int64_t, ResourceVersion>::iterator it) {
         r.bytes -= it->second.nbytes();
         resource_bytes -= it->second.nbytes();
+        r.published.reset();
         r.versions.erase(it);
     }
 
@@ -786,6 +794,7 @@ struct StepHistory::Impl {
     // Then the ring thins while over its capacity, and the largest rings thin
     // while all resources pass their share.
     void keep_version(ResourceRing& r, ResourceVersion v) {
+        r.published.reset();
         const std::int64_t step = v.step;
         if (auto same = r.versions.find(step); same != r.versions.end()) {
             r.bytes = r.bytes - same->second.nbytes() + v.nbytes();
@@ -873,6 +882,7 @@ struct StepHistory::Impl {
             r.bytes = 0;
         }
         for (auto& [key, r] : resources) {
+            r.published.reset();
             r.versions.clear();
             r.bytes = 0;
             r.stride = 0;
@@ -886,12 +896,15 @@ struct StepHistory::Impl {
         play = 0;
     }
 
+    bool raw_slot_available() const {
+        // The wire protocol permits 256 streams per session.
+        return std::count_if(rings.begin(), rings.end(), [](const auto& e) { return e.second.raw_view; }) < 256;
+    }
+
     Ring* raw_ring(const std::string& catalog) {
         auto raw = rings.find(catalog);
         if (raw != rings.end()) return &raw->second;
-        // Wire protocol limit: CALIPER_NET_MAX_VIEWS is 256 per session.
-        if (std::count_if(rings.begin(), rings.end(), [](const auto& e) { return e.second.raw_view; }) >= 256)
-            return nullptr;
+        if (!raw_slot_available()) return nullptr;
         Ring ring;
         ring.raw_view = true;
         ring.plan.catalog = catalog;
@@ -1013,6 +1026,24 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
     h.update_pairs();
 }
 
+EvaluationHistory AcceptedEvaluations::snapshot(const StepHistory& history, const std::string& catalog) {
+    const auto& h = *history.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    EvaluationHistory out;
+    const auto ring = h.rings.find(catalog);
+    out.can_claim = ring == h.rings.end() ? h.raw_slot_available() : ring->second.raw_view;
+    if (ring != h.rings.end()) out.raw = ring->second.values;
+    if (const auto* list = h.accepted_for(catalog)) {
+        if (const auto current = list->live.lock(); current && current->pair) {
+            if (catalog == current->full) out.selected = current->pair->full;
+            else if (!current->pair->combined()) out.selected = current->pair->scores;
+        }
+        out.accepted = *list;
+        out.accepted->live.reset();
+    }
+    return out;
+}
+
 std::optional<AcceptedEvaluations::Selection> AcceptedEvaluations::select(
     const StepHistorySource& history, const std::string& catalog, std::optional<std::int64_t> cursor) {
     const auto* source = dynamic_cast<const StepHistory*>(&history);
@@ -1044,68 +1075,6 @@ StepHistory::~StepHistory() {
 std::uint64_t StepHistory::budget_bytes() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->budget_bytes;
-}
-
-void StepHistory::shrink_for_pressure() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->pressure = true;
-    impl_->refresh_cursor_scope();
-    impl_->inactive.clear();
-    impl_->saved_instruments.clear();
-    const bool held = !impl_->cursor.live;
-    const std::int64_t held_step = impl_->cursor.step;
-
-    for (auto& [id, r] : impl_->rings) {
-        // The archive is the sole copy of the received columns. Drop the
-        // derived windows and rebuild them from it when pressure ends.
-        if (r.archive || r.values.size() <= 1) continue;
-        const std::int64_t latest_step = r.values.rbegin()->first;
-        std::optional<std::int64_t> keep_cursor;
-        if (held) {
-            auto v = r.values.upper_bound(held_step);
-            if (v != r.values.begin()) keep_cursor = std::prev(v)->first;
-        }
-        for (auto it = r.values.begin(); it != r.values.end();) {
-            const bool keep = (it->first == latest_step) || (keep_cursor && it->first == *keep_cursor);
-            if (keep) {
-                ++it;
-            } else {
-                r.bytes -= it->second.nbytes();
-                it = r.values.erase(it);
-            }
-        }
-    }
-
-    impl_->prune_pairs();
-    for (auto& [key, r] : impl_->resources) {
-        if (r.versions.size() <= 1) continue;
-        const std::int64_t latest_step = r.versions.rbegin()->first;
-        std::optional<std::int64_t> keep_cursor;
-        if (held) {
-            auto v = r.versions.upper_bound(held_step);
-            if (v != r.versions.begin()) keep_cursor = std::prev(v)->first;
-        }
-        for (auto it = r.versions.begin(); it != r.versions.end();) {
-            const bool keep = (it->first == latest_step) || (keep_cursor && it->first == *keep_cursor);
-            if (keep) {
-                ++it;
-            } else {
-                auto next = std::next(it);
-                impl_->drop_version(r, it);
-                it = next;
-            }
-        }
-        if (r.versions.size() <= 1) r.provisional = false;
-    }
-
-    impl_->bounds();
-}
-
-void StepHistory::resume_after_pressure() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->pressure = false;
-    impl_->restore_direct_windows();
-    impl_->bounds();
 }
 
 void StepHistory::configure(const blueprint::Blueprint& blueprint, const std::string& instrument_id,
@@ -1401,7 +1370,7 @@ void StepHistory::refill_view(const std::string& catalog_id, std::uint32_t kind,
     // Merge whole matrices by stamp. Every direct binding shares the same
     // immutable allocation. A late column never rewinds other sources.
     for (auto& [id, ring] : impl_->rings) {
-        if (ring.plan.catalog != catalog_id || (impl_->pressure && !ring.raw_view)) continue;
+        if (ring.plan.catalog != catalog_id) continue;
         for (const auto& [step, value] : frames) {
             TensorData kept = value;
             if (!ring.steps.empty()) {
@@ -1505,7 +1474,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
     const std::size_t n = std::min(steps.size(), values.size());
     changed_from = std::min(changed_from, n);
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    out.suspended = impl_->pressure;
     if (impl_->epochs != seen_epoch) {
         out.skipped = true;
         return out;
@@ -1572,13 +1540,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
         Impl::Ring& r = *rp;
         if (changed_from > 0 && complete(r, changed_from)) {
             for (std::size_t i = std::max(changed_from, kept_from(r, n)); i < n; ++i) set(r, i);
-            impl_->trim(r);
-            continue;
-        }
-        if (impl_->pressure) {
-            // Suspended: the ring takes the values that arrive and is refilled later.
-            for (std::size_t i = std::max(changed_from > 0 ? changed_from : n - 1, kept_from(r, n)); i < n; ++i)
-                set(r, i);
             impl_->trim(r);
             continue;
         }
@@ -1727,14 +1688,16 @@ std::vector<KeptResource> StepHistory::kept_resources() const {
 }
 
 std::vector<std::pair<KeptResource, ResourceVersion>> StepHistory::resources_at(
-    const std::map<std::string, std::string>& pins, std::int64_t step) const {
+    const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<std::pair<KeptResource, ResourceVersion>> out;
     for (const auto& [key, ring] : impl_->resources) {
         const auto pin = pins.find(ring.program);
         if (pin == pins.end() || pin->second != ring.pin) continue;
         const auto version = ring.versions.upper_bound(step);
-        if (version != ring.versions.begin()) out.emplace_back(ring.summary(key), std::prev(version)->second);
+        if (version == ring.versions.begin()) continue;
+        frames.emplace(key, ring.publish());
+        out.emplace_back(ring.summary(key), std::prev(version)->second);
     }
     return out;
 }
@@ -1803,10 +1766,12 @@ std::optional<RetainedEvaluation> StepHistory::evaluation_at(const std::string& 
     return RetainedEvaluation{kept->first, static_cast<std::size_t>(std::distance(kept, values.end())), kept->second};
 }
 
-std::vector<KeptSource> StepHistory::kept() const {
+std::vector<KeptSource> StepHistory::kept(std::map<std::string, std::int64_t>* latest) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<KeptSource> out;
+    if (latest) latest->clear();
     for (const auto& [id, r] : impl_->rings) {
+        if (latest && !r.values.empty()) latest->emplace(id, r.values.rbegin()->first);
         if (r.raw_view) continue;
         KeptSource k;
         k.id = id;

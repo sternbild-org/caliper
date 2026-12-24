@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(os.environ.get(CALIPER_TEST_NO_WINDOW) == "1",
 
 
 @pytest.fixture
-def real_window():
+def real_window(native_window):
     w = caliper.window(320, 200, title="caliper-test", activate=False)
     yield w
     caliper.close()

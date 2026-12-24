@@ -1,5 +1,6 @@
 // Parsing and writing a blueprint: the fixtures, round trips through canonical TOML
 // and JSON, positions, the value rules and hostile input.
+#include "support/builder/format_checks.h"
 #include <ostream>
 #include <string>
 
@@ -324,7 +325,7 @@ TEST_CASE("hostile input is refused within bounded work") {
         // The same string in a Blueprint built in code is caught by validation.
         cs::Blueprint s;
         s.instrument.description = std::string(1024 * 1024, 'd');
-        CHECK(has(cs::validate(s).diagnostics, "blueprint.string_too_long", "instrument.description"));
+        CHECK(has(cs::validate(caliper_test::format_checks, s).diagnostics, "blueprint.string_too_long", "instrument.description"));
     }
     SUBCASE("deeply nested inline arrays") {
         std::string open(40, '['), close(40, ']');
@@ -443,14 +444,14 @@ TEST_CASE("a blueprint built in code round trips through both forms") {
     auto from_json = cs::from_json(cs::to_json(s));
     REQUIRE(from_json.ok());
     CHECK(from_json.blueprint == s);
-    CHECK(cs::validate(s).ok());
+    CHECK(cs::validate(caliper_test::format_checks, s).ok());
 
     // The extension object and its array use two of the allowed extension values.
     // An edit can add an instrument title while that extension is still valid.
     cs::Blueprint large;
     large.instrument.title = "Edited";
     large.x["samples"] = std::vector<int>(cs::limits::kValues - 2, 12345678);
-    REQUIRE(cs::validate(large).ok());
+    REQUIRE(cs::validate(caliper_test::format_checks, large).ok());
     const auto restored = cs::from_snapshot_text(cs::to_json_text(large));
     REQUIRE(restored.ok());
     CHECK(restored.blueprint == large);

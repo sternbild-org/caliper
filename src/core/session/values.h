@@ -53,6 +53,10 @@ struct PickFields {
     std::vector<std::pair<std::string, double>> program_fields;
     std::optional<std::array<std::int64_t, 4>> tensor_index;
 };
+// The fields of a hit on the displayed scene, before the next frame replaces its data.
+PickFields scene_pick_fields(const Event& pick);
+PickFields ui_pick_fields(const std::string& panel, const nlohmann::json& fields);
+
 // The fields as the `pick` event and selection.get give them; absent fields
 // are left out.
 nlohmann::json pick_fields_json(const PickFields& fields);

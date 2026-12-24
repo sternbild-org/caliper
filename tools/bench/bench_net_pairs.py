@@ -26,7 +26,7 @@ N-pairs-<sender>-mps-1024<tag>.json, where <sender> is native or python.
 from __future__ import annotations
 
 import argparse
-import ctypes
+from bench_platform import foreground
 import json
 import os
 import sys
@@ -54,8 +54,7 @@ def main() -> int:
     ap.add_argument("--results", default=os.path.join(HERE, "results"))
     ap.add_argument("--tmp", default=None, help="folder for the viewers' records (default: a new temporary one)")
     a = ap.parse_args()
-    if sys.platform == "darwin":                     # as a training script at the front would run
-        ctypes.CDLL("/usr/lib/libSystem.dylib").pthread_set_qos_class_self_np(0x21, 0)
+    foreground()
     import numpy as np
     import torch
     import bench_net as B

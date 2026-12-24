@@ -39,8 +39,8 @@ template<class T> constexpr bool job_input<std::reference_wrapper<T>> = false;
 class CommandJobs {
 public:
     using Worker = std::function<void(std::function<void()>)>;
-    CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure,
-                Worker worker, std::optional<StoreWriter> writer);
+    CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, Worker worker,
+                std::optional<StoreWriter> writer);
     ~CommandJobs();
     using WriterSlot = std::optional<StoreWriter>;
     struct Reply : CommandOutput {
@@ -62,6 +62,9 @@ public:
             return make_work(gather(turn, owner, request, args...), function);
         });
     }
+    // A read for a frame takes no claim and has no command receipt or tray entry.
+    // The worker owns the input. Only the drain calls done, also on shutdown.
+    void read(std::function<void(JobControl&)> work, std::function<void(Error)> done);
     // Whether `caller` can cancel this job (CommandOwner). An unknown job
     // refuses nobody, because cancel() then does nothing.
     bool allows(std::uint64_t id, const CommandInvocation& caller) const;
@@ -119,7 +122,6 @@ private:
     Session::Impl& session_; // Only the drain passes it to gather and apply.
     CommandQueue& queue_;
     EventRing& ring_;
-    std::function<bool()> critical_pressure_;
     Worker worker_;
     // Jobs retain a stable address until the drain removes their tray entry.
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs_;

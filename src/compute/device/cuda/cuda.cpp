@@ -9,9 +9,7 @@
 #include <utility>
 
 namespace caliper::device {
-#ifdef _WIN32
 std::unique_ptr<Interop> pair_device(const uint8_t* uuid);
-#endif
 namespace {
 namespace cu = caliper_host::cudadrv;
 
@@ -80,10 +78,7 @@ class Cuda final : public DeviceAdapter {
 public:
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
 
-#ifdef _WIN32
-    // Only the Windows backend exports native image handles.
     std::unique_ptr<Interop> pair(const uint8_t* uuid) override { return pair_device(uuid); }
-#endif
     std::vector<Info> probe() const override {
         const auto& driver = cu::host_api();
         int count = 0;
@@ -154,10 +149,10 @@ public:
     }
 
     std::unique_ptr<Segment> open_segment(const SegmentSpec& spec, std::string& error) override {
-        if (!shared(spec.index, error)) return {};
+        // A mapping gives no device access. The read checks the device of its
+        // stream, and a view without device reads, such as a series, needs none.
         return host().open_segment({spec.name, spec.bytes, 0, spec.file}, error);
     }
-
 
     std::unique_ptr<Segment> wrap_tensor(const TensorMemory& tensor, std::string& error) override {
         if (tensor.dlpack != dlpack_type(kind()) || !tensor.data || !tensor.bytes ||

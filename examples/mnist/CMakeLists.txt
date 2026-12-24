@@ -37,12 +37,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
 endif()
 
+include(platform.cmake)
 if(COMMAND caliper_add_instrument
    AND (BUILD_TESTS OR CALIPER_BUILD_INSTRUMENTS OR (_mnist_standalone AND NOT CALIPER_MNIST_CPP_ONLY)))
     caliper_add_instrument(mnist
         SOURCES mnist.cpp
         MANIFEST mnist.caliper.toml
         TORCH)
+    target_include_directories(mnist PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 # --8<-- [end:instrument]
 
@@ -56,9 +58,14 @@ if(TARGET Caliper::Caliper)
     if(APPLE AND _mnist_have_embed)
         list(APPEND _mnist_train_sources window_mac.mm)
         set_source_files_properties(window_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        configure_file(platform/presentation_mac.hpp mnist_presentation.hpp COPYONLY)
+    else()
+        configure_file(platform/presentation_other.hpp mnist_presentation.hpp COPYONLY)
     endif()
-
+    configure_file(platform/viewer_${_mnist_host}.hpp mnist_viewer.hpp COPYONLY)
+    list(APPEND _mnist_train_sources platform/attach_${_mnist_host}.cpp platform/local_${_mnist_system}.cpp)
     add_executable(mnist_train ${_mnist_train_sources})
+    target_include_directories(mnist_train PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(mnist_train PRIVATE Caliper::Caliper ${TORCH_LIBRARIES})
     if(_mnist_have_embed)
         target_link_libraries(mnist_train PRIVATE Caliper::Embed)

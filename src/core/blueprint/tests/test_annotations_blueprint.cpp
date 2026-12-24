@@ -1,5 +1,6 @@
 // The blueprint tests of annotations, bound texts and layout shares
 // (design/instrument-interface.md, Bound Text, Annotations and Markers, Layout Shares).
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <core/blueprint/format.h>
@@ -44,7 +45,7 @@ std::string doc(const std::string& panel_tail, const std::string& tail = "") {
 // except blueprint.not_built and blueprint.unsupported_control at a path outside
 // annotations, legends, scale bars, bound texts and layout.
 std::vector<cs::Diagnostic> ours(const std::string& text) {
-    const cs::ValidationReport r = cs::check_toml(text, fixture_resolver());
+    const cs::ValidationReport r = cs::check_toml(caliper_test::format_checks, text, fixture_resolver());
     std::vector<cs::Diagnostic> out;
     for (const cs::Diagnostic& d : r.diagnostics) {
         const bool mine = d.path.find(".annotation") != std::string::npos || d.path.find(".legend") != std::string::npos ||

@@ -61,9 +61,7 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
-#include <unistd.h>
-#endif
+#include "cli/platform/tools.h"
 
 namespace fs = std::filesystem;
 namespace acp = caliper_builder::acp;
@@ -132,17 +130,8 @@ std::string trim_copy(const std::string& s) {
 }
 
 std::string find_git() {
-    for (const char* p : {"/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"}) {
-        std::error_code ec;
-        if (fs::is_regular_file(p, ec)
-#ifndef _WIN32
-            && ::access(p, X_OK) == 0
-#endif
-        ) {
-            return p;
-        }
-    }
-    return "git";
+    const auto git = caliper_host::fallback_git();
+    return git.empty() ? "git" : git;
 }
 
 bool run_git(const std::vector<std::string>& args, std::string* stdout_out, std::string* why) {

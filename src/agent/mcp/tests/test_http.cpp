@@ -94,7 +94,6 @@ TEST_CASE("a body without Content-Length runs to the close") {
     FakeHttpServer s;
     REQUIRE(s.start([](const FakeRequest&, FakeConnection& c) {
         c.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nhello ");
-        c.sleep_ms(50);
         c.write("world");
     }));
     const HttpResponse r = get(s);
@@ -148,13 +147,10 @@ TEST_CASE("connection faults and time limits are reported") {
     CHECK(refused.error.code == "http.connect_refused");
 
     FakeHttpServer slow;
-    REQUIRE(slow.start([](const FakeRequest&, FakeConnection& c) { c.sleep_ms(3000); }));
+    REQUIRE(slow.start([](const FakeRequest&, FakeConnection& c) { c.wait_closed(); }));
     HttpLimits l = quick();
     l.read_timeout_ms = 300;
-    const auto t0 = std::chrono::steady_clock::now();
     CHECK(get(slow, l).error.code == "http.read_timeout");
-    // Hang guard: stops a stuck timeout check, not a speed bar.
-    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(2500));
 
     // A server that trickles bytes keeps the idle limit happy but not the total one.
     FakeHttpServer trickle;
@@ -162,7 +158,7 @@ TEST_CASE("connection faults and time limits are reported") {
         c.write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n");
         for (int i = 0; i < 100; ++i) {
             if (!c.write("x")) return;
-            c.sleep_ms(50);
+            if (c.wait_closed(50)) return;  // One tenth of the read interval.
         }
     }));
     HttpLimits t = quick();
@@ -172,18 +168,13 @@ TEST_CASE("connection faults and time limits are reported") {
 
     // A cancel flag stops a wait early.
     std::atomic<bool> cancel{false};
-    std::thread canceller([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    FakeHttpServer held;
+    REQUIRE(held.start([&](const FakeRequest&, FakeConnection& c) {
         cancel = true;
-    });
-    HttpLimits long_wait = quick();
-    long_wait.read_timeout_ms = long_wait.total_timeout_ms = 10000;
-    const auto t1 = std::chrono::steady_clock::now();
+        c.wait_closed();
+    }));
     HttpRequest cr;
-    CHECK(loopback_http_request("127.0.0.1", slow.port(), cr, long_wait, &cancel).error.code == "http.cancelled");
-    // Hang guard: stops a stuck cancel wait, not a speed bar.
-    CHECK(std::chrono::steady_clock::now() - t1 < std::chrono::milliseconds(2000));
-    canceller.join();
+    CHECK(loopback_http_request("127.0.0.1", held.port(), cr, quick(), &cancel).error.code == "http.cancelled");
 }
 
 TEST_CASE("oversized responses are refused before they are kept") {

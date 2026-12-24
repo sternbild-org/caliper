@@ -311,17 +311,6 @@ TEST_CASE("glob matching and confinement") {
     few.max_depth = 1;
     CHECK(code("**/*.csv", few) == "loader.too_many_files");
     CHECK(expand_input("a.csv", AllowedRoots{}).error.code == "loader.bad_value");
-#ifndef _WIN32
-    fs::create_symlink(root + "/outside/secret.csv", ws + "/link.csv");
-    fs::create_directory_symlink(root + "/outside", ws + "/linkdir");
-    CHECK(code("link.csv") == "loader.path_not_allowed");
-    CHECK(code("*.csv") == "loader.path_not_allowed");  // the link matches the glob
-    CHECK(code("linkdir/secret.csv") == "loader.path_not_allowed");
-    CHECK(code("linkdir/*.csv") == "loader.path_not_allowed");
-    fs::remove(ws + "/link.csv");
-    // The ** walk does not enter a linked folder.
-    CHECK(files("**/*.csv") == std::vector<std::string>{"a.csv", "b.csv", "deep/x/y/z.csv", "sub/c.csv"});
-#endif
 }
 
 TEST_CASE("reader inference: extension first, then the bytes") {

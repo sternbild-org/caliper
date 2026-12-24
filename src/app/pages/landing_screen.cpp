@@ -58,15 +58,9 @@
 #include <utility>
 #include <vector>
 
-#if defined(__APPLE__)
-  #include <sys/sysctl.h>
-#elif defined(_WIN32)
-  #define WIN32_LEAN_AND_MEAN
-  #define NOMINMAX
-  #include <windows.h>
-#elif defined(__linux__)
-  #include <sys/sysinfo.h>
-#endif
+#include "app/platform/shortcuts.h"
+#include "protocol/platform/process.h"
+#include "protocol/base/machine_budget.h"
 
 namespace {
 
@@ -77,15 +71,7 @@ using caliper_host::InstrumentLoader;
 using caliper_host::InstrumentStatus;
 namespace col = sternbild::col;
 namespace metric = sternbild::metric;
-#ifdef __APPLE__
-constexpr const char* kOpenProjectKey = "F2";
-constexpr const char* kAttachSessionKey = "F4";
-constexpr const char* kLivePageKey = "F5";
-#else
-constexpr const char* kOpenProjectKey = "";
-constexpr const char* kAttachSessionKey = "";
-constexpr const char* kLivePageKey = "";
-#endif
+using namespace caliper_host::shortcuts;
 namespace font_size = sternbild::font_size;
 namespace tokens = sternbild::tokens;
 
@@ -96,20 +82,8 @@ namespace tokens = sternbild::tokens;
 // in. Even on macOS a symbol is only used when the mono face (the face
 // application uses for icons) carries it, in case Apple Symbols was absent.
 // Strings are UTF-8 byte escapes so no compiler code page can mangle them.
-struct KeyCap {
-    const char* symbol;   // UTF-8
-    const char* ascii;
-    ImWchar probe;        // codepoint of `symbol` to test; 0 = plain ASCII
-};
 constexpr KeyCap kKeyUp      = {"\xe2\x86\x91", "Up Arrow", 0x2191};
 constexpr KeyCap kKeyDown    = {"\xe2\x86\x93", "Down Arrow", 0x2193};
-#ifdef __APPLE__
-constexpr KeyCap kKeyCommand = {"\xe2\x8c\x98K", "Cmd K", 0x2318};             // ⌘K
-constexpr KeyCap kKeyAgent   = {"\xe2\x8c\x98,", "Cmd ,", 0x2318};             // ⌘,
-#else
-constexpr KeyCap kKeyCommand = {"Ctrl K", "Ctrl K", 0};
-constexpr KeyCap kKeyAgent   = {"Ctrl ,", "Ctrl ,", 0};
-#endif
 constexpr KeyCap kKeyEscape  = {"Esc", "Esc", 0};
 // The command-line prompt (teal light, as the site draws its carets), not a
 // key, but kept here with the other glyphs.
@@ -345,26 +319,6 @@ void empty_row(const char* text) {
     ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
 }
 
-// Total physical memory in bytes, 0 when the platform will not say.
-uint64_t physical_memory_bytes() {
-#if defined(__APPLE__)
-    uint64_t bytes = 0;
-    size_t len = sizeof bytes;
-    if (sysctlbyname("hw.memsize", &bytes, &len, nullptr, 0) == 0) return bytes;
-    return 0;
-#elif defined(_WIN32)
-    MEMORYSTATUSEX st{};
-    st.dwLength = sizeof st;
-    if (GlobalMemoryStatusEx(&st)) return (uint64_t)st.ullTotalPhys;
-    return 0;
-#elif defined(__linux__)
-    struct sysinfo si {};
-    if (sysinfo(&si) == 0) return (uint64_t)si.totalram * si.mem_unit;
-    return 0;
-#else
-    return 0;
-#endif
-}
 
 std::string gigabytes(uint64_t bytes) {
     char buf[32];
@@ -549,11 +503,7 @@ void clipped_text(const char* text, ImFont* face, float size, ImU32 colour, floa
 // A folder as the start screen shows it: the home folder written "~", as VS
 // Code's recent list does.
 std::string tilde(const std::string& path) {
-#ifdef _WIN32
-    const char* home = std::getenv("USERPROFILE");
-#else
-    const char* home = std::getenv("HOME");
-#endif
+    const char* home = std::getenv(caliper::platform::home_variable());
     if (!home || !*home) return path;
     const std::string h = std::filesystem::path(home).lexically_normal().string();
     if (path == h) return "~";
@@ -717,11 +667,7 @@ std::string LandingScreen::dialog_start() const {
         const fs::path parent = fs::path(row.path).parent_path();
         if (!parent.empty() && fs::is_directory(parent, ec)) return parent.string();
     }
-#ifdef _WIN32
-    const char* home = std::getenv("USERPROFILE");
-#else
-    const char* home = std::getenv("HOME");
-#endif
+    const char* home = std::getenv(caliper::platform::home_variable());
     return home && *home ? std::string(home) : std::string(".");
 }
 
@@ -807,10 +753,8 @@ void LandingScreen::draw(const Context& ctx) {
     has_live_ = ctx.live && ctx.show_live;
     if (has_live_) live_ = *ctx.live;
     show_live_ = ctx.show_live;
-#ifdef __APPLE__
-    // F5 invokes the macOS View menu's Live Page command.
-    if (has_live_ && ImGui::IsKeyPressed(ImGuiKey_F5, false) && !any_popup_open()) pending_show_live_ = true;
-#endif
+    if (*kLivePageKey && has_live_ && ImGui::IsKeyPressed(ImGuiKey_F5, false) && !any_popup_open())
+        pending_show_live_ = true;
     draw_command_bar(ctx.running_jobs);
     draw_status_bar(ctx);
     // The jobs tray's progress bars are state: teal on this screen.
@@ -831,11 +775,9 @@ void LandingScreen::draw(const Context& ctx) {
     keep_selections(ctx);
 
     const bool popup = any_popup_open();
-#ifdef __APPLE__
-    // F2 and F4 invoke the macOS File menu commands.
-    if (ctx.open_project_folder && ImGui::IsKeyPressed(ImGuiKey_F2, false) && !popup) open_dialog_ = true;
-    if (ctx.sessions && ctx.attach && ImGui::IsKeyPressed(ImGuiKey_F4, false) && !popup) open_sessions_ = true;
-#endif
+    // Only shortcuts registered in the native menu can open a dialog.
+    if (*kOpenProjectKey && ctx.open_project_folder && ImGui::IsKeyPressed(ImGuiKey_F2, false) && !popup) open_dialog_ = true;
+    if (*kAttachSessionKey && ctx.sessions && ctx.attach && ImGui::IsKeyPressed(ImGuiKey_F4, false) && !popup) open_sessions_ = true;
 
     // The shown list takes the arrows, and Enter while no field has the keys
     // (a field reads its own Enter). The keys are claimed so ImGui's nav
@@ -1092,11 +1034,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(4);
     remember_item("command:search");
-#ifdef __APPLE__
-    sternbild::item_help("\xe2\x8c\x98" "F");
-#else
-    sternbild::item_help("Ctrl F");
-#endif
+    sternbild::item_help(kFindKey);
     {
         const ImVec2 mn = ImGui::GetItemRectMin();
         const ImVec2 mx = ImGui::GetItemRectMax();
@@ -2880,7 +2818,7 @@ void draw_host_status_items(const char* renderer_name) {
 // twice.
 void LandingScreen::draw_status_bar(const Context& ctx) {
     const auto& dev = caliper_host::device_info();
-    static const uint64_t total_memory = physical_memory_bytes();
+    static const uint64_t total_memory = caliper_host::machine_budget_detail::physical_memory_bytes();
 
     sternbild::status_bar_begin();
     // The newest event at the bar's left, in the room that the facts, placed

@@ -1,7 +1,10 @@
+#include <core/commands/command_table.h>
 #include <core/commands/journal.h>
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
 
+#include "core/commands/platform/command_files.h"
+#include "core/platform/file_time.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <algorithm>
@@ -39,14 +42,7 @@ std::string from_path(const fs::path& p) {
 #endif
 }
 
-std::FILE* open_file(const fs::path& p, const char* mode) {
-#ifdef _WIN32
-    std::wstring wmode(mode, mode + std::strlen(mode));
-    return _wfopen(p.c_str(), wmode.c_str());
-#else
-    return std::fopen(p.c_str(), mode);
-#endif
-}
+using command_files::open_file;
 
 bool secret_key(const std::string& key) {
     std::string k = key;
@@ -172,12 +168,7 @@ std::string command_utc_timestamp(std::chrono::system_clock::time_point time) {
         millis += 1000;
         secs -= 1;
     }
-    std::tm tm{};
-#ifdef _WIN32
-    gmtime_s(&tm, &secs);
-#else
-    gmtime_r(&secs, &tm);
-#endif
+    const std::tm tm = caliper::platform::utc_time(secs);
     char buf[40];
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1,
                   tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, millis);
@@ -255,7 +246,8 @@ JournalEventParse journal_event_from_json(const json& v) {
     if (!origin) return fail("origin is ui, builder, agent, mcp or api.", "origin");
     e.origin = *origin;
     if (!v["name"].is_string()) return fail("name is a string.", "name");
-    e.name = v["name"].get<std::string>();
+    // A journal written before a rename names the command by its former name, and the replay reads names.
+    e.name = std::string(current_command_name(v["name"].get_ref<const std::string&>()));
     if (!v["args"].is_object()) return fail("args is an object.", "args");
     if (measure_command_value(v["args"])) return fail("args is nested too deeply or too large.", "args");
     e.args = v["args"];

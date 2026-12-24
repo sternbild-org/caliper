@@ -6,7 +6,6 @@
 #include "app/alive/heartbeat.h"
 #include "app/alive/load_log.h"
 #include "app/alive/reason_line.h"
-#include "app/alive/run_sparkline.h"
 #include "app/alive/tab_activity.h"
 
 #include <imgui.h>
@@ -54,20 +53,16 @@ ImRect draw_instrument_tab_item(const char* id,
                                 const TabMark& mark,
                                 bool* clicked = nullptr);
 
-// 4. Run sparkline: 1 px framed deep plot well with gold polyline broken across
-//    NaN gaps, terminal point marker, tabular readout, and hover tooltip.
-ImRect draw_run_sparkline(const SparklineModel& model, ImVec2 plot_size = ImVec2(96.0f, 18.0f));
-
-// 5. Agent presence: 1 px square-cornered status plate when kind != none, colored
+// 4. Agent presence: 1 px square-cornered status plate when kind != none, colored
 //    by activity role without decorative animation.
 ImRect draw_agent_presence(const AgentPresenceSnapshot& presence);
 
-// 6. Connection pill: 1 px square-cornered route plate showing device, backend,
+// 5. Connection pill: 1 px square-cornered route plate showing device, backend,
 //    and route state ("Mac · Metal · local", "GB10 · CUDA · live",
 //    "GB10 · CUDA · reconnecting…", "Mac · Metal · starting").
 ImRect draw_connection_pill(const ConnectionPillModel& pill);
 
-// 7. Launch log: single-line launch summary bar with name-only "Details" button.
+// 6. Launch log: single-line launch summary bar with name-only "Details" button.
 //    Reserves only the 1-line bar height; when Details is open, renders the 5-stage
 //    table as a floating top-z-order drop-down over the views without moving them.
 ImRect draw_launch_log(LaunchLog& log,
@@ -85,7 +80,7 @@ ImRect draw_launch_log_overlay(const ImRect& work_area,
                                ImRect* out_details_btn = nullptr,
                                ImRect* out_close_btn = nullptr);
 
-// 8. View loading cover: covers view_rect with a 1 px framed teal loading bar
+// 7. View loading cover: covers view_rect with a 1 px framed teal loading bar
 //    (determinate from real counts when gate.progress_01 is set, indeterminate
 //    sliding shuttle when unset) and one single reason line underneath while
 //    gate.covered is true; draws nothing once ready so the view appears all at once.

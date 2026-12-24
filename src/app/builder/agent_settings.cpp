@@ -28,11 +28,6 @@
 #include <sstream>
 #include <string>
 
-#ifndef _WIN32
-#include <csignal>
-#include <sys/types.h>
-#endif
-
 namespace caliper_host {
 
 using nlohmann::json;

@@ -8,6 +8,7 @@
 // snapshot (read, transforms, cache store), a resolve with nothing new (the
 // cached result), the generation probe, and the two transforms alone. Not a
 // test: run it by hand on a quiet machine, with the load average beside it.
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/catalog_providers/catalog_providers.h"
 
 #include <caliper/live.h>
@@ -76,7 +77,7 @@ void bench(const std::filesystem::path& root, std::vector<int64_t> shape, int re
     for (std::size_t i = 0; i < shape.size(); ++i) label += (i ? "x" : "") + std::to_string(shape[i]);
     const std::filesystem::path ws = root / ("ws-" + label);
     std::filesystem::remove_all(ws);
-    auto opened = Session::open(ws.string());
+    auto opened = Session::open(caliper_ui::luau_checks(), ws.string());
     if (!opened.error.ok()) {
         std::printf("open failed: %s\n", opened.error.message.c_str());
         return;

@@ -2,6 +2,7 @@
 // Saved camera matrices keep each fixture fixed. The CPU operator reference checks
 // derived cells, and the entity model checks the fields of each selected item.
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "../../support/gpu_skip.h"
 
@@ -614,7 +615,14 @@ struct DeriveDecl {
     std::vector<caliper_producer_param> params;
     std::vector<const char*> param_types;
 
+    double time_ms;
+    std::uint64_t memory_bytes;
+
     DeriveDecl(const cs::Piece& piece, std::uint32_t height, std::uint32_t values) {
+        REQUIRE(piece.derive);
+        // The producer ABI uses zero for no time limit. GPU Programs specifies 64 MiB by default.
+        time_ms = piece.derive->time_ms.value_or(0.0);
+        memory_bytes = std::uint64_t(piece.derive->memory_mb.value_or(64)) << 20;
         const cp::Resolved resolved = cp::resolve_imports(piece);
         REQUIRE(resolved.verdict.ok());
         wgsl = resolved.files.at("derive.wgsl");
@@ -658,8 +666,8 @@ struct DeriveDecl {
         d.params = params.data();
         d.param_types = param_types.data();
         d.param_count = params.size();
-        d.time_limit_ms = 50.0;
-        d.memory_limit_bytes = 64ull << 20;
+        d.time_limit_ms = time_ms;
+        d.memory_limit_bytes = memory_bytes;
         return d;
     }
 };
@@ -694,7 +702,7 @@ TEST_CASE("surface_match: surface@1 passes piece.check, its manifest and web lim
     CHECK(layout.stride == 32);
     CHECK(piece.resources.at(0).count == 262144u);
     CHECK(std::uint64_t(piece.resources.at(0).count) * layout.stride <= cs::piece_limits::kPublishedResourceBytesMax);
-    const nlohmann::json check = caliper_builder::check_piece_json(cs::to_json(piece), false, nullptr);
+    const nlohmann::json check = caliper_builder::check_piece_json(caliper_ui::luau_checks(), cs::to_json(piece), false, nullptr);
     CHECK_MESSAGE(check.value("ok", false), check["messages"].dump());
     CHECK(check["hash"] == piece.hash);
     MESSAGE("piece.check: ", check["passes"].size(), " passes, ", check["messages"].dump());

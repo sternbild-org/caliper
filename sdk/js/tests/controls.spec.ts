@@ -10,13 +10,9 @@ import { expect, test } from '@playwright/test';
 import { MSG } from '../protocol/messages.js';
 import { open, panel, panelState, param, second, state } from './pages.js';
 import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
-import { drawn, roundTrip, shotPath, snapshotsPass } from '../../../tests/support/browser/util.js';
+import { drawn, shotPath, snapshotsPass } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
-
-// Two pages of WebAssembly views on the software adapter are slow to start
-// while other tests run.
-test.beforeEach(({}, info) => test.slow(info.project.name === 'swiftshader'));
 
 test.describe('run controls and the controls panel', () => {
   let prod: Producer;
@@ -27,18 +23,18 @@ test.describe('run controls and the controls panel', () => {
     await open(page, prod.url, 6);
     const other = await second(browser, prod.url, ['embedding']);
     try {
-      await roundTrip(panel(page)).toBeVisible();
-      await roundTrip.poll(async () => (await state(page, 'loss')).run).toBe('running');
+      await expect(panel(page)).toBeVisible();
+      await expect.poll(async () => (await state(page, 'loss')).run).toBe('running');
       const run = panel(page).locator('.run');
-      await roundTrip(run.locator('.badge')).toHaveText('running');
+      await expect(run.locator('.badge')).toHaveText('running');
       await run.locator('.run-toggle').click();
-      await roundTrip.poll(async () => (await panelState(page)).controls?.run.state).toBe('paused');
+      await expect.poll(async () => (await panelState(page)).controls?.run.state).toBe('paused');
       const at = (await panelState(page)).controls!.run.step!;
-      await roundTrip(run.locator('.badge')).toHaveText(`paused at ${at}`);
-      await roundTrip(run.locator('.run-toggle')).toHaveText('Resume');
+      await expect(run.locator('.badge')).toHaveText(`paused at ${at}`);
+      await expect(run.locator('.run-toggle')).toHaveText('Resume');
       // The other page and every header agree.
-      await roundTrip.poll(async () => (await state(other.page, 'embedding')).run).toBe(`paused at ${at}`);
-      await roundTrip.poll(async () => (await state(page, 'attention')).run).toBe(`paused at ${at}`);
+      await expect.poll(async () => (await state(other.page, 'embedding')).run).toBe(`paused at ${at}`);
+      await expect.poll(async () => (await state(page, 'attention')).run).toBe(`paused at ${at}`);
       // Held: the step stays while the other page receives five more snapshots,
       // one each 50 ms, the time of a training step.
       await snapshotsPass(other.page, 'caliper-view[view="embedding"]', 5);
@@ -46,15 +42,15 @@ test.describe('run controls and the controls panel', () => {
       await drawn(page);
       await page.screenshot({ path: shotPath(info, 'controls-paused'), fullPage: false });
       await run.locator('.run-step').click();
-      await roundTrip.poll(async () => (await panelState(page)).controls?.run.step).toBe(at + 1);
+      await expect.poll(async () => (await panelState(page)).controls?.run.step).toBe(at + 1);
       expect((await panelState(page)).controls!.run.state).toBe('paused');
       // The element's methods do the same, and resolve with the reply.
       const reply = await page.evaluate(() => (document.querySelector('caliper-view[view="loss"]') as HTMLElement & { step(n: number): Promise<unknown> }).step(3));
       expect(reply).toMatchObject({ type: 'control_reply', op: 'step', status: 'ok' });
-      await roundTrip.poll(async () => (await panelState(page)).controls?.run.step).toBe(at + 4);
+      await expect.poll(async () => (await panelState(page)).controls?.run.step).toBe(at + 4);
       await other.page.locator('caliper-controls .run-toggle').click();
-      await roundTrip.poll(async () => (await panelState(page)).controls?.run.state).toBe('running');
-      await roundTrip.poll(async () => (await state(page, 'loss')).run).toBe('running');
+      await expect.poll(async () => (await panelState(page)).controls?.run.state).toBe('running');
+      await expect.poll(async () => (await state(page, 'loss')).run).toBe('running');
       expect(prod.controls.map((c) => c.op)).toEqual(['pause', 'step', 'step', 'resume']);
     } finally {
       await other.close();
@@ -71,8 +67,8 @@ test.describe('run controls and the controls panel', () => {
       }
     });
     await open(page, prod.url, 6);
-    await roundTrip(panel(page)).toBeVisible();
-    await roundTrip.poll(async () => page.evaluate(() =>
+    await expect(panel(page)).toBeVisible();
+    await expect.poll(async () => page.evaluate(() =>
       (window as unknown as { __controlsChangeEvents: { type: string; detail: unknown }[] }).__controlsChangeEvents.length,
     )).toBeGreaterThan(0);
     const events = await page.evaluate(() =>
@@ -96,12 +92,12 @@ test.describe('run controls and the controls panel', () => {
     const loss = page.locator('caliper-view[view="loss"]');
     await expect(loss.locator('.run-toggle')).toBeHidden();
     await loss.evaluate((el) => el.setAttribute('run-controls', ''));
-    await roundTrip(loss.locator('.run-toggle')).toHaveText('Pause');
+    await expect(loss.locator('.run-toggle')).toHaveText('Pause');
     await loss.locator('.run-toggle').click();
-    await roundTrip.poll(async () => (await state(page, 'loss')).run ?? '').toMatch(/^paused at \d+$/);
-    await roundTrip(loss.locator('.run-toggle')).toHaveText('Resume');
+    await expect.poll(async () => (await state(page, 'loss')).run ?? '').toMatch(/^paused at \d+$/);
+    await expect(loss.locator('.run-toggle')).toHaveText('Resume');
     await loss.locator('.run-toggle').click();
-    await roundTrip.poll(async () => (await state(page, 'loss')).run).toBe('running');
+    await expect.poll(async () => (await state(page, 'loss')).run).toBe('running');
   });
 
   test('parameters show as a slider, a field, a toggle and a menu; a change shows pending, then applied, on every page', async ({ page, browser }, info) => {
@@ -110,40 +106,40 @@ test.describe('run controls and the controls panel', () => {
     const other = await second(browser, prod.url, ['embedding']);
     try {
       const p = panel(page);
-      await roundTrip(p.locator('input[type="range"][data-param="lr"]')).toBeVisible();
-      await roundTrip(p.locator('input[type="number"][data-param="lr"]')).toHaveValue('0.001');
-      await roundTrip(p.locator('input[type="range"][data-param="batch"]')).toBeVisible();
-      await roundTrip(p.locator('button[data-param="augment"]')).toHaveText('on');
-      await roundTrip(p.locator('select[data-param="optimizer"]')).toHaveValue('adam');
+      await expect(p.locator('input[type="range"][data-param="lr"]')).toBeVisible();
+      await expect(p.locator('input[type="number"][data-param="lr"]')).toHaveValue('0.001');
+      await expect(p.locator('input[type="range"][data-param="batch"]')).toBeVisible();
+      await expect(p.locator('button[data-param="augment"]')).toHaveText('on');
+      await expect(p.locator('select[data-param="optimizer"]')).toHaveValue('adam');
       // Running, a change waits for the script's next checkpoint (a step takes
       // 3 s here): both pages show it pending. Set right after a step.
       const steps = (await state(page, 'loss')).info;
-      await roundTrip.poll(async () => (await state(page, 'loss')).info).not.toBe(steps);
+      await expect.poll(async () => (await state(page, 'loss')).info).not.toBe(steps);
       await p.locator('input[type="number"][data-param="lr"]').fill('0.02');
       await p.locator('input[type="number"][data-param="lr"]').press('Enter');
-      await roundTrip.poll(async () => (await param(page, 'lr'))?.pending).toBe(0.02);
-      await roundTrip.poll(async () => (await param(other.page, 'lr'))?.pending).toBe(0.02);
-      await roundTrip(other.page.locator('caliper-controls input[type="number"][data-param="lr"]')).toHaveValue('0.02');
-      await roundTrip(other.page.locator('caliper-controls .note').first()).toHaveText('at the next step');
+      await expect.poll(async () => (await param(page, 'lr'))?.pending).toBe(0.02);
+      await expect.poll(async () => (await param(other.page, 'lr'))?.pending).toBe(0.02);
+      await expect(other.page.locator('caliper-controls input[type="number"][data-param="lr"]')).toHaveValue('0.02');
+      await expect(other.page.locator('caliper-controls .note').first()).toHaveText('at the next step');
       await page.screenshot({ path: shotPath(info, 'controls-pending') });
       // The next checkpoint applies it.
-      await roundTrip.poll(async () => (await param(other.page, 'lr'))?.value).toBe(0.02);
+      await expect.poll(async () => (await param(other.page, 'lr'))?.value).toBe(0.02);
       expect((await param(other.page, 'lr'))?.pending).toBeUndefined();
-      await roundTrip(other.page.locator('caliper-controls .note').first()).toHaveText('');
+      await expect(other.page.locator('caliper-controls .note').first()).toHaveText('');
       // Paused, a change applies in the checkpoint the run waits in. The other
       // controls, from the other page; a value out of range is clamped.
       await p.locator('.run-toggle').click();
-      await roundTrip.poll(async () => (await panelState(page)).controls?.run.state).toBe('paused');
+      await expect.poll(async () => (await panelState(page)).controls?.run.state).toBe('paused');
       const op = panel(other.page);
       const reply = await other.page.evaluate(() => (document.querySelector('caliper-controls') as HTMLElement & { setParam(n: string, v: unknown): Promise<unknown> }).setParam('batch', 1000));
       expect(reply).toMatchObject({ status: 'ok', name: 'batch', value: 512 });
       await op.locator('button[data-param="augment"]').click();
       await op.locator('select[data-param="optimizer"]').selectOption('sgd');
-      await roundTrip.poll(async () => [(await param(page, 'batch'))?.value, (await param(page, 'augment'))?.value, (await param(page, 'optimizer'))?.value])
+      await expect.poll(async () => [(await param(page, 'batch'))?.value, (await param(page, 'augment'))?.value, (await param(page, 'optimizer'))?.value])
         .toEqual([512, false, 'sgd']);
-      await roundTrip(p.locator('button[data-param="augment"]')).toHaveText('off');
-      await roundTrip(p.locator('select[data-param="optimizer"]')).toHaveValue('sgd');
-      await roundTrip(p.locator('input[type="number"][data-param="batch"]')).toHaveValue('512');
+      await expect(p.locator('button[data-param="augment"]')).toHaveText('off');
+      await expect(p.locator('select[data-param="optimizer"]')).toHaveValue('sgd');
+      await expect(p.locator('input[type="number"][data-param="batch"]')).toHaveValue('512');
       // Dragging the slider sends at most 30 sets a second and ends with the value where it stops.
       const slider = p.locator('input[type="range"][data-param="lr"]');
       const box = (await slider.boundingBox())!;
@@ -153,7 +149,7 @@ test.describe('run controls and the controls panel', () => {
       for (let k = 1; k <= 20; k++) await page.mouse.move(box.x + 4 + (box.width - 8) * k / 20, box.y + box.height / 2);
       await page.mouse.up();
       // At the right end of the range input, fromPos(SLIDER) rounds via toPrecision(6) to exact 0.1.
-      await roundTrip.poll(async () => (await param(page, 'lr'))?.value).toBe(0.1);
+      await expect.poll(async () => (await param(page, 'lr'))?.value).toBe(0.1);
       const sets = prod.controls.slice(sent).filter((c) => c.op === 'set' && c.name === 'lr');
       expect(sets.at(-1)?.value).toBe(0.1);
       await page.screenshot({ path: shotPath(info, 'controls-applied') });
@@ -184,8 +180,8 @@ test.describe('run controls and the controls panel', () => {
     });
     const btn = panel(page).locator('button[data-action="save checkpoint"]');
     await btn.click();
-    await roundTrip(panel(page).locator('.action .note')).toHaveText(/^saved step \d+$/);
-    await roundTrip(btn).toHaveAttribute('aria-busy', 'false');
+    await expect(panel(page).locator('.action .note')).toHaveText(/^saved step \d+$/);
+    await expect(btn).toHaveAttribute('aria-busy', 'false');
     const got = await replies.evaluate((r) => r.map((x) => (x as { status: string }).status));
     expect(got).toEqual(['queued', 'ok']);
     // The drawn states come in this order. A transient one may be missed on a
@@ -201,13 +197,13 @@ test.describe('run controls and the controls panel', () => {
   test('a viewer the producer refuses shows the controls but cannot use them', async ({ page }, info) => {
     prod = await startProducer(['--controls', '--read-only']);
     await open(page, prod.url, 6);
-    await roundTrip(panel(page)).toBeVisible();
+    await expect(panel(page)).toBeVisible();
     const s = await panelState(page);
     expect(s.access).toEqual({ shown: true, allowed: false, reason: 'This viewer may not control the run' });
     for (const sel of ['.run-toggle', '.run-step', 'input[data-param="lr"]', 'button[data-param="augment"]', 'select[data-param="optimizer"]', 'button[data-action="save checkpoint"]']) {
-      await roundTrip(panel(page).locator(sel).first(), sel).toBeDisabled();
+      await expect(panel(page).locator(sel).first(), sel).toBeDisabled();
     }
-    await roundTrip(panel(page).locator('.run-toggle')).toHaveAttribute('title', 'This viewer may not control the run');
+    await expect(panel(page).locator('.run-toggle')).toHaveAttribute('title', 'This viewer may not control the run');
     // The calls are refused in the page: they resolve with null and no CONTROL
     // frame leaves it (a frame's type is its bytes 8 and 9), so none reaches
     // the producer either.
@@ -236,13 +232,13 @@ test.describe('run controls and the controls panel', () => {
     prod = await startProducer(['--controls', '--no-checkpoint']);
     await open(page, prod.url, 6);
     const p = panel(page);
-    await roundTrip(p.locator('.run-toggle')).toBeDisabled();
-    await roundTrip(p.locator('.run-toggle')).toHaveAttribute('title', 'The script has no checkpoint');
+    await expect(p.locator('.run-toggle')).toBeDisabled();
+    await expect(p.locator('.run-toggle')).toHaveAttribute('title', 'The script has no checkpoint');
     expect((await state(page, 'loss')).run).toBeNull();   // no badge for the state none
     await p.locator('select[data-param="optimizer"]').selectOption('lion');
-    await roundTrip.poll(async () => (await param(page, 'optimizer'))?.value).toBe('lion');
+    await expect.poll(async () => (await param(page, 'optimizer'))?.value).toBe('lion');
     await p.locator('button[data-action="save checkpoint"]').click();
-    await roundTrip(p.locator('.action .note')).toHaveText('waits for a checkpoint');
+    await expect(p.locator('.action .note')).toHaveText('waits for a checkpoint');
   });
 
   test('a 3.0 producer still works and shows no controls', async ({ page }) => {

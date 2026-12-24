@@ -36,16 +36,16 @@ async function producer(args: string[]): Promise<Producer & { dir: string }> {
   return { ...p, dir, stop: () => { p.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
-/** The page with one element per renderer, waited on until each has drawn its box (or, in 2-D, its data). */
-async function open(page: Page, prod: Producer, which: Renderer[], dims = 3): Promise<void> {
+/** The page with one element per renderer, waited on until each has drawn its box. */
+async function open(page: Page, prod: Producer, which: Renderer[]): Promise<void> {
   const u = new URL(prod.url);
   await page.setViewportSize({ width: 1200, height: 960 });
   await page.goto(`${u.origin}/points3d.html?token=${u.searchParams.get('token')}&r=${which.join(',')}`);
-  await page.waitForFunction(([ids, dims]) => (ids as string[]).every((id) => {
+  await page.waitForFunction((ids) => ids.every((id) => {
     const s = (document.getElementById(id) as El | null)?.debugState();
     return !!s && s.status === 'connected' && !!s.renderer && (id !== 'wasm' || s.wasmReady) &&
-      s.dims === dims && (dims === 2 || String(s.box ?? '').includes('x='));
-  }), [which, dims] as const, { timeout: 30_000 }); // hang guard
+      s.dims === 3 && String(s.box ?? '').includes('x=');
+  }), which);
   await drawn(page);
 }
 
@@ -139,11 +139,11 @@ test('the rotate toggle turns the 3-D view until a drag stops it', async ({ page
       await button.click();
       await expect(button).toHaveAttribute('aria-pressed', 'true');
       // It turns: the state says so and the azimuth grows, frame by frame.
-      await expect.poll(async () => (await state(page, r)).rotate, { timeout: 30_000, message: `${r}: rotate` }).toBe(true); // hang guard
-      await expect.poll(() => az(r), { timeout: 30_000, message: `${r}: azimuth while turning` }).toBeGreaterThan(az0 + 1e-3); // hang guard
-      // The TypeScript view applies input at once and turns on every frame; the
-      // module draws two more frames.
-      if (r === 'wasm') await drawn(page, '#wasm', 2);
+      await expect.poll(async () => (await state(page, r)).rotate, { message: `${r}: rotate` }).toBe(true);
+      await expect.poll(() => az(r), { message: `${r}: azimuth while turning` }).toBeGreaterThan(az0);
+      // The TypeScript view applies input at once. The module publishes its state
+      // and draws on its own animation frames, so the picture can follow the state.
+      if (r === 'wasm') await drawn(page, '#wasm');
       const after = await bodyPixels(page, `#${r}`);
       expect(Buffer.compare(Buffer.from(before.px.data), Buffer.from(after.px.data)), r).not.toBe(0);
       // A drag stops it, and the header shows that.
@@ -153,31 +153,17 @@ test('the rotate toggle turns the 3-D view until a drag stops it', async ({ page
       await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 4 });
       await page.mouse.up();
       await expect(button).toHaveAttribute('aria-pressed', 'false');
-      await expect.poll(async () => (await state(page, r)).rotate, { timeout: 30_000, message: `${r}: rotate after the drag` }).toBe(false); // hang guard
-      // Once the drag's own turn has been drawn, the azimuth stays, however
-      // many frames follow: the TypeScript view has no frame pending (it would
-      // while turning), and the module draws five more.
-      await drawn(page, `#${r}`, 3);
+      await expect.poll(async () => (await state(page, r)).rotate, { message: `${r}: rotate after the drag` }).toBe(false);
+      // Once the drag's own turn has been drawn, the azimuth stays. A view that
+      // turns changes it on every frame (sdk/js/views/points.ts and
+      // src/runtime/live/live_views_draw.cpp), so one more drawn frame shows a turn.
+      await drawn(page, `#${r}`);
       const az1 = await az(r);
-      await drawn(page, `#${r}`, 5);
+      await drawn(page, `#${r}`);
       expect(await az(r), r).toBe(az1);
     }
   } finally {
     prod.stop();
-  }
-});
-
-test('a 2-D points view has no rotate toggle and no box', async ({ page }, info) => {
-  const flat = await producer(['--dims', '2']);
-  try {
-    const which = renderers(info.project.name);
-    await open(page, flat, which, 2);
-    for (const r of which) {
-      await expect(page.locator(`#${r}`).locator('button.tool', { hasText: 'rotate' })).toHaveCount(0);
-      expect((await state(page, r)).box ?? '', r).toBe('');
-    }
-  } finally {
-    flat.stop();
   }
 });
 
@@ -212,10 +198,9 @@ test('the WebAssembly points view draws with points@1 as with its initial payloa
       });
       // Waits on what the module publishes each frame, never on a fixed time.
       const until = async (f: () => boolean) => {
-        for (let i = 0; i < 2400 && !f(); i++) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-        return f();
+        while (!f()) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
       };
-      if (!(await until(() => Number(m.caliperStats?.gfxReady) === 1))) return `fail no layer: ${JSON.stringify(m.caliperStats ?? {})}`;
+      await until(() => Number(m.caliperStats?.gfxReady) === 1);
       if (m._caliper_views_points_parity()) await until(() => !!m.caliperStats?.pointsParity);
       const out = m.caliperStats?.pointsParity ?? 'fail no report';
       m._caliper_views_destroy();

@@ -14,6 +14,11 @@ if(APPLE)
 endif()
 
 add_executable(sending_only main.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(sending_only PRIVATE platform/local_linux.cpp)
+else()
+    target_sources(sending_only PRIVATE platform/local_other.cpp)
+endif()
 target_link_libraries(sending_only PRIVATE Caliper::Caliper)
 
 if(WIN32)

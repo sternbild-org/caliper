@@ -9,18 +9,21 @@
 //   - values(): a ValueStore with the app's states, control values and picks;
 //   - history(): a StepHistorySource with the app's cursor, kept steps, resources at the cursor and
 //     the kept values that bound texts read; it resolves no window, because the app resolves the data;
-//   - run(): a RunControl that shows the app's run state and progress and refuses every request;
+//   - run(): a RunControl that shows the app's run state, its attachment and progress, and refuses
+//     every request, because a control sends its command to the app (blueprint_live_host.h);
 //   - events(): an EventSink that keeps nothing;
 //   - pieces(): the workspace pieces that the blueprint pins, as their folders hold them.
 //
-// Local first. A pick, a state, a control's value or a cursor move that the person makes in the browser
-// applies to the mirror at once and is sent nowhere. The key it changed keeps the browser's value over
-// later snapshots, and a request reads the frame at the browser's own cursor when it overrides
-// the app cursor. A new blueprint starts the mirror over. A saved instrument that the app does not have
+// The person's own window (set_person_window()) shows the run's controls as the app shows them, and
+// the page sends their commands to the app. A viewer's page shows them as read-only.
+//
+// The browser session shares the cursor, states and picks of Caliper App.
+// A viewer keeps local edits, including a private cursor. A saved instrument that the app does not have
 // open comes with its panels' data only, as panel.data reads it. Frame thread only. Nothing here throws.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
 #include <core/session/event.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/piece_library.h>
@@ -58,6 +61,7 @@ public:
     Applied apply(const caliper_builder::PageSnapshot& snapshot, bool defer_workspace = false);
 
     const std::optional<caliper_builder::blueprint::Blueprint>& blueprint() const { return blueprint_; }
+    const caliper_builder::FrameSnapshot& frame_snapshot() const { return frame_; }
     const std::string& instrument() const { return instrument_; }
     const std::string& workspace_generation() const { return workspace_generation_; }
     bool open_in_app() const { return open_in_app_; }
@@ -71,8 +75,9 @@ public:
     // The refusals that the app's panels show, by panel, from the last frame.
     const std::map<std::string, caliper_builder::SnapshotNotice>& notices() const { return notices_; }
     // What the loading surfaces of the app's page read besides the run, from the last frame
-    // (PageFrame::load_state and load_shaders).
+    // (PageFrame::load_state, load_reason and load_shaders).
     const std::string& load_state() const { return load_state_; }
+    const std::string& load_reason() const { return load_reason_; }
     const std::optional<caliper::LoadUnits>& load_shaders() const { return load_shaders_; }
 
     BlueprintPanelSource& panels();
@@ -80,9 +85,13 @@ public:
     caliper_builder::StepHistorySource& history();
     caliper_builder::RunControl& run();
     caliper_builder::EventSink& events();
+    // Whether the page is the person's own window, which sends the commands of the run's controls to the
+    // app: then run() shows the app's control state and its reason. Else every control bound to the run
+    // shows that this page only reads. Default false.
+    void set_person_window(bool person);
     const caliper_builder::MemoryWorkspacePieces& pieces() const { return pieces_; }
 
-    // The keys that the person changed in the browser, which later snapshots leave alone.
+    // The keys of a private viewer, which later snapshots leave alone.
     const std::set<caliper_builder::InputKey>& local_keys() const { return local_; }
 
     struct Parts;
@@ -92,6 +101,7 @@ private:
     void note_local_changes();
 
     std::unique_ptr<Parts> parts_;
+    caliper_builder::FrameSnapshot frame_;
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_;
     std::string instrument_, workspace_generation_;
     bool open_in_app_ = false;
@@ -100,7 +110,7 @@ private:
     caliper_builder::ValueStore values_;
     caliper_builder::MemoryWorkspacePieces pieces_;
     std::map<std::string, caliper_builder::SnapshotNotice> notices_;
-    std::string load_state_;
+    std::string load_state_, load_reason_;
     std::optional<caliper::LoadUnits> load_shaders_;
     std::map<caliper_builder::InputKey, std::uint64_t> applied_versions_;
     std::set<caliper_builder::InputKey> local_;

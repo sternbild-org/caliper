@@ -38,13 +38,17 @@ struct Event {
     std::shared_ptr<const CommandOwner> owner;
 };
 
-// The event in the command table's form: seq, time, kind, panel, view and
-// origin (null for an empty panel or view), then the kind's fields. An event
-// with an owner gives the answer of its command, `result` or `code`, `reason`
-// and `where`, only to a reader that the owner allows. Every other reader,
-// and a call without a reader, gets the event without the answer, and its
-// `label` is the name of the command without an argument.
-nlohmann::json event_json(const Event& event, const CommandInvocation* reader = nullptr);
+// The public fields of one event. A command label reveals no arguments.
+nlohmann::json event_json(const Event& event);
+
+// The owner can also read the label and failure details. A successful
+// answer remains a shared reference until the transport needs its text.
+struct EventReply {
+    nlohmann::json header;
+    std::shared_ptr<const CommandResult> answer;
+};
+
+EventReply event_reply(const Event& event, const CommandInvocation* reader);
 
 // Where producers push events: the session's ring, or a test's recorder.
 class EventSink {
