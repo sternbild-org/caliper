@@ -16,6 +16,7 @@
 #include <set>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace {
 using namespace caliper_host::stroke;
@@ -151,11 +152,15 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     CHECK(accepts("dense_layer_response", 4));
     CHECK(accepts("dense_layer_response", 5));
     CHECK_FALSE(accepts("dense_layer_response", 6));
+    CHECK_FALSE(accepts("stroke_evidence", 2));
+    CHECK(accepts("stroke_evidence", 3));
+    CHECK(accepts("stroke_evidence", 4));
+    CHECK_FALSE(accepts("stroke_evidence", 5));
     auto mixed = bp;
-    --mixed.programs.back().piece->version;
+    const auto evidence_version = std::exchange(mixed.programs.back().piece->version, 2);
     CHECK_FALSE(Bindings::from(mixed));
     for (auto& panel : mixed.panels) panel.bind.erase("eval_reply_legacy");
-    ++mixed.programs.back().piece->version;
+    mixed.programs.back().piece->version = evidence_version;
     CHECK_FALSE(Bindings::from(mixed));
     cb::StepHistory raw;
     raw.configure(bp);

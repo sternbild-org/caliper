@@ -7200,7 +7200,7 @@ caliper_ui::UiTensorData scores_reply_for(
 
 TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on a held cursor") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/3/ui.luau";
+        / "examples/mnist/pieces/stroke_evidence/4/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct EvidenceBackend final : RecordingBackend {
@@ -7310,6 +7310,62 @@ TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on 
     CHECK(frame().commands.empty());
     CHECK(backend.map.empty());
     CHECK(shows("No result at this step"));
+}
+
+TEST_CASE("ui_piece: the head of Stroke Evidence shows the probability and the step at each panel width") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/stroke_evidence/4/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct HeadBackend final : RecordingBackend {
+        struct Text { std::string text; float left, top, right, bottom; };
+        float width = 0, head_w = 0, head_h = 0;
+        std::vector<Text> texts;
+        bool in_head = false;
+        std::pair<float, float> avail_size() override { return {width, 500.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            in_head = id == "header";
+            if (in_head) head_w = w, head_h = h;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            if (!in_head) return true;
+            const auto [w, h] = canvas_text_size(text, opts);
+            const Text at{std::string(text), x - w * opts.align_x, y - h * opts.align_y,
+                          x + w * (1 - opts.align_x), y + h * (1 - opts.align_y)};
+            CHECK_MESSAGE((at.left >= 0 && at.top >= 0 && at.right <= std::min(head_w, width) && at.bottom <= head_h), text);
+            for (const auto& other : texts)
+                CHECK_MESSAGE((at.right <= other.left || other.right <= at.left ||
+                               at.bottom <= other.top || other.bottom <= at.top), other.text << " and " << text);
+            texts.push_back(at);
+            return true;
+        }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.states = {{"target_class", 7}};
+    std::vector<double> full(795, 0.0);
+    full[785 + 7] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", std::move(full)};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 400);
+    caliper_ui::UiCommandCall scores;
+    scores.args = {{"tag", 5}, {"expand", {{"occlude", {{"size", 6}}}}}};
+    input.tensors["eval_reply"] = scores_reply_for(scores, 400, 7, 1);
+    set_evaluation_id(input, "eval_reply", std::string(32, 'b'), std::string(32, 'a'), 400);
+    for (const float width : {120.0f, 190.0f, 220.0f, 480.0f}) {
+        CAPTURE(width);
+        backend.width = width;
+        backend.texts.clear();
+        ++input.frame;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        // The narrowest head shows the step without the size of the square, which the selector above it shows.
+        const bool short_texts = width < 130;
+        for (const char* text : {"7   100.0%", short_texts ? "Step 400" : "Step 400   6 px",
+                                 short_texts ? "Target 7" : "Target 7 pinned"})
+            CHECK_MESSAGE(std::any_of(backend.texts.begin(), backend.texts.end(),
+                                      [&](const auto& shown) { return shown.text == text; }), text);
+    }
 }
 
 TEST_CASE("ui_piece: the published pen takes both buttons before a private frame can run") {
@@ -7737,7 +7793,7 @@ TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Cle
 
 TEST_CASE("ui_piece: Stroke Evidence clamps colour-bar labels inside scale canvas at 1 px") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/3/ui.luau";
+        / "examples/mnist/pieces/stroke_evidence/4/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
 
@@ -7948,7 +8004,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // Stroke Evidence.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/3/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/4/ui.luau")), vm.diagnostic().message);
         struct EvBackend final : RecordingBackend {
             std::vector<std::string> labels;
             void canvas_text(float, float, std::string_view t, std::uint32_t, bool) override { labels.emplace_back(t); }

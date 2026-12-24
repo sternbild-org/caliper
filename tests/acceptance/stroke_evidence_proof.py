@@ -466,7 +466,7 @@ def map_pixels(image, frame, name, rect, values, columns, rows, side, palette="m
 
 
 def evidence_pixels(image, frame, square, values, digit):
-    # stroke_evidence/3 normalizes the selected column *after* exponentiation.
+    # stroke_evidence/4 normalizes the selected column *after* exponentiation.
     # The flat case is the top of Viridis, even when the probability is low.
     low, high = min(values), max(values)
     span = high - low
