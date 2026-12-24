@@ -56,8 +56,7 @@ async function openProgramPage(
   page: Page, instrument: string, reply: (args: Json) => Json | Promise<Json>, width: number, height: number,
   command?: MockApp['command'],
 ): Promise<MockApp> {
-  // The page of the person follows the open instrument and names none.
-  const app: MockApp = { snapshots: { [command ? '' : instrument]: reply }, requests: [], session: Boolean(command), command };
+  const app: MockApp = { snapshots: { [instrument]: reply }, requests: [], session: Boolean(command), command };
   await mockApp(page, app, WASM);
   await page.setViewportSize({ width, height });
   await openBlueprint(page, instrument);
@@ -591,7 +590,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     return unchangedParts(answer, args);
   };
   let answer = (args: Json) => reply('a', 'accepted', false, args);
-  await mockApp(page, { session: true, snapshots: { '': (args) => answer(args) }, requests: [] });
+  await mockApp(page, { session: true, snapshots: { [INSTRUMENT_ID]: (args) => answer(args) }, requests: [] });
   await openBlueprint(page, INSTRUMENT_ID);
   const active = async (version: string) => {
     await page.waitForFunction((wanted) => {

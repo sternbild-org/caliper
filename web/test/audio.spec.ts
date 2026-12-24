@@ -271,7 +271,7 @@ async function mockAudioApp(
 
   const { person } = opts;
   await mockApp(page, { requests: [], session: Boolean(person), command: person?.command, snapshots: {
-    [person ? '' : opts.instrumentId]: async (args: Json) => {
+    [opts.instrumentId]: async (args: Json) => {
       await opts.beforeReply?.(args);
       const first = availableSteps[0];
       const latest = availableSteps[availableSteps.length - 1];
@@ -607,7 +607,7 @@ end }
     // The page asked for no other clip, and the reply for the held step keeps the sound too.
     expect(harness.audioRequests.map((r) => r.step)).toEqual(['1']);
     if (owner === 'the person') {
-      expect(sent).toEqual([{ step: 1, playing: false }]);
+      expect(sent).toEqual([{ step: 1, playing: false, instrument: 'audio_next_step' }]);
       answer();
     }
     (await next())();

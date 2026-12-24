@@ -165,6 +165,16 @@ inline bool is_run_control(std::string_view name) {
     return name == "run.pause" || name == "run.action" || name == "run.set_param";
 }
 
+// Whether the command takes the argument `instrument`, and without it acts on the open blueprint of the app window. A
+// window that shows another instrument names its own one. The browser page has no command table to read this from.
+inline bool takes_instrument(std::string_view name) {
+    for (const std::string_view command :
+         {"annotation.pick", "blueprint.get", "control.set", "cursor.get", "cursor.set", "cursor.step", "page.snapshot",
+          "panel.data", "run.eval", "selection.get", "selection.input", "selection.set", "state.get", "state.set"})
+        if (name == command) return true;
+    return false;
+}
+
 struct CommandInvocation {
     std::string id;  // empty: the registry assigns "c-<n>"
     std::string name;

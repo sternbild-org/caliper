@@ -109,6 +109,11 @@ TEST_CASE("every schema is closed, lists its required properties and describes e
     CHECK(cb::check_closed_command_schema(get->result, "result").where == "result.json");
 }
 
+TEST_CASE("takes_instrument() names the commands that have the argument instrument") {
+    for (const auto& d : cb::command_table())
+        CHECK_MESSAGE(cb::takes_instrument(d.name) == d.args.at("properties").contains("instrument"), d.name);
+}
+
 TEST_CASE("every command has a unique one-sentence brief within the length limit") {
     std::set<std::string> briefs;
     for (const auto& d : cb::command_table()) {

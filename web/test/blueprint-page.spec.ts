@@ -308,7 +308,7 @@ test.describe('WebGPU Instrument Page', () => {
           const args = req.postDataJSON() as Json;
           const headers = req.headers();
           app.requests.push({ name: 'page.snapshot', args, headers });
-          if (req.method() !== 'POST' || sessionRequests.length !== 1 || args.instrument !== undefined ||
+          if (req.method() !== 'POST' || sessionRequests.length !== 1 || args.instrument !== instrument ||
               headers.authorization !== `Bearer ${sessionToken}` || headers['x-caliper-origin'] !== 'ui') {
             return route.fulfill({ status: 401 });
           }
@@ -556,6 +556,32 @@ test.describe('WebGPU Instrument Page', () => {
       expect(s.page.uiPieces[id]?.widgetsDrawn ?? 0).toBe(0);
     }
   });
+
+  test('Detach submits the attachment from the browser session', async ({ page }) => {
+    await mockApp(page, { session: true, snapshots: {}, requests: [] });
+    let release!: () => void;
+    const detached = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`${ORIGIN}/v0/commands/events.wait`, async route => {
+      const query = route.request().postDataJSON();
+      if (query.follow) {
+        await detached;
+        return route.fulfill({ status: 401 });
+      }
+      await route.fulfill({ json: { ok: true, result: { cursor: 1, lost: 0,
+        events: [{ kind: 'app', attached: true, attachment: 'sample' }] } } });
+    });
+    await page.route(`${ORIGIN}/v0/commands/app.detach`, route =>
+      route.fulfill({ json: { ok: true, result: { detached: true, end: 'normal' } } }));
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
+    const sent = page.waitForRequest(`${ORIGIN}/v0/commands/app.detach`);
+    await page.getByRole('button', { name: 'Detach' }).click();
+    const request = await sent;
+    expect(request.postDataJSON()).toEqual({ attachment: 'sample' });
+    expect(request.headers().authorization).toBe(`Bearer ${TOKEN}`);
+    expect(request.headers()['x-caliper-origin']).toBe('ui');
+    await expect(page.locator('#attachment')).toBeHidden();
+    release();
+  });
 });
 
 function everyPrimitive(): { blueprint: Json; panels: Json[] } {
@@ -640,33 +666,6 @@ test.describe('HTML Page States', () => {
       route.fulfill({ json: route.request().postDataJSON().snapshot ? started : events }));
     await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
     await expect(page.getByRole('heading', { name: 'No blueprint' })).toBeVisible();
-  });
-
-  test('Detach submits the attachment from the browser session', async ({ page }) => {
-    await mockApp(page, { session: true, snapshots: {}, requests: [] });
-    let release!: () => void;
-    const detached = new Promise<void>(resolve => { release = resolve; });
-    await page.route(`${ORIGIN}/v0/commands/events.wait`, async route => {
-      const query = route.request().postDataJSON();
-      if (query.job) return route.fallback();
-      if (query.follow) {
-        await detached;
-        return route.fulfill({ status: 401 });
-      }
-      await route.fulfill({ json: { ok: true, result: { cursor: 1, lost: 0,
-        events: [{ kind: 'app', attached: true, attachment: 'sample' }] } } });
-    });
-    await page.route(`${ORIGIN}/v0/commands/app.detach`, route =>
-      route.fulfill({ json: { ok: true, result: { detached: true, end: 'normal' } } }));
-    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
-    const sent = page.waitForRequest(`${ORIGIN}/v0/commands/app.detach`);
-    await page.getByRole('button', { name: 'Detach' }).click();
-    const request = await sent;
-    expect(request.postDataJSON()).toEqual({ attachment: 'sample' });
-    expect(request.headers().authorization).toBe(`Bearer ${TOKEN}`);
-    expect(request.headers()['x-caliper-origin']).toBe('ui');
-    await expect(page.locator('#attachment')).toBeHidden();
-    release();
   });
 
   test('a refused token draws nothing of the instrument', async ({ page }) => {

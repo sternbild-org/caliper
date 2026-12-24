@@ -1,6 +1,8 @@
 // The bars of the page, against the facts of the app window that the snapshot gives.
 import { expect, test, type Page } from '@playwright/test';
-import { f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, type Json, type MockApp } from './blueprint-mock.js';
+import {
+  ORIGIN, TOKEN, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, type Json, type MockApp,
+} from './blueprint-mock.js';
 import { shotPath } from '../../tests/support/browser/util.js';
 
 const instrument = 'class_separation';
@@ -36,7 +38,7 @@ test.describe('Page Bars', () => {
 
   test('the status bar has the items of the app window, and a viewer link has no fact of the project', async ({ page, context }, info) => {
     const answer = snapshot(instrument, blueprint, { ...project, allow_all: 'all agents: allowed', frame: running });
-    const mock: MockApp = { session: true, snapshots: { '': answer, [instrument]: answer }, requests: [] };
+    const mock: MockApp = { session: true, snapshots: { [instrument]: answer }, requests: [] };
     await mockApp(page, mock);
     await openBlueprint(page, instrument);
     const person = await drawn(page, 'f1');
@@ -55,7 +57,7 @@ test.describe('Page Bars', () => {
 
   test('a lock and a new project change the status bar', async ({ page }) => {
     let answer: Json = snapshot(instrument, blueprint, { ...project, frame: running });
-    await mockApp(page, { session: true, snapshots: { '': () => answer, [instrument]: () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     const lock = (await drawn(page, 'f1')).page.bars['bar:lock'];
     await page.mouse.click(lock.x + lock.w / 2, lock.y + lock.h / 2);
@@ -73,7 +75,7 @@ test.describe('Page Bars', () => {
     const at = (version: string, late: Json | null) => snapshot(instrument, blueprint, { ...project, frame_version: version,
       frame: { ...running, panels: [panelData('first', 'series', [tensorSlot('y', 'loss', f64([0.5, 0.25]))], { sources }), running.panels[1]], ...(late ? { late } : {}) } });
     let answer = at('current', null);
-    await mockApp(page, { session: true, snapshots: { '': () => answer, [instrument]: () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     const title = async (version: string, late: Json | null) => {
       answer = at(version, late);
@@ -85,5 +87,90 @@ test.describe('Page Bars', () => {
     expect((await title('late', { first: { step: 12, age_ms: 3_600_000 } })).equals(current)).toBe(false);
     // The panel shows newer data than the entry, thus its age is not the age of the shown data.
     expect((await title('passed', { first: { step: 11, age_ms: 3_600_000 } })).equals(current)).toBe(true);
+  });
+
+  test('a page without an instrument, and one whose instrument is gone, shows the one of the app window', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tab = (id: string, fields: Json = {}) => ({ id, name: id, data_version: 1, ...fields });
+    const answer = (id: string, tabs: Json[]) => snapshot(id, blueprint, { ...project, tabs, frame: running });
+    const nothing = (fields: Json) => ({ id: 'api-1', ok: true, result:
+      { instrument: '', displayed: false, blueprint_version: '', frame_version: '', completed: 0, ...fields } });
+    const open = async (id: string | null, app: Json, tabs: Json[]) => {
+      const mock: MockApp = { session: true, requests: [],
+        snapshots: { '': app, [instrument]: answer(instrument, tabs), [other]: answer(other, tabs) } };
+      await page.unrouteAll();
+      await mockApp(page, mock);
+      await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}${id === null ? '' : `&instrument=${id}`}`);
+      return mock;
+    };
+    const selected = async () => [(await drawn(page, 'f1')).instrument, new URL(page.url()).searchParams.get('instrument')];
+
+    const both = [tab(instrument), tab(other)];
+    const first = await open(null, answer(other, both), both);
+    expect(await selected()).toEqual([other, other]);
+    expect(first.requests.some((r) => r.name === 'instrument.list')).toBe(false);
+    await open('gone', answer(other, both), both);
+    expect(await selected()).toEqual([other, other]);
+
+    // The app window shows an instrument without a tab, or none. The first tab that opens is next.
+    const refused = [tab(instrument, { refusal: 'The blueprint has an error.' }), tab(other)];
+    await open(null, answer('draft', refused), refused);
+    expect(await selected()).toEqual([other, other]);
+    await open(null, nothing({ ...project, tabs: refused }), refused);
+    expect(await selected()).toEqual([other, other]);
+
+    // No tab opens.
+    const none = refused.slice(0, 1);
+    await open('gone', nothing({ ...project, tabs: none }), none);
+    await expect(page.getByRole('heading', { name: 'Missing instrument' })).toBeVisible();
+    await expect(page.locator('#detail')).toHaveText('gone');
+  });
+
+  test('a project without instruments shows one notice, and its first instrument replaces it', async ({ page }, info) => {
+    const nothing = (fields: Json) => ({ id: 'api-1', ok: true, result:
+      { instrument: '', displayed: false, blueprint_version: '', frame_version: '', completed: 0, ...fields } });
+    // The page can ask before the app gives its project.
+    let app: Json = nothing({});
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': () => app } };
+    await mockApp(page, mock);
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
+    await expect.poll(async () => (await pageState(page)).answer).toBe('pending');
+    await expect(page.locator('#notice')).toBeHidden();
+    app = nothing({ tabs_version: 'none', workspace: 'digits', tabs: [] });
+    await expect(page.getByRole('heading', { name: 'No instruments' })).toBeVisible();
+    await expect(page.locator('#detail')).toHaveText('Caliper App has no instruments to show.');
+    await expect(page.locator('#status')).toHaveText('connected');
+    await page.screenshot({ path: shotPath(info, 'no-instruments') });
+
+    app = snapshot(instrument, blueprint, { ...project, frame: running });
+    mock.snapshots[instrument] = app;
+    expect((await drawn(page, 'f1')).instrument).toBe(instrument);
+    await expect(page.locator('#notice')).toBeHidden();
+  });
+
+  test('a command of a control names the instrument of this window, and the cover takes the clicks', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const gain = { ...blueprint, control: [{ id: 'gain', kind: 'slider', title: 'Gain', bind: 'value', options: { min: 0, max: 1 } }] };
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion', data_version: 1 }];
+    const answer = snapshot(instrument, gain, { ...project, tabs, frame: { ...running, controls: { gain: 0 } } });
+    const mock: MockApp = { session: true, requests: [],
+      snapshots: { [instrument]: answer, [other]: () => new Promise<Json>(() => {}) },
+      command: async () => ({ body: { id: 'api-2', ok: true, result: {} } }) };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    const { bars, controls } = (await drawn(page, 'f1')).page;
+    const click = (rect: Json, share = 0.5) => page.mouse.click(rect.x + rect.w * share, rect.y + rect.h / 2);
+    const sent = page.waitForRequest((request) => request.url().endsWith('/control.set'));
+    await click(controls.gain.rect);
+    expect((await sent).postDataJSON()).toMatchObject({ id: 'gain', instrument });
+
+    // The control stays below the cover until the other instrument is complete. The page handles the clicks in their order.
+    await click(bars[`tab:${other}`]);
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.covered);
+    await click(controls.gain.rect, 0.9);
+    await click(bars[`tab:${instrument}`]);
+    await drawn(page, 'f1');
+    const values = mock.requests.filter((r) => r.name === 'control.set').map((r) => r.args.value);
+    expect(Math.max(...values)).toBeLessThan(0.7);
   });
 });

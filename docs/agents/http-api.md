@@ -364,9 +364,9 @@ A code that is used, older than 60 seconds or replaced by a newer link answers 4
 
 ### `GET /v0/blueprint`
 
-Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, the page uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
+Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
 
-The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot`. It uses a local mirror of the session, and local picks and other local changes do not change the app session. The [Page Snapshot](#page-snapshot) section describes the response.
+The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot` and uses a local mirror of the session. On a viewer link, a pick and a control value stay in the page. In a browser session, the controls of the instrument send their commands to the app session. The lock of the layout and the closed panels stay in the page. The [Page Snapshot](#page-snapshot) section describes the response.
 
 The app serves three module files beside the page. Their requests use the viewer token or the browser session asset token in the query. Your session token can also read them.
 
@@ -376,11 +376,11 @@ The app serves three module files beside the page. Their requests use the viewer
 
 The HTTP interface serves only these three names from one folder. Each file is at most 64 MiB. The folder comes from `CALIPER_WEB_DIR` if set. Otherwise, the app uses `web/` in app Resources or beside the executable. A source tree can use `sdk/python/caliper/_web`, where `tools/build_wasm.py` writes the files. Missing files return 404, and the instrument renderer cannot start.
 
-The page shows `WebGPU unavailable` when the browser cannot use WebGPU. A renderer startup failure shows `No blueprint`. A graphics error that stops the page shows `View Stopped` and a `Reload` button. An expired link or session shows `Access refused`. A missing instrument shows `Missing instrument`.
+The page shows `WebGPU unavailable` when the browser cannot use WebGPU. A renderer startup failure shows `No blueprint`. A graphics error that stops the page shows `View Stopped` and a `Reload` button. An expired link or session shows `Access refused`. On a viewer link, a missing instrument shows `Missing instrument`. A browser session shows `Missing instrument` only when no instrument of the project opens. It shows `No instruments` when the project has none.
 
 On a browser session page, `Reload` starts the renderer again with the session that the page holds in memory. On a viewer page, `Reload` opens the viewer link again. The page waits for this button after a graphics error.
 
-The browser session follows the open instrument. The page covers the display during a tab, run, or workspace change until every panel has a snapshot and the runtime can draw it. The viewer link stays on the named instrument. If no window shows the named instrument, the viewer shows a banner and reads its saved data.
+In a browser session, the page has a tab for each instrument of the project. A tab changes the instrument of the page alone, and the app window keeps its own one. The page writes its choice into `instrument` of its address. When the address has no `instrument`, or the project does not have it, the page shows the instrument of the app window. If that one has no tab, the page shows the first tab that opens. The page covers the display during a tab, run, or workspace change until every panel has a snapshot and the runtime can draw it. The viewer link stays on the named instrument. If no window shows the named instrument, the viewer shows a banner and reads its saved data.
 
 During a temporary loss of the connection, the page dims the last view and shows **Disconnected from Caliper server**. The page restores input after it accepts a snapshot and draws the instrument. The page stops its reads if the app refuses the credential.
 

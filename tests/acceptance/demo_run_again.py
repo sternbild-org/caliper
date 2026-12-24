@@ -30,7 +30,9 @@ Usage:
         [--data-dir <mnist_cache>] [--work <work_dir>] [--limit-s 240] [--ctest] [--browser]
 
 Browser mode has no failed run. It keeps the Open in Browser document through Run Again and waits for
-the replacement run's finished event. It also captures the pinned Stroke Evidence viewer.
+the replacement run's finished event. Then it selects each instrument in the page, while the app window keeps
+its own one, and it compares the run and the kept steps of each instrument with the app window. It also
+captures the pinned Stroke Evidence viewer.
 """
 from __future__ import annotations
 
@@ -211,6 +213,23 @@ def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None
                 finish = event
             elif event.get("state") in ("failed", "exited", "stopped"):
                 raise Fail(f"The run ended before its finish event: {run}")
+
+
+def compare_tabs(s: AgentSession, tabs: dict, run: str, default: str) -> None:
+    """The page showed each instrument while the app window kept its own one. The app window shows each of them now."""
+    if (shown := s.call("blueprint_get")["id"]) != default:
+        raise Fail(f"a tab of the page changed the instrument of the app window to {shown}")
+    step = s.call("run_state", {"run": run})["step"]
+    for instrument, page in tabs.items():
+        s.call("instrument_open", {"id": instrument})
+        app = s.call("cursor_get")
+        kept = {key: app["cursor"][key] for key in ("first", "latest", "step", "live")}
+        got = {key: page["cursor"][key] for key in kept}
+        if got != kept or page["run"] != run or page["load"] != "finished" or page["step"] != step:
+            raise Fail(f"{instrument}: the page shows {page}, and the app window has {app['cursor']} at step {step} of {run}")
+        if page["address"] != instrument:
+            raise Fail(f"the address of the page names {page['address']} while the page shows {instrument}")
+    s.call("instrument_open", {"id": default})
 
 
 def drive(args: argparse.Namespace) -> dict:
@@ -410,6 +429,14 @@ def drive(args: argparse.Namespace) -> dict:
                 )
                 viewer.send(browser, json.dumps(second))
                 after = browser_reply()
+                read_browser(browser, "each tab of the page")
+                instruments = sorted(path.name for path in (EXAMPLE_DIR / "instruments").iterdir())
+                viewer.send(browser, json.dumps(instruments))
+                tabs = browser_reply()["tabs"]
+                compare_tabs(s, tabs, "mnist-2", "class_separation")
+                read_browser(browser, "the page after the app window changed")
+                viewer.send(browser, "app window changed")
+                kept_tab = browser_reply()
             runs = s.runs()
             if runs["mnist-1"].get("attached") or not runs["mnist-2"].get("attached"):
                 raise Fail("Run Again did not replace the attached run")
@@ -420,7 +447,7 @@ def drive(args: argparse.Namespace) -> dict:
             with viewer.browser_page(viewer_url, "webgpu", "read-only", captures=capture_dir) as pinned:
                 read_browser(pinned, "read-only Stroke Evidence")
                 read_only = browser_reply()
-            browser_result = {"before": before, "first_events": first, "after": after,
+            browser_result = {"before": before, "first_events": first, "after": after, "tabs": tabs, "kept_tab": kept_tab,
                               "finished_event": second["finish"], "viewer": read_only}
             (capture_dir / "browser-run-again.json").write_text(json.dumps(browser_result, indent=2) + "\n")
             (work / "end").touch()

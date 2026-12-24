@@ -1,7 +1,7 @@
 // The blueprint page's entry, served by Caliper API at
 // /v0/blueprint?token=<token>&instrument=<id>: it reads the token and the
-// instrument's id from its address for a viewer link. Open in Browser exchanges
-// the launch code for a session that follows the app's open instrument.
+// instrument's id from its address. Open in Browser exchanges the launch code
+// for a session of the person, whose page then has the tabs of the project.
 
 import { BlueprintPage, type PageCredentials } from './page.js';
 import { exchangeLinkToken, holdSession } from './client.js';

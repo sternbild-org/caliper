@@ -11,6 +11,8 @@ export interface ControlContext {
   source_panel?: string;
   parameter_drag?: boolean;
   control_attachment?: string;
+  /** The instrument of the control. An ID of a panel, a control or a state is unique only inside one instrument. */
+  instrument?: string;
 }
 
 interface Waiting {
@@ -37,10 +39,11 @@ const NO_ANSWER: CommandAnswer = { envelope: '', completed: 0 };
  * arguments sets another part of the cursor.
  */
 function valueKey(name: string, body: string, context: ControlContext): string | null {
-  if (context.parameter_drag) return JSON.stringify([name, context.source_panel]);
+  const { instrument, source_panel: panel } = context;
+  if (context.parameter_drag) return JSON.stringify([name, instrument, panel]);
   if (name !== 'cursor.set' && name !== 'state.set') return null;
   const args = JSON.parse(body) as Record<string, unknown>;
-  return JSON.stringify([name, context.source_panel, name === 'state.set' ? args.id : Object.keys(args).sort()]);
+  return JSON.stringify([name, instrument, panel, name === 'state.set' ? args.id : Object.keys(args).sort()]);
 }
 
 /** The answer of a request that the server refused before the command layer, in the form of a command's envelope. */
@@ -64,7 +67,7 @@ export class SessionConnection {
               private readonly signal: () => AbortSignal, private readonly send: typeof fetch = fetch.bind(globalThis)) {}
 
   /** One command, as the page reads with it. The caller reads the response. */
-  post(name: string, body: string, context: ControlContext = {}): Promise<Response> {
+  post(name: string, body: string, context: ControlContext = {}, signal = this.signal()): Promise<Response> {
     const headers: Record<string, string> = {
       'Authorization': `Bearer ${this.credentials.token}`,
       'Content-Type': 'application/json',
@@ -76,7 +79,7 @@ export class SessionConnection {
     if (context.control_attachment !== undefined)
       headers['X-Caliper-Control-Attachment'] = encodeURIComponent(context.control_attachment);
     return this.send(new URL(`/${HTTP_API_PREFIX}/commands/${name}`, this.base), {
-      method: 'POST', headers, body, cache: 'no-store', signal: this.signal(),
+      method: 'POST', headers, body, cache: 'no-store', signal,
     });
   }
 

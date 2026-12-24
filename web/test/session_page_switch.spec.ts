@@ -1,5 +1,5 @@
-// The product page follows the app session through complete replacement frames.
-import { expect, test, type Page } from '@playwright/test';
+// The page changes its instrument, its run and its project through complete replacement frames.
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { mockApp, openBlueprint, pageState, panelData, snapshot, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
 import { shotPath } from '../../tests/support/browser/util.js';
@@ -21,63 +21,108 @@ const frame = (id: string, version: string, workspace: string, fields: Json = {}
     frame: { panels, run: 'same-run', workspace_generation: workspace, ...fields },
   });
 
-async function waitForDraw(page: Page, version: string, covered: boolean) {
-  await page.waitForFunction(([wanted, cover]) => {
+/** Without the tabs of a project, the page takes no input under a cover. */
+async function waitForDraw(page: Page, version: string, covered: boolean, inert = covered) {
+  await page.waitForFunction(([wanted, cover, blocked]) => {
     const state = (window as any).caliperBlueprint?.debugState();
     return state?.page.frameVersion === wanted && state.page.covered === cover &&
-      (document.querySelector('#drawing') as HTMLElement).inert === cover;
-  }, [version, covered]);
+      (document.querySelector('#drawing') as HTMLElement).inert === blocked;
+  }, [version, covered, inert]);
 }
 
 test.describe('Browser Display Transitions', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
 
-  test('the app session covers an incomplete tab and a same-name workspace replacement', async ({ page }, info) => {
-    const paused = { state: 'paused', shaders: null };
-    let answer = frame(instrument, 'first', 'a', { load: paused });
-    const mock: MockApp = { session: true, snapshots: { '': () => answer }, requests: [] };
+  test('a tab press covers the page until the instrument is complete, and a same-name workspace replaces it', async ({ page }, info) => {
+    const other = 'digit_occlusion';
+    const paused = { load: { state: 'paused', shaders: null } };
+    const project = { workspace: 'digits', tabs_version: 't1',
+      tabs: [{ id: instrument, name: 'Class Separation', data_version: 1 }, { id: other, name: 'Digit Occlusion', data_version: 1 }] };
+    const shown = (id: string, version: string, workspace: string, fields: Json) => {
+      const answer = frame(id, version, workspace, fields);
+      Object.assign(answer.result, project);
+      return answer;
+    };
+    const answers: Record<string, Json> = { [instrument]: shown(instrument, 'first', 'a', paused) };
+    // The app holds a request until its page has another version.
+    const waiting = new Set<() => void>();
+    const reply = (id: string) => async (args: Json) => {
+      while (answers[id].result.frame_version === args.known_frame) await new Promise<void>((next) => waiting.add(next));
+      return answers[id];
+    };
+    const publish = (id: string, answer: Json) => {
+      answers[id] = answer;
+      waiting.forEach((next) => next());
+      waiting.clear();
+    };
+    const mock: MockApp = { session: true, snapshots: { [instrument]: reply(instrument), [other]: reply(other) }, requests: [] };
+    const reads = () => mock.requests.filter((r) => r.name === 'page.snapshot');
     await mockApp(page, mock);
+    const isHeld = (r: Request) => r.url().endsWith('/page.snapshot') && r.postDataJSON().known_frame === 'first';
+    const heldRequest = page.waitForEvent('request', isHeld);
     await openBlueprint(page, instrument);
-    await waitForDraw(page, 'first', false);
+    const ready = async (version: string, covered = false) => {
+      await waitForDraw(page, version, covered, false);
+      return pageState(page);
+    };
+    const press = async (id: string) => {
+      const tab = (await pageState(page)).page.bars[`tab:${id}`];
+      await page.mouse.click(tab.x + tab.w / 2, tab.y + tab.h / 2);
+    };
+    await ready('first');
     const canvas = await page.locator('#canvas').elementHandle();
-
-    answer = frame('digit_occlusion', 'tab', 'a', { panels: panels.slice(0, 1), load: paused });
-    await waitForDraw(page, 'first', true);
-    expect((await pageState(page)).instrument).toBe(instrument);
-    await page.screenshot({ path: shotPath(info, 'tab-replacement-cover') });
-    answer = frame('digit_occlusion', 'tab', 'a', { load: paused });
-    await waitForDraw(page, 'tab', false);
-    expect((await pageState(page)).instrument).toBe('digit_occlusion');
-    expect((await pageState(page)).page.run).toBe('same-run');
-    expect((await pageState(page)).page.loadState).toBe('paused');
-
-    // When the ordinary open produces no new selection, the old run can draw again.
-    answer = frame(instrument, 'unavailable-tab', 'a', { panels: panels.slice(0, 1), load: paused });
-    await waitForDraw(page, 'tab', true);
-    answer = frame('digit_occlusion', 'resumed-tab', 'a', { load: paused });
-    await waitForDraw(page, 'resumed-tab', false);
-
     await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
-    expect((await pageState(page)).layoutLocked).toBe(true);
+
+    // The next request waits for the first instrument. The press ends it, and the new one states no version of a page.
+    const held = await heldRequest;
+    const ended = page.waitForEvent('requestfailed', (r) => r === held);
+    answers[other] = shown(other, 'tab', 'a', { panels: panels.slice(0, 1), ...paused });
+    await press(other);
+    await ended;
+    const covered = await ready('first', true);
+    expect(covered.instrument).toBe(instrument);
+    expect(new URL(page.url()).searchParams.get('instrument')).toBe(other);
+    await page.screenshot({ path: shotPath(info, 'tab-replacement-cover') });
+    const { window } = held.postDataJSON();
+    expect(reads().at(-1)?.args).toEqual({ instrument: other, window, known_tabs: 't1' });
+    publish(other, shown(other, 'tab', 'a', paused));
+    const tab = await ready('tab');
+    expect(tab.instrument).toBe(other);
+    expect(tab.page.run).toBe('same-run');
+    expect(tab.page.loadState).toBe('paused');
+    expect(tab.layoutLocked).toBe(false);
+
+    // The page keeps the layout of each instrument. The last of two quick presses counts.
+    await press(instrument);
+    expect((await ready('first')).layoutLocked).toBe(true);
+    await press(other);
+    await press(instrument);
+    expect((await ready('first')).instrument).toBe(instrument);
+    await press(other);
+    await ready('tab');
+
+    // The app opens another project with an instrument of the same name.
+    await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
     const pending = panelData('second', 'text', [], {
       sources: [{ source: 'live:probe', slot: 'text', state: 'pending', on_demand: false }],
     });
-    answer = frame('digit_occlusion', 'workspace-wait', 'b', { panels: [panels[0], pending] });
-    await waitForDraw(page, 'resumed-tab', true);
-    expect((await pageState(page)).workspaceGeneration).toBe('a');
-    expect((await pageState(page)).layoutLocked).toBe(true);
+    publish(other, shown(other, 'workspace-wait', 'b', { panels: [panels[0], pending] }));
+    const old = await ready('tab', true);
+    expect(old.workspaceGeneration).toBe('a');
+    expect(old.layoutLocked).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover') });
-    answer = frame('digit_occlusion', 'workspace', 'b');
-    await waitForDraw(page, 'workspace', false);
-    expect((await pageState(page)).workspaceGeneration).toBe('b');
-    expect((await pageState(page)).layoutLocked).toBe(false);
+    publish(other, shown(other, 'workspace', 'b', {}));
+    const replaced = await ready('workspace');
+    expect(replaced.workspaceGeneration).toBe('b');
+    expect(replaced.layoutLocked).toBe(false);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
+
     const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));
     expect(calls.every((r) => r.headers['x-caliper-origin'] === 'ui')).toBe(true);
     // Detach needs the attachment of the script, thus the page follows it.
     expect(calls.filter((r) => r.name === 'events.wait').map((r) => r.args)).toEqual([{ kinds: ['app'], snapshot: true }]);
-    expect(calls.filter((r) => r.name !== 'events.wait').every((r) =>
-      r.name === 'page.snapshot' && r.args.instrument === undefined)).toBe(true);
+    // The page sends no command that opens the instrument in the app window.
+    expect(calls.filter((r) => r.name !== 'events.wait').every((r) => r.name === 'page.snapshot' && r.args.window === window)).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn') });
   });
 
@@ -85,7 +130,7 @@ test.describe('Browser Display Transitions', () => {
     const runFrame = (version: string, run: string, state: string, reason = '') =>
       frame(instrument, version, 'a', { run, load: { state, reason, shaders: null } });
     let answer = runFrame('original', 'old', 'finished');
-    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     await waitForDraw(page, 'original', false);
     const element = await page.locator('#canvas').elementHandle();
@@ -143,7 +188,7 @@ test.describe('Browser Display Transitions', () => {
     });
     const code = (n: number) => `The script ended with exit code ${n}. The output is in runs/mnist-1/output.log.`;
     let answer = reply('code-1', 'failed', code(1));
-    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     const draw = async (version: string) => {
       await waitForDraw(page, version, false);
@@ -173,7 +218,7 @@ test.describe('Browser Display Transitions', () => {
     });
     const at = (step: number) => ({ step, accuracy: { value: 0.9375, step }, loss: { value: 0.25, step } });
     let answer = reply('live', 'running', { state: 'running', ...at(12) });
-    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     const { width, height } = page.viewportSize()!;
     // The run bar is the first row under the page bar. The second panel is in the lower half.
@@ -228,7 +273,7 @@ end }`);
         panels: [panelData('first', 'ui'), panels[1]] },
     });
     let answer = reply('original', 'old', 'finished');
-    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     await waitForDraw(page, 'original', false);
     answer = reply('starting', 'old', 'starting');
