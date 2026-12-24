@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
 #include "runtime/loading/view_loading.h"
+#include "runtime/scene/label_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -72,59 +73,12 @@ std::string format_value(const char* fmt, T value) {
     return n > 0 ? std::string(buf, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(buf) - 1)) : std::string();
 }
 
-std::string truncate_text_to_width(
-    ImFont* font,
-    float size,
-    std::string_view text,
-    float max_w,
-    bool* truncated_out) {
-    if (truncated_out)
-        *truncated_out = false;
-    if (text.empty() || max_w <= 1.0f) {
-        if (truncated_out && !text.empty())
-            *truncated_out = true;
-        return {};
-    }
-    auto measure = [&](std::string_view sv) -> float {
-        if (sv.empty())
-            return 0.0f;
-        if (font)
-            return font->CalcTextSizeA(size, FLT_MAX, 0.0f, sv.data(), sv.data() + sv.size()).x;
-        return ImGui::CalcTextSize(sv.data(), sv.data() + sv.size()).x;
-    };
-    if (measure(text) <= max_w + 0.25f)
-        return std::string(text);
-
-    if (truncated_out)
-        *truncated_out = true;
-    constexpr std::string_view kEllipsis = "...";
-    if (measure(kEllipsis) > max_w + 0.25f)
-        return {};
-
-    std::vector<std::size_t> cuts;
-    cuts.reserve(text.size());
-    for (std::size_t i = 1; i < text.size(); ++i) {
-        if ((static_cast<unsigned char>(text[i]) & 0xC0u) != 0x80u && text[i - 1] != ' ')
-            cuts.push_back(i);
-    }
-
-    std::size_t lo = 0;
-    std::size_t hi = cuts.size();
-    while (lo < hi) {
-        const std::size_t mid = (lo + hi + 1) / 2;
-        std::string cand(text.substr(0, cuts[mid - 1]));
-        cand += kEllipsis;
-        if (measure(cand) <= max_w + 0.25f) {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    if (lo == 0)
-        return std::string(kEllipsis);
-    std::string out(text.substr(0, cuts[lo - 1]));
-    out += kEllipsis;
-    return out;
+// The text of a column of a labeled row. The width of a column comes from the measure of its text, thus a quarter
+// of a point of rounding does not cut it.
+std::string fit_column(ImFont* font, float size, std::string_view text, float width) {
+    return caliper_host::fit_with_ellipsis(text, width + 0.25f, [&](std::string_view part) {
+        return font->CalcTextSizeA(size, FLT_MAX, 0.0f, part.data(), part.data() + part.size()).x;
+    });
 }
 
 double range_value_to_norm(double v, double lo, double hi, bool logarithmic) {
@@ -294,8 +248,8 @@ void ImGuiUiBackend::draw_field_label_column(
     const float font_size = look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize();
     const ImU32 secondary = look_color(look_.secondary, sternbild::col::secondary);
 
-    bool truncated = false;
-    const std::string shown = truncate_text_to_width(font, font_size, vis_label, label_w, &truncated);
+    const std::string shown = fit_column(font, font_size, vis_label, label_w);
+    const bool truncated = shown != vis_label;
     if (!shown.empty()) {
         if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
             const ImVec2 sz = font
@@ -339,8 +293,8 @@ void ImGuiUiBackend::draw_field_value_column(
     const float font_size = look_.mono_size > 0.0f ? look_.mono_size : ImGui::GetFontSize();
     const ImU32 text_col = look_color(look_.text, sternbild::col::parchment);
 
-    bool truncated = false;
-    const std::string shown = truncate_text_to_width(font, font_size, value_text, value_w, &truncated);
+    const std::string shown = fit_column(font, font_size, value_text, value_w);
+    const bool truncated = shown != value_text;
     if (!shown.empty()) {
         if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
             const ImVec2 sz = font
@@ -1186,6 +1140,21 @@ std::pair<float, float> ImGuiUiBackend::avail_size() {
 
 // ---- Widgets & controls -----------------------------------------------------
 
+// The size of a text without wrapping at the height `y`. As in Dear ImGui, a text of more than 2,000 bytes takes its
+// width from the lines between `top` and `bottom` alone, because the measure of each line in each frame costs too much.
+ImVec2 text_block_size(std::string_view content, float y, float top, float bottom) {
+    if (content.size() <= 2000) return ImGui::CalcTextSize(content.data(), content.data() + content.size());
+    const float line_h = ImGui::GetFontSize();
+    ImVec2 size(0, 0);
+    for (std::size_t from = 0; from < content.size(); size.y += line_h) {
+        const std::size_t to = std::min(content.find('\n', from), content.size());
+        if (y + size.y + line_h > top && y + size.y < bottom)
+            size.x = std::max(size.x, ImGui::CalcTextSize(content.data() + from, content.data() + to).x);
+        from = to + 1;
+    }
+    return size;
+}
+
 void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
     const bool wrap = !mono && !manual_same_line_pending_ &&
         (flow_stack_.empty() || !flow_stack_.back().is_row);
@@ -1204,8 +1173,37 @@ void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     if (wrap)
         ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(content.data(), content.data() + content.size());
-    if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && !win->SkipItems) {
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    const bool one_line = !wrap && !win->SkipItems;
+    const ImVec2 at(win->DC.CursorPos.x, win->DC.CursorPos.y + win->DC.CurrLineTextBaseOffset);
+    const float top = win->DrawList->GetClipRectMin().y, bottom = win->DrawList->GetClipRectMax().y;
+    const ImVec2 full = one_line ? text_block_size(content, at.y, top, bottom) : ImVec2();
+    const float room = win->DrawList->GetClipRectMax().x - win->DC.CursorPos.x;
+    // The line is cut when the text check reports it.
+    const bool cut = one_line && full.x > room + static_cast<float>(limits::kLintTextClipTolerancePx);
+    std::string_view under_mouse;   // The complete line there, when it is cut.
+    if (cut) {
+        // The item keeps the size of the full line, thus the layout does not follow the cut.
+        ImGui::ItemSize(full, 0.0f);
+        if (ImGui::ItemAdd(ImRect(at, ImVec2(at.x + full.x, at.y + full.y)), 0)) {
+            // Only the lines in the visible area draw, as Dear ImGui does for a long text. text_bytes() counts these.
+            const float line_h = ImGui::GetFontSize(), mouse = ImGui::GetMousePos().y;
+            float y = at.y;
+            for (std::size_t from = 0; from <= content.size() && y < bottom; y += line_h) {
+                const std::size_t to = std::min(content.find('\n', from), content.size());
+                const std::string_view line = content.substr(from, to - from);
+                from = to + 1;
+                if (y + line_h <= top) continue;
+                const std::string shown = caliper_host::fit_with_ellipsis(
+                    line, room, [&](std::string_view part) { return text_width(part, mono); });
+                ImGui::RenderText(ImVec2(at.x, y), shown.data(), shown.data() + shown.size(), false);
+                if (shown != line && mouse >= y && mouse < y + line_h) under_mouse = line;
+            }
+        }
+    } else {
+        ImGui::TextUnformatted(content.data(), content.data() + content.size());
+    }
+    if (!win->SkipItems) {
         if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
             const ImVec2 rmin = ImGui::GetItemRectMin();
             const ImVec2 rmax = ImGui::GetItemRectMax();
@@ -1221,6 +1219,8 @@ void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
     ImGui::PopStyleColor();
     if (pushed_font)
         ImGui::PopFont();
+    if (!under_mouse.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%.*s", static_cast<int>(under_mouse.size()), under_mouse.data());
 }
 
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {

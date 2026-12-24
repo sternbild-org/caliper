@@ -850,6 +850,226 @@ return {
     }
 }
 
+namespace {
+
+// One line of text in a panel. `run` draws it and gives the characters of the theme's mono font that reach the screen.
+// A space has no glyph.
+struct LinePanel {
+    struct Result {
+        std::string shown;
+        caliper_ui::UiPanelDrawOutput out;
+        // The left and the right end of these characters.
+        float left = FLT_MAX, right = -FLT_MAX;
+    };
+    HeadlessUiContext ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    caliper_ui::UiPanelHost host;
+    std::uint64_t frame = 0;
+
+    explicit LinePanel(const std::string& body) {
+        host.set_piece("line", "sha256:line", R"luau(
+--!strict
+return {
+    draw = function(ctx: UiContext): ()
+        local line = state_typed.str("line", "")
+)luau" + body + R"luau(
+    end,
+}
+)luau");
+        REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
+    }
+
+    float width_of(const std::string& text) const {
+        return look.mono_font->CalcTextSizeA(look.mono_size, FLT_MAX, 0.0f, text.c_str()).x;
+    }
+
+    Result run(float width, const std::string& line, const nlohmann::json& states = nlohmann::json::object()) {
+        ui.new_frame();
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(width, 200));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+        ImGui::Begin("##line", nullptr, ImGuiWindowFlags_NoDecoration);
+        ImGui::PopStyleVar();
+        caliper_ui::UiFrameInput input;
+        input.frame = ++frame;
+        input.flush_padding = true;
+        input.states = states;
+        input.states["line"] = line;
+        Result result{{}, host.draw(ImVec2(0, 0), ImVec2(width, 200), input, look)};
+        ImGui::End();
+        ImGui::Render();
+        REQUIRE_MESSAGE(result.out.error.ok(), result.out.error.message);
+        // The panel draws with its own copy of each font of the host, in the same order.
+        const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+        const auto mono = std::find(fonts.begin(), fonts.end(), look.mono_font) - fonts.begin();
+        std::map<std::pair<float, float>, std::string> glyphs;
+        {
+            caliper_ui::UiPieceContextScope piece(host);
+            ImFontBaked* font = ImGui::GetIO().Fonts->Fonts[static_cast<int>(mono)]->GetFontBaked(look.mono_size);
+            const auto add = [&](ImWchar c, const std::string& text) {
+                if (!font->IsGlyphLoaded(c)) return;
+                const ImFontGlyph* glyph = font->FindGlyph(c);
+                glyphs[{glyph->U0, glyph->V0}] = text;
+            };
+            for (char c = '!'; c <= '~'; ++c) add(static_cast<ImWchar>(c), std::string(1, c));
+            add(0x2026, "\xE2\x80\xA6");
+        }
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (int i = 0; i + 2 < list->VtxBuffer.Size; ++i) {
+                const ImDrawVert& corner = list->VtxBuffer[i];
+                const auto glyph = glyphs.find({corner.uv.x, corner.uv.y});
+                if (glyph == glyphs.end()) continue;
+                result.shown += glyph->second;
+                // A glyph has four corners, and the third one is opposite to the first.
+                result.left = std::min(result.left, corner.pos.x);
+                result.right = std::max(result.right, list->VtxBuffer[i + 2].pos.x);
+            }
+        return result;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("furniture: a text line at the edge of its panel cuts a word and keeps a number whole") {
+    for (const char* call : {"ui.text_mono(line)", "ui.row(function(): () ui.text_mono(line) end)"}) {
+        CAPTURE(call);
+        LinePanel panel(std::string(call) + R"luau(
+        ui.same_line()
+        ui.small_button("after")
+)luau");
+        const std::string line = "active 21.3% of conv1";
+        const auto left = [](const LinePanel::Result& r) {
+            for (const auto& widget : r.out.widgets)
+                if (widget.kind == "small_button") return widget.rect[0];
+            return -1.0f;
+        };
+        const auto wide = panel.run(400, line);
+        CHECK(wide.shown == "active21.3%ofconv1");
+        CHECK(wide.out.clipped_text.empty());
+        const std::pair<const char*, const char*> cuts[] = {
+            {"active 21.3% of con\xE2\x80\xA6", "active21.3%ofcon\xE2\x80\xA6"},
+            {"active 21.3% \xE2\x80\xA6", "active21.3%\xE2\x80\xA6"},
+            {"active 21.3%", "active\xE2\x80\xA6"},
+            {"active 21", "active\xE2\x80\xA6"},
+            {"acti\xE2\x80\xA6", "acti\xE2\x80\xA6"},
+        };
+        for (const auto& [room, shown] : cuts) {
+            CAPTURE(room);
+            // The window keeps its last point clear, and one character has more than two.
+            const auto narrow = panel.run(std::ceil(panel.width_of(room)) + 2, line);
+            CHECK(narrow.shown == std::string(shown));
+            CHECK(left(narrow) == left(wide));
+            REQUIRE(narrow.out.clipped_text.size() == 1);
+            CHECK(narrow.out.clipped_text[0].find('"' + line + '"') == 0);
+        }
+        // Each line of a text loses only its own end.
+        CHECK(panel.run(std::ceil(panel.width_of("mean 0.1")), "mean 0.098\nL2 1.5").shown == "mean\xE2\x80\xA6L21.5");
+        // The tooltip gives the full line under the mouse, and a line that is not cut has none.
+        const auto tooltip = [&](const std::string& text) {
+            float height = 0.0f;
+            for (int i = 0; i < 3; ++i) {
+                panel.run(std::ceil(panel.width_of("active 21")), text);
+                caliper_ui::UiPieceContextScope piece(panel.host);
+                const ImGuiWindow* tip = ImGui::FindWindowByName("##Tooltip_00");
+                height = tip != nullptr && tip->Active ? tip->ContentSize.y : 0.0f;
+            }
+            return height;
+        };
+        ImGui::GetIO().AddMousePosEvent(10, 8);
+        const float one_line = tooltip(line);
+        CHECK(one_line > 0.0f);
+        CHECK(tooltip(line + "\n" + line + "\n" + line) == one_line);
+        CHECK(tooltip("conv1\n" + line) == 0.0f);
+        // A long text takes its width from its visible lines, and a line out of view is not measured.
+        std::string log;
+        for (int i = 0; i < 500; ++i) log += "step 400\n";
+        CHECK(left(panel.run(400, log + std::string(90, 'x'))) == left(panel.run(400, log)));
+    }
+}
+
+TEST_CASE("furniture: a sideways scroll shows the rest of a text line that the edge of its area cuts") {
+    LinePanel panel(R"luau(
+        ui.scroll("lines", ctx.width, 80, function(): ()
+            ui.text_mono(line)
+        end)
+)luau");
+    const std::string line = "step 400 acc 90.6% loss 0.353";
+    const float width = std::ceil(panel.width_of("step 400 acc 90.6% loss 0.3"));
+    ImGui::GetIO().AddMousePosEvent(20, 20);
+    panel.run(width, line);
+    CHECK(panel.run(width, line).shown == "step400acc90.6%loss\xE2\x80\xA6");
+    LinePanel::Result end;
+    for (int i = 0; i < 20; ++i) {
+        ImGui::GetIO().AddMouseWheelEvent(-1, 0);
+        end = panel.run(width, line);
+    }
+    CHECK(end.shown.find("loss0.353") != std::string::npos);
+    CHECK(end.shown.find("\xE2\x80\xA6") == std::string::npos);
+}
+
+TEST_CASE("furniture: a canvas text at the edge of its canvas cuts a word and keeps a number whole") {
+    LinePanel panel(R"luau(
+        canvas.begin("stage", ctx.width, 120)
+        local at = state_typed.number("at", 0, -1000, 1000)
+        local turn = state_typed.number("turn", 0, 0, 1)
+        local size = state_typed.number("size", 1, 0.5, 2)
+        canvas.push_transform()
+        canvas.translate(at, 60)
+        canvas.scale(size)
+        canvas.rotate(turn)
+        canvas.text(0, 0, line, theme.text, { mono = true, align_x = state_typed.number("align", 0, 0, 1) })
+        canvas.pop_transform()
+        canvas.finish()
+)luau");
+    const std::string line = "active 21.3%";
+    const std::string cut = "active\xE2\x80\xA6", whole = "active21.3%";
+    const float full = std::ceil(panel.width_of(line)), room = std::ceil(panel.width_of("active 21"));
+    CHECK(panel.run(full, line).shown == whole);
+    const auto narrow = panel.run(room, line);
+    CHECK(narrow.shown == cut);
+    REQUIRE(narrow.out.clipped_text.size() == 1);
+    CHECK(narrow.out.clipped_text[0].find('"' + line + '"') == 0);
+    // Each alignment meets the edge on its own side.
+    CHECK(panel.run(400, line, {{"at", room}, {"align", 1.0}}).shown == cut);
+    CHECK(panel.run(400, line, {{"at", room / 2}, {"align", 0.5}}).shown == cut);
+    CHECK(panel.run(400, line, {{"at", 400 - room / 2}, {"align", 0.5}}).shown == cut);
+    CHECK(panel.run(400, line, {{"at", 200}, {"align", 0.5}}).shown == whole);
+    CHECK(panel.run(2 * room, line, {{"size", 2}}).shown == cut);
+    CHECK(panel.run(2 * full, line, {{"size", 2}}).shown == whole);
+    // The box of the text counts and not its anchor: each of these anchors is outside the canvas. The window keeps its
+    // last point clear.
+    const float some = std::ceil(panel.width_of("acti\xE2\x80\xA6")) + 2;
+    REQUIRE(some < full / 2);
+    const std::string end = "acti\xE2\x80\xA6";
+    const struct { float at, align; std::string shown; } outside[] = {
+        {400 - some + full / 2, 0.5f, end}, {400 - some + full, 1.0f, end}, {-10.0f, 0.0f, cut}, {some - full / 2, 0.5f, end}, {some - full, 0.0f, end}};
+    for (const auto& [at, align, shown] : outside) {
+        CAPTURE(at);
+        CAPTURE(align);
+        const auto part = panel.run(400, line, {{"at", at}, {"align", align}});
+        CHECK(part.shown == shown);
+        CHECK(part.left >= 0);
+        CHECK(part.right <= 400);
+        CHECK(part.out.clipped_text.size() == 1);
+    }
+    // The edge gives no width to a rotated text.
+    CHECK(panel.run(room, line, {{"turn", 0.2}}).shown == whole);
+
+    // The area around the canvas is narrower than the canvas.
+    LinePanel area(R"luau(
+        ui.scroll("area", state_typed.number("room", 100, 0, 1000), 80, function(): ()
+            canvas.begin("stage", 300, 40)
+            canvas.text(0, 10, line, theme.text, { mono = true })
+            canvas.finish()
+        end)
+)luau");
+    CHECK(area.run(400, line, {{"room", 300}}).shown == whole);
+    const auto in_area = area.run(400, line, {{"room", room + 2}});
+    CHECK(in_area.shown == cut);
+    REQUIRE(in_area.out.clipped_text.size() == 1);
+    CHECK(in_area.out.clipped_text[0].find('"' + line + '"') == 0);
+}
+
 TEST_CASE("furniture: a narrow row keeps the complete value, and its track does not follow the value") {
     HeadlessUiContext ui;
     const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();

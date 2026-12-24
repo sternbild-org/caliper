@@ -1223,6 +1223,16 @@ TEST_CASE("ui_piece: the bytes that a reserved call draws never pass its reserva
         CHECK(bytes_since(before) > 0);
         CHECK(bytes_since(before) <= reserved);
     }
+    SUBCASE("long text that the edge of the window cuts") {
+        std::string text;
+        for (int i = 0; i < 2000; ++i) text += std::string(999, 'x') + "\n";
+        const std::size_t reserved = backend.text_bytes(text, /*mono=*/true);
+        CHECK(reserved < text.size() * quad / 10);
+        const Size before = size_now();
+        backend.text(text, false, /*mono=*/true);
+        CHECK(bytes_since(before) > 0);
+        CHECK(bytes_since(before) <= reserved);
+    }
     ImGui::End();
     ui.end_frame();
 }

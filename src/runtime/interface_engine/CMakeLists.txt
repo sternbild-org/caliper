@@ -97,6 +97,8 @@ if(TARGET caliper::ui_stack)
         caliper::ui_stack
         sternbild::tokens
     )
+    # The browser module compiles label_layout.cpp into caliper_view_layer.
+    target_link_libraries(caliper_ui_imgui PRIVATE caliper_label_layout)
     if(TARGET caliper_sternbild_ui)
         target_link_libraries(caliper_ui_imgui PUBLIC caliper_sternbild_ui)
     endif()
