@@ -228,13 +228,20 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
     ImGui::PopID();
 }
 
+// The words of an action button. A run that the app started has two actions of Caliper Py beside those of its script.
+const char* action_label(const ControlAction& a) {
+    if (a.name == "caliper.stop") return "Stop Run";
+    if (a.name == "caliper.checkpoint") return "Save Checkpoint";
+    return a.name.c_str();
+}
+
 // One action: its button, then its state or its last result.
 void draw_action(RunControls& rc, const ControlsLook& look, const ControlAction& a, float result_w) {
     ImGui::PushID(a.name.c_str());
     const bool busy = rc.action_busy(a);
     std::string why = rc.why_not(CALIPER_NET_OP_RUN, a.name.c_str());
     if (why.empty() && busy) why = a.running ? "it runs now" : "it waits for the script's next checkpoint";
-    if (look_button(look, "action:" + a.name, a.name.c_str(), why.empty(), why.c_str()))
+    if (look_button(look, "action:" + a.name, action_label(a), why.empty(), why.c_str()))
         request(rc, look, CALIPER_NET_OP_RUN, a.name);
     if (why.empty() && !a.help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.help.c_str());
     const RunControls::Result* r = rc.action_result(a.name);
@@ -1139,7 +1146,7 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
     const float result_w = 180.0f;
     for (const ControlAction& a : c.actions)
         items.push_back({nullptr, &a,
-                         ImGui::CalcTextSize(a.name.c_str()).x + 2.0f * st.FramePadding.x + 16.0f +
+                         ImGui::CalcTextSize(action_label(a)).x + 2.0f * st.FramePadding.x + 16.0f +
                              ImGui::CalcTextSize("running").x + st.ItemSpacing.x});
     const float more_w = ImGui::CalcTextSize("+99 more").x + 2.0f * st.FramePadding.x + st.ItemSpacing.x;
     const float notice_min = 160.0f;
