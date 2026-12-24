@@ -444,8 +444,9 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
         return entry != live.end() && entry->second["origin"].value("session", std::string()) == first_session;
     });
     REQUIRE_MESSAGE(first_session_ready, app.text);
-    // The first Home visit starts instrument.list. Hold that scan until the
-    // app cancels the queued URL on Detach.
+    // The app reads the list of instruments when the project opens. A new blueprint makes that list old, and the
+    // visit of Home then reads it again. Hold that scan until the app cancels the queued URL on Detach.
+    ok(port, token, "blueprint.new", {{"title", "Entropy"}});
     {
         std::error_code ec;
         caliper_workspace::WorkspaceLock edit(t.str("ws"), ec);
