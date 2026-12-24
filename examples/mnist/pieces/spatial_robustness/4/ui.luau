@@ -562,12 +562,12 @@ return {
 			last_latest_sent = -1
 			stored_key = ""
 		end
-		-- A request gets no reply when the run detaches (run state nil) or when its connection is lost or new (run
-		-- state none). Those facts end the job, as a front end of the Jupyter kernel protocol drops its pending
-		-- requests when the kernel restarts. No request is sent again because of time alone.
-		-- After a run detaches (run state nil after it was not), nothing can answer, so nothing is sent until a run
-		-- attaches again, and then the shown frame is refreshed on its model. A host that evaluates with no run at
-		-- all (the offscreen check with an evaluation of its own) never had a run state and sends as usual.
+		-- A request gets no reply when the run detaches (run state nil) or before the script of a new attachment
+		-- sends its controls (run state none). Those facts end the job, as a front end of the Jupyter kernel protocol
+		-- drops its pending requests when the kernel restarts. No request is sent again because of time alone.
+		-- Nothing is sent until a script that can answer is there, and then the shown frame is refreshed on its
+		-- model. A host that evaluates with no run at all (the offscreen check with an evaluation of its own) never
+		-- had a run state and sends as usual.
 		local run_state = ctx.run_state
 		if run_state ~= last_run_state then
 			if run_state == nil or run_state == "none" then
@@ -583,7 +583,7 @@ return {
 			end
 			last_run_state = run_state
 		end
-		local can_send = ctx.can_evaluate and not detached
+		local can_send = ctx.can_evaluate and not detached and run_state ~= "none"
 
 		running = job
 		if running ~= nil then

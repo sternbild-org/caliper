@@ -1335,7 +1335,7 @@ TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the wind
     }
 }
 
-TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it stays at a new attachment to its own run") {
+TEST_CASE("ui_piece: a stored result goes when another run is on screen, and a new attachment to its own run keeps it") {
     struct Piece {
         std::string name, folder;
         std::string run, value;   // the state with the run of the result, and one state of the result
@@ -1372,6 +1372,10 @@ TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it 
                 service_synthetic_eval(out, in);
                 return out;
             };
+            const auto evaluations = [](const caliper_ui::UiPanelDrawOutput& out) {
+                return std::count_if(out.commands.begin(), out.commands.end(),
+                                     [](const auto& command) { return command.name == "run.eval"; });
+            };
             const auto evaluate = [&](caliper_ui::UiPanelHost& host) {
                 in.run_state = piece.scans_in;
                 const auto start = in.frame;
@@ -1394,12 +1398,20 @@ TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it 
             app.set_piece("app_" + piece.name, "sha256:app_" + piece.name, src);
             in.run = "first";
             evaluate(app);
-            const nlohmann::json result = in.states.at(piece.value);
-            in.run_state = "none";   // a new attachment to the same run, before its script sends its controls
+            // The person attaches again. The run has a newer step, and nothing can answer before its script sends
+            // its controls.
+            in.run_state.reset();
             draw(app);
+            const nlohmann::json kept = in.states.at(piece.value);
+            in.step = in.cursor.step = ++in.cursor.latest;
+            in.cursor.steps.push_back(in.cursor.latest);
+            in.run_state = "none";
+            CHECK(evaluations(draw(app)) == 0);
+            CHECK(in.states.at(piece.value) == kept);
             in.run_state = piece.scans_in;
-            draw(app);
-            CHECK(in.states.at(piece.value) == result);
+            const auto attached = in.frame;
+            while (evaluations(draw(app)) == 0) REQUIRE(in.frame - attached < 2000);
+            CHECK(in.states.at(piece.value) != none);
             CHECK(in.states.value(piece.run, "") == "first");
             const nlohmann::json stored = in.states;
 
@@ -1424,7 +1436,7 @@ TEST_CASE("ui_piece: a stored result goes when another run is on screen, and it 
             caliper_ui::UiPanelHost page;
             page.set_piece("page_" + piece.name, "sha256:page_" + piece.name, src);
             draw(page);
-            CHECK(in.states.at(piece.value) == result);
+            CHECK(in.states.at(piece.value) == stored.at(piece.value));
             CHECK(in.states.value(piece.run, "") == "first");
         }
     }
