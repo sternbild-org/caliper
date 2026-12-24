@@ -1700,8 +1700,10 @@ return { draw = draw }
     const { results, met } = await observer.evaluate(({ results, seen }) => ({ results, met: seen.met }));
     expect(met, 'replies that arrived during a draw').toBeGreaterThan(0);
     expect(results.map(({ draw }) => draw), 'complete draws on the page').toEqual(results.map((_, i) => results[0].draw + i));
-    // The panel shows the replies in the order of their requests.
-    expect([...new Set(results.map(({ data }) => data))]).toEqual([...new Set(replied)]);
+    // The panel shows the replies in their order. Each draw starts with the newest reply, thus a reply that
+    // arrives before the next draw replaces the step of the reply before it.
+    const shown = results.map(({ data }) => data).filter((step, i, all) => step !== all[i - 1]);
+    expect(shown).toEqual([...new Set(replied)].filter((step) => shown.includes(step)));
   } finally {
     await observer.evaluate(({ stop }) => stop());
     await observer.dispose();
