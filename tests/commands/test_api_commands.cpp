@@ -817,7 +817,7 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     CHECK(error_code(command(port, "page.snapshot", json::object(), "mcp")) == "command.not_allowed");
 }
 
-TEST_CASE("api commands: a page of the browser session shows its own instrument until the session ends") {
+TEST_CASE("api commands: a page of the browser session shows its own instrument until it closes") {
     SessionApp app;
     const uint16_t port = app.port();
     for (const char* title : {"Dash", "Notes"}) {
@@ -835,13 +835,25 @@ TEST_CASE("api commands: a page of the browser session shows its own instrument 
         });
         return out;
     };
-    const json answer = command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}}, "ui");
-    REQUIRE(answer["ok"] == true);
-    CHECK(answer["result"]["displayed"] == true);
-    const auto shown = frame();
-    CHECK(shown->blueprint->instrument == "notes");
-    CHECK(shown->pages.count("dash"));
+    const auto choose = [&] {
+        const json answer = command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}}, "ui");
+        REQUIRE(answer["ok"] == true);
+        CHECK(answer["result"]["displayed"] == true);
+        const auto shown = frame();
+        CHECK(shown->blueprint->instrument == "notes");
+        REQUIRE(shown->pages.count("dash"));
+        return answer["result"]["frame_version"];
+    };
 
+    const int held = send_command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}, {"follow", true},
+                                                          {"known_frame", choose()}}, "ui", "", "");
+    // The answer of a later command shows that the session has the waiting request.
+    REQUIRE(command(port, "cursor.get", json::object(), "ui")["ok"] == true);
+    CHECK(frame()->pages.count("dash"));
+    ::close(held);
+    while (frame()->pages.count("dash")) std::this_thread::yield();
+
+    choose();
     const Response ended = read_response(
         send_request(port, "DELETE", "/v0/session", "Authorization: Bearer " + token + "\r\nContent-Length: 0\r\n"));
     REQUIRE(ended.status < 300);
