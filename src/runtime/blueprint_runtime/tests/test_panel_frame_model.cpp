@@ -11,6 +11,7 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 
 #include <compute/programs/pieces.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
 #include <core/session/resolve.h>
 #include <core/session/values.h>
@@ -139,6 +140,31 @@ children = ["live", "empty", { split = "horizontal", children = ["lr", "pause"] 
 }  // namespace
 
 TEST_SUITE("gpu") {
+
+TEST_CASE("frame model: a private viewer draws published panels with its local cursor") {
+    namespace cb = caliper_builder;
+    BlueprintOffscreen* c = canvas();
+    if (!c) return;
+    auto document = std::make_shared<cb::PageBlueprint>();
+    document->resolved = parse(kTwoControls);
+    auto frame = std::make_shared<cb::PageFrame>();
+    for (const auto& panel : {arrived("live", 1), empty_series("empty")})
+        frame->shown.push_back(std::make_shared<const cb::ShownPanel>(
+            cb::ShownPanel::settled(std::make_shared<const PanelData>(panel), {})));
+    cb::ValueStore values;
+    cb::StepHistory history;
+    std::unique_ptr<BlueprintRuntime> rt;
+    c->with_context([&] { rt = std::make_unique<BlueprintRuntime>(c->textures()); });
+    rt->set_instrument_state(&values, &history);
+    rt->set_blueprint(document->resolved);
+    rt->set_frame_snapshot(document, frame, true);
+    Page page{c, *rt};
+    page.frame();
+    CHECK(rt->prepared("live")->state.ready());
+    CHECK(rt->prepared("empty")->state.kind == PanelStateKind::empty);
+    CHECK_FALSE(rt->page_covered());
+    c->with_context([&] { rt.reset(); });
+}
 
 TEST_CASE("frame model: with two controls, an empty panel and a panel that waits for each live step, the page opens once") {
     BlueprintOffscreen* c = canvas();

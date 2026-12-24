@@ -113,12 +113,12 @@ inline std::vector<caliper_builder::Intervention> check_intervention_records(
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
     const auto* descriptor = caliper_builder::find_command_descriptor(command.name);
     REQUIRE(descriptor);
-    CHECK(caliper_builder::validate_command_value(descriptor->result, reply.result).ok());
-    CHECK(reply.result.at("interventions") == expected);
+    CHECK(caliper_builder::validate_command_value(descriptor->result, reply.result()).ok());
+    CHECK(reply.result().at("interventions") == expected);
     // The list output must remain a valid lifecycle record on the existing wire route.
     auto listed = ordered;
     for (std::size_t index = 0; index < listed.size(); ++index)
-        listed[index].record = reply.result.at("interventions").at(index);
+        listed[index].record = reply.result().at("interventions").at(index);
     intervention_controls(listed);
     return interventions;
 }

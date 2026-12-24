@@ -27,7 +27,8 @@ struct Job {
     std::shared_ptr<const DeferredResult> deferred;
     std::string text;
     bool done = false;
-    bool failed = false;        // the write threw
+    bool parked = false;   // The client already has this publication. No slot while it waits.
+    caliper_builder::Error error;
     bool shut_down = false;     // the writer stopped before it was written
     std::shared_ptr<Job> replaced_by;
 };
@@ -98,18 +99,22 @@ struct SnapshotEncoder::State {
             s.running = job;
             lock.unlock();
             std::string text;
-            bool failed = false;
+            caliper_builder::Error error;
             try {
-                text = dump(job->deferred->write());
+                if (auto value = job->deferred->try_write(error)) text = dump(*value);
             } catch (...) {
-                failed = true;
+                error = caliper_builder::Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
             }
             lock.lock();
             job->text = std::move(text);
-            job->failed = failed;
-            job->done = true;
-            job->deferred.reset();
-            ++writes;
+            job->error = std::move(error);
+            if (job->text.empty() && !job->error) {
+                job->parked = true;
+            } else {
+                job->done = true;
+                job->deferred.reset();
+                ++writes;
+            }
             // The slot is still there: only this thread erases slots.
             Slot& after = slots.at(key);
             after.running.reset();
@@ -178,7 +183,12 @@ public:
         }
         if (answered_) return true;
         std::lock_guard<std::mutex> lock(state_->m);
-        return current()->done;
+        auto& job = current();
+        if (job->parked && (state_->stop || job->deferred->ready())) {
+            job->parked = false;
+            state_->submit(slot_, job);
+        }
+        return job->done;
     }
 
     std::string envelope() override {
@@ -192,8 +202,8 @@ public:
         }
         if (job->shut_down)
             return command_error_json(id_, caliper_codes::kCommandShutdown, "The app closed before the result was written.", "");
-        if (job->failed)
-            return command_error_json(id_, caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.", "");
+        if (job->error)
+            return command_error_json(id_, job->error.code, job->error.message, job->error.where);
         // The envelope of command_result_to_json(), with the written text as its result.
         return "{\"id\":" + dump(json(id_)) + ",\"ok\":true,\"result\":" + job->text + "}";
     }
@@ -243,6 +253,10 @@ bool SnapshotEncoder::running() const {
 }
 
 std::string snapshot_slot(const caliper_builder::CommandInvocation& invocation) {
+    // Each capture is a barrier. A later image cannot answer an earlier request.
+    if (invocation.name == "capture.frame") return "capture:" + invocation.id;
+    // Two follows can name different versions. One cannot answer for the other.
+    if (invocation.args.contains("follow")) return "follow:" + invocation.id;
     return invocation.client == "browser" ? "browser:" + invocation.connection : "request:" + invocation.id;
 }
 

@@ -292,7 +292,7 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     // A matching event waits: the answer comes at once.
     CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 30}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].size() == 1);
+    CHECK(r.result()["events"].size() == 1);
 
     // No event matches yet, and wait_for_events holds the call while the frame thread runs.
     // The 30 s timeout_s is a hang guard.
@@ -312,15 +312,15 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     REQUIRE(held.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
     r = held.get();
     REQUIRE(r.ok);
-    REQUIRE(r.result["events"].size() == 1);
-    CHECK(r.result["events"][0]["seq"] == 3);
-    CHECK(r.result["cursor"] == 3);
+    REQUIRE(r.result()["events"].size() == 1);
+    CHECK(r.result()["events"][0]["seq"] == 3);
+    CHECK(r.result()["cursor"] == 3);
 
     // timeout_s ends a wait without an event with an empty answer.
     r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"timeout_s", 0.05}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].empty());
-    CHECK(r.result["cursor"] == 3);
+    CHECK(r.result()["events"].empty());
+    CHECK(r.result()["cursor"] == 3);
 }
 
 TEST_CASE("events: a hold taken before a thread starts keeps the session's close waiting until it goes") {
@@ -361,11 +361,52 @@ TEST_CASE("events: session close joins an API reader after its first empty page"
     s->close();
     CHECK(s->events().waiting() == 0);
     s.reset();
-    const auto got = held.get();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
     REQUIRE_MESSAGE(got.ok, got.error.message);
-    REQUIRE(got.result.at("events").size() == 1);
-    CHECK(got.result.at("events").front().at("kind") == "session");
-    CHECK(got.result.at("events").front().at("end") == "shutdown");
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
+    CHECK(got.result().at("events").front().at("end") == "shutdown");
+}
+
+TEST_CASE("events: a reader that wakes before the statement of the session end still reads that end") {
+    auto s = open_session(fresh_dir("events-close-wake") + "/workspace");
+    auto held = s->events().read_async(s->queue(), wait_call({{"kinds", {"session"}}, {"follow", true}}),
+                                       std::make_shared<std::atomic<bool>>(false));
+    s->queue().wait_for_work();
+    REQUIRE(s->queue().drain() == 1);
+    while (s->events().waiting() == 0) std::this_thread::yield();   // the reader is held
+    auto& steps = s->queue().close_steps();
+    steps.ended = [&, publish = std::move(steps.ended)](const DrainToken& token, const End& end) {
+        // An event of another kind wakes the reader while the ring has no end.
+        s->events().push(make(EventKind::pick));
+        // The queue is shut down only after this step. In the opposite order
+        // the reader can leave now, and the end waits until it has its answer.
+        if (s->queue().is_shut_down()) held.wait();
+        publish(token, end);
+    };
+    s->close();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
+    REQUIRE_MESSAGE(got.ok, got.error.message);
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
+}
+
+TEST_CASE("events: a close on another thread keeps the session end that the owner states") {
+    auto s = open_session(fresh_dir("events-close-foreign") + "/workspace");
+    std::future<void> closed;
+    auto& steps = s->queue().close_steps();
+    steps.ended = [&, publish = std::move(steps.ended)](const DrainToken& token, const End& end) {
+        closed = std::async(std::launch::async, [&] { s->close(); });
+        // The queue is shut down only after this step. In the opposite order
+        // the other thread can close the ring now, and it then takes no event.
+        if (s->queue().is_shut_down()) closed.wait();
+        publish(token, end);
+    };
+    s->queue().shutdown(End(EndReason::normal, "The person closed the workspace."));
+    closed.get();
+    const auto ends = ring_events(*s, EventKind::session);
+    REQUIRE(ends.size() == 1);
+    CHECK(ends.front().at("reason") == "The person closed the workspace.");
 }
 
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {
@@ -520,7 +561,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         const auto decision = answer.get();
         if (state == "cancelled") {
             REQUIRE(decision.ok);
-            CHECK(decision.result.at("approval") == id);
+            CHECK(decision.result().at("approval") == id);
         } else CHECK(decision.error.code == code);
         auto duplicate = s->queue().deny(id);
         s->queue().drain();
@@ -539,7 +580,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         };
         const auto own = response_for(edit.connection);
         REQUIRE(own.ok);
-        const auto& reply = own.result.at("response");
+        const auto& reply = own.result().at("response");
         CHECK(response_for("second").error.code == "command.not_allowed");
         CHECK(response_for("").error.code == "command.not_allowed");
         CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));

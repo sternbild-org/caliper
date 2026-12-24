@@ -39,6 +39,7 @@ These pages use each term below with one meaning. `tools/registry.py` generates 
 | Device adapter | A module that gives Caliper access to tensor memory on one device kind. See [Device Adapters](../development/system-architecture.md#device-adapters). |
 | Entity | A named object in a scene, with a path and a pose. |
 | Fixture host | A headless fake `CaliperHost`. It lets you test the logic of a library instrument and the C++ sugar without the UI. See [Testing](../development/testing.md). |
+| Frame snapshot | The immutable object that the session publishes after the command drain. It holds the instrument page and the last journal sequence number that the frame includes. See [Data Flow and Threads](../development/data-flow-and-threads.md). |
 | Frame watchdog | The timer in Caliper App on the frame call of each library instrument. If three consecutive frames take more than about 250 ms, the app raises a flag on the instrument page. The flag points long work to background jobs. The watchdog does not stop the instrument. |
 | Host | The runtime inside Caliper App or an embedder that opens instruments. It owns the window, renderer, and frame loop, and it implements the services. See [Architecture](../introduction/architecture.md). |
 | HostRenderer | The internal rendering interface of Caliper App, with Metal, Vulkan, and WebGPU implementations behind it. Instruments never see it. See [Rendering](../instruments/rendering.md). |
@@ -58,6 +59,7 @@ These pages use each term below with one meaning. `tools/registry.py` generates 
 | Run | One process of a script that streams to Caliper, whether Caliper started it or a person attached it. |
 | Service | A named, immutable C function table that Caliper App provides through `get_service("caliper.x.vN")`. The [Service Catalog](../instruments/services/service-catalog.md) lists all services. |
 | Session | The state of one open workspace in Caliper App. |
+| Shown panel | A panel in a frame snapshot. It waits for data, shows complete data or an explicit state, or holds the last complete data during an update. |
 | Stream | A named series of tensor values, such as `loss`, that a script publishes. |
 | Sugar | The header-only C++ layer in `caliper.hpp` over Instrument ABI. It turns a class and the `CALIPER_INSTRUMENT` macro into the descriptor, and it catches exceptions at the contract edge. It is optional. See [C++ Sugar](../instruments/cpp-sugar.md). |
 | Tensor bridge | The service `caliper.tensor_bridge`. It turns a `CaliperTensor` into a texture that the instrument shows in the current frame, on the GPU where the backend allows it. See [`caliper.tensor_bridge.v1`](../instruments/services/caliper-tensor-bridge-v1.md). |

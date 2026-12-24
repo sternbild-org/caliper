@@ -14,7 +14,7 @@
 //
 //   {"instrument", "open_in_app", "blueprint_version", "frame_version",
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
-//    "frame"?: {"catalog_revision", "panels": [panel], "states": {id: value}, "controls": {id: value},
+//    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
 //               "kept_steps": [[first, stride, count]],
 //               "resources": [{"key", "first", "last", "versions", "keep", "stride", "bytes",
@@ -30,6 +30,7 @@
 #include <core/session/panel_data.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
+#include <core/session/shown_panel.h>
 #include <core/session/values.h>
 
 #include <nlohmann/json.hpp>
@@ -39,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -79,6 +81,10 @@ struct PageFrame {
     // Every panel of the blueprint, in its order. Shared, because the session keeps the data of a
     // panel whose generation did not change for the next snapshot.
     std::vector<std::shared_ptr<const PanelData>> panels;
+    // The form of each panel, in blueprint order, also for a private cursor or a saved page.
+    std::vector<std::shared_ptr<const ShownPanel>> shown;
+    // A window supplies its visible panel IDs. A held panel already has a complete display.
+    bool waiting_for_sources(const std::vector<std::string>& visible) const;
     // The decoded UI audio descriptions, by panel and slot. The corresponding tensor has no samples.
     std::map<std::string, PanelAudioSources> audio_sources;
     std::map<std::string, nlohmann::json> states;     // each state variable's value
@@ -93,8 +99,14 @@ struct PageFrame {
     bool page_live = false;
     std::vector<std::int64_t> kept_steps;
     std::vector<SnapshotResource> resources;
+    ResourceFrames resource_frames;   // native prefetch only, absent on the wire
     std::vector<SnapshotKeptValue> kept_values;
     std::optional<RunState> run_state;   // absent without a run control
+    // RunControl::control_session(): the attachment of the run that the frame shows. A control of
+    // the person's browser window sends it with its command, as the app window does, so that a
+    // value never reaches a run that the control did not show (session.cpp, run_cmd). Only the
+    // person's windows get it, because it names the script's process.
+    std::string run_attachment;
     nlohmann::json progress;             // RunControl::progress_state(), null when none
     // What the loading surfaces of the app's page read besides run_state (src/runtime/loading/workspace_loading.h):
     // the state of the run that the page waits for (the attached run's state, or without one the state of
@@ -104,6 +116,12 @@ struct PageFrame {
     std::optional<caliper::LoadUnits> load_shaders;
     std::map<std::string, SnapshotNotice> notices;
 };
+
+// The shown panel `panel` of the frame, or null when the frame has none for it.
+const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel);
+
+// The value of a reference in the published frame, before the reference default.
+nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref);
 
 struct PageSnapshot {
     std::string instrument;
@@ -118,6 +136,10 @@ struct PageSnapshot {
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);
+// The same form with `frame` as the frame part, or without one for null. A frame that several
+// snapshots share is written from where it is, with no copy.
+enum class PageAudience { person, viewer };
+nlohmann::json page_snapshot_json(const PageSnapshot& snapshot, const PageFrame* frame, PageAudience audience);
 
 // The PageSnapshot that page_snapshot_json() wrote; `why` names the first field that does not decode.
 struct PageSnapshotDecode {
@@ -133,7 +155,7 @@ nlohmann::json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces);
 // The parts of a snapshot written field by field, for their own tests.
 nlohmann::json pick_snapshot_json(const PickFields& pick);
 bool pick_from_snapshot_json(const nlohmann::json& value, PickFields* out, std::string* why);
-nlohmann::json run_state_snapshot_json(const RunState& state);
+nlohmann::json run_state_snapshot_json(const RunState& state, PageAudience audience = PageAudience::person);
 bool run_state_from_snapshot_json(const nlohmann::json& value, RunState* out, std::string* why);
 
 }  // namespace caliper_builder

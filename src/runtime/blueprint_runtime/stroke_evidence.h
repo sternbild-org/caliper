@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_live.h"
-#include "core/session/retained_evaluation.h"
+#include "core/session/evaluation_frame.h"
 
 #include <core/commands/command.h>
 #include <core/session/history.h>
@@ -53,8 +53,12 @@ Selection match(Parent full, const caliper_builder::TensorData& frame);
 // The first submission transfers that baseline to the run.
 class History {
 public:
+    using Submit = std::function<void(caliper_builder::EvaluationChange)>;
     History(const Bindings& group, caliper_builder::StepHistorySource& source)
-        : source_(source), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
+        : source_(&source), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
+    History(const Bindings& group, Submit submit)
+        : submit_(std::move(submit)), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame) { frame_ = std::move(frame); }
     void refresh(const Bindings& bindings, caliper_builder::DataSources* sources = nullptr);
     bool claim(const std::string& run, const Selection& current = {});
     void accept(Selection pair);
@@ -62,7 +66,17 @@ public:
     Selection at(std::int64_t cursor, const Selection& current = {}) const;
 
 private:
-    caliper_builder::StepHistorySource& source_;
+    friend class Controller;
+    // A local replay owns its history. A session page receives only a
+    // published input and a sink for accepted pairs.
+    caliper_builder::StepHistorySource* source_ = nullptr;
+    std::shared_ptr<const caliper_builder::EvaluationFrame> frame_;
+    Submit submit_;
+    std::string run() const;
+    caliper_builder::CursorState cursor() const;
+    std::optional<caliper_builder::RetainedEvaluation> read(const std::string& id, std::int64_t step,
+                                                            caliper_builder::DataSources* sources) const;
+    std::uint64_t target_version(const caliper_builder::ValueStore* store) const;
     using Ring = std::map<std::int64_t, caliper_builder::TensorData>;
     Ring parents_, children_;
     caliper_builder::AcceptedEvaluations baseline_;
@@ -91,7 +105,10 @@ struct Request {
 class Controller {
 public:
     Controller(Bindings group, caliper_builder::StepHistorySource& source)
-        : bindings(std::move(group)), source_(source), history_(bindings, source) {}
+        : bindings(std::move(group)), history_(bindings, source) {}
+    Controller(Bindings group, History::Submit submit)
+        : bindings(std::move(group)), history_(bindings, std::move(submit)) {}
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame) { history_.bind(std::move(frame)); }
     ~Controller();
     const Bindings bindings;
     bool begin(caliper_builder::DataSources* sources,
@@ -105,6 +122,7 @@ public:
     std::optional<Request> submit(const std::string& panel);
     void admitted(std::shared_ptr<caliper_builder::EvaluationWatch> watch);
     void deferred(const std::optional<caliper_builder::EvaluationRoute>& blocked);
+    caliper_builder::Error notice() const;
     const std::string& problem() const { return problem_; }
     std::uint64_t revision() const { return revision_; }
     std::uint64_t gesture() const { return gesture_; }
@@ -163,7 +181,6 @@ private:
     bool needs_scores() const;
     void change_square(int square);
     void replace();
-    caliper_builder::StepHistorySource& source_;
     History history_;
     Parent work_;
     Selection live_, shown_, next_;

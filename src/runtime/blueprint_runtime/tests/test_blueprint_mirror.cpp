@@ -8,6 +8,7 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 
 #include <core/session/page_snapshot.h>
+#include <core/session/shown_panel.h>
 
 #include <doctest/doctest.h>
 
@@ -73,6 +74,7 @@ cb::PageSnapshot snapshot(const std::string& toml, std::int64_t latest) {
     rs.control = true;
     rs.state = "paused";
     f.run_state = rs;
+    f.run_attachment = "train.py/17/42/1/2";
     f.progress = {{"state", "running"}};
     f.load_state = "paused";
     f.load_shaders = caliper::LoadUnits{2, 5};
@@ -88,6 +90,39 @@ blueprint::Reference state_ref(const std::string& id) {
 }
 
 }  // namespace
+
+TEST_CASE("mirror: a browser session follows the published cursor, values and panel generations") {
+    BlueprintMirror m;
+    m.set_person_window(true);
+    auto receive = [&](int step, bool held) {
+        auto next = snapshot(kInstrument, step);
+        auto& frame = *next.frame;
+        const auto& data = frame.panels.front();
+        const auto panel = held ? cb::ShownPanel::held(data, {}, {}, {{}, true}) : cb::ShownPanel::settled(data, {});
+        frame.shown.push_back(std::make_shared<const cb::ShownPanel>(panel));
+        const auto decoded = cb::page_snapshot_from_json(cb::page_snapshot_json(next));
+        REQUIRE(decoded.ok());
+        REQUIRE(m.apply(decoded.snapshot).frame);
+    };
+    receive(50, false);
+    const auto first = m.frame_snapshot();
+    REQUIRE(first.page);
+    REQUIRE(first.page->shown.size() == 1);
+    m.history().step_cursor(-1);
+    m.values().set_state("digit", 6, "test", cb::CommandOrigin::ui, nullptr);
+    receive(60, true);
+    const auto& current = m.frame_snapshot();
+    REQUIRE(current.page);
+    REQUIRE(current.page->shown.size() == 1);
+    CHECK(current.blueprint == first.blueprint);
+    CHECK(current.page->shown[0]->data() == first.page->shown[0]->data());
+    CHECK(current.page->shown[0]->phase() == cb::ShownPanel::Phase::held);
+    CHECK(first.page->shown[0]->phase() == cb::ShownPanel::Phase::settled);
+    CHECK(m.values().value(state_ref("digit")) == 4);
+    CHECK(m.history().cursor().step == 60);
+    CHECK_FALSE(m.page_step());
+    CHECK(m.local_keys().empty());
+}
 
 TEST_CASE("mirror: the panels, history and run control answer from the snapshot") {
     BlueprintMirror m;
@@ -127,9 +162,18 @@ TEST_CASE("mirror: the panels, history and run control answer from the snapshot"
     CHECK_FALSE(run.state().control);
     CHECK(run.state().why_not.find("only reads") != std::string::npos);
     CHECK(run.progress_state()["state"] == "running");
+    // The attachment that a control of the person's window sends with its command.
+    CHECK(run.control_session() == "train.py/17/42/1/2");
     CHECK(run.pause(cb::RunPauseOp::resume, 1).code == "command.not_available");
     CHECK(run.set_param("lr", 0.1).code == "command.not_available");
     CHECK(run.run_action("save").code == "command.not_available");
+    // In the person's own window, the run's controls show the app's state, and their commands go to the
+    // app through the page, never through this run control.
+    m.set_person_window(true);
+    CHECK(run.state().control);
+    CHECK(run.state().why_not.empty());
+    CHECK(run.set_param("lr", 0.1).code == "command.not_available");
+    m.set_person_window(false);
     // What the app page's loading surfaces read, for the page's own.
     CHECK(m.load_state() == "paused");
     REQUIRE(m.load_shaders());

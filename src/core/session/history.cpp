@@ -416,6 +416,16 @@ struct StepHistory::Impl {
         std::int64_t stride = 0;              // steps between kept versions; 0 keeps every version
         bool provisional = false;             // the newest version is kept only until a later one comes
         std::map<std::int64_t, ResourceVersion> versions;
+        mutable std::shared_ptr<const std::vector<ResourceVersion>> published;
+        const auto& publish() const {
+            if (!published) {
+                auto list = std::make_shared<std::vector<ResourceVersion>>();
+                list->reserve(versions.size());
+                for (const auto& [step, version] : versions) list->push_back(version);
+                published = std::move(list);
+            }
+            return published;
+        }
         std::uint64_t bytes = 0;
         std::size_t committed() const { return versions.size() - (provisional && !versions.empty() ? 1 : 0); }
         KeptResource summary(const std::string& key) const {
@@ -737,6 +747,7 @@ struct StepHistory::Impl {
     void drop_version(ResourceRing& r, std::map<std::int64_t, ResourceVersion>::iterator it) {
         r.bytes -= it->second.nbytes();
         resource_bytes -= it->second.nbytes();
+        r.published.reset();
         r.versions.erase(it);
     }
 
@@ -783,6 +794,7 @@ struct StepHistory::Impl {
     // Then the ring thins while over its capacity, and the largest rings thin
     // while all resources pass their share.
     void keep_version(ResourceRing& r, ResourceVersion v) {
+        r.published.reset();
         const std::int64_t step = v.step;
         if (auto same = r.versions.find(step); same != r.versions.end()) {
             r.bytes = r.bytes - same->second.nbytes() + v.nbytes();
@@ -870,6 +882,7 @@ struct StepHistory::Impl {
             r.bytes = 0;
         }
         for (auto& [key, r] : resources) {
+            r.published.reset();
             r.versions.clear();
             r.bytes = 0;
             r.stride = 0;
@@ -883,12 +896,15 @@ struct StepHistory::Impl {
         play = 0;
     }
 
+    bool raw_slot_available() const {
+        // The wire protocol permits 256 streams per session.
+        return std::count_if(rings.begin(), rings.end(), [](const auto& e) { return e.second.raw_view; }) < 256;
+    }
+
     Ring* raw_ring(const std::string& catalog) {
         auto raw = rings.find(catalog);
         if (raw != rings.end()) return &raw->second;
-        // Wire protocol limit: CALIPER_NET_MAX_VIEWS is 256 per session.
-        if (std::count_if(rings.begin(), rings.end(), [](const auto& e) { return e.second.raw_view; }) >= 256)
-            return nullptr;
+        if (!raw_slot_available()) return nullptr;
         Ring ring;
         ring.raw_view = true;
         ring.plan.catalog = catalog;
@@ -1008,6 +1024,24 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
     if (!h.retains(list->full, record.full_step) || !h.retains(list->scores, record.scores_step)) return;
     list->replace(std::move(record));
     h.update_pairs();
+}
+
+EvaluationHistory AcceptedEvaluations::snapshot(const StepHistory& history, const std::string& catalog) {
+    const auto& h = *history.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    EvaluationHistory out;
+    const auto ring = h.rings.find(catalog);
+    out.can_claim = ring == h.rings.end() ? h.raw_slot_available() : ring->second.raw_view;
+    if (ring != h.rings.end()) out.raw = ring->second.values;
+    if (const auto* list = h.accepted_for(catalog)) {
+        if (const auto current = list->live.lock(); current && current->pair) {
+            if (catalog == current->full) out.selected = current->pair->full;
+            else if (!current->pair->combined()) out.selected = current->pair->scores;
+        }
+        out.accepted = *list;
+        out.accepted->live.reset();
+    }
+    return out;
 }
 
 std::optional<AcceptedEvaluations::Selection> AcceptedEvaluations::select(
@@ -1654,14 +1688,16 @@ std::vector<KeptResource> StepHistory::kept_resources() const {
 }
 
 std::vector<std::pair<KeptResource, ResourceVersion>> StepHistory::resources_at(
-    const std::map<std::string, std::string>& pins, std::int64_t step) const {
+    const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<std::pair<KeptResource, ResourceVersion>> out;
     for (const auto& [key, ring] : impl_->resources) {
         const auto pin = pins.find(ring.program);
         if (pin == pins.end() || pin->second != ring.pin) continue;
         const auto version = ring.versions.upper_bound(step);
-        if (version != ring.versions.begin()) out.emplace_back(ring.summary(key), std::prev(version)->second);
+        if (version == ring.versions.begin()) continue;
+        frames.emplace(key, ring.publish());
+        out.emplace_back(ring.summary(key), std::prev(version)->second);
     }
     return out;
 }
@@ -1730,10 +1766,12 @@ std::optional<RetainedEvaluation> StepHistory::evaluation_at(const std::string& 
     return RetainedEvaluation{kept->first, static_cast<std::size_t>(std::distance(kept, values.end())), kept->second};
 }
 
-std::vector<KeptSource> StepHistory::kept() const {
+std::vector<KeptSource> StepHistory::kept(std::map<std::string, std::int64_t>* latest) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<KeptSource> out;
+    if (latest) latest->clear();
     for (const auto& [id, r] : impl_->rings) {
+        if (latest && !r.values.empty()) latest->emplace(id, r.values.rbegin()->first);
         if (r.raw_view) continue;
         KeptSource k;
         k.id = id;

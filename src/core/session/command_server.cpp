@@ -591,33 +591,36 @@ struct CommandServer::Impl {
         inv.group = header(req, "x-caliper-group");
         inv.preview = header(req, "x-caliper-preview");
 
-        // Follow the same cursor as the app. Only an explicit event read
-        // can wait for a decision, and the frame thread stays free to act.
+        // The socket worker can follow an event or a frame while the queue runs other commands.
         if (inv.name == "events.wait") {
             // The server accepts one request per socket. After its body,
             // EOF withdraws a follow. The wake pipe also covers server stop.
             if (is_event_follow(inv.args)) return follow(fd, std::move(inv));
-            return json_response(command_result_to_json(
-                wait_for_events(session.queue(), session.events(), std::move(inv), &stopping)));
+            Response response;
+            response.body = command_result_text(wait_for_events(session.queue(), session.events(), std::move(inv), &stopping));
+            return response;
         }
-        auto future = session.queue().submit(std::move(inv));
-        return json_response(command_result_to_json(future.get()));
+        const bool page = inv.name == "page.snapshot" && inv.args.contains("follow");
+        auto result = session.queue().submit(std::move(inv)).get();
+        if (page && result.deferred) return follow(fd, {}, &result);
+        return json_response(command_result_to_json(result));
     }
 
-    Response follow(int fd, CommandInvocation inv) {
+    Response follow(int fd, CommandInvocation inv, const CommandResult* page = nullptr) {
         // The condition variable and socket cannot share one wait. Close
-        // the write end when the ring answers to release the socket wait.
+        // the write end when the page or ring answers to release the socket wait.
         int done[2];
         if (::pipe(done) != 0) return error_response(503, "Cannot watch the event connection.");
         std::atomic<bool> cancelled{false};
-        std::future<CommandResult> result;
+        std::future<std::string> result;
         try {
             result = std::async(std::launch::async, [&] {
                 struct Signal {
                     int fd;
                     ~Signal() { ::close(fd); }
                 } signal{done[1]};
-                return wait_for_events(session.queue(), session.events(), std::move(inv), &cancelled);
+                if (page) return command_result_text(*page);
+                return command_result_text(wait_for_events(session.queue(), session.events(), std::move(inv), &cancelled));
             });
         } catch (...) {
             ::close(done[0]);
@@ -626,9 +629,14 @@ struct CommandServer::Impl {
         }
         pollfd sockets[] = {{fd, POLLIN, 0}, {wake[0], POLLIN, 0}, {done[0], POLLIN, 0}};
         while (::poll(sockets, std::size(sockets), -1) < 0 && errno == EINTR) {}
-        if (!sockets[2].revents) session.events().cancel_wait(cancelled);
+        if (!sockets[2].revents) {
+            if (page) page->deferred->cancel();
+            else session.events().cancel_wait(cancelled);
+        }
         ::close(done[0]);
-        return json_response(command_result_to_json(result.get()));
+        Response response;
+        response.body = result.get();
+        return response;
     }
 
     void serve(int fd) {

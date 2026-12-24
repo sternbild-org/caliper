@@ -129,14 +129,14 @@ CommandResult run(Session& s, const std::string& name, json args = json::object(
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = CommandOrigin::ui;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 json ok(Session& s, const std::string& name, json args = json::object()) {
     CommandResult r = run(s, name, std::move(args));
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
-    return r.result;
+    return r.result();
 }
 
 // A fake clock for the live catalog's copy policy and rates.
