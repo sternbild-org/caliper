@@ -1624,7 +1624,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.in_flight_eval_requests = {{single_lane, {91u, 7, false, true, false}}};
         host.sync(in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
-        CHECK(host.heartbeat().step == 9);
+        CHECK(host.heartbeat().step == 7);
 
         in.live_views[0] = ObservedLiveView{"eval.single.input", 2, 10, 0, std::nullopt};
         history.append_view("live:eval.single.input", 10, step7);
@@ -1634,7 +1634,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
         in.live_step = 10;
         host.sync(in);
-        CHECK(host.heartbeat().step == 9);
+        CHECK(host.heartbeat().step == 10);
         const auto behind = host.panel_header_freshness("draw_pad");
         REQUIRE(behind);
         CHECK(behind->is_behind);
@@ -3098,6 +3098,7 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     in.live_pending = false;
     in.producer_alive = true;
     in.live_views = {ObservedLiveView{"loss", 1, 9, 0, std::nullopt}};
+    in.live_step = 9;
     host.sync(in);
     CHECK(host.connection().state == ConnectionRouteState::local);
     CHECK(host.heartbeat().step == 9);
@@ -3107,6 +3108,7 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     in.producer_alive = false;
     in.live_session.clear();
     in.live_views.clear();
+    in.live_step.reset();
     host.sync(in);
     CHECK(host.connection().state == ConnectionRouteState::disconnected);
     CHECK_FALSE(host.launch_log().has_launch());
@@ -3193,6 +3195,7 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
         CHECK_FALSE(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
 
         in.live_views = {ObservedLiveView{"loss", 1, 10, 0, std::nullopt}};
+        in.live_step = 10;
         host.sync(in);
         CHECK(host.heartbeat().run_state == "running");
         CHECK(host.heartbeat().step == 10);
@@ -3248,8 +3251,9 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
     }
 }
 
-TEST_CASE("AliveHost: an ended run shows its final step without data of that step") {
-    // Digit Occlusion keeps steps 0 to 399 of a run that ends at step 400 (#421).
+TEST_CASE("AliveHost: the status bar shows the step of the run and not the newest kept step") {
+    // Digit Occlusion keeps steps 0 to 399 of a run that ends at step 400 (#421). A kept step can also be newer than
+    // the step of the run bar in the same frame (#445).
     const fs::path tmp = fresh_test_dir("alive_final_step");
     write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Final Step\"\n");
     write_bytes(tmp / "instruments/loss/loss.caliper.toml", R"toml([instrument]
@@ -3289,19 +3293,19 @@ bind = { y = "loss" }
     in.attached = in.producer_alive = true;
     in.live_session = in.managed_run_id = in.attached_managed_run_id = "child";
     in.managed_run_state = in.live_run_state = "running";
-    in.live_step = 399;
+    in.live_step = 398;
     host.sync(in);
     opened.session->history().append_view("live:loss", 399, evaluation_packet('a', 399, false, {"reply"}));
     host.sync(in);
-    CHECK(host.heartbeat().step == 399);
+    CHECK(host.heartbeat().step == 398);
 
-    // The counter advances before the views of its step arrive.
+    // A script counts a step before the views of that step arrive.
     in.live_step = 400;
     host.sync(in);
-    CHECK(host.heartbeat().step == 399);
+    CHECK(host.heartbeat().step == 400);
     in.live_run_state = "paused";
     host.sync(in);
-    CHECK(host.heartbeat().step == 399);
+    CHECK(host.heartbeat().step == 400);
 
     SUBCASE("The script reports the end and stays connected") { in.live_run_state = "finished"; }
     SUBCASE("The runner reports the end first") { in.managed_run_state = "stopped"; }
