@@ -1754,7 +1754,7 @@ def drive(args) -> dict:
                     if idx_p == 0
                     else capture_dir / f"mnist_ui_piece_web_{project}.png"
                 )
-                wres = run_web_viewer(s, viewer_url, project, web_shot, work / f"viewer-{project}.log")
+                wres = run_web_viewer(s, viewer_url, project, web_shot, work / f"browser-{project}.log")
                 if wres.get("writeCommands") != []:
                     raise Fail(f"Caliper Web ({project}) expected zero write commands: {wres}")
                 viewer_pause = wres.get("viewerPause") or {}
