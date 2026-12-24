@@ -870,6 +870,19 @@ struct Server::Impl {
         answer(c, status, "application/json", error_json(message), std::move(extra));
     }
 
+    // The blueprint page: the file of the build, which holds no data of the app.
+    // It reaches nothing but its own origin, and its address, which holds a
+    // token, is never sent as a referrer. It loads the WebAssembly views from its
+    // own origin (GET /v0/blueprint/<name>), which compile under wasm-unsafe-eval.
+    void answer_page(ConnId c, int status, std::vector<std::pair<std::string, std::string>> extra = {}) {
+        extra.emplace_back("Content-Security-Policy",
+                           "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+                           "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; "
+                           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        extra.emplace_back("Referrer-Policy", "no-referrer");
+        answer(c, status, "text/html; charset=utf-8", opt.blueprint_page_html, std::move(extra));
+    }
+
     void answer_audio_result(ConnId c, AudioLookupResult res) {
         if (res.status != 200) {
             answer_error(c, res.status, res.error.empty() ? "audio clip not found" : res.error);
@@ -928,7 +941,10 @@ struct Server::Impl {
         const bool audio_on = server->audio_active();
         const Verdict v = check(r, tokens, gw != nullptr, audio_on);
         if (v.status == 401) {
-            answer_error(c, 401, v.message, {{"WWW-Authenticate", "Bearer realm=\"caliper\""}});
+            const std::vector<std::pair<std::string, std::string>> bearer = {{"WWW-Authenticate", "Bearer realm=\"caliper\""}};
+            // The page reads with the same token, is refused, and says how to open it again.
+            if (v.routed.route == Route::BlueprintPage && !opt.blueprint_page_html.empty()) answer_page(c, 401, bearer);
+            else answer_error(c, 401, v.message, bearer);
             return;
         }
         if (v.status == 405) {
@@ -988,16 +1004,7 @@ struct Server::Impl {
                     answer_error(c, 404, "this build has no blueprint page");
                     return;
                 }
-                // The page reaches nothing but its own origin, and its address,
-                // which holds a token, is never sent as a referrer.
-                // It loads the WebAssembly views from its own origin
-                // (GET /v0/blueprint/<name>), which compile under wasm-unsafe-eval.
-                answer(c, 200, "text/html; charset=utf-8", opt.blueprint_page_html,
-                       {{"Content-Security-Policy",
-                         "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
-                         "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; "
-                         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"},
-                        {"Referrer-Policy", "no-referrer"}});
+                answer_page(c, 200);
                 return;
             case Route::BlueprintAsset: {
                 // One of three fixed names in one folder: the request picks the

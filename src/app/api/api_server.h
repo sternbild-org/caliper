@@ -55,7 +55,9 @@
 // session token may only GET the page and POST the commands of
 // kViewerCommands, always from the origin viewer, so the link printed for
 // the page never opens the rest of the API or the command layer's edits;
-// anything else is refused with 403.
+// anything else is refused with 403. A page request without a valid token, such
+// as the reload of a browser session's page, gets 401 with the same file, whose
+// reads are refused too. It then says how to open the page again.
 //
 // THE BROWSER SESSION. Open in Browser makes the page a second window on the
 // app's session, which acts as the person does in the app's own UI. Its link

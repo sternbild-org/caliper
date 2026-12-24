@@ -1071,7 +1071,7 @@ TEST_CASE("api: the page exchanges its launch code once, and a second exchange e
     CHECK(first.token != first.asset_token);
     CHECK(app.server->session_open());
     CHECK(page_with(port, first.token) == 200);
-    // A page that replays the link is refused, and leaves the session alone.
+    // A read of the page with the used code is refused, and it leaves the session alone.
     CHECK(http(port, "GET", "/v0/blueprint?token=" + code).status == 401);
     CHECK(page_with(port, first.token) == 200);
     // A second exchange is refused, and it ends the session that the code
@@ -1082,6 +1082,34 @@ TEST_CASE("api: the page exchanges its launch code once, and a second exchange e
     CHECK(http(port, "GET", "/v0/blueprint/caliper-views.js?token=" + first.asset_token).status == 401);
     // Once it ended, the code is only a wrong token.
     CHECK(exchange_code(port, code).status == 401);
+}
+
+// After a reload, the address of a browser session's page holds no token. The page itself says then how to open it again.
+TEST_CASE("api: a refused request for the page gets the page with the status 401 and no data") {
+    FakeApp app(page_options());
+    const uint16_t port = app.port();
+    const std::string code = app.server->issue_launch_code();
+    const Exchanged session = exchange_code(port, code);
+    REQUIRE(session.status == 200);
+    const std::string page = "/v0/blueprint";
+    for (const std::string& target : {page, page + "?instrument=dash", page + "?token=" + code, page + "?token=nope"}) {
+        CAPTURE(target);
+        const Response r = http(port, "GET", target);
+        CHECK(r.status == 401);
+        CHECK(r.headers.at("content-type") == "text/html; charset=utf-8");
+        CHECK(r.headers.at("content-security-policy").find("default-src 'none'") != std::string::npos);
+        CHECK(r.headers.at("referrer-policy") == "no-referrer");
+        CHECK(r.headers.at("www-authenticate").rfind("Bearer", 0) == 0);
+        CHECK(r.body == page_options().blueprint_page_html);   // the file of the build, for each request
+    }
+    CHECK(app.server->session_open());
+    // The other routes, and a build without the page, keep the JSON error.
+    CHECK(http(port, "GET", "/v0/info").headers.at("content-type") == "application/json");
+    CHECK(http(port, "GET", "/v0/blueprint/caliper-views.js").headers.at("content-type") == "application/json");
+    FakeApp without;
+    const Response none = http(without.port(), "GET", page);
+    CHECK(none.status == 401);
+    CHECK(none.headers.at("content-type") == "application/json");
 }
 
 TEST_CASE("api: an exchange with a wrong Host or another page's Origin is refused and leaves the code unused") {

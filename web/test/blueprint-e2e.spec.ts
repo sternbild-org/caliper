@@ -4,7 +4,8 @@
 // dashboard of src/core/blueprint/tests/fixtures/dashboard.blueprint.toml and saves
 // it as an instrument; then headless Chromium opens the blueprint page from the
 // app's blueprint_url (the API file) and the test checks that the three panels drew
-// and that the page's link opens nothing else.
+// and that the page's link opens nothing else. A second case opens the link of
+// Open in browser, which the app writes to the file of CALIPER_TEST_OPEN_URL.
 //
 // It needs the built app in CALIPER_BIN and a Python with pyarrow in
 // CALIPER_PYTHON (for the Parquet file), and is skipped without them. With
@@ -23,6 +24,8 @@ import {
   CALIPER_COMMAND_RESULTS,
   CALIPER_COMMAND_SCRIPT,
   CALIPER_DATA_DIR,
+  CALIPER_TEST_BLUEPRINT_UI,
+  CALIPER_TEST_OPEN_URL,
   CALIPER_WINDOW_SIZE,
 } from '../../sdk/js/env.gen.js';
 import { PAGE_CANVAS, pageState, settled, shownPanels, type Json } from './blueprint-mock.js';
@@ -60,7 +63,7 @@ function writeData(dir: string): void {
 
 interface App { proc: ChildProcess; blueprintUrl: string; root: string; log: string[] }
 
-async function startApp(root: string): Promise<App> {
+async function startApp(root: string, env: Record<string, string> = {}, commands: Json[] = []): Promise<App> {
   const data = DATA || path.join(root, 'data');
   if (!DATA) writeData(data);
   const ws = path.join(root, 'workspace');
@@ -72,6 +75,7 @@ async function startApp(root: string): Promise<App> {
     { name: 'blueprint.new', args: {} },
     { name: 'blueprint.set_text', args: { text: fixture } },
     { name: 'instrument.save', args: { id: 'run42-dashboard', overwrite: true } },
+    ...commands,
   ].map((l) => JSON.stringify(l)).join('\n') + '\n';
   fs.writeFileSync(path.join(root, 'build.jsonl'), script);
   const results = path.join(root, 'results.jsonl');
@@ -83,6 +87,7 @@ async function startApp(root: string): Promise<App> {
       [CALIPER_WINDOW_SIZE]: '1280x800',
       [CALIPER_COMMAND_SCRIPT]: path.join(root, 'build.jsonl'),
       [CALIPER_COMMAND_RESULTS]: results,
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -189,6 +194,61 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
     expect(errors).toEqual([]);
     expect(shownPanels(await pageState(page)).map((p) => p.state)).toEqual([null, null, null]);
   } finally {
+    await stopApp(app);
+  }
+  expect(app.proc.exitCode, app.log.join('')).toBe(0);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a reload of the page of Open in browser says that the access ended and how to open the page again', async ({ page }) => {
+  const root = path.join(WEB, 'test-results', `blueprint-e2e-reload-${process.pid}`);
+  fs.rmSync(root, { recursive: true, force: true });
+  const links = path.join(root, 'links');
+  fs.mkdirSync(links, { recursive: true });
+  const linkFile = path.join(links, 'link.txt');
+  // The app writes the link of the browser session to the file instead of a start of the browser.
+  let written = () => {};
+  const link = new Promise<string>((resolve) => {
+    written = () => {
+      const text = fs.existsSync(linkFile) ? fs.readFileSync(linkFile, 'utf8') : '';
+      if (text.endsWith('\n')) resolve(text.trim());
+    };
+  });
+  const watcher = fs.watch(links, () => written());
+  const app = await startApp(root, {
+    [CALIPER_TEST_BLUEPRINT_UI]: 'patience event; page blueprint; tab ready run42-dashboard; press page:browser',
+    [CALIPER_TEST_OPEN_URL]: linkFile,
+    [CALIPER_WINDOW_SIZE]: '1440x900',   // the full page bar shows Open in browser outside the Actions menu
+  }, [{ name: 'instrument.open', args: { id: 'run42-dashboard' } }]);
+  try {
+    written();
+    // No link comes after the app ends or its script stops.
+    const ended = new Promise<never>((_, reject) => {
+      const stopped = () => { if (app.log.join('').includes('[ui] stopped')) reject(new Error('the UI script stopped')); };
+      app.proc.once('exit', () => reject(new Error('the app exited')));
+      app.proc.stderr!.on('data', stopped);
+      stopped();
+    });
+    const served = (await page.goto(await Promise.race([link, ended])))!;
+    expect(served.status()).toBe(200);
+    const file = await served.text();
+    await settled(page, 3);
+    expect(new URL(page.url()).searchParams.has('token')).toBe(false);
+    const refused = (await page.reload())!;
+    expect(refused.status()).toBe(401);
+    expect(refused.headers()['content-type']).toBe('text/html; charset=utf-8');
+    await expect(page.getByRole('heading', { name: 'Access refused' })).toBeVisible();
+    await expect(page.getByText('Open the page again with Open in browser in Caliper App.')).toBeVisible();
+    await expect(page.locator(PAGE_CANVAS)).toHaveCount(0);
+    // The answer is the same file as before the reload. Thus it holds no data of the session.
+    expect(await refused.text()).toBe(file);
+    expect(file).not.toMatch(/run42|Run 42/);
+    if (SHOTS) {
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(SHOTS, 'web-access-refused.png') });
+    }
+  } finally {
+    watcher.close();
     await stopApp(app);
   }
   expect(app.proc.exitCode, app.log.join('')).toBe(0);
