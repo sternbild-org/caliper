@@ -57,6 +57,7 @@ struct FrameCatalog {
 };
 
 struct OpenBlueprint;
+struct EvaluationFrame;
 struct FramePermissions;
 struct FrameApprovals;
 struct FrameGraph;
@@ -68,6 +69,8 @@ struct EditorPage {
     std::shared_ptr<const OpenBlueprint> document;
     std::shared_ptr<const PageBlueprint> blueprint;
     std::shared_ptr<const PageFrame> page;
+    // The evaluations of this blueprint. Without a draft they are the object that FrameGraph has.
+    std::shared_ptr<const EvaluationFrame> evaluations;
 };
 
 struct PreviewPage {
