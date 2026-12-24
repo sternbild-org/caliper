@@ -107,17 +107,48 @@ test.describe('Browser Display Transitions', () => {
     await press(other);
     await ready('tab');
 
+    // A press waits in the module when the page takes the answer to the press before it.
+    await press(instrument);
+    await ready('first');
+    const { x, y, w, h } = (await pageState(page)).page.bars[`tab:${instrument}`];
+    await page.evaluate((point) => {
+      const text = Response.prototype.text;
+      Response.prototype.text = async function () {
+        const body = await text.call(this);
+        Response.prototype.text = text;
+        const canvas = document.querySelector('#canvas')!;
+        for (const type of ['pointermove', 'pointerdown', 'pointerup'])
+          canvas.dispatchEvent(new PointerEvent(type, { ...point, button: 0, pointerType: 'mouse', bubbles: true }));
+        return body;
+      };
+    }, { clientX: x + w / 2, clientY: y + h / 2 });
+    const pressed = page.waitForEvent('request', (r) => r.url().endsWith('/page.snapshot') &&
+      r.postDataJSON().instrument === instrument && !('known_frame' in r.postDataJSON()));
+    await press(other);
+    await pressed;
+    expect((await ready('first')).instrument).toBe(instrument);
+    await press(other);
+    await ready('tab');
+
     // The app opens another project with an instrument of the same name.
     const pending = panelData('second', 'text', [], {
       sources: [{ source: 'live:probe', slot: 'text', state: 'pending', on_demand: false }],
     });
+    // Its first instrument has new data, thus its tab gets a dot. The new page of the window keeps the dot.
+    const width = async () => (await pageState(page)).page.bars[`tab:${instrument}`].w;
+    const plain = await width();
+    Object.assign(project, { tabs_version: 't2', tabs: [{ ...project.tabs[0], data_version: 2 }, project.tabs[1]] });
     publish(other, shown(other, 'workspace-wait', 'b', { panels: [panels[0], pending] }));
     const old = await ready('tab', true);
+    await page.waitForFunction(([id, before]) => (window as any).caliperBlueprint.debugState().page.bars[id].w > before,
+      [`tab:${instrument}`, plain] as const, { timeout: 0 });
+    const marked = await width();
     expect(old.workspaceGeneration).toBe('a');
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover') });
     publish(other, shown(other, 'workspace', 'b', {}));
     const replaced = await ready('workspace');
     expect(replaced.workspaceGeneration).toBe('b');
+    expect(await width()).toBe(marked);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
 
     const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));

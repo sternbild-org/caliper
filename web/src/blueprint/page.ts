@@ -98,6 +98,8 @@ export class BlueprintPage {
   private hasDrawn = false;
   private validAnswer = false;
   private publishInfo = false;
+  /** The last draw had the tabs of the project. */
+  private tabs = false;
   private readonly connection: SessionConnection;
   /** The name of this window in page.snapshot. The app shows an instrument while a window of the person asks for it. */
   private readonly windowName = crypto.randomUUID();
@@ -338,7 +340,7 @@ export class BlueprintPage {
       const answer = info?.answer ?? '';
       if (answer === 'pending') {
         // The first of these answers ends a gesture that is held.
-        if (this.validAnswer) this.enableInput(false);
+        if (this.validAnswer) this.endPanelInput();
         this.validAnswer = false;
         this.showDrawing();
       } else if (answer === 'empty') {
@@ -357,7 +359,7 @@ export class BlueprintPage {
     const previous = this.info;
     if (info.replacing || !previous || previous.instrument !== info.instrument || previous.displayed !== info.displayed ||
         previous.workspaceGeneration !== info.workspaceGeneration || previous.run !== info.run)
-      this.enableInput(false);
+      this.endPanelInput();
     this.showDrawing();
   }
 
@@ -368,6 +370,14 @@ export class BlueprintPage {
     this.parts.drawing.classList.remove('quiet');
   }
 
+  /**
+   * New data ends the input of the panels until the next draw. A page with tabs keeps its input, because the end also
+   * drops a press of a tab that waits for the next draw. Its cover, which the module draws first, ends a held gesture.
+   */
+  private endPanelInput(): void {
+    if (!this.tabs) this.enableInput(false);
+  }
+
   private enableInput(enabled: boolean): void {
     if (this.parts.drawing.inert === !enabled) return;
     this.handle?.setPageInputEnabled(enabled);
@@ -376,6 +386,7 @@ export class BlueprintPage {
 
   private didDraw(covered: boolean, tabs: boolean): void {
     if (!this.handle || this.reads.signal.aborted || this.parts.drawing.classList.contains('quiet')) return;
+    this.tabs = tabs;
     if (this.validAnswer) {
       const info = this.publishInfo || (covered && this.status === 'offline') ? this.handle.pageInfo() : null;
       if (!covered || info?.terminalCover) {
