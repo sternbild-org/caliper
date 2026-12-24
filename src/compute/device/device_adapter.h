@@ -6,6 +6,7 @@
 #include "compute/devices_gen.h"
 
 #include <caliper/tensor.h>
+#include <array>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -37,7 +38,7 @@ struct Capabilities {
     // Diagnostics use the native object name when a caller passes a buffer.
     const char* buffer_name = "data pointer";
     const char* device_name = "CPU";
-    bool registered_storage = false;  // object buffers need no allocation registry
+    bool registered_storage = false;  // pages that the host and the device both address
 };
 
 struct Storage;
@@ -64,7 +65,7 @@ struct SegmentSpec {
 };
 
 // DLPack data is the storage base. The binding checks shape and strides and
-// supplies the byte span of the view. A pool can reuse an address across generations.
+// supplies the byte span of the view.
 struct TensorMemory {
     int dlpack;
     int index;
@@ -101,6 +102,39 @@ struct ReadSpec {
     std::function<bool()> admitted;  // process readers must still hold their reader lock
 };
 
+// The run-time compiler that the script's framework installed. Code of another
+// major version can need a newer driver than the framework itself.
+struct KernelCompiler {
+    std::string library;  // its file, empty for the library of the system
+    int major = 0;        // the vendor version of the framework, 0 accepts each one
+};
+
+// One buffer argument, as the generated kernel text declares it.
+struct KernelBuffer {
+    uint64_t address;
+    uint64_t bytes;  // the length of the view, which the kernel checks each index against
+};
+
+// Unavailable names an absent compiler. After Refused nothing ran, and the
+// next call can succeed. After Lost each later call of the process fails.
+enum class KernelStatus { Done, Unavailable, Refused, Lost };
+
+// Compute kernels in the script's own device context and on a stream of their
+// own. The process keeps the code of each text. Only compile() is free of the
+// context, thus any thread can prepare a kernel for the thread of the script.
+class Kernels {
+public:
+    virtual ~Kernels() = default;
+    virtual KernelStatus compile(const std::string& text, std::string& error) = 0;
+    virtual std::shared_ptr<void> load(const std::string& text, std::string& error) = 0;
+    // One block for each workgroup, with all its invocations on the first axis.
+    virtual KernelStatus launch(void* kernel, const std::array<uint32_t, 3>& workgroups, uint32_t invocations,
+                                const std::vector<KernelBuffer>& buffers, std::string& error) = 0;
+    // Ends every launch since the last wait and gives their time on the device,
+    // negative without a time.
+    virtual KernelStatus wait(double* milliseconds, std::string& error) = 0;
+};
+
 class DeviceAdapter {
 public:
     virtual ~DeviceAdapter() = default;
@@ -122,9 +156,13 @@ public:
     // A backend without a matching import needs a host copy. Both buffers
     // must cover the segment's byte span, as in the producer storage calls.
     virtual bool copy_to_host(const Segment&, void* destination, std::string& error) = 0;
-    // Registered pools are optional. Object buffers already carry their owner.
+    // Registered storage is optional. An object buffer needs none.
     virtual std::shared_ptr<Storage> open_storage(int, std::string& error) {
-        error = "This adapter has no registered producer pool.";
+        error = "This adapter has no registered storage.";
+        return {};
+    }
+    virtual std::shared_ptr<Kernels> open_kernels(int, const KernelCompiler&, std::string& error) {
+        error = "This adapter runs no kernels.";
         return {};
     }
     virtual std::unique_ptr<Context> activate(int, std::string& error) {

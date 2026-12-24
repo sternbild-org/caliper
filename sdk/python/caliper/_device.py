@@ -167,6 +167,27 @@ def supports_slots(device):
     return caps.stream_ordered and caps.shared_segments
 
 
+def kernel_compiler() -> tuple[str, int]:
+    """Find the run-time compiler that the framework brought for its CUDA version.
+
+    The result is the path of the library, empty when no package has it, and the major CUDA
+    version of the framework, 0 without a framework.
+    """
+    from importlib import metadata
+
+    torch = sys.modules.get("torch")
+    major = int((torch and torch.version.cuda or "0").partition(".")[0])
+    for package in ("nvidia-cuda-nvrtc", f"nvidia-cuda-nvrtc-cu{major}"):
+        try:
+            files = metadata.files(package) or ()
+        except metadata.PackageNotFoundError:
+            continue
+        for file in files:
+            if file.name == f"libnvrtc.so.{major}":
+                return str(file.locate()), major
+    return "", major
+
+
 def array_protocol(value):
     return hasattr(value, "__cuda_array_interface__") or hasattr(value, "__dlpack__")
 

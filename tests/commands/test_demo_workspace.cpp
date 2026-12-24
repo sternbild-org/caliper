@@ -108,8 +108,8 @@ TEST_CASE("demo workspace: materialize_demo_workspace copies regular files and p
     require_regular_non_symlink(ws / "instruments" / "stroke_evidence" / "stroke_evidence.caliper.toml");
     require_regular_non_symlink(ws / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml");
     // Instrument id stroke_evidence and workspace piece stroke_evidence coexist without collision.
-    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "3" / "piece.toml");
-    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "3" / "ui.luau");
+    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "4" / "piece.toml");
+    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "4" / "ui.luau");
     require_regular_non_symlink(ws / "instruments" / "decision_boundary" / "decision_boundary.caliper.toml");
     require_regular_non_symlink(ws / "instruments" / "decision_boundary" / "decision_boundary.blueprint.toml");
 

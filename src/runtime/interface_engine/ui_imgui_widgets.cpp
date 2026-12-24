@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
 #include "runtime/loading/view_loading.h"
+#include "runtime/scene/label_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -65,59 +66,19 @@ std::string truncate_utf8(std::string_view s, std::size_t max_bytes) {
     return std::string(s.substr(0, end));
 }
 
-std::string truncate_text_to_width(
-    ImFont* font,
-    float size,
-    std::string_view text,
-    float max_w,
-    bool* truncated_out) {
-    if (truncated_out)
-        *truncated_out = false;
-    if (text.empty() || max_w <= 1.0f) {
-        if (truncated_out && !text.empty())
-            *truncated_out = true;
-        return {};
-    }
-    auto measure = [&](std::string_view sv) -> float {
-        if (sv.empty())
-            return 0.0f;
-        if (font)
-            return font->CalcTextSizeA(size, FLT_MAX, 0.0f, sv.data(), sv.data() + sv.size()).x;
-        return ImGui::CalcTextSize(sv.data(), sv.data() + sv.size()).x;
-    };
-    if (measure(text) <= max_w + 0.25f)
-        return std::string(text);
+template <class T>
+std::string format_value(const char* fmt, T value) {
+    char buf[128];
+    const int n = std::snprintf(buf, sizeof(buf), fmt, value);
+    return n > 0 ? std::string(buf, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(buf) - 1)) : std::string();
+}
 
-    if (truncated_out)
-        *truncated_out = true;
-    constexpr std::string_view kEllipsis = "...";
-    if (measure(kEllipsis) > max_w + 0.25f)
-        return {};
-
-    std::vector<std::size_t> cuts;
-    cuts.reserve(text.size());
-    for (std::size_t i = 1; i < text.size(); ++i) {
-        if ((static_cast<unsigned char>(text[i]) & 0xC0u) != 0x80u && text[i - 1] != ' ')
-            cuts.push_back(i);
-    }
-
-    std::size_t lo = 0;
-    std::size_t hi = cuts.size();
-    while (lo < hi) {
-        const std::size_t mid = (lo + hi + 1) / 2;
-        std::string cand(text.substr(0, cuts[mid - 1]));
-        cand += kEllipsis;
-        if (measure(cand) <= max_w + 0.25f) {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    if (lo == 0)
-        return std::string(kEllipsis);
-    std::string out(text.substr(0, cuts[lo - 1]));
-    out += kEllipsis;
-    return out;
+// The text of a column of a labeled row. The width of a column comes from the measure of its text, thus a quarter
+// of a point of rounding does not cut it.
+std::string fit_column(ImFont* font, float size, std::string_view text, float width) {
+    return caliper_host::fit_with_ellipsis(text, width + 0.25f, [&](std::string_view part) {
+        return font->CalcTextSizeA(size, FLT_MAX, 0.0f, part.data(), part.data() + part.size()).x;
+    });
 }
 
 double range_value_to_norm(double v, double lo, double hi, bool logarithmic) {
@@ -214,8 +175,10 @@ void ImGuiUiBackend::group_end() {
     ImGui::EndGroup();
 }
 
-ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(float total_w, bool has_value) const {
+ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(
+    float total_w, std::optional<float> value_w, bool number) const {
     FieldRowMetrics m;
+    const bool has_value = value_w.has_value();
     m.total_w = std::max(1.0f, total_w);
     m.has_value = has_value;
     const float s = (look_.text_scale > 0.0f && std::isfinite(look_.text_scale)) ? look_.text_scale : 1.0f;
@@ -240,6 +203,14 @@ ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(float 
     }
 
     m.label_gap = (m.label_w > 0.0f) ? base_gap : 0.0f;
+    if (const float need = std::ceil(value_w.value_or(0.0f)); need > m.value_w) {
+        // The track gives the width that the value needs, down to its handle and 2 points on each side of it. The label
+        // keeps its width, because the tracks of stacked rows start at one edge. A text of `ui.field_row` can have each
+        // length, thus it takes no more than the normal column.
+        const float room = m.total_w - m.label_w - m.label_gap - base_gap - ImGui::GetStyle().GrabMinSize - 4.0f;
+        if (number) m.value_w = need <= room ? need : 0.0f;
+        else m.value_w = std::max(m.value_w, std::min({need, ref_value_w, room}));
+    }
     m.value_gap = (has_value && m.value_w > 0.0f) ? base_gap : 0.0f;
     const float used_gaps = m.label_gap + m.value_gap;
     m.control_w = std::max(1.0f, m.total_w - m.label_w - m.value_w - used_gaps);
@@ -277,8 +248,8 @@ void ImGuiUiBackend::draw_field_label_column(
     const float font_size = look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize();
     const ImU32 secondary = look_color(look_.secondary, sternbild::col::secondary);
 
-    bool truncated = false;
-    const std::string shown = truncate_text_to_width(font, font_size, vis_label, label_w, &truncated);
+    const std::string shown = fit_column(font, font_size, vis_label, label_w);
+    const bool truncated = shown != vis_label;
     if (!shown.empty()) {
         if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
             const ImVec2 sz = font
@@ -322,8 +293,8 @@ void ImGuiUiBackend::draw_field_value_column(
     const float font_size = look_.mono_size > 0.0f ? look_.mono_size : ImGui::GetFontSize();
     const ImU32 text_col = look_color(look_.text, sternbild::col::parchment);
 
-    bool truncated = false;
-    const std::string shown = truncate_text_to_width(font, font_size, value_text, value_w, &truncated);
+    const std::string shown = fit_column(font, font_size, value_text, value_w);
+    const bool truncated = shown != value_text;
     if (!shown.empty()) {
         if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
             const ImVec2 sz = font
@@ -358,7 +329,8 @@ void ImGuiUiBackend::field_row_begin(std::string_view label, std::optional<std::
     before_item();
     const bool has_value = value_text.has_value();
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, has_value);
+    const FieldRowMetrics m = compute_field_row_metrics(
+        total_w, has_value ? std::optional(text_width(*value_text, true)) : std::nullopt, /*number=*/false);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1168,8 +1140,23 @@ std::pair<float, float> ImGuiUiBackend::avail_size() {
 
 // ---- Widgets & controls -----------------------------------------------------
 
-void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
-    const bool wrap = !mono && !manual_same_line_pending_ &&
+// The size of a text without wrapping at the height `y`. As in Dear ImGui, a text of more than 2,000 bytes takes its
+// width from the lines between `top` and `bottom` alone, because the measure of each line in each frame costs too much.
+ImVec2 text_block_size(std::string_view content, float y, float top, float bottom) {
+    if (content.size() <= 2000) return ImGui::CalcTextSize(content.data(), content.data() + content.size());
+    const float line_h = ImGui::GetFontSize();
+    ImVec2 size(0, 0);
+    for (std::size_t from = 0; from < content.size(); size.y += line_h) {
+        const std::size_t to = std::min(content.find('\n', from), content.size());
+        if (y + size.y + line_h > top && y + size.y < bottom)
+            size.x = std::max(size.x, ImGui::CalcTextSize(content.data() + from, content.data() + to).x);
+        from = to + 1;
+    }
+    return size;
+}
+
+void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width) {
+    const bool wrap = !width && !mono && !manual_same_line_pending_ &&
         (flow_stack_.empty() || !flow_stack_.back().is_row);
     before_item();
     ImFont* font = mono ? look_.mono_font : look_.ui_font;
@@ -1186,8 +1173,41 @@ void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     if (wrap)
         ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(content.data(), content.data() + content.size());
-    if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && !win->SkipItems) {
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    const bool one_line = !wrap && !win->SkipItems;
+    const ImVec2 at(win->DC.CursorPos.x, win->DC.CursorPos.y + win->DC.CurrLineTextBaseOffset);
+    const float top = win->DrawList->GetClipRectMin().y, bottom = win->DrawList->GetClipRectMax().y;
+    const ImVec2 full = one_line ? text_block_size(content, at.y, top, bottom) : ImVec2();
+    const float edge = win->DrawList->GetClipRectMax().x - win->DC.CursorPos.x;
+    // ui.text_width() gives the same measure, thus a text fits in its own width.
+    const bool narrow = one_line && width && text_width(content, mono) > *width;
+    // The line is cut at the width of the piece, or when the text check reports it at the visible edge.
+    const bool cut = narrow || (one_line && full.x > edge + static_cast<float>(limits::kLintTextClipTolerancePx));
+    std::string_view under_mouse;   // The complete line there, when it is cut.
+    if (cut) {
+        // The item keeps the size of the full line or the width of the piece, thus the layout does not follow the edge.
+        const ImVec2 item(narrow ? std::max(0.0f, *width) : full.x, full.y);
+        const float room = std::min(item.x, edge);
+        ImGui::ItemSize(item, 0.0f);
+        if (ImGui::ItemAdd(ImRect(at, ImVec2(at.x + item.x, at.y + item.y)), 0)) {
+            // Only the lines in the visible area draw, as Dear ImGui does for a long text. text_bytes() counts these.
+            const float line_h = ImGui::GetFontSize(), mouse = ImGui::GetMousePos().y;
+            float y = at.y;
+            for (std::size_t from = 0; from <= content.size() && y < bottom; y += line_h) {
+                const std::size_t to = std::min(content.find('\n', from), content.size());
+                const std::string_view line = content.substr(from, to - from);
+                from = to + 1;
+                if (y + line_h <= top) continue;
+                const std::string shown = caliper_host::fit_with_ellipsis(
+                    line, room, [&](std::string_view part) { return text_width(part, mono); });
+                ImGui::RenderText(ImVec2(at.x, y), shown.data(), shown.data() + shown.size(), false);
+                if (shown != line && mouse >= y && mouse < y + line_h) under_mouse = line;
+            }
+        }
+    } else {
+        ImGui::TextUnformatted(content.data(), content.data() + content.size());
+    }
+    if (!win->SkipItems) {
         if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
             const ImVec2 rmin = ImGui::GetItemRectMin();
             const ImVec2 rmax = ImGui::GetItemRectMax();
@@ -1203,6 +1223,8 @@ void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
     ImGui::PopStyleColor();
     if (pushed_font)
         ImGui::PopFont();
+    if (!under_mouse.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%.*s", static_cast<int>(under_mouse.size()), under_mouse.data());
 }
 
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
@@ -1329,7 +1351,8 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
 
     const std::string_view vis_label(raw, static_cast<std::size_t>(label_end - raw));
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, /*has_value=*/true);
+    const float value_w = std::max(text_width(format_value(fmt, lo), true), text_width(format_value(fmt, hi), true));
+    const FieldRowMetrics m = compute_field_row_metrics(total_w, value_w, /*number=*/true);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1362,13 +1385,8 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
     const ImVec2 track_max = ImGui::GetItemRectMax();
 
     if (m.value_w > 0.0f) {
-        char val_buf[128];
-        const int n_chars = std::snprintf(val_buf, sizeof(val_buf), fmt, current);
-        const std::string_view val_sv = (n_chars > 0)
-            ? std::string_view(val_buf, std::min<std::size_t>(static_cast<std::size_t>(n_chars), sizeof(val_buf) - 1))
-            : std::string_view();
         const float val_x = ctrl_x + m.control_w + m.value_gap;
-        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, val_sv);
+        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, format_value(fmt, current));
     }
 
     ImGui::EndGroup();
@@ -1416,7 +1434,8 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
 
     const std::string_view vis_label(raw, static_cast<std::size_t>(label_end - raw));
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, /*has_value=*/true);
+    const float value_w = std::max(text_width(format_value(fmt, lo), true), text_width(format_value(fmt, hi), true));
+    const FieldRowMetrics m = compute_field_row_metrics(total_w, value_w, /*number=*/true);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1448,13 +1467,8 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
     const ImVec2 track_max = ImGui::GetItemRectMax();
 
     if (m.value_w > 0.0f) {
-        char val_buf[128];
-        const int n_chars = std::snprintf(val_buf, sizeof(val_buf), fmt, current);
-        const std::string_view val_sv = (n_chars > 0)
-            ? std::string_view(val_buf, std::min<std::size_t>(static_cast<std::size_t>(n_chars), sizeof(val_buf) - 1))
-            : std::string_view();
         const float val_x = ctrl_x + m.control_w + m.value_gap;
-        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, val_sv);
+        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, format_value(fmt, current));
     }
 
     ImGui::EndGroup();
@@ -1518,7 +1532,8 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
 
     const std::string_view vis_label(raw, static_cast<std::size_t>(label_end - raw));
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, /*has_value=*/true);
+    const float end_w = std::max(text_width(format_value(fmt, min_v), true), text_width(format_value(fmt, max_v), true));
+    const FieldRowMetrics m = compute_field_row_metrics(total_w, 2.0f * end_w + text_width("..", true), /*number=*/true);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1635,11 +1650,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
     }
 
     if (m.value_w > 0.0f) {
-        char lo_buf[64];
-        char hi_buf[64];
-        std::snprintf(lo_buf, sizeof(lo_buf), fmt, next_lo);
-        std::snprintf(hi_buf, sizeof(hi_buf), fmt, next_hi);
-        const std::string val_str = std::string(lo_buf) + ".." + hi_buf;
+        const std::string val_str = format_value(fmt, next_lo) + ".." + format_value(fmt, next_hi);
         const float val_x = ctrl_x + m.control_w + m.value_gap;
         draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, val_str);
     }

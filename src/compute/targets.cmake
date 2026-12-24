@@ -30,6 +30,9 @@ elseif(WIN32)
         COMPILE_DEFINITIONS "VK_USE_PLATFORM_WIN32_KHR;WIN32_LEAN_AND_MEAN;NOMINMAX")
     target_compile_definitions(caliper_gfx PUBLIC VK_NO_PROTOTYPES)
     target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The compute backend of the producer. It reaches CUDA through the device adapter only.
+    target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/live/audio.cmake")

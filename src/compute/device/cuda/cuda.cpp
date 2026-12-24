@@ -2,6 +2,7 @@
 // context. A failed drain must retain the claim because work can still read it.
 #include "compute/device/device_adapter.h"
 #include "compute/device/cuda/cuda_driver.h"
+#include "compute/device/cuda/cuda_kernels.h"
 #include "compute/device/cuda/cuda_storage.h"
 
 #include <cstring>
@@ -104,6 +105,11 @@ public:
 
     std::shared_ptr<Storage> open_storage(int index, std::string& error) override {
         return caliper_producer_linux::CudaStorage::create(index, &error);
+    }
+
+    std::shared_ptr<Kernels> open_kernels(int index, const KernelCompiler& compiler, std::string&) override {
+        // Only a machine with a program to run needs the driver and the compiler.
+        return std::make_shared<CudaKernels>(index, compiler);
     }
 
     std::unique_ptr<Context> activate(int index, std::string& error) override {

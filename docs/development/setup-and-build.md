@@ -161,7 +161,7 @@ Use `tools/build_netio.py` to build `caliper._netio` on its own during work on `
 .venv/bin/python tools/build_netio.py
 ```
 
-`pyproject.toml` builds wheels through `scikit-build-core` in a persistent `build/{wheel_tag}` directory. It configures with `CALIPER_WITH_BUILDER=ON`, `CALIPER_WITH_TORCH=OFF`, and `BUILD_TESTS=OFF`. The Linux wheel also sets `CALIPER_WITH_SECRET_SERVICE=OFF`. Its modules have no key store, thus the wheel needs no libsecret headers. The Linux build also needs `CALIPER_WITH_VULKAN=ON` and the WGSL compiler. Both are on by default for this wheel. On macOS, the build also compiles DuckDB and the dependencies of the Metal extensions.
+`pyproject.toml` builds wheels through `scikit-build-core` in a persistent `build/{wheel_tag}` directory. It configures with `CALIPER_WITH_BUILDER=ON`, `CALIPER_WITH_TORCH=OFF`, and `BUILD_TESTS=OFF`. The Linux wheel also sets `CALIPER_WITH_SECRET_SERVICE=OFF`. Its modules have no key store, thus the wheel needs no libsecret headers. It also sets `CALIPER_WITH_VULKAN=OFF`, because the GPU programs of a script run as CUDA kernels. The Linux build needs the WGSL compiler, which is on by default for this wheel. It needs no CUDA toolkit. On macOS, the build also compiles DuckDB and the dependencies of the Metal extensions.
 
 On macOS, run `tools/py_stage.sh` to stage the extensions and `caliper-viewer` from a CMake build directory. The script creates symlinks to `sdk/python/caliper/*.py` and the binaries inside `<build-dir>/py/caliper`.
 
@@ -209,7 +209,7 @@ Check the three native modules in the installed wheel. This command does not nee
 python -I -c "from caliper import _netio, _live, _producer; print(_producer.ABI_VERSION)"
 ```
 
-The producer reports ABI 6. For GPU programs, install a Vulkan driver for the CUDA device. See [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) for the memory requirements.
+The producer reports ABI 6. GPU programs need the NVRTC library that PyTorch installs, and they need no Vulkan driver. See [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) for the tensors that a program can read.
 
 The Python and C++ commands below use the settings from the measured MNIST runs on the NVIDIA GB10. Each run uses 80 steps, a probe every five steps, and a pace of 0.05 seconds. Python holds in the optimizer pre-hook before the weight update. C++ sleeps after each step.
 

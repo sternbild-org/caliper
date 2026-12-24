@@ -22,6 +22,7 @@ struct Bindings {
     using Lane = caliper_builder::AcceptedEvaluations::Lane;
     Lane full, scores;
     bool combined = false;
+    std::string owner;   // the evaluation owner of the blueprint: one workspace and one instrument
     std::string pad, evidence;
     std::map<std::string, std::string> programs;
 
@@ -106,12 +107,18 @@ struct Request {
     Receipt receipt;
 };
 
+// The drawing of one instrument. A controller ends at each attachment, each new run and each change of
+// the open blueprint, thus the runtime keeps the drawing and gives it to the next controller.
+struct Ink {
+    std::vector<float> pixels;
+    int square = 6;
+    std::string result;   // the accepted evaluation of these pixels at this square, or empty
+};
+
 class Controller {
 public:
-    Controller(Bindings group, caliper_builder::StepHistorySource& source)
-        : bindings(std::move(group)), history_(bindings, source) {}
-    Controller(Bindings group, History::Submit submit)
-        : bindings(std::move(group)), history_(bindings, std::move(submit)) {}
+    Controller(Bindings group, caliper_builder::StepHistorySource& source, std::optional<Ink> ink = {});
+    Controller(Bindings group, History::Submit submit, std::optional<Ink> ink = {});
     // `asked`: the cursor that the window asked for and that the frame does not include.
     void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
               std::optional<caliper_builder::CursorState> asked = {}) {
@@ -119,12 +126,17 @@ public:
     }
     ~Controller();
     const Bindings bindings;
+    // `run_step` is the step that the attached run states, and none before its first step.
     bool begin(caliper_builder::DataSources* sources,
-               int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt);
+               int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt,
+               std::optional<std::int64_t> run_step = {});
+    // The drawing to keep, and none before the first edit.
+    std::optional<Ink> ink() const;
     void prepare(caliper_ui::UiFrameInput& input, bool previous,
                  const caliper_builder::ValueStore* store = nullptr) const;
+    // Removes the inputs of the group from `out`. True when it took one of them.
     // `target` is the target class of the window in this draw, for a page that has no value store.
-    void intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
+    bool intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
                 const caliper_builder::ValueStore* store = nullptr, std::optional<int> target = {});
     void accept_input(bool followed);
     void fail(const std::string& panel);
@@ -153,7 +165,10 @@ public:
     // The cursor did not change since begin(), or since the edit that it took.
     bool same_cursor() const;
     bool live() const { return cursor_.live; }
+    // The shown result does not belong to the current drawing yet. A new evaluation of the same
+    // drawing at a newer step is no such wait: the shown result stays correct for its step.
     bool updating() const;
+    bool preparing() const { return current != wanted && !(received_ && ink_answered()); }
     std::string work_id() const {
         if (bindings.combined) return displayed_id();
         return work_ ? work_->id : std::string{};
@@ -190,6 +205,13 @@ private:
     void accept_scores();
     void revoke_scores();
     bool needs_scores() const;
+    void restore(caliper_builder::DataSources* sources);
+    void adopt(std::optional<Ink> ink);
+    bool routed(const caliper_builder::DataSources* sources) const;
+    caliper_builder::EvaluationRoute route(caliper_builder::DataSources* sources) const;
+    bool ink_answered() const;
+    bool step_due() const;
+    std::int64_t newest_step() const;
     void change_square(int square);
     void replace();
     History history_;
@@ -208,6 +230,9 @@ private:
     int square_ = 6;
     std::optional<int> local_target_;
     std::int64_t scored_latest_ = -1;
+    std::optional<std::int64_t> run_step_;
+    std::optional<std::string> restored_;   // Ink::result of the drawing that the first draw restores
+    bool connected_ = true;
     bool writable_ = false, missing_ = false, pad_stopped_ = false, evidence_stopped_ = false;
     bool need_full_ = false, has_ink_ = false, previous_ = false;
     double full_retry_ = 1, scores_retry_ = 1;

@@ -6892,9 +6892,9 @@ TEST_CASE("ui_piece: Draw layer panels state the step of the shown result and ke
     struct Panel { const char* piece; const char* version; std::vector<std::pair<const char*, std::int64_t>> sources; };
     const Panel panels[] = {
         {"conv_layer_maps", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_probs", 10}}},
-        {"pool_and_channel_detail", "4", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
+        {"pool_and_channel_detail", "5", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
                                             {"conv1_filters", 288}, {"eval_probs", 10}}},
-        {"dense_layer_response", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
+        {"dense_layer_response", "5", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
                                          {"eval_fc1", 128}, {"eval_fc1_pre", 128}, {"eval_fc2", 10}, {"eval_probs", 10}}},
     };
     const std::string accepted(32, 'a');
@@ -6996,7 +6996,7 @@ caliper_ui::UiTensorData scores_reply_for(
 
 TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on a held cursor") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/3/ui.luau";
+        / "examples/mnist/pieces/stroke_evidence/4/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct EvidenceBackend final : RecordingBackend {
@@ -7108,6 +7108,62 @@ TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on 
     CHECK(shows("No result at this step"));
 }
 
+TEST_CASE("ui_piece: the head of Stroke Evidence shows the probability and the step at each panel width") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/stroke_evidence/4/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct HeadBackend final : RecordingBackend {
+        struct Text { std::string text; float left, top, right, bottom; };
+        float width = 0, head_w = 0, head_h = 0;
+        std::vector<Text> texts;
+        bool in_head = false;
+        std::pair<float, float> avail_size() override { return {width, 500.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            in_head = id == "header";
+            if (in_head) head_w = w, head_h = h;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            if (!in_head) return true;
+            const auto [w, h] = canvas_text_size(text, opts);
+            const Text at{std::string(text), x - w * opts.align_x, y - h * opts.align_y,
+                          x + w * (1 - opts.align_x), y + h * (1 - opts.align_y)};
+            CHECK_MESSAGE((at.left >= 0 && at.top >= 0 && at.right <= std::min(head_w, width) && at.bottom <= head_h), text);
+            for (const auto& other : texts)
+                CHECK_MESSAGE((at.right <= other.left || other.right <= at.left ||
+                               at.bottom <= other.top || other.bottom <= at.top), other.text << " and " << text);
+            texts.push_back(at);
+            return true;
+        }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.states = {{"target_class", 7}};
+    std::vector<double> full(795, 0.0);
+    full[785 + 7] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", std::move(full)};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 400);
+    caliper_ui::UiCommandCall scores;
+    scores.args = {{"tag", 5}, {"expand", {{"occlude", {{"size", 6}}}}}};
+    input.tensors["eval_reply"] = scores_reply_for(scores, 400, 7, 1);
+    set_evaluation_id(input, "eval_reply", std::string(32, 'b'), std::string(32, 'a'), 400);
+    for (const float width : {120.0f, 190.0f, 220.0f, 480.0f}) {
+        CAPTURE(width);
+        backend.width = width;
+        backend.texts.clear();
+        ++input.frame;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        // The narrowest head shows the step without the size of the square, which the selector above it shows.
+        const bool short_texts = width < 130;
+        for (const char* text : {"7   100.0%", short_texts ? "Step 400" : "Step 400   6 px",
+                                 short_texts ? "Target 7" : "Target 7 pinned"})
+            CHECK_MESSAGE(std::any_of(backend.texts.begin(), backend.texts.end(),
+                                      [&](const auto& shown) { return shown.text == text; }), text);
+    }
+}
+
 TEST_CASE("ui_piece: the published pen takes both buttons before a private frame can run") {
     using caliper_ui::UiPieceInput;
     HeadlessImGui context;
@@ -7185,7 +7241,7 @@ TEST_CASE("ui_piece: the published pen takes both buttons before a private frame
 
 TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped release endpoint") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/6/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct Pad final : RecordingBackend {
@@ -7292,7 +7348,7 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
 
 TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the accepted live ink") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/6/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7411,9 +7467,234 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
         CHECK(evaluated[i] == static_cast<float>((centered[i] - 0.1307) / 0.3081));
 }
 
+TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct PadBackend final : RecordingBackend {
+        std::vector<std::string> labels;
+        int marks = 0;
+        float width = 320;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        void same_line(float, float) override { calls.push_back({"same_line"}); }
+        void progress_bar(float, std::optional<std::string_view> text) override {
+            if (text) labels.emplace_back(*text);
+        }
+        void canvas_text(float, float, std::string_view t, std::uint32_t, bool) override { labels.emplace_back(t); }
+        void canvas_circle_filled(float, float, float, std::uint32_t) override { ++marks; }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.width = 480;
+    input.height = 620;
+    input.can_evaluate = true;
+    input.cursor.live = true;
+    auto draw = [&](float ink, bool connected) {
+        input.props["stroke"] = {{"epoch", 1}, {"revision", ink > 0 ? 1 : 0}, {"gesture", 0}, {"square", 6},
+                                 {"submitted", 34}, {"pixels", std::vector<float>(784, ink)}, {"request_full", false},
+                                 {"connected", connected}, {"updating", false}, {"missing", false}};
+        backend.labels.clear();
+        backend.marks = 0;
+        ++input.frame;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        std::vector<std::string> states;
+        for (const auto& label : backend.labels)
+            if (label.rfind("Draw a digit", 0) == 0 || label.rfind("Waiting for", 0) == 0) states.push_back(label);
+        return states;
+    };
+    using States = std::vector<std::string>;
+    // An empty pad waits for the person, thus it has no wait mark.
+    CHECK(draw(0, false) == States{"Draw a digit or select a stamp"});
+    CHECK(backend.marks == 0);
+    CHECK(draw(0, true) == States{"Draw a digit or select a stamp"});
+    backend.width = 160;
+    CHECK(draw(0, true) == States{"Draw a digit"});
+    backend.width = 320;
+    CHECK(draw(1, false) == States{"Waiting for a run", "Waiting for probabilities"});
+    CHECK(backend.marks == 1);
+    CHECK(draw(1, true) == States{"Waiting for a result", "Waiting for probabilities"});
+    CHECK(backend.marks == 1);
+
+    // The texts from the title of the probabilities on. A "+" is a text on the line of the text before it.
+    const auto probabilities = [&] {
+        std::string shown;
+        for (std::size_t i = 0; i < backend.calls.size(); ++i) {
+            const auto& call = backend.calls[i];
+            if (call.kind != "text" || (shown.empty() && call.label != "Probabilities")) continue;
+            shown += (shown.empty() ? "" : backend.calls[i - 1].kind == "same_line" ? "+" : "|") + call.label;
+        }
+        return shown;
+    };
+    backend.calls.clear();
+    (void)draw(1, true);
+    CHECK(probabilities() == "Probabilities");
+
+    std::vector<double> result(795, 0.0);
+    result[0] = 12;
+    result[785 + 7] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", result};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
+    for (const float width : {144.0f, 160.0f, 320.0f}) {
+        CAPTURE(width);
+        backend.width = width;
+        backend.calls.clear();
+        CHECK(draw(1, true).empty());
+        CHECK(probabilities() == (width < 188 ? "Probabilities|Step 12" : "Probabilities+Step 12"));
+    }
+
+    // A browser page has no pen, and it shows the same line.
+    input.can_evaluate = false;
+    input.props.erase("stroke");
+    backend.calls.clear();
+    ++input.frame;
+    REQUIRE(vm.frame(input, backend).ok());
+    CHECK(probabilities() == "Probabilities+Step 12");
+}
+
+TEST_CASE("ui_piece: Digit Canvas keeps the size of the prediction in a narrow card") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct CardBackend final : RecordingBackend {
+        struct Text { std::string text; float left, right, top, bottom, size; };
+        std::string surface;
+        std::vector<Text> texts;
+        float width = 320;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            surface = id;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            if (surface != "pred_banner" || text.empty()) return true;
+            const auto [w, h] = canvas_text_size(text, opts);
+            const float left = x - w * opts.align_x, top = y - h * opts.align_y;
+            texts.push_back({std::string(text), left, left + w, top, top + h, opts.size});
+            return true;
+        }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.width = 480;
+    input.height = 620;
+    input.can_evaluate = true;
+    input.cursor.live = true;
+    std::vector<double> result(795, 0.0);
+    result[0] = 12;
+    result[785 + 7] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", result};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
+    for (const bool updating : {false, true})
+        // 144 and 153 points: a window of 800 by 600 points, and Build in a window of 1440 by 900 points.
+        for (const float width : {120.0f, 144.0f, 153.0f, 200.0f, 230.0f, 260.0f, 320.0f}) {
+            CAPTURE(updating);
+            CAPTURE(width);
+            input.props["stroke"] = {{"epoch", 1}, {"revision", 1}, {"gesture", 0}, {"square", 6}, {"submitted", 1},
+                                     {"pixels", std::vector<float>(784, 1.0f)}, {"request_full", false},
+                                     {"connected", true}, {"updating", updating}, {"missing", false}};
+            backend.width = width;
+            backend.texts.clear();
+            ++input.frame;
+            const auto out = vm.frame(input, backend);
+            REQUIRE_MESSAGE(out.ok(), out.error.message);
+            const auto& texts = backend.texts;
+            const auto size = [&](const std::string& text) {
+                const auto at = std::find_if(texts.begin(), texts.end(), [&](const auto& t) { return t.text == text; });
+                return at == texts.end() ? 0.0f : at->size;
+            };
+            CHECK(size("7") >= (width < 144 ? 24 : 28));
+            CHECK(size("100.0%") >= (width < 144 ? 16 : 18));
+            if (width == 320) {
+                CHECK(size(updating ? "PREDICTION  Updating" : "PREDICTION") > 0);
+                CHECK(size("margin +100.0%") > 0);
+            }
+            for (std::size_t i = 0; i < texts.size(); ++i) {
+                CAPTURE(texts[i].text);
+                CHECK(texts[i].left >= 0);
+                CHECK(texts[i].right <= width);
+                for (std::size_t j = 0; j < i; ++j)
+                    CHECK((texts[i].left >= texts[j].right || texts[j].left >= texts[i].right ||
+                           texts[i].top >= texts[j].bottom || texts[j].top >= texts[i].bottom));
+            }
+        }
+}
+
+TEST_CASE("ui_piece: dense_layer_response keeps the texts of a layer inside its card at each panel width") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/dense_layer_response/5/ui.luau";
+    struct CardBackend final : RecordingBackend {
+        struct Text { std::string card, text; float x, y, right; };
+        float width = 0;
+        bool in_flow = false, press = false;
+        std::string card;
+        float card_right = 0;
+        std::vector<Text> texts;
+        std::pair<float, float> avail_size() override { return {width, 500.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            auto in = RecordingBackend::canvas_begin(id, w, h);
+            in_flow = id == "layer_flow";
+            in.clicked.left = in_flow && press;
+            return in;
+        }
+        std::string canvas_finish() override { return in_flow ? "card_conv2" : ""; }
+        bool canvas_rect_filled_ex(float x, float, float w, float, std::uint32_t, const caliper_ui::UiCanvasFillOptions& opts,
+                                   bool, std::string*) override {
+            if (in_flow && !opts.id.empty()) {
+                card = opts.id;
+                card_right = x + w;
+            }
+            return true;
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            if (!in_flow) return true;
+            const float right = x + canvas_text_size(text, opts).first;
+            CHECK_MESSAGE(right <= std::min(card_right, width), card << ": " << text);
+            for (const auto& other : texts)
+                if (other.card == card && other.y == y) CHECK_MESSAGE(other.right <= x, other.text << " and " << text);
+            texts.push_back({card, std::string(text), x, y, right});
+            return true;
+        }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.tensors["eval_result"] = {{1, 795}, "f32", std::vector<double>(795, 0.0)};
+    // The longest value: each unit is active, and one class has the full probability.
+    input.tensors["eval_conv1"] = {{21632}, "f32", std::vector<double>(21632, 0.5)};
+    input.tensors["eval_probs"] = {{10}, "f32", {0, 0, 0, 1, 0, 0, 0, 0, 0, 0}};
+    input.tensors["eval_fc2"] = {{10}, "f32", {-1.0, 0.2, 0.5, 3.1, -0.4, 0.1, -0.8, 0.7, -0.2, 0.0}};
+    for (const auto& [slot, _] : input.tensors) set_evaluation_id(input, slot, std::string(32, 'a'));
+    for (const float width : {160.0f, 230.0f, 330.0f, 900.0f}) {
+        CAPTURE(width);
+        backend.width = width;
+        // A piece reads the card under the pointer from the frame before.
+        caliper_ui::UiFrameResult out;
+        for (const bool press : {false, true}) {
+            backend.press = press;
+            backend.texts.clear();
+            ++input.frame;
+            out = vm.frame(input, backend);
+            REQUIRE_MESSAGE(out.ok(), out.error.message);
+        }
+        std::set<std::string> shown;
+        for (const auto& text : backend.texts) shown.insert(text.card + " " + text.text);
+        for (const char* text : {"card_conv1 act 100%", "card_pool1 act 0%", "card_fc2 p 100%"})
+            CHECK_MESSAGE(shown.count(text), text);
+        // The narrowest panel has no room for the shapes.
+        for (const char* text : {"card_conv1 32x26x26", "card_conv2 64x24x24", "card_pool1 64x12x12", "card_fc1 128"})
+            CHECK_MESSAGE(shown.count(text) == (width > 200 ? 1 : 0), text);
+        REQUIRE(out.state_writes.size() == 1);
+        CHECK(out.state_writes[0].id == "selected_layer");
+        CHECK(out.state_writes[0].value == "conv2");
+    }
+}
+
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/dense_layer_response/4/ui.luau";
+        / "examples/mnist/pieces/dense_layer_response/5/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
 
@@ -7476,9 +7757,9 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     const auto pin = pad["piece"];
     REQUIRE(pin["from"].value_or<std::string>("") == "workspace");
     REQUIRE(pin["name"].value_or<std::string>("") == "digit_draw_pad");
-    REQUIRE(pin["version"].value_or(0) == 6);
+    REQUIRE(pin["version"].value_or(0) == 7);
 
-    const auto piece = mnist / "pieces/digit_draw_pad/6";
+    const auto piece = mnist / "pieces/digit_draw_pad/7";
     const auto source = read_text_file(piece / "ui.luau");
     std::string manifest_hash;
     const auto hash = compute_ui_piece_hash(read_text_file(piece / "piece.toml"), source,
@@ -7514,6 +7795,47 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     }) == 1);
 }
 
+TEST_CASE("ui_piece: the read-only notice of a narrow Digit Canvas ends above the pad") {
+    // A text wraps at the width of the panel, and the next item starts below it.
+    struct ColumnBackend final : RecordingBackend {
+        float width = 160, y = 0, notice_end = 0, pad_top = -1;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        std::pair<float, float> cursor_pos() override { return {0, y}; }
+        void set_cursor_pos(float, float to) override { y = to; }
+        void dummy(float, float h) override { y += h; }
+        void text(std::string_view content, bool muted, bool mono) override {
+            RecordingBackend::text(content, muted, mono);
+            y += text_line_height() * std::ceil(static_cast<float>(content.size()) * 7.0f / width);
+            if (content.rfind("Read-only view", 0) == 0) notice_end = y;
+        }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            if (id == "digit_pad") pad_top = y;
+            y += h;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau")), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.height = 620;
+    input.can_evaluate = false;
+    std::vector<double> stored(795, 0.0);
+    stored[785 + 3] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", stored, false, 1};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
+    for (const float width : {160.0f, 480.0f}) {
+        CAPTURE(width);
+        input.width = backend.width = width;
+        backend.y = 0;
+        ++input.frame;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        CHECK(backend.notice_end > 0);
+        CHECK(backend.pad_top >= backend.notice_end);
+    }
+}
+
 TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing and show the stored result") {
     const auto root = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces";
     const char* kReadOnly = "Read-only view: model evaluation is unavailable.";
@@ -7525,7 +7847,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // The pad.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/6/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/7/ui.luau")), vm.diagnostic().message);
         struct PadBackend final : RecordingBackend {
             std::vector<std::string> labels;
             bool click_clear = false;
@@ -7560,8 +7882,8 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
         backend.click_clear = false;
         CHECK(out.commands.empty());
         CHECK(has_text(backend, kReadOnly));
-        CHECK_FALSE(shows("Awaiting eval"));
-        CHECK_FALSE(shows("Waiting for probabilities"));
+        CHECK_FALSE(shows("Draw a digit"));
+        CHECK_FALSE(shows("Waiting for"));
         // A stored result: its prediction shows with the note, and still nothing is sent.
         std::vector<double> stored(795, 0.0);
         stored[0] = 12;
@@ -7575,7 +7897,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
         CHECK(has_text(backend, kReadOnly));
     }
     // Frozen layer panels show the read-only notice without waiting text.
-    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/4/ui.luau", "dense_layer_response/4/ui.luau"}) {
+    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/5/ui.luau", "dense_layer_response/5/ui.luau"}) {
         caliper_ui::UiVm vm;
         REQUIRE_MESSAGE(vm.load(read_text_file(root / piece)), vm.diagnostic().message);
         RecordingBackend backend;
@@ -7591,7 +7913,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // Stroke Evidence.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/3/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/4/ui.luau")), vm.diagnostic().message);
         struct EvBackend final : RecordingBackend {
             std::vector<std::string> labels;
             void canvas_text(float, float, std::string_view t, std::uint32_t, bool) override { labels.emplace_back(t); }

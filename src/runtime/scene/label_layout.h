@@ -55,7 +55,12 @@ inline constexpr const char* kTextEllipsis = "\xE2\x80\xA6";
 // A text cut to fit `width` (design/instrument-interface.md, Label
 // Placement): `text` itself when it fits; else its longest prefix that ends
 // on a whole UTF-8 character and on no space, followed by kTextEllipsis, that
-// fits; else "" when not even the ellipsis fits. `width_of` measures a text,
+// fits; else "" when not even the ellipsis fits. Spaces divide a text into
+// parts. A part whose first letter or digit is a letter is a word, and only a
+// word can lose its end: "21" for "21.3%" states another value, and "-" for
+// "->" is another sign. After a number or a sign, a space stands before the
+// ellipsis, because "step 4" with the ellipsis at its end reads as "step 40".
+// `width_of` measures a text,
 // as ImGui's text size does; a longer prefix must never measure narrower.
 // The search measures O(log n) prefixes, thus a text of 1,024 bytes costs
 // about a dozen measures.

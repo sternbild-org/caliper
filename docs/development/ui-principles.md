@@ -34,7 +34,7 @@ An instrument or live page has bars around its panels. Each bar has one purpose,
 
 - **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. It also holds the name of the page when no tab names it. It shows no reading of the run, the data or the agent.
 - **Tab row.** It holds the instruments of the project and the choice between them. It holds no control of the run.
-- **Run bar.** It holds the state of the run, its last readings and its controls.
+- **Run bar.** It holds the state of the run, its last readings and its controls. It holds no instruction for an instrument, because the panel that takes the input shows it.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
 
 The step of a run is the step that its newest data carries. A checkpoint holds the run at that step, and the step goes up only when the script goes on. The step that ends in a hold takes one snapshot of each view that the script calls in it. Thus a paused run, its newest loss and those views have the same step. The step of a finished run is the number of its updates, and its newest loss has a step that is one lower, because no batch measured the final model.

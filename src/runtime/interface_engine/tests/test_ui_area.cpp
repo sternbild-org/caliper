@@ -13,6 +13,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
@@ -808,4 +810,27 @@ return {
     CHECK_FALSE(res.out.error_card);
     CHECK(res.out.error.ok());
     CHECK(errors.count == 0);
+}
+
+TEST_CASE("ui_piece: the list of dense_layer_response needs no more height than its cards") {
+    HeadlessImGui env;
+    std::ifstream file(CALIPER_TEST_SOURCE_ROOT "/examples/mnist/pieces/dense_layer_response/5/ui.luau", std::ios::binary);
+    const std::string source{std::istreambuf_iterator<char>(file), {}};
+    REQUIRE_FALSE(source.empty());
+    const auto scroll = [&](float width, float height) {
+        caliper_ui::UiPanelHost host;
+        host.set_piece("dense", "h", source, {});
+        PanelStepResult result;
+        for (int frame = 0; frame < 2; ++frame) {
+            result = run_panel_frame(host, {}, width, height);
+            REQUIRE_MESSAGE(result.out.error.ok(), result.out.error.message);
+        }
+        return result.body_scroll_max.y;
+    };
+    // A panel of 330 px shows the layers as a list, and one of 900 px shows them as cards.
+    for (float height = 200; height <= 320; height += 4) {
+        CAPTURE(height);
+        CHECK(scroll(330, height) <= scroll(900, height));
+    }
+    CHECK(scroll(330, 320) == 0);
 }

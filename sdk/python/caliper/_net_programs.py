@@ -184,7 +184,7 @@ class ProgramsPort:
                 if self._installed or self._local:
                     self._tick()
                 continue
-            if link is None:                         # close(): the last job
+            if self.closed:                          # the installs that still wait compile nothing
                 self._remove_all()
                 return
             try:
@@ -314,10 +314,14 @@ class ProgramsPort:
         self._last_sent = None
 
     def close(self) -> None:
-        """Stop the program thread after the jobs before it, and remove the programs of this
-        server."""
+        """Remove the programs of this server and wait for the end of the program thread.
+
+        The wait takes as long as the compile in progress. Python ends a daemon thread that comes
+        back from such a call during the exit. That thread is then in a C++ destructor, and on Linux
+        this ends the process with ``std::terminate``."""
         self.closed = True
         # _watched reads every registered port, and a caller can keep a closed server alive.
         _ports.discard(self)
-        if self._thread is not None and self._thread.is_alive():
-            self._jobs.put((None, None))
+        if self._thread is not None:
+            self._jobs.put((None, None))             # wakes the thread
+            self._thread.join()

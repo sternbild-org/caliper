@@ -1,5 +1,6 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/scene/camera_defaults.h"
+#include "runtime/scene/label_layout.h"
 #include <implot3d_internal.h>
 
 #include "runtime/scene/scene_palette.h"
@@ -17,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -2371,6 +2373,48 @@ void ImGuiUiBackend::canvas_polyline(
     dl->PopClipRect();
 }
 
+namespace {
+
+// Each line of `text` cut to `width`.
+std::string fit_lines(std::string_view text, float width, const std::function<float(std::string_view)>& width_of) {
+    std::string out;
+    for (std::size_t from = 0; from <= text.size();) {
+        const std::size_t to = std::min(text.find('\n', from), text.size());
+        if (from > 0) out.push_back('\n');
+        out += caliper_host::fit_with_ellipsis(text.substr(from, to - from), width, width_of);
+        from = to + 1;
+    }
+    return out;
+}
+
+// A text that an edge of its canvas cuts: the part that shows, and the place of its anchor from the one of the full text.
+struct CutText {
+    std::string shown;
+    float at = 0.0f;
+};
+
+// Fits a text to the part of its box that is between the two edges, whatever its anchor is. No value when the text fits
+// or when no part of it shows. `left` and `right` are the distances from the anchor to the two edges, and `align` is the
+// part of the width on the left of the anchor.
+std::optional<CutText> cut_at_canvas_edge(std::string_view text, float width, float left, float right, float align,
+                                          float tolerance, const std::function<float(std::string_view)>& width_of) {
+    const float start = -width * align, end = start + width;
+    if (start >= -left - tolerance && end <= right + tolerance) return {};
+    const float from = std::max(start, -left), to = std::min(end, right);
+    if (from >= to) return {};
+    return CutText{fit_lines(text, to - from, width_of), from + (to - from) * align};
+}
+
+// Moves the left and the right edge of a canvas to the part that shows. The window around the canvas can end before
+// the canvas does, for example at its scroll bar or at the end of a table column.
+void clip_to_window(ImVec2& clip_min, ImVec2& clip_max) {
+    const ImRect& window = ImGui::GetCurrentWindowRead()->ClipRect;
+    clip_min.x = std::max(clip_min.x, window.Min.x);
+    clip_max.x = std::min(clip_max.x, window.Max.x);
+}
+
+}  // namespace
+
 void ImGuiUiBackend::canvas_text(
     float x,
     float y,
@@ -2388,20 +2432,29 @@ void ImGuiUiBackend::canvas_text(
     const float raw_size = mono ? look_.mono_size : look_.ui_size;
     const float font_size = raw_size > 0.0f ? raw_size : ImGui::GetFontSize();
 
+    const auto size_of = [&](std::string_view part) {
+        return font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, part.data(), part.data() + part.size());
+    };
+    const ImVec2 sz = size_of(text);
+    ImVec2 clip_min = canvas_clip_min_, clip_max = canvas_clip_max_;
+    clip_to_window(clip_min, clip_max);
+    const auto cut = cut_at_canvas_edge(
+        text, sz.x, x - clip_min.x, clip_max.x - x, 0.0f,
+        static_cast<float>(limits::kLintTextClipTolerancePx), [&](std::string_view part) { return size_of(part).x; });
+    const std::string_view shown = cut ? std::string_view(cut->shown) : text;
     if (vector_surface_.active())
         vector_surface_.flush();
     dl->PushClipRect(canvas_clip_min_, canvas_clip_max_, true);
     dl->AddText(
         font,
         font_size,
-        ImVec2(x, y),
+        ImVec2(cut ? x + cut->at : x, y),
         static_cast<ImU32>(color),
-        text.data(),
-        text.data() + text.size());
+        shown.data(),
+        shown.data() + shown.size());
     dl->PopClipRect();
-    if ((color >> 24) != 0u && font) {
-        const ImVec2 sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(), text.data() + text.size());
-        record_text_item(text, x, y, x + sz.x, y + sz.y, canvas_clip_min_, canvas_clip_max_, canvas_region_id_, true, false);
+    if ((color >> 24) != 0u) {
+        record_text_item(text, x, y, x + sz.x, y + sz.y, clip_min, clip_max, canvas_region_id_, true, false);
     }
 }
 
@@ -2725,11 +2778,24 @@ bool ImGuiUiBackend::canvas_text_ex(
         return false;
     vector_surface_.clear_error();
     const TextOptions topts = resolve_vector_text_options(opts);
-    const bool hit = vector_surface_.draw_text(x, y, text, color, topts);
+    const ImVec2 sz = vector_surface_.measure_text(text, topts);
+    const float ax = std::isfinite(topts.align_x) ? topts.align_x : 0.0f;
+    const float ay = std::isfinite(topts.align_y) ? topts.align_y : 0.0f;
+    std::optional<CutText> cut;
+    ImVec2 clip_min = active_surface_clip_min(), clip_max = active_surface_clip_max();
+    if (active_surface_kind_ == ActiveSurfaceKind::Canvas) clip_to_window(clip_min, clip_max);
+    // The edge of the canvas gives a width only to a text that stands level. A plot and a scene cut the texts at their
+    // edge, because their texts move with the data.
+    if (const Affine2D& m = vector_surface_.current_transform();
+        active_surface_kind_ == ActiveSurfaceKind::Canvas && m.b == 0.0f && m.c == 0.0f && m.a > 0.0f) {
+        const float at = vector_surface_.to_screen(x, y).x;
+        cut = cut_at_canvas_edge(
+            text, sz.x, (at - clip_min.x) / m.a, (clip_max.x - at) / m.a, ax,
+            static_cast<float>(limits::kLintTextClipTolerancePx) / m.a,
+            [&](std::string_view part) { return vector_surface_.measure_text(part, topts).x; });
+    }
+    const bool hit = vector_surface_.draw_text(cut ? x + cut->at : x, y, cut ? std::string_view(cut->shown) : text, color, topts);
     if (!vector_surface_.has_error() && !text.empty() && (color >> 24) != 0u) {
-        const ImVec2 sz = vector_surface_.measure_text(text, topts);
-        const float ax = std::isfinite(topts.align_x) ? topts.align_x : 0.0f;
-        const float ay = std::isfinite(topts.align_y) ? topts.align_y : 0.0f;
         const float lx0 = x - sz.x * ax;
         const float ly0 = y - sz.y * ay;
         const float lx1 = lx0 + sz.x;
@@ -2749,8 +2815,8 @@ bool ImGuiUiBackend::canvas_text_ex(
             sy0,
             sx1,
             sy1,
-            active_surface_clip_min(),
-            active_surface_clip_max(),
+            clip_min,
+            clip_max,
             active_surface_region_id(),
             true,
             allow_outside);

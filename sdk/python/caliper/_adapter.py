@@ -133,22 +133,12 @@ class TorchAdapter:
             return StepMarks(_device.backend(name).Event)
         return None
 
-    def storage_device(self, device):
-        """Resolve a PyTorch allocation request before a tensor exists."""
-        import torch
-        # An integer is the ordinal on the framework's stream backend.
-        dev = torch.device(_device.STREAM, device) if isinstance(device, int) else torch.device(device)
-        target = _device.of(dev)
-        if not target.capabilities.registered_storage:
-            raise ValueError(f"The device {dev} has no registered storage")
-        return torch.device(dev.type, target.index)
-
-    def allocator_pool(self, device, alloc, free):
-        """Build a PyTorch memory pool over the producer's callbacks."""
-        import torch
-        # PyTorch exposes a private constructor for each allocator backend.
-        allocator = getattr(torch._C, f"_{device.type}_customAllocator")(alloc, free)
-        return _device.backend(device).MemPool(allocator)
+    def recording(self) -> bool:
+        """Whether the framework records its work into a graph, during which the device takes no other work."""
+        name = _device.preferred()
+        capturing = None if name == _device.HOST else getattr(
+            _device.backend(name), "is_current_stream_capturing", None)
+        return bool(capturing and capturing())
 
     def save_rng(self, model_tensors, device):
         """Keep evaluation from changing the training generators."""

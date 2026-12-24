@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "Caliper's runtime WGSL compiler: validates WGSL and translates it to MSL and SPIR-V with Naga, behind the C interface of include/caliper/wgsl.h."
+description = "Caliper's runtime WGSL compiler: validates WGSL and translates it to MSL, SPIR-V and CUDA C++ with Naga, behind the C interface of include/caliper/wgsl.h."
 
 [lib]
 name = "caliper_wgsl"
