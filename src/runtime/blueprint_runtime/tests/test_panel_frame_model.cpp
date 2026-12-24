@@ -2,7 +2,7 @@
 // identity, the instrument and the panel id) and the page cover of the instrument scope. The page
 // opens in the first frame in which no visible data panel is Loading and never covers again in
 // that scope; explicit states are answers; a busy loader never keeps the old scope's frame.
-// Test suite "gpu": the ctest entry caliper_blueprint_runtime_gpu.
+// Test suite "gpu": the ctest entry caliper_blueprint_runtime_gpu. The cases of a published frame need no GPU.
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/loading/view_loading.h"
@@ -17,10 +17,13 @@
 #include <core/session/values.h>
 
 #include <doctest/doctest.h>
+#include <implot.h>
+#include <implot3d.h>
 
 #include <chrono>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 using namespace caliper_host;
@@ -137,7 +140,100 @@ split = "vertical"
 children = ["live", "empty", { split = "horizontal", children = ["lr", "pause"] }]
 )";
 
+// A page with one UI panel and one source, drawn without a GPU. Each frame draws a published snapshot of the session.
+struct PublishedPage {
+    struct Contexts {
+        ImGuiContext* imgui = ImGui::CreateContext();
+        ImPlotContext* plot = ImPlot::CreateContext();
+        ImPlot3DContext* plot3d = ImPlot3D::CreateContext();
+        ~Contexts() {
+            ImPlot3D::DestroyContext(plot3d);
+            ImPlot::DestroyContext(plot);
+            ImGui::DestroyContext(imgui);
+        }
+    } contexts;
+    BlueprintTextures textures;
+    BlueprintRuntime rt;
+    std::shared_ptr<caliper_builder::PageBlueprint> document = std::make_shared<caliper_builder::PageBlueprint>();
+
+    PublishedPage(const std::string& luau, bool live_pieces) : rt(textures, live_pieces) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = io.LogFilename = nullptr;
+        io.DisplaySize = ImVec2(640, 400);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+        document->resolved = parse(R"(caliper_blueprint = 4
+[[source]]
+id = "live"
+catalog = "live:act"
+[[panel]]
+id = "main"
+primitive = "ui"
+bind = { values = "live" }
+)");
+        const auto piece = inline_piece("reader", luau);
+        add_ui_program(document->resolved, piece, "main", piece.hash);
+        rt.set_blueprint(document->resolved);
+    }
+    static std::shared_ptr<const PanelData> value(std::int64_t step) {
+        PanelData d = data({f32("values", "live", {1}, {static_cast<float>(step)})}, blueprint::Primitive::ui, "main");
+        d.sources = {{"values", "live", caliper::SourceState::ready, step}};
+        return std::make_shared<const PanelData>(std::move(d));
+    }
+    // The output of the script, or none while the panel draws a state in its place.
+    std::optional<caliper_ui::UiPanelDrawOutput> draw(caliper_builder::ShownPanel shown, std::int64_t step) {
+        auto frame = std::make_shared<caliper_builder::PageFrame>();
+        frame->cursor = {step, 1, 9, /*live=*/false};
+        frame->kept_steps = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+        frame->shown.push_back(std::make_shared<const caliper_builder::ShownPanel>(std::move(shown)));
+        rt.set_frame_snapshot(document, frame);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+        ImGui::Begin("Page", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        rt.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), BlueprintLook{});
+        ImGui::End();
+        ImGui::Render();
+        for (auto* texture : ImGui::GetPlatformIO().Textures) {
+            if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates) {
+                texture->SetTexID(reinterpret_cast<ImTextureID>(texture));
+                texture->SetStatus(ImTextureStatus_OK);
+            } else if (texture->Status == ImTextureStatus_WantDestroy) {
+                texture->SetTexID(ImTextureID_Invalid);
+                texture->SetStatus(ImTextureStatus_Destroyed);
+            }
+        }
+        const auto output = rt.ui_panel_output("main");
+        if (!output) return std::nullopt;
+        REQUIRE_MESSAGE(output->error.ok(), output->error.message);
+        return *output;
+    }
+};
+
 }  // namespace
+
+// A busy loader names no sources. A panel without data then waits, and it does not report an unavailable source.
+TEST_CASE("frame model: a UI panel without data waits while the loader is busy") {
+    using caliper_builder::ShownPanel;
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    local values = sources.tensor("values")
+    if values then ui.text(tostring(values.values[1])) end
+end }
+)luau", /*live_pieces=*/false);
+    CHECK_FALSE(page.draw(ShownPanel::loading("main", {{}, /*loader_busy=*/true}), 1));
+    REQUIRE(page.rt.prepared("main"));
+    CHECK(page.rt.prepared("main")->state.kind == PanelStateKind::waiting);
+    // A panel that shows data keeps the sources of its data.
+    const auto shown = PublishedPage::value(1);
+    const auto settled = page.draw(ShownPanel::settled(shown, {}), 1);
+    REQUIRE(settled);
+    CHECK_FALSE(settled->loading);
+    const auto held = page.draw(ShownPanel::held(shown, {}, {}, {{}, /*loader_busy=*/true}), 1);
+    REQUIRE(held);
+    CHECK_FALSE(held->empty_state);
+    CHECK(held->source_gate.complete());
+}
 
 TEST_SUITE("gpu") {
 
