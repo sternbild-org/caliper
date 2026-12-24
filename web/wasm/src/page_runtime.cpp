@@ -517,7 +517,8 @@ std::string draw_bars(Page& p) {
     // After a tab press the window still has the page of the instrument before, below the cover.
     const bool current = blueprint && (!p.person || p.mirror.instrument() == p.instrument);
     caliper_ui::PageBarInput bar;
-    if (!has_tab(p.instrument)) bar.title = page_title(p);
+    // A window of the person waits for its project, because the title goes when the project has a tab for the instrument.
+    if (p.person ? g_project && !has_tab(p.instrument) : true) bar.title = page_title(p);
     caliper_ui::draw_page_bar(bar, items);
     std::string pressed;
     if (page_runtime_has_tabs()) pressed = p.tab_row.draw({g_project->tabs, p.instrument}, items).open;

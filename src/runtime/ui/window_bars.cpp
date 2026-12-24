@@ -238,6 +238,7 @@ BarAction lock_layout_action(bool locked, bool enabled) {
 
 PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     PageBarRequest out;
+    if (in.leading.empty() && in.title.empty() && !in.command_input && !in.group && in.actions.empty()) return out;
     if (!sternbild::page_bar_begin()) return out;
     bool empty = true;   // a separator stands only between two parts of the bar
     const auto next_part = [&] {

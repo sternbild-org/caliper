@@ -44,6 +44,10 @@ test.describe('Page Bars', () => {
     const person = await drawn(page, 'f1');
     expect(person.page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected', 'running · step 12 · 41.7 steps/s',
       'workspace digits', '2 panels', '1 source', 'unsaved']);
+    // The tab names the instrument, thus the page bar has no item and the tab row starts at the top.
+    const { bars } = person.page;
+    expect(bars['page:title']).toBeUndefined();
+    expect(bars['tab:' + instrument].y).toBeLessThan(bars['tab:' + instrument].h);
     await page.screenshot({ path: shotPath(info, 'bars-person') });
 
     const link = await context.newPage();
@@ -52,6 +56,7 @@ test.describe('Page Bars', () => {
     const viewer = await drawn(link, 'f1');
     expect(viewer.page.status).toEqual(['WEBGPU', 'connected', 'running · step 12 · 41.7 steps/s',
       `instrument ${instrument}`, '2 panels', '1 source']);
+    expect(viewer.page.bars['page:title']).toBeDefined();
     await link.screenshot({ path: shotPath(info, 'bars-viewer') });
   });
 

@@ -255,6 +255,21 @@ TEST_CASE("page bar: it draws the actions of its window and gives the pressed on
     CHECK(room >= 200.0f);
 }
 
+TEST_CASE("page bar: a bar without an item takes no space") {
+    BarsUi ui;
+    PageBarInput bar;
+    const auto top = [&] {
+        ui.frame([&] { return draw_page_bar(bar, ui.items); });
+        return ImGui::GetMainViewport()->WorkPos.y;
+    };
+    CHECK(top() == 0.0f);
+    CHECK(ui.items.empty());
+    bar.title = "Class Separation";
+    top();
+    CHECK(top() > 0.0f);   // ImGui gives the space of a bar to the next frame
+    CHECK(ui.drawn("page:title"));
+}
+
 TEST_CASE("page bar: a narrow bar has its actions in one menu, and then the group too") {
     BarsUi ui;
     PageBarInput bar;

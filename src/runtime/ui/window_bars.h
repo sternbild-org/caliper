@@ -107,6 +107,7 @@ struct PageBarRequest {
     bool group_hidden = false;   // the group is in the closed menu, thus nothing drew it
 };
 
+// A bar without an item does not draw, and the parts below it get its space.
 PageBarRequest draw_page_bar(const PageBarInput& input, BarItems& items);
 
 // What an item of the status bar says, in the order in which the items go when the bar is narrow. The facts that do not
