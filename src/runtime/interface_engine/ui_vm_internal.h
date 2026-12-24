@@ -17,10 +17,6 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Luau {
-class AstStatBlock;
-}
-
 namespace caliper_ui {
 
 struct MemoryBudget {
@@ -337,8 +333,5 @@ void register_ui_module(lua_State* L);
 
 // ui_vm_graphics.cpp registers the global `plot`, `canvas`, `scene` and `theme` tables.
 void register_plot_canvas_theme_modules(lua_State* L);
-
-// Implemented in ui_lint.cpp: static AST UI lint and interaction analysis.
-UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root);
 
 }  // namespace caliper_ui

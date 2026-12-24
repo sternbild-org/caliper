@@ -648,8 +648,8 @@ Codes under `piece.*` originate from `src/compute/programs/pieces.h`.
 | `piece.ui_lint_text_clipped` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance. |
 | `piece.ui_lint_text_overlap` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Two distinct rendered text items in a UI panel collide with overlapping bounding boxes. |
 | `piece.ui_lint_unreadable_text` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau text call sets an explicit font size below the 9.0 logical-pixel minimum. |
-| `piece.ui_parse_error` | `src/runtime/interface_engine/ui_vm.cpp` | A `ui.luau` script exceeds the 256 KiB cap, fails Luau parsing or compilation, or uses `--!nocheck`, `--!nonstrict`, or `type function`. |
-| `piece.ui_type_error` | `src/runtime/interface_engine/ui_vm.cpp` | A `ui.luau` script fails Luau strict static type checking against the built-in Caliper UI declarations. |
+| `piece.ui_parse_error` | `src/runtime/interface_engine/ui_piece_check.cpp` | A `ui.luau` script exceeds the 256 KiB cap, fails Luau parsing or compilation, or uses `--!nocheck`, `--!nonstrict`, or `type function`. |
+| `piece.ui_type_error` | `src/runtime/interface_engine/ui_piece_check.cpp` | A `ui.luau` script fails Luau strict static type checking against the built-in Caliper UI declarations. |
 | `piece.unknown_import` | `src/compute/programs/pieces.h` | A piece imports an unknown library module or calls an item absent from that module. |
 | `piece.ui_lint_raw_color` | `src/runtime/interface_engine/ui_lint.cpp` | A UI piece uses a constant color instead of a theme token. |
 | `piece.ui_lint_raw_spacing` | `src/runtime/interface_engine/ui_lint.cpp` | A UI piece uses a pixel constant instead of a spacing token. |
@@ -940,4 +940,4 @@ Retired codes stay in the registry with a replacement reference instead of silen
 | Code | Replaced By | Source | Summary |
 |---|---|---|---|
 | `command.approval_timeout` | `command.cancelled` | `src/core/commands/registry.cpp` | Former refusal when an approval had a time limit. A card now stays open until a decision or cancellation. |
-| `piece.ui_check_timeout` | `piece.ui_type_error` | `src/runtime/interface_engine/ui_vm.cpp` | Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit. |
+| `piece.ui_check_timeout` | `piece.ui_type_error` | `src/runtime/interface_engine/ui_piece_check.cpp` | Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit. |

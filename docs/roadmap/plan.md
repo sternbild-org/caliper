@@ -183,7 +183,7 @@ This input starts with Text Regions and Value Controls, because these two rows d
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Piece Check | `ui_piece_check` | Luau flags and the analysis mutex | Any, guarded | Move |
+| Piece Check | `ui_piece_check` (done) | Luau flags and the analysis mutex | Any, guarded | Move |
 | Colormaps and Series Colors | `ui_colormap`, and `ui_backend.cpp` for the theme defaults | None. It holds constant tables. | Any | Move |
 | Raw Source Decode | `ui_raw_source` | None | Any | Move |
 | Pick Values | `ui_pick_value` | None | Any | Move |

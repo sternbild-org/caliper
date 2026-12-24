@@ -3334,7 +3334,7 @@ copies = [
 
 [entries."piece.ui_check_timeout"]
 summary = "Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit."
-source = "src/runtime/interface_engine/ui_vm.cpp"
+source = "src/runtime/interface_engine/ui_piece_check.cpp"
 status = "retired"
 replaced_by = "piece.ui_type_error"
 copies = []
@@ -3423,19 +3423,19 @@ copies = [
 
 [entries."piece.ui_parse_error"]
 summary = "A `ui.luau` script exceeds the 256 KiB cap, fails Luau parsing or compilation, or uses `--!nocheck`, `--!nonstrict`, or `type function`."
-source = "src/runtime/interface_engine/ui_vm.cpp"
+source = "src/runtime/interface_engine/ui_piece_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kPieceUiParseError\b' },
+    { file = "src/runtime/interface_engine/ui_piece_check.cpp", pattern = '\bcaliper_codes::kPieceUiParseError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiParseError\b' },
 ]
 
 [entries."piece.ui_type_error"]
 summary = "A `ui.luau` script fails Luau strict static type checking against the built-in Caliper UI declarations."
-source = "src/runtime/interface_engine/ui_vm.cpp"
+source = "src/runtime/interface_engine/ui_piece_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kPieceUiTypeError\b' },
+    { file = "src/runtime/interface_engine/ui_piece_check.cpp", pattern = '\bcaliper_codes::kPieceUiTypeError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiTypeError\b' },
 ]
 

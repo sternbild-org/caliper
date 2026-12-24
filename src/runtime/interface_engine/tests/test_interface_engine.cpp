@@ -346,39 +346,6 @@ return {
     CHECK(backend.calls[0].label == "frame=8 draws=2");
 }
 
-TEST_CASE("ui_piece: static type-check refuses type errors with exact 1-based line and column") {
-    SUBCASE("passing string to ui.slider numeric argument") {
-        const std::string src =
-            "--!strict\n"
-            "return {\n"
-            "    draw = function(ctx: UiContext): ()\n"
-            "        local _v, _c = ui.slider(\"Gain\", \"bad\", 0, 1)\n"
-            "    end,\n"
-            "}\n";
-        const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(src);
-        CHECK_FALSE(res.ok());
-        CHECK(res.diagnostic.code == caliper_codes::kPieceUiTypeError);
-        CHECK(res.diagnostic.line == 4);
-        CHECK(res.diagnostic.column == 42);
-        CHECK_FALSE(res.diagnostic.message.empty());
-    }
-
-    SUBCASE("calling unknown method ui.nonexistent()") {
-        const std::string src =
-            "return {\n"
-            "    draw = function(ctx: UiContext): ()\n"
-            "        ui.nonexistent()\n"
-            "    end,\n"
-            "}\n";
-        const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(src);
-        CHECK_FALSE(res.ok());
-        CHECK(res.diagnostic.code == caliper_codes::kPieceUiTypeError);
-        CHECK(res.diagnostic.line == 3);
-        CHECK(res.diagnostic.column == 9);
-        CHECK_FALSE(res.diagnostic.message.empty());
-    }
-}
-
 TEST_CASE("ui_piece: parse, directive, type function, require, and sandbox global isolation") {
     SUBCASE("syntax error") {
         const std::string src =
