@@ -62,7 +62,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         add_test(NAME caliper_alive_hub_restart
                  COMMAND caliper_alive_tests "--test-case=${_alive_hub_case}")
         set_tests_properties(caliper_alive_hub_restart PROPERTIES LABELS "builder;live_session"
-            TIMEOUT 0 RESOURCE_LOCK gpu
+            TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
             ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_hub_restart")
     endif()
     add_test(NAME caliper_alive COMMAND caliper_alive_tests ${_alive_test_args})

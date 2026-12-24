@@ -1,12 +1,12 @@
 // The producer runtime on the Metal device (caliper_producer.h, design/gpu-programs.md): a
 // shared MTLBuffer stands for a training tensor. The cases import it in place and read-only,
 // compile programs through the sandbox and caliper-wgsl, run passes, read the outputs, and
-// check each refusal with its code. Without a Metal device or the WGSL compiler, the cases that
-// need them return early with a message.
+// check each refusal with its code. Without a Metal device each case counts as skipped. Without
+// the WGSL compiler a case returns early with a message.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
-#include <doctest/doctest.h>
+#include "../../../../tests/support/gpu_skip.h"
 
 #include "compute/gfx/metal_backend.h"
 #include "compute/producer/caliper_producer.h"
@@ -150,7 +150,7 @@ struct Fixture {
     uint32_t w = 0;
 
     explicit Fixture(bool timed = false) {
-        device = MTLCreateSystemDefaultDevice();
+        device = caliper_test::force_no_gpu() ? nil : MTLCreateSystemDefaultDevice();
         if (device == nil) return;
         tensor = [device newBufferWithLength:4096 options:MTLResourceStorageModeShared];
         fill(1.0f);
@@ -250,9 +250,11 @@ caliper_producer_status compile_code(caliper_producer* rt, const caliper_produce
 
 }  // namespace
 
+TEST_SUITE("gpu") {
+
 TEST_CASE("the runtime imports a tensor in place, runs a geometry pass and reads its output") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Desc d(kRowNorms, f.w);
     uint32_t prog = 0;
     caliper_producer_error e{};
@@ -313,7 +315,7 @@ TEST_CASE("a borrowed Metal output ends at producer teardown with the caller poo
         __weak id<MTLBuffer> positions;
         {
             Fixture f;
-            if (f.device == nil) { MESSAGE("no Metal device"); return; }
+            if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
             Desc d(kRowNorms, f.w);
             uint32_t prog = 0;
             caliper_producer_error e{};
@@ -338,7 +340,7 @@ TEST_CASE("a borrowed Metal output ends at producer teardown with the caller poo
 
 TEST_CASE("an input bound again to new storage of the same size runs without a compile") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // A prepare compiles the source ahead; the compile then takes its library.
     caliper_producer_error e{};
     const caliper_producer_status prepared = caliper_producer_prepare(nullptr, kRowNorms, std::strlen(kRowNorms), nullptr, &e);
@@ -388,7 +390,7 @@ TEST_CASE("an input bound again to new storage of the same size runs without a c
 
 TEST_CASE("a pixels program writes its packed RGBA8 image") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Desc d(R"(@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
 @compute @workgroup_size(8, 8)
 fn run(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -439,7 +441,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("a store far outside an output leaves a tensor after it and the rest of the output unchanged") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     constexpr float kSentinel = 7.0f;
     id<MTLBuffer> aim = [f.device newBufferWithLength:4096 options:MTLResourceStorageModeShared];
     id<MTLBuffer> guard = [f.device newBufferWithLength:65536 options:MTLResourceStorageModeShared];
@@ -509,7 +511,7 @@ TEST_CASE("a store far outside an output leaves a tensor after it and the rest o
 
 TEST_CASE("a load far past an input reads zero, not the next tensor in the same storage") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // The import w covers bytes 0 to 127 of the storage; another tensor fills the rest of it.
     auto* t = static_cast<float*>([f.tensor contents]);
     for (size_t i = kRows * kCols; i < 4096 / 4; ++i) t[i] = 9.0f;
@@ -544,7 +546,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("the read-only rule refuses an input declared read_write and a store to a read input") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Desc d(kRowNorms, f.w);
     uint32_t probe = 0;
     caliper_producer_error e{};
@@ -567,7 +569,7 @@ TEST_CASE("the read-only rule refuses an input declared read_write and a store t
 
 TEST_CASE("the binder refuses undeclared bindings, missing outputs, unknown inputs and the memory budget") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Desc d(kRowNorms, f.w);
     uint32_t probe = 0;
     caliper_producer_error e{};
@@ -604,7 +606,7 @@ TEST_CASE("the binder refuses undeclared bindings, missing outputs, unknown inpu
 
 TEST_CASE("an import that cannot be in place is refused, never copied") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     caliper_producer_error e{};
     uint32_t h = 0;
     caliper_producer_tensor t = f.desc_of(0, 8192);   // longer than its buffer
@@ -624,7 +626,7 @@ TEST_CASE("an import that cannot be in place is refused, never copied") {
 
 TEST_CASE("a pass whose command buffer ends with an error is not a run, and the program runs again at its next pass") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     id<MTLDevice> device = (id<MTLDevice>)[[CaliperDeviceDouble alloc] initWithTarget:f.device];
     caliper_producer* rt = nullptr;
     caliper_producer_error e{};
@@ -696,7 +698,7 @@ TEST_CASE("a command buffer that loses the device stops every program with progr
     for (const long code : {long(MTLCommandBufferErrorAccessRevoked), 11L}) {
         CAPTURE(code);
         Fixture f;
-        if (f.device == nil) { MESSAGE("no Metal device"); return; }
+        if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
         id<MTLDevice> device = (id<MTLDevice>)[[CaliperDeviceDouble alloc] initWithTarget:f.device];
         caliper_producer* rt = nullptr;
         caliper_producer_error e{};
@@ -744,7 +746,7 @@ TEST_CASE("a command buffer that loses the device stops every program with progr
 
 TEST_CASE("a program without a stated time limit compiles with 0 and is never stopped for slow passes") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     const std::string slow = replaced(kRowNorms, "c < 8u; c++) { let v = w[row * 8u + c];",
                                       "c < 200000u; c++) { let v = w[row * 8u + c % 8u];");
     Desc d(slow.c_str(), f.w);
@@ -767,7 +769,7 @@ TEST_CASE("a program without a stated time limit compiles with 0 and is never st
 
 TEST_CASE("a program over its time limit keeps running") {
     Fixture f(/*timed=*/true);
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Desc d(kRowNorms, f.w);
     uint32_t prog = 0;
     caliper_producer_error e{};
@@ -789,7 +791,7 @@ TEST_CASE("a program over its time limit keeps running") {
 
 TEST_CASE("a long pass is waited for until the GPU ends it") {
     Fixture f(/*timed=*/true);
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Desc d(kRowNorms, f.w);
     uint32_t prog = 0;
     caliper_producer_error e{};
@@ -819,12 +821,14 @@ TEST_CASE("a long pass is waited for until the GPU ends it") {
     CHECK(caliper_producer_reaping() == 0);   // nothing of it still runs on the GPU
 }
 
+}  // TEST_SUITE("gpu")
+
 // ---- helpers for the operator cases (test_producer_operators.cpp), which are plain C++
 
 // A shared MTLBuffer of `bytes` on the system device, retained for the caller, and its
 // contents; null without a Metal device. Free it with caliper_test_release_buffer().
 void* caliper_test_shared_buffer(size_t bytes, void** contents) {
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    id<MTLDevice> device = caliper_test::force_no_gpu() ? nil : MTLCreateSystemDefaultDevice();
     if (device == nil) return nullptr;
     id<MTLBuffer> b = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
     if (b == nil) return nullptr;

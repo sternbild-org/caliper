@@ -280,7 +280,7 @@ The MNIST agent driver holds the model weights fixed for the three probe reads. 
 
 ## Fast Unit Suite
 
-`caliper_tests` is one executable that needs no window and no GPU. It holds the layers below, one source file per layer. The [Test Structure](#test-structure) places these cases in the test targets of their modules.
+`caliper_tests` is one executable that needs no window. Its two cases that open the device of the machine run in the entry `caliper_tests_gpu`, and the other cases need no GPU. It holds the layers below, one source file per layer. The [Test Structure](#test-structure) places these cases in the test targets of their modules.
 
 | Layer | Coverage |
 |---|---|
@@ -553,7 +553,7 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 | Builder | `builder_programs`, `builder_blueprint`, `builder_session`, `builder_commands`, `builder_mcp` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `src/core/session/tests/test_piece_commands.cpp`) |
 | Draw runtime | `caliper_gfx_draw_tests` | The draw half on the recording backend of the graphics layer: install, the order of the passes, a skipped pass, the checks before anything is made, a pass that does not compile, the layout of a version, the reset rules of the draw buffers, the warning after 30 slow frames and its clear under budget, the late frames judged by their GPU time or three in a row, the heavy frames in a row, the frame whose time the backend no longer keeps, the time rules of library, workspace and inline pieces, the stop at the 30 s hang guard, an index version with no elements, the copy that a pick keeps of its frame's version, the draw memory, the decode of PROGRAM with the hash and the origin, and the draw host with its camera conflict (`src/runtime/draw/tests/test_draw_runtime.cpp`) |
 | Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/gfx_pieces.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
-| Derive half | `caliper_producer_tests` | The derive half in the producer runtime on Metal: passes in order with the contents kept, clears and counters, read-only tensors, bounds, sizes, slow passes, long passes waited to GPU completion, failed command buffers, device loss, a rebind and a texture |
+| Derive half | `caliper_producer_tests`, `caliper_producer_gpu_tests` | The derive half in the producer runtime on Metal: passes in order with the contents kept, clears and counters, read-only tensors, bounds, sizes, slow passes, long passes waited to GPU completion, failed command buffers, device loss, a rebind and a texture |
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
 | Host | `caliper_blueprint_runtime`, `caliper_blueprint_runtime_gpu` | The `programs` cases: the item map gives the fields and the index of an item and refuses an item past the count, the text table gives a label at each valid anchor, and a piece in a scene panel is picked at its pixel, writes a select state and places its labels |
 | Python | `sdk/python/tests/test_programs_pieces.py` | The facade of the script: an instance installs, the derive half runs and publishes RESOURCE, a draw half relays to a viewer, the backlog of RESOURCE frames stays bounded, a viewer gets the first chunk of a pass with the pass or skips the pass, a version above 8 MiB goes in parts that come back whole, each part only while the viewer's queue has room, a piece that publishes 64 MiB at every pass keeps its overhead share, and a pass above 128 MiB per buffer, 256 MiB per texture or 512 MiB in total stops the program with `program.resource_too_large` |
@@ -705,7 +705,7 @@ A separate build adds one adapter folder and one registry row for a private devi
 
 ## GPU Tests
 
-A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_embed_tests`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
+A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
 
@@ -714,6 +714,8 @@ A test case that finds no device skips, prints the reason, and increments the sk
 ```
 
 When a suite skips at least one case for lack of a GPU and has no failures, it exits with code 77. `tests/CMakeLists.txt` registers 77 as `SKIP_RETURN_CODE`, so CTest marks the suite `***Skipped` instead of `Passed` while keeping its own exit code at 0. Cases that never apply on the current platform, such as CUDA cases on macOS, count as not applicable and leave the suite `Passed`. Run CTest with `--verbose` to view summaries of passing suites.
+
+On macOS, each CTest entry that can open a device holds the CTest lock `gpu` (`RESOURCE_LOCK gpu`), and each case that needs the device counts a missing one through `gpu_skip.h`. The lock keeps two such entries apart, and it also tells which entries to leave out while another program needs the GPU.
 
 Use the macros in `tests/support/gpu_skip.h` when you add a device test:
 

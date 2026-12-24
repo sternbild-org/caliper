@@ -1,6 +1,6 @@
 // test_audio_wire.cpp: Wire 3.2 CALIPER_NET_KIND_AUDIO codec, Hub and NetSender
 // capability gating, and GET /v0/audio Condition 4 security tests.
-#include <doctest/doctest.h>
+#include "gpu_skip.h"
 
 #include "compute/live/audio_gate.h"
 #include "caliper/live_net.h"
@@ -1039,11 +1039,13 @@ TEST_CASE("audio HTTP: Condition 4 all 10 security stages on GET /v0/audio") {
 }
 
 #if defined(CALIPER_TESTS_HAVE_LIVE_POSIX)
-TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO is off") {
+TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO is off" * doctest::test_suite("gpu")) {
     void* dev_ptr = nullptr;
 #  ifdef __APPLE__
-    auto dev = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
-    if (!dev) return;
+    std::shared_ptr<void> dev;
+    if (!caliper_test::force_no_gpu())
+        dev = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
+    if (!dev) CALIPER_SKIP_NO_GPU("no Metal device");
     dev_ptr = dev.get();
 #  endif
 

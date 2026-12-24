@@ -152,11 +152,9 @@ TEST_CASE("pixels: a core's image view program.p1, drawn by an image panel, show
     cv.width = 64;
     cv.height = 64;
     cv.content_scale = 1.0f;
-    if (caliper_core_attach_canvas(core, nullptr, &cv) != 1) {
-        MESSAGE("skipped: no offscreen canvas for the embed core");
-        caliper_core_shutdown(core);
-        return;
-    }
+    const bool attached = caliper_core_attach_canvas(core, nullptr, &cv) == 1;
+    if (!attached) caliper_core_shutdown(core);
+    REQUIRE(attached);
     // Left half red, right half blue.
     const auto w = words([](int x, int) { return x < kW / 2 ? pack4x8unorm(255, 0, 0, 255) : pack4x8unorm(0, 0, 255, 255); });
     const std::vector<uint8_t> px = bytes_of(w);

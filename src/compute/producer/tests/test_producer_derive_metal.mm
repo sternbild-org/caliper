@@ -4,11 +4,11 @@
 // rules of one-pass programs for every pass (read-only tensors, bounds checks, sizes bounded
 // before allocation, the pass time that sets the rate, a long run waited for and the memory budget), a
 // rebind, and a texture. A shared MTLBuffer stands for the training tensors. Without a Metal
-// device or the WGSL compiler, the cases return early with a message.
+// device each case counts as skipped. Without the WGSL compiler a case returns early with a message.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
-#include <doctest/doctest.h>
+#include "../../../../tests/support/gpu_skip.h"
 
 #include "compute/gfx/metal_backend.h"
 #include "compute/producer/caliper_producer.h"
@@ -187,7 +187,7 @@ struct Fixture {
     uint32_t attn[2] = {0, 0};
 
     explicit Fixture(bool timed = false) {
-        device = MTLCreateSystemDefaultDevice();
+        device = caliper_test::force_no_gpu() ? nil : MTLCreateSystemDefaultDevice();
         if (device == nil) return;
         tensor = [device newBufferWithLength:2 * kAttn * 4 options:MTLResourceStorageModeShared];
         auto* w = static_cast<float*>([tensor contents]);
@@ -284,9 +284,11 @@ std::vector<T> read(caliper_producer* rt, uint32_t prog, const char* name, calip
 
 }  // namespace
 
+TEST_SUITE("gpu") {
+
 TEST_CASE("the arcs piece publishes the arcs of a fixed tensor in three passes") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.arcs();
     const caliper_producer_derive_desc d = p.desc();
     uint32_t prog = 0;
@@ -368,7 +370,7 @@ TEST_CASE("the arcs piece publishes the arcs of a fixed tensor in three passes")
 
 TEST_CASE("passes run in order, resources keep their contents, clears zero them and counters restart") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece(R"(@compute @workgroup_size(64)
 fn grow(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x < 64u) { a[id.x] = a[id.x] + 1.0; secret[id.x] = 1u; }
@@ -451,7 +453,7 @@ fn b(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("each derive pass binds only what its entry point uses: eleven storage buffers over two passes run") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = wide_piece(f, false);
     const caliper_producer_derive_desc d = p.desc();
     uint32_t prog = 0;
@@ -506,7 +508,7 @@ fn run(@builtin(local_invocation_index) i: u32) {
 
 TEST_CASE("an optional tensor input left unbound reads as an empty array with the shape (0, 0, 0, 0)") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // extra is optional and unbound: shapes.extra is zero and every read of it gives zero.
     Piece p = f.piece(R"(@compute @workgroup_size(4)
 fn look(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -558,7 +560,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("the compile refuses a store into a tensor and a binding of a derive pass's own") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece("@compute @workgroup_size(1)\nfn run() {\n    attn0[0] = 1.0;\n    a[0] = attn0[1];\n}\n");
     p.buffer("a", "f32", 4);
     p.pass("run", 1, {"a"});
@@ -585,7 +587,7 @@ fn run() { sneak[0] = attn0[0]; a[0] = 1.0; }
 
 TEST_CASE("an access out of range stays inside its binding in every pass") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     auto* w = static_cast<const float*>([f.tensor contents]);
     const std::vector<float> before(w, w + 2 * kAttn);
     Piece p = f.piece(R"(@compute @workgroup_size(64)
@@ -619,7 +621,7 @@ fn far(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("sizes, layouts, passes and the memory budget are refused before allocation") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     const char* kOne = "@compute @workgroup_size(1)\nfn run() { a[0] = attn0[0]; }\n";
     auto base = [&] {
         Piece p = f.piece(kOne);
@@ -695,7 +697,7 @@ TEST_CASE("sizes, layouts, passes and the memory budget are refused before alloc
 
 TEST_CASE("a derive program over its time keeps running, and a long run is waited for") {
     Fixture f(/*timed=*/true);
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece(R"(@compute @workgroup_size(1)
 fn first() { a[0] = attn0[0]; }
 @compute @workgroup_size(1)
@@ -737,7 +739,7 @@ fn last() { a[2] = a[1] + 1.0; }
 
 TEST_CASE("a rebind gives a derive program new storage and its shape, and a texture is packed texels") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece(R"(@compute @workgroup_size(8)
 fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x == 0u) { s[0] = shapes.attn0; v[0] = attn0[162]; }
@@ -788,7 +790,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("a resource and an input that no pass uses still compile, and a private resource stays in the script") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece("@compute @workgroup_size(1)\nfn run() { a[0] = 2.0; }\n", 2);
     p.buffer("a", "f32", 4);
     p.buffer("unused", "vec4<f32>", 8).counted = 1;
@@ -821,7 +823,7 @@ TEST_CASE("a resource and an input that no pass uses still compile, and a privat
 
 TEST_CASE("a derive resource named count binds its own buffer, not the count of a one-pass program") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     Piece p = f.piece("@compute @workgroup_size(4)\nfn run(@builtin(global_invocation_id) id: vec3<u32>) {\n"
                       "    count[id.x] = 10u + id.x;\n}\n");
     p.buffer("count", "u32", 4);
@@ -842,7 +844,7 @@ TEST_CASE("a derive resource named count binds its own buffer, not the count of 
 #if CALIPER_PRODUCER_HAVE_LIB_MODULES
 TEST_CASE("a derive half compiles when common carries lib modules that read the draw prelude") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // The section common as the app sends it: the lib modules in the order of imports, then common.wgsl.
     std::string lib;
     for (const char* m : {"colormap@1", "easing@1", "pick@1", "camera@1"}) {
@@ -868,7 +870,7 @@ TEST_CASE("a derive half compiles when common carries lib modules that read the 
 
 TEST_CASE("a typed tensor input reads u8, u16, i32 and f32 tensors in place through its checked accessor") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // One shared buffer holds a u8 tensor of 7 elements (its last word holds 1 byte of the next
     // tensor), a u16 tensor of 5, an i32 tensor of 3 and an f32 tensor of 3, each at a multiple of 16.
     id<MTLBuffer> buf = [f.device newBufferWithLength:4096 options:MTLResourceStorageModeShared];
@@ -1011,7 +1013,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("a texture's version takes the size that the derive half sets, and a narrow buffer packs its elements") {
     Fixture f;
-    if (f.device == nil) { MESSAGE("no Metal device"); return; }
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
     // grey: r8unorm of at most 8 by 8 and 30 texels; the pass sets 5 by 3 and writes 15 bytes in 4 words.
     // ids: u16 elements, counted, of which the pass writes 5 in 3 words. full: rgba8unorm left at its
     // largest size by a pass that never sets it.
@@ -1105,3 +1107,5 @@ fn run() {
     CHECK(refused(f.rt, n) == "program.bad_resource");
     caliper_producer_error_free(&e);
 }
+
+}  // TEST_SUITE("gpu")

@@ -983,7 +983,7 @@ if(BUILD_TESTS)
             endif()
         endif()
         add_test(NAME caliper_live_posix_tests COMMAND caliper_live_posix_tests)
-        set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77)
+        set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
         if(CALIPER_TEST_VULKAN_CUDA)
             # The hosted POSIX build cannot exercise the CUDA reader.
             set_tests_properties(caliper_live_posix_tests PROPERTIES LABELS "spark")

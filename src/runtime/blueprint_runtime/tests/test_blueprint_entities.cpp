@@ -1095,10 +1095,7 @@ TEST_CASE("programs: a pick after a detach, a new attachment or a patch that dro
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     auto first = std::make_unique<LiveCore>();
-    if (!first->open()) {
-        MESSAGE("skipped: no offscreen canvas or scene view for the embed core");
-        return;
-    }
+    REQUIRE(first->open());
     CaliperCore* attached = first->core;
     // The panel's own scene makes one texture first on its backend, so that its handles are not
     // those of the live scene's backend: a handle of one backend that reached another would read

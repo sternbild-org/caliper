@@ -248,7 +248,7 @@ target_compile_definitions(caliper_tests PRIVATE
     CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data"
     CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 
-add_test(NAME caliper_tests COMMAND caliper_tests --test-suite-exclude=nightly)
+add_test(NAME caliper_tests COMMAND caliper_tests --test-suite-exclude=nightly,gpu)
 # The stores this binary opens go to a work folder, never the user's app-data.
 set_tests_properties(caliper_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE COST 44 ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_tests")
@@ -256,8 +256,12 @@ set_tests_properties(caliper_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE COST 44 
 add_test(NAME caliper_audio_wire_tests COMMAND caliper_tests --test-suite=audio)
 set_tests_properties(caliper_audio_wire_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_audio_wire_tests")
+# The two cases that open the device of the machine.
+add_test(NAME caliper_tests_gpu COMMAND caliper_tests --test-suite=gpu)
+set_tests_properties(caliper_tests_gpu PROPERTIES LABELS gpu TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+    "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_tests_gpu")
 # The main suite also tests platform services and the Torch instrument on the Mac.
-caliper_headless_test(caliper_tests KEEP_MAC TESTS caliper_tests caliper_audio_wire_tests)
+caliper_headless_test(caliper_tests KEEP_MAC TESTS caliper_tests caliper_audio_wire_tests caliper_tests_gpu)
 
 # Desktop miniaudio playback engine tests (headless under CALIPER_AUDIO_BACKEND=null).
 if(TARGET caliper_audio_engine)
@@ -404,7 +408,7 @@ if(APPLE)
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
     set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
-        RUN_SERIAL TRUE)
+        RUN_SERIAL TRUE RESOURCE_LOCK gpu)
 endif()
 
 # caliper_colormap_cases <file> writes the colormap's boundary cases, with the C++ reference's
@@ -1283,7 +1287,8 @@ endforeach()
 
 # Built-in demo discovery, workspace materialization, the start screen's missing-feature
 # offer and its recent projects (src/app/shell/demo_workspace.h, src/app/pages/landing_screen.h,
-# src/app/pages/recent_workspaces.h), headless with no GPU.
+# src/app/pages/recent_workspaces.h), headless. The status bar of the start screen names the
+# device of the machine, thus the entry holds the lock gpu.
 add_executable(caliper_demo_workspace_tests
     support/test_main.cpp
     commands/test_demo_workspace.cpp
@@ -1304,6 +1309,7 @@ add_test(NAME caliper_demo_workspace_tests COMMAND caliper_demo_workspace_tests)
 set_tests_properties(caliper_demo_workspace_tests PROPERTIES
     LABELS "unit;landing"
     TIMEOUT 0
+    RESOURCE_LOCK gpu
     ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_demo_workspace_tests")
 caliper_headless_test(caliper_demo_workspace_tests)
 
