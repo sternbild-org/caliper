@@ -602,7 +602,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     }, version);
   };
   await active('accepted');
-  await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
   const canvas = await page.locator('#canvas').elementHandle();
 
   // Observe a canvas submission after the busy replacement reaches the renderer.
@@ -633,7 +632,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     expect(state.page.workspaceGeneration).toBe('a');
     expect(state.page.covered).toBe(true);
     expect(state.page.terminalCover).toBe(false);
-    expect(state.layoutLocked).toBe(true);
     expect(state.page.programs.map((program: Json) => program.id)).toEqual(['probe']);
   };
   const stageBusyWorkspace = async () => {
@@ -654,7 +652,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
   answer = (args) => reply('a', 'accepted', false, args);
   await active('accepted');
   const recovered = await facts(page, true);
-  expect(recovered.layoutLocked).toBe(true);
   expect(recovered.programs.map((program: Json) => [program.id, program.draw.resource_step])).toEqual([['probe', 10]]);
 
   await stageBusyWorkspace();
@@ -662,7 +659,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
   await active('ready');
   const ready = await facts(page, true);
   expect(ready.workspaceGeneration).toBe('b');
-  expect(ready.layoutLocked).toBe(false);
   expect(ready.programs.map((program: Json) => program.id)).toEqual(['replacement_probe']);
   expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
 });

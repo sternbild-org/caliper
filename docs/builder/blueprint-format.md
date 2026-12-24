@@ -158,7 +158,7 @@ closable = false
 bind = { scene = "live:mnist" }
 ```
 
-When `closable` is `false`, the app and Caliper Web hide the close button and ignore the Delete key. The command `panel.remove` fails with `panel.not_closable`, and `control.remove` fails with `control.not_closable`. Set `closable` to `true` or `null` with `panel.patch` or `control.patch` before you remove the component.
+When `closable` is `false`, the app hides the close button and ignores the Delete key. The browser page has no close button. The command `panel.remove` fails with `panel.not_closable`, and `control.remove` fails with `control.not_closable`. Set `closable` to `true` or `null` with `panel.patch` or `control.patch` before you remove the component.
 
 ## Layout Lock
 
@@ -170,7 +170,7 @@ title = "MNIST Probe"
 layout_locked = true
 ```
 
-When `layout_locked` is `true`, every panel and control becomes non-closable and the layout stays fixed. The app hides panel close buttons, disables title strip drags and disables divider drags. The browser page hides panel close buttons and shows `layout locked` in the status bar. The commands `panel.create`, `panel.remove`, `control.create`, `control.remove`, `layout.place` and `layout.set` fail with `layout.locked` (with `where` set to `"instrument.layout_locked"`). Use `layout.lock` with `locked = false`, or click Lock Layout in the page bar, to unlock the instrument.
+When `layout_locked` is `true`, every panel and control becomes non-closable and the layout stays fixed. The app hides panel close buttons, disables title strip drags and disables divider drags. The browser page also shows `layout locked` in its status bar. The commands `panel.create`, `panel.remove`, `control.create`, `control.remove`, `layout.place` and `layout.set` fail with `layout.locked` (with `where` set to `"instrument.layout_locked"`). Use `layout.lock` with `locked = false`, or click Lock Layout in the page bar, to unlock the instrument.
 
 ## Control Commands
 

@@ -366,7 +366,7 @@ A code that is used, older than 60 seconds or replaced by a newer link answers 4
 
 Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
 
-The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot` and uses a local mirror of the session. On a viewer link, a pick and a control value stay in the page. In a browser session, the controls of the instrument send their commands to the app session. The lock of the layout and the closed panels stay in the page. The [Page Snapshot](#page-snapshot) section describes the response.
+The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot` and uses a local mirror of the session. On a viewer link, a pick and a control value stay in the page. In a browser session, the controls of the instrument send their commands to the app session. The page has no control that changes the layout. The [Page Snapshot](#page-snapshot) section describes the response.
 
 The app serves three module files beside the page. Their requests use the viewer token or the browser session asset token in the query. Your session token can also read them.
 

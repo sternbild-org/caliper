@@ -2,7 +2,7 @@
 import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
 import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
-  CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
+  INSTRUMENT_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
 import type { CommandEvent, Commands } from '../../../sdk/js/commands.gen.js';
 import { PRODUCTS } from '../../../sdk/js/names.gen.js';
 import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
@@ -22,13 +22,8 @@ interface PageParts {
   list: HTMLElement;
 }
 
-interface PageError { code: string; message: string; where: string }
-interface CloseResult { ok: boolean; error?: PageError }
 
 type Connection = 'connecting' | 'connected' | 'offline';
-type PageAction =
-  | { kind: 'layout-lock'; locked: boolean }
-  | { kind: 'close-panel' | 'close-control'; id: string };
 
 interface PageInfo {
   answer: string;
@@ -36,7 +31,6 @@ interface PageInfo {
   instrument: string;
   title: string;
   displayed: boolean;
-  layoutLocked: boolean;
   panelCount: number;
   sourceCount: number;
   progress: unknown;
@@ -60,7 +54,6 @@ interface SessionHandle {
   applySnapshot(text: string): boolean;
   pageInfo(): PageInfo | null;
   pageStats(): Record<string, unknown> | null;
-  pageAction(action: PageAction): CloseResult;
   setPageConnection(state: Connection): void;
   setPageInputEnabled(enabled: boolean): void;
   pageReply(ticket: number, envelope: string, completed: number): void;
@@ -174,22 +167,6 @@ export class BlueprintPage {
       disconnected: !this.parts.disconnect.hidden,
       page,
       audio: this.audioPlayer?.uiAudioInfo() ?? null,
-    };
-  }
-
-  setLayoutLocked(locked: boolean): void {
-    if (!this.parts.drawing.inert) this.handle?.pageAction({ kind: 'layout-lock', locked });
-  }
-
-  closePanel(id: string): CloseResult {
-    return (!this.parts.drawing.inert && this.handle?.pageAction({ kind: 'close-panel', id })) || {
-      ok: false, error: { code: PANEL_NOT_FOUND, message: `The blueprint has no panel ${id}.`, where: 'args.id' },
-    };
-  }
-
-  closeControl(id: string): CloseResult {
-    return (!this.parts.drawing.inert && this.handle?.pageAction({ kind: 'close-control', id })) || {
-      ok: false, error: { code: CONTROL_NOT_FOUND, message: `The blueprint has no control ${id}.`, where: 'args.id' },
     };
   }
 

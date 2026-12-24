@@ -44,9 +44,6 @@ test.describe('Page Bars', () => {
     const person = await drawn(page, 'f1');
     expect(person.page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected', 'running · step 12 · 41.7 steps/s',
       'workspace digits', '2 panels', '1 source', 'unsaved']);
-    // From the top, as in the app window: the page bar, the tab row, the run bar and the panels.
-    const { bars } = person.page;
-    expect(bars['tab:' + instrument].y).toBeGreaterThanOrEqual(bars['bar:lock'].y + bars['bar:lock'].h);
     await page.screenshot({ path: shotPath(info, 'bars-person') });
 
     const link = await context.newPage();
@@ -58,16 +55,18 @@ test.describe('Page Bars', () => {
     await link.screenshot({ path: shotPath(info, 'bars-viewer') });
   });
 
-  test('a lock and a new project change the status bar', async ({ page }) => {
+  test('a lock in the app window and a new project change the status bar', async ({ page }) => {
     let answer: Json = snapshot(instrument, blueprint, { ...project, frame: running });
     await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
-    const lock = (await drawn(page, 'f1')).page.bars['bar:lock'];
-    await page.mouse.click(lock.x + lock.w / 2, lock.y + lock.h / 2);
+    await drawn(page, 'f1');
+    // The layout belongs to the instrument, thus the page says that it is locked and has no control for it.
+    const locked = { ...blueprint, instrument: { ...blueprint.instrument, layout_locked: true } };
+    answer = snapshot(instrument, locked, { ...project, blueprint_version: 'b2', frame: running });
     await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'connected',
       'running · step 12 · 41.7 steps/s', 'workspace digits', '2 panels', '1 source', 'layout locked', 'unsaved']);
     // The project alone changes: the person saves, and "Allow all" goes on.
-    answer = snapshot(instrument, blueprint, { ...project, tabs_version: 't2', allow_all: 'allow all for MCP clients',
+    answer = snapshot(instrument, locked, { ...project, blueprint_version: 'b2', tabs_version: 't2', allow_all: 'allow all for MCP clients',
       tabs: [{ id: instrument, name: 'Class Separation', data_version: 1 }], frame: running });
     await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected',
       'running · step 12 · 41.7 steps/s', 'workspace digits', '2 panels', '1 source', 'layout locked']);

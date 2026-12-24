@@ -25,7 +25,6 @@
 #include "runtime/ui/work_area.h"
 #include "runtime/interface_engine/ui_imgui.h"   // draw_ui_loading_state
 
-#include <core/blueprint/layout.h>
 #include <core/commands/command.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/piece_library.h>
@@ -46,7 +45,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -136,14 +134,6 @@ struct PageAudio {
 
 std::uint64_t g_page_serial = 0;
 
-// What the person changed in the layout of one instrument in this window. The app and its file do not get it, and it
-// stays until the blueprint changes or the page loads again.
-struct LocalLayout {
-    std::string blueprint;   // the version of the blueprint that it belongs to
-    bool locked = false;
-    std::set<std::string> closed;
-};
-
 struct Page {
     Page(CaliperCore* host, std::string id, bool person_window)
         : core(host), instrument(std::move(id)), person(person_window), serial(++g_page_serial) {}
@@ -169,12 +159,8 @@ struct Page {
     std::map<std::string, cb::SnapshotNotice> notices;
     std::string answer = "connecting";   // the last answer's state: ok, or the refusal's code
     Connection connection = Connection::connecting;
-    std::map<std::string, LocalLayout> layouts;   // by instrument
-    LocalLayout* layout = &layouts[""];           // the one of the shown instrument
     caliper_alive::HeartbeatTracker heartbeat;
     caliper_ui::TabRow tab_row;
-    std::string close_request;
-    std::map<std::string, ImRect> close_buttons;
     // What the bars of the last draw have: the place of each control, and the text of each status item.
     caliper_ui::BarItems bar_items;
     std::vector<std::string> status_items;
@@ -249,13 +235,6 @@ std::string page_title(const Page& p) {
     return p.mirror.instrument().empty() ? p.instrument : p.mirror.instrument();
 }
 
-std::size_t panel_count(const Page& p) {
-    if (const auto& blueprint = p.mirror.blueprint())
-        return std::count_if(blueprint->panels.begin(), blueprint->panels.end(),
-                             [&](const bp::Panel& panel) { return !p.layout->closed.count(panel.id); });
-    return 0;
-}
-
 // What the run bar shows, null while it has no readout.
 json readout_info(const Page& p) {
     if (p.starting) return {{"state", "starting"}};
@@ -274,8 +253,8 @@ bool snapshot_pending(Page& p) { return p.mirror.panels().frame_held() || p.runt
 json page_info(Page& p) {
     const auto& blueprint = p.mirror.blueprint();
     json info{{"answer", p.answer}, {"hasBlueprint", blueprint.has_value()}, {"instrument", p.mirror.instrument()},
-            {"title", page_title(p)}, {"displayed", p.mirror.displayed()}, {"layoutLocked", p.layout->locked},
-            {"panelCount", panel_count(p)}, {"sourceCount", blueprint ? blueprint->sources.size() : 0},
+            {"title", page_title(p)}, {"displayed", p.mirror.displayed()},
+            {"panelCount", blueprint ? blueprint->panels.size() : 0}, {"sourceCount", blueprint ? blueprint->sources.size() : 0},
             {"progress", p.mirror.displayed() ? p.mirror.run().progress_state() : json()},
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
             {"loadReason", p.starting ? "" : p.mirror.load_reason()}, {"readout", readout_info(p)},
@@ -290,107 +269,12 @@ json page_info(Page& p) {
         if (p.mirror.displayed() && blueprint) {
             for (const auto& panel : blueprint->panels) {
                 auto it = p.audio.panels.find(panel.id);
-                if (it == p.audio.panels.end() || p.layout->closed.count(panel.id)) continue;
+                if (it == p.audio.panels.end()) continue;
                 for (const auto& entry : it->second) sources[entry.second.name] = entry.second.description;
             }
         }
     }
     return info;
-}
-
-// Keep the app layout tree intact. A local close only changes which leaves the browser draws.
-std::optional<bp::LayoutNode> prune_closed(bp::LayoutNode node, const std::set<std::string>& closed) {
-    using Kind = bp::LayoutNode::Kind;
-    if (node.kind == Kind::panel) {
-        if (closed.count(node.panel)) return std::nullopt;
-        return node;
-    }
-    std::vector<bp::LayoutNode> children;
-    for (auto& child : node.children)
-        if (auto kept = prune_closed(std::move(child), closed)) children.push_back(std::move(*kept));
-    if (children.empty()) return std::nullopt;
-    if (node.kind == Kind::split) {
-        if (children.size() == 1) return std::move(children.front());
-        if (children.size() != 2) node.ratio.reset();
-        if (children.size() != node.children.size()) node.shares.clear();
-    }
-    node.children = std::move(children);
-    return node;
-}
-
-void show_open_panels(Page& p) {
-    if (p.layout->closed.empty()) return p.runtime.clear_layout_override();
-    auto root = cb::effective_layout(*p.mirror.blueprint());
-    p.runtime.set_layout_override(root ? prune_closed(std::move(*root), p.layout->closed) : std::nullopt);
-}
-
-json close_error(const char* code, const std::string& message, const char* where) {
-    return {{"ok", false}, {"error", {{"code", code}, {"message", message}, {"where", where}}}};
-}
-
-json close_leaf(Page& p, const std::string& id, bool control) {
-    const auto& blueprint = p.mirror.blueprint();
-    const auto* panel = !control && blueprint ? blueprint->find_panel(id) : nullptr;
-    const auto* widget = control && blueprint ? blueprint->find_control(id) : nullptr;
-    if ((!panel && !widget) || p.layout->closed.count(id))
-        return close_error(control ? caliper_codes::kControlNotFound : caliper_codes::kPanelNotFound,
-                           "The blueprint has no " + std::string(control ? "control " : "panel ") + id + ".", "args.id");
-    if (p.layout->locked)
-        return close_error(caliper_codes::kLayoutLocked,
-                           "The instrument's layout is locked. Unlock Lock Layout first.", "instrument.layout_locked");
-    if (!(panel ? panel->closable : widget->closable).value_or(true))
-        return close_error(control ? caliper_codes::kControlNotClosable : caliper_codes::kPanelNotClosable,
-                           "The " + std::string(control ? "control " : "panel ") + id + " is not closable.", "args.id");
-    p.layout->closed.insert(id);
-    show_open_panels(p);
-    return {{"ok", true}};
-}
-
-void draw_close_button(Page& p, const caliper_host::BlueprintPanelFrame& frame) {
-    const auto* panel = p.mirror.blueprint()->find_panel(frame.id);
-    if (!panel || p.layout->locked || !panel->closable.value_or(true) ||
-        (p.mirror.displayed() && p.runtime.page_covered())) return;
-    // A narrow or headerless panel gives its only available button to Stop or Restart.
-    if (const auto ui = p.runtime.ui_panel_output(frame.id);
-        ui && (ui->running || ui->stopped) && !ui->browser_close_reserved) return;
-    const auto look = caliper_host::house_blueprint_look();
-    const bool strip = frame.header.GetHeight() >= 1.0f;
-    const ImRect& bounds = strip ? frame.header : frame.rect;
-    const float side = std::min({strip ? bounds.GetHeight() : std::round(22.0f * look.text_scale),
-                                 bounds.GetWidth(), bounds.GetHeight()});
-    if (side < 1.0f) return;
-    const ImRect button(ImVec2(bounds.Max.x - side, bounds.Min.y), ImVec2(bounds.Max.x, bounds.Min.y + side));
-    p.close_buttons.emplace(frame.id, button);
-
-    ImGui::SetCursorScreenPos(button.Min);
-    ImGui::PushID(frame.id.c_str());
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    bool clicked = false, hovered = false;
-    if (ImGui::BeginChild("##remove-panel", button.GetSize(), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-                              ImGuiWindowFlags_NoBackground)) {
-        clicked = ImGui::InvisibleButton("##close", button.GetSize());
-        hovered = ImGui::IsItemHovered();
-        if (hovered) ImGui::SetTooltip("Remove panel");
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopID();
-
-    const bool over_panel = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
-                                                    ImGuiHoveredFlags_ChildWindows) &&
-                            ImGui::IsMouseHoveringRect(frame.rect.Min, frame.rect.Max);
-    if (over_panel || hovered) {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(button.Min, button.Max, hovered ? look.plate_hover : look.plate);
-        const ImVec2 c = button.GetCenter();
-        const float arm = std::min(side * 0.25f, std::round(4.0f * look.text_scale));
-        const ImU32 ink = hovered ? look.accent : look.secondary;
-        const float thickness = std::max(1.0f, std::round(1.5f * look.text_scale));
-        dl->AddLine(ImVec2(c.x - arm, c.y - arm), ImVec2(c.x + arm, c.y + arm), ink, thickness);
-        dl->AddLine(ImVec2(c.x - arm, c.y + arm), ImVec2(c.x + arm, c.y - arm), ink, thickness);
-    }
-    if (clicked) p.close_request = frame.id;
 }
 
 // The runtime's notices follow the app's: a refusal shows as the panel's notice, and a notice that
@@ -517,7 +401,7 @@ json program_stats(const Page& p, const std::map<std::string, json>& drawn) {
     if (!blueprint) return programs;
     for (const cb::ProgramStatus& st : p.runtime.draw_program_status()) {
         const auto* program = blueprint->find_program(st.id);
-        if (!program || !program->panel || p.layout->closed.count(*program->panel)) continue;
+        if (!program || !program->panel) continue;
         json item = {{"id", st.id}, {"panel", *program->panel}, {"state", st.state}};
         if (const auto presented = drawn.find(st.id); presented != drawn.end()) item.update(presented->second);
         if (st.draw) {
@@ -550,7 +434,6 @@ std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument
                 return p.audio.submit(panel, actions, cur.live ? cur.latest : cur.step);
             }});
     }
-    p.runtime.set_overlay([&p](const caliper_host::BlueprintPanelFrame& frame) { draw_close_button(p, frame); });
     // The scenes of scene panels draw on the module's WebGPU renderer, as its own scene views do.
     p.runtime.set_scene_layer([core](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
                                      const caliper_gfx::ProgramDesc** programs, std::string* why) {
@@ -633,13 +516,8 @@ std::string draw_bars(Page& p) {
     const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
     // After a tab press the window still has the page of the instrument before, below the cover.
     const bool current = blueprint && (!p.person || p.mirror.instrument() == p.instrument);
-    const bool ready = current && !p.waiting && !g_replacement;
-    const caliper_ui::BarAction lock = caliper_ui::lock_layout_action(current && p.layout->locked, ready);
     caliper_ui::PageBarInput bar;
     if (!has_tab(p.instrument)) bar.title = page_title(p);
-    bar.group = {caliper_ui::bar_action_width(lock), [&](float, bool) {
-        if (caliper_ui::draw_bar_action(lock, items[lock.name])) p.layout->locked = !p.layout->locked;
-    }};
     caliper_ui::draw_page_bar(bar, items);
     std::string pressed;
     if (page_runtime_has_tabs()) pressed = p.tab_row.draw({g_project->tabs, p.instrument}, items).open;
@@ -659,7 +537,7 @@ std::string draw_bars(Page& p) {
     if (!p.person) facts.instrument = p.mirror.instrument();
     if (current) {
         const auto unsaved = [&](const cb::PageTab& tab) { return tab.id == p.mirror.instrument() && tab.unsaved; };
-        facts.shown = {panel_count(p), blueprint->sources.size(), p.layout->locked,
+        facts.shown = {blueprint->panels.size(), blueprint->sources.size(), blueprint->instrument.layout_locked.value_or(false),
                        g_project && std::any_of(g_project->tabs.begin(), g_project->tabs.end(), unsaved)};
     }
     caliper_ui::add_instrument_items(status, facts);
@@ -852,13 +730,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         p.transition_cover |= applied.scope && had_blueprint && !g_submitted_cover;
         p.load = caliper_host::ProjectLoading{};
         p.group_loading = had_blueprint;
-        const auto& blueprint = p.mirror.blueprint();
-        p.layout = &p.layouts[p.mirror.instrument()];
-        if (p.layout->blueprint != p.mirror.blueprint_version())
-            *p.layout = {{}, blueprint && blueprint->instrument.layout_locked.value_or(false), {}};
-        show_open_panels(p);
     }
-    p.layout->blueprint = p.mirror.blueprint_version();
     if (applied.blueprint || applied.reload_pieces) {
         const auto& blueprint = p.mirror.blueprint();
         if (blueprint) p.runtime.set_blueprint(*blueprint);
@@ -886,7 +758,6 @@ void page_runtime_draw() {
     Page& p = drawing_page();
     const double t0 = emscripten_get_now();
     const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
-    p.close_buttons.clear();
     p.covered = true;
     p.terminal_cover = false;
     const std::string pressed = draw_bars(p);
@@ -976,10 +847,6 @@ void page_runtime_draw() {
     }
     for (const auto& [panel, actions] : p.audio.pending) emit_ui_audio(panel, actions);
     p.audio.pending.clear();
-    if (!p.close_request.empty()) {
-        close_leaf(p, p.close_request, false);
-        p.close_request.clear();
-    }
     p.draw_ms_sum += emscripten_get_now() - t0;
     ++p.frames;
     if (!pressed.empty()) select_instrument(pressed);   // This can end the page that drew.
@@ -998,12 +865,11 @@ std::string page_runtime_stats() {
                                                     &p.mirror.history(), &*blueprint};
         const cb::RunState run = instruments.run->state();
         for (const bp::Panel& panel : blueprint->panels) {
-            if (p.layout->closed.count(panel.id)) continue;
             const auto* prepared = p.runtime.prepared(panel.id);
             json item = {{"notice", p.runtime.panel_notice(panel.id)},
                          {"phase", static_cast<int>(p.runtime.panel_phase(panel.id))}, {"prepared", prepared != nullptr},
                          {"title", prepared ? prepared->title : caliper_host::blueprint_panel_title(*blueprint, panel)},
-                         {"primitive", bp::to_string(panel.primitive)}, {"closable", !p.layout->locked && panel.closable.value_or(true)},
+                         {"primitive", bp::to_string(panel.primitive)},
                          {"state", prepared && !prepared->state.ready() ? json(prepared->state.label) : json()},
                          {"info", prepared ? prepared->info : ""}};
             if (prepared && panel.primitive == bp::Primitive::series) {
@@ -1024,8 +890,6 @@ std::string page_runtime_stats() {
                 item["rect"] = rect_json(rect->second);
             if (const auto rect = links.panel_content_rects.find(panel.id); rect != links.panel_content_rects.end())
                 item["contentRect"] = rect_json(rect->second);
-            if (const auto rect = p.close_buttons.find(panel.id); rect != p.close_buttons.end() && !p.layout->locked)
-                item["closeButton"] = rect_json(rect->second);
             if (const auto pick = p.mirror.values().last_pick(panel.id)) picks[panel.id] = cb::pick_snapshot_json(*pick);
             if (item.contains("contentRect")) {
                 const bool scene = panel.primitive == bp::Primitive::scene;
@@ -1052,11 +916,10 @@ std::string page_runtime_stats() {
         }
         const auto refusals = p.runtime.command_refusals();
         for (const bp::Control& control : blueprint->controls) {
-            if (p.layout->closed.count(control.id)) continue;
             if (const auto rect = links.control_rects.find(control.id); rect != links.control_rects.end()) {
                 json item = {{"title", control.title.value_or(control.id)}, {"kind", bp::control_kind_name(control.kind)},
                              {"value", p.mirror.values().control_value(control.id)},
-                             {"closable", !p.layout->locked && control.closable.value_or(true)}, {"rect", rect_json(rect->second)}};
+                             {"rect", rect_json(rect->second)}};
                 if (control.kind == bp::ControlKind::button) {
                     const auto why = caliper_host::blueprint_run_control_disabled_reason(instruments, run);
                     item["text"] = caliper_host::blueprint_button_label(control, run);
@@ -1128,20 +991,6 @@ bool page_runtime_submitted() {
 
 std::string page_runtime_info() { return g_page ? page_info(*g_page).dump() : "{}"; }
 
-std::string page_runtime_action(const char* text) {
-    const json action = text ? json::parse(text, nullptr, false) : json();
-    const std::string kind = string_field(action, "kind");
-    if (g_page && kind == "layout-lock" && action.contains("locked") && action["locked"].is_boolean()) {
-        g_page->layout->locked = action["locked"].get<bool>();
-        return json{{"ok", true}}.dump();
-    }
-    if (g_page && (kind == "close-panel" || kind == "close-control")) {
-        const std::string id = string_field(action, "id");
-        if (!id.empty()) return close_leaf(*g_page, id, kind == "close-control").dump();
-    }
-    return close_error(caliper_codes::kCommandInvalidArgs, "The page action is invalid.", "args").dump();
-}
-
 void page_runtime_connection(int state) {
     if (g_page && state >= static_cast<int>(Connection::connecting) && state <= static_cast<int>(Connection::offline)) {
         g_page->connection = static_cast<Connection>(state);
@@ -1211,10 +1060,6 @@ EMSCRIPTEN_KEEPALIVE char* caliper_views_page_info() {
 
 EMSCRIPTEN_KEEPALIVE char* caliper_views_page_stats() {
     return copy_to_js(caliper_web::page_runtime_stats());
-}
-
-EMSCRIPTEN_KEEPALIVE char* caliper_views_page_action(const char* action) {
-    return copy_to_js(caliper_web::page_runtime_action(action));
 }
 
 EMSCRIPTEN_KEEPALIVE void caliper_views_page_connection(int state) {

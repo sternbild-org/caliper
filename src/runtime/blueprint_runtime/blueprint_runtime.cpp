@@ -4566,9 +4566,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         tick_transport(instruments, ImGui::GetIO().DeltaTime);
     }
     give_program_cursor(ui_states_->active_program_host(), history_, displayed_frame());
-    const auto root = layout_override_ ? *layout_override_ : caliper_builder::effective_layout(shown);
+    const auto root = caliper_builder::effective_layout(shown);
     if (!root) {
-        if (layout_override_) layout_ = {};
         open_page();   // no data panel draws
         dl->AddRectFilled(area.Min, area.Max, L.ground);
         if (empty_hint_.empty()) draw_state({PanelStateKind::empty, "No panels", shown.instrument.title.value_or("")}, area, L);

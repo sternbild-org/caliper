@@ -1059,20 +1059,7 @@ end }
       expect(held.states.unfinished_write).toBe(false);
       expect(await swatch()).toEqual(completeColor);
 
-      const state = await pageState(page);
-      expect(state.layoutLocked).toBe(false);
-      const close: Rect = state.page.panels[panel].closeButton;
-      const stop = held.widgets.find(w => w.kind === 'button' && w.label === 'Stop')!;
-      expect(close).toBeDefined();
-      expect(stop.rect[0] + stop.rect[2], 'Stop ends before Close').toBeLessThanOrEqual(close.x);
-      const lock: Rect = state.page.bars['bar:lock'];
-      const origin = await canvasOrigin(page);
-      await page.mouse.click(origin.left + lock.x + lock.w / 2, origin.top + lock.y + lock.h / 2, { delay: 40 });
-      await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);
-      const stillHeld = await waitState('held');
-      expect(stillHeld.frames).toBe(held.frames);
-
-      await clickControl(page, stillHeld, 'Stop');
+      await clickControl(page, held, 'Stop');
       const stopped = await waitState('stopped');
       expect(stopped.frames).toBe(held.frames);
       expect(stopped.states.slice_marker).toBe(1);

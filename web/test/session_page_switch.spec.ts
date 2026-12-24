@@ -71,7 +71,6 @@ test.describe('Browser Display Transitions', () => {
     };
     await ready('first');
     const canvas = await page.locator('#canvas').elementHandle();
-    await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
 
     // The next request waits for the first instrument. The press ends it, and the new one states no version of a page.
     const held = await heldRequest;
@@ -90,11 +89,10 @@ test.describe('Browser Display Transitions', () => {
     expect(tab.instrument).toBe(other);
     expect(tab.page.run).toBe('same-run');
     expect(tab.page.loadState).toBe('paused');
-    expect(tab.layoutLocked).toBe(false);
 
-    // The page keeps the layout of each instrument. The last of two quick presses counts.
+    // The last of two quick presses counts.
     await press(instrument);
-    expect((await ready('first')).layoutLocked).toBe(true);
+    await ready('first');
     await press(other);
     await press(instrument);
     expect((await ready('first')).instrument).toBe(instrument);
@@ -102,19 +100,16 @@ test.describe('Browser Display Transitions', () => {
     await ready('tab');
 
     // The app opens another project with an instrument of the same name.
-    await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
     const pending = panelData('second', 'text', [], {
       sources: [{ source: 'live:probe', slot: 'text', state: 'pending', on_demand: false }],
     });
     publish(other, shown(other, 'workspace-wait', 'b', { panels: [panels[0], pending] }));
     const old = await ready('tab', true);
     expect(old.workspaceGeneration).toBe('a');
-    expect(old.layoutLocked).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-cover') });
     publish(other, shown(other, 'workspace', 'b', {}));
     const replaced = await ready('workspace');
     expect(replaced.workspaceGeneration).toBe('b');
-    expect(replaced.layoutLocked).toBe(false);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
 
     const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));
@@ -302,7 +297,15 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
 
   test('a pinned viewer stays dim without input until a valid draw, then ends on refusal', async ({ page }, info) => {
     let failure: number | 'abort' | undefined;
-    let answer = frame(instrument, 'first', 'a');
+    const view = { ...blueprint, panel: [firstPanel('ui'), blueprint.panel[1]],
+      state: [{ id: 'pressed', title: 'Pressed', type: 'boolean', default: false }] };
+    attachUiPiece(view, 'first', `--!strict
+return { draw = function(_ctx: UiContext): ()
+    if ui.button("Press") then state.set("pressed", true) end
+end }`);
+    const shown = (version: string) => snapshot(instrument, view, { frame_version: version,
+      frame: { panels: [panelData('first', 'ui'), panels[1]], run: 'same-run', workspace_generation: 'a' } });
+    let answer = shown('first');
     const mock: MockApp = {
       snapshots: { [instrument]: () => answer }, requests: [], beforeSnapshot: () => failure,
     };
@@ -310,16 +313,20 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await openBlueprint(page, instrument);
     await waitForDraw(page, 'first', false);
     const canvas = page.locator('#canvas');
-    const lock = (await pageState(page)).page.bars['bar:lock'];
+    const button = await (await page.waitForFunction(() => {
+      const piece = (window as any).caliperBlueprint.debugState().page.uiPieces.first;
+      return piece?.widgets.find((widget: Json) => widget.kind === 'button' && widget.label === 'Press')?.rect;
+    })).jsonValue();
+    const pressed = async () => (await pageState(page)).page.states.pressed;
     // Begin a real captured gesture. The loss must cancel it before the release.
     const box = (await canvas.boundingBox())!;
-    await page.mouse.move(box.x + lock.x + lock.w / 2, box.y + lock.y + lock.h / 2);
+    await page.mouse.move(box.x + button[0] + button[2] / 2, box.y + button[1] + button[3] / 2);
     await page.mouse.down();
     failure = 'abort';
     await page.getByText('Disconnected from Caliper server', { exact: true }).waitFor();
     await page.mouse.up();
     expect(await page.locator('#drawing').evaluate((element: HTMLElement) => element.inert)).toBe(true);
-    expect((await pageState(page)).layoutLocked).toBe(false);
+    expect(await pressed()).toBe(false);
     await page.screenshot({ path: shotPath(info, 'disconnected-viewer') });
 
     const expired = page.waitForResponse((response) => response.url().endsWith('/page.snapshot') && response.status() === 408);
@@ -345,7 +352,7 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
         return acquire.call(this);
       };
     });
-    answer = frame(instrument, 'recovered', 'a');
+    answer = shown('recovered');
     await page.waitForFunction(() => {
       const app = window as any;
       return app.fixtureSurface.skipped && app.caliperBlueprint.debugState().page.frameVersion === 'recovered';
@@ -356,8 +363,11 @@ return { draw = function(_ctx: UiContext): () ui.text("Ready") end }`);
     await page.evaluate(() => { (window as any).fixtureSurface.hold = false; });
     await waitForDraw(page, 'recovered', false);
     expect((await pageState(page)).disconnected).toBe(false);
-    expect((await pageState(page)).layoutLocked).toBe(false);
+    expect(await pressed()).toBe(false);
     await page.screenshot({ path: shotPath(info, 'reconnected-viewer') });
+    // A complete press after the return of the input counts.
+    await page.mouse.click(box.x + button[0] + button[2] / 2, box.y + button[1] + button[3] / 2, { delay: 40 });
+    await expect.poll(pressed).toBe(true);
 
     failure = 401;
     await page.getByRole('heading', { name: 'Access refused' }).waitFor();

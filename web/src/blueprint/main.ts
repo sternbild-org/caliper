@@ -19,9 +19,6 @@ Object.assign(window, { caliperBlueprint: {
   debugState: () => page.debugState(),
   refresh: () => page.refresh(),
   stop: () => page.stop(),
-  setLayoutLocked: (locked: boolean) => page.setLayoutLocked(locked),
-  closePanel: (id: string) => page.closePanel(id),
-  closeControl: (id: string) => page.closeControl(id),
 } });
 Object.defineProperty(window, 'caliperStats', { get: () => page.stats });
 

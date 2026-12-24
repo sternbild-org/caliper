@@ -634,24 +634,25 @@ async function readOnlyPad(page, instrument, captures, writes, verify) {
           drawing.classList.contains('quiet') || !s.page.uiPieces?.draw_pad?.published || !area?.w || !area.h) return;
       const { workspaceGeneration, run } = s.page;
       if (before && (workspaceGeneration !== before.workspaceGeneration || run !== before.run)) {
-        throw new Error('The read-only display changed runs or workspaces during the layout click');
+        throw new Error('The read-only display changed runs or workspaces during the click');
       }
-      if (before && s.layoutLocked !== !before.locked) return;
+      const { act_mode: mode } = s.page.states;
+      if (before && mode !== 'signed') return;
+      const choice = s.page.uiPieces.conv_layers?.widgets.find((widget) => widget.kind === 'segmented' && widget.label === '##act');
       const bounds = canvas.getBoundingClientRect();
       const region = { x: bounds.x + area.x, y: bounds.y + area.y, w: area.w, h: area.h };
-      return { lock: s.page.bars['bar:lock'], locked: s.layoutLocked, run, workspaceGeneration, region };
+      return { mode, choice: choice?.rect, run, workspaceGeneration, region };
     };
     if (confirm) return read(document.querySelector('#canvas'), window.caliperBlueprint?.debugState());
     return window.__panelPixels.afterSubmittedDraw(read);
   };
   const before = await verify(page.evaluate(readPad, {}));
-  if (!before.lock || typeof before.locked !== 'boolean') {
-    throw new Error('The read-only view omitted its local layout control');
-  }
+  if (before.mode !== 'relu' || !before.choice) throw new Error('The read-only view omitted the choice of the activation');
   const canvas = await page.locator('#canvas').boundingBox();
   if (!canvas) throw new Error('The read-only view has no visible canvas');
-  const { lock } = before;
-  await page.mouse.click(canvas.x + lock.x + lock.w / 2, canvas.y + lock.y + lock.h / 2);
+  // The right half of the choice is Signed. A viewer changes the states of its own page and sends no command.
+  const [x, y, w, h] = before.choice;
+  await page.mouse.click(canvas.x + x + 3 * w / 4, canvas.y + y + h / 2, { delay: 40 });
   const after = await verify(page.evaluate(readPad, { before }));
   const still = 'browser-read-only-stroke-evidence.png';
   await page.screenshot({ path: path.join(captures, still), timeout: 0 });
@@ -660,7 +661,7 @@ async function readOnlyPad(page, instrument, captures, writes, verify) {
     throw new Error('The read-only pad changed during the browser capture');
   }
   if (writes.length) throw new Error('The viewer sent a command other than page.snapshot');
-  return { instrument, writes, localLayoutChanged: true, noticeEvidence: {
+  return { instrument, writes, localStateChanged: true, noticeEvidence: {
     still, panel: 'draw_pad', viewportCssRect: after.region, inspection: 'required',
   } };
 }

@@ -408,16 +408,6 @@ export async function mountCaliperViews(container, options = {}) {
       if (destroyed || feed !== 'session') return null;
       return readPageJson(module, module._caliper_views_page_stats());
     },
-    // feed 'session': a layout action on this page. No command goes to the app.
-    pageAction(action) {
-      if (destroyed || feed !== 'session') return { ok: false };
-      const ptr = module.stringToNewUTF8(JSON.stringify(action));
-      try {
-        return readPageJson(module, module._caliper_views_page_action(ptr)) ?? { ok: false };
-      } finally {
-        module._free(ptr);
-      }
-    },
     // Blocks local input, including a gesture that already holds pointer capture.
     setPageInputEnabled(enabled) {
       if (!destroyed && feed === 'session') module['caliperSetInputEnabled']?.(enabled);

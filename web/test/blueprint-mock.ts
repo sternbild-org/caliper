@@ -136,7 +136,6 @@ export interface PageState {
   displayed?: boolean;
   banner: string;
   notOpen: boolean;
-  layoutLocked?: boolean;
   panelCount?: number;
   sourceCount?: number;
   requests: number;
