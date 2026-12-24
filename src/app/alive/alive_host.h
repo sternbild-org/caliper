@@ -13,6 +13,7 @@
 #include <tuple>
 #include <vector>
 
+#include "runtime/ui/run_heartbeat.h"
 #include "runtime/ui/window_bars.h"
 #include <core/session/page_snapshot.h>
 
@@ -21,7 +22,6 @@
 #include "app/alive/agent_presence.h"
 #include "app/alive/connection_pill.h"
 #include "app/alive/freshness.h"
-#include "app/alive/heartbeat.h"
 #include "app/alive/load_log.h"
 #include "app/alive/reason_line.h"
 #include "app/alive/tab_activity.h"
@@ -90,6 +90,7 @@ struct AliveHostFrameInput {
     void read_network_attachment(CaliperCore* core);
     // The step of the attached run, from the readout that the run bar shows (caliper_host::LoadingRun::step()).
     std::optional<std::int64_t> live_step;
+    std::optional<double> live_rate;
 
     // Optional fallback live stream inputs used when live == nullptr (headless unit tests).
     bool attached = false;

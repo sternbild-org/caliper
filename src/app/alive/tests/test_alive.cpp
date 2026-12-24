@@ -221,8 +221,9 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     HeartbeatTracker tracker;
     const std::int64_t t0 = 10 * kNsPerSec;
 
-    // Attach to a paused run at step 50: pulse must remain 0.0f.
+    // Attach to a paused run at step 50: pulse must remain 0.0f. A run that stands shows no rate.
     HeartbeatInput paused_in;
+    paused_in.rate = 40.0;
     paused_in.run_state = "paused";
     paused_in.attached = true;
     paused_in.producer_alive = true;
@@ -234,7 +235,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     CHECK(snap.has_step);
     CHECK(snap.step == 50);
     CHECK(snap.pulse == doctest::Approx(0.0f));
-    CHECK_FALSE(snap.has_rate);
+    CHECK_FALSE(snap.rate);
     CHECK(snap.summary_text == "paused \xC2\xB7 step 50");
 
     // Attach to a finished run: pulse stays 0.0f.
@@ -246,7 +247,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     CHECK(snap.run_state == "finished");
     CHECK(snap.pulse == doctest::Approx(0.0f));
 
-    // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms -> 40.0 steps/s.
+    // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms.
     // Under Pure Data [bng] (250 ms hold, 50 ms break):
     //   0 ms: 1.0, 25 ms: 0.9, 50 ms: break (0.0), 75 ms: dark (0.0),
     // 100 ms: 1.0, 125 ms: 0.9, 150 ms: break (0.0), 175 ms: dark (0.0), 200 ms: 1.0.
@@ -259,6 +260,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
         run_in.producer_alive = true;
         run_in.has_step = true;
         run_in.step = 100 + i;
+        run_in.rate = 40.0;
         run_in.now_ns = t + i * 25 * kNsPerMs;
         snap = tracker.update(run_in);
         const int phase = i % 4;
@@ -273,8 +275,6 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     const std::int64_t t_last = t + 8 * 25 * kNsPerMs;
     CHECK(snap.run_state == "running");
     CHECK(snap.step == 108);
-    CHECK(snap.has_rate);
-    CHECK(snap.steps_per_sec == doctest::Approx(40.0).epsilon(1e-6));
     CHECK(snap.summary_text == "running \xC2\xB7 step 108 \xC2\xB7 40.0 steps/s");
 
     // Decay cleanly over 250 ms without another step arrival.
@@ -289,9 +289,12 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     same_step.producer_alive = true;
     same_step.has_step = true;
     same_step.step = 108;
+    same_step.rate = 40.0;
     same_step.now_ns = t_last + 2 * HeartbeatTracker::kStepPulseHoldNs;
     snap = tracker.update(same_step);
     CHECK(snap.pulse == doctest::Approx(0.0f));
+
+    CHECK(snap.rate == 40.0);
 
     // Pause clears pulse and rate cleanly.
     HeartbeatInput pause_after = same_step;
@@ -299,9 +302,9 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     pause_after.now_ns = t_last + 3 * HeartbeatTracker::kStepPulseHoldNs;
     snap = tracker.update(pause_after);
     CHECK(snap.pulse == doctest::Approx(0.0f));
-    CHECK_FALSE(snap.has_rate);
+    CHECK_FALSE(snap.rate);
 
-    // Step reset starts a fresh arrival stretch (epoch boundary).
+    // The first step of a new run pulses, and its rate comes later.
     HeartbeatInput epoch2;
     epoch2.run_state = "running";
     epoch2.attached = true;
@@ -311,13 +314,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     epoch2.now_ns = t_last + 5 * kNsPerSec;
     snap = tracker.update(epoch2);
     CHECK(snap.pulse == doctest::Approx(1.0f));
-    CHECK_FALSE(snap.has_rate);
-
-    epoch2.step = 6;
-    epoch2.now_ns += 500 * kNsPerMs;
-    snap = tracker.update(epoch2);
-    CHECK(snap.has_rate);
-    CHECK(snap.steps_per_sec == doctest::Approx(10.0).epsilon(1e-6));
+    CHECK(snap.summary_text == "running \xC2\xB7 step 1");
 
     // Disconnected producer zeroes pulse.
     epoch2.producer_alive = false;
@@ -325,16 +322,6 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     snap = tracker.update(epoch2);
     CHECK(snap.run_state == "disconnected");
     CHECK(snap.pulse == doctest::Approx(0.0f));
-
-    // Adapter from real caliper_live::Controls.
-    caliper_live::Controls ctl;
-    ctl.run_state = "stepping";
-    ctl.has_step = true;
-    ctl.step = 42;
-    const HeartbeatInput from_ctl = heartbeat_from_live(ctl, true, true, t0);
-    CHECK(from_ctl.run_state == "stepping");
-    CHECK(from_ctl.has_step);
-    CHECK(from_ctl.step == 42);
 }
 
 TEST_CASE("alive heartbeat: Pure Data [bng] pulse at slow (2 steps/s) and fast (42 steps/s) rates plus launch state") {
@@ -486,7 +473,6 @@ TEST_CASE("alive heartbeat: allowlist rejects idle/unknown pulses, handles now_n
         still_in.now_ns += 10 * kNsPerMs;
         snap = tracker.update(still_in);
         CHECK(snap.pulse == doctest::Approx(0.0f));
-        CHECK_FALSE(snap.has_rate);
 
         // Re-arm running pulse before testing the next non-stepping state.
         run_pulse.step = still_in.step + 1;
@@ -511,9 +497,6 @@ TEST_CASE("alive heartbeat: allowlist rejects idle/unknown pulses, handles now_n
     pos_in.now_ns = kNsPerSec;
     snap = tracker.update(pos_in);
     CHECK(snap.pulse == doctest::Approx(1.0f));
-    CHECK(snap.has_rate);
-    CHECK(std::isfinite(snap.steps_per_sec));
-    CHECK(snap.steps_per_sec > 0.0);
 }
 
 // ---- 2. Per-View Freshness --------------------------------------------------
@@ -2473,8 +2456,7 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     hb.run_state = "running";
     hb.has_step = true;
     hb.step = 148;
-    hb.has_rate = true;
-    hb.steps_per_sec = 42.3;
+    hb.rate = 42.3;
     hb.pulse = 0.75f;
     hb.summary_text = "running \xC2\xB7 step 148 \xC2\xB7 42.3 steps/s";
 

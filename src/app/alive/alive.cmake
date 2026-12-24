@@ -1,5 +1,5 @@
 # Live interface layer and launch log (src/app/alive/):
-#   caliper_alive         the seven behavioral live-interface and launch-log modules
+#   caliper_alive         the six behavioral live-interface and launch-log modules
 #                         plus Sternbild Dear ImGui chrome widgets
 #   caliper-alive-shot    offscreen screenshot tool rendering all eight scenarios
 #                         as PNGs without opening any visible window
@@ -13,7 +13,6 @@ endif()
 
 set(_alive_dir ${CMAKE_SOURCE_DIR}/src/app/alive)
 add_library(caliper_alive STATIC
-    ${_alive_dir}/heartbeat.cpp
     ${_alive_dir}/freshness.cpp
     ${_alive_dir}/tab_activity.cpp
     ${_alive_dir}/agent_presence.cpp

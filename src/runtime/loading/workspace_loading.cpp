@@ -74,12 +74,18 @@ const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
 }
 
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
-                       bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure)
+                       bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure,
+                       StepRate* rate)
     : LoadingRun(run) {
     frame_ = true;
     mnist_project_ = mnist_project;
     const auto* core = attachment.core();
+    const auto& status = attachment.status();
     if (attachment.attached()) step_ = attached_step(snapshot(), core);
+    if (rate) {
+        const auto* live = attachment.attached() && status.alive && !status.pending ? snapshot() : nullptr;
+        rate_ = rate->update(live && (live->state == "running" || live->state == "stepping"), step_, StepRate::Clock::now());
+    }
     if (!demo_state.empty()) {
         auto& incoming = readout_.emplace();
         incoming.state = demo_state;
@@ -92,7 +98,7 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
     auto& readout = readout_.emplace();
     if (const auto* state = snapshot()) readout.state = state->state;
     readout.step = step_;
-    const auto& status = attachment.status();
+    readout.rate = rate_;
     if (status.pending) readout.state = "starting";
     else if (!status.alive && readout.state != "finished") {
         // A stream only ends. The runner's list says whether its script failed.

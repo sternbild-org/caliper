@@ -690,6 +690,8 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         };
         m.str(readout->state);
         step(readout->step);
+        m.u64(readout->rate ? 1 : 0);
+        m.dbl(readout->rate.value_or(0.0));
         for (const auto* sample : {&readout->accuracy, &readout->loss}) {
             m.u64(*sample ? 1 : 0);
             if (!*sample) continue;

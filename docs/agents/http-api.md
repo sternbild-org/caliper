@@ -416,7 +416,7 @@ For an instrument that a window shows, at the app cursor, the frame comes from t
 
 The browser session receives `frame.run_attachment`, which identifies the script that the frame shows. The frame version changes when the attachment changes. The field `frame.run_state.why_not` gives the reason when the person cannot change the run. A viewer token gets neither field because these details belong to the person.
 
-The optional `frame.readout` holds what the run bar of the app window shows. It gives the state of the run and its newest step. For the built-in MNIST demo it also gives the batch accuracy and the loss. Each reading has the step of its measurement. The instrument page draws its run bar from this field. A viewer token gets the state and the step without the readings. The field is absent when the app window shows no run.
+The optional `frame.readout` holds what the run bar of the app window shows. It gives the state of the run and its newest step. While the run makes steps, it also gives the rate in steps per second. For the built-in MNIST demo it also gives the batch accuracy and the loss. Each reading has the step of its measurement. The instrument page draws its run bar from this field. A viewer token gets the state, the step and the rate without the readings. The field is absent when the app window shows no run.
 
 The optional `frame.late` names each panel whose live source is behind the run. Each entry has the step of the newest data and `age_ms`, which is the time since that data arrived. The server writes the age when it answers, and time alone makes no new frame version. Thus the page adds only the time since the answer. A viewer token does not get this field.
 

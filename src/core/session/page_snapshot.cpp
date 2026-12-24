@@ -66,6 +66,7 @@ json step_runs(const std::vector<std::int64_t>& steps) {
 json readout_json(const RunReadout& readout, PageAudience audience) {
     json o = {{"state", readout.state}};
     if (readout.step) o["step"] = *readout.step;
+    if (readout.rate) o["rate"] = *readout.rate;
     if (audience == PageAudience::viewer) return o;
     const auto put = [&o](const char* key, const std::optional<RunSample>& sample) {
         if (!sample) return;
@@ -88,6 +89,7 @@ bool readout_from(Reader& r, const json& o, const std::string& path, RunReadout*
         *out = read;
         return true;
     };
+    if (o.contains("rate") && !r.number(o, "rate", path, &readout->rate.emplace())) return false;
     return r.str(o, "state", path, &readout->state) && r.optional_integer(o, "step", path, &readout->step) &&
            sample("accuracy", &readout->accuracy) && sample("loss", &readout->loss);
 }

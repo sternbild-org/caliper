@@ -92,6 +92,7 @@ struct RunReadout {
     // the step of a reading below.
     std::optional<std::int64_t> step;
     std::optional<RunSample> accuracy, loss;   // of the batch
+    std::optional<double> rate;                // in steps per second, while the run makes steps
     // The run that starts has a different ID. An attached stream can also report "starting".
     bool awaiting_attachment = false;
 };

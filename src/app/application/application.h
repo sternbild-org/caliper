@@ -32,6 +32,7 @@
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_ui_driver.h"
+#include "runtime/loading/step_rate.h"
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
 #include <condition_variable>
@@ -263,6 +264,7 @@ private:
     // attached session (hosted core) and what Activity names it by.
     caliper_live::SessionList sessions_;
     caliper_live::Attachment live_;
+    caliper_host::StepRate step_rate_;   // of the attached run
     caliper_live::AttachmentRunLink run_link_{live_};   // the session's run control acts through it
     std::string live_script_;
     int32_t live_pid_ = 0;

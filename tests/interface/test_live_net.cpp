@@ -916,20 +916,23 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
     in.live_url = producer.url();
     const auto status_bar = [&] {
         in.live_step = LoadingRun::step();
+        in.live_rate = LoadingRun::rate();
         in.read_network_attachment(attachment.core());
         host.sync(in);
         return host.heartbeat().has_step ? std::optional(host.heartbeat().step) : std::nullopt;
     };
     int connection = 1;
+    caliper_host::StepRate rate;
     const auto check_step = [&](std::int64_t step) {
         CAPTURE(step);
         REQUIRE(producer.fence(connection));
         attachment.poll();
-        const LoadingRun frame(&script, attachment, true, true);
+        const LoadingRun frame(&script, attachment, true, true, {}, {}, &rate);
         const auto* run_bar = LoadingRun::readout();
         REQUIRE(run_bar);
         CHECK(run_bar->step == step);
         CHECK(status_bar() == step);
+        CHECK(run_bar->rate == host.heartbeat().rate);
         if (run_bar->loss) CHECK(run_bar->loss->step <= run_bar->step);
         return run_bar->loss ? run_bar->loss->step : std::nullopt;
     };
@@ -938,6 +941,7 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
     // Data of a newer step arrives before the next report.
     producer.call([](FakeProducer& f) { f.append({0.5f}, {96}); });
     CHECK(check_step(96) == 96);
+    REQUIRE(host.heartbeat().rate);   // of the two steps that arrived
     {
         // The page can show a run that failed before it was attached. The status bar still describes the attached run.
         const LoadingRun frame(&script, attachment, true, true, "failed", "No data folder.");

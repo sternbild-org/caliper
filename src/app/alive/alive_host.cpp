@@ -634,6 +634,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     hb.producer_alive = producer_alive;
     hb.has_step = has_step;
     hb.step = step;
+    hb.rate = in.live_rate;
     hb.now_ns = steady_now;
     hb.launch_active = launch_active;
     hb.launch_stage = launch_active ? launch_log_.active_stage_label() : std::string();

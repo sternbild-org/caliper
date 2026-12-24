@@ -361,7 +361,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         const char* demo_state = starting_demo ? "starting" : demo_not_started ? caliper::kRunNotStarted
             : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
-                                           demo_state, std::move(failure));
+                                           demo_state, std::move(failure), &step_rate_);
         std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
         if (auto* s = session_->session()) {
             using Transition = caliper_builder::Session::PageRunTransition;
@@ -1049,6 +1049,7 @@ void CaliperApp::sync_alive_host() {
     in.live = &live_;
     in.live_url = live_url_;
     in.live_step = caliper_host::LoadingRun::step();
+    in.live_rate = caliper_host::LoadingRun::rate();
     if (live_.attached() && !live_url_.empty())
         in.read_network_attachment(live_.core());
     in.session = session_ ? session_->session() : nullptr;

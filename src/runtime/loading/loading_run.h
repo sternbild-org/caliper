@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/loading/load_progress.h"
+#include "runtime/loading/step_rate.h"
 #include <core/session/run_control.h>
 
 #include <cstdint>
@@ -31,15 +32,20 @@ public:
                const std::optional<RunReadout>& readout) : LoadingRun(run, std::move(instead)) {
         frame_ = true;
         readout_ = readout;
-        if (readout) step_ = readout->step;
+        if (readout) {
+            step_ = readout->step;
+            rate_ = readout->rate;
+        }
     }
     // A published page borrows the state for this draw. The enclosing desktop
     // scope still owns the demo readout and the project guide.
     explicit LoadingRun(const std::optional<caliper_builder::RunState>& state) : LoadingRun(nullptr) {
         if (state) published_ = &*state;
     }
+    // The app window. `rate` keeps the arrivals of the step from frame to frame.
     LoadingRun(caliper_builder::RunControl* run, const caliper_live::Attachment& attachment,
-               bool mnist_project, bool mnist_attachment, std::string_view demo_state = {}, std::string failure = {});
+               bool mnist_project, bool mnist_attachment, std::string_view demo_state = {}, std::string failure = {},
+               StepRate* rate = nullptr);
     ~LoadingRun() { current_ = previous_; }
     LoadingRun(const LoadingRun&) = delete;
     LoadingRun& operator=(const LoadingRun&) = delete;
@@ -82,6 +88,12 @@ public:
         return frame ? frame->step_ : std::nullopt;
     }
 
+    // The rate of the attached run, with the same rule as its step.
+    static std::optional<double> rate() {
+        const auto* frame = page_frame();
+        return frame ? frame->rate_ : std::nullopt;
+    }
+
     // Why the readout's run failed, in the words of the app window (RunFailure::app). The browser page has none.
     static std::string failure() {
         const auto* frame = page_frame();
@@ -108,6 +120,7 @@ private:
     std::optional<caliper_builder::RunState> state_;
     std::optional<RunReadout> readout_;
     std::optional<std::int64_t> step_;
+    std::optional<double> rate_;
     std::string failure_;
     bool frame_ = false;
     bool mnist_project_ = false;

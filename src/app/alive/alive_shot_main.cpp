@@ -304,6 +304,7 @@ HeartbeatSnapshot make_live_heartbeat_148() {
         in.producer_alive = true;
         in.has_step = true;
         in.step = s;
+        in.rate = 42.3;
         in.now_ns = t_ns;
         tracker.update(in);
         if (s < 148) t_ns += step_interval_ns;

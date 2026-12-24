@@ -135,7 +135,7 @@ struct PageFrame {
     std::string load_reason;
     std::optional<caliper::LoadUnits> load_shaders;
     // The run bar of the app window, absent while the app shows no run and in a session without the app. Only the
-    // person's windows get its readings. A viewer gets the state and the step, which run_state has too.
+    // person's windows get its readings. A viewer gets the state, the step and the rate, but none of its readings.
     std::optional<RunReadout> readout;
     std::map<std::string, SnapshotNotice> notices;
     // Empty in the normal flow of a run. On the wire each entry has its step and the age of the data in the moment of

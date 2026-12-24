@@ -709,6 +709,31 @@ TEST_CASE("run status: a loading card states the step of the run bar") {
     CHECK(detail() == "Waiting for step 70, now at step 64");
 }
 
+TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") {
+    using namespace std::chrono_literals;
+    StepRate rate;
+    // 0 stands for no value, because each rate of a run that steps is larger.
+    const auto at = [&](std::chrono::milliseconds time, std::optional<std::int64_t> step, bool stepping = true) {
+        return rate.update(stepping, step, StepRate::Clock::time_point(time)).value_or(0.0);
+    };
+    CHECK(at(0ms, 100) == 0.0);
+    CHECK(at(50ms, 102) == doctest::Approx(40.0));
+    CHECK(at(1s, 102) == doctest::Approx(40.0));   // a frame without a new step
+    // The time of a pause is no part of the rate, and the step at the pause is no arrival after it.
+    CHECK(at(2s, 103, false) == 0.0);
+    CHECK(at(60s, 103) == 0.0);
+    CHECK(at(61s, 104) == 0.0);
+    CHECK(at(62s, 106) == doctest::Approx(2.0));
+    // Another run starts again, and so does a new attachment.
+    CHECK(at(63s, 1) == 0.0);
+    CHECK(at(64s, 6) == doctest::Approx(5.0));
+    CHECK(at(65s, std::nullopt, false) == 0.0);
+    CHECK(at(66s, 7) == 0.0);
+    // A run that changes its rate shows the new one after the old arrivals are gone.
+    for (int i = 1; i <= 40; ++i) at(66s + i * 100ms, 7 + i);
+    CHECK(at(66s + 41 * 100ms, 48) == doctest::Approx(10.0));
+}
+
 TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
     AttachedRun run("running");
     const caliper_live::Attachment attachment;

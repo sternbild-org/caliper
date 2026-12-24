@@ -851,6 +851,7 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     RunReadout bar;
     bar.state = "running";
     bar.step = 12;
+    bar.rate = 41.7;
     bar.accuracy = RunSample{0.9375, 12};
     bar.loss = RunSample{0.25, 11};
     f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
@@ -858,6 +859,7 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     REQUIRE(live.frame->readout);
     CHECK(live.frame->readout->state == "running");
     CHECK(live.frame->readout->step == 12);
+    CHECK(live.frame->readout->rate == 41.7);
     REQUIRE(live.frame->readout->accuracy);
     CHECK(live.frame->readout->accuracy->value == 0.9375);
     CHECK(live.frame->readout->accuracy->step == 12);
@@ -865,11 +867,13 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     CHECK(live.frame->readout->loss->value == 0.25);
     CHECK(live.frame->readout->loss->step == 11);
     CHECK(page().frame_version == live.frame_version);
-    // A viewer link gives no new right. It has the state and the step in run_state too.
+    // A viewer link gives no new right. It has the state and the step in run_state too, and the rate says no more than
+    // the steps that it gets.
     const PageSnapshot viewer = page(CommandOrigin::viewer);
     REQUIRE(viewer.frame->readout);
     CHECK(viewer.frame->readout->state == "running");
     CHECK(viewer.frame->readout->step == 12);
+    CHECK(viewer.frame->readout->rate == 41.7);
     CHECK_FALSE(viewer.frame->readout->accuracy);
     CHECK_FALSE(viewer.frame->readout->loss);
 
@@ -883,11 +887,13 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     // The run is over. Its last readings stay.
     run.st.state = bar.state = "finished";
     run.st.step = bar.step = 400;
+    bar.rate.reset();
     f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
     const PageSnapshot finished = page();
     CHECK(finished.frame->load_state == "finished");
     CHECK(finished.frame->readout->state == "finished");
     CHECK(finished.frame->readout->step == 400);
+    CHECK_FALSE(finished.frame->readout->rate);
     CHECK(finished.frame->readout->accuracy->value == 0.9375);
     f.s->set_page_run_transition(Session::PageRunTransition::none);
     CHECK_FALSE(page().frame->readout);
