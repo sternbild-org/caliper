@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/base/thread_role.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_vector.h"
 
@@ -8,9 +9,11 @@
 #include <implot.h>
 #include <implot3d.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -92,15 +95,27 @@ private:
     std::shared_ptr<UiTextureRetirement> retirement_;
 };
 
-struct UiPlot3DStore {
-    ImPlot3DContext* context = nullptr;
+// The piece owns the context. A live piece hands it to the frame thread between draws.
+// Only the thread that draws the piece can change the presses.
+class UiPlot3DStore {
+public:
+    void create();
+    void destroy();
+    void select() const;
+    void prepare(ImPlot3DContext* parent);
+    std::optional<UiPlot3DView> draw(std::string_view label, const UiPlotSourcePoints& pts,
+                                     const UiPlot3DOptions& opts, const UiLookColors& look, ImVec2 size);
+
+private:
     struct Press {
         bool down = false, restorable = false;
         float max_d2 = 0;
         std::array<double, 4> start = {}, last = {};
     };
-    std::map<ImGuiID, Press> presses;
-    ~UiPlot3DStore() { if (context) ImPlot3D::DestroyContext(context); }
+
+    std::unique_ptr<ImPlot3DContext, decltype(&ImPlot3D::DestroyContext)> context_{nullptr, ImPlot3D::DestroyContext};
+    caliper_host::ThreadRole draw_thread_;
+    std::map<ImGuiID, Press> presses_ CALIPER_GUARDED_BY(draw_thread_);
 };
 
 // The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
@@ -342,6 +357,7 @@ public:
         std::size_t count,
         const UiPlotSpec& spec) override;
     void plot_scatter3d_source(std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) override;
+    // The piece lends its store to the backend until the draw ends.
     UiPlot3DStore* plot3d_store = nullptr;
     UiSliderEdits* slider_edits = nullptr;
     std::vector<UiPlot3DView> plots3d;

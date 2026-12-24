@@ -653,16 +653,54 @@ void ImGuiUiBackend::plot_scatter3d_source(
     before_item();
     const ImVec2 size(opts.width > 0 ? opts.width : ImGui::GetContentRegionAvail().x, opts.height);
     if (size.x <= 0 || size.y <= 0) return;
+    if (auto view = plot3d_store->draw(label, pts, opts, look_, size))
+        plots3d.push_back(std::move(*view));
+    record_last_item("plot3d", std::string(label));
+}
+
+void UiPlot3DStore::create() {
+    if (!context_)
+        context_.reset(ImPlot3D::CreateContext());
+}
+
+void UiPlot3DStore::destroy() {
+    context_.reset();
+}
+
+void UiPlot3DStore::select() const {
+    ImPlot3D::SetCurrentContext(context_.get());
+}
+
+void UiPlot3DStore::prepare(ImPlot3DContext* parent) {
+    if (parent) {
+        auto& source = parent->ColormapData;
+        auto& target = context_->ColormapData;
+        auto& style = context_->Style;
+        style = parent->Style;
+        const auto colormap = style.Colormap;
+        const char* name = source.GetName(colormap);
+        int mapped = target.GetIndex(name);
+        if (mapped < 0)
+            mapped = target.Append(name, source.GetKeys(colormap), source.GetKeyCount(colormap), source.IsQual(colormap));
+        style.Colormap = mapped;
+    }
+}
+
+std::optional<UiPlot3DView> UiPlot3DStore::draw(
+    std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts,
+    const UiLookColors& look, ImVec2 size) {
+    draw_thread_.check();
+    std::optional<UiPlot3DView> view;
     ImPlot3DContext* previous = ImPlot3D::GetCurrentContext();
-    if (!plot3d_store->context) plot3d_store->context = ImPlot3D::CreateContext();
-    ImPlot3D::SetCurrentContext(plot3d_store->context);
+    create();
+    select();
     ImPlot3D::PushStyleColor(ImPlot3DCol_FrameBg, IM_COL32_BLACK_TRANS);
-    ImPlot3D::PushStyleColor(ImPlot3DCol_PlotBg, look_.deep);
-    ImPlot3D::PushStyleColor(ImPlot3DCol_PlotBorder, look_.rule);
-    ImPlot3D::PushStyleColor(ImPlot3DCol_AxisText, look_.faint);
-    ImPlot3D::PushStyleColor(ImPlot3DCol_AxisGrid, look_.rule_faint);
-    ImPlot3D::PushStyleColor(ImPlot3DCol_AxisTick, look_.rule);
-    ImGui::PushFont(look_.mono_font, look_.mono_size);
+    ImPlot3D::PushStyleColor(ImPlot3DCol_PlotBg, look.deep);
+    ImPlot3D::PushStyleColor(ImPlot3DCol_PlotBorder, look.rule);
+    ImPlot3D::PushStyleColor(ImPlot3DCol_AxisText, look.faint);
+    ImPlot3D::PushStyleColor(ImPlot3DCol_AxisGrid, look.rule_faint);
+    ImPlot3D::PushStyleColor(ImPlot3DCol_AxisTick, look.rule);
+    ImGui::PushFont(look.mono_font, look.mono_size);
     ImPlot3D::PushStyleVar(ImPlot3DStyleVar_ViewScaleFactor, 1.0f);
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     const std::string id(label);
@@ -676,7 +714,7 @@ void ImGuiUiBackend::plot_scatter3d_source(
         std::vector<float> xs, ys, zs, sizes;
         std::vector<ImU32> colors;
         const float base = 0.5f * pts.size.value_or(5.0f);
-        const ImU32 color = pts.color.value_or(look_.flat_point ? look_.flat_point : sternbild::col::flat_point);
+        const ImU32 color = pts.color.value_or(look.flat_point ? look.flat_point : sternbild::col::flat_point);
         source_points(pts, true, color, [&](double x, double y, double z, ImU32 col, float scale) {
             xs.push_back(static_cast<float>(x)); ys.push_back(static_cast<float>(y)); zs.push_back(static_cast<float>(z));
             colors.push_back(col); sizes.push_back(base * scale);
@@ -691,7 +729,7 @@ void ImGuiUiBackend::plot_scatter3d_source(
             const auto x = fit(xs), y = fit(ys), z = fit(zs);
             ImPlot3D::SetupAxesLimits(x.first, x.second, y.first, y.second, z.first, z.second, ImPlot3DCond_Always);
         }
-        auto& press = plot3d_store->presses[box->ID];
+        auto& press = presses_[box->ID];
         auto rotation = [&] { return std::array<double, 4>{box->Rotation.x, box->Rotation.y, box->Rotation.z, box->Rotation.w}; };
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && ImGui::IsWindowHovered() &&
             ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + size.x, pos.y + size.y))) {
@@ -725,13 +763,13 @@ void ImGuiUiBackend::plot_scatter3d_source(
         ImPlot3D::EndPlot();
         if (press.down && box->AnimationTime > 0) press.restorable = false;
         press.last = rotation();
-        plots3d.push_back({id, {pos.x, pos.y, size.x, size.y}, rotation()});
+        view = UiPlot3DView{id, {pos.x, pos.y, size.x, size.y}, rotation()};
     }
     ImPlot3D::PopStyleVar();
     ImGui::PopFont();
     ImPlot3D::PopStyleColor(6);
     ImPlot3D::SetCurrentContext(previous);
-    record_last_item("plot3d", id);
+    return view;
 }
 
 void ImGuiUiBackend::plot_bars(
