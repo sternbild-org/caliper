@@ -241,6 +241,9 @@ json readout_info(const Page& p) {
     return info;
 }
 
+// The shown snapshot belongs to another cursor than the one of the page.
+bool snapshot_pending(Page& p) { return p.mirror.panels().frame_held() || p.runtime.asked_cursor(); }
+
 json page_info(Page& p) {
     const auto& blueprint = p.mirror.blueprint();
     json info{{"answer", p.answer}, {"hasBlueprint", blueprint.has_value()}, {"instrument", p.mirror.instrument()},
@@ -252,7 +255,8 @@ json page_info(Page& p) {
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
             {"terminalCover", g_submitted_terminal}};
     if (caliper_audio::enabled()) {
-        const auto cur = p.mirror.history().cursor();
+        const auto cur = p.runtime.asked_cursor().value_or(p.mirror.history().cursor());
+        info["snapshotPending"] = snapshot_pending(p);
         info["audioStep"] = cur.live ? cur.latest : cur.step;
         info["audioRun"] = p.mirror.history().run();
         auto& sources = info["audioSources"] = json::object();
@@ -944,6 +948,7 @@ std::string page_runtime_stats() {
                   {"layout", std::move(layout)}, {"tabs", std::move(tabs)},
                   {"blueprintVersion", p.mirror.blueprint_version()}, {"frameVersion", p.mirror.frame_version()},
                   {"snapshots", p.snapshots}, {"framesApplied", p.frames_applied}, {"blueprints", p.blueprints},
+                  {"snapshotPending", snapshot_pending(p)},
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
                   {"covered", g_submitted_cover}, {"area", {p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight()}},
