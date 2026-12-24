@@ -488,6 +488,17 @@ TEST_CASE("pieces: the memory form of the workspace answers as the folder form")
     pin.version = 3;
     same_answer(resolve_pin(PieceLibrary::builtin(), folder, bp, pin), resolve_pin(PieceLibrary::builtin(), memory, bp, pin));
     CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, pin).error.code == "piece.missing");
+    CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, pin).error.message ==
+          "The program pins the piece uv_field version 3 from workspace, and the newest version there is 2. "
+          "Pin version 2 with program.patch, or restore version 3.");
+    const blueprint::PieceRef stock{"panel_text", 1, "sha256:" + std::string(64, 'a'), blueprint::PieceFrom::library};
+    CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, stock).error.message ==
+          "The program pins the piece panel_text version 1 from library, and the newest version there is 2. "
+          "Pin version 2 with program.patch, or restore version 1.");
+    const blueprint::PieceRef gone{"gone", 1, "sha256:" + std::string(64, 'a'), blueprint::PieceFrom::library};
+    CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, gone).error.message ==
+          "The program pins the piece gone version 1 from library, which that source lacks; restore it, or pin an "
+          "existing version with program.patch.");
     pin.version = 1;
     same_answer(resolve_pin(PieceLibrary::builtin(), folder, bp, pin), resolve_pin(PieceLibrary::builtin(), memory, bp, pin));
     CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, pin).error.code == "piece.hash_mismatch");

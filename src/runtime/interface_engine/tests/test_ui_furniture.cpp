@@ -868,9 +868,12 @@ struct LinePanel {
     const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
     caliper_ui::UiPanelHost host;
     std::uint64_t frame = 0;
+    // The size of the mono text that `run` reads, and the props of the piece.
+    float size = look.mono_size;
+    nlohmann::json props;
 
     explicit LinePanel(const std::string& body) {
-        host.set_piece("line", "sha256:line", R"luau(
+        load(R"luau(
 --!strict
 return {
     draw = function(ctx: UiContext): ()
@@ -879,11 +882,22 @@ return {
     end,
 }
 )luau");
+    }
+
+    // A piece of the library.
+    LinePanel(const std::filesystem::path& piece, float text_size, nlohmann::json piece_props)
+        : size(text_size), props(std::move(piece_props)) {
+        std::ifstream file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "src/compute/programs/library/pieces" / piece / "ui.luau");
+        load(std::string(std::istreambuf_iterator<char>(file), {}));
+    }
+
+    void load(const std::string& source) {
+        host.set_piece("line", "sha256:line", source);
         REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
     }
 
     float width_of(const std::string& text) const {
-        return look.mono_font->CalcTextSizeA(look.mono_size, FLT_MAX, 0.0f, text.c_str()).x;
+        return look.mono_font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x;
     }
 
     Result run(float width, const std::string& line, const nlohmann::json& states = nlohmann::json::object()) {
@@ -898,6 +912,7 @@ return {
         input.flush_padding = true;
         input.states = states;
         input.states["line"] = line;
+        if (!props.is_null()) input.props = props;
         Result result{{}, host.draw(ImVec2(0, 0), ImVec2(width, 200), input, look)};
         ImGui::End();
         ImGui::Render();
@@ -908,7 +923,7 @@ return {
         std::map<std::pair<float, float>, std::string> glyphs;
         {
             caliper_ui::UiPieceContextScope piece(host);
-            ImFontBaked* font = ImGui::GetIO().Fonts->Fonts[static_cast<int>(mono)]->GetFontBaked(look.mono_size);
+            ImFontBaked* font = ImGui::GetIO().Fonts->Fonts[static_cast<int>(mono)]->GetFontBaked(size);
             const auto add = [&](ImWchar c, const std::string& text) {
                 if (!font->IsGlyphLoaded(c)) return;
                 const ImFontGlyph* glyph = font->FindGlyph(c);
@@ -1071,6 +1086,38 @@ TEST_CASE("furniture: a canvas text at the edge of its canvas cuts a word and ke
     CHECK(in_area.shown == cut);
     REQUIRE(in_area.out.clipped_text.size() == 1);
     CHECK(in_area.out.clipped_text[0].find('"' + line + '"') == 0);
+}
+
+TEST_CASE("ui_piece: the edge of panel_text and panel_scene cuts a word and keeps a number whole") {
+    const auto dots = std::string("\xE2\x80\xA6");
+    const float mono = caliper_ui::sternbild_ui_look().mono_size;
+    // The texts that a panel shows from the narrowest width up to the width of the full text, and if the text check names the cut.
+    const auto shown = [](LinePanel& panel, const std::string& text) {
+        std::string found, last;
+        for (float width = 2; width <= std::ceil(panel.width_of(text)) + 2; ++width) {
+            const auto result = panel.run(width, "");
+            if (result.shown == last) continue;
+            last = result.shown;
+            found += "|" + last;
+            if (result.out.clipped_text.empty()) found += " (no report)";
+        }
+        return found;
+    };
+    LinePanel value("panel_text/2", std::round(mono * 2.6f), {{"text", ""}, {"has_value", true}, {"value", "10.08"}});
+    CHECK(shown(value, "10.08") == "|" + dots + "|10.08 (no report)");
+    LinePanel bound("panel_text/2", std::round(mono * 1.6f), {{"bound", true}, {"bound_value", "step 400"}});
+    CHECK(shown(bound, "step 400") ==
+          "|" + dots + "|s" + dots + "|st" + dots + "|ste" + dots + "|step" + dots + "|step400 (no report)");
+    // The name of an offline scene stands in the middle, and it keeps its start in a narrow panel.
+    LinePanel scene("panel_scene/2", std::max(8.0f, mono - 1), {{"scene_name", "weights"}});
+    CHECK(scene.run(400, "").shown == "live:weights");
+    for (const char* room : {"live:weigh", "live:w", "li"}) {
+        CAPTURE(std::string(room));
+        const auto narrow = scene.run(std::ceil(scene.width_of(room + dots)) + 2, "");
+        CHECK(narrow.shown == room + dots);
+        const auto& cuts = narrow.out.clipped_text;
+        CHECK(std::any_of(cuts.begin(), cuts.end(), [](const auto& cut) { return cut.find("live:weights") == 1; }));
+    }
 }
 
 TEST_CASE("ui_piece: pool_and_channel_detail shows the active share of a channel in the narrow panel of Build") {

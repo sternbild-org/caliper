@@ -1170,8 +1170,8 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 | `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `ui.tooltip` |
 | `table` | `panel_table@1` (`piece.toml`, `ui.luau`) | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
 | `image` | `panel_image@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
-| `text` | `panel_text@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
-| `scene` | `panel_scene@1` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
+| `text` | `panel_text@2` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
+| `scene` | `panel_scene@2` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
 
 ### Control Kinds
 
