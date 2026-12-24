@@ -107,6 +107,10 @@ struct FrameSnapshot {
     std::string frame_version;
     // The page of each other instrument that a browser window shows, by instrument ID.
     std::map<std::string, PageRead> pages;
+    // What the bars say about the project (Session::set_page_project), null in a session without the app. The same content
+    // is the same object, and the version is of the content.
+    std::shared_ptr<const PageProject> project;
+    std::string tabs_version;
     // The page of `instrument`, or of the app window for an empty ID. Empty when no window shows it.
     PageRead page_of(const std::string& instrument) const;
 };

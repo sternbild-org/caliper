@@ -20,7 +20,7 @@ public:
     // Reads the marks of this frame. `rows` has the saved instruments (original, read-only), null while they load.
     // `unsaved` is the open instrument when it has unsaved changes, the only one that can have them, else "".
     void mark(const LandingScreen::SavedRows* rows, const std::string& unsaved);
-    // The instruments, as the row shows them.
+    // The list that the session publishes (Session::set_page_project), as the row of this window shows it.
     const std::vector<caliper_builder::PageTab>& list() const { return tabs_; }
     // The row, when the project has an instrument.
     caliper_ui::TabRowRequest draw(const std::string& current, bool busy, caliper_ui::BarItems& items, bool new_instrument);

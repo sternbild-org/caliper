@@ -163,14 +163,6 @@ private:
     std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities
 };
 
-// The folder's own name, which the status bar shows for the workspace.
-std::string folder_name(const std::string& path) {
-    std::filesystem::path p(path);
-    if (!p.has_filename()) p = p.parent_path();
-    const std::string name = p.filename().string();
-    return name.empty() ? path : name;
-}
-
 }  // namespace
 
 struct BlueprintPage::Impl {
@@ -727,7 +719,7 @@ struct BlueprintPage::Impl {
                 return camera_command(name, args);
             });
         this->app = &app;
-        if (workspace.empty()) workspace = folder_name(app.workspace());
+        if (workspace.empty()) workspace = app.workspace_name();
         cb::Session* s = app.session();
         if (s == bound) return;
         runtime->set_instruments(s ? &s->events() : nullptr, nullptr);

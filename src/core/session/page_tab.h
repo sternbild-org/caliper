@@ -1,5 +1,7 @@
 #pragma once
-// The instruments of a project, as the tab row of a window shows them.
+// What the bars of each window of the person say about the project: its instruments, as the tab row shows them, its name,
+// and that agents run commands without a card. The app window makes it, and a window of the person in the browser gets
+// it in the snapshot of the session (page_snapshot.h).
 
 #include <cstdint>
 #include <string>
@@ -28,5 +30,14 @@ inline std::string first_available(const std::vector<PageTab>& tabs) {
         if (tab.opens()) return tab.id;
     return {};
 }
+
+struct PageProject {
+    std::vector<PageTab> tabs;   // in the order of the tab row
+    std::string workspace;       // the name of its folder
+    std::string allow_all;       // for whom "Allow all" is on, as the status bar says it, empty for nobody
+    friend bool operator==(const PageProject& a, const PageProject& b) {
+        return a.tabs == b.tabs && a.workspace == b.workspace && a.allow_all == b.allow_all;
+    }
+};
 
 }  // namespace caliper_builder

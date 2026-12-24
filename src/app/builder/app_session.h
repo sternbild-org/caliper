@@ -322,6 +322,8 @@ public:
     bool activate_restored_document();
 #endif
     const std::string& workspace() const;
+    // The folder's own name, which the status bar of each window shows.
+    std::string workspace_name() const;
 
     // Frame thread only. A script can observe jobs without preventing a draw.
     bool has_command_jobs() const;

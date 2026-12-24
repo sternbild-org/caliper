@@ -12,7 +12,11 @@
 //     values that bound texts read, the run's state and progress, what the loading surfaces read, and
 //     the panels' notices.
 //
-//   {"instrument", "displayed", "blueprint_version", "frame_version",
+// The answer to a window of the person also has the tabs of the project, its name and the permission that its agents
+// have, with one version for the three.
+//
+//   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
+//    "tabs"?: [{"id", "name", "data_version", "refusal"?, "original"?, "unsaved"?, "loss"?}], "workspace"?, "allow_all"?,
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -28,6 +32,7 @@
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
+#include <core/session/page_tab.h>
 #include <core/session/panel_data.h>
 #include <core/session/program_host.h>
 #include <core/session/resolve.h>
@@ -145,6 +150,10 @@ struct PageSnapshot {
     std::vector<SnapshotPiece> pieces;
     // The frame part: present when the page's version differs.
     std::optional<PageFrame> frame;
+    // The project: present when the page's version differs. A viewer gets no project and no version, and a session
+    // without the app has none.
+    std::shared_ptr<const PageProject> project;
+    std::string tabs_version;
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);

@@ -1850,6 +1850,13 @@ std::shared_ptr<caliper_api::CommandGateway> AppSession::command_gateway() { ret
 
 #endif
 
+std::string AppSession::workspace_name() const {
+    std::filesystem::path folder(workspace());
+    if (!folder.has_filename()) folder = folder.parent_path();
+    const std::string name = folder.filename().string();
+    return name.empty() ? workspace() : name;
+}
+
 void gate_command_script(AppSession::Options* o, bool scripts_allowed, std::string* refused) {
     if (scripts_allowed || o->script.empty()) return;
     o->script.clear();

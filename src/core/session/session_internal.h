@@ -292,6 +292,8 @@ struct Session::Impl {
         std::optional<RunReadout> readout;
     };
     PageRun page_run(const RunState& attached_run);
+    std::shared_ptr<const PageProject> page_project;   // what set_page_project() gave, on the session sequence
+    std::string page_tabs_version;
     SessionOptions options;
     std::unique_ptr<caliper_workspace::WorkspaceLock> checkpoint_owner;
     std::unique_ptr<LoaderStore> store;

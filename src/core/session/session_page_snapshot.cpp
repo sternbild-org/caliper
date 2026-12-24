@@ -505,6 +505,24 @@ PageRead FrameSnapshot::page_of(const std::string& instrument) const {
     return it == pages.end() ? PageRead{} : it->second;
 }
 
+void Session::set_page_project(PageProject project) {
+    impl_->queue->check_sequence();
+    if (impl_->page_project && *impl_->page_project == project) return;
+    // The version is of the content, thus a page that stays open during a restart of the app never takes a new list for
+    // the one that it has.
+    Mix m;
+    m.str(project.workspace);
+    m.str(project.allow_all);
+    for (const PageTab& tab : project.tabs) {
+        for (const auto* text : {&tab.id, &tab.name, &tab.refusal, &tab.loss}) m.str(*text);
+        m.u64(tab.original);
+        m.u64(tab.unsaved);
+        m.u64(tab.data_version);
+    }
+    impl_->page_project = std::make_shared<const PageProject>(std::move(project));
+    impl_->page_tabs_version = m.hex();
+}
+
 void Session::show_window_file(std::weak_ptr<const blueprint::Blueprint> file) {
     impl_->queue->check_sequence();
     impl_->window_file = std::move(file);
@@ -1061,7 +1079,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         });
     };
     const std::uint64_t completed = queue->completed();
-    if (published && same_pages() && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
+    if (published && same_pages() && published->project == page_project && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         !published->editor.evaluations && !editor.evaluations &&
@@ -1089,7 +1107,9 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->frame_version = std::move(read.frame_version);
     const bool pages_changed = !published || published->page != next->page || !same_pages();
     next->pages = std::move(pages);
-    if (pages_changed || published->completed != completed)
+    next->project = page_project;
+    next->tabs_version = page_tabs_version;
+    if (pages_changed || published->project != next->project || published->completed != completed)
         if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
@@ -1101,13 +1121,23 @@ struct PageRequest {
     std::string workspace, wanted, known_blueprint, known_frame;
     PageAudience audience;
     std::optional<std::uint64_t> known_completed;
+    std::optional<std::string> known_tabs;
+    // The parts of an answer that do not belong to one instrument. This is the check of the rights to the project: its
+    // instruments, its name and the permissions of its agents are for the person alone, and no part of a viewer link.
+    PageSnapshot head(std::uint64_t completed, std::shared_ptr<const PageProject> project, const std::string& version) const {
+        PageSnapshot out;
+        out.completed = completed;
+        if (audience == PageAudience::viewer) return out;
+        out.tabs_version = version;
+        if (known_tabs != version) out.project = std::move(project);
+        return out;
+    }
+    PageSnapshot head(const FrameSnapshot& frame) const { return head(frame.completed, frame.project, frame.tabs_version); }
     // `shown`: a window shows the instrument, thus the answer has its values, its steps and the run.
-    CommandOutput answer(const PageRead& read, bool shown, std::uint64_t completed) const;
+    CommandOutput answer(const PageRead& read, bool shown, PageSnapshot head) const;
 };
 
-CommandOutput PageRequest::answer(const PageRead& read, bool shown, std::uint64_t completed) const {
-    PageSnapshot snap;
-    snap.completed = completed;
+CommandOutput PageRequest::answer(const PageRead& read, bool shown, PageSnapshot snap) const {
     snap.instrument = wanted;
     if (!read.blueprint) return CommandOutput::ok(page_snapshot_json(snap));
     snap.displayed = shown;
@@ -1135,6 +1165,7 @@ CommandOutput PageRequest::answer(const PageRead& read, bool shown, std::uint64_
 // only after the encoder checks the pinned programs and reads the tensor bytes.
 // A client that states its known_completed also gets an answer after each later command, with no
 // frame part when the page is equal. Thus a command that changes nothing also ends the wait of its window.
+// In the same way, a window of the person that states its known_tabs gets each later list of the tabs.
 class PageFollow final : public DeferredResult {
 public:
     PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first,
@@ -1174,19 +1205,18 @@ public:
             read = frame->page_of(request_.wanted);
             same = seen_ && read.frame == seen_;
         }
-        const bool later = later_command(*frame);
+        const bool later = later_command(*frame) || later_tabs(*frame);
         if (same) {
             if (!later) return std::nullopt;
-            PageSnapshot snap;
+            PageSnapshot snap = request_.head(*frame);
             snap.instrument = read.blueprint->instrument;
             snap.displayed = true;
             snap.blueprint_version = read.blueprint->version;
             snap.frame_version = request_.known_frame;
-            snap.completed = frame->completed;
             answered_ = true;
             return page_snapshot_json(snap);
         }
-        auto answer = request_.answer(read, true, frame->completed);
+        auto answer = request_.answer(read, true, request_.head(*frame));
         json value = answer.deferred ? answer.deferred->write(error) : std::move(answer.result);
         if (error || later || value.at("frame_version") != request_.known_frame) {
             answered_ = true;
@@ -1208,10 +1238,13 @@ public:
 private:
     bool available() const {
         return cancelled_ || !updates_->latest || first_ || updates_->latest->page_of(request_.wanted).frame != seen_ ||
-               later_command(*updates_->latest);
+               later_command(*updates_->latest) || later_tabs(*updates_->latest);
     }
     bool later_command(const FrameSnapshot& frame) const {
         return request_.known_completed && frame.completed > *request_.known_completed;
+    }
+    bool later_tabs(const FrameSnapshot& frame) const {
+        return request_.audience == PageAudience::person && request_.known_tabs && frame.tabs_version != *request_.known_tabs;
     }
 
     const PageRequest request_;
@@ -1230,9 +1263,11 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const std::string wanted = str_arg(args, "instrument");
     const bool person = ctx.invocation.origin == CommandOrigin::ui;
     const auto audience = person ? PageAudience::person : PageAudience::viewer;
-    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience, {}};
+    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience, {}, {}};
     if (const auto known = args.find("known_completed"); known != args.end()) request.known_completed = known->get<std::uint64_t>();
+    if (const auto known = args.find("known_tabs"); known != args.end()) request.known_tabs = known->get<std::string>();
     const auto closed = std::make_shared<std::atomic<bool>>(false);
+    const auto head = [&] { return request.head(queue->completed(), page_project, page_tabs_version); };
 
     // Only the browser session has windows. A shown instrument runs its programs in the script, thus a
     // window of a viewer link would be a new right.
@@ -1256,21 +1291,21 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     }
     const ShownDocument shown = shown_page(wanted);
     if (!shown.blueprint) {
-        if (wanted.empty()) return request.answer({}, false, queue->completed());
+        if (wanted.empty()) return request.answer({}, false, head());
         if (Error e = load_saved(wanted, &saved_doc)) return CommandOutput::fail(e);
         if (!saved_pages) saved_pages = std::make_shared<PageSnapshotCache>();
         const ShownDocument saved{saved_doc, &saved_doc->blueprint, wanted};
-        return request.answer(read_page(*saved_pages, saved, page, saved_inputs), false, queue->completed());
+        return request.answer(read_page(*saved_pages, saved, page, saved_inputs), false, head());
     }
     if (page.own) {
         // A page with its own cursor shows another frame than a window of the person.
         auto& own = shown.state->own_pages;
         if (!own) own = std::make_shared<PageSnapshotCache>();
-        return request.answer(read_page(*own, shown, page, shown.state->inputs), true, queue->completed());
+        return request.answer(read_page(*own, shown, page, shown.state->inputs), true, head());
     }
     // The snapshot that the window draws, brought up to this place in the queue order.
     const std::shared_ptr<const FrameSnapshot> snapshot = publish_frame();
-    if (!args.value("follow", false) || request.known_frame.empty()) return request.answer(snapshot->page_of(wanted), true, snapshot->completed);
+    if (!args.value("follow", false) || request.known_frame.empty()) return request.answer(snapshot->page_of(wanted), true, request.head(*snapshot));
     auto updates = page_updates.lock();
     if (!updates) {
         updates = std::make_shared<PageUpdates>();

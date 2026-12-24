@@ -30,8 +30,8 @@ public:
         scan_.reset();
     }
     ProjectTabs tabs;
-    // Reads the marks of the tabs for this frame. The frame loop calls it one time in each frame, before the session
-    // publishes the frame.
+    // Reads the marks of the tabs for this frame and gives the list to the session. The frame loop calls it one time in
+    // each frame, before the session publishes the frame.
     void mark_tabs(AppSession& app);
     void bind(LandingScreen::Context& ctx, AppSession& app, SavePrompt& prompt);
     // A file action on a saved instrument, from Instruments' Inspector or a

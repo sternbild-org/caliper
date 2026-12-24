@@ -3881,7 +3881,8 @@ summary = """\
     versions you have as known_blueprint and known_frame. The response omits each part that did not change. With \
     follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for \
     session close. With known_completed too, it also answers after each later command, without the frame part when \
-    the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows \
+    the frame is equal. In a window of the person, known_tabs does the same for the project. Omit cursor_step to \
+    use the app cursor. An integer reads at the page's held step. Null follows \
     the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of \
     the browser session that names itself with window. Such a page selects its instrument with instrument, and \
     the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument \
@@ -3896,6 +3897,7 @@ args = '''
     "known_frame": {"type": "string", "maxLength": 64, "description": "The version of the frame part you have, from an earlier answer."},
     "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument that no window shows answers at once."},
     "known_completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The completed field of your last answer. With follow, the request also answers when the session completed a later command."},
+    "known_tabs": {"type": "string", "maxLength": 64, "description": "The version of the project that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the project has another version. A viewer gets no project, and this argument changes nothing for it."},
     "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
       "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
 result = '''
@@ -3907,6 +3909,19 @@ result = '''
     "blueprint_version": {"type": "string", "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open."},
     "frame_version": {"type": "string", "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open."},
     "completed": {"type": "integer", "minimum": 0, "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number."},
+    "tabs_version": {"type": "string", "description": "The version of tabs, workspace and allow_all: 16 hex digits. It is absent for a viewer, and before the app window listed the project."},
+    "tabs": {"type": "array", "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "data_version"],
+        "properties": {
+          "id": {"type": "string", "description": "The ID of the saved instrument."},
+          "name": {"type": "string", "description": "Its name in the tab."},
+          "data_version": {"type": "integer", "minimum": 0, "description": "It grows with each arrival for a live source of the instrument, and starts again with a new run. A window marks a tab that has a larger number than the data that the window showed."},
+          "refusal": {"type": "string", "description": "Why the instrument does not open. It is absent for one that opens."},
+          "original": {"type": "boolean", "description": "True for a bundled original."},
+          "unsaved": {"type": "boolean", "description": "True while the instrument has unsaved changes."},
+          "loss": {"type": "string", "description": "The snapshots that its live sources lost. It is absent without a loss."}}}},
+    "workspace": {"type": "string", "description": "The name of the project folder, present with tabs."},
+    "allow_all": {"type": "string", "description": "For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command."},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {

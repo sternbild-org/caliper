@@ -511,6 +511,43 @@ json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces) {
     return out;
 }
 
+namespace {
+
+json tabs_json(const std::vector<PageTab>& tabs) {
+    json out = json::array();
+    for (const PageTab& tab : tabs) {
+        json o = {{"id", tab.id}, {"name", tab.name}, {"data_version", tab.data_version}};
+        if (!tab.opens()) o["refusal"] = tab.refusal;
+        if (tab.original) o["original"] = true;
+        if (tab.unsaved) o["unsaved"] = true;
+        if (!tab.loss.empty()) o["loss"] = tab.loss;
+        out.push_back(std::move(o));
+    }
+    return out;
+}
+
+bool tabs_from(Reader& r, const json& value, const std::string& path, std::vector<PageTab>* out) {
+    if (!value.is_array()) return r.fail(path, "not an array");
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const std::string tp = path + "[" + std::to_string(i) + "]";
+        const json& x = value[i];
+        PageTab tab;
+        if (!x.is_object()) return r.fail(tp, "not an object");
+        if (!r.str(x, "id", tp, &tab.id) || !r.str(x, "name", tp, &tab.name) ||
+            !r.integer(x, "data_version", tp, &tab.data_version))
+            return false;
+        if ((x.contains("refusal") && !r.str(x, "refusal", tp, &tab.refusal)) ||
+            (x.contains("original") && !r.boolean(x, "original", tp, &tab.original)) ||
+            (x.contains("unsaved") && !r.boolean(x, "unsaved", tp, &tab.unsaved)) ||
+            (x.contains("loss") && !r.str(x, "loss", tp, &tab.loss)))
+            return false;
+        out->push_back(std::move(tab));
+    }
+    return true;
+}
+
+}  // namespace
+
 json page_snapshot_json(const PageSnapshot& s) {
     return page_snapshot_json(s, s.frame ? &*s.frame : nullptr, PageAudience::person);
 }
@@ -521,6 +558,12 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
               {"blueprint_version", s.blueprint_version},
               {"frame_version", s.frame_version},
               {"completed", s.completed}};
+    if (!s.tabs_version.empty()) o["tabs_version"] = s.tabs_version;
+    if (s.project) {
+        o["tabs"] = tabs_json(s.project->tabs);
+        o["workspace"] = s.project->workspace;
+        if (!s.project->allow_all.empty()) o["allow_all"] = s.project->allow_all;
+    }
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
     return o;
@@ -569,6 +612,13 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                         s.pieces.push_back(std::move(p));
                     }
             }
+        }
+        if (value.contains("tabs_version")) r.str(value, "tabs_version", path, &s.tabs_version);
+        if (const auto t = value.find("tabs"); r.why.empty() && t != value.end()) {
+            PageProject project;
+            if (tabs_from(r, *t, path + ".tabs", &project.tabs) && r.str(value, "workspace", path, &project.workspace) &&
+                (!value.contains("allow_all") || r.str(value, "allow_all", path, &project.allow_all)))
+                s.project = std::make_shared<const PageProject>(std::move(project));
         }
         if (const auto f = value.find("frame"); r.why.empty() && f != value.end() && !f->is_null()) {
             PageFrame frame;

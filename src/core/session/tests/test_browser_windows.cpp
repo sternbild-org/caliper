@@ -222,6 +222,76 @@ TEST_CASE("browser window: a viewer link has no window and reads what panel.data
     CHECK(own.frame->page_step == 1);
 }
 
+TEST_CASE("browser window: a window of the person gets the project and follows it") {
+    Browser b("browser-window-tabs");
+    const PageSnapshot bare = b.read({{"window", "w1"}, {"instrument", "loss"}});
+    CHECK_FALSE(bare.project);   // a session without the app has no bars
+    CHECK(bare.tabs_version.empty());
+
+    PageTab loss, scores, broken;
+    loss.id = "loss";
+    loss.name = "Loss";
+    loss.original = true;
+    loss.data_version = 3;
+    loss.loss = "2 snapshots lost on Loss";
+    scores.id = "scores";
+    scores.name = "Scores";
+    scores.unsaved = true;
+    broken.id = broken.name = "broken";
+    broken.refusal = "It does not load.";
+    PageProject project{{loss, scores, broken}, "class-separation", ""};
+    b.s->set_page_project(project);
+    const PageSnapshot page = b.read({{"window", "w1"}, {"instrument", "loss"}});
+    REQUIRE(page.project);
+    CHECK(*page.project == project);
+    CHECK_FALSE(page.tabs_version.empty());
+    CHECK(page.frame_version == bare.frame_version);   // the list is no part of the frame
+    // The same list is no new publication.
+    const auto frame = b.s->publish_frame();
+    b.s->set_page_project(project);
+    CHECK(b.s->publish_frame() == frame);
+    CHECK_FALSE(b.read({{"window", "w1"}, {"instrument", "loss"}, {"known_tabs", page.tabs_version}}).project);
+
+    const auto hold = [&](json known, CommandOrigin origin) {
+        known.update({{"instrument", "loss"}, {"follow", true}, {"known_frame", page.frame_version},
+                      {"known_blueprint", page.blueprint_version}});
+        const CommandResult held = b.request(std::move(known), origin);
+        REQUIRE(held.deferred);
+        Error error;
+        CHECK_FALSE(held.deferred->try_write(error));
+        return held;
+    };
+    const auto held = hold({{"window", "w1"}, {"known_tabs", page.tabs_version}}, CommandOrigin::ui);
+    const auto plain = hold(json::object(), CommandOrigin::ui);
+    const auto viewer = hold({{"known_tabs", "0"}}, CommandOrigin::viewer);
+    project.tabs[1].data_version = 1;
+    project.allow_all = "allow all for MCP clients";
+    b.s->set_page_project(project);
+    b.s->publish_frame();
+    REQUIRE(held.deferred->ready());
+    const PageSnapshotDecode next = page_snapshot_from_json(command_result_value(held));
+    REQUIRE_MESSAGE(next.ok(), next.why);
+    REQUIRE(next.snapshot.project);
+    CHECK(*next.snapshot.project == project);
+    CHECK(next.snapshot.tabs_version != page.tabs_version);
+    CHECK(next.snapshot.frame_version == page.frame_version);
+    CHECK_FALSE(next.snapshot.frame);
+    CHECK_FALSE(next.snapshot.blueprint_text);
+    // A window that states no version waits for its page.
+    CHECK_FALSE(plain.deferred->ready());
+    // The instruments of the project, its name and the permission of its agents are no part of a viewer link.
+    CHECK_FALSE(viewer.deferred->ready());
+    const json linked = command_result_value(b.request({{"instrument", "loss"}, {"known_tabs", "0"}}, CommandOrigin::viewer));
+    CHECK(linked["instrument"] == "loss");
+    for (const char* field : {"tabs", "tabs_version", "workspace", "allow_all"}) CHECK_FALSE(linked.contains(field));
+
+    // The version is of the content, thus an earlier list has its earlier version again.
+    project.tabs[1].data_version = 0;
+    project.allow_all.clear();
+    b.s->set_page_project(project);
+    CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).tabs_version == page.tabs_version);
+}
+
 TEST_CASE("browser window: two windows with one instrument share its state") {
     Browser b("browser-window-shared");
     b.read({{"window", "w1"}, {"instrument", "scores"}});

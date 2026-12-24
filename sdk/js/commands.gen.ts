@@ -2432,7 +2432,18 @@ export interface PageSnapshotArgs {
   known_frame?: string;
   follow?: boolean;
   known_completed?: number;
+  known_tabs?: string;
   cursor_step?: number | null;
+}
+
+export interface PageSnapshotResultTabsItem {
+  id: string;
+  name: string;
+  data_version: number;
+  refusal?: string;
+  original?: boolean;
+  unsaved?: boolean;
+  loss?: string;
 }
 
 export interface PageSnapshotResultBlueprintPiecesItem {
@@ -2473,6 +2484,10 @@ export interface PageSnapshotResult {
   blueprint_version: string;
   frame_version: string;
   completed: number;
+  tabs_version?: string;
+  tabs?: PageSnapshotResultTabsItem[];
+  workspace?: string;
+  allow_all?: string;
   blueprint?: PageSnapshotResultBlueprint;
   frame?: PageSnapshotResultFrame;
 }

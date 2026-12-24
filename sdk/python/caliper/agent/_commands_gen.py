@@ -2476,7 +2476,18 @@ class PageSnapshotArgs(TypedDict):
     known_frame: NotRequired[str]
     follow: NotRequired[bool]
     known_completed: NotRequired[int]
+    known_tabs: NotRequired[str]
     cursor_step: NotRequired[int | None]
+
+
+class PageSnapshotResultTabsItem(TypedDict):
+    id: str
+    name: str
+    data_version: int
+    refusal: NotRequired[str]
+    original: NotRequired[bool]
+    unsaved: NotRequired[bool]
+    loss: NotRequired[str]
 
 
 class PageSnapshotResultBlueprintPiecesItem(TypedDict):
@@ -2516,6 +2527,10 @@ class PageSnapshotResult(TypedDict):
     blueprint_version: str
     frame_version: str
     completed: int
+    tabs_version: NotRequired[str]
+    tabs: NotRequired[list[PageSnapshotResultTabsItem]]
+    workspace: NotRequired[str]
+    allow_all: NotRequired[str]
     blueprint: NotRequired[PageSnapshotResultBlueprint]
     frame: NotRequired[PageSnapshotResultFrame]
 
@@ -3110,9 +3125,9 @@ def history_list(*, limit: int | None = None) -> Request[HistoryListResult]:
     return Request("history.list", _args({}, {"limit": limit}, {}), "never", False)
 
 
-def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
+def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, known_tabs: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
     """Reads the instrument snapshot used by Caliper Web."""
-    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed}, {"cursor_step": cursor_step}), "never", False)
+    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed, "known_tabs": known_tabs}, {"cursor_step": cursor_step}), "never", False)
 
 
 def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: str | None = None) -> Request[SessionCloseResult]:
