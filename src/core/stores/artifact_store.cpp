@@ -109,7 +109,10 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
     // a temp name + rename so a crash mid-write can't leave a half blob
     // claiming a valid digest (same atomic recipe as the MNIST cache).
     fs::path blob = impl_->blob_dir / digest;
-    if (!fs::exists(blob)) {
+    std::error_code ec;
+    const bool present = fs::exists(blob, ec);
+    if (ec) return false;
+    if (!present) {
         fs::path tmp = blob;
         tmp += ".tmp";
         {
@@ -118,12 +121,10 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
             out.write(static_cast<const char*>(bytes),
                       static_cast<std::streamsize>(len));
             if (!out) {
-                std::error_code ec;
                 fs::remove(tmp, ec);
                 return false;
             }
         }
-        std::error_code ec;
         fs::rename(tmp, blob, ec);
         if (ec) {
             fs::remove(tmp, ec);
@@ -149,7 +150,8 @@ std::string ArtifactStore::path_of(const std::string& digest_or_name) {
     std::string digest = impl_->resolve(digest_or_name);
     if (digest.empty()) return {};
     fs::path blob = impl_->blob_dir / digest;
-    if (!fs::exists(blob)) return {};  // index row without blob = corrupt; inert
+    std::error_code ec;
+    if (!fs::exists(blob, ec)) return {};
     impl_->last_path = blob.string();
     return impl_->last_path;
 }
@@ -157,7 +159,8 @@ std::string ArtifactStore::path_of(const std::string& digest_or_name) {
 bool ArtifactStore::exists(const std::string& digest_or_name) {
     std::lock_guard<std::mutex> lk(impl_->mu);
     std::string digest = impl_->resolve(digest_or_name);
-    return !digest.empty() && fs::exists(impl_->blob_dir / digest);
+    std::error_code ec;
+    return !digest.empty() && fs::exists(impl_->blob_dir / digest, ec);
 }
 
 std::vector<std::string> ArtifactStore::by_run(uint64_t run) {

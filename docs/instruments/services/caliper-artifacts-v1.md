@@ -22,7 +22,7 @@ The digest is a pure function of the bytes, so identical bytes always land at th
 
 **Run Lineage.** The `run` argument links a blob to the `caliper.metrics.v1` run that produced it. The value `run = 0` means the blob is unlinked, for example a standalone export. Caliper App can list the artifacts of a run with its `by_run` query, so a checkpoint always knows which run made it.
 
-**Unknown Values.** An unknown digest or name returns `false` or `nullptr`. No exception crosses the C boundary. If the store fails to open at start-up, Caliper App still vends the service, but every call does nothing. Then `put` returns `false`, `path_of` returns `nullptr`, and `exists` returns `false`. The instrument degrades and does not crash.
+**File Errors.** Caliper App supplies the service even if the store fails to open. If the store cannot open or check a file, `put` returns `false`, `path_of` returns `nullptr`, and `exists` returns `false`. No exception crosses the C boundary. For an unknown digest or name, `path_of` returns `nullptr` and `exists` returns `false`.
 
 ### Threading and String Lifetime
 
