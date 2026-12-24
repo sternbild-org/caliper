@@ -191,7 +191,6 @@ public:
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;
         std::ostream* err = nullptr;
     };
-    static constexpr double kKeepDecided = 2.0;    // seconds a decided card stays, with its outcome
 
     ApprovalCards();
     explicit ApprovalCards(Hooks hooks);
@@ -215,11 +214,10 @@ public:
 
 private:
     void read_pending(ApprovalSource& s, double now);
-    void settle(ApprovalSource& s, ApprovalCard& card, double now);
     void apply_decisions();
     bool decide(const std::string& id, bool approve);
     bool decide_rule(const std::string& id, bool saved);
-    void line(const ApprovalCard& card, const std::string& detail);
+    void line(const ApprovalCard& card, const std::string& detail) override;
 
     Hooks hooks_;
     caliper_builder::Session* session_ = nullptr;

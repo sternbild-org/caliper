@@ -17,8 +17,11 @@
 #include <core/commands/command.h>
 #include <core/session/approval_card.h>
 
+#include <cstddef>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +66,8 @@ std::vector<std::string> wrap_card_text(const std::string& text, float max_width
 // gives false when the card is not waiting, and allow_always() also when the card offers no rule.
 class ApprovalCardList {
 public:
+    static constexpr double kKeepDecided = 2.0;   // seconds a decided card stays, with its outcome
+
     virtual ~ApprovalCardList() = default;
     virtual bool approve(const std::string& id) = 0;
     virtual bool deny(const std::string& id) = 0;
@@ -81,8 +86,28 @@ public:
     const ApprovalCard* card_for_panel(const std::string& panel_id) const;
 
 protected:
+    // The approvals of a session at one time.
+    struct Approvals {
+        std::vector<std::string> waiting;   // their IDs, oldest first
+        std::function<ApprovalCard(std::size_t index)> card;   // the card of waiting[index]
+        // How an approval that waits no longer ended, null when the session withdrew it.
+        std::function<std::optional<caliper_builder::CommandResult>(const std::string& id)> outcome;
+    };
+    // Adds a card for each new approval, and gives each card that waits no longer its outcome.
+    void update(const Approvals& approvals, double now);
+    // The outcome of a card from the answer of its command, null when the session withdrew the approval.
+    void settle(ApprovalCard& card, const std::optional<caliper_builder::CommandResult>& result, double now);
+    // The decision on a card did not count, thus the card waits again and says why.
+    void decision_refused(const std::string& id, const std::string& why);
+    // Drops each decided card that the person had the time to see. A refused card stays (close_refused()).
+    void drop_decided(double now);
     // Takes a card that waits. The refused cards go, because the person has a new card to read.
     void add(ApprovalCard card);
+    // What happened to a card, for a log.
+    virtual void line(const ApprovalCard& card, const std::string& detail) {
+        (void)card;
+        (void)detail;
+    }
 
     std::vector<ApprovalCard> cards_;
 };
@@ -214,6 +239,9 @@ public:
     // How many waiting cards the strip drew at its full height in its last
     // frame: 0 while it is closed, still opening or growing.
     int shown_waiting() const;
+    // The places of the cards that the last draw showed, "approval:<id>", and of the buttons of a waiting one,
+    // "approval:<id>:approve", ":deny" and ":details", in the window.
+    const std::map<std::string, WidgetRect>& items() const;
 
     struct Impl;
 

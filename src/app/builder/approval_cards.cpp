@@ -25,7 +25,6 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <set>
 #include <string>
 #include "app/shell/stderr_line.h"
 #include <sstream>
@@ -146,50 +145,39 @@ void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
     if (!busy && s->changed()) read_pending(*s, now);
     // A failed save leaves the approval open and produces no approval event.
     // The decision can be made again once its refusal arrives.
-    for (auto& c : cards_) {
-        if (busy || c.state != ApprovalState::deciding) continue;
-        auto it = decisions_made_.find(c.id);
-        if (it != decisions_made_.end() && it->second.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
-            const auto result = it->second.get();
-            decisions_made_.erase(it);
-            if (result.ok) continue;
-            c.state = ApprovalState::waiting;
-            // The card still waits for the person, thus it states why the click had no effect.
-            const std::string why = result.error.code + ": " + result.error.message;
-            if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
+    for (auto it = decisions_made_.begin(); !busy && it != decisions_made_.end();) {
+        const ApprovalCard* card = find(it->first);
+        if (!card || card->state != ApprovalState::deciding ||
+            it->second.wait_for(std::chrono::seconds::zero()) != std::future_status::ready) {
+            ++it;
+            continue;
         }
+        const auto result = it->second.get();
+        // The card still waits for the person, thus it states why the click had no effect.
+        if (!result.ok) decision_refused(it->first, result.error.code + ": " + result.error.message);
+        it = decisions_made_.erase(it);
     }
     apply_decisions();
-    cards_.erase(std::remove_if(cards_.begin(), cards_.end(),
-                                [&](const ApprovalCard& c) {
-                                    return c.state != ApprovalState::waiting && c.state != ApprovalState::deciding &&
-                                           !c.refused() && now - c.decided_at >= kKeepDecided;
-                                }),
-                 cards_.end());
+    drop_decided(now);
 }
 
 void ApprovalCards::read_pending(ApprovalSource& s, double now) {
     const std::vector<cb::PendingApproval> pending = s.pending();
-    std::set<std::string> ids;
-    bool changed = false;
-    for (const cb::PendingApproval& p : pending) {
-        ids.insert(p.approval);
-        if (find(p.approval)) continue;
-        add(s.card(p));
-        line(cards_.back(), "waiting");
-        changed = true;
-    }
-    for (ApprovalCard& c : cards_) {
-        if ((c.state == ApprovalState::waiting || c.state == ApprovalState::deciding) && !ids.count(c.id)) {
-            settle(s, c, now);
-            changed = true;
+    Approvals approvals;
+    for (const cb::PendingApproval& p : pending) approvals.waiting.push_back(p.approval);
+    approvals.card = [&](std::size_t i) { return s.card(pending[i]); };
+    approvals.outcome = [&](const std::string& id) {
+        std::optional<cb::CommandResult> r;
+        if (const auto it = decisions_made_.find(id); it != decisions_made_.end()) {
+            if (it->second.valid() && it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                r = it->second.get();
+                if (r->error.code == caliper_codes::kCommandUnknownApproval) r.reset();
+            }
+            decisions_made_.erase(it);
         }
-    }
-    // The waiting cards first, oldest first, then the decided ones.
-    if (changed)
-        std::stable_partition(cards_.begin(), cards_.end(), [](const ApprovalCard& c) {
-            return c.state == ApprovalState::waiting || c.state == ApprovalState::deciding;
-        });
+        return r ? r : s.outcome(id);
+    };
+    update(approvals, now);
 }
 
 ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
@@ -271,51 +259,6 @@ std::future<cb::CommandResult> SessionApprovals::allow_always(
             recorded(error);
             return error;
         }, card.id);
-}
-
-void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
-    std::optional<cb::CommandResult> r;
-    if (const auto it = decisions_made_.find(c.id); it != decisions_made_.end()) {
-        if (it->second.valid() && it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            r = it->second.get();
-            if (r->error.code == caliper_codes::kCommandUnknownApproval) r.reset();
-        }
-        decisions_made_.erase(it);
-    }
-    if (!r) r = s.outcome(c.id);
-    std::string detail;
-    if (r && r->error.code == caliper_codes::kCommandNeedsApproval && !r->approval.empty() && r->approval != c.id) {
-        // What the card showed changed while it waited, so the approval is
-        // void and the command waits again on a new card, for the new
-        // content, which the pending approvals already list: this card goes
-        // at once, as no outcome.
-        c.state = ApprovalState::withdrawn;
-        c.decided_at = now - kKeepDecided;
-        line(c, "reissued as " + r->approval);
-        return;
-    }
-    if (!r) {
-        c.state = ApprovalState::withdrawn;
-        detail = "withdrawn";
-    } else if (r->ok) {
-        c.state = ApprovalState::approved;
-        detail = "approved";
-    } else if (r->error.code == caliper_codes::kCommandDenied) {
-        c.state = ApprovalState::denied;
-        detail = "denied";
-    } else if (r->error.code == caliper_codes::kCommandCancelled || r->error.code == caliper_codes::kCommandShutdown) {
-        c.state = ApprovalState::withdrawn;
-        detail = "cancelled";
-    } else {
-        // Approved, and then the command failed, such as an edit whose change
-        // is no longer the one shown.
-        c.state = r->error.code == caliper_codes::kHistoryConflict ? ApprovalState::conflict : ApprovalState::failed;
-        c.error = r->error.code;
-        c.message = r->error.message;
-        detail = r->error.code;
-    }
-    c.decided_at = now;
-    line(c, detail);
 }
 
 bool ApprovalCards::decide(const std::string& id, bool approve) {

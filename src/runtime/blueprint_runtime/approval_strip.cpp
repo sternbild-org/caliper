@@ -2,6 +2,7 @@
 // layout as plain rectangles, and the strip and the panel mark drawn with ImGui.
 #include "runtime/blueprint_runtime/approval_strip.h"
 
+#include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/diff_card.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -124,6 +125,81 @@ void ApprovalCardList::add(ApprovalCard card) {
     cards_.erase(std::remove_if(cards_.begin(), cards_.end(), [](const ApprovalCard& c) { return c.refused(); }),
                  cards_.end());
     cards_.push_back(std::move(card));
+}
+
+void ApprovalCardList::update(const Approvals& approvals, double now) {
+    bool changed = false;
+    for (std::size_t i = 0; i < approvals.waiting.size(); ++i) {
+        if (find(approvals.waiting[i])) continue;
+        add(approvals.card(i));
+        line(cards_.back(), "waiting");
+        changed = true;
+    }
+    for (ApprovalCard& c : cards_) {
+        if ((c.state != ApprovalState::waiting && c.state != ApprovalState::deciding) ||
+            std::find(approvals.waiting.begin(), approvals.waiting.end(), c.id) != approvals.waiting.end())
+            continue;
+        settle(c, approvals.outcome(c.id), now);
+        changed = true;
+    }
+    // The waiting cards first, oldest first, then the decided ones.
+    if (changed)
+        std::stable_partition(cards_.begin(), cards_.end(), [](const ApprovalCard& c) {
+            return c.state == ApprovalState::waiting || c.state == ApprovalState::deciding;
+        });
+}
+
+void ApprovalCardList::settle(ApprovalCard& c, const std::optional<caliper_builder::CommandResult>& r, double now) {
+    std::string detail;
+    if (r && r->error.code == caliper_codes::kCommandNeedsApproval && !r->approval.empty() && r->approval != c.id) {
+        // What the card showed changed while it waited, so the approval is
+        // void and the command waits again on a new card, for the new
+        // content, which the pending approvals already list: this card goes
+        // at once, as no outcome.
+        c.state = ApprovalState::withdrawn;
+        c.decided_at = now - kKeepDecided;
+        line(c, "reissued as " + r->approval);
+        return;
+    }
+    if (!r) {
+        c.state = ApprovalState::withdrawn;
+        detail = "withdrawn";
+    } else if (r->ok) {
+        c.state = ApprovalState::approved;
+        detail = "approved";
+    } else if (r->error.code == caliper_codes::kCommandDenied) {
+        c.state = ApprovalState::denied;
+        detail = "denied";
+    } else if (r->error.code == caliper_codes::kCommandCancelled || r->error.code == caliper_codes::kCommandShutdown) {
+        c.state = ApprovalState::withdrawn;
+        detail = "cancelled";
+    } else {
+        // Approved, and then the command failed, such as an edit whose change
+        // is no longer the one shown.
+        c.state = r->error.code == caliper_codes::kHistoryConflict ? ApprovalState::conflict : ApprovalState::failed;
+        c.error = r->error.code;
+        c.message = r->error.message;
+        detail = r->error.code;
+    }
+    c.decided_at = now;
+    line(c, detail);
+}
+
+void ApprovalCardList::decision_refused(const std::string& id, const std::string& why) {
+    for (ApprovalCard& c : cards_) {
+        if (c.id != id || c.state != ApprovalState::deciding) continue;
+        c.state = ApprovalState::waiting;
+        if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
+    }
+}
+
+void ApprovalCardList::drop_decided(double now) {
+    cards_.erase(std::remove_if(cards_.begin(), cards_.end(),
+                                [&](const ApprovalCard& c) {
+                                    return c.state != ApprovalState::waiting && c.state != ApprovalState::deciding &&
+                                           !c.refused() && now - c.decided_at >= kKeepDecided;
+                                }),
+                 cards_.end());
 }
 
 void ApprovalCardList::close_refused(const std::string& id) {
@@ -564,6 +640,7 @@ struct ApprovalStrip::Impl {
     std::string pointed;          // the card the side chat points at, until pointed_until
     double pointed_until = 0.0;
     int drawn_waiting = 0;   // the waiting cards of the last frame's strip at its full height (shown_waiting())
+    std::map<std::string, WidgetRect> items;   // of the last frame's strip (items())
 
     void draw_card(const BlueprintLook& L, ImDrawList* dl, ImVec2 o, const ApprovalCard& c, const ApprovalCardLayout& cl);
     void draw_diff_popup(const BlueprintLook& L, const ImRect& card, float strip_top);
@@ -855,6 +932,7 @@ void ApprovalStrip::draw() {
         ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
         for (const std::string& id : im.refused) im.cards.close_refused(id);
     im.refused.clear();
+    im.items.clear();
     if (!im.presence.open() || im.cards.cards().empty()) {
         im.height.update(im.now, false, 0.0f);
         return;
@@ -909,6 +987,13 @@ void ApprovalStrip::draw() {
         ImRect diff_card;
         for (size_t i = 0; i < lay.cards.size() && i < cards.size(); ++i) {
             if (cards[i].refused()) im.refused.push_back(cards[i].id);
+            const auto place = [&](const char* part, const WidgetRect& r) {
+                if (!r.empty()) im.items["approval:" + cards[i].id + part] = {o.x + r.x, o.y + r.y, r.w, r.h};
+            };
+            place("", lay.cards[i].card);
+            place(":approve", lay.cards[i].approve);
+            place(":deny", lay.cards[i].deny);
+            place(":details", lay.cards[i].diff);
             im.draw_card(L, dl, o, cards[i], lay.cards[i]);
             if (cards[i].id == im.diff_open) diff_card = rr(lay.cards[i].card, o);
         }
@@ -929,6 +1014,8 @@ void ApprovalStrip::draw() {
 }
 
 int ApprovalStrip::shown_waiting() const { return impl_->drawn_waiting; }
+
+const std::map<std::string, WidgetRect>& ApprovalStrip::items() const { return impl_->items; }
 
 void ApprovalStrip::point_to(const std::string& approval_id) {
     impl_->pointed = approval_id;
