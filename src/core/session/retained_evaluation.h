@@ -39,6 +39,14 @@ struct AcceptedEvaluations {
     // the newest retained step after Clear or an unstamped result.
     using Live = std::shared_ptr<const Selection>;
     std::weak_ptr<const Selection> live{};
+    // The controller claimed the sources and showed no pair, for example after Clear. The controller ends when
+    // another instrument opens or a new model connects. Without this fact, a reader then takes the newest packet
+    // of the model, which can be the removed drawing.
+    bool shows_none = false;
+    void show(const Live& current) {
+        live = current;
+        shows_none = current && !current->pair;
+    }
 
     bool claim(StepHistorySource& history, const std::string& run, const Live& current);
     void accept(StepHistorySource& history, const std::string& run, Record record,

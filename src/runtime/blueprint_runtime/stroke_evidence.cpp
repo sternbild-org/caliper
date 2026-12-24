@@ -420,11 +420,11 @@ Controller::Controller(Bindings group, History::Submit submit, std::optional<Ink
 
 void Controller::adopt(std::optional<Ink> ink) {
     if (!ink) return;
-    pixels_ = std::move(ink->pixels);
+    pixels_ = ink->pixels;
     has_ink_ = std::any_of(pixels_.begin(), pixels_.end(), [](float v) { return v > 0; });
     square_ = ink->square;
     revision_ = 1;
-    restored_ = std::move(ink->result);
+    restored_ = std::move(ink);
 }
 
 Controller::~Controller() {
@@ -433,23 +433,26 @@ Controller::~Controller() {
 
 std::optional<Ink> Controller::ink() const {
     if (!bindings.combined || !revision_) return {};
-    if (restored_) return Ink{pixels_, square_, *restored_};   // no draw read it yet
-    return Ink{pixels_, square_, ink_answered() ? live_->full->id : std::string{}};
+    if (restored_) return restored_;   // no draw read it yet
+    const bool answered = ink_answered();
+    return Ink{pixels_, square_, answered ? live_->full->id : std::string{}, live_ && !answered};
 }
 
 void Controller::restore(cb::DataSources* sources) {
     if (!restored_) return;
-    const auto result = *std::exchange(restored_, std::nullopt);
+    const auto ink = *std::exchange(restored_, std::nullopt);
     history_.refresh(bindings, sources);
     // A cleared pad shows no earlier result at the live cursor.
     if (!has_ink_) return;
     live_ = history_.at(std::numeric_limits<std::int64_t>::max());
-    if (live_ && live_->full->id == result) {
+    if (live_ && live_->full->id == ink.result) {
         live_revision_ = revision_;
         scored_latest_ = live_->full->step;
         return;
     }
-    // Another run has no result of this drawing. In the same run, the newest result belongs to an earlier edit.
+    // Another run has no result of this drawing. In the same run, the newest result belongs to an earlier edit, or
+    // to a drawing that the person removed.
+    if (!ink.earlier) live_.reset();
     need_full_ = true;
     previous_ = bool(live_);
 }

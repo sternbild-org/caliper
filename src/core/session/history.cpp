@@ -1250,10 +1250,11 @@ bool AcceptedEvaluations::claim(StepHistorySource& history, const std::string& r
     if (!ring || !ring->raw_view) return false;
     if (ring->accepted) {
         if (ring->accepted->full.catalog != full.catalog) return false;
-        ring->accepted->live = current;
+        ring->accepted->show(current);
         return true;
     }
-    ring->accepted = AcceptedEvaluations{full, scores, std::move(records), current};
+    ring->accepted = AcceptedEvaluations{full, scores, std::move(records)};
+    ring->accepted->show(current);
     h.update_pairs();
     return true;
 }
@@ -1268,7 +1269,7 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
     if (h.run != run || ring == h.rings.end()) return;
     auto& list = ring->second.accepted;
     if (!list || list->full.catalog != full.catalog) return;
-    list->live = current;
+    list->show(current);
     if (!stamped || record.full_step < 0) return;
     if (record.combined()) {
         // The receiver leaves this frame with the watch. Commit the raw
@@ -1325,7 +1326,8 @@ std::optional<AcceptedEvaluations::Selection> AcceptedEvaluations::select(
     if (!list) return {};
     if (!cursor) {
         if (auto current = list->live.lock()) return *current;
-        return {};
+        if (!list->shows_none) return {};
+        return Selection{list->full.catalog, list->scores.catalog, {}};
     }
     Selection selected{list->full.catalog, list->scores.catalog, {}};
     if (const auto* record = list->at(*cursor)) selected.pair = *record;

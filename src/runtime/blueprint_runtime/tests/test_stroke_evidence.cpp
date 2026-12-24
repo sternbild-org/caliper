@@ -1930,6 +1930,49 @@ TEST_CASE("Live Stroke Evidence follows the run on a session page") {
             CHECK(stroke().at("request_full") == false);
         }
     }
+    SUBCASE("panel.data gives no result of a cleared drawing") {
+        const auto results = [&] {
+            const auto answer = exemplar_test::invoke_ok(session, "panel.data", {{"panel", pad}});
+            std::set<std::string> ids;
+            for (const auto& source : answer.at("data").at("bound_sources"))
+                if (source.contains("evaluation_id")) ids.insert(source.at("evaluation_id"));
+            return ids;
+        };
+        // The catalog serves the newest packet of the model, as after its arrival.
+        catalog->restore();
+        draw();
+        REQUIRE(results() == std::set{id('a')});
+        Pen::edit(*pen, input(), 'a', 0, "clear", 0);
+        pen->accept_input(false);
+        draw();
+        CHECK(results().empty());
+        SUBCASE("in the same window") {}
+        SUBCASE("after Build opened and closed") {
+            for (const bool open : {true, false}) {
+                building = open;
+                pen = draw();
+                REQUIRE(pen);
+                CHECK(results().empty());
+            }
+        }
+        SUBCASE("after another instrument was open") {
+            runtime.set_blueprint({});
+            CHECK(results().empty());
+            runtime.set_blueprint(document->resolved);
+            pen = draw();
+            REQUIRE(pen);
+            CHECK(results().empty());
+        }
+        SUBCASE("after a new model connected") {
+            run.session = "session/10";
+            pen = draw();
+            REQUIRE(pen);
+            CHECK(results().empty());
+        }
+        // The history keeps the result for its step.
+        exemplar_test::invoke_ok(session, "cursor.set", {{"step", 5}, {"live", false}});
+        CHECK(results() == std::set{id('a')});
+    }
     SUBCASE("The model ends") {
         catalog->connect_evaluations(next, history.run());
         run.now.step = 400;
@@ -2348,6 +2391,20 @@ TEST_CASE_TEMPLATE("Live Stroke Evidence gives the ink of a closed controller to
         p.reopen(ink);
         CHECK(p.control->pixels().front() == .5f);
         CHECK(p.control->updating());
+        CHECK(p.asks());
+    }
+    SUBCASE("New ink after a clear shows no result of the removed drawing") {
+        p.edit('b', 0, "clear", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.edit('c', .5f, "stamp", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.reopen(p.control->ink());
+        CHECK(p.control->pixels().front() == .5f);
+        CHECK(p.shown(p.group.evidence).empty());
         CHECK(p.asks());
     }
     SUBCASE("A cleared pad stays clear") {
