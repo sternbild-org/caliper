@@ -1290,7 +1290,7 @@ inline constexpr CommandRow kCommandRows[] = {
      false, false, true, true, false, false, CommandEffect::read, JobUse::never, ResourceClaims{}},
     {"panel.data",
      "Reads the resolved plot, table, scene, or UI data of one blueprint panel.",
-     "Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.",
+     "Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint, the catalog or the state of the run change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.",
      {k29_args, 1}, {k29_result, 1}, {}, {k29_examples, 1},
      false, false, true, true, false, false, CommandEffect::read, JobUse::never, ResourceClaims{}},
     {"layout.place",
