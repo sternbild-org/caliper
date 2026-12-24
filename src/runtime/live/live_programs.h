@@ -1438,9 +1438,10 @@ private:
             now.identity = c.identity;
             if (!c.want) continue;
             set_script_id(c, &*c.want);
-            // The same program keeps its title and its panel too, thus it does not start again when an
+            // The same message keeps its title and its panel too, thus the program does not start again when an
             // instrument that shares it closes.
-            if (const auto old = before.find(name); old != before.end() && old->second.sent && old->second.identity == c.identity) {
+            now.message = message_of(*c.want);
+            if (const auto old = before.find(name); old != before.end() && old->second.message == now.message) {
                 c.want->declaration = old->second.declaration;
                 c.want->panel = old->second.panel;
             }
@@ -1461,6 +1462,7 @@ private:
     // A program in the script.
     struct Running {
         std::string identity;
+        std::string message;                 // message_of() with the IDs of the script
         bool sent = false;                   // false for an operator that waits for the shape of its input
         caliper_net::Json declaration;
         std::string panel;
