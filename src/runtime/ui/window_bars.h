@@ -49,8 +49,7 @@ struct TabRowRequest {
 };
 
 // One tab for each instrument, as the tab rows of VS Code, JetBrains and Chrome. The row keeps the selection that ImGui
-// shows equal to the current tab, and the data that its window showed of each instrument. A dot marks a tab whose data
-// is newer. The first draw of a tab takes its data as shown, thus only a later arrival gives a dot.
+// shows equal to the current tab.
 class TabRow {
 public:
     TabRowRequest draw(const TabRowInput& input, BarItems& items);
@@ -63,7 +62,6 @@ public:
 
 private:
     std::map<std::string, std::string> marks_;
-    std::map<std::string, std::uint64_t> shown_data_;   // PageTab::data_version, by instrument
     std::vector<std::string> last_ids_;
     std::string last_current_, hovered_item_;
     bool layout_pending_ = false;

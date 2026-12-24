@@ -158,7 +158,7 @@ TEST_CASE("tab row: a tab shows its marks and has room for them") {
     const float plain = width("b");
     CHECK(row.marks("a").empty());
     tabs[0].original = tabs[0].unsaved = true;
-    tabs[1].data_version = 1;
+    tabs[1].unread = true;
     const float unread = width("b");
     CHECK(unread > plain);
     CHECK(row.marks("a") == "Original \xc2\xb7 unsaved");
@@ -167,51 +167,8 @@ TEST_CASE("tab row: a tab shows its marks and has room for them") {
     CHECK(width("b") > unread);
     // The current tab shows no dot, because its data is on the page.
     const float shown = width("a");
-    tabs[0].data_version = 1;
+    tabs[0].unread = true;
     CHECK(width("a") == shown);
-}
-
-TEST_CASE("tab row: a dot marks the data that this window did not show") {
-    BarsUi ui;
-    TabRow row;
-    std::vector<PageTab> tabs = {tab("b", "Digit Occlusion"), tab("a", "Class Separation")};
-    std::string current = "a";
-    const auto width = [&] {
-        const auto draw = [&] { return row.draw({tabs, current}, ui.items); };
-        ui.frame(draw);
-        do ui.frame(draw); while (row.layout_pending());
-        return ui.items.at("tab:b").GetWidth();
-    };
-    // The window opens in the middle of a run: the data that came before gives no dot.
-    tabs[0].data_version = 5;
-    const float plain = width();
-    const auto dot = [&](std::uint64_t version) {
-        tabs[0].data_version = version;
-        return width() > plain;
-    };
-    CHECK(dot(6));
-    CHECK(dot(6));
-
-    // The dot goes when this window shows the instrument, and only later data brings it back.
-    current = "b";
-    CHECK_FALSE(dot(6));
-    CHECK_FALSE(dot(8));
-    current = "a";
-    CHECK_FALSE(dot(8));
-    CHECK(dot(9));
-
-    // A new run counts from the start.
-    CHECK_FALSE(dot(0));
-    CHECK(dot(1));
-
-    // A new tab in the row changes nothing for the others.
-    tabs.push_back(tab("c", "Training Steps"));
-    CHECK(dot(1));
-    current = "b";
-    CHECK_FALSE(dot(1));
-    current = "a";
-    tabs.pop_back();
-    CHECK_FALSE(dot(1));
 }
 
 TEST_CASE("tab list: a window without an instrument takes the first one that opens") {

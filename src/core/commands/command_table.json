@@ -25393,11 +25393,6 @@
             "items": {
               "additionalProperties": false,
               "properties": {
-                "data_version": {
-                  "description": "It grows with each arrival for a live source of the instrument, and starts again with a new run. A window marks a tab that has a larger number than the data that the window showed.",
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "id": {
                   "description": "The ID of the saved instrument.",
                   "type": "string"
@@ -25418,6 +25413,10 @@
                   "description": "Why the instrument does not open. It is absent for one that opens.",
                   "type": "string"
                 },
+                "unread": {
+                  "description": "True while its live sources have data that the app window did not show yet. Each window marks the tab with a dot.",
+                  "type": "boolean"
+                },
                 "unsaved": {
                   "description": "True while the instrument has unsaved changes.",
                   "type": "boolean"
@@ -25425,8 +25424,7 @@
               },
               "required": [
                 "id",
-                "name",
-                "data_version"
+                "name"
               ],
               "type": "object"
             },

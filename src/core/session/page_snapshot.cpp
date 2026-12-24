@@ -533,12 +533,13 @@ namespace {
 json tabs_json(const std::vector<PageTab>& tabs) {
     json out = json::array();
     for (const PageTab& tab : tabs) {
-        json o = {{"id", tab.id}, {"name", tab.name}, {"data_version", tab.data_version}};
+        json o = {{"id", tab.id}, {"name", tab.name}};
         if (!tab.opens()) o["refusal"] = tab.refusal;
         if (tab.original) o["original"] = true;
         if (tab.unsaved) o["unsaved"] = true;
         if (!tab.loss.empty()) o["loss"] = tab.loss;
         out.push_back(std::move(o));
+        if (tab.unread) o["unread"] = true;
     }
     return out;
 }
@@ -550,14 +551,13 @@ bool tabs_from(Reader& r, const json& value, const std::string& path, std::vecto
         const json& x = value[i];
         PageTab tab;
         if (!x.is_object()) return r.fail(tp, "not an object");
-        if (!r.str(x, "id", tp, &tab.id) || !r.str(x, "name", tp, &tab.name) ||
-            !r.integer(x, "data_version", tp, &tab.data_version))
-            return false;
+        if (!r.str(x, "id", tp, &tab.id) || !r.str(x, "name", tp, &tab.name)) return false;
         if ((x.contains("refusal") && !r.str(x, "refusal", tp, &tab.refusal)) ||
             (x.contains("original") && !r.boolean(x, "original", tp, &tab.original)) ||
             (x.contains("unsaved") && !r.boolean(x, "unsaved", tp, &tab.unsaved)) ||
             (x.contains("loss") && !r.str(x, "loss", tp, &tab.loss)))
             return false;
+            (x.contains("unread") && !r.boolean(x, "unread", tp, &tab.unread)) ||
         out->push_back(std::move(tab));
     }
     return true;

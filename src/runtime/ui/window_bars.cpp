@@ -105,7 +105,6 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
     // and Xcode show a single editor tab, thus the plus is always at hand.
     if (in.tabs.empty()) {
         last_ids_.clear();
-        shown_data_.clear();
         return {};
     }
     TabRowRequest request;
@@ -132,12 +131,7 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
             auto* bar = ImGui::GetCurrentContext()->CurrentTabBar;
             while (!bar->Tabs.empty()) ImGui::TabBarRemoveTab(bar, bar->Tabs.back().ID);
             last_ids_.clear();
-            std::map<std::string, std::uint64_t> shown_data;
-            for (const auto& tab : in.tabs) {
-                last_ids_.push_back(tab.id);
-                if (const auto it = shown_data_.find(tab.id); it != shown_data_.end()) shown_data.insert(*it);
-            }
-            shown_data_ = std::move(shown_data);
+            for (const auto& tab : in.tabs) last_ids_.push_back(tab.id);
         }
         for (const auto& tab : in.tabs) {
             const bool selected = tab.id == in.current;
@@ -145,10 +139,8 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
             std::string marks = tab.original ? "Original" : "";
             if (tab.unsaved) marks += marks.empty() ? "unsaved" : " \xc2\xb7 unsaved";
             marks_[tab.id] = marks;
-            // A lower version belongs to a new run.
-            std::uint64_t& shown_data = shown_data_.try_emplace(tab.id, tab.data_version).first->second;
-            if (selected || tab.data_version < shown_data) shown_data = tab.data_version;
-            const TabMarks shown{tab.data_version > shown_data, !tab.loss.empty()};
+            // The data of the current tab is on the page, also in the browser while the app window shows Home.
+            const TabMarks shown{tab.unread && !selected, !tab.loss.empty()};
             // The marks draw over spaces after the name. ImGui measures the name with them.
             const std::string label = tab.name + (shown.unread && shown.loss ? "     " : shown.any() ? "   " : "") +
                                       "###project-tab-" + tab.id;

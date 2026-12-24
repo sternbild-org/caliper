@@ -5,6 +5,8 @@
 #include "app/pages/landing_screen.h"
 #include "runtime/ui/window_bars.h"
 
+#include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -19,7 +21,8 @@ public:
     void refresh(const InstrumentLoader& loader, const BuiltInDemo* demo);
     // Reads the marks of this frame. `rows` has the saved instruments (original, read-only), null while they load.
     // `unsaved` is the open instrument when it has unsaved changes, the only one that can have them, else "".
-    void mark(const LandingScreen::SavedRows* rows, const std::string& unsaved);
+    // `shown` is the instrument whose page the app window draws, null while it draws another page, such as Home.
+    void mark(const LandingScreen::SavedRows* rows, const std::string& unsaved, const std::string* shown);
     // The list that the session publishes (Session::set_page_project), as the row of this window shows it.
     const std::vector<caliper_builder::PageTab>& list() const { return tabs_; }
     // The row, when the project has an instrument.
@@ -42,6 +45,10 @@ public:
 private:
     std::vector<caliper_builder::PageTab> tabs_;
     std::set<std::string> read_only_;
+    // The data that the app window showed of each instrument (TabActivity::data_version). Each window marks a tab with
+    // newer data, thus a browser page that opens later has the same dots. The first page of the project takes the data of
+    // each tab as shown, thus only a later arrival gives a dot.
+    std::map<std::string, std::uint64_t> shown_data_;
     caliper_ui::TabRow row_;
     bool refreshed_ = false;
 };

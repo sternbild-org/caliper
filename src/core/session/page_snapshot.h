@@ -16,7 +16,7 @@
 // words (PageProject), with one version for all of them.
 //
 //   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
-//    "tabs"?: [{"id", "name", "data_version", "refusal"?, "original"?, "unsaved"?, "loss"?}], "workspace"?, "allow_all"?,
+//    "tabs"?: [{"id", "name", "refusal"?, "original"?, "unsaved"?, "unread"?, "loss"?}], "workspace"?, "allow_all"?,
 //    "device"?, "link"?: {"text", "note"?, "tone"}, "agent"?: {"text", "note"?, "tone"},
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},

@@ -22,8 +22,8 @@ struct SourceLossReport {
     std::optional<std::uint32_t> subscription;
 };
 
-// What the live sources of one instrument brought in the present run. Each window decides from data_version which data
-// it did not show yet (caliper_ui::TabRow).
+// What the live sources of one instrument brought in the present run. ProjectTabs keeps the version of the data that the
+// app window showed.
 struct TabActivity {
     std::uint64_t data_version = 0;   // the arrivals after the first look at each source
     std::uint64_t lost_events = 0;

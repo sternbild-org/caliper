@@ -681,7 +681,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         } else {
             g_replacement = make_page(accepted.core, accepted.instrument, accepted.person);
             g_replacement->connection = accepted.connection;
-            g_replacement->tab_row = accepted.tab_row;   // the row of the window, with the data that it showed
+            g_replacement->tab_row = accepted.tab_row;   // ImGui keeps the tabs of the window, and the row knows them
             target = g_replacement.get();
             applied = target->mirror.apply(snapshot);
         }

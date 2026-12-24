@@ -5,6 +5,7 @@
 #include "app/alive/alive_host.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace caliper_host {
 
@@ -26,9 +27,10 @@ void ProjectTabs::refresh(const InstrumentLoader& loader, const BuiltInDemo* dem
         auto position = [&](const auto& tab) { return std::find(ids.begin(), ids.end(), tab.id); };
         std::stable_sort(tabs_.begin(), tabs_.end(), [&](const auto& a, const auto& b) { return position(a) < position(b); });
     }
+    for (auto it = shown_data_.begin(); it != shown_data_.end();) it = has(it->first) ? std::next(it) : shown_data_.erase(it);
 }
 
-void ProjectTabs::mark(const LandingScreen::SavedRows* rows, const std::string& unsaved) {
+void ProjectTabs::mark(const LandingScreen::SavedRows* rows, const std::string& unsaved, const std::string* shown) {
     read_only_.clear();
     for (auto& tab : tabs_) {
         const auto row = rows ? rows->find(tab.id) : LandingScreen::SavedRows::const_iterator{};
@@ -37,7 +39,13 @@ void ProjectTabs::mark(const LandingScreen::SavedRows* rows, const std::string& 
         if (listed && row->second.read_only) read_only_.insert(tab.id);
         tab.unsaved = !unsaved.empty() && tab.id == unsaved;
         auto activity = caliper_alive::host_tab_activity(tab.id);
-        tab.data_version = activity.data_version;
+        if (shown) {
+            auto& showed = shown_data_.try_emplace(tab.id, activity.data_version).first->second;
+            // A lower version belongs to a new run.
+            if (tab.id == *shown || activity.data_version < showed) showed = activity.data_version;
+        }
+        const auto showed = shown_data_.find(tab.id);
+        tab.unread = showed != shown_data_.end() && activity.data_version > showed->second;
         tab.loss = std::move(activity.loss);
     }
 }

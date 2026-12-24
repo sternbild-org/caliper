@@ -232,7 +232,7 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     loss.id = "loss";
     loss.name = "Loss";
     loss.original = true;
-    loss.data_version = 3;
+    loss.unread = true;
     loss.loss = "2 snapshots lost on Loss";
     scores.id = "scores";
     scores.name = "Scores";
@@ -265,7 +265,7 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     const auto held = hold({{"window", "w1"}, {"known_tabs", page.tabs_version}}, CommandOrigin::ui);
     const auto plain = hold(json::object(), CommandOrigin::ui);
     const auto viewer = hold({{"known_tabs", "0"}}, CommandOrigin::viewer);
-    project.tabs[1].data_version = 1;
+    project.tabs[1].unread = true;
     project.allow_all = "allow all for MCP clients";
     project.agent = {"Agent failed", "", StatusTone::error};
     b.s->set_page_project(project);
@@ -288,7 +288,7 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     for (const char* field : {"tabs", "tabs_version", "workspace", "allow_all", "device", "link", "agent"}) CHECK_FALSE(linked.contains(field));
 
     // The version is of the content, thus an earlier list has its earlier version again.
-    project.tabs[1].data_version = 0;
+    project.tabs[1].unread = false;
     project.allow_all.clear();
     project.agent = {};
     b.s->set_page_project(project);

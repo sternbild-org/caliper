@@ -45,7 +45,7 @@ test.describe('Browser Display Transitions', () => {
     const other = 'digit_occlusion';
     const paused = { load: { state: 'paused', shaders: null } };
     const project = { workspace: 'digits', tabs_version: 't1',
-      tabs: [{ id: instrument, name: 'Class Separation', data_version: 1 }, { id: other, name: 'Digit Occlusion', data_version: 1 }] };
+      tabs: [{ id: instrument, name: 'Class Separation' }, { id: other, name: 'Digit Occlusion' }] };
     const shown = (id: string, version: string, workspace: string, fields: Json) => {
       const answer = frame(id, version, workspace, fields);
       Object.assign(answer.result, project);
@@ -138,10 +138,10 @@ test.describe('Browser Display Transitions', () => {
     const pending = panelData('second', 'text', [], {
       sources: [{ source: 'live:probe', slot: 'text', state: 'pending', on_demand: false }],
     });
-    // Its first instrument has new data, thus its tab gets a dot. The new page keeps the dot.
+    // Its first instrument has data that the app window did not show, thus its tab gets a dot. The new page has it too.
     const width = async () => (await pageState(page)).page.bars[`tab:${instrument}`].w;
     const plain = await width();
-    Object.assign(project, { tabs_version: 't2', tabs: [{ ...project.tabs[0], data_version: 2 }, project.tabs[1]] });
+    Object.assign(project, { tabs_version: 't2', tabs: [{ ...project.tabs[0], unread: true }, project.tabs[1]] });
     publish(other, shown(other, 'workspace-wait', 'b', { panels: [panels[0], pending] }));
     const old = await ready('tab', true);
     await page.waitForFunction(([id, before]) => (window as any).caliperBlueprint.debugState().page.bars[id].w > before,

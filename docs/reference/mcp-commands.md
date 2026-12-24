@@ -6203,10 +6203,10 @@ The reply supplies the result directly.
 | `$.tabs` | Optional | list of object | The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none. |
 | `$.tabs[*].id` | Required | string | The ID of the saved instrument. |
 | `$.tabs[*].name` | Required | string | Its name in the tab. |
-| `$.tabs[*].data_version` | Required | integer, minimum `0` | It grows with each arrival for a live source of the instrument, and starts again with a new run. A window marks a tab that has a larger number than the data that the window showed. |
 | `$.tabs[*].refusal` | Optional | string | Why the instrument does not open. It is absent for one that opens. |
 | `$.tabs[*].original` | Optional | boolean | True for a bundled original. |
 | `$.tabs[*].unsaved` | Optional | boolean | True while the instrument has unsaved changes. |
+| `$.tabs[*].unread` | Optional | boolean | True while its live sources have data that the app window did not show yet. Each window marks the tab with a dot. |
 | `$.tabs[*].loss` | Optional | string | The snapshots that its live sources lost. It is absent without a loss. |
 | `$.workspace` | Optional | string | The name of the project folder, present with tabs. |
 | `$.allow_all` | Optional | string | For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command. |

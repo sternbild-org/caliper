@@ -2483,10 +2483,10 @@ class PageSnapshotArgs(TypedDict):
 class PageSnapshotResultTabsItem(TypedDict):
     id: str
     name: str
-    data_version: int
     refusal: NotRequired[str]
     original: NotRequired[bool]
     unsaved: NotRequired[bool]
+    unread: NotRequired[bool]
     loss: NotRequired[str]
 
 

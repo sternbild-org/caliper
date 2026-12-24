@@ -22,7 +22,7 @@ const running = { panels: [panelData('first', 'series', [], { sources: loss }), 
   readout: { state: 'running', step: 12, rate: 41.72 } };
 const project = {
   tabs_version: 't1', workspace: 'digits',
-  tabs: [{ id: instrument, name: 'Class Separation', data_version: 1, unsaved: true }],
+  tabs: [{ id: instrument, name: 'Class Separation', unsaved: true }],
 };
 
 async function drawn(page: Page, version: string) {
@@ -76,7 +76,7 @@ test.describe('Page Bars', () => {
       'running · step 12 · 41.7 steps/s', 'connected', 'workspace digits', '2 panels', '1 source', 'layout locked', 'unsaved']);
     // The project alone changes: the person saves, and "Allow all" goes on.
     answer = snapshot(instrument, locked, { ...project, blueprint_version: 'b2', tabs_version: 't2', allow_all: 'allow all for MCP clients',
-      tabs: [{ id: instrument, name: 'Class Separation', data_version: 1 }], frame: running });
+      tabs: [{ id: instrument, name: 'Class Separation' }], frame: running });
     await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'allow all for MCP clients',
       'running · step 12 · 41.7 steps/s', 'connected', 'workspace digits', '2 panels', '1 source', 'layout locked']);
   });
@@ -103,7 +103,7 @@ test.describe('Page Bars', () => {
   test('the page has the instrument of the app window, and the address names no other one', async ({ page }) => {
     const nothing = (fields: Json) => ({ id: 'api-1', ok: true, result:
       { instrument: '', displayed: false, blueprint_version: '', frame_version: '', completed: 0, ...fields } });
-    const tab = (id: string, fields: Json = {}) => ({ id, name: id, data_version: 1, ...fields });
+    const tab = (id: string, fields: Json = {}) => ({ id, name: id, ...fields });
     const tabs = [tab('digit_occlusion'), tab(instrument)];
     // The page can ask before the app gives its project, and while the app opens it.
     let app: Json = nothing({});
@@ -142,7 +142,7 @@ test.describe('Page Bars', () => {
   test('a command of a control names its instrument, and the cover takes the clicks', async ({ page }) => {
     const other = 'digit_occlusion';
     const gain = { ...blueprint, control: [{ id: 'gain', kind: 'slider', title: 'Gain', bind: 'value', options: { min: 0, max: 1 } }] };
-    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion', data_version: 1 }];
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
     const answer = snapshot(instrument, gain, { ...project, tabs, frame: { ...running, controls: { gain: 0 } } });
     const loading = snapshot(other, blueprint, { ...project, tabs, frame_version: 'f2',
       frame: { ...running, panels: running.panels.slice(1) } });

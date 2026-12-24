@@ -987,7 +987,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     bool home = false;
     const auto draw = [&] {
         ui.frame(app, [&] {
-            prompt.instruments.mark_tabs(app, {}, {});
+            prompt.instruments.mark_tabs(app, true, {}, {});
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             if (!home) page.finish_tab_input(app, prompt);
         });
@@ -1032,7 +1032,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
 }
 
-TEST_CASE("tab row: data that the window drew gives no dot after the person leaves its tab") {
+TEST_CASE("tab row: a dot marks the data that the app window did not show") {
     namespace fs = std::filesystem;
     const fs::path ws = blueprint_test::fresh_dir("tab-dot-arrival");
     write_live_panel(ws, "loss");
@@ -1046,7 +1046,7 @@ TEST_CASE("tab row: data that the window drew gives no dot after the person leav
     SavePrompt prompt;
     prompt.instruments.set_catalog(loader, nullptr);
     fixture.open("board");
-    prompt.instruments.mark_tabs(app, {}, {});
+    prompt.instruments.mark_tabs(app, true, {}, {});
     fixture.finish_jobs();
 
     caliper_alive::AliveHostFrameInput in;
@@ -1056,10 +1056,11 @@ TEST_CASE("tab row: data that the window drew gives no dot after the person leav
     in.attached = in.producer_alive = true;
     in.live_session = "run";
     // One frame of the app: the providers copied `updates` arrivals of the source of the board, and the window draws them.
+    bool page_drawn = true;
     const auto frame = [&](std::uint64_t updates) {
         in.live_views = {{"loss", updates, static_cast<std::int64_t>(updates)}};
         caliper_alive::alive_host().sync(in);
-        prompt.instruments.mark_tabs(app, {}, {});
+        prompt.instruments.mark_tabs(app, page_drawn, {}, {});
         app.session()->publish_frame();
         caliper_alive::alive_host().show(in);
         ui.frame([&] { fixture.page.draw(app, "headless", nullptr, false, &prompt); });
@@ -1071,6 +1072,11 @@ TEST_CASE("tab row: data that the window drew gives no dot after the person leav
         REQUIRE(fixture.page.item_rect("tab:board", rect));
         return rect[2];
     };
+    // Whether the list for each window of the person says that the board has newer data.
+    const auto unread = [&] {
+        const auto& tabs = prompt.instruments.tabs.list();
+        return std::find_if(tabs.begin(), tabs.end(), [](const auto& tab) { return tab.id == "board"; })->unread;
+    };
     const float plain = width(1);
     CHECK(width(2) == plain);   // the board is open
 
@@ -1078,14 +1084,38 @@ TEST_CASE("tab row: data that the window drew gives no dot after the person leav
     frame(3);
     fixture.open("meter");
     CHECK(width(3) == plain);
+    CHECK_FALSE(unread());
     CHECK(width(4) > plain);   // data that the window did not draw
+    CHECK(unread());
+
+    // The dot goes when the window shows the board, and only later data brings it back. Home shows no instrument.
+    fixture.open("board");
+    CHECK(width(4) == plain);
+    CHECK_FALSE(unread());
+    page_drawn = false;
+    frame(5);
+    CHECK(unread());
+    page_drawn = true;
+    frame(5);
+    CHECK_FALSE(unread());
+
+    // A new run counts from the start.
+    fixture.open("meter");
+    frame(6);
+    CHECK(unread());
+    in.live_session = "run-2";
+    frame(1);
+    CHECK_FALSE(unread());
+    frame(2);
+    CHECK(unread());
     caliper_alive::alive_host().reset();
 }
 
-TEST_CASE("tab row: an answer to a browser page counts the arrivals that it holds") {
+TEST_CASE("tab row: the marks in an answer to a browser page belong to the data that it holds") {
     namespace fs = std::filesystem;
     const fs::path ws = blueprint_test::fresh_dir("tab-dot-answer");
     write_live_panel(ws, "loss");
+    write_instrument(ws, "meter", "Meter");
     PageSession fixture(ws);
     auto& app = fixture.app;
     auto& session = *app.session();
@@ -1095,14 +1125,15 @@ TEST_CASE("tab row: an answer to a browser page counts the arrivals that it hold
     SavePrompt prompt;
     prompt.instruments.set_catalog(loader, nullptr);
     fixture.open("board");
-    prompt.instruments.mark_tabs(app, {}, {});
+    prompt.instruments.mark_tabs(app, true, {}, {});
     fixture.finish_jobs();
     const auto live = std::make_shared<LiveCatalog>();
     REQUIRE(session.data_sources().set(caliper_builder::CatalogKind::live, live));
 
     caliper_alive::AliveHostFrameInput in;
     in.workspace_dir = app.workspace();
-    in.tabs = {{"board", (ws / "instruments/board/board.blueprint.toml").string()}};
+    in.tabs = {{"board", (ws / "instruments/board/board.blueprint.toml").string()},
+               {"meter", (ws / "instruments/meter/meter.blueprint.toml").string()}};
     in.attached = in.producer_alive = true;
     in.live_session = "run";
     // The poll of a frame claims the data. The providers copy it later in the frame, and the marks follow the copies.
@@ -1124,14 +1155,14 @@ TEST_CASE("tab row: an answer to a browser page counts the arrivals that it hold
         data.step = view.step;
         live->apply(true, "run", {data});
         caliper_alive::alive_host().sync(in);
-        prompt.instruments.mark_tabs(app, {}, {});
+        prompt.instruments.mark_tabs(app, true, {}, {});
         session.publish_frame();
         caliper_alive::alive_host().show(in);
     };
     struct Answer {
         std::int64_t step;
-        std::uint64_t version;
-        bool operator==(const Answer& o) const { return step == o.step && version == o.version; }
+        bool unread;
+        bool operator==(const Answer& o) const { return step == o.step && unread == o.unread; }
     };
     const auto answer = [&] {
         caliper_builder::CommandInvocation request;
@@ -1143,17 +1174,18 @@ TEST_CASE("tab row: an answer to a browser page counts the arrivals that it hold
         REQUIRE_MESSAGE(result.ok, result.error.message);
         const auto page = nlohmann::json::parse(caliper_builder::command_result_value(result).dump());
         return Answer{page.at("frame").at("panels").at(0).at("slots").at(0).at("snapshot_step").get<std::int64_t>(),
-                      page.at("tabs").at(0).at("data_version").get<std::uint64_t>()};
+                      page.at("tabs").at(0).value("unread", false)};
     };
     poll(1);
     rest_of_frame();
-    const Answer first = answer();
-    CHECK(first.step == 4);
+    CHECK(answer() == Answer{4, false});
+    fixture.open("meter");   // a browser window keeps the board
+    rest_of_frame();
 
     poll(2);
-    CHECK(answer() == first);   // the request comes between the poll and the copies
+    CHECK(answer() == Answer{4, false});   // the request comes between the poll and the copies
     rest_of_frame();
-    CHECK(answer() == Answer{8, first.version + 1});
+    CHECK(answer() == Answer{8, true});
     caliper_alive::alive_host().reset();
 }
 

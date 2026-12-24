@@ -376,12 +376,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 : page_run_failure_ ? Transition::failed : Transition::none,
                 page_run_failure_ ? page_run_failure_->shared : std::string(),
                 readout ? std::optional(*readout) : std::nullopt);
-            save_prompt_.instruments.mark_tabs(*session_, caliper_alive::host_link_status(), caliper_alive::host_agent_status());
+            const bool page_drawn = page_ == AppPage::Blueprint;
+            save_prompt_.instruments.mark_tabs(*session_, page_drawn, caliper_alive::host_link_status(),
+                                               caliper_alive::host_agent_status());
             s->set_late_panels(caliper_alive::host_late_panels());
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
             // Play goes on while a window shows an instrument: the app window or one of the browser session.
             s->keep_browser_windows(api_.browser_connection());
-            const bool shows = page_ == AppPage::Blueprint || s->has_browser_window();
+            const bool shows = page_drawn || s->has_browser_window();
             const bool play = shows && !blueprint_page_->audio_playing();
             window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
             if (window_frame && window_frame->page) run_frame.show_step_of(window_frame->page->readout);

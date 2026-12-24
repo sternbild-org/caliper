@@ -2439,10 +2439,10 @@ export interface PageSnapshotArgs {
 export interface PageSnapshotResultTabsItem {
   id: string;
   name: string;
-  data_version: number;
   refusal?: string;
   original?: boolean;
   unsaved?: boolean;
+  unread?: boolean;
   loss?: string;
 }
 

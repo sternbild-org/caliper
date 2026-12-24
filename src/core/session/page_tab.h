@@ -3,7 +3,6 @@
 // that agents run commands without a card, the computer, the link with the script and the agent. The app window makes it, and a window of the person in the browser gets
 // it in the snapshot of the session (page_snapshot.h).
 
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -14,13 +13,13 @@ struct PageTab {
     std::string refusal;              // why the instrument does not open, empty for one that opens
     bool original = false;            // a bundled original
     bool unsaved = false;
-    std::uint64_t data_version = 0;   // grows with each arrival for a live source, 0 after a new run starts
+    bool unread = false;              // its live sources brought data that the app window did not show yet
     std::string loss;                 // the snapshots that its sources lost, empty for none
 
     bool opens() const { return refusal.empty(); }
     friend bool operator==(const PageTab& a, const PageTab& b) {
         return a.id == b.id && a.name == b.name && a.refusal == b.refusal && a.original == b.original &&
-               a.unsaved == b.unsaved && a.data_version == b.data_version && a.loss == b.loss;
+               a.unsaved == b.unsaved && a.unread == b.unread && a.loss == b.loss;
     }
 };
 

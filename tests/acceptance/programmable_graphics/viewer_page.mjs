@@ -493,17 +493,13 @@ function recordAnswers(page) {
 }
 
 /**
- * Three facts of each answer: a newer copy of a source comes with a newer version of the tab, which gives the tab its
- * dot, the age in a panel title belongs to a step that the panel shows, and the trail of the probe, which is a window over
- * its logits, ends at the step of the logits.
+ * Two facts of each answer: the age in a panel title belongs to a step that the panel shows, and the trail of the probe,
+ * which is a window over its logits, ends at the step of the logits.
  */
 function checkArrivals(answers, instrument) {
-  let version;
   let before = {};
   let newer = 0;
   for (const { result } of answers) {
-    // An answer omits the tabs that the page already has.
-    const tab = result?.tabs?.find((t) => t.id === instrument)?.data_version ?? version;
     const frame = result?.instrument === instrument && result.frame;
     if (frame) {
       const steps = {};
@@ -519,17 +515,12 @@ function checkArrivals(answers, instrument) {
           throw new Error(`A window ends at another step than its source: ${JSON.stringify({ panel, sources })}`);
       }
       const shown = { run: frame.run, copies };
-      const rose = before.run === shown.run
-        ? Object.keys(copies).filter((source) => copies[source] > before.copies[source]) : [];
-      if (rose.length && tab === version)
-        throw new Error(`New data came without a new version of its tab: ${JSON.stringify({ rose, before, shown, version })}`);
-      if (rose.length) newer += 1;
+      if (before.run === shown.run && Object.keys(copies).some((source) => copies[source] > before.copies[source])) newer += 1;
       for (const [panel, late] of Object.entries(frame.late ?? {}))
         if (!steps[panel]?.includes(late.step))
           throw new Error(`The age of a panel belongs to another step: ${JSON.stringify({ panel, late, steps })}`);
       before = shown;
     }
-    version = tab;
   }
   if (!newer) throw new Error('The run brought no newer data to the page');
 }

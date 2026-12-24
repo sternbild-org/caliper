@@ -528,7 +528,7 @@ void Session::set_page_project(PageProject project) {
         for (const auto* text : {&tab.id, &tab.name, &tab.refusal, &tab.loss}) m.str(*text);
         m.u64(tab.original);
         m.u64(tab.unsaved);
-        m.u64(tab.data_version);
+        m.u64(tab.unread);
     }
     impl_->page_project = std::make_shared<const PageProject>(std::move(project));
     impl_->page_tabs_version = m.hex();
