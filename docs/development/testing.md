@@ -89,7 +89,7 @@ Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in wh
 
 An old test can fail by its own check with no relation to a change. Such a failure does not stop that change, because a pull request has one result. The contributor records the test and its failure line and runs the job again one time. The fault then gets its own pull request directly after the change. That pull request fixes the cause in the product, or it rewrites the test under this design. No person or agent runs a job again and again until it passes. A sanitizer report is different, and the rule in [Test Rules](#test-rules) holds for it.
 
-Older tests carry time limits. The acceptance drivers take a limit (`--limit-s`), and the Playwright configuration stops a test after 60 seconds. Some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
+Older tests carry time limits. The acceptance drivers take a limit (`--limit-s`). Some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
 
 ## Test Rules
 
@@ -412,7 +412,7 @@ The Playwright tests of Caliper JS run in three projects of headless Chromium: `
 - `sdk/js/tests/points3d.spec.ts` checks the 3-D box, default camera, depth cues and rotate toggle in WebAssembly and Canvas 2D. Four WebGPU cases also compare the initial and replaced payload draws through `points@1`.
 - `sdk/js/tests/renderer.spec.ts` and `sdk/js/tests/fallback.spec.ts` check which renderer draws a view, with a stub of the loader of the WebAssembly views and without the loader.
 
-Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the nightly lasso test calls `test.slow` on the `swiftshader` project to extend its deadline. This deadline belongs to the Playwright limit that [Old Tests](#old-tests) names. In `sdk/js/tests/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
+Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the lasso test draws 10,000 points on the `swiftshader` project and 1,000,000 points on hardware WebGPU. In `sdk/js/tests/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
 
 ### Hidden Windows
 
