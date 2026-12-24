@@ -2407,6 +2407,65 @@ end }
     CHECK(input.states["positions"] == 480);
 }
 
+TEST_CASE("ui_piece: a live panel shows each complete draw although a newer snapshot arrived") {
+    using namespace caliper_ui;
+    PanelSurface surface;
+    UiPanelHost host{UiPanelHost::Mode::Live};
+    // Without a quality budget the display does not wait for a draw, thus a snapshot can arrive during it.
+    UiFrameLimits limits;
+    limits.quality_frame_ms = 0;
+    host.set_piece("slow", "slow", R"luau(
+local draws = 0
+return { draw = function(ctx: UiContext)
+    draws += 1
+    local value = sources.tensor("value")
+    ui.button(string.format("Draw %d Data %d Label %d Cursor %d", draws, if value then value.values[1] else -1,
+        ctx.step or -1, cursor.get().step))
+end }
+)luau", limits);
+    UiFrameInput input;
+    input.cursor.has_history = true;
+    // The window asks for the next step, and the snapshot of that step arrives later.
+    const auto ask = [&](std::int64_t step) {
+        input.page_cursor = input.cursor;
+        input.page_cursor->step = step;
+    };
+    const auto reply = [&](std::int64_t step) {
+        input.page_cursor.reset();
+        input.cursor = {step, 1, 9, /*live=*/false};
+        input.cursor.has_history = true;
+        input.bound_sources = {{"value", "value", caliper::SourceState::ready, step}};
+        input.tensors["value"] = {{1}, "f64", {static_cast<double>(step)}};
+        input.step = step;
+        ++input.source_revision;
+    };
+    const auto draw = [&] {
+        surface.begin({3, 3}, false);
+        ++input.frame;
+        auto out = host.draw({12, 12}, {300, 250}, input, {});
+        surface.end();
+        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+        return out;
+    };
+    const auto check = [&](int number, std::int64_t step) {
+        const auto out = draw_live_until(draw, [](const auto& frame) { return frame.published; });
+        REQUIRE(out.widgets.size() == 1);
+        const auto text = std::to_string(step);
+        CHECK(out.widgets.front().label ==
+              "Draw " + std::to_string(number) + " Data " + text + " Label " + text + " Cursor " + text);
+        CHECK(out.shown_step == step);
+    };
+    reply(1);
+    check(1, 1);
+    for (int number = 2; number < 6; ++number) {
+        ask(number);
+        REQUIRE_FALSE(draw().published);
+        reply(number);
+        check(number, number - 1);
+    }
+    check(6, 5);
+}
+
 TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound body") {
     using namespace caliper_ui;
     PanelSurface surface;
@@ -3747,12 +3806,16 @@ end }
             const auto waiting = draw_live_until(draw, [&](const auto&) { return scene.upload_requested; });
             REQUIRE_FALSE(waiting.published);
 
-            // Switch run or cursor step so candidate_ is discarded on the if (stale) path.
+            // Another run discards the complete candidate. Another step shows it without its writes, and the scan starts again.
             if (change_run) input.run = "run_b";
             else input.cursor.step = 6;
             scene.ready = true;
 
-            const auto done = draw_live_until(draw, [](const auto& f) { return f.published; });
+            auto done = draw_live_until(draw, [](const auto& f) { return f.published; });
+            if (!change_run) {
+                CHECK(done.state_writes.empty());
+                done = draw_live_until(draw, [](const auto& f) { return f.published; });
+            }
             const std::string expected = change_run ? "run_b:5" : "run_a:6";
             REQUIRE(wrote(done, "published_tag"));
             for (const auto& w : done.state_writes) {

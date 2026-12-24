@@ -982,12 +982,12 @@ UiPanelDrawOutput UiLivePanel::draw(ImVec2 min, ImVec2 max, const UiFrameInput& 
             std::any_of(candidate_.state_reads.begin(), candidate_.state_reads.end(), [&](const auto& key) {
                 return linked_selection_key(key) && state_key_changed(source.states, input.states, key);
             });
-        const bool stale = !candidate_.pixels.belongs_to(&display) || out.source_gate.unavailable ||
-            cursor_step(input) != cursor_step(source) || input.run != source.run ||
-            (placement ? (stale_selection || source.width != max.x - min.x || source.height != max.y - min.y ||
-                          (source.source_revision != input.source_revision &&
-                           source.source_revision != placement->current)) :
-             (!input.cursor.live && out.source_gate.complete() && out.source_gate.step != candidate_.output.shown_step));
+        // A draw of an earlier step is shown in its order, before the next one starts. A linked pair is of one revision.
+        const bool stale = !candidate_.pixels.belongs_to(&display) || out.source_gate.unavailable || input.run != source.run ||
+            (placement && (stale_selection || cursor_step(input) != cursor_step(source) ||
+                           source.width != max.x - min.x || source.height != max.y - min.y ||
+                           (source.source_revision != input.source_revision &&
+                            source.source_revision != placement->current)));
         const bool renderer = display.IO.BackendFlags & ImGuiBackendFlags_RendererHasTextures;
         if (stale) {
             discard();
