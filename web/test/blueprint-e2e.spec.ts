@@ -90,7 +90,8 @@ function untilFiles<T>(proc: ChildProcess, log: string[], folders: string[], rea
   }).finally(() => cleanup());
 }
 
-async function startApp(root: string, env: Record<string, string> = {}): Promise<App> {
+/** Starts the app, and with `open` its window shows the saved instrument. */
+async function startApp(root: string, env: Record<string, string> = {}, open = false): Promise<App> {
   const data = DATA || path.join(root, 'data');
   if (!DATA) writeData(data);
   const ws = path.join(root, 'workspace');
@@ -102,6 +103,7 @@ async function startApp(root: string, env: Record<string, string> = {}): Promise
     { name: 'blueprint.new', args: {} },
     { name: 'blueprint.set_text', args: { text: fixture } },
     { name: 'instrument.save', args: { id: 'run42-dashboard', overwrite: true } },
+    ...(open ? [{ name: 'instrument.open', args: { id: 'run42-dashboard' } }] : []),
   ].map((l) => JSON.stringify(l)).join('\n') + '\n';
   fs.writeFileSync(path.join(root, 'build.jsonl'), script);
   const results = path.join(root, 'results.jsonl');
@@ -228,7 +230,7 @@ test('the page saves a new instrument, and the app window asks for its name', as
     [CALIPER_TEST_OPEN_URL]: at('link'),
     [CALIPER_TEST_BLUEPRINT_UI]: ['patience event', 'setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
       ...dialog(1, 'key cmd+a', 'type Named', 'key enter'), ...dialog(2, 'key escape')].join(';'),
-  });
+  }, true);
   const file = (name: string) => untilFiles(app.proc, app.log, [root], () => fs.existsSync(at(name)) || undefined);
   const shows = (title: string, question?: 'asking' | 'naming') => page.waitForFunction(([title, question]) => {
     const { title: shown, page } = (window as any).caliperBlueprint.debugState();

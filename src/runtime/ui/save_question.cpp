@@ -29,6 +29,8 @@ std::optional<SaveAnswer> draw_content(const SaveQuestion& question, BarItems* i
         ImGui::TextUnformatted(text.c_str());
         ImGui::Dummy(ImVec2(std::max(kWidth, ImGui::CalcTextSize(text.c_str()).x), sternbild::metric::pad));
     };
+    // Dear ImGui measures a new modal in a hidden frame, before it has its size and its place.
+    if (ImGui::GetCurrentWindow()->Hidden) items = nullptr;
     const auto placed = [&](const char* name, bool pressed) {
         if (items) (*items)[name] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         return pressed;
