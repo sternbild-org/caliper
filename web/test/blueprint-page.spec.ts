@@ -217,7 +217,9 @@ test.describe('WebGPU Instrument Page', () => {
     await mockApp(page, app);
     await page.setViewportSize({ width: 1200, height: 700 });
     await openBlueprint(page, 'locked-view');
-    const s = await settled(page, 2);
+    await settled(page, 2);
+    await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeDefined();
+    const s = await pageState(page);
     expect(s.layoutLocked).toBe(false);
     expect(s.page.panels.fixed).toMatchObject({ closable: false });
     expect(s.page.panels.temp.closable).toBe(true);
@@ -551,9 +553,13 @@ test.describe('WebGPU Instrument Page', () => {
     await expect.poll(async () => (await pageState(page)).page.layout?.map((leaf: Json) => [leaf.id, leaf.control])).toEqual([
       ['class_projection', false], ['digit_inspector', false], ['step_transport', true], ['run_pause_btn', true],
     ]);
-    const s = await pageState(page);
+    await page.waitForFunction(() => {
+      const pieces = (window as any).caliperBlueprint.debugState().page.uiPieces;
+      return pieces.class_projection?.emptyState && pieces.digit_inspector?.emptyState;
+    });
+    const s = await settled(page, 2);
     for (const id of ['class_projection', 'digit_inspector']) {
-      expect(s.page.uiPieces[id]?.widgetsDrawn ?? 0).toBe(0);
+      expect(s.page.uiPieces[id].widgetsDrawn).toBe(0);
     }
   });
 });
