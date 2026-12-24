@@ -1,66 +1,11 @@
-"""One prompt turn on Pydantic AI's agent graph: model requests, tool calls, approvals and their ACP updates.
+"""Drive one prompt through the agent graph and return its ACP stop reason.
 
-The turn drives `agent.iter()` node by node. A `ModelRequestNode` is streamed,
-and its events become ACP updates (text, thoughts, tool calls, statuses). The
-`CallToolsNode` that follows holds the finished reply, and the turn decides
-there, before any tool runs:
+The turn streams each request. It checks the reply before any tool runs.
+A refusal restores the prior history. An incomplete reply closes its tool
+calls with an error. A completed reply can start tools in sequence.
 
-- `stop` or `tool_call`: the node runs; each tool call goes to
-  `CaliperToolset`, which hands it back to `TurnRunner.run_tool()` (validated
-  against the command's full schema, previewed, approved when it must be, then
-  sent to Caliper API), one at a time and in order. What Caliper reviews itself
-  (`review.status`: blueprint edits with review on, destructive commands) is not
-  asked again through `session/request_permission`: Caliper holds the call
-  until the person decides there, so each change gets one card. A reply without tool calls
-  ends the run with ACP stop reason `end_turn`.
-- `length` (`max_tokens` or a full context window): the node does not run, so
-  no tool of a cut-off reply runs; each call gets an error result in the
-  history, and the turn ends with `max_tokens`.
-- `content_filter` (the model declined): the node does not run, the history
-  goes back to what it was before the prompt, as ACP's `refusal` means, and the
-  turn ends with `refusal`. The pane gets `REFUSAL_TEXT`: neutral, since a
-  refusal can be a false positive, with three ways forward. Server-side
-  fallbacks to another model are off (claude.py says why).
-
-`CaliperHooks`, a Pydantic AI capability, sits in the model request: its
-`on_model_request_error` hook sees every failed attempt that reached the pane
-with nothing yet, tells the pane what it waits for and raises
-`RetryModelRequest`, or ends the turn with an error; its
-`prepare_model_request` hook sends the tools without `strict` once the API has
-refused strict mode for the session.
-
-Cancellation uses `AgentRun.cancel()`: Pydantic AI closes the stream or
-cancels the running tool, and raises `RunCancelled` with everything that
-finished. The turn then keeps that history, leaves out a reply the stream did
-not finish, and gives every tool call that has no result one that says the
-person cancelled it, so the next request is valid.
-
-**The context length.** Where the sidecar chose the context length the server
-runs the model with (the Ollama preset's num_ctx, per role), it never lets the
-server cut the front of a request or of the context silently: before each
-model request `CaliperHooks.prepare_model_request` estimates the request's
-prompt tokens (`estimate_prompt_tokens()`: the last request's count as the
-server gave it plus what was added since, each kind of content at its own
-rate, or for a session's first request the whole of it; never below the
-server's count in the requests it was checked against), and when the context
-would leave less than an eighth of itself (at most 4,096 tokens) for the reply,
-sends nothing: the turn ends with the stop reason `max_tokens`, which the chat
-and the ⌘K prompt show as a limit, and a plain message (and the status
-`context_full`) that says the conversation no longer fits and what the person
-can do. Otherwise the request asks for no more output than the context leaves
-after its prompt. The server's own refusal of a prompt longer than its context
-(Ollama with `truncate: false`) ends the turn in the same way, and a reply that
-stops at the end of the context ends it as `max_tokens`. For a server whose
-context length the sidecar does not know, nothing changes.
-
-A widget session (inline_chat.py) runs the same turn with its own agent (the widget
-system prompt, its scoped tools and `handoff`) and three differences: every
-call carries the session's preview in `X-Caliper-Preview` and every edit runs
-without `dry_run`, so it stacks on the preview, with no permission request,
-since the preview card in the app is the review; a call outside the scope is
-refused even when the model names it; and the turn budget is small (3 model
-requests, 8 tool calls, 8,000 output tokens). A `handoff` call ends the turn at
-once and is reported in the prompt's answer for the app's "Ask in chat".
+The active task owns cancellation until the graph run starts. The run then
+handles cancellation, and the turn closes any calls that the pane still shows.
 """
 
 from __future__ import annotations
@@ -82,33 +27,34 @@ import asyncio
 from typing import Any
 
 from pydantic_ai import Agent, UsageLimitExceeded, UsageLimits
-from pydantic_ai.exceptions import (ModelAPIError, RunCancelled, ToolFailed,
-                                    UnexpectedModelBehavior)
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    RunCancelled,
+    ToolFailed,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.messages import ModelMessage, ModelResponse
 
-from caliper._codes_gen import (
-    AGENT_MODEL_ERROR,
-    AGENT_STREAM_INTERRUPTED,
-)
+from caliper._codes_gen import AGENT_MODEL_ERROR, AGENT_STREAM_INTERRUPTED
 
 from ._agent_graph import TurnDeps, build_agent
-from .acp import Connection
-from .caliper_api import CaliperApi
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
-from ._pane_events import AcpSink, text_content, title
-from .keyguard import scrub
 from ._inline_turn import InlineTurn
 from ._model_request import ModelRequest, NoTools
-from ._request_context import CONTEXT_RESERVE_MAX, ContextFull
+from ._pane_events import AcpSink, text_content, title
 from ._provider_errors import classify
+from ._request_context import CONTEXT_RESERVE_MAX, ContextFull
 from ._session_state import SessionState
-from .provider import AgentError, Provider
-from ._turn_usage import TurnUsage
+from ._tool_review import ToolReview
 from ._turn_history import close_tool_calls, unrun_commands, without_unfinished_reply
+from ._turn_usage import TurnUsage
+from .acp import Connection
+from .caliper_api import CaliperApi
+from .keyguard import scrub
+from .provider import AgentError, Provider
 from .schema import drop_null_optionals, validate
 from .tools import ToolSpec, acp_tool_kind
 from .toolset import invalid_json
-from ._tool_review import ToolReview
 
 MAX_REQUESTS_PER_TURN = 50
 # What the pane shows when the model declines a request. A refusal can be a
@@ -118,10 +64,10 @@ REFUSAL_TEXT = ("The model declined this request. You can rephrase it, try it ag
                 "model or provider, such as a local model.")
 REFUSAL_CHANGES_STAY = " Changes this turn already made in Caliper stay; you can undo them in the app."
 
-# ---- the turn ------------------------------------------------------------------------------------
-
 
 class TurnRunner:
+    """Keep the active graph run, cancellation request and command group for one prompt."""
+
     def __init__(self, conn: Connection, provider: Provider, agent: Agent, api: CaliperApi,
                  tools: dict[str, ToolSpec], session: SessionState, usage_log: str | None = None) -> None:
         self._provider = provider
@@ -139,8 +85,6 @@ class TurnRunner:
         self._review = ToolReview(conn, api, session, self._sink)
         self.inline = InlineTurn(session, api, self._sink)
 
-    # ---- cancellation ------------------------------------------------------------------------------
-
     def cancel(self) -> None:
         """Stops whatever runs: the stream, a tool call, a permission request or a retry delay."""
         self.cancel_requested = True
@@ -148,8 +92,6 @@ class TurnRunner:
             self._run.cancel()
         elif self._task is not None and not self._task.done():
             self._task.cancel()
-
-    # ---- the run -----------------------------------------------------------------------------------
 
     async def run(self, prompt: Any) -> str:
         """Runs the turn and returns its ACP stop reason. AgentError ends it with an error.
@@ -168,7 +110,7 @@ class TurnRunner:
         before = list(s.history)
         user_prompt = s.prompt(prompt)
         messages: list[ModelMessage] = before
-        settings = self._provider.model_settings(s.settings, strict=s.strict, role=self.session.role)
+        settings = self._provider.model_settings(s.settings, strict=s.strict, role=s.role)
         if s.widget is not None:
             limits, settings = self.inline.options(settings)
         else:
@@ -197,8 +139,10 @@ class TurnRunner:
                             s.keep(before)  # the prompt and everything after it leave the history
                             return "refusal"
                         if stop == "max_tokens":
-                            s.close_calls(run.all_messages(),
-                                                         "Not run: the reply was cut off at the output limit.")
+                            s.close_calls(
+                                run.all_messages(),
+                                "Not run: the reply was cut off at the output limit.",
+                            )
                             return "max_tokens"
                         async with node.stream(run.ctx) as tool_stream:
                             async for event in tool_stream:
@@ -209,14 +153,18 @@ class TurnRunner:
             s.keep(messages)
             return "end_turn"
         except RunCancelled as exc:
-            s.close_calls(without_unfinished_reply(exc.all_messages()),
-                                         "Cancelled by the user before it finished.")
+            s.close_calls(
+                without_unfinished_reply(exc.all_messages()),
+                "Cancelled by the user before it finished.",
+            )
             self._sink.fail_open_calls("Cancelled.")
             return "cancelled"
         except asyncio.CancelledError:
             if self._run is not None:
-                s.close_calls(without_unfinished_reply(self._run.all_messages()),
-                                             "Cancelled by the user before it finished.")
+                s.close_calls(
+                    without_unfinished_reply(self._run.all_messages()),
+                    "Cancelled by the user before it finished.",
+                )
             self._sink.fail_open_calls("Cancelled.")
             return "cancelled"
         except UsageLimitExceeded:
@@ -236,8 +184,10 @@ class TurnRunner:
         except ContextFull as exc:
             # Nothing was sent: the turn keeps what ran, with every open call closed.
             sent = self._run.all_messages() if self._run is not None else before
-            s.close_calls(without_unfinished_reply(sent),
-                                         "Not run: the conversation no longer fits the model's context.")
+            s.close_calls(
+                without_unfinished_reply(sent),
+                "Not run: the conversation no longer fits the model's context.",
+            )
             self._sink.fail_open_calls("Not run: the conversation no longer fits the model's context.")
             self.inline.reach_limit()
             self.request.say_context_full(model_id, exc)
@@ -265,11 +215,11 @@ class TurnRunner:
 
     def _keep_failed_turn(self) -> None:
         if self._run is not None:
-            self.session.close_calls(without_unfinished_reply(self._run.all_messages()),
-                                                    "Not run: the turn failed.")
+            self.session.close_calls(
+                without_unfinished_reply(self._run.all_messages()),
+                "Not run: the turn failed.",
+            )
         self._sink.fail_open_calls("Not run: the turn failed.")
-
-    # ---- model events -----------------------------------------------------------------------------
 
     def _on_reply(self, response: ModelResponse, model_id: str) -> str | None:
         """Accounts for a finished reply and says whether the turn stops before its tools."""
@@ -288,8 +238,6 @@ class TurnRunner:
             self._sink.fail_open_calls("Not run: the reply was cut off at the output limit.")
             return "max_tokens"
         return None
-
-    # ---- tools -------------------------------------------------------------------------------------
 
     async def run_tool(self, spec: ToolSpec, args: dict, ctx: Any) -> Any:
         """One tool call, from `CaliperToolset.call_tool`. Returns what the model
