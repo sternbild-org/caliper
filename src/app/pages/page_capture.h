@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <vector>
@@ -41,6 +42,15 @@ public:
         page_ = frame;
         page_.CmdLists.resize(0);
         page_.CmdListsCount = page_.TotalIdxCount = page_.TotalVtxCount = 0;
+        // ImGui draws the window around a floating dock group in NewFrame, before each scope. This window
+        // has only the frame and the tab bar of the group, thus it belongs to the page with a docked view.
+        for (const auto* window : ImGui::GetCurrentContext()->Windows) {
+            if (!window->Active || !window->DockIsActive) continue;
+            const auto& drawn = vertices_[window->DrawList];
+            if (std::find(drawn.begin(), drawn.end(), true) == drawn.end()) continue;
+            const auto* group = window->DockNode->HostWindow->DrawList;
+            vertices_[group].assign(group->VtxBuffer.Size, true);
+        }
         auto add = [&](ImDrawList* list) {
             page_.TotalIdxCount += list->IdxBuffer.Size;
             page_.TotalVtxCount += list->VtxBuffer.Size;
