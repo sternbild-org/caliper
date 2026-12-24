@@ -1,6 +1,6 @@
 // Shared producer runtime (caliper_producer.h, design/gpu-programs.md,
 // design/producer-runtime.md): the graphics layer without a window on the
-// device of the script's tensors, with its own command queue. It imports each
+// device of the script's tensors, with its own command queue or CUDA stream. It imports each
 // tensor in place with the layer's read_only flag, checks a program with the
 // sandbox of caliper_builder_programs and its own binder, translates it with
 // caliper-wgsl, and runs one submit for each due program, waited for before
@@ -188,7 +188,7 @@ struct Bound {   // one binding of the reflection, neutral of caliper-wgsl's hea
 };
 
 struct Import {
-    std::shared_ptr<caliper::device::PoolImport> retained;
+    std::shared_ptr<caliper::device::TensorImport> retained;
     bool live = false;
     std::string name;
     Buffer buffer;
@@ -317,7 +317,6 @@ void write_params(Backend& be, const Prog& p) {
 }  // namespace
 
 struct caliper_producer : ProducerDevice {
-    bool blocked = false;  // no further submission after an unconfirmed queue transfer
     std::unique_ptr<Backend> be;
     std::vector<Import> imports;   // handle = index + 1
     std::vector<Prog> programs;    // handle = index + 1
@@ -331,32 +330,8 @@ const char* no_device_message();
 bool ensure_device(caliper_producer* rt);
 Buffer output_buffer(caliper_producer* rt, const BufferDesc& desc);
 
-// The graphics queue must acquire each distinct segment once, then release
-// the acquired prefix in reverse order even if the next acquire fails.
-struct PassInputs {
-    std::vector<caliper::device::PoolSegment*> segments;
-    size_t acquired = 0;
-
-    bool release(std::string& reason) {
-        bool ok = true;
-        while (acquired)
-            if (!segments[--acquired]->release(&reason)) ok = false;
-        return ok;
-    }
-
-    bool acquire(std::string& reason) {
-        while (acquired < segments.size()) {
-            if (!segments[acquired]->acquire(&reason)) {
-                release(reason);
-                return false;
-            }
-            ++acquired;
-        }
-        return true;
-    }
-};
-
-caliper_producer_status prepare_inputs(caliper_producer*, Prog*, PassInputs&, caliper_producer_error*);
+// The work of a platform before each pass, such as the wait for the writes of the inputs.
+caliper_producer_status prepare_inputs(caliper_producer*, Prog*, caliper_producer_error*);
 
 Import* import_of(caliper_producer* rt, uint32_t h) {
     if (h == 0 || h > rt->imports.size() || !rt->imports[h - 1].live) return nullptr;
@@ -465,10 +440,8 @@ void free_prog(caliper_producer* rt, Prog& p) {
     p.groups.clear();
     if (p.pipeline) rt->be->release(p.pipeline);
     if (p.program) rt->be->release(p.program);
-    for (OutputArray& a : p.arrays) {
+    for (OutputArray& a : p.arrays)
         if (a.buffer) rt->be->release(a.buffer);
-        rt->forget_output(a.buffer.id);
-    }
     p.arrays.clear();
     for (DerivePassSlot& d : p.passes) {
         for (BindGroup g : d.groups)
@@ -488,7 +461,6 @@ void free_prog(caliper_producer* rt, Prog& p) {
     if (p.placeholder) rt->be->release(p.placeholder);
     p.placeholder = {};
     if (p.count) rt->be->release(p.count);
-    rt->forget_output(p.count.id);
     if (p.params_buffer) rt->be->release(p.params_buffer);
     p.pipeline = {};
     p.program = {};
@@ -518,13 +490,21 @@ void stop_all(caliper_producer* rt, const char* code) {
 
 caliper_producer_status refuse_dead(caliper_producer* rt, caliper_producer_error* error) {
     return fail(error, CALIPER_PRODUCER_DEVICE_LOST, rt->dead,
-                "The runtime stopped every program after a lost device; create it again.");
+                std::string("The process lost the GPU device. ") + kAfterLoss);
 }
 
 #include "compute/producer/producer_declarations.inc"
 
 #if defined(CALIPER_PRODUCER_HAVE_WGSL)
 using ModuleOwner = std::unique_ptr<caliper_wgsl_module, void (*)(caliper_wgsl_module*)>;
+
+// The message and the place of a refusal of the WGSL library, with `other` when it gives no message.
+caliper_producer_status wgsl_refused(caliper_wgsl_error& we, const char* other, caliper_producer_error* error) {
+    const std::string message = we.message ? we.message : other;
+    const uint32_t line = we.line, column = we.column;
+    caliper_wgsl_error_free(&we);
+    return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, message, line, column);
+}
 
 // 4 and 5: the module, compiled with every buffer index and texel load checked (caliper/wgsl.h,
 // BOUNDS CHECKS): Metal has no robust buffer access, and a store past an output would land in
@@ -543,12 +523,8 @@ caliper_producer_status open_module(const std::string& wgsl, const char* want, M
     opt.entry_point = keep;   // NULL, or the one entry point that the module keeps
     caliper_wgsl_module* mod = nullptr;
     caliper_wgsl_error we{};
-    if (caliper_wgsl_module_create(wgsl.data(), wgsl.size(), &opt, &mod, &we) != CALIPER_WGSL_OK) {
-        const std::string msg = we.message ? we.message : "The compiler refused the source.";
-        const uint32_t line = we.line, column = we.column;
-        caliper_wgsl_error_free(&we);
-        return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, msg, line, column);
-    }
+    if (caliper_wgsl_module_create(wgsl.data(), wgsl.size(), &opt, &mod, &we) != CALIPER_WGSL_OK)
+        return wgsl_refused(we, "The compiler refused the source.", error);
     out->reset(mod);
     if (want && !*want) return CALIPER_PRODUCER_OK;   // "": the caller picks the entry points itself
     size_t computes = 0;
@@ -569,8 +545,18 @@ caliper_producer_status open_module(const std::string& wgsl, const char* want, M
     return CALIPER_PRODUCER_OK;
 }
 
-caliper_producer_status shader_of(caliper_wgsl_module* mod, const std::string& entry, NativeShader* out,
-                                  caliper_producer_error* error);
+// Opens the module again with `entry` alone when the source has other entry points. A platform whose
+// shader takes only the buffers of its own entry point calls this before it lists the bindings.
+caliper_producer_status keep_entry(const std::string& wgsl, const std::string& entry, ModuleOwner* owner,
+                                   caliper_producer_error* error) {
+    if (caliper_wgsl_module_entry_point_count(owner->get()) == 1) return CALIPER_PRODUCER_OK;
+    std::string none;
+    uint32_t wg[3];
+    return open_module(wgsl, "", owner, &none, wg, error, kSourceBytes, entry.c_str());
+}
+
+caliper_producer_status shader_of(ProducerDevice&, caliper_wgsl_module* mod, const std::string& entry,
+                                  NativeShader* out, caliper_producer_error* error);
 #endif
 
 // The uniform `shapes`: for each tensor input in order, the last four axes of its import's
@@ -670,8 +656,6 @@ caliper_producer_status caliper_producer_compile(caliper_producer* rt, const cal
     if (!rt || !d || !handle) return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "A pointer is NULL.");
     *handle = 0;
     if (rt->dead) return refuse_dead(rt, error);
-    if (rt->blocked)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The runtime awaits confirmed queue completion.");
     // 1. The declaration.
     if (caliper_producer_status s = check_desc(d, error)) return s;
     const std::string wgsl(d->wgsl, d->wgsl_size);
@@ -880,10 +864,25 @@ caliper_producer_status caliper_producer_compile(caliper_producer* rt, const cal
             return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, no_device_message());
         Backend& be = *rt->be;
 
-        // The MSL of the entry point. A caliper_producer_prepare() of the same source compiled it
-        // already, and the layer then takes that library and pipeline.
+        if (NativeShader::kOwnBindings) {
+            if (caliper_producer_status s = keep_entry(wgsl, entry, &owner, error)) return s;
+            mod = owner.get();
+            bound.erase(std::remove_if(bound.begin(), bound.end(), [&](const Bound& b) {
+                for (size_t i = 0, n = caliper_wgsl_module_binding_count(mod); i < n; ++i) {
+                    caliper_wgsl_binding wb{};
+                    if (caliper_wgsl_module_binding(mod, i, &wb) == CALIPER_WGSL_OK && wb.group == b.group &&
+                        wb.binding == b.binding)
+                        return false;
+                }
+                return true;
+            }), bound.end());
+            frame = std::any_of(bound.begin(), bound.end(), [](const Bound& b) { return b.name == "caliper"; });
+        }
+
+        // The native text of the entry point. A prepare of the same source compiled it already, and
+        // the layer then takes that code.
         NativeShader native_shader;
-        if (caliper_producer_status s = shader_of(mod, entry, &native_shader, error)) return s;
+        if (caliper_producer_status s = shader_of(*rt, mod, entry, &native_shader, error)) return s;
 
         // 9. The layer: the program, the pipeline, the outputs and the bind groups.
         Prog p;
@@ -1001,8 +1000,6 @@ caliper_producer_status caliper_producer_rebind(caliper_producer* rt, uint32_t p
                                                 uint32_t tensor, caliper_producer_error* error) {
     if (!rt) return fail(error, CALIPER_PRODUCER_ARGUMENT, kImportRefused, "A pointer is NULL.");
     if (rt->dead) return refuse_dead(rt, error);
-    if (rt->blocked)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The runtime awaits confirmed queue completion.");
     Prog* p = prog_of(rt, program);
     const Import* before = import_of(rt, old_tensor);
     const Import* after = import_of(rt, tensor);
@@ -1056,8 +1053,6 @@ caliper_producer_status caliper_producer_run(caliper_producer* rt, const uint32_
     if (!rt || (count && !programs) || !frame)
         return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "A pointer is NULL.");
     if (rt->dead) return refuse_dead(rt, error);
-    if (rt->blocked)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The runtime awaits confirmed queue completion.");
     if (!rt->be || count == 0) return CALIPER_PRODUCER_OK;
     Backend& be = *rt->be;
     const double start = now_ms();
@@ -1067,8 +1062,7 @@ caliper_producer_status caliper_producer_run(caliper_producer* rt, const uint32_
         Prog* p = prog_of(rt, programs[i]);
         if (!p || p->state == CALIPER_PRODUCER_STOPPED) continue;
         CALIPER_PRODUCER_POOL {
-            PassInputs inputs;
-            if (auto status = prepare_inputs(rt, p, inputs, error)) return status;
+            if (auto status = prepare_inputs(rt, p, error)) return status;
             if (p->count) {
                 if (auto* c = static_cast<uint32_t*>(be.mapped(p->count))) *c = 0;
             }
@@ -1116,27 +1110,9 @@ caliper_producer_status caliper_producer_run(caliper_producer* rt, const uint32_
                 f.dispatch(p->pipeline, View<BindGroup>(p->groups.data(), p->groups.size()),
                            View<uint32_t>(offsets, offset_count), p->dispatch[0], p->dispatch[1], p->dispatch[2]);
             }
-            std::string transfer_error;
-            auto failed_transfer = [&]() {
-                rt->blocked = true;
-                p->output_failed = true;
-                for (Prog& pending : rt->programs) if (pending.live) stop(pending, kLayerRefused);
-                if (pass) { ++pass->failed; pass->wall_ms = now_ms() - start; }
-                return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused,
-                            "The device pool could not transfer buffer ownership: " + transfer_error);
-            };
-            if (!inputs.acquire(transfer_error)) return failed_transfer();
             const Serial s = be.submit(std::move(f));
             if (s == 0) {
                 p->output_failed = true;
-                if (lost_at_submit(be)) {
-                    p->last_failure = "The GPU device was lost when a pass was submitted.";
-                    ++p->failed_passes;
-                    stop_all(rt, kDeviceLost);
-                    if (pass) { ++pass->failed; pass->wall_ms = now_ms() - start; }
-                    return fail(error, CALIPER_PRODUCER_DEVICE_LOST, kDeviceLost, p->last_failure);
-                }
-                if (!inputs.release(transfer_error)) return failed_transfer();
                 stop(*p, kLayerRefused);
                 if (pass) pass->stopped++;
                 continue;
@@ -1145,24 +1121,21 @@ caliper_producer_status caliper_producer_run(caliper_producer* rt, const uint32_
             // Caliper's own. A pass on the GPU cannot be stopped; a pass that the driver ends is a
             // failed pass or a lost device below. A long pass thus holds the training step, as
             // PyTorch's own work on a hung GPU does.
-            const bool waited = be.wait(s);
-            // A command-buffer error counts as a failed pass. The caller can keep the last
+            be.wait(s);
+            // An error of the driver counts as a failed pass. The caller can keep the last
             // published version and retry at the next pass.
             std::string why;
             bool device_lost = false;
             const bool failed = be.submit_failure(s, &why, &device_lost);
-            // A fence poll can retire a failed serial. Never submit a release on a lost device.
-            if (waited && !device_lost && !inputs.release(transfer_error)) return failed_transfer();
             if (failed) {
                 (void)be.take_stats();
                 p->last_pass_ms = -1.0;
                 p->output_failed = true;
                 ++p->failed_passes;
                 if (device_lost) {
-                    // The process lost the device: every later command buffer fails too. Every
-                    // program stops; a new runtime can run them again.
+                    // Every later pass of this runtime fails too.
                     p->last_failure = "The GPU device was lost during a pass of " + p->id + ": " + why +
-                                      ". Every program of this runtime stopped; a new runtime can run them again.";
+                                      ". " + kAfterLoss;
                     stop_all(rt, kDeviceLost);
                     if (pass) {
                         pass->wall_ms = now_ms() - start;
@@ -1174,15 +1147,6 @@ caliper_producer_status caliper_producer_run(caliper_producer* rt, const uint32_
                                   ". The program runs again at its next pass.";
                 if (pass) pass->failed++;
                 continue;
-            }
-            if (!waited) {
-                p->last_failure = "The graphics queue did not confirm completion. The runtime stopped and retains its inputs.";
-                p->output_failed = true;
-                ++p->failed_passes;
-                rt->blocked = true;
-                for (Prog& pending : rt->programs) if (pending.live) stop(pending, kLayerRefused);
-                if (pass) { ++pass->failed; pass->wall_ms = now_ms() - start; }
-                return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, p->last_failure);
             }
             const Stats st = be.take_stats();
             p->last_pass_ms = st.gpu_submits > 0 ? st.gpu_ms : -1.0;
@@ -1255,8 +1219,6 @@ caliper_producer_status caliper_producer_set_params(caliper_producer* rt, uint32
                                                     caliper_producer_error* error) {
     if (!rt || (count && !params)) return fail(error, CALIPER_PRODUCER_ARGUMENT, kParamsMismatch, "A pointer is NULL.");
     if (rt->dead) return refuse_dead(rt, error);
-    if (rt->blocked)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The runtime awaits confirmed queue completion.");
     Prog* p = prog_of(rt, program);
     if (!p) return fail(error, CALIPER_PRODUCER_ARGUMENT, kParamsMismatch, "The program handle is unknown.");
     // Every name first, so that a refusal changes nothing.
@@ -1321,8 +1283,6 @@ caliper_producer_status caliper_producer_compile_derive(caliper_producer* rt, co
     if (handle) *handle = 0;
     if (!rt || !d || !handle) return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "A pointer is NULL.");
     if (rt->dead) return refuse_dead(rt, error);
-    if (rt->blocked)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The runtime awaits confirmed queue completion.");
     // 1. The declaration: counts, sizes and limits, before anything is composed or allocated.
     if (caliper_producer_status s = check_derive_desc(d, error)) return s;
 #if !defined(CALIPER_PRODUCER_HAVE_SANDBOX) || !defined(CALIPER_PRODUCER_HAVE_WGSL)
@@ -1571,7 +1531,7 @@ caliper_producer_status caliper_producer_compile_derive(caliper_producer* rt, co
             slot.frame = std::any_of(slot.bound.begin(), slot.bound.end(), [](const Bound& b) { return b.name == "caliper"; });
             for (int k = 0; k < 3; ++k) slot.dispatch[k] = std::max(1u, d->passes[i].workgroups[k]);
             NativeShader native_shader;
-            if (caliper_producer_status s = shader_of(owners[i].get(), slot.entry, &native_shader, error)) {
+            if (caliper_producer_status s = shader_of(*rt, owners[i].get(), slot.entry, &native_shader, error)) {
                 free_prog(rt, p);
                 return in_file(s);
             }

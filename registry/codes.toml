@@ -3749,7 +3749,7 @@ copies = [
 ]
 
 [entries."program.device_lost"]
-summary = "The process lost the GPU device during a pass (Metal: access revoked or device removed); the runtime stops every program, and the library runs them again on a new runtime."
+summary = "The process lost the GPU device. On Metal (access revoked or device removed), the library runs the programs again on a new runtime. After a CUDA fault, every program stops until the script starts again."
 source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
@@ -3820,7 +3820,7 @@ copies = [
 ]
 
 [entries."program.import_refused"]
-summary = "The producer refuses zero-copy read-only tensor import because of device, layout, or buffer checks."
+summary = "The producer cannot read the tensor in place because of its device, layout, element type or address."
 source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
@@ -3839,7 +3839,7 @@ copies = [
 ]
 
 [entries."program.layer_refused"]
-summary = "The Metal or Vulkan backend rejects a shader, pipeline, or compute or draw submission."
+summary = "The graphics backend rejects a shader, pipeline, or compute or draw submission."
 source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
@@ -3963,7 +3963,7 @@ copies = [
 ]
 
 [entries."program.pass_failed"]
-summary = "The driver ended a pass's command buffer with a GPU error; the program keeps running and runs again at its next pass."
+summary = "The driver ended or refused a pass with a GPU error; the program keeps running and runs again at its next pass."
 source = "src/compute/producer/producer_runtime.inc"
 status = "active"
 copies = [
@@ -4044,7 +4044,7 @@ copies = [
 ]
 
 [entries."program.unavailable"]
-summary = "The producer GPU program runtime is closed, unsupported on this platform, or not announced."
+summary = "The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent."
 source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [

@@ -242,6 +242,17 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         } else {
             demo_runs_cache_.clear();
         }
+        // A run that a command started has no press here. While the windows show no live run, they wait for it as for
+        // a run of the press, thus the reason of an earlier failure goes.
+        const auto newest = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(),
+                                         [](const auto& run) { return run.managed; });
+        if (newest != demo_runs_cache_.rend() && newest->id != newest_run_) {
+            newest_run_ = newest->id;
+            if (!live_.attached() && (!page_run_ || !page_run_->empty())) {
+                page_run_ = newest_run_;
+                page_run_failure_.reset();
+            }
+        }
         // The run control of the built-in demo in the page bar: "Run" for its first run, "Run Again" after a run
         // ended (GitHub Actions' Run workflow and Re-run, #302 and #404), and "Stop" while a run of the app is live.
         using RunChoice = caliper_host::DemoRunChoice;

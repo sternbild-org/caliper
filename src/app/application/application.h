@@ -295,10 +295,11 @@ private:
     std::string demo_launch_run_id_;
     std::optional<std::string> demo_launch_without_child_;
     bool pending_mnist_script_run_ = false;
-    // The run that a press of the page bar's run control asked for, until it is attached or ends. The browser waits
-    // for this exact run. An empty ID means the press has not reached the runner.
+    // The run that a press of the page bar's run control or a command started, until it is attached or ends. The windows
+    // wait for this exact run. An empty ID means the press has not reached the runner.
     std::optional<std::string> page_run_;
-    // Why that run did not start or failed before it was attached, until the next press or attachment. Empty texts
+    std::string newest_run_;   // the last run of the runner that the windows know of
+    // Why that run did not start or failed before it was attached, until the next start or attachment. Empty texts
     // mean that its script ended with no error.
     std::optional<caliper_builder::RunFailure> page_run_failure_;
     std::vector<caliper_builder::RunEntry> demo_runs_cache_;

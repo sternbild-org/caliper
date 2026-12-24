@@ -313,7 +313,7 @@ inline void ProgramSync::note_change(Entry& e) {
     if (ok && !e.rec.warning_code.empty() && e.rec.warning_code != before_warn)
         changes_.push_back({e.rec.want.id, "warned"});
     // A failed pass (program.pass_failed): the program keeps running with the error of that pass. A
-    // lost device (program.device_lost): the program waits to compile again on a new runtime.
+    // lost Metal device (program.device_lost): the program waits to compile again on a new runtime.
     const bool failed = (ok && e.rec.error_code == caliper_codes::kProgramPassFailed) ||
                         (st == "waiting" && e.rec.error_code == caliper_codes::kProgramDeviceLost);
     if (const auto* diagnostic = new_failure ? last_failure : e.rec.item.find("error");

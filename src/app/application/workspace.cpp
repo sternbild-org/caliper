@@ -536,6 +536,7 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
     demo_launch_without_child_.reset();
     pending_mnist_script_run_ = false;
     page_run_.reset();
+    newest_run_.clear();
     page_run_failure_.reset();
     demo_runs_cache_.clear();
     if (from != "demo") {
