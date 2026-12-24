@@ -743,6 +743,15 @@ private:
         return sources_->generation(chain.catalog);
     }
 
+    // The error of a served root as its panel states it.
+    Error source_error(const Chain& chain, Error err) const {
+        if (err.code == caliper_codes::kResolveWaiting && !waiting_is_declared_program(blueprint_, chain.catalog))
+            err.code = caliper_codes::kResolveUnavailable;
+        err.message = blueprint_.with_own_ids(std::move(err.message));
+        if (err.where.empty()) err.where = chain.path.front()->id;
+        return err;
+    }
+
     // The tensor of a served root (a live view) through its shipped steps,
     // from the cache when the chain was computed from the generation its
     // source has now.
@@ -772,14 +781,7 @@ private:
             return {};
         }
         ServedData data = read ? std::move(*read) : sources_->read(chain.catalog, request);
-        if (data.error) {
-            Error err = data.error;
-            if (err.code == caliper_codes::kResolveWaiting && !waiting_is_declared_program(blueprint_, chain.catalog))
-                err.code = caliper_codes::kResolveUnavailable;
-            err.message = blueprint_.with_own_ids(std::move(err.message));
-            if (err.where.empty()) err.where = root.id;
-            return err;
-        }
+        if (data.error) return source_error(chain, std::move(data.error));
         if (data.tabular || !data.tensor.valid())
             return Error(caliper_codes::kResolveNotATensor,
                          blueprint_.with_own_ids("The served source " + chain.catalog + " gave no tensor."), root.id);
@@ -848,10 +850,13 @@ private:
             blueprint::Transform literal;
             if (Error err = literal_step(w, &literal)) return err;
             // A live window ends at the step of the copy that each other source of the frame reads. The thread that
-            // receives the data can already have a newer step in the history.
+            // receives the data can already have a newer step in the history. It can also have the first step before
+            // the first copy, and then the window waits as its source does. A run that left gives no copy at all, and
+            // its window keeps the steps of the history.
             ChainContext end = chain_;
             if (chain_.cursor_live && chain.kind == RootKind::served_tensor && sources_ && sources_->get(chain.catalog_kind)) {
-                const ServedData copy = sources_->read(chain.catalog, {});
+                ServedData copy = sources_->read(chain.catalog, {});
+                if (copy.error.code == caliper_codes::kResolveWaiting) return source_error(chain, std::move(copy.error));
                 if (!copy.error && copy.step) end.cursor_step = *copy.step;
             }
             if (Error err = apply_window(literal, *w.source, end, &v.tensor, &v.steps)) {

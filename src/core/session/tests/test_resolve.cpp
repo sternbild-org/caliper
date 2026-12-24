@@ -222,6 +222,7 @@ struct LiveRun final : public CatalogDataSource {
     std::map<std::string, ServedData> newest;
     StepHistory* history = nullptr;
     std::uint64_t serial = 0;
+    bool attached = false;   // the live catalog then says that a view without data waits
     std::uint64_t generation(const std::string& id) override {
         const auto it = newest.find(id);
         return it == newest.end() ? 0 : it->second.generation;
@@ -230,7 +231,7 @@ struct LiveRun final : public CatalogDataSource {
         const auto it = newest.find(id);
         if (it != newest.end()) return it->second;
         ServedData missing;
-        missing.error = Error("resolve.unavailable", "No data for " + id + ".");
+        missing.error = Error(attached ? "resolve.waiting" : "resolve.unavailable", "No data for " + id + ".");
         return missing;
     }
     void publish(const std::string& id, std::int64_t step, const TensorData& value) {
@@ -850,10 +851,13 @@ from = "logits"
     live->history = &history;
     DataSources sources;
     sources.set(CatalogKind::live, live);
-    const auto steps = [&] {
+    const auto resolve = [&] {
         const CursorState cursor = history.cursor();
         const ChainContext now{nullptr, &history, cursor.step, cursor.live};
-        const PanelData d = resolve_panel(parsed.blueprint, "axes", *opened.store, {}, &sources, &now);
+        return resolve_panel(parsed.blueprint, "axes", *opened.store, {}, &sources, &now);
+    };
+    const auto steps = [&] {
+        const PanelData d = resolve();
         std::map<std::string, std::int64_t> out;
         for (const caliper::BoundSource& b : d.sources) out[b.slot] = b.step.value_or(-1);
         out["title"] = caliper::source_gate(d.sources).step.value_or(-1);
@@ -862,6 +866,24 @@ from = "logits"
     const auto all = [](std::int64_t step) {
         return std::map<std::string, std::int64_t>{{"logits", step}, {"trail", step}, {"title", step}};
     };
+    SUBCASE("before the first copy, the window waits with its source") {
+        live->attached = true;
+        history.append_view("live:logits", 0, row(0.0f));
+        const PanelData d = resolve();
+        REQUIRE(d.sources.size() == 2);
+        for (const caliper::BoundSource& b : d.sources) {
+            CAPTURE(b.slot);
+            CHECK(b.state == caliper::SourceState::pending);
+            CHECK_FALSE(b.step.has_value());
+        }
+        CHECK_FALSE(slot_named(d, "trail"));
+        live->publish("live:logits", 0, row(0.0f));
+        CHECK(steps() == all(0));
+    }
+    SUBCASE("after the run left, the window keeps its steps") {
+        history.append_view("live:logits", 0, row(0.0f));
+        CHECK(steps() == std::map<std::string, std::int64_t>{{"logits", -1}, {"trail", 0}, {"title", 0}});
+    }
     live->publish("live:logits", 76, row(0.5f));
     live->publish("live:logits", 84, row(1.0f));
     history.append_view("live:logits", 92, row(2.0f));
