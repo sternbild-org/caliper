@@ -171,6 +171,13 @@ catalog = "live:act"
 id = "main"
 primitive = "ui"
 bind = { values = "live" }
+[[panel]]
+id = "other"
+primitive = "ui"
+bind = { values = "live" }
+[layout]
+split = "vertical"
+children = ["main"]
 )");
         const auto piece = inline_piece("reader", luau);
         add_ui_program(document->resolved, piece, "main", piece.hash);
@@ -281,6 +288,23 @@ end }
     for (int i = 0; i < 4; ++i) check(3);
     CHECK(seen["data"] == 3);
     CHECK(steps == std::vector<std::int64_t>{2, 9, 3});
+}
+
+// A click in the other panel can wait in the queue, thus the frame has no pick for it.
+TEST_CASE("frame model: a piece that clears every selection names each panel, also one without a pick in the published frame") {
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    ui.text("clear")
+    picks.select({ clear = true })
+end }
+)luau", /*live_pieces=*/false);
+    REQUIRE(page.draw(caliper_builder::ShownPanel::settled(PublishedPage::value(5), {}), 5));
+    std::map<std::string, json> cleared;
+    for (const auto& command : page.rt.take_control_commands()) {
+        REQUIRE(command.name == "selection.set");
+        cleared[command.args.at("panel").get<std::string>()] = command.args.at("clear");
+    }
+    CHECK(cleared == std::map<std::string, json>{{"main", true}, {"other", true}});
 }
 
 // The frame stays at step 5 and includes none of the requests. The window compares each request with the cursor that

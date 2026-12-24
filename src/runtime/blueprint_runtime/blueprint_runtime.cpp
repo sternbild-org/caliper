@@ -4847,8 +4847,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     }
                     std::set<std::string> targets(cleared.begin(), cleared.end());
                     if (pw.space.empty()) {
-                        for (const auto& [id, fields] : instruments.frame->picks) targets.insert(id);
-                        targets.insert(panel_id);
+                        // The frame cannot have a pick whose command waits, thus each panel gets the command.
+                        for (const auto& panel : shown.panels) targets.insert(panel.id);
                     } else if (targets.empty() && (pw.space == "default" || pw.space == panel_id)) {
                         targets.insert(panel_id);
                     }
