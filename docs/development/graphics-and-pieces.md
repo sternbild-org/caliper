@@ -46,7 +46,7 @@ The kernels run on a stream of their own. Each call restores the CUDA context of
 
 `CudaStorage::resolve()` checks each input. It asks the CUDA driver for the memory ranges from the start to the end of the tensor, because one tensor can cover several ranges. The import keeps the DLPack capsule, thus PyTorch cannot free the memory during a pass. The backend checks no owner of the memory.
 
-Outputs, counters, uniform buffers and piece resources are in host memory that the producer registers with CUDA. The kernel writes them through their CUDA addresses, and the host reads the same bytes.
+Outputs, counters, uniform buffers and piece resources are in host memory that the producer registers with CUDA. The kernel writes them through their CUDA addresses, and the producer reads the same bytes.
 
 ### Vulkan on Linux
 

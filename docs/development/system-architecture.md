@@ -104,7 +104,7 @@ A device adapter is one folder, `src/compute/device/<name>/`. It implements one 
 | Segment | Creates and opens the memory that a producer process and a viewer process share |
 | Tensor memory | Wraps the memory of a framework tensor in place, from its DLPack description, with no copy |
 | Synchronization | Reports when a write of the producer is complete. A reader thus never sees a partial snapshot |
-| Registered Storage | Allocates pages that the host and the device address, and checks that the device maps each byte of a tensor |
+| Registered Storage | Allocates pages that the processor and the device address, and checks that the device maps each byte of a tensor |
 | Kernels | Compiles and runs the compute kernels of the vendor on device memory, as an optional part |
 | Capabilities | States which of these parts work in place and which need a copy |
 
