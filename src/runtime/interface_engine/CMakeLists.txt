@@ -78,5 +78,6 @@ set_target_properties(caliper_ui_vector caliper_ui_imgui PROPERTIES
 if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
     target_sources(caliper_ui_imgui PRIVATE ui_service.cpp)
-    target_link_libraries(caliper_ui_imgui PRIVATE Threads::Threads)
+    # The browser module compiles the label layout into caliper_view_layer.
+    target_link_libraries(caliper_ui_imgui PRIVATE Threads::Threads caliper_label_layout)
 endif()

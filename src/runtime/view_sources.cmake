@@ -1,12 +1,13 @@
 # The browser and native views use the same scene arithmetic, draw code
 # and UI. The browser supplies its own window and panel data.
 set(_runtime_dir "${CMAKE_CURRENT_LIST_DIR}")
+# The interface engine of the app cuts its texts with this part and links no graphics layer.
+set(CALIPER_LABEL_SOURCES ${_runtime_dir}/scene/label_layout.cpp)
 set(CALIPER_SCENE_SOURCES
     ${_runtime_dir}/scene/path.cpp
     ${_runtime_dir}/scene/scene_tree.cpp
     ${_runtime_dir}/scene/camera.cpp
     ${_runtime_dir}/scene/labels.cpp
-    ${_runtime_dir}/scene/label_layout.cpp
     ${_runtime_dir}/scene/pick.cpp
     ${_runtime_dir}/scene/scale_bar.cpp)
 # The graphics tests also compile this part with a fixture canvas.

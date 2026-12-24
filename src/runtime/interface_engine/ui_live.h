@@ -28,7 +28,8 @@ public:
     struct Placement {
         std::uint64_t current = 0;
         std::function<void(UiFrameInput&, const UiFrameInput*)> controls;
-        std::function<void(const UiFrameInput&, UiPanelDrawOutput&)> intake;
+        // True when it took an input of this draw. The picture of the draw can be discarded after that.
+        std::function<bool(const UiFrameInput&, UiPanelDrawOutput&)> intake;
         bool draw_previous = false;
         bool mark_previous = false;
         bool publishing() const { return publish; }

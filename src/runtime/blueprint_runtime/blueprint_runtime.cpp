@@ -2909,6 +2909,7 @@ struct BlueprintRuntime::UiPanelStates {
     std::vector<UiPanelCommand> pending_commands;
 #if CALIPER_WITH_BUILDER
     std::optional<stroke::Controller> stroke;
+    std::map<std::string, stroke::Ink> stroke_ink;   // by evaluation owner, for the next controller
     std::shared_ptr<const caliper_builder::EvaluationFrame> evaluations;
     stroke::History::Submit submit_evaluation;
     bool checked_stroke = false;
@@ -3055,6 +3056,7 @@ struct BlueprintRuntime::UiPanelStates {
         if (stroke) {
             command_refusals.erase(stroke->bindings.pad);
             command_refusals.erase(stroke->bindings.evidence);
+            if (auto ink = stroke->ink()) stroke_ink.insert_or_assign(stroke->bindings.owner, std::move(*ink));
         }
         stroke.reset();
         checked_stroke = false;
@@ -4640,9 +4642,11 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 ui_states_->outputs.erase(id);
                 ui_states_->piece_scenes.erase(id);
             }
+            const auto kept = ui_states_->stroke_ink.find(group->owner);
+            auto ink = kept == ui_states_->stroke_ink.end() ? std::nullopt : std::optional(kept->second);
             if (ui_states_->evaluations)
-                ui_states_->stroke.emplace(std::move(*group), ui_states_->submit_evaluation);
-            else ui_states_->stroke.emplace(std::move(*group), *history_);
+                ui_states_->stroke.emplace(std::move(*group), ui_states_->submit_evaluation, std::move(ink));
+            else ui_states_->stroke.emplace(std::move(*group), *history_, std::move(ink));
             ui_states_->stroke_attachment = run_attachment();
         }
         ui_states_->checked_stroke = true;
@@ -5291,7 +5295,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                         place.intake = [this, pen, stamp = input.states.value("stamp_digit", -1),
                                         target = input.states.value("target_class", -1)](const auto& frame, auto& result) {
                             // A page with no store compares with the value that its window has in this draw.
-                            pen->intake(frame, result, stamp, values_, values_ ? std::nullopt : std::optional(target));
+                            return pen->intake(frame, result, stamp, values_, values_ ? std::nullopt : std::optional(target));
                         };
                         place.controls = [this, pen](auto& frame, const auto* visible) {
                             pen->prepare(frame, true, values_);
@@ -5563,7 +5567,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         };
         if (pen->begin(instruments.sources, (instruments.frame ? nlohmann::json(window_states()) : ui_states_snapshot(shown, values_)).value("square_size", 6),
                        ui_states_->can_evaluate, stopped(pen->bindings.pad), stopped(pen->bindings.evidence),
-                       ImGui::GetIO().DeltaTime)) {
+                       ImGui::GetIO().DeltaTime, instruments.run_state().step)) {
             for (auto& [id, host] : ui_states_->hosts)
                 if (host && pen->bindings.programs.count(id)) caliper_ui::UiLivePanel::cancel_actions(*host);
         }
@@ -5856,7 +5860,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         if (ui_states_->can_evaluate) {
             const auto state = instruments.frame ? nlohmann::json(window_states()) : ui_states_snapshot(shown, values_);
             std::vector<caliper_ui::UiStateWrite> status;
-            const bool updating = pen->updating() || pen->current != pen->wanted;
+            const bool updating = pen->updating() || pen->preparing();
             if (state.value("draw_evaluation", "") != pen->work_id())
                 status.push_back({"draw_evaluation", pen->work_id()});
             if (state.value("draw_updating", false) != updating)
