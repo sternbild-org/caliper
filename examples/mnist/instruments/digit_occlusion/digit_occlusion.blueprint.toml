@@ -130,6 +130,11 @@ type = "text"
 default = ""
 
 [[state]]
+id = "score_run"
+type = "text"
+default = ""
+
+[[state]]
 id = "retained"
 type = "boolean"
 default = false
@@ -213,7 +218,7 @@ bind = { loss = "loss", images_0 = "images_0", images_1 = "images_1", images_2 =
 [[program]]
 id = "probe_stage_ui"
 panel = "probe_stage"
-piece = { from = "workspace", name = "mnist_transform_probe", version = 9, hash = "sha256:f8163d820221573576c91a5fe69479a0a974f96becf0ec07c782fe4eb12c2bcf" }
+piece = { from = "workspace", name = "mnist_transform_probe", version = 10, hash = "sha256:3fc18a440c77db5cd79440a031849ea7db1b746087364e1f96af597476d73b4f" }
 
 [[panel]]
 id = "probe_scores"
@@ -224,7 +229,7 @@ bind = { labels = "labels" }
 [[program]]
 id = "probe_scores_ui"
 panel = "probe_scores"
-piece = { from = "workspace", name = "occlusion_probe_scores", version = 1, hash = "sha256:73ba021824c4adbd98972fd7af000e646205d8d9187085dd13013dc1a29c29ac" }
+piece = { from = "workspace", name = "occlusion_probe_scores", version = 2, hash = "sha256:08d0b2400555555549e210e57e9074a34815d6a819f5d0be4aeb5879f254af04" }
 
 [[program]]
 id = "probe_images_0"

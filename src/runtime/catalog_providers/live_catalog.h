@@ -117,7 +117,11 @@ public:
                 std::set<std::string> stopped_programs = {});
     // Receive thread: retain a stamped payload before the next arrival replaces it.
     caliper_builder::TensorData retain_snapshot(const std::string& name, const caliper_live::Snapshot& snapshot);
+    // Selects the run of an attachment that opens now, and gives its payloads to the history. For a stream without a
+    // managed run, `stream` is its link: the run then takes the name of caliper_live::stream_run() when the server
+    // names the session, which is before the first payload of that session.
     // The retention sink shares this catalog's lifetime and closes before detach.
+    void connect(caliper_live::Retention& sink, const std::string& run, const std::string& stream = {});
     void connect_evaluations(caliper_live::Retention& sink, const std::string& run);
     caliper_builder::EvaluationRoute route(const std::string& lane) const override;
     std::shared_ptr<caliper_builder::EvaluationWatch> watch(const caliper_builder::CommandInvocation& inv) override;

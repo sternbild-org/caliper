@@ -2195,7 +2195,6 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
         "caliper_blueprint = 4\n[[source]]\nid = 'loss'\ncatalog = 'live:loss'\nhistory = 1024\n");
     REQUIRE(parsed.ok());
     history.configure(parsed.blueprint);
-    history.select_run("run");
     caliper_host::LiveCatalog::Options options;
     options.history = &history;
     caliper_host::LiveCatalog catalog(options);
@@ -2204,18 +2203,20 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
         for (const auto& [step, value] : history.window(source, 0, 1000)) steps += std::to_string(step) + " ";
         return steps;
     };
-    // The connection of the app (AppProviders::connect).
-    auto retention = std::make_shared<caliper_live::Retention>();
-    retention->snapshot = [&](const std::string& name, const caliper_live::Snapshot& snapshot) {
-        catalog.retain_snapshot(name, snapshot);
-    };
-    std::promise<void> views;
-    retention->session = [&](const auto&, auto, const auto&) { views.set_value(); };
-    core->live_retention = retention;
-
     FakeProducer p;
     p.list_timelines();
     p.start();
+    // The connection of the app. Before the producer names its session, the run has the address alone as its name.
+    const std::string address = caliper_live::stream_run(p.url(), {});
+    auto retention = std::make_shared<caliper_live::Retention>();
+    catalog.connect(*retention, address, p.url());
+    REQUIRE(history.run() == address);
+    std::promise<void> views;
+    retention->session = [&, connected = retention->session](const auto& session, auto rows, const auto& series) {
+        connected(session, rows, series);
+        views.set_value();
+    };
+    core->live_retention = retention;
     REQUIRE_MESSAGE(caliper_core_live_attach_url(core, p.url().c_str()) == 1, caliper_core_last_error(core));
     views.get_future().get();
     REQUIRE(p.fence(1));  // The subscriptions precede the PONG.
@@ -2259,6 +2260,12 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
     caliper_core_live_detach(core);
     retention->close();
     guard.close();
+
+    // The session came before the first data, thus no step is kept under the address alone.
+    REQUIRE(history.run() != address);
+    history.select_run(address);
+    CHECK(kept("loss").empty());
+    CHECK(kept("live:hist").empty());
 }
 #endif  // CALIPER_WITH_BUILDER
 

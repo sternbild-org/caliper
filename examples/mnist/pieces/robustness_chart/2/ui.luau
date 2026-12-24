@@ -6,8 +6,8 @@
 -- draw of the attack space for each digit, and worst-of-10 keeps one of ten draws by the rule of perturb_grid in the
 -- reference code (a wrong draw first, then the highest loss). The script logs all three at step 0 for the untrained
 -- model. The grid accuracy (a digit is right only when it is right at all 775 grid points) is measured by the Scores
--- panel while the run is paused or finished (states sr_grid_step and sr_grid_value), and the chart marks it at its
--- step. The step scrub moves the cursor on this chart, and the values at that step go to the measures.
+-- panel while the run is paused or finished (states sr_grid_step, sr_grid_value and sr_grid_run), and the chart marks
+-- it at its step. The step scrub moves the cursor on this chart, and the values at that step go to the measures.
 
 local NAMES: { string } = { "Natural", "Random", "Worst Of 10", "Grid" }
 local SOURCES: { string } = { "natural", "random", "worst" } -- the grid comes from the Scores panel, not a source
@@ -30,16 +30,17 @@ local function value_at(series: SeriesData?, step: number): (number, number)
 end
 
 return {
-	draw = function(_ctx: UiContext): ()
+	draw = function(ctx: UiContext): ()
 		local cur = cursor.get()
 		local all: { SeriesData? } = {}
 		for k, name in SOURCES do
 			all[k] = sources.series(name)
 		end
-		-- The newest grid pass of the Scores panel is one point at its step.
+		-- The newest grid pass of the Scores panel is one point at its step, on the chart of its own run.
 		local pass_step = state_typed.int("sr_grid_step", -1)
 		local pass_value = state_typed.number("sr_grid_value", -1)
-		if pass_step >= 0 and pass_value >= 0 then
+		local same_run = state_typed.str("sr_grid_run", "") == (ctx.run or "")
+		if same_run and pass_step >= 0 and pass_value >= 0 then
 			all[4] = { x = { pass_step }, y = { pass_value } }
 		end
 		-- Track the actual values at the cursor, including corrections and same-length history changes.

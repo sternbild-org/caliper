@@ -123,6 +123,9 @@ struct CursorState {
     double speed = 10;          // steps per second of play, 0.1 to 1,000
 };
 nlohmann::json cursor_json(const CursorState& cursor);
+// The cursor that the arguments of cursor.set ask for, from `cursor`. A step or play holds the view unless `live`
+// says otherwise, and `live` = true wins over both.
+CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args);
 
 // The cursor's moves over a sorted list of kept steps, as StepHistory makes them, for a host that keeps
 // its steps elsewhere (the browser's mirror of the session): the kept step nearest a step (the older one

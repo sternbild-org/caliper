@@ -2057,11 +2057,12 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     if (ctx.attach_url) {
         ImGui::SetCursorPosY(button_y + kPlate + metric::gap);
         ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x - 120.0f));
-        const bool entered = ImGui::InputTextWithHint(
-            "##stream_link", "or a stream link: http://127.0.0.1:<port>/?token=...",
-            stream_link_.data(), stream_link_.capacity() + 1,
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-            grow_string, &stream_link_);
+        const bool entered = caliper_ui::ControlPress::item("session:link", "##stream_link", [&](const char* id) {
+            return ImGui::InputTextWithHint(id, "or a stream link: http://127.0.0.1:<port>/?token=...",
+                                            stream_link_.data(), stream_link_.capacity() + 1,
+                                            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
+                                            grow_string, &stream_link_);
+        });
         stream_link_active_ = ImGui::IsItemActive();
         ImGui::SameLine(0.0f, metric::gap);
         ImGui::BeginDisabled(stream_link_.empty());

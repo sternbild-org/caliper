@@ -1094,7 +1094,6 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
     REQUIRE(approvals.size() == 1);
     CHECK(approvals.front().approval == id);
     const json pending = cb::pending_approval_to_json(approvals.front());
-    REQUIRE(call(s, inv("blueprint.get")).ok);
     INFO(pending.dump());
     CHECK(pending["invocation"]["name"] == "panel.create");
     REQUIRE(pending["review"].is_object());
@@ -1103,7 +1102,9 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
     CHECK(s.open_blueprint()->blueprint.panels.empty());
 
     // GET /v0/approvals/{id} gives the same review, read from the pending
-    // approvals of the last frame.
+    // approvals at the end of a frame. The frame of the command can still run.
+    const uint64_t frame = loop.frames;
+    loop.wait_until([&] { return loop.frames > frame; });
     const json looked = json::parse(gateway->approval_json(id));
     CHECK(looked["state"] == "pending");
     CHECK(looked["name"] == "panel.create");

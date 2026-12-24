@@ -46,6 +46,7 @@ interface PageInfo {
   audioSources?: Record<string, AudioSourceMeta>;
   audioStep?: number | null;
   audioRun?: string;
+  snapshotPending?: boolean;
   workspaceGeneration?: string;
   replacing?: boolean;
   terminalCover?: boolean;
@@ -100,6 +101,7 @@ export class BlueprintPage {
   private inFlight: Promise<void> | null = null;
   private audioPlayer: WebAudioPlayer | null = null;
   private audioFrame = 0;
+  private clipsWait = false;
   private hasDrawn = false;
   private validAnswer = false;
   private publishInfo = false;
@@ -372,10 +374,9 @@ export class BlueprintPage {
     if (!handle) {
       handle = await this.mount();
       if (this.reads.signal.aborted || !handle) return;
-    } else if (handle.snapshotRequest() !== body) {
-      // A newer view of the cursor needs its own snapshot.
-      return;
     }
+    // The page can have moved its cursor since the request. The reply is still the newest complete data, with its own
+    // step, and the next request asks for the new position.
     const took = handle.applySnapshot(text);
     const info = handle.pageInfo();
     if (!took || !info?.hasBlueprint) {
@@ -500,8 +501,14 @@ export class BlueprintPage {
       });
       this.feedAudio();
     }
-    if (info.audioStep !== undefined) this.audioPlayer.setStep(info.audioStep);
-    void this.audioPlayer.syncSources(info.audioSources);
+    this.followAudio(this.audioPlayer, info);
+  }
+
+  private followAudio(player: WebAudioPlayer, info: PageInfo): void {
+    if (info.audioStep !== undefined) player.setStep(info.audioStep);
+    // Until the snapshot for the cursor of the page arrives, the shown one can have the clip of another step.
+    this.clipsWait = Boolean(info.snapshotPending) && player.playing();
+    if (!this.clipsWait) void player.syncSources(info.audioSources);
   }
 
   private applyAudioActions(actionsJson: string): void {
@@ -537,8 +544,9 @@ export class BlueprintPage {
       this.audioFrame ||= requestAnimationFrame(() => {
         this.audioFrame = 0;
         // The local cursor can move before the next snapshot arrives.
-        const step = this.handle?.pageInfo()?.audioStep;
-        if (step !== undefined) player.setStep(step);
+        const info = this.handle?.pageInfo();
+        if (info && this.clipsWait) this.followAudio(player, info);
+        else if (info?.audioStep !== undefined) player.setStep(info.audioStep);
         this.feedAudio();
       });
     } else if (this.audioFrame) {

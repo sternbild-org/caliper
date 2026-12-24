@@ -147,8 +147,10 @@ end
 return {
     draw = function(ctx: UiContext): ()
         local avail_w, avail_h = ui.avail_size()
-        local flip_a = state_typed.number("flip_alpha", -1.0)
-        local flip_n = state_typed.int("flip_count", 0)
+        -- The flips belong to the run that evaluated them. For another run the panel shows that none is known.
+        local has_flips = state_typed.str("flip_run", "") == (ctx.run or "")
+        local flip_a = if has_flips then state_typed.number("flip_alpha", -1.0) else -1.0
+        local flip_n = if has_flips then state_typed.int("flip_count", 0) else 0
         local summary_extra = if flip_n > 0 and flip_a >= 0 then 2 * (theme.row_height + theme.space_1) else 0
         local max_cell = math.clamp((avail_h - 400 - summary_extra) / 4, 28, 68)
 

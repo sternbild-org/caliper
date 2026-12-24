@@ -7634,7 +7634,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
 
 TEST_CASE("ui_piece: MNIST occlusion map labels its range and recolors the same scores") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
 
@@ -7734,7 +7734,7 @@ TEST_CASE("ui_piece: MNIST occlusion map labels its range and recolors the same 
 
 TEST_CASE("ui_piece: MNIST probe rejects an older model step after the cover scan restarts") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     HeadlessVectorBackend backend;
@@ -7812,7 +7812,7 @@ TEST_CASE("ui_piece: MNIST probe rejects an older model step after the cover sca
 
 TEST_CASE("ui_piece: the occlusion probe retains labels and rejects stale replies") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
     const std::string source = read_text_file(path);
     REQUIRE_FALSE(source.empty());
     const auto checked = caliper_ui::check_and_compile_ui_piece(source);
@@ -7904,9 +7904,9 @@ TEST_CASE("ui_piece: the occlusion probe retains labels and rejects stale replie
 
 TEST_CASE("ui_piece: Digit Occlusion has no 28 px cover, resizes a live rectangular cover, preserves the complete map during a scan, and matches direct evaluation") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
     const auto scores_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/occlusion_probe_scores/1/ui.luau";
+        / "examples/mnist/pieces/occlusion_probe_scores/2/ui.luau";
     const std::string probe_source = read_text_file(probe_path);
     const std::string scores_source = read_text_file(scores_path);
 
@@ -8360,7 +8360,7 @@ TEST_CASE("ui_piece: Digit Occlusion has no 28 px cover, resizes a live rectangu
 
 TEST_CASE("ui_piece: Digit Occlusion draws categorical predicted-class map without color bar and lists present classes") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
     const std::string probe_source = read_text_file(probe_path);
 
     const auto checked_probe = caliper_ui::check_and_compile_ui_piece(probe_source);
@@ -9430,6 +9430,36 @@ return {
 }
 
 // A guard: this test passes without the run state change too. It stops a later change from making the field affect a piece that ignores it.
+TEST_CASE("ui_piece: a panel that reads the results of another panel shows only those of the run on screen") {
+    const auto shows = [](const std::string& piece, caliper_ui::UiFrameInput input, const std::string& run,
+                          const std::string& part) {
+        const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" / piece;
+        // Each call is a window of its own, thus its script starts with the stored states.
+        caliper_ui::UiVm vm;
+        REQUIRE_MESSAGE(vm.load(read_text_file(std::filesystem::directory_iterator(folder)->path() / "ui.luau")),
+                        vm.diagnostic().message);
+        RecordingBackend backend;
+        input.run = run;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        return std::any_of(backend.calls.begin(), backend.calls.end(), [&](const RecordedCall& c) {
+            return c.kind == "text" && c.label.find(part) != std::string::npos;
+        });
+    };
+    caliper_ui::UiFrameInput input;
+    input.width = 480.0f;
+    input.height = 720.0f;
+
+    input.states = {{"score_run", "first"}, {"retained", true}, {"score_origin", "Probe 7 / Class 3"}, {"score_0", 0.9}};
+    CHECK(shows("occlusion_probe_scores", input, "first", "Prior: Probe 7"));
+    CHECK_FALSE(shows("occlusion_probe_scores", input, "second", "Prior: Probe 7"));
+
+    input.states = {{"flip_run", "first"}, {"flip_count", 1}, {"flip_alpha", 0.48}, {"flip_from", 4}, {"flip_to", 9}};
+    CHECK(shows("morph_digit_selector", input, "first", "(4 -> 9)"));
+    CHECK_FALSE(shows("morph_digit_selector", input, "second", "(4 -> 9)"));
+    CHECK(shows("morph_digit_selector", input, "second", "Scanning..."));
+}
+
 TEST_CASE("ui_piece: guard, a piece that does not read ctx.run_state is unaffected by it") {
     const std::string source = R"luau(
 --!strict
@@ -9481,7 +9511,7 @@ return {
 
 TEST_CASE("mnist_transform_probe v9: live training step increments never abort an in-flight scan and swap the complete map in one frame") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/mnist_transform_probe/9/ui.luau";
+        / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
     const std::string probe_source = read_text_file(probe_path);
     const auto checked_probe = caliper_ui::check_and_compile_ui_piece(probe_source);
     REQUIRE_MESSAGE(checked_probe.ok(), checked_probe.diagnostic.message);
@@ -9776,6 +9806,7 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
     // must clear shown_map without latching scan_min_step = 180 or sending a stale batch, and must complete
     // cleanly once the new run emits step 0 in "running".
     input.cursor.live = true;
+    input.run = "second";
     input.run_state = "none";
     const auto none_out = step_frame();
     CHECK(none_out.commands.empty());

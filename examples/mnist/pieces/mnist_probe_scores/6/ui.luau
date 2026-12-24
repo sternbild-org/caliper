@@ -15,7 +15,8 @@
 -- pixels, 31 angles of at most 30 degrees, equally spaced). It sends one scores request for each digit, with the
 -- affine expansion of the grid, on its own key (grid). It runs only while the run is paused or finished
 -- (ctx.run_state), because only then does one model state answer every request, and a change of the run state or of
--- the step drops it. Its newest result goes to the states sr_grid_step and sr_grid_value, which the chart marks.
+-- the step drops it. Its newest result goes to the states sr_grid_step and sr_grid_value, which the chart marks, and
+-- its run goes to sr_grid_run.
 
 local MEAN, STD = 0.1307, 0.3081
 -- Rows of one scores reply, registry/limits.toml eval_reply_rows_max. A piece cannot read the registry, thus the
@@ -35,6 +36,7 @@ local scan: Scan? = nil
 local shown: Shown? = nil
 local pending: Pending? = nil
 local last_run_state: string? = nil
+local last_run = ""
 local detached = false -- a run was attached and is gone (run state nil after it was not)
 local next_tag = math.random(1, TAG_MAX)
 local rescan_wanted = false
@@ -53,7 +55,6 @@ type GridPass = { step: number, digit: number, right: number, tag: number, gener
 local grid_pass: GridPass? = nil
 local grid_step, grid_value = -1, -1.0 -- the newest complete pass: the step of its replies and its accuracy
 local grid_done_step = -1 -- the model step at which that pass started
-local grid_published = false -- true from the first complete pass on
 
 local function top_class(p: { number }): number
 	local best = 1
@@ -362,7 +363,6 @@ local function grid_update(run_state: string?, can_evaluate: boolean, count: num
 		if pass.digit >= count then
 			grid_step, grid_value, grid_done_step = pass.reply_step, pass.right / count, pass.step
 			grid_pass = nil
-			grid_published = true
 		else
 			grid_send(pass)
 		end
@@ -413,10 +413,17 @@ return {
 		if count ~= last_digits then
 			last_digits, scan, shown, pending, rescan_wanted = count, nil, nil, nil, false
 		end
-		-- A request gets no reply when the run detaches (run state nil) or a new run starts (run state none, before
-		-- its first step). Those facts end the scan in flight, as a front end of the Jupyter kernel protocol drops
-		-- its pending requests when the kernel restarts. A new run is also a new input, so its measures go too. No
-		-- request is sent again because of time alone.
+		-- A result belongs to a run, thus the measures and the grid pass of another run go.
+		local run = ctx.run or ""
+		if run ~= last_run then
+			last_run = run
+			scan, shown, pending, grid_pass = nil, nil, nil, nil
+			grid_step, grid_value, grid_done_step = -1, -1.0, -1
+			stored_key = ""
+		end
+		-- A request gets no reply when the run detaches (run state nil) or when its connection is lost or new (run
+		-- state none). Those facts end the scan in flight, as a front end of the Jupyter kernel protocol drops its
+		-- pending requests when the kernel restarts. No request is sent again because of time alone.
 		local run_state = ctx.run_state
 		if run_state ~= last_run_state then
 			if run_state == nil or run_state == "none" then
@@ -427,21 +434,20 @@ return {
 			elseif run_state ~= nil then
 				detached = false
 			end
-			if run_state == "none" then
-				shown = nil
-				grid_step, grid_value, grid_done_step = -1, -1.0, -1
-			end
 			last_run_state = run_state
 		end
 		-- After a run detaches nothing can answer, so nothing is sent until a run attaches again. A host that
 		-- evaluates with no run at all never had a run state and sends as usual.
 		scan_update(count, model_step, not ctx.can_evaluate or detached)
 		grid_update(ctx.run_state, ctx.can_evaluate, count, cur.latest, labels)
-		-- From the first complete pass on, every frame writes the newest result (or -1 after a new run), so that a
-		-- frame whose writes the host drops while it holds the panel loses nothing. Before it, nothing is written.
-		if ctx.can_evaluate and grid_published then
+		-- Every frame writes the newest result of this run, so that a frame whose writes the host drops while it holds
+		-- the panel loses nothing. The run comes after the values, thus an old value never shows with a new run. A
+		-- stored result of another run goes, also when another window wrote it.
+		local grid_run = state_typed.str("sr_grid_run", "")
+		if ctx.can_evaluate and (grid_value >= 0 or (grid_run ~= "" and grid_run ~= run)) then
 			state.set("sr_grid_step", grid_step)
 			state.set("sr_grid_value", grid_value)
+			state.set("sr_grid_run", if grid_value >= 0 then run else "")
 		end
 		if shown == nil and not ctx.can_evaluate then
 			take_stored_scan(count)
@@ -461,7 +467,7 @@ return {
 		-- Keep the last complete digit scores and measures on screen while a new digit or step recomputes.
 		local label_value = labels.values[digit + 1]
 		local label = if label_value ~= nil and label_value == label_value then math.floor(label_value + 0.5) else 0
-		local sr_digit = state_typed.int("sr_digit", -1)
+		local sr_digit = if state_typed.str("sr_land_run", "") == run then state_typed.int("sr_digit", -1) else -1
 		local has_scores = sr_digit >= 0
 		local same_digit = sr_digit == digit
 		local land_done = state_typed.int("sr_land_done", 0)
@@ -573,9 +579,11 @@ return {
 			if grid_value >= 0 and grid_step >= 0 then
 				grid = if not cur.has_history or cur.step >= grid_step then grid_value else -1
 				shown_grid_step = grid_step
-			else
+			elseif grid_run == run then
 				grid = state_typed.number("sr_acc_grid", -1)
 				shown_grid_step = state_typed.int("sr_grid_step", -1)
+			else
+				grid, shown_grid_step = -1, -1
 			end
 			local shown_grid_digits = if last_digits > 0 then last_digits else count
 			local running_grid = grid_pass

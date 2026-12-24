@@ -2336,8 +2336,16 @@ end }
     provider.complete = false;
     input.bound_sources.front().step = 5;
     CHECK(draw().loading);
-    // The live upload stays incomplete while the cursor returns to the resident step.
+    // The cursor returns to the resident step during the upload. The frame of step 5 still comes first, because its
+    // script read the input that arrived before it.
     input.bound_sources.front().step = 4;
+    CHECK(draw().shown_step == 4);
+    provider.complete = true;
+    const auto late = draw();
+    CHECK(late.shown_step == 5);
+    REQUIRE(late.state_writes.size() == 1);
+    CHECK(late.state_writes.front().value == 5);
+    CHECK(draw_data_has_color(ImGui::GetDrawData(), 0xFF2266CCu));
     const auto scrub = draw();
     CHECK_FALSE(scrub.loading);
     CHECK_FALSE(scrub.kept_last_good_frame);
@@ -2346,6 +2354,120 @@ end }
     CHECK(scrub.state_writes.front().value == 4);
     CHECK(draw_data_has_color(ImGui::GetDrawData(), 0xFF228844u));
     CHECK_FALSE(draw_data_has_color(ImGui::GetDrawData(), 0xFF2266CCu));
+}
+
+// A browser page moves its own cursor before the reply for the new step arrives. The script then runs on the last
+// complete snapshot with the cursor of that snapshot, and the slider keeps the step of the person.
+TEST_CASE("ui_piece: a slider keeps its step while the script runs on the shown snapshot") {
+    HeadlessImGui ui;
+    caliper_ui::UiPanelHost host;
+    host.set_piece("scrub", "scrub", R"luau(
+--!strict
+return { draw = function(ctx: UiContext): ()
+    local left = sources.tensor("left")
+    state.set("cursor", cursor.get().step)
+    local step, changed = ui.slider_int("##step", cursor.get().step, 1, 9)
+    if changed then cursor.set(step) end
+    state.set("handle", step)
+    state.set("label", ctx.step or -1)
+    state.set("data", if left then left.values[1] else -1)
+end }
+)luau");
+    REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    std::int64_t spacing = 1;   // between the steps that the run keeps
+    std::int64_t page = 5;
+    const auto ask = [&](std::int64_t step) {
+        page = step / spacing * spacing;
+        input.page_cursor.reset();
+        if (page == input.cursor.step) return;
+        input.page_cursor = input.cursor;
+        input.page_cursor->step = page;
+    };
+    const auto reply = [&](std::int64_t step, caliper::SourceState state = caliper::SourceState::ready) {
+        input.cursor = {step, 1, 9, /*live=*/false};
+        input.cursor.has_history = true;
+        input.bound_sources = {{"left", "left", state, state == caliper::SourceState::ready ? std::optional(step) : std::nullopt}};
+        input.tensors["left"] = {{1}, "f64", {static_cast<double>(step)}};
+        input.step = step;
+        ++input.source_revision;
+        ask(page);
+    };
+    const auto draw = [&] {
+        ui.new_frame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({640, 480});
+        ImGui::Begin("Scrub");
+        const auto out = host.draw(ImVec2(20, 30), ImVec2(620, 450), input, caliper_ui::sternbild_ui_look());
+        ImGui::End();
+        ui.end_frame();
+        for (const auto& write : out.cursor_writes) ask(*write.step);
+        return out;
+    };
+    const auto check = [&](std::int64_t handle, std::int64_t data, std::optional<std::int64_t> wanted = std::nullopt) {
+        const bool waits = input.page_cursor.has_value();
+        const auto out = draw();
+        REQUIRE(out.state_writes.size() == 4);
+        for (const auto& write : out.state_writes) {
+            CAPTURE(write.id);
+            CHECK(write.value == (write.id == "handle" ? handle : data));
+        }
+        CHECK(out.shown_step == data);
+        CHECK(page == wanted.value_or(handle));
+        CHECK(out.held_mark == waits);
+    };
+    reply(5);
+    const auto first = draw();
+    REQUIRE(first.widgets.size() == 1);
+    const auto rect = first.widgets.front().rect;
+    const auto point = [&](std::int64_t step) {
+        ImGui::GetIO().AddMousePosEvent(rect[0] + rect[2] * (static_cast<float>(step) - 0.5f) / 9.0f, rect[1] + rect[3] / 2);
+    };
+    point(5);
+    check(5, 5);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    check(5, 5);
+    // The pointer moves to both sides of the snapshot, and no reply arrives.
+    for (const std::int64_t step : {2, 9, 3}) {
+        point(step);
+        check(step, 5);
+        check(step, 5);
+    }
+    // The reply for step 9 replaces the data, although the pointer is now at step 3. Its sources arrive one frame later.
+    reply(9, caliper::SourceState::pending);
+    check(3, 5);
+    reply(9);
+    check(3, 9);
+    // The slider does not go back to the data after the release.
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    check(3, 9);
+    check(3, 9);
+    reply(3);
+    check(3, 3);
+
+    SUBCASE("another control moves the cursor") {
+        point(7);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        check(7, 3);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        check(7, 3);
+        ask(4);
+        const auto out = draw();
+        for (const auto& write : out.state_writes) CHECK(write.value == 3);
+        CHECK(page == 4);
+    }
+
+    // The run keeps each third step. The slider shows the step of the data as soon as the reply arrives.
+    SUBCASE("the run does not keep the step of the slider") {
+        spacing = 3;
+        point(8);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        check(8, 3, 6);
+        check(8, 3, 6);
+        reply(6);
+        check(6, 6);
+    }
 }
 
 // An evaluation source that states no history reads its newest reply at any cursor, so the resolver

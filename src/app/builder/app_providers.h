@@ -41,8 +41,10 @@ public:
     void frame(AppSession& session, const caliper_live::Attachment& live,
                const caliper_live::AppProgramHost& programs);
     void close(AppSession& session);
+    // Selects the run of an attachment that opens now. For a stream without a managed run, `stream` is its link
+    // (LiveCatalog::connect).
     void connect(AppSession& session, caliper_live::Attachment& live,
-                 caliper_live::AppProgramHost& programs, const std::string& run);
+                 caliper_live::AppProgramHost& programs, const std::string& run, const std::string& stream = {});
     void detach(caliper_live::Attachment& live);
     void refresh_retention(caliper_live::AppProgramHost& programs);
     void restore(const std::string& run);
