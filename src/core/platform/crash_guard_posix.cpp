@@ -20,7 +20,7 @@ thread_local volatile int t_signal = 0;
 constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL};
 constexpr int kNumSignals = 4;
 // SIGINFO: the three-argument handler. NODEFER is load-bearing: it keeps the
-// signal unmasked in the handler, so the out-of-guard re-raise below delivers
+// signal unmasked in the handler, so the raise of a sent signal below delivers
 // synchronously to the previous disposition. ONSTACK runs the handler on the
 // thread's alternate stack — the only stack left after an overflow.
 constexpr int kFlags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK;
@@ -41,16 +41,29 @@ const char* describe(int sig) {
     }
 }
 
-void fault_handler(int sig, siginfo_t*, void*) {
+// A signal that a process sent does not occur again after the handler returns.
+bool was_sent(int sig, const siginfo_t* info) {
+#ifdef __APPLE__
+    // macOS gives a sent signal the code of a fault. A memory fault has an address,
+    // and a null address stays null when the handler raises the signal.
+    return (sig != SIGSEGV && sig != SIGBUS) || !info->si_addr;
+#else
+    (void)sig;
+    return info->si_code <= 0;
+#endif
+}
+
+void fault_handler(int sig, siginfo_t* info, void*) {
     if (t_active) {
         t_signal = sig;
         siglongjmp(t_jmp, 1);
     }
     // Fault outside a guarded region, or on a thread that never guards: not
-    // ours to contain. Put the previous disposition back and re-raise, so it
-    // lands there exactly as if the guard had never been installed — the
-    // default action (terminate), or an embedder's own crash reporter. A
-    // fault can't meaningfully be ignored, so SIG_IGN is treated as default.
+    // ours to contain. Put the previous disposition back and return, so the
+    // fault occurs again and lands there exactly as if the guard had never been
+    // installed — the default action (terminate), or an embedder's own crash
+    // reporter, which needs the address of the fault. A fault can't
+    // meaningfully be ignored, so SIG_IGN is treated as default.
     for (int i = 0; i < kNumSignals; i++) {
         if (kSignals[i] != sig) continue;
         const struct sigaction& prev = g_previous[i];
@@ -60,7 +73,7 @@ void fault_handler(int sig, siginfo_t*, void*) {
         else         sigaction(sig, &prev, nullptr);
         break;
     }
-    std::raise(sig);
+    if (was_sent(sig, info)) std::raise(sig);
 }
 
 bool is_ours(const struct sigaction& sa) {

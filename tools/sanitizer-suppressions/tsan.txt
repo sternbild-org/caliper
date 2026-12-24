@@ -75,8 +75,8 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 # suppression cannot test.
 # TSan accepts no suppression by address. Thus another earlier owner needs its own entry with the
 # same evidence: unrelated stacks, no location line, and new memory that the system mapped.
-# The evidence is for macOS only. tools/sanitize.sh loads this file on every platform, thus a
-# ThreadSanitizer lane on Linux must first move these entries to a file for macOS.
+# The evidence is for macOS only, and tools/sanitize.sh loads this file only there. The entries
+# for Linux are in tsan-linux.txt.
 race_top:duckdb::TupleDataSortKeyScatter
 race_top:duckdb::SortedRun::Sink
 

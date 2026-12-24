@@ -239,6 +239,18 @@ class SanitizerExpectationsTest(unittest.TestCase):
                 rc = se.main([args[0], str(e_path), str(j_path), "--reports-dir", str(r_dir), *args[1:]])
             return rc, buf.getvalue(), s_path.read_text(encoding="utf-8")
 
+    def test_headless_selection_requires_cases_in_each_binary(self):
+        cases = """<testsuite>
+          <testcase name="unit"><system-out>[doctest] test cases: 1 | 1 passed | 0 failed</system-out></testcase>
+          <testcase name="other"><system-out>{}</system-out></testcase>
+        </testsuite>"""
+        for output in ("", "[doctest] test cases: 0 | 0 passed | 0 failed"):
+            rc, log, _ = self.run_main(["asan", "--require-doctest"], cases.format(output))
+            self.assertEqual(rc, 1)
+            self.assertIn("other did not run any doctest cases", log)
+        valid = cases.format("[doctest] test cases: 2 | 2 passed | 0 failed")
+        self.assertEqual(self.run_main(["tsan", "--require-doctest"], valid)[0], 0)
+
     def test_only_listed_failures_are_accepted_under_asan(self):
         accepted, annotated, rejected = self.run_judge("asan", JUNIT)
         self.assertEqual([t for t, _ in accepted], ["app_hidden"])

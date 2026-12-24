@@ -84,7 +84,7 @@ if(BUILD_TESTS)
     target_include_directories(caliper_jobs_tests PRIVATE tests)
     # The cancellation cases measure elapsed time and belong in the nightly lane.
     caliper_nightly_cases(caliper_jobs_tests)
-    caliper_module_tests(platform SOURCES src/core/platform/tests/test_device.cpp
+    caliper_module_tests(platform KEEP_MAC SOURCES src/core/platform/tests/test_device.cpp
         LIBS caliper_platform caliper_stores)
     if(APPLE)
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_mac.cpp)
@@ -110,7 +110,7 @@ if(BUILD_TESTS)
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
 
-    caliper_module_tests(machine_budget SOURCES tests/commands/test_machine_budget.cpp
+    caliper_module_tests(machine_budget KEEP_MAC SOURCES tests/commands/test_machine_budget.cpp
         LIBS caliper_system)
     target_include_directories(caliper_machine_budget_tests PRIVATE tests)
     if(UNIX)

@@ -666,12 +666,14 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     CHECK(lines.back().find("stopped at step") == 0);
     // The series stay after the runs end, with every value the run had sent.
     CHECK(values_of(runner, "run:base/loss").size() >= parent.size());
-    // The runner events gave each state in order.
-    const std::vector<std::string> seen = events.states("base");
-    CHECK(seen == std::vector<std::string>{"starting", "running", "exited"});
     // A finished run has no control.
     CHECK(runner.control_of("base", &err) == nullptr);
     CHECK(err.code == cb::kRunNotReady);
+    // A state change wakes waiters before the loop delivers its events.
+    // Both children exited. Join the loop before reading the final event.
+    runner.shutdown();
+    const std::vector<std::string> seen = events.states("base");
+    CHECK(seen == std::vector<std::string>{"starting", "running", "exited"});
     runner.set_event_sink(nullptr);
 }
 

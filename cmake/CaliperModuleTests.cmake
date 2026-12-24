@@ -6,7 +6,7 @@ add_library(caliper_builder_test_main STATIC tests/support/builder/test_main.cpp
 target_link_libraries(caliper_builder_test_main PUBLIC caliper_test_support)
 
 function(caliper_module_tests module)
-    cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "KEEP_MAC" "" "SOURCES;LIBS" ${ARGN})
     set(target caliper_${module}_tests)
     add_executable(${target} ${ARG_SOURCES})
     # Module tests share the instrument fixtures. Their descriptor macros
@@ -19,6 +19,11 @@ function(caliper_module_tests module)
     add_test(NAME ${target} COMMAND ${target} --test-suite-exclude=nightly)
     set_tests_properties(${target} PROPERTIES TIMEOUT 0 LABELS module
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
+    if(ARG_KEEP_MAC)
+        caliper_headless_test(${target} KEEP_MAC)
+    else()
+        caliper_headless_test(${target})
+    endif()
 endfunction()
 
 # A mixed binary keeps its behavior cases in the merge lane.

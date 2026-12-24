@@ -3,9 +3,10 @@
 #include "compute/live/stream_slot.h"
 #include <sys/prctl.h>
 #include <sys/syscall.h>
-static bool fail_reservation = false;
+// Only the thread that sets a fault can consume it. Other clients also reserve pages.
+static thread_local bool fail_reservation = false;
 enum class Interrupt { None, BeforeControl, AfterView };
-static Interrupt interrupt = Interrupt::None;
+static thread_local Interrupt interrupt = Interrupt::None;
 extern "C" int __real_posix_fallocate(int, off_t, off_t);
 extern "C" int __wrap_posix_fallocate(int fd, off_t offset, off_t len) {
     if (std::exchange(fail_reservation, false)) return ENOSPC;

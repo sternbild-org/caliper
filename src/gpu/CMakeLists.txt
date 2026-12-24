@@ -56,6 +56,9 @@ else()
     set_tests_properties(caliper_wgsl_tests PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no caliper_wgsl library")
 endif()
 set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
+if(TARGET caliper_wgsl_tests)
+    caliper_headless_test(caliper_wgsl_tests)
+endif()
 
 # caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the
 # address and undefined-behavior sanitizers (tests/commands/wgsl_host/host.py). It runs

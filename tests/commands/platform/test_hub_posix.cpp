@@ -2101,11 +2101,12 @@ std::vector<std::string> paired_caps() {
     return caps;
 }
 
-void connect_paired_producer(World& world, HubRunner& hub, Peer& peer) {
+void connect_paired_producer(World& world, HubRunner& hub, Peer& peer,
+                             std::vector<std::string> caps = paired_caps()) {
     REQUIRE(peer.connect(hub.url()));
     world.add(&peer);
     REQUIRE(world.until([&] { return peer.open; }));
-    peer.send(wire::Hello{CALIPER_NET_ROLE_PRODUCER, paired_caps(), Json(), kPairedProducer.to_json()});
+    peer.send(wire::Hello{CALIPER_NET_ROLE_PRODUCER, std::move(caps), Json(), kPairedProducer.to_json()});
     REQUIRE(world.until([&] { return peer.last<wire::Welcome>(); }));
 }
 
@@ -2166,19 +2167,21 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     bool replaced = false;
     SUBCASE("Current Offer") { replaced = false; }
     SUBCASE("Superseded Offer") { replaced = true; }
-    // Use the largest legal list to fill the unread socket in whole lists.
-    // Replace one entry because a count change also broadcasts SESSIONS
-    // and could account for the pressure.
-    wire::Views common;
-    common.session = kPairedProducer.id;
-    for (uint64_t id = 1; id < CALIPER_NET_MAX_VIEWS; ++id)
-        common.views.push(paired_offer("heat-" + std::to_string(id), id));
-    wire::Views before = common, offered = common, newer = common;
-    // Give each generation a fresh id, even when the name stays the same.
-    constexpr uint64_t current = CALIPER_NET_MAX_VIEWS + 1;
-    before.views.push(paired_offer("heat", CALIPER_NET_MAX_VIEWS));
-    offered.views.push(paired_offer(kPairedView, current));
-    newer.views.push(paired_offer(kPairedView, current + 1));
+    // VIEWS keeps a field that the hub does not know. The padding sets the size of a list.
+    const auto list = [](Json offer, size_t padding = 0) {
+        wire::Views views;
+        views.session = kPairedProducer.id;
+        auto background = paired_offer("background", 1);
+        background.set("padding", std::string(padding, 'x'));
+        views.views.push(background);
+        views.views.push(std::move(offer));
+        return views;
+    };
+    // Replace one entry with a fresh id. A count change also sends SESSIONS.
+    const auto heat = paired_offer("heat", 2);
+    constexpr uint64_t current = 4;  // Distinct from the request id below.
+    const auto offered = list(paired_offer(kPairedView, current));
+    const auto newer = list(paired_offer(kPairedView, current + 1));
 
     // Both viewers use the same request id, distinct from the first two hub routes.
     constexpr uint32_t request = 3;
@@ -2187,66 +2190,93 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
         REQUIRE(wire::encode(message, &bytes));
         return bytes.size();
     };
-    // Leave room for either outcome after VIEWS. The hub sends a refusal
-    // directly, so a queue that cannot hold it would close the viewer.
-    auto refusal = paired_reply(request, CALIPER_NET_STATUS_ERROR);
-    refusal.error = obj({{"code", CALIPER_NET_ERR_UNKNOWN_VIEW},
-                         {"message", "the evaluation offer ended before delivery"}});
-    // can_queue reserves the maximum WebSocket header on each admission.
+    // Fill the socket with binary data before either control has a deadline.
+    // The hub forwards a RESOURCE without a subscription or rate limit.
+    // Use one quarter of the 256 KiB metadata limit so flush_meta can
+    // still count blocked offers while a resource is in flight.
+    auto caps = paired_caps();
+    caps.push_back(CALIPER_NET_CAP_RESOURCES);
+    const Bytes bytes(64 * 1024);
+    wire::Resource data;
+    data.program = "background";
+    data.resource = "pixels";
+    data.stride = sizeof(uint32_t);
+    data.count = bytes.size() / data.stride;
+    data.data = wire::Section::make(CALIPER_NET_SECTION_RESOURCE, CALIPER_NET_DTYPE_U8,
+                                    {int64_t(bytes.size())}, bytes.data(), bytes.size());
     constexpr size_t header = caliper_net::hub_detail::kWsFrameOverhead;
-    const auto offer_bytes = encoded_size(offered);
-    const auto before_bytes = encoded_size(before);
+    const auto list_bytes = encoded_size(list(heat));
     HubOptions options;
-    options.max_queued_bytes = std::max(offer_bytes, encoded_size(newer)) + header +
-                               std::max(encoded_size(paired_reply(request)), encoded_size(refusal)) + header;
-    REQUIRE(before_bytes + header <= options.max_queued_bytes);
-    // Even the payload alone must leave too little room for the next list.
-    REQUIRE(before_bytes + offer_bytes + header > options.max_queued_bytes);
+    // The requester cannot answer a ping until it reads again. PeerHeartbeat
+    // treats the interval as unsigned, so -1 disables periodic pings.
+    options.ping_interval_ms = -1;
+    // Leave room for the queued reply even with a complete resource in flight.
+    options.max_queued_bytes = encoded_size(data) + header +
+                               encoded_size(paired_reply(request, CALIPER_NET_STATUS_QUEUED)) + header;
+    REQUIRE(list_bytes <= encoded_size(offered));
 
     HubRunner hub(options);
     World world;
     Peer source;
-    connect_paired_producer(world, hub, source);
-    source.send(before);
+    connect_paired_producer(world, hub, source, caps);
+    source.send(list(heat));
     sync(world, source);
-    auto requester = viewer(world, hub, paired_caps());
+    // A poll that writes the control can also read. Limit that read to
+    // one resource so it cannot drain the socket we just filled.
+    caliper_net::Options client;
+    client.read_budget_bytes = bytes.size();
+    auto requester = viewer(world, hub, caps, client);
     auto other = viewer(world, hub, paired_caps());
     REQUIRE(world.until([&] {
         return requester->views() && requester->views()->session && other->views() && other->views()->session;
     }));
-    requester->send(paired_control(request));
-    sync(world, *requester);
-    sync(world, source);
-    REQUIRE(source.count<wire::Control>() == 1);
-    const auto upstream = source.last<wire::Control>()->request_id;
-    other->send(paired_control(request));
-    sync(world, *other);
-    sync(world, source);
-    REQUIRE(source.count<wire::Control>() == 2);
-    REQUIRE(source.last<wire::Control>()->request_id != upstream);
-    source.send(paired_reply(upstream, CALIPER_NET_STATUS_QUEUED));
-    sync(world, source);
-    sync(world, *requester);
-    REQUIRE(requester->control_replies(request).size() == 1);
-    CHECK(requester->control_replies(request)[0]->status == CALIPER_NET_STATUS_QUEUED);
     CHECK(paired_offer_id(*requester) == 0);
     requester->inbox.clear();
 
-    // Stop reads only on the requester. Drain the other viewer after each
-    // publication. The first held list with bytes still in the queue marks
-    // backpressure regardless of how much data TCP accepts.
     World sender;
     sender.add(&source);
     sender.add(other.get());
     auto full = hub.stats();
+    do {
+        source.send(data);
+        sync(sender, source);
+        full = hub.stats();
+        REQUIRE(full.resources_in > 0);
+        REQUIRE(full.viewers == 2);
+    } while (!full.resources_superseded || !full.queued_bytes);
+
+    requester->send(paired_control(request));
+    do {
+        requester->poll();
+        REQUIRE_FALSE(requester->closed);
+    } while (requester->queued());
+    REQUIRE(sender.until([&] { return source.last<wire::Control>(); }));
+    REQUIRE(source.count<wire::Control>() == 1);
+    const auto upstream = source.last<wire::Control>()->request_id;
+    source.send(paired_reply(upstream, CALIPER_NET_STATUS_QUEUED));
+    sync(sender, source);
+    REQUIRE(hub.stats().control_replies == 1);
+
+    // The first control has a deadline now. One padded list takes the space
+    // that a partial write of the resource left, whatever its size. Drain
+    // only the other viewer until the next list no longer fits.
+    full = hub.stats();
     const auto backpressure = full.backpressured;
     do {
-        source.send(before);
+        const auto used = full.queued_bytes + list_bytes + header;
+        source.send(list(heat, used < options.max_queued_bytes ? options.max_queued_bytes - used : 0));
         sync(sender, source);
         sync(sender, *other);
         full = hub.stats();
         REQUIRE(full.viewers == 2);
-    } while (full.backpressured == backpressure || full.queued_bytes == 0);
+    } while (full.backpressured == backpressure ||
+             full.queued_bytes + list_bytes + header <= options.max_queued_bytes);
+
+    other->send(paired_control(request));
+    sync(sender, *other);
+    sync(sender, source);
+    REQUIRE(source.count<wire::Control>() == 2);
+    REQUIRE(source.last<wire::Control>()->request_id != upstream);
 
     // Each PONG separates the next input from the previous hub poll. The
     // offer must wait, then the terminal must still wait behind that offer.
@@ -2281,8 +2311,10 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     REQUIRE(hub.stats().controls_waiting == 2);
     REQUIRE(world.until([&] { return requester->last<wire::Controls>() || requester->closed; }));
     REQUIRE_FALSE(requester->closed);
-    REQUIRE(requester->control_replies(request).size() == 1);
-    const auto* terminal = requester->control_replies(request)[0];
+    const auto replies = requester->control_replies(request);
+    REQUIRE(replies.size() == 2);
+    CHECK(replies[0]->status == CALIPER_NET_STATUS_QUEUED);
+    const auto* terminal = replies[1];
     CHECK(terminal->status == (replaced ? CALIPER_NET_STATUS_ERROR : CALIPER_NET_STATUS_OK));
     if (replaced) {
         REQUIRE(terminal->error.find("code"));
@@ -2290,13 +2322,14 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     }
     uint64_t offer_id = 0;
     for (const auto& item : requester->inbox) {
+        CHECK_FALSE(std::holds_alternative<wire::Controls>(item.m));
+        if (std::get_if<wire::ControlReply>(&item.m) == replies[0]) CHECK(offer_id == 0);
         if (std::get_if<wire::ControlReply>(&item.m) == terminal) break;
         if (const auto* views = std::get_if<wire::Views>(&item.m))
             for (const auto& offer : views->list)
                 if (offer.name == kPairedView) offer_id = offer.id;
     }
     CHECK(offer_id == (replaced ? current + 1 : current));
-    CHECK(requester->first_index(CALIPER_NET_MSG_CONTROL_REPLY) < requester->first_index(CALIPER_NET_MSG_CONTROLS));
     sync(world, *other);
     CHECK(other->control_replies(request).empty());
     CHECK(hub.stats().controls_waiting == 1);
@@ -2698,13 +2731,17 @@ TEST_CASE("net/hub: a slow viewer under a tight send queue backpressures and coa
 
 TEST_CASE("net/hub: a hostile peer flooding unanswered requests without reading still closes with 1008") {
     HubOptions o;
+    // The peer reads no pings. Only the overflow should close it.
+    o.ping_interval_ms = -1;
+    // The Linux ASan run at 767b614a2 held 34,055 unread bytes with
+    // this 32 KiB reply queue and a 4 KiB receive buffer.
     o.max_queued_bytes = 32 * 1024;
     HubRunner h(o);
 
     raw_sock fd = ::socket(AF_INET, SOCK_STREAM, 0);
     REQUIRE(fd != RAW_BAD);
     int rcvbuf = 4096;
-    ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof rcvbuf);
+    REQUIRE(::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof rcvbuf) == 0);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(h.port());
@@ -2757,16 +2794,14 @@ TEST_CASE("net/hub: a hostile peer flooding unanswered requests without reading 
     REQUIRE(wire::encode(bad, &ab));
     REQUIRE(send_ws_binary(hb));
 
-    // Flood invalid ATTACH requests without ever reading replies from `fd`.
-    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);   // hang guard
-    while (h.stats().overflow_closes == 0 && std::chrono::steady_clock::now() < limit) {
+    // Flood invalid ATTACH requests until the hub reports the overflow
+    // or the socket closes before the hub publishes its counters.
+    while (h.stats().overflow_closes == 0) {
         if (!send_ws_binary(ab)) break;
     }
-    const auto wait_end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (h.stats().overflow_closes == 0 && std::chrono::steady_clock::now() < wait_end)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    CHECK(h.stats().overflow_closes == 1);
     raw_close(fd);
+    h.stop();  // The final counters include the reason for the close.
+    CHECK(h.stats().overflow_closes == 1);
 }
 
 TEST_CASE("net/hub: series stamps and timelines are retained and forwarded only to timelines viewers") {

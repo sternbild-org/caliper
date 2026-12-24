@@ -94,7 +94,7 @@ elseif(_agent_secret_service)
     target_compile_definitions(caliper_builder_agent PUBLIC CALIPER_WITH_SECRET_SERVICE=1)
 endif()
 
-caliper_builder_add_tests(agent SOURCES tests/test_key_store.cpp LIBS caliper_builder_agent)
+caliper_builder_add_tests(agent KEEP_MAC SOURCES tests/test_key_store.cpp LIBS caliper_builder_agent)
 if(TARGET caliper_builder_agent_tests AND NOT APPLE AND NOT _agent_secret_service)
     # Only the unsupported implementation can accept probes without a system prompt.
     target_sources(caliper_builder_agent_tests PRIVATE tests/platform/test_store_unsupported.cpp)

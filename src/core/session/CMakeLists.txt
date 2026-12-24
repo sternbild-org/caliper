@@ -112,7 +112,7 @@ target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
 # The development host and core tests validate the format of fixture sources.
 target_include_directories(caliper-builder-host PRIVATE "${_caliper_repo_root}/tests")
 
-caliper_builder_add_tests(session
+caliper_builder_add_tests(session KEEP_MAC
     SOURCES
         tests/test_control_edit.cpp
         tests/test_events.cpp

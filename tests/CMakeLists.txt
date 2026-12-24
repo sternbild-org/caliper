@@ -46,7 +46,7 @@ caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
     ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
 
 # The instrument startup test restores a UI checkpoint after a fault.
-caliper_module_tests(crash_guard SOURCES commands/test_crash_guard.cpp
+caliper_module_tests(crash_guard KEEP_MAC SOURCES commands/test_crash_guard.cpp
     LIBS caliper_process_start caliper::ui_stack caliper::sdk_testing caliper_test_run_marker)
 if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
@@ -58,7 +58,7 @@ if(TARGET rebuilt_throwing_instrument)
     add_dependencies(caliper_crash_guard_tests rebuilt_throwing_instrument)
 endif()
 
-caliper_module_tests(audio_wire SOURCES commands/test_audio_wire.cpp
+caliper_module_tests(audio_wire KEEP_MAC SOURCES commands/test_audio_wire.cpp
     LIBS caliper_api caliper::sdk)
 if(UNIX)
     target_sources(caliper_audio_wire_tests PRIVATE commands/platform/test_audio_socket_posix.cpp)
@@ -78,13 +78,13 @@ endif()
 # server at a time to keep its backpressure and disconnect events isolated.
 set_tests_properties(caliper_audio_wire_tests PROPERTIES RUN_SERIAL TRUE)
 if(NOT WIN32)
-    caliper_module_tests(hub SOURCES commands/platform/test_hub_posix.cpp LIBS caliper_api caliper::sdk)
+    caliper_module_tests(hub KEEP_MAC SOURCES commands/platform/test_hub_posix.cpp LIBS caliper_api caliper::sdk)
     if(APPLE)
         target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_mac.cpp)
     else()
         target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_linux.cpp)
     endif()
-    caliper_module_tests(api SOURCES ../src/app/api/tests/platform/test_api_posix.cpp LIBS caliper_api caliper::sdk)
+    caliper_module_tests(api KEEP_MAC SOURCES ../src/app/api/tests/platform/test_api_posix.cpp LIBS caliper_api caliper::sdk)
     if(APPLE)
         target_sources(caliper_api_tests PRIVATE ../src/app/api/tests/platform/fixtures_mac.cpp)
     else()
@@ -116,6 +116,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_dependencies(caliper_api_commands_tests caliper-mcp)
     target_compile_definitions(caliper_api_commands_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
     add_test(NAME caliper_api_commands COMMAND caliper_api_commands_tests)
+    caliper_headless_test(caliper_api_commands_tests TESTS caliper_api_commands)
     set_tests_properties(caliper_api_commands PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_api_commands")
 endif()
@@ -135,6 +136,7 @@ if(UNIX)
 endif()
 set_target_properties(caliper_loader_noblueprint_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_loader_noblueprint COMMAND caliper_loader_noblueprint_tests)
+caliper_headless_test(caliper_loader_noblueprint_tests TESTS caliper_loader_noblueprint)
 set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
 # Job publications cross the host and the command layer. A headless session
 # can prove them without an app, a network listener or a graphics backend.
@@ -146,6 +148,7 @@ if(CALIPER_WITH_BUILDER)
     target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-job-events")
     add_test(NAME caliper_job_events COMMAND caliper_job_events_tests)
+    caliper_headless_test(caliper_job_events_tests TESTS caliper_job_events)
     # A test waits for the publication itself. Its workspace and data stay private.
     set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
@@ -161,6 +164,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_run_controls COMMAND caliper_run_controls_tests)
     set_tests_properties(caliper_run_controls PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_run_controls")
+    caliper_headless_test(caliper_run_controls_tests TESTS caliper_run_controls)
 endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
@@ -171,6 +175,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
         caliper_builder_session caliper_builder_duckdb caliper_test_run_marker)
     set_target_properties(caliper_blueprint_instrument_session_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
+    caliper_headless_test(caliper_blueprint_instrument_session_tests TESTS caliper_blueprint_instrument_session)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
 endif()
 
@@ -182,6 +187,7 @@ if(TARGET caliper_audio_engine)
     set_target_properties(test_audio_engine PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME test_audio_engine COMMAND test_audio_engine)
     set_tests_properties(test_audio_engine PROPERTIES LABELS "audio" RUN_SERIAL TRUE TIMEOUT 0)
+    caliper_headless_test(test_audio_engine)
 endif()
 
 # The scene core (src/runtime/scene): the store, matrices, cameras, fits, compiled draw lists
@@ -202,6 +208,7 @@ target_link_libraries(caliper_scene_tests PRIVATE caliper_test_support caliper_s
 set_target_properties(caliper_scene_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_scene_tests COMMAND caliper_scene_tests)
 set_tests_properties(caliper_scene_tests PROPERTIES TIMEOUT 0)
+caliper_headless_test(caliper_scene_tests)
 
 # Sandboxed Luau UI piece VM and ImGui/ImPlot panel host tests (src/runtime/interface_engine),
 # plus Sternbild display font and GPOS kerning checks (src/runtime/ui/sternbild_fonts.*):
@@ -238,6 +245,7 @@ add_test(NAME caliper_ui_tests COMMAND caliper_ui_tests --test-suite-exclude=nig
 set_tests_properties(caliper_ui_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0 RUN_SERIAL TRUE)
 add_test(NAME test_ui_audio COMMAND caliper_ui_tests --test-suite=ui_audio)
 set_tests_properties(test_ui_audio PROPERTIES LABELS "ui;audio" TIMEOUT 0 RUN_SERIAL TRUE)
+caliper_headless_test(caliper_ui_tests TESTS caliper_ui_tests test_ui_audio)
 
 # 2,000-frame soak test across all MNIST exemplar UI pieces: verifies zero refusals
 # and flat post-GC Luau VM heap after warmup.
@@ -255,6 +263,7 @@ target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector caliper_
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
+caliper_headless_test(caliper_ui_vector_tests)
 
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
@@ -265,6 +274,17 @@ target_link_libraries(caliper_login_shell_tests PRIVATE caliper_test_support cal
 set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
+
+# The Linux stack test redirects the output of the process-wide signal handler.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/platform/test_thread_stacks_linux.cpp)
+    target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+    target_link_libraries(caliper_thread_stacks_tests PRIVATE caliper_test_support caliper_test_run_marker)
+    set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
+    set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+endif()
 
 if(APPLE)
     find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -1180,6 +1200,7 @@ set_tests_properties(caliper_demo_workspace_tests PROPERTIES
     LABELS "unit;landing"
     TIMEOUT 0
     ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_demo_workspace_tests")
+caliper_headless_test(caliper_demo_workspace_tests)
 
 # caliper_cpp_install: install the unified Caliper C++ package (`--component cpp`)
 # alone into an isolated prefix, verify its layout and relocatability, and build

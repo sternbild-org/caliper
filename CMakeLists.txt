@@ -10,6 +10,8 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# The project uses no C++ modules. Clang does not need clang-scan-deps.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Suppress CLion compiler info warnings
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -166,6 +168,7 @@ endif()
 # The runtime WGSL compiler, the imported target caliper::wgsl when its library is present.
 if(BUILD_TESTS)
     enable_testing()
+    include(cmake/HeadlessTests.cmake)
     include(cmake/CaliperModuleTests.cmake)
 endif()
 add_subdirectory(src/protocol)

@@ -38,7 +38,7 @@ if(BUILD_TESTS)
     else()
         list(APPEND _acp_test_sources tests/platform/test_jsonrpc_posix.cpp tests/test_acp_client.cpp)
     endif()
-    caliper_builder_add_tests(acp SOURCES ${_acp_test_sources} LIBS caliper_builder_acp)
+    caliper_builder_add_tests(acp KEEP_MAC SOURCES ${_acp_test_sources} LIBS caliper_builder_acp)
     add_dependencies(caliper_builder_acp_tests caliper_acp_stub_agent caliper_acp_test_child)
     target_compile_definitions(caliper_builder_acp_tests PRIVATE
         CALIPER_ACP_STUB_AGENT="$<TARGET_FILE:caliper_acp_stub_agent>"

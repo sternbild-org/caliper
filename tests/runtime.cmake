@@ -9,7 +9,7 @@ function(caliper_instrument_fixture target instrument)
         CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data/${target}")
 endfunction()
 
-caliper_module_tests(instrument_host SOURCES
+caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
     src/runtime/instrument_host/tests/test_manifest.cpp
     src/runtime/instrument_host/tests/test_negotiation.cpp
@@ -52,7 +52,7 @@ endif()
 
 # ProgramSync is inline. The wire fixtures need the header and the codec,
 # but no graphics backend or session.
-caliper_module_tests(live_wire SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)
+caliper_module_tests(live_wire KEEP_MAC SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)
 # These peer tests use the POSIX live source.
 if(NOT WIN32)
     target_sources(caliper_live_wire_tests PRIVATE tests/commands/platform/test_live_wire_posix.cpp)

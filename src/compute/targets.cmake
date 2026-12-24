@@ -110,6 +110,7 @@ if(BUILD_TESTS)
             # The hosted POSIX build cannot exercise the CUDA reader.
             set_tests_properties(caliper_live_posix_tests PROPERTIES LABELS "spark")
         endif()
+        caliper_headless_test(caliper_live_posix_tests KEEP_MAC)
     endif()
 
 endif()

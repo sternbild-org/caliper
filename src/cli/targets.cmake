@@ -54,7 +54,7 @@ if(TARGET caliper_builder_mcp)
     target_link_libraries(caliper_cli PRIVATE caliper_builder_mcp)
 endif()
 if(BUILD_TESTS)
-    caliper_module_tests(cli SOURCES
+    caliper_module_tests(cli KEEP_MAC SOURCES
         tests/commands/test_cli.cpp tests/commands/test_instrument_search.cpp
         src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
