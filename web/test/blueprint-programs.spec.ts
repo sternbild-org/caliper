@@ -769,9 +769,10 @@ return { draw = draw }
   await readyPrograms(page, ['probe'], ['ctrl']);
 
   // Initial: red * 0.5 => (~128, 0, 0).
-  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5))
-    .toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
+  const initial = await waitForBlueprintDraw(page, { pieces: ['ctrl'] });
+  expect(initial.page.programs.find((p: Json) => p.id === 'probe').params).toMatchObject({ gain: 0.5, invert: 0 });
   const rgb0 = await sampleSceneRgb(page, 'view', 0.25, 0.5);
+  expect(rgb0).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
   expect(rgb0[0]).toBeGreaterThan(100);
   expect(rgb0[0]).toBeLessThan(160);
   expect(rgb0[1]).toBeLessThan(15);

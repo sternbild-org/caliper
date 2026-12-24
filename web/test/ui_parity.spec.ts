@@ -486,8 +486,10 @@ end }`;
     expect(swapped.states.drawn_step).toBe(2);
     expect(swapped.partialFrame).toBe(false);
     sources[1].step = 2;
+    // Only this reply carries the left tensor for step 2. The ready count and shown step stay the same.
+    tensors.left.values = [2];
     ++panel.generation;
-    const aligned = await waitGate('ready', 3, 2);
+    const aligned = await waitGate('ready', 3, 2, 2);
     expect(aligned.states.drawn_step).toBe(2);
     sources[1].state = 'unavailable';
     ++panel.generation;

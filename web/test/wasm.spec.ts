@@ -784,10 +784,17 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       expect(Math.abs(z.y1 - wantZ.y1)).toBeLessThanOrEqual(tolY);
       // Hover and pick at this zoom report the cell under the pointer.
       h = await geometry(page, 'h');
+      // Zoom keeps the same cell under the pointer. Leave it and observe the intervening event at the producer.
+      const neighbor = h.at(4.5, 2.5);
+      await page.mouse.move(neighbor.x, neighbor.y);
+      await expect.poll(async () => (await state(page, 'h')).hover).toEqual({ r: 2, c: 4 });
+      const hovers = () => srv.events.filter(e => e.view === 'h' && e.type === 'hover');
+      await expect.poll(() => hovers().at(-1)?.detail).toEqual({ row: 2, col: 4, value: 20 });
+      const before = hovers().length;
       const q = h.at(5.5, 2.5);
       await page.mouse.move(q.x + 1, q.y);
       await expect.poll(async () => (await state(page, 'h')).hover).toEqual({ r: 2, c: 5 });
-      expect((await received(srv, 'h', 'hover')).detail).toEqual({ row: 2, col: 5, value: 21 });
+      expect((await received(srv, 'h', 'hover', before + 1)).detail).toEqual({ row: 2, col: 5, value: 21 });
       // Magnified, every pixel of a cell has the cell's colour (nearest sampling);
       // the pointer moves off the view first, so that no tooltip covers the cell.
       await page.mouse.move(2, 2);

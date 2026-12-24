@@ -153,6 +153,7 @@ export const pageState = (page: Page): Promise<PageState> =>
  * Use versions for an edit. Set after to the previous framesApplied count to require
  * a new payload, or omit it to allow another draw of the same snapshot.
  * Each named piece must publish on that draw. A label identifies the input that the script read.
+ * For a cover or disconnect check, nextSubmission returns the first submission in any state.
  * Await one request per page at a time because the observer wraps the page's WebGPU calls.
  */
 export function waitForBlueprintDraw(page: Page, request: {
@@ -162,8 +163,9 @@ export function waitForBlueprintDraw(page: Page, request: {
   label?: string;
   panels?: number;
   allowPending?: boolean;
+  nextSubmission?: boolean;
 }): Promise<PageState> {
-  return page.evaluate(async ({ versions, after, pieces = [], label, panels, allowPending }) => {
+  return page.evaluate(async ({ versions, after, pieces = [], label, panels, allowPending, nextSubmission }) => {
     const browser = window as unknown as {
       caliperBlueprint: { debugState(): PageState };
       caliperStats: { error?: string };
@@ -199,6 +201,11 @@ export function waitForBlueprintDraw(page: Page, request: {
         const app = browser.caliperBlueprint.debugState();
         const state = app.page;
         if (browser.caliperStats.error) throw new Error(browser.caliperStats.error);
+        if (nextSubmission) {
+          if (submitted) return app;
+          submitted = await new Promise<boolean>((resolve) => { wake = resolve; });
+          continue;
+        }
         // The initial connection notice stays visible until the first answer. A stopped page hides its status.
         const connecting = app.status === 'connecting' && !document.getElementById('status')!.hidden;
         if (app.disconnected || (app.state && !connecting))
@@ -249,7 +256,11 @@ export function settled(page: Page, panels: number): Promise<PageState> {
 }
 
 export async function clickCanvas(page: Page, { x, y, w, h }: Rect): Promise<void> {
+  const before = await page.evaluate(() => (window as any).caliperStats.inputButtons ?? 0);
   await page.locator(PAGE_CANVAS).click({ position: { x: x + w / 2, y: y + h / 2 } });
+  // ImGui can consume the two button edges on separate draws. Observe the release before the next submission.
+  await page.waitForFunction(before => (window as any).caliperStats.inputButtons >= before + 2, before);
+  await waitForBlueprintDraw(page, {});
 }
 
 export async function canvasPixels(page: Page): Promise<ReturnType<typeof decodePng>> {
