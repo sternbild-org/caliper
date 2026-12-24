@@ -812,13 +812,19 @@ struct StepHistory::Impl {
     std::vector<std::int64_t> steps_locked(const Part& p) const {
         const auto floor = cursor_floor(p);
         if (!floor) return {};
-        std::set<std::int64_t> all;
+        // Each shown instrument reads this list for each frame. A ring has its steps in order, thus one pass
+        // merges them.
+        std::vector<std::int64_t> all;
+        const auto add = [&](auto it, const auto& end) {
+            const auto middle = static_cast<std::ptrdiff_t>(all.size());
+            for (; it != end; ++it) all.push_back(it->first);
+            std::inplace_merge(all.begin(), all.begin() + middle, all.end());
+            all.erase(std::unique(all.begin(), all.end()), all.end());
+        };
         for (const auto& [key, r] : rings)
-            if (shows_steps(p, key, r))
-                for (auto it = first_visible(p, key, r, *floor); it != r.values.end(); ++it) all.insert(it->first);
-        for (const auto& [key, r] : resources)
-            for (auto it = r.versions.lower_bound(*floor); it != r.versions.end(); ++it) all.insert(it->first);
-        return {all.begin(), all.end()};
+            if (shows_steps(p, key, r)) add(first_visible(p, key, r, *floor), r.values.end());
+        for (const auto& [key, r] : resources) add(r.versions.lower_bound(*floor), r.versions.end());
+        return all;
     }
 
     void drop_version(ResourceRing& r, std::map<std::int64_t, ResourceVersion>::iterator it) {
