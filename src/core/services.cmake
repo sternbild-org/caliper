@@ -94,6 +94,7 @@ if(BUILD_TESTS)
     endif()
     if(APPLE OR WIN32)
         # Each provider guarantees a different set of live sensor channels.
+        set_property(TARGET caliper_platform PROPERTY CALIPER_HAS_FEED_PROVIDER ON)
         if(APPLE)
             set(_feed_os mac)
         else()

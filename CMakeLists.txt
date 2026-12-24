@@ -1204,9 +1204,9 @@ if(TARGET caliper_builder_session)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
-            # The source list of the platform library tells if the platform has a feed provider.
+            # The Linux feed source has the same interface but supplies no channels.
             target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
-                CALIPER_TEST_HAS_FEED_PROVIDER=$<BOOL:$<FILTER:$<TARGET_PROPERTY:caliper_platform,SOURCES>,INCLUDE,feed_provider>>)
+                CALIPER_TEST_HAS_FEED_PROVIDER=$<BOOL:$<TARGET_PROPERTY:caliper_platform,CALIPER_HAS_FEED_PROVIDER>>)
             set_target_properties(caliper_app_route_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests "--test-case-exclude=side by side*")
