@@ -217,7 +217,9 @@ test.describe('WebGPU Instrument Page', () => {
     await mockApp(page, app);
     await page.setViewportSize({ width: 1200, height: 700 });
     await openBlueprint(page, 'locked-view');
-    const s = await settled(page, 2);
+    await settled(page, 2);
+    await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeDefined();
+    const s = await pageState(page);
     expect(s.layoutLocked).toBe(false);
     expect(s.page.panels.fixed).toMatchObject({ closable: false });
     expect(s.page.panels.temp.closable).toBe(true);

@@ -234,11 +234,18 @@ return {
   }, PAGE_CANVAS);
   const polygon = [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96], [0.04, 0.04]];
   await page.mouse.move(rect.x + polygon[0][0] * rect.w, rect.y + polygon[0][1] * rect.h);
-  await page.mouse.down();
-  for (const [x, y] of polygon.slice(1)) {
-    await page.mouse.move(rect.x + x * rect.w, rect.y + y * rect.h);
-    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
-  }
+  const trace = async (vertices: number[][]) => {
+    // The press anchors the polygon. Each corner must reach the script before the next move can replace it.
+    for (const [i, [x, y]] of vertices.entries()) {
+      if (i === 0) await page.mouse.down();
+      else await page.mouse.move(rect.x + x * rect.w, rect.y + y * rect.h);
+      await page.waitForFunction(points => {
+        const { states } = (window as any).caliperBlueprint.debugState().page;
+        return states.region_active && states.region_points === points;
+      }, i + 1);
+    }
+  };
+  await trace(polygon);
   await page.mouse.up();
   const waitForCopy = async (selectedCount: number) => {
     await expect.poll(() => page.evaluate(expectedCount => {
@@ -256,11 +263,7 @@ return {
   await page.mouse.down();
   await page.mouse.up();
   await waitForCopy(0);
-  await page.mouse.down();
-  for (const [x, y] of polygon.slice(1, 3)) {
-    await page.mouse.move(rect.x + x * rect.w, rect.y + y * rect.h);
-    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
-  }
+  await trace(polygon.slice(0, 3));
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await waitForCopy(0);

@@ -505,15 +505,9 @@ test('the fixed heatmaps and points draw the same pixels as the reference set', 
     for (const v of ['h', 'ha', 'p'])
       await expect.poll(async () => String((await wasmStats(page, v)).checks ?? '')).toMatch(new RegExp(`^${v}:\\d+:0:\\d+$`));
     await page.mouse.move(1, 1);
-    // Require a frame after pointer exit and after the 30 startup frames
-    // in web/wasm/src/main.cpp. The next published frame has no hover.
-    const views = ['h', 'ha', 'p'];
-    const frames = async (v: string) => Number((await wasmStats(page, v)).frames ?? 0);
-    const f0 = await Promise.all(views.map(frames));
-    for (const [i, v] of views.entries())
-      await expect.poll(() => frames(v)).toBeGreaterThan(Math.max(f0[i], 30));
     const ref = process.env[CALIPER_VIEWS_REFERENCE];
     for (const v of ['h', 'ha', 'p']) {
+      await waitForNoHover(page, v);
       const shot = await page.locator(`caliper-view[view="${v}"] .body .wasm canvas`).screenshot();
       const file = shotPath(info, `fixed-${v}`);
       fs.writeFileSync(file, shot);
@@ -551,7 +545,12 @@ test('the fixed heatmaps and points draw the same pixels as the reference set', 
 // expectations as the TypeScript views' tests there: what the element's
 // caliper-select event carries and what the producer receives as an EVENT.
 
-interface Geo { area: number[]; window: number[]; yDown: boolean; selected: number }
+interface Geo { area: number[]; window: number[]; yDown: boolean; selected: number; hover: number }
+
+async function waitForNoHover(page: Page, view: string) {
+  // The module publishes -1 when it draws the view without a hovered item.
+  await expect.poll(async () => (await geometry(page, view)).geo.hover).toBe(-1);
+}
 
 /** Where view's data is on the page: its geometry from the module, and its canvas. */
 async function geometry(page: Page, view: string) {

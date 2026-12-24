@@ -712,14 +712,15 @@ async function expectCursor(
   { after, playing = false, shownStep = null }: { after?: number; playing?: boolean; shownStep?: number | null } = {},
 ): Promise<Json> {
   // The scene can advance while a suspended piece exposes only Stop. All panels must publish together.
-  const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, after });
+  const label = cursorLabel(step, live, playing);
+  const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, label, after });
   // The probe draws the resource at the cursor. Each script labels that same cursor.
   expect(state.cursor).toMatchObject({ step, live, playing });
   expect(state.programs.find((program: Json) => program.id === 'probe')?.draw?.resource_step).toBe(step);
   for (const id of panels) {
     expect(state.uiPieces[id]).toMatchObject({ shownStep, errorCard: false });
     expect(state.uiPieces[id].widgets).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: cursorLabel(step, live, playing) }),
+      expect.objectContaining({ label }),
     ]));
   }
   return state;

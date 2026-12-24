@@ -152,15 +152,18 @@ export const pageState = (page: Page): Promise<PageState> =>
  * Return the first uncovered canvas submission after this call that meets the request.
  * Use versions for an edit. Set after to the previous framesApplied count to require
  * a new payload, or omit it to allow another draw of the same snapshot.
- * Each named UI piece must publish on that draw. Compare its output in the caller.
+ * Each named piece must publish on that draw. A label identifies the input that the script read.
  * Await one request per page at a time because the observer wraps the page's WebGPU calls.
  */
 export function waitForBlueprintDraw(page: Page, request: {
   versions?: { blueprint: string; frame: string };
   after?: number;
   pieces?: string[];
+  label?: string;
+  panels?: number;
+  allowPending?: boolean;
 }): Promise<PageState> {
-  return page.evaluate(async ({ versions, after, pieces = [] }) => {
+  return page.evaluate(async ({ versions, after, pieces = [], label, panels, allowPending }) => {
     const browser = window as unknown as {
       caliperBlueprint: { debugState(): PageState };
       caliperStats: { error?: string };
@@ -205,9 +208,17 @@ export function waitForBlueprintDraw(page: Page, request: {
         // A cover can report the new versions with the previous panel notices.
         // A pending answer or staged replacement still describes the previous instrument.
         // A panel also draws while the snapshot for the page cursor is on its way.
-        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered && !state.snapshotPending &&
+        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered &&
+          (allowPending || !state.snapshotPending) &&
           (!versions || (state.blueprintVersion === versions.blueprint && state.frameVersion === versions.frame)) &&
           (after === undefined || state.framesApplied > after);
+        if (panels !== undefined) {
+          const shown = state.layout?.filter((leaf: Json) => !leaf.control);
+          complete &&= shown?.length === panels && shown.every(({ id }: Json) => {
+            const phase = state.panels?.[id]?.phase;
+            return phase === 1 || phase === 2;
+          });
+        }
 
         // A refused or stopped program cannot supply the requested draw.
         const failed = state.programs?.find((program: Json) => program.error || program.draw?.error ||
@@ -219,6 +230,7 @@ export function waitForBlueprintDraw(page: Page, request: {
           // An error, Stop or an empty panel ends the piece without a publication.
           if (ui?.errorCard || ui?.stopped || ui?.emptyState) throw new Error(`${id}: ${ui.message || ui.state}`);
           if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames) complete = false;
+          if (label && !ui?.widgets.some((widget: Json) => widget.label === label)) complete = false;
         }
         if (complete) return app;
         previous = state.uiPieces ?? {};
@@ -232,19 +244,8 @@ export function waitForBlueprintDraw(page: Page, request: {
   }, request);
 }
 
-export async function settled(page: Page, panels: number): Promise<PageState> {
-  await page.waitForFunction((count) => {
-    const state = (window as unknown as { caliperBlueprint?: { debugState(): PageState } }).caliperBlueprint?.debugState();
-    const layout = state?.page.layout;
-    if (!layout || !state?.page.panels) return false;
-    const shown = layout.filter((leaf: Json) => !leaf.control);
-    return shown.length === count && shown.every(({ id }: Json) => {
-      const phase = state.page.panels[id]?.phase;
-      return phase === 1 || phase === 2;
-    });
-  }, panels);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  return pageState(page);
+export function settled(page: Page, panels: number): Promise<PageState> {
+  return waitForBlueprintDraw(page, { panels });
 }
 
 export async function clickCanvas(page: Page, { x, y, w, h }: Rect): Promise<void> {
