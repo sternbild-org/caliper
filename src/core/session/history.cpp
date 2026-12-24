@@ -36,6 +36,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 
 namespace caliper_builder {
 
@@ -444,33 +445,63 @@ struct StepHistory::Impl {
         }
     };
 
+    // A ring belongs to a source of one shown instrument, or it holds a raw view of the
+    // run, which all instruments share. A catalog ID alone names the raw ring.
+    struct RingKey {
+        RingKey(std::string catalog) : id(std::move(catalog)) {}
+        RingKey(std::string part, std::string source) : part(std::move(part)), id(std::move(source)) {}
+        std::string part, id;
+        bool operator<(const RingKey& other) const { return std::tie(part, id) < std::tie(other.part, other.id); }
+    };
+
+    // What the history keeps for one shown instrument, besides its source rings.
+    struct Part {
+        std::string key;
+        blueprint::Blueprint blueprint;
+        std::shared_ptr<const ValueStore> values;
+        std::map<std::string, std::int64_t> depths;          // by catalog ID (requested_depths())
+        std::map<std::string, RingPlan> evaluation_sources;  // by source ID
+        CursorScope scope;
+    };
+
     mutable std::mutex mutex;
     std::uint64_t budget_bytes = kHistoryBudgetFloorBytes;
     std::uint64_t pending_bytes = 0;   // incomplete frames of the active attachment
-    std::map<std::string, Ring> rings;        // by source id
+    std::map<RingKey, Ring> rings;
+    // The shown instruments. The first one is the instrument of the app window, and there is always one.
+    std::vector<Part> parts = std::vector<Part>(1);
     std::map<std::string, ResourceRing> resources;   // by "<program>/<resource>"
-    std::map<std::string, std::string> pins;  // the open blueprint's instances of pieces: id to piece hash
+    std::map<std::string, std::string> pins;  // the shown instruments' instances of pieces: ID to piece hash
     std::map<std::string, std::string> retained_pins;
     // The largest depth that an instrument of the open project requests, by
     // catalog id (retain_depths()); every run shares it.
     std::map<std::string, std::int64_t> project_depths;
-    std::map<std::string, std::int64_t> instrument_depths;
-    std::map<std::string, RingPlan> evaluation_sources;
     std::uint64_t resource_bytes = 0;
     std::uint64_t resource_serial = 0;        // the serial of the newest version kept
     CursorState cursor;
-    const ValueStore* cursor_values = nullptr;
-    CursorScope cursor_scope;
     std::optional<double> blueprint_speed;         // the transport's speed at the last configure
     double play = 0;                          // the fraction of a step that play has moved
     std::shared_ptr<CatalogIds> ids = std::make_shared<CatalogIds>();
 
     std::uint64_t epochs = 0;                 // changes of run or attachment
     std::string run;
-    blueprint::Blueprint blueprint;
-    std::string instrument_id;
+    // The evaluation rings of instruments that no window shows, by key, the oldest first.
     std::deque<std::pair<std::string, std::map<std::string, Ring>>> saved_instruments;
     std::deque<std::pair<std::string, std::unique_ptr<Impl>>> inactive;
+
+    const Part& part(const std::string& key) const {
+        static const Part none;
+        for (const Part& p : parts)
+            if (p.key == key) return p;
+        return none;
+    }
+
+    // The ring that `source` names for a part: the ring of its own source, else a raw view.
+    const Ring* ring_of(const Part& p, const std::string& source) const {
+        auto it = rings.find({p.key, source});
+        if (it == rings.end()) it = rings.find(source);
+        return it == rings.end() ? nullptr : &it->second;
+    }
 
     // Direct source rings are indexes into the archive. Only transformed
     // sources allocate another payload.
@@ -489,7 +520,7 @@ struct StepHistory::Impl {
 
     // What the raw ring of `catalog` requests: 1 for an evaluation view, which
     // keeps only its newest reply (append_to), else 64, or more when an instrument
-    // of the project or a source ring of the open blueprint asks for more.
+    // of the project or a source ring of a shown instrument asks for more.
     std::int64_t raw_request(const std::string& catalog) const {
         const auto raw = rings.find(catalog);
         if (raw != rings.end() && raw->second.archive) return blueprint::limits::kHistorySteps;
@@ -498,8 +529,8 @@ struct StepHistory::Impl {
         if (is_owned_evaluation_catalog(catalog)) {
             if (const auto it = project_depths.find(catalog); it != project_depths.end())
                 want = std::max(want, it->second);
-            if (const auto it = instrument_depths.find(catalog); it != instrument_depths.end())
-                want = std::max(want, it->second);
+            for (const Part& p : parts)
+                if (const auto it = p.depths.find(catalog); it != p.depths.end()) want = std::max(want, it->second);
             return want;
         }
         if (evaluation) return want;
@@ -521,7 +552,6 @@ struct StepHistory::Impl {
         resources.swap(other.resources);
         pins.swap(other.pins);
         saved_instruments.swap(other.saved_instruments);
-        std::swap(instrument_id, other.instrument_id);
         std::swap(blueprint_speed, other.blueprint_speed);
         std::swap(resource_bytes, other.resource_bytes);
         std::swap(cursor, other.cursor);
@@ -566,8 +596,8 @@ struct StepHistory::Impl {
     }
 
     const AcceptedEvaluations* accepted_for(const std::string& catalog) const {
-        for (const auto& [id, ring] : rings)
-            if (ring.accepted && (id == catalog || ring.accepted->full.catalog == catalog))
+        for (const auto& [key, ring] : rings)
+            if (ring.accepted && (key.id == catalog || ring.accepted->full.catalog == catalog))
                 return &*ring.accepted;
         return nullptr;
     }
@@ -663,9 +693,9 @@ struct StepHistory::Impl {
             r.depth = depth[i++];
         }
         bool trimmed = false;
-        for (auto& [id, r] : rings) {
+        for (auto& [key, r] : rings) {
             if (const auto* archive = archive_of(r)) r.depth = std::min(r.depth, archive->depth);
-            r.note = r.depth < r.plan.requested ? budget_note(id, r.depth, r.plan.requested, r.step_bytes, budget_bytes)
+            r.note = r.depth < r.plan.requested ? budget_note(key.id, r.depth, r.plan.requested, r.step_bytes, budget_bytes)
                                                 : "";
             trimmed |= r.values.size() > static_cast<std::size_t>(r.depth);
             trim(r);
@@ -673,32 +703,33 @@ struct StepHistory::Impl {
         if (trimmed) prune_pairs();
     }
 
-    std::optional<std::int64_t> first_usable(const std::string& id, const CursorSource& source) const {
-        const auto ring = rings.find(id);
-        if (ring == rings.end()) return std::nullopt;
-        const auto sample = ring->second.values.lower_bound(source.start);
-        if (sample == ring->second.values.end() || sample->first > source.stop) return std::nullopt;
+    static std::optional<std::int64_t> first_usable(const Ring* ring, const CursorSource& source) {
+        if (!ring) return std::nullopt;
+        const auto sample = ring->values.lower_bound(source.start);
+        if (sample == ring->values.end() || sample->first > source.stop) return std::nullopt;
         return sample->first;
     }
 
     void refresh_cursor_scope() {
-        if (!cursor_values) return;
-        for (const auto& [ref, version] : cursor_scope.references) {
-            if (cursor_values->version(ref) == version) continue;
-            cursor_scope = cursor_sources(blueprint, cursor_values);
-            bounds();
-            return;
+        bool changed = false;
+        for (Part& p : parts) {
+            if (!p.values || std::all_of(p.scope.references.begin(), p.scope.references.end(), [&](const auto& read) {
+                    return p.values->version(read.first) == read.second;
+                })) continue;
+            p.scope = cursor_sources(p.blueprint, p.values.get());
+            changed = true;
         }
+        if (changed) bounds();
     }
 
     // The latest of the first usable stamps. Earlier samples stay readable
     // through the history even when they cannot supply the whole instrument.
-    std::optional<std::int64_t> cursor_floor() const {
+    std::optional<std::int64_t> cursor_floor(const Part& p) const {
         std::int64_t first = std::numeric_limits<std::int64_t>::min();
-        for (const CursorSource& source : cursor_scope.required) {
-            auto sample = first_usable(source.id, source);
+        for (const CursorSource& source : p.scope.required) {
+            auto sample = first_usable(ring_of(p, source.id), source);
             if (!source.raw_fallback.empty()) {
-                const auto raw = first_usable(source.raw_fallback, source);
+                const auto raw = first_usable(ring_of(p, source.raw_fallback), source);
                 if (raw && (!sample || *raw < *sample)) sample = raw;
             }
             // A direct binding can fall back to a live value with no stamp.
@@ -708,8 +739,9 @@ struct StepHistory::Impl {
         return first;
     }
 
-    bool shows_steps(const std::string& id, const Ring& ring) const {
-        return !ring.raw_view || (is_owned_evaluation_catalog(id) && instrument_depths.count(id) != 0);
+    static bool shows_steps(const Part& p, const RingKey& key, const Ring& ring) {
+        if (!ring.raw_view) return key.part == p.key;
+        return is_owned_evaluation_catalog(key.id) && p.depths.count(key.id) != 0;
     }
 
     void restore_direct_windows() {
@@ -727,18 +759,18 @@ struct StepHistory::Impl {
         }
     }
 
-    auto first_visible(const std::string& id, const Ring& ring, std::int64_t floor) const {
-        const auto first = ring.raw_view ? first_of(ring, instrument_depths.at(id)) : ring.values.begin();
+    static auto first_visible(const Part& p, const RingKey& key, const Ring& ring, std::int64_t floor) {
+        const auto first = ring.raw_view ? first_of(ring, p.depths.at(key.id)) : ring.values.begin();
         return first != ring.values.end() && first->first < floor ? ring.values.lower_bound(floor) : first;
     }
 
-    std::vector<std::int64_t> steps_locked() const {
-        const auto floor = cursor_floor();
+    std::vector<std::int64_t> steps_locked(const Part& p) const {
+        const auto floor = cursor_floor(p);
         if (!floor) return {};
         std::set<std::int64_t> all;
-        for (const auto& [id, r] : rings)
-            if (shows_steps(id, r))
-                for (auto it = first_visible(id, r, *floor); it != r.values.end(); ++it) all.insert(it->first);
+        for (const auto& [key, r] : rings)
+            if (shows_steps(p, key, r))
+                for (auto it = first_visible(p, key, r, *floor); it != r.values.end(); ++it) all.insert(it->first);
         for (const auto& [key, r] : resources)
             for (auto it = r.versions.lower_bound(*floor); it != r.versions.end(); ++it) all.insert(it->first);
         return {all.begin(), all.end()};
@@ -850,18 +882,19 @@ struct StepHistory::Impl {
 
     // Updates `first` and clamps a held cursor that fell out of the usable range.
     void bounds() {
-        const auto floor = cursor_floor();
+        const Part& p = parts.front();
+        const auto floor = cursor_floor(p);
         std::optional<std::int64_t> first;
         if (floor) {
             const auto add_first = [&](const auto& it, const auto& end) {
                 if (it != end) first = first ? std::min(*first, it->first) : it->first;
             };
-            for (const auto& [id, r] : rings)
-                if (shows_steps(id, r)) add_first(first_visible(id, r, *floor), r.values.end());
+            for (const auto& [key, r] : rings)
+                if (shows_steps(p, key, r)) add_first(first_visible(p, key, r, *floor), r.values.end());
             for (const auto& [_, r] : resources) add_first(r.versions.lower_bound(*floor), r.versions.end());
         }
         cursor.first = first.value_or(cursor.latest);
-        if (!first && !cursor_scope.required.empty()) {
+        if (!first && !p.scope.required.empty()) {
             cursor.live = true;
             cursor.playing = false;
             play = 0;
@@ -941,8 +974,167 @@ struct StepHistory::Impl {
         return true;
     }
 
+    // The reads of a part (StepHistory::at() and the others).
+    std::optional<std::pair<std::int64_t, TensorData>> at(const Part& part, const std::string& source, std::int64_t step) const;
+    std::vector<std::pair<std::int64_t, TensorData>> window(const Part& part, const std::string& source, std::int64_t lo,
+                                                            std::int64_t hi) const;
+    std::vector<KeptSource> kept(const Part& part, std::map<std::string, std::int64_t>* latest) const;
 
+    // Makes the rings of the active run fit the shown instruments, after a change of either.
+    void fit_parts() {
+        std::map<RingKey, Ring> before;
+        before.swap(rings);
+        std::map<std::string, std::map<std::string, Ring>> leaving;   // the evaluation rings, by instrument
+        std::map<std::string, Ring> released;                         // the other rings, by source ID
+        for (auto& [key, ring] : before) {
+            if (ring.raw_view) {
+                rings.emplace(key, std::move(ring));
+                continue;
+            }
+            if (std::any_of(parts.begin(), parts.end(), [&](const Part& p) { return p.key == key.part; })) continue;
+            // An evaluation answers the instrument that asked for it, so its raw ring mixes the replies
+            // of every instrument at the same steps: only the instrument's own ring keeps its replies.
+            // Every other ring rebuilds from its raw ring, which keeps the project's depth (rule G3).
+            if (key.part.empty() || !caliper::is_on_demand_catalog(ring.plan.catalog)) released.emplace(key.id, std::move(ring));
+            else if (ring.bytes > 0) leaving[key.part].emplace(key.id, std::move(ring));
+        }
+        const auto saved_of = [&](const std::string& key) {
+            return std::find_if(saved_instruments.begin(), saved_instruments.end(),
+                                [&](const auto& item) { return item.first == key; });
+        };
+        for (auto& [key, saved] : leaving) {
+            if (const auto old = saved_of(key); old != saved_instruments.end()) saved_instruments.erase(old);
+            saved_instruments.emplace_back(key, std::move(saved));
+        }
+        for (Part& p : parts) {
+            std::map<std::string, Ring> restored;
+            if (const auto saved = saved_of(p.key); saved != saved_instruments.end()) {
+                restored = std::move(saved->second);
+                saved_instruments.erase(saved);
+            }
+            p.evaluation_sources.clear();
+            for (const blueprint::Source& source : p.blueprint.sources) {
+                std::optional<RingPlan> plan = plan_of(p.blueprint, source);
+                if (!plan) continue;
+                // Each logical source reads its role from the one complete raw record.
+                if (!plan->evaluation_role.empty()) {
+                    p.evaluation_sources.emplace(source.id, std::move(*plan));
+                    continue;
+                }
+                Ring ring;
+                const auto old = before.find({p.key, source.id});
+                const auto saved = restored.find(source.id);
+                const auto other = released.find(source.id);
+                const auto raw = rings.find(plan->catalog);
+                const bool evaluation = caliper::is_on_demand_catalog(plan->catalog);
+                const bool series = raw != rings.end() && raw->second.series;
+                // An implicit series reads the raw ring. A declared series rebuilds from it
+                // when the previous source did not keep its own samples.
+                const auto matches = [&](const Ring& existing) {
+                    return existing.plan.catalog == plan->catalog && existing.plan.prefix == plan->prefix &&
+                           (!series || evaluation || existing.plan.declared == plan->declared);
+                };
+                bool seed = !evaluation && raw != rings.end() && (!series || plan->declared);
+                // The same chain keeps its steps, also when another instrument takes the place of the one before.
+                const bool stays = old != before.end() && !old->second.raw_view && matches(old->second);
+                if (stays || (other != released.end() && matches(other->second))) {
+                    ring = stays ? std::move(old->second) : other->second;
+                    // A deeper series also needs the earlier steps in the raw ring.
+                    seed = seed && series && plan->requested > ring.plan.requested;
+                } else if (saved != restored.end() && matches(saved->second)) {
+                    ring = std::move(saved->second);
+                } else {
+                    ring.steps = prefix_steps(plan->prefix);
+                }
+                if (seed) {
+                    for (const auto& [step, value] : raw->second.values) {
+                        if (ring.values.count(step)) continue;
+                        TensorData kept = value;
+                        if (!ring.steps.empty()) {
+                            TensorResult transformed = apply_transforms(value, ring.steps);
+                            if (transformed.error) continue;
+                            kept = std::move(transformed.tensor);
+                        }
+                        ring.shape = kept.shape();
+                        ring.dtype = kept.dtype();
+                        ring.step_bytes = kept.nbytes();
+                        ring.bytes += kept.nbytes();
+                        ring.values[step] = std::move(kept);
+                    }
+                }
+                ring.plan = std::move(*plan);
+                rings.insert_or_assign({p.key, source.id}, std::move(ring));
+            }
+        }
+        // Each raw ring keeps what the project and the shown instruments ask now (rule G3), also the rings
+        // of a run that becomes active again.
+        for (auto& [key, ring] : rings) {
+            if (ring.raw_view) ring.plan.requested = raw_request(ring.plan.catalog);
+            if (!ring.accepted) continue;
+            for (auto* lane : {&ring.accepted->full, &ring.accepted->scores}) {
+                std::size_t depth = 0;
+                for (const Part& p : parts)
+                    for (const auto& [source, plan] : p.evaluation_sources) {
+                        if (plan.catalog != lane->catalog) continue;
+                        const auto limit = static_cast<std::size_t>(plan.requested);
+                        if (plan.evaluation_role == "single.occlusion") lane->occlusion_depth = limit;
+                        else depth = depth ? std::min(depth, limit) : limit;
+                    }
+                if (depth) lane->depth = depth;
+            }
+        }
+        // The shown instruments' instances of pieces, and the resource rings that still belong to them: a
+        // removed program or another pinned piece drops a ring. The app window decides a program ID that two
+        // instruments pin.
+        pins = retained_pins;
+        for (auto p = parts.rbegin(); p != parts.rend(); ++p)
+            for (const blueprint::Program& program : p->blueprint.programs)
+                if (program.piece) pins[program.id] = program.piece->hash;
+        for (auto it = resources.begin(); it != resources.end();) {
+            const auto pin = pins.find(it->second.program);
+            auto next = std::next(it);
+            if (pin == pins.end() || pin->second != it->second.pin) drop_ring(it);
+            it = next;
+        }
+        apply_budget();
+        restore_direct_windows();
+        // The transport's speed applies when the blueprint opens or the option changes.
+        std::optional<double> speed;
+        for (const blueprint::Control& c : parts.front().blueprint.controls)
+            if (c.kind == blueprint::ControlKind::transport) speed = c.options.speed.value_or(10.0);
+        // Steps a second, 0.1 to 1,000 (design/instrument-interface.md, the transport's `speed`); not the
+        // playback factor of a wire CURSOR, which is 1/16 to 64.
+        if (speed && speed != blueprint_speed) cursor.speed = std::clamp(*speed, 0.1, 1000.0);
+        blueprint_speed = speed;
+        for (Part& p : parts) p.scope = cursor_sources(p.blueprint, p.values.get());
+        // A blueprint whose sources and resources keep nothing any more starts live.
+        bool any = false;
+        for (const auto& [key, r] : rings) any = any || !r.values.empty();
+        for (const auto& [key, r] : resources) any = any || !r.versions.empty();
+        if (!any) {
+            cursor.live = true;
+            cursor.playing = false;
+        }
+        bounds();
+        publish_ids();
+        fit_inactive();
+    }
 };
+
+namespace {
+
+// The history behind a reader; null for a reader of a remote frame.
+StepHistory* history_of(StepHistorySource& source) {
+    if (auto* reader = dynamic_cast<InstrumentHistory*>(&source)) return &reader->history();
+    return dynamic_cast<StepHistory*>(&source);
+}
+
+const StepHistory* history_of(const StepHistorySource& source) {
+    if (const auto* reader = dynamic_cast<const InstrumentHistory*>(&source)) return &reader->history();
+    return dynamic_cast<const StepHistory*>(&source);
+}
+
+}  // namespace
 
 const AcceptedEvaluations::Record* AcceptedEvaluations::at(std::int64_t cursor) const {
     const Record* best = nullptr;
@@ -968,7 +1160,7 @@ void AcceptedEvaluations::replace(Record record) {
 }
 
 bool AcceptedEvaluations::claim(StepHistorySource& history, const std::string& run, const Live& current) {
-    auto* source = dynamic_cast<StepHistory*>(&history);
+    auto* source = history_of(history);
     if (!source || !full.depth || !scores.depth || full.catalog == scores.catalog ||
         !is_owned_evaluation_catalog(full.catalog) || !is_owned_evaluation_catalog(scores.catalog)) return false;
     auto& h = *source->impl_;
@@ -988,7 +1180,7 @@ bool AcceptedEvaluations::claim(StepHistorySource& history, const std::string& r
 
 void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& run, Record record,
                                  const Live& current, bool stamped) const {
-    auto* source = dynamic_cast<StepHistory*>(&history);
+    auto* source = history_of(history);
     if (!source) return;
     auto& h = *source->impl_;
     std::lock_guard<std::mutex> lock(h.mutex);
@@ -1046,7 +1238,7 @@ EvaluationHistory AcceptedEvaluations::snapshot(const StepHistory& history, cons
 
 std::optional<AcceptedEvaluations::Selection> AcceptedEvaluations::select(
     const StepHistorySource& history, const std::string& catalog, std::optional<std::int64_t> cursor) {
-    const auto* source = dynamic_cast<const StepHistory*>(&history);
+    const auto* source = history_of(history);
     if (!source) return {};
     const auto& h = *source->impl_;
     std::lock_guard<std::mutex> lock(h.mutex);
@@ -1079,167 +1271,55 @@ std::uint64_t StepHistory::budget_bytes() const {
 
 void StepHistory::configure(const blueprint::Blueprint& blueprint, const std::string& instrument_id,
                             const ValueStore* values) {
+    // The caller keeps the values alive.
+    show({HistoryInstrument{instrument_id, blueprint, {std::shared_ptr<const void>{}, values}}});
+}
+
+void StepHistory::show(std::vector<HistoryInstrument> instruments) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->blueprint = blueprint;
-    impl_->instrument_depths = requested_depths(blueprint);
-    impl_->evaluation_sources.clear();
-    const bool switching = instrument_id != impl_->instrument_id;
-    if (switching) {
-        if (!impl_->instrument_id.empty()) {
-            // An evaluation answers the instrument that asked for it, so its raw ring mixes the replies
-            // of every instrument at the same steps: only the instrument's own ring keeps its replies.
-            // Every other ring rebuilds from its raw ring, which keeps the project's depth (rule G3).
-            std::map<std::string, Impl::Ring> saved;
-            for (auto& [id, ring] : impl_->rings)
-                if (!ring.raw_view && ring.bytes > 0 && caliper::is_on_demand_catalog(ring.plan.catalog))
-                    saved.emplace(id, std::move(ring));
-            if (!saved.empty()) {
-                const auto old = std::find_if(impl_->saved_instruments.begin(), impl_->saved_instruments.end(),
-                                              [&](const auto& item) { return item.first == impl_->instrument_id; });
-                if (old != impl_->saved_instruments.end()) impl_->saved_instruments.erase(old);
-                impl_->saved_instruments.emplace_back(impl_->instrument_id, std::move(saved));
-            }
-        }
-        impl_->instrument_id = instrument_id;
+    std::vector<Impl::Part> parts(instruments.size());
+    for (std::size_t i = 0; i < instruments.size(); ++i) {
+        parts[i].key = std::move(instruments[i].key);
+        parts[i].blueprint = std::move(instruments[i].blueprint);
+        parts[i].values = std::move(instruments[i].values);
+        parts[i].depths = requested_depths(parts[i].blueprint);
     }
-    std::map<std::string, Impl::Ring> restored;
-    if (switching && !instrument_id.empty()) {
-        const auto saved = std::find_if(impl_->saved_instruments.begin(), impl_->saved_instruments.end(),
-                                        [&](const auto& item) { return item.first == instrument_id; });
-        if (saved != impl_->saved_instruments.end()) {
-            restored = std::move(saved->second);
-            impl_->saved_instruments.erase(saved);
-        }
+    if (parts.empty()) parts.resize(1);
+    impl_->parts = std::move(parts);
+    impl_->fit_parts();
+}
+
+void StepHistory::forget(const std::string& instrument) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    const auto drop = [&](Impl& run) {
+        auto& saved = run.saved_instruments;
+        saved.erase(std::remove_if(saved.begin(), saved.end(), [&](const auto& item) { return item.first == instrument; }),
+                    saved.end());
+    };
+    drop(*impl_);
+    for (auto& [_, run] : impl_->inactive) {
+        drop(*run);
+        for (auto it = run->rings.begin(); it != run->rings.end();)
+            it = !it->second.raw_view && it->first.part == instrument ? run->rings.erase(it) : std::next(it);
     }
-    std::map<std::string, Impl::Ring> next;
-    for (const auto& [id, ring] : impl_->rings)
-        if (ring.raw_view) next[id] = ring;
-    for (const blueprint::Source& source : blueprint.sources) {
-        std::optional<RingPlan> plan = plan_of(blueprint, source);
-        if (!plan) continue;
-        // Each logical source reads its role from the one complete raw record.
-        if (!plan->evaluation_role.empty()) {
-            impl_->evaluation_sources.emplace(source.id, std::move(*plan));
-            continue;
-        }
-        Impl::Ring ring;
-        const auto old = impl_->rings.find(source.id);
-        const auto saved = restored.find(source.id);
-        const auto raw = next.find(plan->catalog);
-        const bool evaluation = caliper::is_on_demand_catalog(plan->catalog);
-        const bool series = raw != next.end() && raw->second.series;
-        // An implicit series reads the raw ring. A declared series rebuilds from it
-        // when the previous source did not keep its own samples.
-        const auto matches = [&](const Impl::Ring& existing) {
-            return existing.plan.catalog == plan->catalog && existing.plan.prefix == plan->prefix &&
-                   (!series || evaluation || existing.plan.declared == plan->declared);
-        };
-        bool seed = !evaluation && raw != next.end() && (!series || plan->declared);
-        if (old != impl_->rings.end() && matches(old->second)) {
-            ring = std::move(old->second);   // the same chain keeps its steps
-            // A deeper series also needs the earlier steps in the raw ring.
-            seed = seed && series && plan->requested > ring.plan.requested;
-        } else if (saved != restored.end() && matches(saved->second)) {
-            ring = std::move(saved->second);
-        } else {
-            ring.steps = prefix_steps(plan->prefix);
-        }
-        if (seed) {
-            for (const auto& [step, value] : raw->second.values) {
-                if (ring.values.count(step)) continue;
-                TensorData kept = value;
-                if (!ring.steps.empty()) {
-                    TensorResult transformed = apply_transforms(value, ring.steps);
-                    if (transformed.error) continue;
-                    kept = std::move(transformed.tensor);
-                }
-                ring.shape = kept.shape();
-                ring.dtype = kept.dtype();
-                ring.step_bytes = kept.nbytes();
-                ring.bytes += kept.nbytes();
-                ring.values[step] = std::move(kept);
-            }
-        }
-        ring.plan = std::move(*plan);
-        next[source.id] = std::move(ring);
-    }
-    impl_->rings = std::move(next);
-    // Each raw ring keeps what the project and the open blueprint ask now (rule G3), also the rings
-    // of a run that becomes active again, which select_run() configures.
-    for (auto& [id, ring] : impl_->rings) {
-        if (ring.raw_view) ring.plan.requested = impl_->raw_request(ring.plan.catalog);
-        if (!ring.accepted) continue;
-        for (auto* lane : {&ring.accepted->full, &ring.accepted->scores}) {
-            std::size_t depth = 0;
-            for (const auto& [source, plan] : impl_->evaluation_sources) {
-                if (plan.catalog != lane->catalog) continue;
-                const auto limit = static_cast<std::size_t>(plan.requested);
-                if (plan.evaluation_role == "single.occlusion") lane->occlusion_depth = limit;
-                else depth = depth ? std::min(depth, limit) : limit;
-            }
-            if (depth) lane->depth = depth;
-        }
-    }
-    // The open blueprint's instances of pieces, and the resource rings that still
-    // belong to them: a removed program or another pinned piece drops a ring.
-    impl_->pins = impl_->retained_pins;
-    for (const blueprint::Program& program : blueprint.programs)
-        if (program.piece) impl_->pins[program.id] = program.piece->hash;
-    for (auto it = impl_->resources.begin(); it != impl_->resources.end();) {
-        const auto pin = impl_->pins.find(it->second.program);
-        auto next = std::next(it);
-        if (pin == impl_->pins.end() || pin->second != it->second.pin) impl_->drop_ring(it);
-        it = next;
-    }
-    impl_->apply_budget();
-    impl_->restore_direct_windows();
-    // The transport's speed applies when the blueprint opens or the option changes.
-    std::optional<double> speed;
-    for (const blueprint::Control& c : blueprint.controls)
-        if (c.kind == blueprint::ControlKind::transport) speed = c.options.speed.value_or(10.0);
-    // Steps a second, 0.1 to 1,000 (design/instrument-interface.md, the transport's `speed`); not the
-    // playback factor of a wire CURSOR, which is 1/16 to 64.
-    if (speed && speed != impl_->blueprint_speed) impl_->cursor.speed = std::clamp(*speed, 0.1, 1000.0);
-    impl_->blueprint_speed = speed;
-    impl_->cursor_values = values;
-    impl_->cursor_scope = cursor_sources(blueprint, values);
-    // A blueprint whose sources and resources keep nothing any more starts live.
-    bool any = false;
-    for (const auto& [id, r] : impl_->rings) any = any || !r.values.empty();
-    for (const auto& [key, r] : impl_->resources) any = any || !r.versions.empty();
-    if (!any) {
-        impl_->cursor.live = true;
-        impl_->cursor.playing = false;
-    }
-    impl_->bounds();
-    impl_->publish_ids();
-    impl_->fit_inactive();
 }
 
 void StepHistory::select_run(const std::string& run) {
-    blueprint::Blueprint blueprint;
-    std::string instrument_id;
-    const ValueStore* values;
-    {
-        std::lock_guard<std::mutex> lock(impl_->mutex);
-        if (run == impl_->run) return;
-        ++impl_->epochs;
-        auto previous = std::make_unique<Impl>();
-        impl_->swap_run(*previous);
-        for (auto it = impl_->inactive.begin(); it != impl_->inactive.end(); ++it) {
-            if (it->first != run) continue;
-            impl_->swap_run(*it->second);
-            impl_->inactive.erase(it);
-            break;
-        }
-        if (!impl_->run.empty()) impl_->inactive.emplace_back(impl_->run, std::move(previous));
-        impl_->run = run;
-        impl_->fit_inactive();
-        blueprint = impl_->blueprint;
-        instrument_id = impl_->instrument_id;
-        values = impl_->cursor_values;
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (run == impl_->run) return;
+    ++impl_->epochs;
+    auto previous = std::make_unique<Impl>();
+    impl_->swap_run(*previous);
+    for (auto it = impl_->inactive.begin(); it != impl_->inactive.end(); ++it) {
+        if (it->first != run) continue;
+        impl_->swap_run(*it->second);
+        impl_->inactive.erase(it);
+        break;
     }
-    configure(blueprint, instrument_id, values);
+    if (!impl_->run.empty()) impl_->inactive.emplace_back(impl_->run, std::move(previous));
+    impl_->run = run;
+    impl_->fit_inactive();
+    impl_->fit_parts();
 }
 
 std::string StepHistory::run() const {
@@ -1257,9 +1337,9 @@ std::uint64_t StepHistory::retained_bytes() const {
 std::map<std::string, StepHistory::RetainedView> StepHistory::latest_views() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::map<std::string, RetainedView> out;
-    for (const auto& [id, ring] : impl_->rings)
+    for (const auto& [key, ring] : impl_->rings)
         if (ring.raw_view && !ring.values.empty())
-            out.emplace(id, RetainedView{ring.values.rbegin()->first, ring.values.rbegin()->second, ring.kind, ring.dims});
+            out.emplace(key.id, RetainedView{ring.values.rbegin()->first, ring.values.rbegin()->second, ring.kind, ring.dims});
     return out;
 }
 
@@ -1716,12 +1796,17 @@ TensorData project_evaluation(const TensorData& frame, const RingPlan& plan) {
 std::optional<std::pair<std::int64_t, TensorData>> StepHistory::at(const std::string& source,
                                                                     std::int64_t step) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    const auto projection = impl_->evaluation_sources.find(source);
-    const bool scoped = projection != impl_->evaluation_sources.end();
-    const auto it = impl_->rings.find(scoped ? projection->second.catalog : source);
-    if (it == impl_->rings.end() || it->second.values.empty()) return std::nullopt;
-    const auto& values = it->second.values;
-    const auto first = scoped ? Impl::first_of(it->second, projection->second.requested) : values.begin();
+    return impl_->at(impl_->parts.front(), source, step);
+}
+
+std::optional<std::pair<std::int64_t, TensorData>> StepHistory::Impl::at(const Part& part, const std::string& source,
+                                                                          std::int64_t step) const {
+    const auto projection = part.evaluation_sources.find(source);
+    const bool scoped = projection != part.evaluation_sources.end();
+    const Ring* ring = ring_of(part, scoped ? projection->second.catalog : source);
+    if (!ring || ring->values.empty()) return std::nullopt;
+    const auto& values = ring->values;
+    const auto first = scoped ? first_of(*ring, projection->second.requested) : values.begin();
     auto v = values.upper_bound(step);
     if (v == values.begin() || v == first) return std::nullopt;
     --v;
@@ -1735,13 +1820,18 @@ std::optional<std::pair<std::int64_t, TensorData>> StepHistory::at(const std::st
 std::vector<std::pair<std::int64_t, TensorData>> StepHistory::window(const std::string& source, std::int64_t lo,
                                                                      std::int64_t hi) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->window(impl_->parts.front(), source, lo, hi);
+}
+
+std::vector<std::pair<std::int64_t, TensorData>> StepHistory::Impl::window(const Part& part, const std::string& source,
+                                                                           std::int64_t lo, std::int64_t hi) const {
     std::vector<std::pair<std::int64_t, TensorData>> out;
-    const auto projection = impl_->evaluation_sources.find(source);
-    const bool scoped = projection != impl_->evaluation_sources.end();
-    const auto it = impl_->rings.find(scoped ? projection->second.catalog : source);
-    if (it == impl_->rings.end() || it->second.values.empty() || lo > hi) return out;
-    const auto& values = it->second.values;
-    const auto first = scoped ? Impl::first_of(it->second, projection->second.requested) : values.begin();
+    const auto projection = part.evaluation_sources.find(source);
+    const bool scoped = projection != part.evaluation_sources.end();
+    const Ring* ring = ring_of(part, scoped ? projection->second.catalog : source);
+    if (!ring || ring->values.empty() || lo > hi) return out;
+    const auto& values = ring->values;
+    const auto first = scoped ? first_of(*ring, projection->second.requested) : values.begin();
     auto v = values.upper_bound(hi);
     while (v != values.begin() && v != first) {
         --v;
@@ -1768,13 +1858,18 @@ std::optional<RetainedEvaluation> StepHistory::evaluation_at(const std::string& 
 
 std::vector<KeptSource> StepHistory::kept(std::map<std::string, std::int64_t>* latest) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->kept(impl_->parts.front(), latest);
+}
+
+std::vector<KeptSource> StepHistory::Impl::kept(const Part& part, std::map<std::string, std::int64_t>* latest) const {
     std::vector<KeptSource> out;
     if (latest) latest->clear();
-    for (const auto& [id, r] : impl_->rings) {
-        if (latest && !r.values.empty()) latest->emplace(id, r.values.rbegin()->first);
+    for (const auto& [key, r] : rings) {
+        if (!r.raw_view && key.part != part.key) continue;
+        if (latest && !r.values.empty()) latest->emplace(key.id, r.values.rbegin()->first);
         if (r.raw_view) continue;
         KeptSource k;
-        k.id = id;
+        k.id = key.id;
         if (!r.values.empty()) {
             k.first = r.values.begin()->first;
             k.last = r.values.rbegin()->first;
@@ -1785,20 +1880,20 @@ std::vector<KeptSource> StepHistory::kept(std::map<std::string, std::int64_t>* l
         k.note = r.note;
         out.push_back(std::move(k));
     }
-    for (const auto& [id, plan] : impl_->evaluation_sources) {
+    for (const auto& [id, plan] : part.evaluation_sources) {
         KeptSource k;
         k.id = id;
         k.requested = plan.requested;
-        const auto raw = impl_->rings.find(plan.catalog);
-        if (raw != impl_->rings.end() && !raw->second.values.empty()) {
+        const auto raw = rings.find(plan.catalog);
+        if (raw != rings.end() && !raw->second.values.empty()) {
             const auto& ring = raw->second;
-            const auto first = Impl::first_of(ring, plan.requested);
+            const auto first = first_of(ring, plan.requested);
             k.first = first->first;
             k.last = ring.values.rbegin()->first;
             k.steps = std::min<std::int64_t>(ring.values.size(), plan.requested);
             // The packed ring owns the allocation. Each role shares its storage.
             if (ring.depth < plan.requested)
-                k.note = budget_note(id, ring.depth, plan.requested, ring.step_bytes, impl_->budget_bytes);
+                k.note = budget_note(id, ring.depth, plan.requested, ring.step_bytes, budget_bytes);
         }
         out.push_back(std::move(k));
     }
@@ -1808,7 +1903,7 @@ std::vector<KeptSource> StepHistory::kept(std::map<std::string, std::int64_t>* l
 std::vector<std::int64_t> StepHistory::kept_steps() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    return impl_->steps_locked();
+    return impl_->steps_locked(impl_->parts.front());
 }
 
 CursorState StepHistory::cursor() const {
@@ -1820,7 +1915,7 @@ CursorState StepHistory::cursor() const {
 CursorState StepHistory::set_cursor(const CursorState& wanted) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    const auto kept = wanted.live ? std::vector<std::int64_t>{} : impl_->steps_locked();
+    const auto kept = wanted.live ? std::vector<std::int64_t>{} : impl_->steps_locked(impl_->parts.front());
     cursor_set(kept, wanted, &impl_->cursor, &impl_->play);
     impl_->bounds();
     return impl_->cursor;
@@ -1829,7 +1924,7 @@ CursorState StepHistory::set_cursor(const CursorState& wanted) {
 CursorState StepHistory::step_cursor(std::int64_t count) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    const std::vector<std::int64_t> all = impl_->steps_locked();
+    const std::vector<std::int64_t> all = impl_->steps_locked(impl_->parts.front());
     if (all.empty() || count == 0) return impl_->cursor;
     cursor_step(all, count, &impl_->cursor, &impl_->play);
     impl_->bounds();
@@ -1843,29 +1938,64 @@ void StepHistory::tick(double seconds) {
 }
 
 std::unique_ptr<StepHistorySource> StepHistory::copy() const { return clone(); }
+std::unique_ptr<StepHistory> StepHistory::clone() const { return clone(instrument()); }
 
-std::unique_ptr<StepHistory> StepHistory::clone() const {
+std::string StepHistory::instrument() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->parts.front().key;
+}
+
+std::unique_ptr<StepHistory> StepHistory::clone(const std::string& instrument) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
     auto copy = std::make_unique<StepHistory>(impl_->budget_bytes);
     const Impl& src = *impl_;
     Impl& dst = *copy->impl_;
     dst.rings = src.rings;
+    dst.parts = src.parts;
+    for (Impl::Part& part : dst.parts) {
+        part.values.reset();
+        part.scope.references.clear();
+    }
+    const auto first = std::find_if(dst.parts.begin(), dst.parts.end(), [&](const Impl::Part& p) { return p.key == instrument; });
+    if (first != dst.parts.end()) std::rotate(dst.parts.begin(), first, std::next(first));
     dst.resources = src.resources;
     dst.pins = src.pins;
     dst.retained_pins = src.retained_pins;
     dst.project_depths = src.project_depths;
-    dst.instrument_depths = src.instrument_depths;
-    dst.evaluation_sources = src.evaluation_sources;
     dst.resource_bytes = src.resource_bytes;
     dst.resource_serial = src.resource_serial;
     dst.cursor = src.cursor;
-    dst.cursor_scope.required = src.cursor_scope.required;
     dst.blueprint_speed = src.blueprint_speed;
     dst.play = src.play;
-    dst.instrument_id = src.instrument_id;
     dst.publish_ids();
     return copy;
+}
+
+std::optional<std::pair<std::int64_t, TensorData>> InstrumentHistory::at(const std::string& source, std::int64_t step) const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return h.at(h.part(key_), source, step);
+}
+
+std::vector<std::pair<std::int64_t, TensorData>> InstrumentHistory::window(const std::string& source, std::int64_t lo,
+                                                                           std::int64_t hi) const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return h.window(h.part(key_), source, lo, hi);
+}
+
+std::vector<KeptSource> InstrumentHistory::kept(std::map<std::string, std::int64_t>* latest) const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return h.kept(h.part(key_), latest);
+}
+
+std::vector<std::int64_t> InstrumentHistory::kept_steps() const {
+    StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    h.refresh_cursor_scope();
+    return h.steps_locked(h.part(key_));
 }
 
 }  // namespace caliper_builder

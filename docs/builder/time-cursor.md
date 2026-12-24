@@ -12,7 +12,7 @@ An evaluation view (`live:eval.*`) retains only its newest snapshot.
 An active source can request more steps through `history`.
 When an instrument opens, its source receives the retained snapshots with its transforms and depth limit.
 An evaluation source (`live:eval.*`) with no `history` or `history = 0` keeps no steps and always shows its newest reply.
-Each saved instrument recovers the rings of its evaluation sources with positive `history` after another instrument opens.
+Each instrument recovers the rings of its evaluation sources with positive `history` after another instrument opens. A removal of the instrument ends these rings.
 Other sources rebuild from raw snapshots and include the steps kept while the instrument was closed.
 This keeps evaluations with different batch shapes separate without making training history stale.
 An ended run retains this history until detachment or a workspace change.
@@ -45,7 +45,7 @@ While the script calls `caliper.step()` in Caliper Py, a live source updates onl
 | Reset | A managed run has separate history. A new blueprint or changed chain reads retained live snapshots to fill its source history. |
 
 When a finished demo instrument reopens, Caliper restores its run history and published resources.
-Inactive instrument rings share the same source budget, and the oldest rings leave first when the data exceeds it.
+Inactive instrument rings share the same source budget. When the data exceeds it, these rings leave before an inactive run does, the oldest rings first.
 Inactive runs share the same total budget and resource limit with the active run.
 When that data exceeds either limit, Caliper evicts the oldest inactive run.
 Caliper retains at most 16 inactive runs.

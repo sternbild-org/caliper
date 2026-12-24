@@ -218,6 +218,122 @@ TEST_CASE("saved instruments rebuild training sources from newer raw snapshots")
     CHECK(values.back().second.element(0) == 30);
 }
 
+TEST_CASE("each shown instrument reads its own sources, also when two of them use one source ID") {
+    const auto a = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 2\n");
+    const auto b = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:other\"\n");
+    StepHistory h;
+    InstrumentHistory first(h, "a"), second(h, "b");
+    h.show({{"a", a, {}}, {"b", b, {}}});
+    for (int step = 1; step <= 3; ++step) {
+        h.append_view("live:act", step, filled({1}, float(step)));
+        h.append_view("live:other", step, filled({2}, float(-step)));
+    }
+    CHECK(h.at("act", 3)->second.element(0) == 3);   // the instrument of the app window comes first
+    CHECK(first.at("act", 3)->second.element(0) == 3);
+    CHECK(second.at("act", 3)->second.element(0) == -3);
+    CHECK(first.window("act", 1, 3).size() == 2);
+    CHECK(second.window("act", 1, 3).size() == 3);
+    CHECK(first.kept_steps() == std::vector<std::int64_t>{2, 3});
+    CHECK(second.kept_steps() == std::vector<std::int64_t>{1, 2, 3});
+    REQUIRE(second.kept().size() == 1);
+    CHECK(second.kept()[0].steps == 3);
+    CHECK(second.at("live:act", 1)->second.element(0) == 1);   // all instruments read the views of the run
+
+    // The app window changes to b, and no window shows a. Then a returns with the steps of the raw view.
+    h.show({{"b", b, {}}});
+    CHECK(h.at("act", 3)->second.element(0) == -3);
+    CHECK_FALSE(first.at("act", 3));
+    h.append_view("live:act", 4, filled({1}, 4));
+    h.show({{"b", b, {}}, {"a", a, {}}});
+    CHECK(h.at("act", 4)->second.element(0) == -3);
+    REQUIRE(first.window("act", 1, 4).size() == 2);
+    CHECK(first.at("act", 4)->second.element(0) == 4);
+
+    // A copy for one instrument has that instrument first.
+    CHECK(second.copy()->at("act", 4)->second.element(0) == -3);
+    CHECK(first.copy()->at("act", 4)->second.element(0) == 4);
+
+    // The other run has its own steps for both instruments.
+    h.select_run("second");
+    CHECK_FALSE(first.at("act", 4));
+    h.append_view("live:other", 7, filled({2}, -7));
+    CHECK_FALSE(first.at("act", 7));
+    CHECK(second.at("act", 7)->second.element(0) == -7);
+}
+
+TEST_CASE("the evaluations of an instrument stay while no window shows it, until it ends") {
+    const auto s = parse(std::string(kHead) +
+                         "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 64\n");
+    const auto other = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\n");
+    StepHistory h;
+    InstrumentHistory a(h, "a");
+    h.select_run("first");
+    h.show({{"b", other, {}}, {"a", s, {}}});
+    h.append_view("live:eval.classification", 3, filled({1}, 1));
+    h.show({{"b", other, {}}});
+    CHECK_FALSE(a.at("eval_result", 3));
+    h.show({{"b", other, {}}, {"a", s, {}}});
+    REQUIRE(a.at("eval_result", 3));
+    CHECK(a.at("eval_result", 3)->second.element(0) == 1);
+
+    // The end of the instrument covers the run that shows and each earlier run.
+    h.select_run("second");
+    h.append_view("live:eval.classification", 5, filled({1}, 2));
+    h.show({{"b", other, {}}});
+    h.forget("a");
+    h.show({{"b", other, {}}, {"a", s, {}}});
+    CHECK_FALSE(a.at("eval_result", 5));
+    h.select_run("first");
+    CHECK_FALSE(a.at("eval_result", 3));
+}
+
+TEST_CASE("the budget drops the evaluations of a closed instrument first, then the oldest run") {
+    const auto evaluates = parse(std::string(kHead) +
+                                 "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 64\n");
+    const auto trains = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\n");
+    constexpr std::uint64_t unit = 4096;
+    const auto units = [](std::int64_t n) { return filled({n * std::int64_t(unit) / 4}, 1); };
+    StepHistory h(17 * unit);
+    InstrumentHistory closed(h, "closed");
+    // The run before holds 4 units: the raw view and the ring of the source.
+    h.select_run("before");
+    h.show({{"open", trains, {}}});
+    h.append_view("live:act", 1, units(2));
+    // This run holds the reply of the evaluation twice, 2 units, and the closed instrument owns one of them.
+    h.select_run("now");
+    h.show({{"open", trains, {}}, {"closed", evaluates, {}}});
+    h.append_view("live:eval.classification", 1, units(1));
+    h.show({{"open", trains, {}}});
+    REQUIRE(h.retained_bytes() == 6 * unit);
+    const auto train_to = [&](int last) {
+        for (int step = 1; step <= last; ++step) h.append_view("live:act", step, units(2));   // 4 units each
+    };
+    const auto reopen = [&] { h.show({{"open", trains, {}}, {"closed", evaluates, {}}}); };
+    SUBCASE("the budget holds all") {
+        train_to(2);
+        CHECK(h.retained_bytes() == 14 * unit);
+        reopen();
+        CHECK(closed.at("eval_result", 1));
+        h.select_run("before");
+        CHECK(h.at("act", 1));
+    }
+    SUBCASE("the evaluations go first") {
+        train_to(3);
+        CHECK(h.retained_bytes() == 17 * unit);
+        reopen();
+        CHECK_FALSE(closed.at("eval_result", 1));
+        h.select_run("before");
+        CHECK(h.at("act", 1));
+    }
+    SUBCASE("then the oldest run goes, and the open instrument keeps its steps") {
+        train_to(4);
+        CHECK(h.retained_bytes() == 17 * unit);
+        CHECK(h.window("act", 1, 4).size() == 4);
+        h.select_run("before");
+        CHECK_FALSE(h.at("act", 1));
+    }
+}
+
 TEST_CASE("a run that becomes active again keeps the depth that the project asks now") {
     // Rule G3. Run a's raw ring begins before the project asks more than 64 steps; the project asks
     // 200 while run b is active, and run a then becomes active again: its raw ring keeps 200.

@@ -7,6 +7,7 @@
 #include <string>
 
 #include <core/session/frame_snapshot.h>
+#include <core/session/history.h>
 #include <core/session/session.h>
 
 #include "core/session/tests/helpers.h"
@@ -219,4 +220,71 @@ TEST_CASE("instrument state: the preview of a local file reads its own start val
     CHECK(p.page().states.at("level") == 0.75);
     REQUIRE(p.frame->file.frame);
     CHECK(p.frame->file.frame->states.at("level") == 0.25);
+}
+
+namespace {
+
+std::string with_source(const char* blueprint, const std::string& id, const std::string& catalog) {
+    return blueprint + ("[[source]]\nid = \"" + id + "\"\ncatalog = \"" + catalog + "\"\nhistory = 64\n");
+}
+
+TensorData one_value(float value) {
+    TensorResult r = TensorData::allocate(DType::f32, {1});
+    REQUIRE(r.error.ok());
+    *reinterpret_cast<float*>(r.tensor.mutable_data()) = value;
+    return r.tensor;
+}
+
+}  // namespace
+
+TEST_CASE("instrument state: the window keeps the steps of its sources while a draft with the same source ID waits") {
+    Project p("instrument-state-sources");
+    p.save("shown", with_source(kDash, "act", "live:act"));
+    p.s->history().append_view("live:act", 1, one_value(1));
+    p.s->history().append_view("live:other", 1, one_value(2));
+    ok(*p.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    ok(*p.s, "blueprint.set_text", {{"text", with_source(kOther, "act", "live:other")}});
+    REQUIRE(p.s->history().at("act", 1));
+    CHECK(p.s->history().at("act", 1)->second.element(0) == 1);
+    REQUIRE(p.s->open_history().at("act", 1));
+    CHECK(p.s->open_history().at("act", 1)->second.element(0) == 2);
+}
+
+TEST_CASE("instrument state: evaluations stay with a closed instrument and a renamed one, and a removal ends them") {
+    Project p("instrument-state-evaluations");
+    p.save("shown", with_source(kDash, "eval_result", "live:eval.classification"));
+    p.s->history().append_view("live:eval.classification", 3, one_value(4));
+    const auto kept = [&] { return p.s->history().at("eval_result", 3).has_value(); };
+    REQUIRE(kept());
+    p.open("other");
+    CHECK_FALSE(kept());
+    ok(*p.s, "instrument.rename", {{"id", "shown"}, {"to", "board"}});
+    p.open("board");
+    CHECK(kept());
+    ok(*p.s, "instrument.rename", {{"id", "board"}, {"to", "panel"}});
+    p.open("other");
+    p.open("panel");
+    CHECK(kept());
+
+    p.open("other");
+    ok(*p.s, "instrument.remove", {{"id", "panel"}});
+    ok(*p.s, "history.undo");
+    p.open("panel");
+    CHECK_FALSE(kept());
+}
+
+TEST_CASE("instrument state: a draft saved over the instrument of the window gives the window its values and sources") {
+    Project p("instrument-state-save-over");
+    p.save("shown", with_source(kDash, "act", "live:act"));
+    p.s->history().append_view("live:act", 1, one_value(1));
+    p.s->history().append_view("live:other", 1, one_value(2));
+    p.set("level", 0.75);
+    ok(*p.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    ok(*p.s, "blueprint.set_text", {{"text", with_source(kDash, "act", "live:other")}});
+    p.set("level", 1.0);
+    CHECK(p.page().states.at("level") == 0.75);
+    ok(*p.s, "instrument.save", {{"id", "shown"}, {"overwrite", true}});
+    CHECK(p.page().states.at("level") == 1.0);
+    REQUIRE(p.s->history().at("act", 1));
+    CHECK(p.s->history().at("act", 1)->second.element(0) == 2);
 }

@@ -188,8 +188,12 @@ struct PageCursor;
 // person: they stay until the instrument goes or the session closes. What a page reads from the instrument
 // ends when no window shows it (leave()).
 struct InstrumentState {
-    explicit InstrumentState(std::string name) : key(std::move(name)) {}
+    // `part` names the instrument in the step history. It is never used again, and a rename does not change it.
+    InstrumentState(std::string name, StepHistory& steps, std::uint64_t part)
+        : key(std::move(name)), part(std::to_string(part)), history(steps, this->part) {}
     std::string key;                                // Session::Impl::working_key()
+    const std::string part;
+    InstrumentHistory history;                      // the step history as this instrument reads it
     ValueStore values;
     std::optional<blueprint::Blueprint> blueprint;  // the one that the values were last reset for
 
@@ -285,11 +289,16 @@ struct Session::Impl {
     // blueprint and of the window, and it resets one when its blueprint changes.
     StepHistory history;
     std::map<std::string, std::shared_ptr<InstrumentState>> states;
+    std::uint64_t parts = 0;                        // the instrument states made so far
+    std::vector<std::string> ended_parts;           // of the states that ended since show_instruments()
     const std::shared_ptr<InstrumentState>& instrument_state(const std::string& key);
     static std::string working_key(const Document& d);
     std::string displayed_key(const Document& d) const;
     void move_instrument_state(const std::string& from, const std::string& to);
     void drop_instrument_state(const std::string& key);
+    // Gives the shown instruments to the step history, the one of the window first, and ends the
+    // evaluations of the states that ended.
+    void show_instruments();
     // The states of the open blueprint and of the window. Both change on the drain
     // thread and under doc_mutex. Neither is null, and they differ only while a
     // staged draft of another instrument waits. A reader on another thread takes its
@@ -434,7 +443,8 @@ struct Session::Impl {
     // Only the local preview.diff selects a page. Closing or replacing that
     // version releases the selection without extending the preview's idle period.
     std::weak_ptr<const blueprint::Blueprint> window_file;
-    std::unique_ptr<InstrumentState> file;
+    std::shared_ptr<InstrumentState> file;
+    void close_window_file();
     std::weak_ptr<const Preview> window_preview;
     std::shared_ptr<PageSnapshotCache> preview_pages;
     std::shared_ptr<PageInputs> preview_inputs;
@@ -452,7 +462,7 @@ struct Session::Impl {
     CommandOutput resource_cmd(const CommandContext& ctx);
     CommandOutput program_cmd(const CommandContext& ctx);
     CommandOutput interactive_cmd(const CommandContext& ctx);
-    ChainContext chain_context(const ValueStore& values) const;
+    ChainContext chain_context(const InstrumentState& state, const ShownValues& values) const;
     void reset_instruments();
     // Rule G3: the raw rings keep the largest depth that a saved instrument of
     // the workspace requests. At open and after each change of the saved instruments.

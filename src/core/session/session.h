@@ -496,7 +496,8 @@ public:
     // after the open blueprint changed. The app's blueprint runtime reads them
     // on the frame thread and the live catalog appends steps.
     ValueStore& values();
-    StepHistory& history();
+    StepHistorySource& open_history();   // the kept steps as the open instrument reads them
+    StepHistory& history();              // the kept steps of the run, and the reads of the app window
 
     // Turns the review of blueprint edits on or off for one origin, from the
     // app's settings; it holds from the next invocation the policy sees.

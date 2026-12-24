@@ -263,7 +263,7 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
     // A resolve error goes to the host with the data, which draws it as the
     // panel's state ("Source offline", "Missing column"), as the app shows it.
     const ShownValues shown(*working, s);
-    const ChainContext chain = chain_context(shown.get());
+    const ChainContext chain = chain_context(*working, shown);
     PanelData data = resolve_panel(s, id, *store, options.resolve, &sources, &chain);
     // The panel as it draws now: its option references applied.
     for (blueprint::Panel& p : s.panels)
@@ -391,9 +391,9 @@ CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
 }
 
 // What references and kept steps read when a panel resolves.
-ChainContext Session::Impl::chain_context(const ValueStore& values) const {
+ChainContext Session::Impl::chain_context(const InstrumentState& state, const ShownValues& values) const {
     const CursorState c = history.cursor();
-    return ChainContext{&values, &history, c.step, c.live};
+    return ChainContext{&values.get(), &state.history, c.step, c.live};
 }
 
 blueprint::Blueprint Session::Impl::evaluation_blueprint(blueprint::Blueprint bp,
@@ -406,7 +406,7 @@ blueprint::Blueprint Session::Impl::evaluation_blueprint(blueprint::Blueprint bp
 
 const std::shared_ptr<InstrumentState>& Session::Impl::instrument_state(const std::string& key) {
     auto& state = states[key];
-    if (!state) state = std::make_shared<InstrumentState>(key);
+    if (!state) state = std::make_shared<InstrumentState>(key, history, ++parts);
     return state;
 }
 
@@ -434,6 +434,7 @@ void Session::Impl::move_instrument_state(const std::string& from, const std::st
     if (!held) return;
     if (old != states.end()) {
         if (window == old->second) window = held.mapped();
+        ended_parts.push_back(old->second->part);
         states.erase(old);
     }
     held.key() = to;
@@ -443,7 +444,19 @@ void Session::Impl::move_instrument_state(const std::string& from, const std::st
 
 void Session::Impl::drop_instrument_state(const std::string& key) {
     const auto it = states.find(key);
-    if (it != states.end() && it->second != working && it->second != window) states.erase(it);
+    if (it == states.end() || it->second == working || it->second == window) return;
+    ended_parts.push_back(it->second->part);
+    states.erase(it);
+}
+
+void Session::Impl::show_instruments() {
+    std::vector<HistoryInstrument> shown;
+    for (const auto& state : {window, working, file})
+        if (state && std::none_of(shown.begin(), shown.end(), [&](const auto& s) { return s.key == state->part; }))
+            shown.push_back({state->part, state->blueprint.value_or(blueprint::Blueprint{}), {state, &state->values}});
+    history.show(std::move(shown));
+    for (const std::string& part : std::exchange(ended_parts, {})) history.forget(part);
+    for (const auto& state : {window, working}) state->values.set_cursor(history.cursor());
 }
 
 // Selects the states of the open blueprint and of the window, and resets each one whose blueprint is not the
@@ -451,12 +464,11 @@ void Session::Impl::drop_instrument_state(const std::string& key) {
 void Session::Impl::reset_instruments() {
     blueprint::Blueprint now;
     std::optional<blueprint::Blueprint> displayed;
-    std::string key, shown_key, instrument_id;
+    std::string key, shown_key;
     {
         std::lock_guard<std::mutex> doc_lock(doc_mutex);
         if (doc) {
             now = evaluation_blueprint(doc->blueprint, doc->instrument_id, doc->id);
-            instrument_id = doc->instrument_id.value_or("");
             key = working_key(*doc);
             shown_key = displayed_key(*doc);
             if (shown_key != key)
@@ -467,18 +479,23 @@ void Session::Impl::reset_instruments() {
         return state.blueprint && *state.blueprint == bp && state.blueprint->evaluation_owner == bp.evaluation_owner;
     };
     const std::shared_ptr<InstrumentState> next = instrument_state(key);
-    const bool changed = !same(*next, now);
-    if (changed) next->reset(now);
-    if (changed || working != next) {
-        history.configure(now, instrument_id, &next->values);
-        next->values.set_cursor(history.cursor());
-    }
     const std::shared_ptr<InstrumentState> shown = displayed ? instrument_state(shown_key) : next;
-    if (displayed && !same(*shown, *displayed)) shown->reset(*displayed);
+    bool changed = working != next || window != shown || !ended_parts.empty();
+    if (!same(*next, now)) {
+        next->reset(now);
+        changed = true;
+    }
+    if (displayed && !same(*shown, *displayed)) {
+        shown->reset(*displayed);
+        changed = true;
+    }
     if (window != shown) window->leave();
-    std::lock_guard<std::mutex> doc_lock(doc_mutex);
-    working = next;
-    window = shown;
+    {
+        std::lock_guard<std::mutex> doc_lock(doc_mutex);
+        working = next;
+        window = shown;
+    }
+    if (changed) show_instruments();
 }
 
 // The intervention commands (design/gpu-programs.md).
@@ -510,7 +527,8 @@ CommandOutput Session::Impl::interpretation_cmd(const CommandContext& ctx) {
     if (!ctx.invocation.evaluation_owner.empty() && (has_source || stroke) &&
         open.evaluation_owner != ctx.invocation.evaluation_owner)
         return fail(caliper_codes::kInterpretRefused, "The source instrument is no longer open.");
-    const ChainContext chain = chain_context(working->values);
+    const ShownValues values(*working, open);
+    const ChainContext chain = chain_context(*working, values);
     CommandSourceContext src{is_open ? &open : nullptr, store.get(), &sources, &chain, options.resolve};
     return interpretation_command(ctx, control, &src);
 }
@@ -525,7 +543,8 @@ CommandOutput Session::Impl::intervene_cmd(const CommandContext& ctx) {
             is_open = true;
         }
     }
-    const ChainContext chain = chain_context(working->values);
+    const ShownValues values(*working, open);
+    const ChainContext chain = chain_context(*working, values);
     CommandSourceContext src{is_open ? &open : nullptr, store.get(), &sources, &chain, options.resolve};
     return intervene_command(ctx, run_control.load(), &src);
 }
@@ -927,6 +946,7 @@ std::optional<CommandResult> Session::follow_approval(const std::string& id, std
 }
 ValueStore& Session::values() { return impl_->working->values; }
 StepHistory& Session::history() { return impl_->history; }
+StepHistorySource& Session::open_history() { return impl_->working->history; }
 
 void Session::set_host(std::shared_ptr<SessionHost> host) {
     impl_->queue->check_sequence();
@@ -1034,7 +1054,7 @@ PanelData Session::resolve(std::string_view panel_id, std::string_view preview) 
     const auto s = impl_->evaluation_blueprint(view ? view->shadow : document->blueprint,
                                                 document->instrument_id, document->id);
     const ShownValues values(*state, s);
-    const ChainContext chain = impl_->chain_context(values.get());
+    const ChainContext chain = impl_->chain_context(*state, values);
     return resolve_panel(s, panel_id, *impl_->store, impl_->options.resolve, &impl_->sources, &chain);
 }
 
@@ -1062,7 +1082,7 @@ PanelData Session::resolve_displayed(std::string_view panel_id) const {
         }
     }
     const ShownValues values(*state, s);
-    const ChainContext chain = impl_->chain_context(values.get());
+    const ChainContext chain = impl_->chain_context(*state, values);
     return resolve_panel(s, panel_id, *impl_->store, impl_->options.resolve, &impl_->sources, &chain);
 }
 

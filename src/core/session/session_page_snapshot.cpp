@@ -565,7 +565,14 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
 void Session::show_window_file(std::weak_ptr<const blueprint::Blueprint> file) {
     impl_->queue->check_sequence();
     impl_->window_file = std::move(file);
-    impl_->file.reset();
+    impl_->close_window_file();
+}
+
+void Session::Impl::close_window_file() {
+    if (!file) return;
+    ended_parts.push_back(file->part);
+    file.reset();
+    show_instruments();
 }
 
 std::shared_ptr<const PageBlueprint> Session::page_blueprint() {
@@ -593,11 +600,11 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     const ShownValues shown_values(state, *bp);
     const ValueStore& values = shown_values.get();
     const CursorState cursor = history.cursor();
-    std::vector<std::int64_t> kept = history.kept_steps();
+    std::vector<std::int64_t> kept = state.history.kept_steps();
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
-    const ChainContext chain{&values, &history, page_step.value_or(page_live ? cursor.latest : cursor.step),
+    const ChainContext chain{&values, &state.history, page_step.value_or(page_live ? cursor.latest : cursor.step),
                              page_live || (!page_step && cursor.live)};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
     // Resolve each panel against the same publication as its generation.
@@ -650,7 +657,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     std::vector<SnapshotKeptValue> text_values;
     // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
     for (const std::string& source : pb.text_sources)
-        if (auto v = kept_value_at(history, &resolved, source, chain.cursor_step, &sources);
+        if (auto v = kept_value_at(state.history, &resolved, source, chain.cursor_step, &sources);
             v && v->second.sample_rate_hz() == 0)
             text_values.push_back({source, v->first, std::move(v->second)});
     RunControl* control = run_control.load();
@@ -950,7 +957,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     FrameGraph graph;
     graph.epoch = history.epoch();
     graph.run = history.run();
-    graph.sources = history.kept(&graph.latest);
+    graph.sources = working->history.kept(&graph.latest);
     if (auto* host = program_host.load()) graph.programs = host->status();
     if (auto* draw = draw_host.load()) graph.draws = draw->status();
     const ShownDocument shown = shown_document();
@@ -1017,9 +1024,10 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     PageRead local;
     if (auto selected = window_file.lock()) {
         if (!file) {
-            file = std::make_unique<InstrumentState>("file");
+            file = std::make_shared<InstrumentState>("", history, ++parts);
             file->reset(*selected);
             file->pages = std::make_shared<PageSnapshotCache>();
+            show_instruments();
         }
         auto doc = file->pages->doc;
         if (!doc) {
@@ -1029,7 +1037,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         }
         local = read_page(*file->pages, {doc, &doc->blueprint, {}, file.get()}, PageCursor{}, file->inputs, &graph);
     } else {
-        file.reset();
+        close_window_file();
     }
     auto tray = events->job_snapshot();
     auto approvals = read_approvals();
