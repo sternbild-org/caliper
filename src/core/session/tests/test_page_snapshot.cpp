@@ -385,6 +385,9 @@ TEST_CASE("page.snapshot keeps a piece refusal until its next reply or a new run
     const auto refused = f.snapshot({{"known_frame", before.frame_version}});
     REQUIRE(refused.frame);
     CHECK(refused.frame->notices.at("rows").command == "run.pause");
+    // A value that the piece writes in each draw ends only a refusal of the same command.
+    f.s->note_page_command("rows", "state.set", {}, true);
+    CHECK(f.snapshot(json::object()).frame->notices.at("rows").command == "run.pause");
     f.s->note_page_command("rows", "run.pause", {});
     const auto cleared = f.snapshot({{"known_frame", refused.frame_version}});
     REQUIRE(cleared.frame);

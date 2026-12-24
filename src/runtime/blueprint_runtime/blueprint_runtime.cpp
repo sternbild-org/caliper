@@ -4163,10 +4163,13 @@ void BlueprintRuntime::note_command_answer(const std::string& panel_id, std::uin
 void BlueprintRuntime::frame_includes(std::uint64_t completed) { ui_states_->asked.show(completed); }
 
 void BlueprintRuntime::note_command_result(const std::string& panel_id, const std::string& command,
-                                           const caliper_builder::CommandResult& result, std::uint64_t generation) {
+                                           const caliper_builder::CommandResult& result, std::uint64_t generation,
+                                           bool piece_write) {
     if (generation != ui_states_->blueprint_gen) return;
     if (result.ok) {
-        ui_states_->command_refusals.erase(panel_id);
+        auto& refusals = ui_states_->command_refusals;
+        const auto it = refusals.find(panel_id);
+        if (it != refusals.end() && (!piece_write || it->second.first == command)) refusals.erase(it);
         return;
     }
     if (result.error.code == caliper_codes::kCommandNeedsApproval) return;

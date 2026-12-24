@@ -247,10 +247,11 @@ struct BlueprintPage::Impl {
             }
             const auto result = it->result.get();
             runtime->note_command_answer(it->control, it->window_command, &result);
+            const bool piece_write = it->window_command > 0;
             if (session && it->generation == runtime->blueprint_generation())
-                session->note_page_command(it->control, it->name, result.error);
+                session->note_page_command(it->control, it->name, result.error, piece_write);
             else if (!session)
-                runtime->note_command_result(it->control, it->name, result, it->generation);
+                runtime->note_command_result(it->control, it->name, result, it->generation, piece_write);
             it = control_commands.erase(it);
         }
     }

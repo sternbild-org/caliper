@@ -17,6 +17,7 @@
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <compute/programs/pieces.h>
 #include <core/session/history.h>
 #include <core/session/session.h>
 #include "core/workspace/workspace_files.h"
@@ -573,6 +574,63 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     draw();
     CHECK(page.instrument_id() == "meter_copy");
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+    namespace blueprint = caliper_builder::blueprint;
+    blueprint::Piece piece;
+    piece.name = "refused_command";
+    piece.version = 1;
+    piece.ui = blueprint::Ui{16.0};
+    piece.files["ui.luau"] = R"luau(
+--!strict
+local draws = 0
+return {
+    draw = function(_ctx: UiContext): ()
+        draws += 1
+        if draws == 1 then
+            cmd.run("run.set_param", { name = "lr", value = 0.1 })
+        end
+        state.set("draws", draws)
+    end,
+}
+)luau";
+    piece.hash = caliper_builder::programs::piece_hash(piece);
+    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+[[state]]
+id = "draws"
+type = "integer"
+default = 0
+[[panel]]
+id = "main"
+primitive = "ui"
+)");
+    REQUIRE(parsed.ok());
+    auto& board = parsed.blueprint;
+    board.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "p_main";
+    program.panel = "main";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    board.programs.push_back(program);
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-piece-notice");
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    const auto draw = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        return fixture.app.session()->frame_snapshot()->page->states.at("draws").get<int>();
+    };
+    while (page.stroke_runtime()->panel_notice("main").empty()) draw();
+    const auto notice = page.stroke_runtime()->panel_notice("main");
+    CHECK(notice.find("run.set_param") != std::string::npos);
+    const int seen = draw();
+    while (draw() < seen + 4) CHECK(page.stroke_runtime()->panel_notice("main") == notice);
+    CHECK(page.stroke_runtime()->panel_notice("main") == notice);
 }
 
 // The reply of one evaluation, in the form that the wrapper of the model sends.
