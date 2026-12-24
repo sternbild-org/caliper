@@ -795,10 +795,11 @@ void page_runtime_draw() {
             // replaces, in the same words, over the panels' data as panel.data reads it. A panel without
             // data shows that page's state of such a panel, in its words, not a source's.
             caliper_host::LoadingRun loading_run(&p.mirror.run(),
-                caliper_host::LoadSurface{kInstrumentNotOpen, "shows data when it is open in the app",
+                caliper_host::LoadSurface{kInstrumentNotOpen, "shows data when the app window or a browser page of the app shows it",
                                           0, 0, false, true});
             ImRect shown = area;
-            const char* text = "The app does not have this instrument open. It shows data when the instrument is open in the app.";
+            const char* text = "The app does not have this instrument open. "
+                               "This page shows data when the app window or a browser page of the app shows the instrument.";
             const float h = ImGui::GetFrameHeight();
             ImDrawList* dl = ImGui::GetWindowDrawList();
             dl->AddRectFilled(area.Min, ImVec2(area.Max.x, area.Min.y + h), sternbild::col::plate);

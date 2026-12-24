@@ -78,7 +78,7 @@ interface Loader {
 }
 
 const ENDED_DETAIL = 'This link or session has ended. Open the page again with Open in browser in Caliper App.';
-const NOT_OPEN_BANNER = 'The app does not have this instrument open. It shows data when the instrument is open in the app.';
+const NOT_OPEN_BANNER = 'The app does not have this instrument open. This page shows data when the app window or a browser page of the app shows the instrument.';
 const STOPPED_DETAIL = 'The browser stopped this page\'s drawing after a graphics error. Reload the page to draw it again.';
 
 export class BlueprintPage {

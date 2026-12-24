@@ -39,7 +39,7 @@ d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(d)
 gp, Fail = d.gp, d.Fail
 
-NOT_OPEN = "The app does not have this instrument open. It shows data when the instrument is open in the app."
+NOT_OPEN = "The app does not have this instrument open. This page shows data when the app window or a browser page of the app shows the instrument."
 
 
 def send(p, message):
