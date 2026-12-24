@@ -92,9 +92,9 @@ from pydantic_ai import Agent, BinaryContent, RetryModelRequest, UsageLimitExcee
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import (ModelAPIError, ModelRequestRejectedError, RunCancelled, ToolFailed,
                                     UnexpectedModelBehavior)
-from pydantic_ai.messages import (CompactionPart, FunctionToolResultEvent, ModelMessage, ModelRequest, ModelResponse,
+from pydantic_ai.messages import (CompactionPart, FunctionToolResultEvent, ModelMessage, ModelResponse,
                                   PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta, ThinkingPart,
-                                  ThinkingPartDelta, ToolCallPart, ToolReturnPart)
+                                  ThinkingPartDelta, ToolCallPart)
 
 from caliper._codes_gen import (
     AGENT_DENIED,
@@ -114,6 +114,7 @@ from .keyguard import scrub
 from .openai_compat import refusal_kind
 from ._provider_errors import backoff, classify, error_message
 from .provider import AgentError, Provider, Settings, TurnUsage
+from ._turn_history import close_tool_calls, unrun_commands, without_unfinished_reply
 from .schema import drop_null_optionals, validate
 from .tools import PREVIEW_ARG, ToolSpec, acp_tool_kind
 from .toolset import CaliperToolset, invalid_json
@@ -344,36 +345,6 @@ def _diff_path(cwd: str, relative: str) -> str:
     return posixpath.join(cwd, *parts) if parts else posixpath.join(cwd, "open.blueprint.toml")
 
 
-# ---- the history --------------------------------------------------------------------------------
-
-
-def _without_unfinished_reply(messages: list[ModelMessage]) -> list[ModelMessage]:
-    """The history without a last reply that the stream did not finish."""
-    if messages and isinstance(messages[-1], ModelResponse) and messages[-1].state in ("interrupted", "incomplete"):
-        return messages[:-1]
-    return messages
-
-
-def close_tool_calls(messages: list[ModelMessage], reason: str) -> list[ModelMessage]:
-    """The history with an error result for every call of the last reply that has none."""
-    out = list(messages)
-    last = next((i for i in range(len(out) - 1, -1, -1) if isinstance(out[i], ModelResponse)), None)
-    if last is None:
-        return out
-    calls = [p for p in out[last].parts if isinstance(p, ToolCallPart)]
-    if not calls:
-        return out
-    following = out[last + 1] if last + 1 < len(out) and isinstance(out[last + 1], ModelRequest) else None
-    answered = {getattr(p, "tool_call_id", None) for p in following.parts} if following is not None else set()
-    missing = [ToolReturnPart(tool_name=c.tool_name, content=reason, tool_call_id=c.tool_call_id, outcome="failed")
-               for c in calls if c.tool_call_id not in answered]
-    if following is not None:
-        out[last + 1] = replace(following, parts=[*following.parts, *missing], state="complete")
-    elif missing:
-        out.insert(last + 1, ModelRequest(parts=missing))
-    return out
-
-
 def usage_counts(response: ModelResponse) -> dict:
     """A reply's token counts in the Claude API's names, from Pydantic AI's usage."""
     usage = response.usage
@@ -495,19 +466,19 @@ class TurnRunner:
             s.history = messages
             return "end_turn"
         except RunCancelled as exc:
-            s.history = close_tool_calls(_without_unfinished_reply(exc.all_messages()),
+            s.history = close_tool_calls(without_unfinished_reply(exc.all_messages()),
                                          "Cancelled by the user before it finished.")
             self._sink.fail_open_calls("Cancelled.")
             return "cancelled"
         except asyncio.CancelledError:
             if self._run is not None:
-                s.history = close_tool_calls(_without_unfinished_reply(self._run.all_messages()),
+                s.history = close_tool_calls(without_unfinished_reply(self._run.all_messages()),
                                              "Cancelled by the user before it finished.")
             self._sink.fail_open_calls("Cancelled.")
             return "cancelled"
         except UsageLimitExceeded:
-            sent = _without_unfinished_reply(self._run.all_messages())
-            pending = self._unrun_commands(sent)
+            sent = without_unfinished_reply(self._run.all_messages())
+            pending = unrun_commands(sent, self._tools)
             s.history = close_tool_calls(sent, "Not run: the turn reached its limit of model requests.")
             self._sink.fail_open_calls("Not run: the turn reached its limit.")
             self.limit_reached = True
@@ -530,7 +501,7 @@ class TurnRunner:
         except _ContextFull as exc:
             # Nothing was sent: the turn keeps what ran, with every open call closed.
             sent = self._run.all_messages() if self._run is not None else before
-            s.history = close_tool_calls(_without_unfinished_reply(sent),
+            s.history = close_tool_calls(without_unfinished_reply(sent),
                                          "Not run: the conversation no longer fits the model's context.")
             self._sink.fail_open_calls("Not run: the conversation no longer fits the model's context.")
             self.limit_reached = True
@@ -559,24 +530,12 @@ class TurnRunner:
 
     def _keep_failed_turn(self) -> None:
         if self._run is not None:
-            self.session.history = close_tool_calls(_without_unfinished_reply(self._run.all_messages()),
+            self.session.history = close_tool_calls(without_unfinished_reply(self._run.all_messages()),
                                                     "Not run: the turn failed.")
         self._sink.fail_open_calls("Not run: the turn failed.")
 
     def _sink_has_text(self) -> bool:
         return self._reply_text
-
-    def _unrun_commands(self, messages: list) -> list[str]:
-        """The commands of the last reply's tool calls that have no result: what the model was about to run."""
-        answered = {getattr(p, "tool_call_id", None) for m in messages if isinstance(m, ModelRequest) for p in m.parts}
-        last = next((m for m in reversed(messages) if isinstance(m, ModelResponse)), None)
-        out = []
-        for part in (last.parts if last is not None else []):
-            if isinstance(part, ToolCallPart) and part.tool_call_id not in answered:
-                spec = self._tools.get(part.tool_name)
-                if spec is not None:
-                    out.append(spec.command.name)
-        return out
 
     @property
     def role(self) -> str:
