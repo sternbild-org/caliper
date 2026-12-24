@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import sys
 import threading
 
 import numpy as np
 import pytest
+from _platform import has_cuda_slots
 import torch
 
 import caliper
@@ -31,7 +31,7 @@ try:
     NATIVE = int(getattr(_producer, "ABI_VERSION", 0)) >= 3
 except ImportError:
     NATIVE = False
-CUDA = sys.platform == "linux" and torch.cuda.is_available()
+CUDA = has_cuda_slots and torch.cuda.is_available()
 needs_device = pytest.mark.skipif(not (MPS or CUDA), reason="needs MPS or Linux CUDA")
 needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
 

@@ -19,27 +19,14 @@ endif()
 # runtime draws with, is defined in the root CMakeLists.txt beside the caliper
 # executable, which links the same library.
 add_library(caliper_blueprint_runtime STATIC
-    blueprint_controls.cpp
-    blueprint_layout.cpp
-    blueprint_mirror.cpp
-    blueprint_prepare.cpp
-    blueprint_runtime.cpp
+    ${CALIPER_PAGE_SOURCES}
     stroke_evidence.cpp
     blueprint_session_source.cpp
     blueprint_offscreen.cpp
-    blueprint_entities.cpp
-    blueprint_shortcuts.cpp
-    blueprint_transport.cpp
-    blueprint_annotations.cpp
-    component_kit.cpp
-    instrument_draw.cpp
-    # The loading surfaces of an instrument page (src/runtime/loading/workspace_loading.h) that the app's
-    # blueprint page, Caliper Web's page and the parity tools draw with.
-    ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading_surfaces.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime
-    PUBLIC libcaliper caliper_builder_session caliper_sternbild_ui caliper_ui_imgui
+    PUBLIC caliper_builder_session libcaliper caliper_sternbild_ui caliper_ui_imgui
     PRIVATE caliper_audio_engine)
 set_target_properties(caliper_blueprint_runtime PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
@@ -98,23 +85,34 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_annotations.cpp
         tests/test_component_kit.cpp
         tests/test_label_layout.cpp
-        tests/test_ui_scene_views.cpp
         tests/test_gesture_replay_gallery.cpp
         tests/test_gallery_exemplars.cpp
-        tests/test_gallery_loading_gate.cpp
         tests/test_gallery_motion.cpp
         tests/test_gallery_free_layout.cpp
-        tests/test_gallery_source_views.cpp
         tests/test_gallery_unified_draw.cpp
         tests/test_gallery_gestures.cpp
         tests/test_gallery_furniture.cpp
-        tests/test_gallery_linked_picks.cpp
-        tests/test_gallery_gpu_marks.cpp)
+        tests/test_gallery_linked_picks.cpp)
+    if(APPLE)
+        # Scene and gesture checks borrow the Metal device and queue of the offscreen canvas.
+        target_sources(caliper_blueprint_runtime_tests PRIVATE
+            tests/platform/scene_mac.cpp
+            tests/platform/test_blueprint_scene_mac.cpp
+            tests/platform/test_blueprint_shot_mac.cpp
+            tests/platform/test_panel_scene_mac.cpp
+            tests/platform/test_ui_scene_views_mac.cpp
+            tests/platform/test_gallery_loading_gate_mac.cpp
+            tests/platform/test_gallery_source_views_mac.cpp
+            tests/platform/test_gallery_gpu_marks_mac.cpp)
+    else()
+        target_sources(caliper_blueprint_runtime_tests PRIVATE tests/platform/scene_unsupported.cpp)
+    endif()
     target_link_libraries(caliper_blueprint_runtime_tests PRIVATE
-        caliper_blueprint_runtime doctest::doctest caliper_builder_duckdb caliper_builder_acp
+        caliper_blueprint_runtime caliper_test_support caliper_builder_duckdb caliper_subprocess
         caliper_catalog_providers)
     target_include_directories(caliper_blueprint_runtime_tests PRIVATE ${THIRD_PARTY_DIR}/stb ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_blueprint_runtime_tests PRIVATE
+        CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}"
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/support/fixtures"
         CALIPER_GALLERY_DIR="${CMAKE_SOURCE_DIR}/tests/support/gallery"

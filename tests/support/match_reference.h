@@ -25,9 +25,6 @@
 #include <string>
 #include <vector>
 
-#ifdef __APPLE__
-#include <sys/sysctl.h>
-#endif
 
 #ifndef CALIPER_MATCH_SUITE
 #error "the test target defines CALIPER_MATCH_SUITE, its folder under tests/support/match_references"
@@ -70,18 +67,7 @@ inline std::string next_name(const char* kind) {
     return std::string(CALIPER_MATCH_SUITE) + "/" + kind + b;
 }
 
-inline const std::string& os_build() {
-    static const std::string build = [] {
-#ifdef __APPLE__
-        char value[256] = {};
-        std::size_t size = sizeof value;
-        if (sysctlbyname("kern.osversion", value, &size, nullptr, 0) == 0 && size > 0 && size <= sizeof value)
-            return std::string(value, size - 1);
-#endif
-        return std::string();
-    }();
-    return build;
-}
+const std::string& os_build();
 
 inline const char* profile(const char* adapter, const std::string& build) {
     if (adapter && std::strcmp(adapter, "Apple Paravirtual device") == 0 &&

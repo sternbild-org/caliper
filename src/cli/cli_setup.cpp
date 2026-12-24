@@ -20,20 +20,9 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
-#include "core/platform/stop_group.h"
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#ifdef __APPLE__
-#include <crt_externs.h>
-#else
-extern char** environ;
-#endif
-#endif
+#include "cli/platform/tools.h"
+#include "protocol/platform/paths.h"
+#include "protocol/platform/process.h"
 
 namespace caliper_host {
 
@@ -41,24 +30,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kProbeTimeoutMs = 10000;
-constexpr size_t kMaxProbeOutputBytes = 256u * 1024u;
-
 const SetupFeatureSpec* find_feature_by_id(const std::string& id) {
     for (const SetupFeatureSpec& f : setup_features()) {
         if (f.id == id) return &f;
     }
     return nullptr;
-}
-
-bool is_program(const fs::path& p) {
-    std::error_code ec;
-    if (!fs::is_regular_file(p, ec)) return false;
-#ifdef _WIN32
-    return true;
-#else
-    return ::access(p.c_str(), X_OK) == 0;
-#endif
 }
 
 bool is_caliper_wheel_name(const std::string& name) {
@@ -99,11 +75,7 @@ SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_di
 
     if (!override_runtime_dir.empty()) {
         state.runtime_dir = override_runtime_dir;
-#ifdef _WIN32
-        const fs::path py = fs::path(state.runtime_dir) / "venv" / "Scripts" / "python.exe";
-#else
-        const fs::path py = fs::path(state.runtime_dir) / "venv" / "bin" / "python";
-#endif
+        const fs::path py = fs::path(state.runtime_dir) / "venv" / caliper::platform::venv_python();
         std::error_code ec;
         if (fs::is_regular_file(py, ec)) {
             state.python_exe = py.string();
@@ -129,48 +101,11 @@ SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_di
     if (!override_home_dir.empty()) {
         state.home_dir = override_home_dir;
     } else {
-#ifdef _WIN32
-        const char* home = std::getenv("USERPROFILE");
-#else
-        const char* home = std::getenv("HOME");
-#endif
+        const char* home = std::getenv(caliper::platform::home_variable());
         if (home && *home) state.home_dir = home;
     }
 
-#ifdef __APPLE__
-    if (override_home_dir.empty()) {
-        const std::string exe = caliper::executable_dir();
-        if (!exe.empty()) {
-            const fs::path exe_path(exe);
-            if (exe_path.filename() == "MacOS" && exe_path.parent_path().filename() == "Contents") {
-                const fs::path app_dir = exe_path.parent_path().parent_path();
-                const fs::path app_parent = app_dir.parent_path();
-                if (app_parent.filename() == "Applications") {
-                    const fs::path prefix = app_parent.parent_path();
-                    if (!prefix.empty() && prefix != prefix.root_path()) {
-                        const fs::path prefix_cli = (prefix / "bin" / "caliper").lexically_normal();
-                        const fs::path prefix_venv = (prefix / "share" / "caliper" / "venv").lexically_normal();
-                        std::error_code ec1;
-                        std::error_code ec2;
-                        if (fs::exists(prefix_cli, ec1) || fs::is_directory(prefix_venv, ec2)) {
-                            state.cli_link_path = prefix_cli.string();
-                        }
-                    }
-                }
-            }
-        }
-    }
-#endif
-#ifdef __linux__
-    // tools/install_linux_package.sh puts install.sh in <prefix>/share/caliper and the app, which
-    // is also the CLI, in <prefix>/bin. The running package found its installer there.
-    if (!state.installer_script.empty()) {
-        const fs::path resources = fs::path(state.installer_script).parent_path();
-        if (resources.filename() == "caliper" && resources.parent_path().filename() == "share") {
-            state.cli_link_path = (resources.parent_path().parent_path() / "bin" / "caliper").string();
-        }
-    }
-#endif
+    locate_package_cli(state, override_home_dir);
     if (state.cli_link_path.empty() && !state.home_dir.empty()) {
         state.cli_link_path = (fs::path(state.home_dir) / ".local" / "bin" / "caliper").string();
     }
@@ -180,218 +115,6 @@ SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_di
     state.has_cli = !state.cli_link_path.empty() && is_program(fs::path(state.cli_link_path));
 
     return state;
-}
-
-#ifndef _WIN32
-
-struct ScopedFd {
-    int fd = -1;
-
-    explicit ScopedFd(int f = -1) : fd(f) {}
-    ~ScopedFd() { reset(); }
-
-    ScopedFd(const ScopedFd&) = delete;
-    ScopedFd& operator=(const ScopedFd&) = delete;
-
-    void reset(int next = -1) {
-        if (fd >= 0) {
-            ::close(fd);
-        }
-        fd = next;
-    }
-};
-
-char** current_environ() {
-#ifdef __APPLE__
-    return *_NSGetEnviron();
-#else
-    return environ;
-#endif
-}
-
-bool set_cloexec(int fd) {
-    return fd >= 0 && ::fcntl(fd, F_SETFD, FD_CLOEXEC) == 0;
-}
-
-bool set_nonblock(int fd) {
-    if (fd < 0) return false;
-    const int flags = ::fcntl(fd, F_GETFL, 0);
-    return flags >= 0 && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
-}
-
-bool move_above_stdio(ScopedFd& fd) {
-    if (fd.fd < 0 || fd.fd >= 3) return true;
-    const int duped = ::fcntl(fd.fd, F_DUPFD_CLOEXEC, 3);
-    if (duped < 0) return false;
-    fd.reset(duped);
-    return true;
-}
-
-bool run_probe_python(const std::string& python_exe,
-                      const std::vector<std::string>& modules,
-                      std::string* output) {
-    output->clear();
-
-    static const char kProbeCode[] =
-        "import importlib.util, json, sys\n"
-        "def _has(m):\n"
-        "    try:\n"
-        "        if importlib.util.find_spec(m) is not None: return True\n"
-        "    except Exception:\n"
-        "        pass\n"
-        "    try:\n"
-        "        parent, attr = m.rsplit('.', 1)\n"
-        "        return hasattr(importlib.import_module(parent), attr)\n"
-        "    except Exception:\n"
-        "        return False\n"
-        "print(json.dumps({m: _has(m) for m in sys.argv[1:]}))\n";
-
-    std::vector<std::string> args;
-    args.reserve(4 + modules.size());
-    args.push_back(python_exe);
-    args.push_back("-I");
-    args.push_back("-c");
-    args.push_back(kProbeCode);
-    for (const std::string& m : modules) args.push_back(m);
-
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (std::string& a : args) argv.push_back(a.data());
-    argv.push_back(nullptr);
-
-    int pipe_fds[2] = {-1, -1};
-    if (::pipe(pipe_fds) != 0) return false;
-    ScopedFd read_fd(pipe_fds[0]);
-    ScopedFd write_fd(pipe_fds[1]);
-    if (!set_cloexec(read_fd.fd) || !set_cloexec(write_fd.fd) ||
-        !move_above_stdio(write_fd) || !set_nonblock(read_fd.fd)) {
-        return false;
-    }
-
-    posix_spawn_file_actions_t actions;
-    if (::posix_spawn_file_actions_init(&actions) != 0) return false;
-    struct ActionsGuard {
-        posix_spawn_file_actions_t* ptr;
-        ~ActionsGuard() { ::posix_spawn_file_actions_destroy(ptr); }
-    } actions_guard{&actions};
-
-    if (::posix_spawn_file_actions_adddup2(&actions, write_fd.fd, STDOUT_FILENO) != 0 ||
-        ::posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) != 0 ||
-        ::posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) != 0) {
-        return false;
-    }
-
-    posix_spawnattr_t attr;
-    if (::posix_spawnattr_init(&attr) != 0) return false;
-    struct AttrGuard {
-        posix_spawnattr_t* ptr;
-        ~AttrGuard() { ::posix_spawnattr_destroy(ptr); }
-    } attr_guard{&attr};
-
-    short flags = POSIX_SPAWN_SETPGROUP;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#endif
-    if (::posix_spawnattr_setflags(&attr, flags) != 0 ||
-        ::posix_spawnattr_setpgroup(&attr, 0) != 0) {
-        return false;
-    }
-
-    char* empty_env[] = {nullptr};
-    char** raw_env = current_environ();
-    char** envp = raw_env ? raw_env : empty_env;
-
-    pid_t pid = 0;
-    const int spawn_rc = ::posix_spawn(&pid, python_exe.c_str(), &actions, &attr, argv.data(), envp);
-    write_fd.reset();
-    if (spawn_rc != 0) return false;
-
-    using Clock = std::chrono::steady_clock;
-    const auto deadline = Clock::now() + std::chrono::milliseconds(kProbeTimeoutMs);
-
-    bool eof = false;
-    bool failed = false;
-    while (!eof) {
-        const auto now = Clock::now();
-        if (now >= deadline) {
-            failed = true;
-            break;
-        }
-        const auto remaining_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = 1;
-        if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
-            wait_ms = std::numeric_limits<int>::max();
-        } else if (remaining_ms > 0) {
-            wait_ms = static_cast<int>(remaining_ms);
-        }
-
-        struct pollfd pfd{};
-        pfd.fd = read_fd.fd;
-        pfd.events = POLLIN;
-        const int prc = ::poll(&pfd, 1, wait_ms);
-        if (prc < 0) {
-            if (errno == EINTR) continue;
-            failed = true;
-            break;
-        }
-        if (prc == 0) continue;
-
-        if (pfd.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
-            for (;;) {
-                char buf[4096];
-                const ssize_t n = ::read(read_fd.fd, buf, sizeof(buf));
-                if (n > 0) {
-                    const size_t chunk = static_cast<size_t>(n);
-                    if (output->size() + chunk > kMaxProbeOutputBytes) {
-                        failed = true;
-                        break;
-                    }
-                    output->append(buf, chunk);
-                    continue;
-                }
-                if (n == 0) {
-                    eof = true;
-                    break;
-                }
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                failed = true;
-                break;
-            }
-            if (failed) break;
-        }
-    }
-
-    read_fd.reset();
-    if (failed) {
-        caliper::stop_group(pid);
-        output->clear();
-        return false;
-    }
-
-    int status = 0;
-    bool reaped = false;
-    for (;;) {
-        const pid_t w = ::waitpid(pid, &status, WNOHANG);
-        if (w == pid) {
-            reaped = true;
-            break;
-        }
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            output->clear();
-            return false;
-        }
-        if (Clock::now() >= deadline) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    if (!reaped) {
-        caliper::stop_group(pid);
-        output->clear();
-        return false;
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 bool parse_probe_json(const std::string& raw, caliper_net::Json* out) {
@@ -411,160 +134,6 @@ bool parse_probe_json(const std::string& raw, caliper_net::Json* out) {
     return caliper_net::Json::parse(raw.data() + start, end - start, out, &parse_err) &&
            out->is_object();
 }
-
-int run_streaming_uv(const std::vector<std::string>& args,
-                     const std::string& runtime_dir,
-                     const char* action_label,
-                     std::ostream& out,
-                     std::ostream& err) {
-    if (args.empty()) return 1;
-
-    std::vector<std::string> copy = args;
-    std::vector<char*> argv;
-    argv.reserve(copy.size() + 1);
-    for (std::string& a : copy) argv.push_back(a.data());
-    argv.push_back(nullptr);
-
-    std::vector<std::string> env_storage;
-    bool has_uv_python_dir = false;
-    if (char** raw_env = current_environ()) {
-        for (char** e = raw_env; *e; ++e) {
-            std::string entry(*e);
-            if (entry.rfind("UV_PYTHON_INSTALL_DIR=", 0) == 0) {
-                if (entry.size() > std::strlen("UV_PYTHON_INSTALL_DIR=")) {
-                    has_uv_python_dir = true;
-                    env_storage.push_back(std::move(entry));
-                }
-                continue;
-            }
-            env_storage.push_back(std::move(entry));
-        }
-    }
-    if (!has_uv_python_dir && !runtime_dir.empty()) {
-        env_storage.push_back("UV_PYTHON_INSTALL_DIR=" + (fs::path(runtime_dir) / "python").string());
-    }
-    std::vector<char*> envp;
-    envp.reserve(env_storage.size() + 1);
-    for (std::string& e : env_storage) envp.push_back(e.data());
-    envp.push_back(nullptr);
-
-    int out_fds[2] = {-1, -1};
-    int err_fds[2] = {-1, -1};
-    if (::pipe(out_fds) != 0) {
-        err << "caliper: pipe failed: " << std::strerror(errno) << "\n";
-        return 1;
-    }
-    ScopedFd out_read(out_fds[0]);
-    ScopedFd out_write(out_fds[1]);
-    if (::pipe(err_fds) != 0) {
-        err << "caliper: pipe failed: " << std::strerror(errno) << "\n";
-        return 1;
-    }
-    ScopedFd err_read(err_fds[0]);
-    ScopedFd err_write(err_fds[1]);
-
-    if (!set_cloexec(out_read.fd) || !set_cloexec(out_write.fd) ||
-        !set_cloexec(err_read.fd) || !set_cloexec(err_write.fd) ||
-        !move_above_stdio(out_write) || !move_above_stdio(err_write) ||
-        !set_nonblock(out_read.fd) || !set_nonblock(err_read.fd)) {
-        err << "caliper: failed to configure pipes for uv\n";
-        return 1;
-    }
-
-    posix_spawn_file_actions_t actions;
-    if (::posix_spawn_file_actions_init(&actions) != 0) {
-        err << "caliper: failed to initialize process actions for uv\n";
-        return 1;
-    }
-    struct ActionsGuard {
-        posix_spawn_file_actions_t* ptr;
-        ~ActionsGuard() { ::posix_spawn_file_actions_destroy(ptr); }
-    } actions_guard{&actions};
-
-    if (::posix_spawn_file_actions_adddup2(&actions, out_write.fd, STDOUT_FILENO) != 0 ||
-        ::posix_spawn_file_actions_adddup2(&actions, err_write.fd, STDERR_FILENO) != 0 ||
-        ::posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) != 0) {
-        err << "caliper: failed to attach stdio for uv\n";
-        return 1;
-    }
-
-    pid_t pid = 0;
-    const int spawn_rc = ::posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), envp.data());
-    out_write.reset();
-    err_write.reset();
-    if (spawn_rc != 0) {
-        err << "caliper: could not run " << args[0] << ": " << std::strerror(spawn_rc) << "\n";
-        return 1;
-    }
-
-    auto drain_fd = [](ScopedFd& sfd, std::ostream& dst) {
-        char buf[4096];
-        for (;;) {
-            const ssize_t n = ::read(sfd.fd, buf, sizeof(buf));
-            if (n > 0) {
-                dst.write(buf, n);
-                dst.flush();
-                continue;
-            }
-            if (n == 0) {
-                sfd.reset();
-                return;
-            }
-            if (errno == EINTR) continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
-            sfd.reset();
-            return;
-        }
-    };
-
-    while (out_read.fd >= 0 || err_read.fd >= 0) {
-        struct pollfd pfds[2]{};
-        int idx_out = -1;
-        int idx_err = -1;
-        nfds_t count = 0;
-        if (out_read.fd >= 0) {
-            idx_out = static_cast<int>(count);
-            pfds[count].fd = out_read.fd;
-            pfds[count].events = POLLIN;
-            ++count;
-        }
-        if (err_read.fd >= 0) {
-            idx_err = static_cast<int>(count);
-            pfds[count].fd = err_read.fd;
-            pfds[count].events = POLLIN;
-            ++count;
-        }
-        const int prc = ::poll(pfds, count, -1);
-        if (prc < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        if (idx_out >= 0 && (pfds[idx_out].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
-            drain_fd(out_read, out);
-        }
-        if (idx_err >= 0 && (pfds[idx_err].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
-            drain_fd(err_read, err);
-        }
-    }
-
-    out_read.reset();
-    err_read.reset();
-
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
-    if (WIFEXITED(status)) {
-        err << "caliper: " << action_label << " failed with exit status " << WEXITSTATUS(status) << "\n";
-    } else if (WIFSIGNALED(status)) {
-        err << "caliper: " << action_label << " terminated by signal " << WTERMSIG(status) << "\n";
-    } else {
-        err << "caliper: " << action_label << " failed\n";
-    }
-    return 1;
-}
-
-#endif  // _WIN32
 
 std::string pad_right(const std::string& s, size_t width) {
     return s + std::string(width > s.size() ? width - s.size() : 0, ' ');
@@ -631,13 +200,8 @@ const std::vector<SetupFeatureSpec>& setup_features() {
 }
 
 std::string find_setup_uv(const std::string& runtime_dir, const char* path_env) {
-#ifdef _WIN32
-    const char sep = ';';
-    const char* name = "uv.exe";
-#else
-    const char sep = ':';
-    const char* name = "uv";
-#endif
+    const char sep = caliper::platform::path_list_separator();
+    const auto name = program_name("uv");
     if (!runtime_dir.empty()) {
         const fs::path bundled = fs::path(runtime_dir) / "bin" / name;
         if (is_program(bundled)) return bundled.string();
@@ -696,8 +260,8 @@ SetupEnvironmentState probe_setup_environment(const std::string& override_runtim
                                               const std::string& override_home_dir) {
     SetupEnvironmentState state =
         resolve_setup_state(override_runtime_dir, override_installer_script, override_home_dir);
-#ifndef _WIN32
-    if (!state.has_python) return state;
+    const auto* runner = tool_runner();
+    if (!runner || !state.has_python) return state;
 
     std::vector<std::string> modules;
     std::set<std::string> seen;
@@ -711,7 +275,7 @@ SetupEnvironmentState probe_setup_environment(const std::string& override_runtim
     }
 
     std::string raw;
-    if (!run_probe_python(state.python_exe, modules, &raw)) return state;
+    if (!runner->probe_python(state.python_exe, modules, &raw)) return state;
 
     caliper_net::Json parsed;
     if (!parse_probe_json(raw, &parsed)) return state;
@@ -734,7 +298,6 @@ SetupEnvironmentState probe_setup_environment(const std::string& override_runtim
         }
         state.features[i].installed = installed;
     }
-#endif
     return state;
 }
 
@@ -819,13 +382,7 @@ int install_setup_features(const SetupEnvironmentState& state,
                            const std::vector<std::string>& feature_ids,
                            std::ostream& out,
                            std::ostream& err) {
-#ifdef _WIN32
-    (void)state;
-    (void)feature_ids;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper setup") << "\n";
-    return 1;
-#else
+    if (!require_tools("caliper setup", err)) return 1;
     if (!state.has_python || state.python_exe.empty()) {
         err << "caliper: private Python environment not found; run the install script first\n";
         return 1;
@@ -850,8 +407,7 @@ int install_setup_features(const SetupEnvironmentState& state,
         err << "caliper: no features requested\n";
         return 1;
     }
-    return run_streaming_uv(argv, state.runtime_dir, "uv pip install", out, err);
-#endif
+    return tool_runner()->run_uv(argv, state.runtime_dir, "uv pip install", out, err);
 }
 
 std::vector<std::string> build_feature_remove_argv(const SetupEnvironmentState& state,
@@ -925,13 +481,7 @@ int remove_setup_features(const SetupEnvironmentState& state,
                           const std::vector<std::string>& feature_ids,
                           std::ostream& out,
                           std::ostream& err) {
-#ifdef _WIN32
-    (void)state;
-    (void)feature_ids;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper setup") << "\n";
-    return 1;
-#else
+    if (!require_tools("caliper setup", err)) return 1;
     if (!state.has_python || state.python_exe.empty()) {
         err << "caliper: private Python environment not found; run the install script first\n";
         return 1;
@@ -956,8 +506,7 @@ int remove_setup_features(const SetupEnvironmentState& state,
         out << "caliper: no packages to remove; requested packages are still needed by other installed features\n";
         return 0;
     }
-    return run_streaming_uv(argv, state.runtime_dir, "uv pip uninstall", out, err);
-#endif
+    return tool_runner()->run_uv(argv, state.runtime_dir, "uv pip uninstall", out, err);
 }
 
 int run_setup(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err) {

@@ -15,6 +15,7 @@
 // is not made the open blueprint and no command runs. It resolves each panel over
 // the workspace's loader outputs with a builder Session. A blueprint given with
 // --blueprint and no workspace draws each panel's state.
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/blueprint_shot_frame.h"
@@ -174,7 +175,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<caliper_builder::Session> session;
     std::shared_ptr<const blueprint::Blueprint> file;
     if (!workspace.empty()) {
-        auto opened = caliper_builder::Session::open(workspace);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), workspace);
         if (opened.error) return fail("cannot open the workspace " + workspace + ": " + opened.error.message);
         session = std::move(opened.session);
         file = std::make_shared<const blueprint::Blueprint>(parsed.blueprint);

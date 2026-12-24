@@ -18,24 +18,10 @@
 #include <sstream>
 #include <stdexcept>
 
-#if defined(_WIN32)
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <windows.h>
-#  include <process.h>
-#else
-#  include <cerrno>
-#  include <cstdio>
-#  include <fcntl.h>
-#  include <unistd.h>
-#endif
-#if defined(CALIPER_CPP_ARC4RANDOM)
-#  include <stdlib.h>
-#endif
+#include "platform/run_link.h"
+#include <caliper/detail/run_link.hpp>
+#include "protocol/platform/process.h"
+#include "protocol/platform/random.h"
 
 namespace caliper {
 
@@ -120,40 +106,9 @@ void validate_audio_tensor_meta(const std::string& name, const TensorView& sampl
 }
 constexpr int kSceneDrainPollMs = 4;
 
-uint64_t process_pid() {
-#if defined(_WIN32)
-    return static_cast<uint64_t>(_getpid());
-#else
-    return static_cast<uint64_t>(getpid());
-#endif
-}
-
-std::string read_env_var(const char* name) {
-#if defined(_WIN32)
-    char* value = nullptr;
-    size_t len = 0;
-    if (_dupenv_s(&value, &len, name) != 0 || !value) return {};
-    std::string out(value);
-    std::free(value);
-    return out;
-#else
-    const char* value = std::getenv(name);
-    return value ? std::string(value) : std::string();
-#endif
-}
-
-void fill_random_bytes(uint8_t* dst, size_t n) {
-#if defined(CALIPER_CPP_ARC4RANDOM)
-    arc4random_buf(dst, n);
-#else
-    std::random_device rd;
-    for (size_t i = 0; i < n; ++i) dst[i] = static_cast<uint8_t>(rd());
-#endif
-}
-
 std::string random_hex_str(size_t nbytes) {
     std::vector<uint8_t> buf(nbytes);
-    fill_random_bytes(buf.data(), buf.size());
+    platform::secure_random(buf.data(), buf.size());
     static constexpr char kHex[] = "0123456789abcdef";
     std::string out;
     out.reserve(nbytes * 2);
@@ -164,10 +119,11 @@ std::string random_hex_str(size_t nbytes) {
     return out;
 }
 
-void write_run_link_file_if_set(const std::string& serve_url) {
-    if (serve_url.empty()) return;
-    const std::string link_path = read_env_var("CALIPER_RUN_LINK_FILE");
-    if (link_path.empty()) return;
+}  // namespace
+
+int sender_pid() { return platform::process_id(); }
+
+bool write_run_link(const std::string& link_path, const std::string& line, std::string* err) {
     namespace fs = std::filesystem;
     try {
         const fs::path target = fs::u8path(link_path);
@@ -175,87 +131,34 @@ void write_run_link_file_if_set(const std::string& serve_url) {
             std::error_code ec;
             fs::create_directories(target.parent_path(), ec);
         }
-        const std::string line = serve_url + "\n";
         const std::string base = target.filename().u8string();
         static std::mutex link_mu;
         std::lock_guard<std::mutex> lk(link_mu);
-#if defined(_WIN32)
         for (int attempt = 0; attempt < 8; ++attempt) {
             const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(process_pid()) + "." + random_hex_str(8);
+                "." + base + ".tmp." + std::to_string(sender_pid()) + "." + random_hex_str(8);
             const fs::path tmp = target.has_parent_path()
                                      ? (target.parent_path() / fs::u8path(tmp_name))
                                      : fs::u8path(tmp_name);
-            std::error_code ec;
-            if (fs::exists(tmp, ec)) continue;
-            {
-                std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-                if (!out) return;
-                out.write(line.data(), static_cast<std::streamsize>(line.size()));
-                out.flush();
-                if (!out.good()) {
-                    out.close();
-                    fs::remove(tmp, ec);
-                    return;
-                }
-            }
-            const std::wstring tmp_w = tmp.wstring();
-            const std::wstring target_w = target.wstring();
-            bool moved = false;
-            for (int retry = 0; retry < 5; ++retry) {
-                if (MoveFileExW(tmp_w.c_str(), target_w.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
-                    moved = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            }
-            if (!moved) {
-                fs::remove(tmp, ec);
-            }
-            return;
+            const auto result = publish_link(tmp, target, line, err);
+            if (result != LinkResult::collision) return result == LinkResult::published;
         }
-#else
-        int fd = -1;
-        std::string tmp_str;
-        int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
-#  ifdef O_CLOEXEC
-        flags |= O_CLOEXEC;
-#  endif
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(process_pid()) + "." + random_hex_str(8);
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            tmp_str = tmp.string();
-            fd = ::open(tmp_str.c_str(), flags, 0600);
-            if (fd >= 0) break;
-            if (errno != EEXIST) return;
-        }
-        if (fd < 0) return;
+        if (err) *err = "could not allocate unique temporary file beside " + target.u8string();
+    } catch (const std::exception& e) {
+        if (err) *err = e.what();
+    }
+    return false;
+}
 
-        size_t written = 0;
-        bool ok = true;
-        while (written < line.size()) {
-            const ssize_t n = ::write(fd, line.data() + written, line.size() - written);
-            if (n < 0) {
-                if (errno == EINTR) continue;
-                ok = false;
-                break;
-            }
-            written += static_cast<size_t>(n);
-        }
-        const int close_rc = ::close(fd);
-        if (!ok || close_rc != 0) {
-            ::unlink(tmp_str.c_str());
-            return;
-        }
-        const std::string target_str = target.string();
-        if (::rename(tmp_str.c_str(), target_str.c_str()) != 0) {
-            ::unlink(tmp_str.c_str());
-        }
-#endif
+namespace {
+void write_run_link_file_if_set(const std::string& serve_url) {
+    if (serve_url.empty()) return;
+    const std::string link_path = read_env_var("CALIPER_RUN_LINK_FILE");
+    if (link_path.empty()) return;
+    try {
+        write_run_link(link_path, serve_url + "\n", nullptr);
     } catch (...) {
+        // Automatic publication is optional. The session keeps its URL.
     }
 }
 
@@ -327,11 +230,7 @@ std::vector<std::tuple<std::string, std::string, std::string>> scan_assets_dir(c
 bool local_selects(const OfferDesc& offer, const std::string& source) {
     const Json* def = offer.default_view.find("source");
     if (def && def->is_string()) return def->as_string() == source;
-#ifdef __linux__
-    return !offer.sources.empty() && offer.sources.front().name == source;
-#else
-    return false;
-#endif
+    return LocalShmClient::implicit_source(offer, source);
 }
 
 bool offers_equal(const OfferDesc& a, const OfferDesc& b) {
@@ -363,7 +262,7 @@ uint64_t SessionImpl::wall_ms() { return wall_ns() / 1000000ull; }
 
 std::string SessionImpl::random_hex(size_t bytes) {
     std::vector<uint8_t> raw(bytes);
-    fill_random_bytes(raw.data(), raw.size());
+    platform::secure_random(raw.data(), raw.size());
     static const char kHex[] = "0123456789abcdef";
     std::string s;
     s.reserve(bytes * 2);
@@ -403,7 +302,7 @@ TensorView SessionImpl::copy_cpu_owned(const TensorView& cpu) {
 }
 
 SessionImpl::SessionImpl()
-    : session_id_("clp-" + std::to_string(process_pid()) + "-" + random_hex(4)),
+    : session_id_("clp-" + std::to_string(sender_pid()) + "-" + random_hex(4)),
       start_unix_ms_(wall_ms()) {}
 
 SessionImpl::~SessionImpl() { close(true); }
@@ -550,7 +449,7 @@ std::string SessionImpl::build_identity_json_locked() const {
     wire::Identity id;
     id.id = session_id_;
     id.script = script_;
-    id.pid = process_pid();
+    id.pid = sender_pid();
     id.start_unix_ms = start_unix_ms_;
     return id.to_json().dump();
 }
@@ -1497,7 +1396,6 @@ void SessionImpl::publish_group_snapshot(int64_t group_id, const std::string& vi
                 if (git != vr.getters.end()) getter = git->second;
             }
         }
-#ifdef __linux__
         // This is the pump thread. It never waits for a slot write. A snapshot
         // whose observation is not complete on the device goes to the next
         // pump pass, and the pump continues with the controls. The query does
@@ -1510,7 +1408,6 @@ void SessionImpl::publish_group_snapshot(int64_t group_id, const std::string& vi
             if (state == Completion::Pending) deferred_snaps_[group_id] = {view_name, resolved_dv};
             return;
         }
-#endif
         seq = ++vr.seq;
     }
 
@@ -1559,13 +1456,11 @@ bool SessionImpl::retry_deferred_snapshots() {
 
 // ---- Views & DataViews ------------------------------------------------------
 
-#ifdef __linux__
 // Only a LibTorch CUDA tensor in a local session on a supported device takes
 // the slot route. A network-only session keeps the caller-thread host copy.
 bool SessionImpl::local_stream(const TensorView& input) const {
     return stream_stage(input) && local_.stream_ready(input.device);
 }
-#endif
 
 bool SessionImpl::show(const TensorView& tensor, const std::string& name, const ShowOptions& opts) {
     if (!valid_view_name(name)) throw std::invalid_argument("invalid view name: '" + name + "'");
@@ -1582,11 +1477,7 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
         if (it != views_.end() && rate_limited(it->second, opts.rate_hz, now)) return false;
     }
 
-#ifdef __linux__
     const bool on_stream = local_stream(tensor);
-#else
-    const bool on_stream = false;
-#endif
     TensorView owned = on_stream ? tensor : copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
     if (owned.empty()) throw std::invalid_argument("show: empty tensor");
 
@@ -1654,7 +1545,6 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
         offer.default_view = auto_default_data_view(offer);
     }
 
-#ifdef __linux__
     // A transform that the slot writer does not support keeps the host route.
     std::optional<StreamPlan> plan;
     std::unique_ptr<StreamWrite> work;
@@ -1669,7 +1559,6 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
             owned.strides.clear();
         }
     }
-#endif
 
     bool views_changed = false;
     bool local_active = false;
@@ -1677,10 +1566,8 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
     std::vector<std::pair<int64_t, Json>> targets;
     Json default_dv = offer.default_view;
 
-#ifdef __linux__
     StreamTicket ticket;
     bool network = false;
-#endif
     {
         std::lock_guard<std::mutex> lk(mu_);
         // The host copy above can wait for the device. Drop the call when the
@@ -1716,7 +1603,6 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
         vr.seq++;
         seq = vr.seq;
         local_active = local_.is_open();
-#ifdef __linux__
         if (work) {
             // Reserve the slot before any device work. The write starts after
             // this block, with no lock held.
@@ -1724,7 +1610,6 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
             network = net_ != nullptr;
             local_active = false;
         } else
-#endif
             vr.latest_tensors["default"] = owned;
 
         if (offer_changed) {
@@ -1738,7 +1623,6 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
         }
     }
 
-#ifdef __linux__
     if (work) {
         bool observed = true;
         if (ticket) {
@@ -1763,7 +1647,6 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
             previous = std::exchange(it->second.latest_tensors["default"], owned);
         }
     }
-#endif
 
     if (!opts.items.empty() || !opts.dim_items.empty()) {
         controls_->set_view_items(name, kind, opts.items, opts.dim_items);
@@ -1817,18 +1700,13 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
         if (it != views_.end() && rate_limited(it->second, opts.rate_hz, now)) return false;
     }
 
-#ifdef __linux__
     const bool on_stream = local_stream(xyz);
-#else
-    const bool on_stream = false;
-#endif
     TensorView xyz_owned = on_stream ? xyz : copy_cpu_owned(ensure_cpu(xyz, mtl_contents_fn()));
     if (xyz_owned.shape.size() != 2 || (xyz_owned.shape[1] != 2 && xyz_owned.shape[1] != 3)) {
         throw std::invalid_argument("points() expects shape (N, 2) or (N, 3)");
     }
     std::optional<TensorView> aux_owned;
     if (aux_or_labels) {
-#ifdef __linux__
         if (on_stream) {
             // LibTorch labels on the point device stay on the device. Other
             // labels stage on the caller thread, as on the host route, into a
@@ -1842,7 +1720,6 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
                                                  {static_cast<int64_t>(values->size())}, {}, values);
             }
         } else
-#endif
             aux_owned = copy_cpu_owned(ensure_cpu(*aux_or_labels, mtl_contents_fn()));
     }
 
@@ -1858,7 +1735,6 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
     offer.sources = {src};
     offer.default_view = auto_default_data_view(offer);
 
-#ifdef __linux__
     std::optional<StreamPlan> plan;
     std::unique_ptr<StreamWrite> work;
     if (on_stream) {
@@ -1866,17 +1742,14 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
         plan = stream_points(xyz, aux, opts, cmap);
         work = stream_stage(xyz)->begin(xyz, aux);
     }
-#endif
 
     bool views_changed = false;
     bool local_active = false;
     uint64_t seq = 0;
     std::vector<std::pair<int64_t, Json>> targets;
 
-#ifdef __linux__
     StreamTicket ticket;
     bool network = false;
-#endif
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!call_current_locked(name, call)) return false;
@@ -1908,13 +1781,11 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
         vr.seq++;
         seq = vr.seq;
         local_active = local_.is_open();
-#ifdef __linux__
         if (work) {
             ticket = local_.reserve(name, *plan, xyz.device, now, vr.epoch);
             network = net_ != nullptr;
             local_active = false;
         } else
-#endif
         {
             vr.latest_tensors["default"] = xyz_owned;
             vr.latest_aux = aux_owned;
@@ -1932,7 +1803,6 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
         }
     }
 
-#ifdef __linux__
     if (work) {
         bool observed = true;
         if (ticket) {
@@ -1954,7 +1824,6 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
             previous_aux = std::exchange(it->second.latest_aux, aux_owned);
         }
     }
-#endif
 
     if (!opts.items.empty()) {
         controls_->set_view_items(name, CALIPER_NET_KIND_POINTS, opts.items, {});
@@ -2073,14 +1942,12 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
     // A single fixed endpoint can invert the data-dependent range. Keep
     // synchronous host validation in that case.
     std::optional<PreparedSnapshot> ps;
-#ifdef __linux__
     std::optional<StreamPlan> plan;
     std::unique_ptr<StreamWrite> work;
     if (opts.min.has_value() == opts.max.has_value() && local_stream(values)) {
         plan = stream_histogram(values, opts);
         work = stream_stage(values)->begin(values, nullptr);
     } else
-#endif
         ps = prepare_histogram(ensure_cpu(values, mtl_contents_fn()), opts.bins, opts.min, opts.max);
 
     SourceDesc src;
@@ -2101,10 +1968,8 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
     std::vector<int64_t> target_groups;
     std::function<PreparedSnapshot()> deferred;
 
-#ifdef __linux__
     StreamTicket ticket;
     bool network = false;
-#endif
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!call_current_locked(name, call)) return false;
@@ -2135,19 +2000,16 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
             vr.latest_histogram_input.reset();
             local_active = local_.is_open();
         }
-#ifdef __linux__
         else {
             ticket = local_.reserve(name, *plan, values.device, now, vr.epoch);
             network = net_ != nullptr;
         }
-#endif
 
         for (const auto& [gid, gr] : groups_) {
             if (gr.view == name && !gr.members.empty()) target_groups.push_back(gid);
         }
     }
 
-#ifdef __linux__
     if (work) {
         std::optional<TensorView> frozen;
         if (ticket) {
@@ -2171,7 +2033,6 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
             it->second.latest_histogram_input.swap(previous_input);
         }
     }
-#endif
 
     if (views_changed) sync_views();
 
@@ -2457,9 +2318,7 @@ void SessionImpl::offer(const std::string& view_name, const std::vector<OfferSou
         }
         // A call that started before this offer does not publish to it.
         vr.epoch = next_epoch_++;
-#ifdef __linux__
         if (local_.is_open()) local_.set_view_epoch(view_name, vr.epoch);
-#endif
         vr.kind = kind;
         vr.offer = std::move(offer_desc);
         vr.getters = std::move(getters);
@@ -2567,7 +2426,6 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
         return;
     }
 
-#ifdef __linux__
     // Only the local selection of a supported transform writes a CUDA slot.
     std::optional<StreamPlan> plan;
     std::unique_ptr<StreamWrite> work;
@@ -2576,33 +2434,25 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
         if (plan) work = stream_stage(tensor)->begin(tensor, nullptr);
     }
     TensorView owned = work ? tensor : copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
-#else
-    TensorView owned = copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
-#endif
     if (kind == CALIPER_NET_KIND_HEATMAP && owned.shape != eff_shape) {
         owned.shape = eff_shape;
         owned.strides.clear();
     }
-#ifdef __linux__
     StreamTicket ticket;
     bool network = false;
-#endif
     {
         // The host copy or the callback above can wait. Stop when the session
         // was reopened or the view was removed or offered again meanwhile.
         std::lock_guard<std::mutex> lk(mu_);
         auto vit = views_.find(view_name);
         if (vit == views_.end() || !call_current_locked(view_name, call)) return;
-#ifdef __linux__
         if (work) {
             ticket = local_.reserve(view_name, *plan, tensor.device, now, call.view);
             network = net_ != nullptr;
             local_hit = false;
         } else
-#endif
             vit->second.latest_tensors[source_name] = owned;
     }
-#ifdef __linux__
     if (work) {
         bool observed = true;
         if (ticket) {
@@ -2625,7 +2475,6 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
             previous = std::exchange(vit->second.latest_tensors[source_name], owned);
         }
     }
-#endif
     if (offer_changed) sync_views();
     if (local_hit || !targets.empty()) owned = ensure_cpu(owned);
 

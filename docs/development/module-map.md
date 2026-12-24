@@ -24,17 +24,17 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 | Folder | CMake Targets | Role |
 |---|---|---|
-| `src/protocol/base/` | `caliper_app_paths` | App paths and hashes |
-| `src/protocol/net/` | `caliper_net` | Caliper Net codecs, WebSocket client and hub |
+| `src/protocol/base/` | `caliper_app_paths`, `caliper_sha256` | App paths and hashes |
+| `src/protocol/net/` | `caliper_wire`, `caliper_sender`, `caliper_net` | Caliper Net codecs, WebSocket client and hub |
 | `src/compute/device/` | `caliper_device` | Device registry, external memory and `host`, `metal` and `cuda` adapters |
 | `src/compute/gfx/` | `caliper_gfx`, `caliper_view_layer` | Graphics interface and backend implementations |
 | `src/compute/live/` | `caliper_live_posix` | Shared memory client and session reader |
 | `src/compute/producer/` | `caliper_producer` | GPU programs in the producer process |
-| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_host_lib` | Jobs, data stores and crash guard |
+| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard` | Jobs, data stores and crash guard |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
-| `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_blueprint_runtime`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
+| `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
 | `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
-| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
+| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
 | `src/runtime/live/` | `libcaliper`, `caliper-viewer` | Live sources, views and Caliper Viewer |
@@ -44,7 +44,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout and shared marks |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
-| `src/cli/` | `caliper_cli_setup`, `caliper` | Command line, setup and demos |
+| `src/cli/` | `caliper_cli_setup`, `caliper_cli` | Command line, setup and demos |
 | `src/app/application/` | `caliper` | Class declaration, method definitions and shared helpers for `CaliperApp` |
 | `src/app/alive/`, `src/app/api/` | `caliper_alive`, `caliper_api`, `caliper_api_session` | Connection state, tokens, commands and snapshots |
 | `src/app/chat/` | `caliper_side_chat` | Conversation data and agent presence input |
@@ -121,7 +121,7 @@ The library in `src/compute/programs/library/` holds shared WGSL modules in `lib
 | Module | Header | Targets | Role |
 |---|---|---|---|
 | `src/core/blueprint/` | `blueprint.h` | `caliper_builder_blueprint` | Blueprint format 4, TOML and JSON codecs, schemas, validators |
-| `src/compute/programs/` | `program.h` | `caliper_builder_programs` | WGSL sandbox, reflection, library modules and pieces |
+| `src/compute/programs/` | `program.h` | `caliper_programs` | WGSL sandbox, reflection, library modules and pieces |
 | `src/core/text/` | `bound_text.h` | `caliper_builder_text` | Bound text templates (`bound_text.cpp`) |
 | `src/core/operators/` | `operators.h` | `caliper_builder_operators` | Built-in WGSL compute operators (`path.wgsl`, `surface.wgsl`) |
 | `src/core/catalog/` | `catalog.h` | `caliper_builder_catalog` | Source catalog entries, memory providers, tensor samples |

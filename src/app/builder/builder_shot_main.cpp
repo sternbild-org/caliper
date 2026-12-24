@@ -34,6 +34,7 @@
 // It prints one JSON object: the files written, the open blueprint's canonical
 // text at the end, the commands the pane sent with their origins and
 // groups, and the undo steps before and after the two undos.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -395,7 +396,7 @@ int main(int argc, char** argv) {
     std::uint64_t version = 0;
     cb::SessionOptions options;
     options.journal.on_append = [&](const cb::JournalEvent& e) { version = e.seq; };
-    auto opened = cb::Session::open(workspace, options);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), workspace, options);
     if (opened.error) return fail("cannot open the workspace " + workspace + ": " + opened.error.message);
     std::unique_ptr<cb::Session> session = std::move(opened.session);
     {

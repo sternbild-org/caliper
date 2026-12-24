@@ -55,7 +55,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
             const auto title = str_arg(inv.args, "title");
             const auto original_text = title.empty() ? std::string{} : files.blueprint;
             const auto original_file = files.blueprint_name;
-            if (retarget_instrument(files, dest, copy, title)) return out;
+            if (retarget_instrument(checks, files, dest, copy, title)) return out;
             diff = unified_line_diff(manifest, files.manifest, label, "instruments/" + dest + "/" + dest + ".caliper.toml");
             if (!title.empty())
                 diff += unified_line_diff(original_text, files.blueprint, folder + original_file,
@@ -83,8 +83,8 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
         out.digest = target.digest(id, doc->id, after);
         if (target.blueprint) before = std::move(*target.blueprint);
         before_label = after_label = "instruments/" + id + "/" + id + ".blueprint.toml";
-        diagnostics = blueprint::validate(doc->blueprint, resolver()).diagnostics;
-        for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, doc->blueprint)) {
+        diagnostics = blueprint::validate(checks, doc->blueprint, resolver()).diagnostics;
+        for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, doc->blueprint)) {
             if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
                 d.code != caliper_codes::kPieceUiLintUnreadableText)
                 diagnostics.push_back(std::move(d));
@@ -96,7 +96,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
         std::string next_label = "blueprint.toml";
         if (inv.name == "blueprint.new") {
             next = new_blueprint_from_args(inv.args);
-            diagnostics = blueprint::validate(next, resolver()).diagnostics;
+            diagnostics = blueprint::validate(checks, next, resolver()).diagnostics;
             if (first_blueprint_error(diagnostics)) return out;
         } else {
             LoadedBlueprint loaded = inv.name == "blueprint.open" ? load_blueprint_file(str_arg(inv.args, "path"), resolver())
@@ -106,7 +106,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
             diagnostics = std::move(loaded.diagnostics);
             next_label = loaded.path;
         }
-        for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, next)) {
+        for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, next)) {
             if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
                 d.code != caliper_codes::kPieceUiLintUnreadableText)
                 diagnostics.push_back(std::move(d));

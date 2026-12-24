@@ -1,5 +1,5 @@
 // The Linux surface transport of the instrument host process
-// (src/runtime/instrument_process/shared_surface_linux.h) and the parent watch of
+// (src/runtime/instrument_process/platform/shared_surface_linux.h) and the parent watch of
 // caliper-instrument-host. Each case waits for its event and has no deadline.
 #include <doctest/doctest.h>
 
@@ -8,7 +8,7 @@
 
 #include "compute/gfx/vulkan_surface.h"
 #include "runtime/instrument_process/service_proxy.h"
-#include "runtime/instrument_process/shared_surface_linux.h"
+#include "runtime/instrument_process/platform/shared_surface_linux.h"
 #include "compute/device/cuda/cuda_storage.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
 #include "../support/test_temp.h"

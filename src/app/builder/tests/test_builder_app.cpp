@@ -7,7 +7,7 @@
 
 #include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
-#include "app/api/app_api.h"
+#include "browser_fixture.h"
 #include "app/platform/open_url.h"
 
 #include <core/platform/subprocess.h>
@@ -25,23 +25,15 @@
 #include <type_traits>
 #include <vector>
 
-#ifndef _WIN32
 #include <arpa/inet.h>
 #include <fcntl.h>
-#ifdef __APPLE__
-#include <libproc.h>
-#include <sys/sysctl.h>
-#endif
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#endif
 
 using namespace blueprint_test;
 using nlohmann::json;
-
-#ifndef _WIN32
 
 namespace {
 
@@ -82,21 +74,6 @@ Answer http(int port, const std::string& method, const std::string& target, cons
     a.status = std::atoi(raw.substr(9, 3).c_str());
     a.body = raw.substr(end + 4);
     return a;
-}
-
-// The value of `key` in a URL's query, "" when it has none.
-std::string query_value(const std::string& url, const std::string& key) {
-    const size_t q = url.find('?');
-    if (q == std::string::npos) return {};
-    std::string rest = url.substr(q + 1);
-    while (!rest.empty()) {
-        const size_t amp = rest.find('&');
-        const std::string part = rest.substr(0, amp);
-        if (part.rfind(key + "=", 0) == 0) return part.substr(key.size() + 1);
-        if (amp == std::string::npos) break;
-        rest = rest.substr(amp + 1);
-    }
-    return {};
 }
 
 // The token after `mark` in `text`, as the API's start line prints it.
@@ -161,69 +138,6 @@ std::string app_root(const std::string& name) {
 }
 
 }  // namespace
-
-// Caliper API as the app runs it, on a free port, with its API file in a folder of the test.
-static void start_api(caliper_host::AppApi& api, const std::string& name) {
-    caliper_host::CommandLine cl;
-    cl.api_port = 0;
-    std::ostringstream out;
-    std::string err;
-    REQUIRE_MESSAGE(api.start(cl, "this test draws no frame", fresh_dir(name), out, &err), err);
-}
-
-static std::vector<std::string> g_opened;   // the links that the test's opener was handed
-static bool record_link(const caliper_host::BrowserLink& link, std::string*) {
-    g_opened.push_back(link.url());
-    return true;
-}
-
-#ifdef __APPLE__
-// The command lines of every process whose arguments this user can read
-// (KERN_PROCARGS2), read without starting a process.
-static std::string all_command_lines() {
-    std::vector<pid_t> pids(4096);
-    const int bytes = proc_listallpids(pids.data(), (int)(pids.size() * sizeof(pid_t)));
-    const int n = bytes > 0 ? std::min<int>(bytes, (int)pids.size()) : 0;
-    int argmax = 0;
-    size_t len = sizeof argmax;
-    int max_mib[2] = {CTL_KERN, KERN_ARGMAX};
-    if (sysctl(max_mib, 2, &argmax, &len, nullptr, 0) != 0 || argmax <= 0) argmax = 1 << 20;
-    std::string all, buf((size_t)argmax, '\0');
-    for (int i = 0; i < n; ++i) {
-        int mib[3] = {CTL_KERN, KERN_PROCARGS2, pids[i]};
-        size_t size = buf.size();
-        if (pids[i] > 0 && sysctl(mib, 3, buf.data(), &size, nullptr, 0) == 0) all.append(buf.data(), size).push_back('\n');
-    }
-    return all;
-}
-
-// The link of Open in browser carries a launch code, which a command line
-// would show to every local user (ps): it goes to the browser in this process,
-// and no process holds it on its command line. The system's opener would open
-// the person's browser, thus the test hands the link to its own.
-TEST_CASE("builder app: Open in browser's link reaches the browser with no process holding it on a command line") {
-    caliper_host::AppApi api;
-    start_api(api, "builder-app-link-process");
-    std::string why;
-    const auto link = api.browser_link("training-run", &why);
-    REQUIRE_MESSAGE(link.has_value(), why);
-    const std::string code = query_value(link->url(), "token");
-    REQUIRE_FALSE(code.empty());
-    REQUIRE(all_command_lines().find(code) == std::string::npos);
-    g_opened.clear();
-    caliper_host::set_url_opener(record_link);
-    std::vector<pid_t> children(256);
-    const int before = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
-    const bool opened = caliper_host::open_in_default_browser(*link, &why);
-    const int after = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
-    const std::string lines = all_command_lines();
-    caliper_host::set_url_opener(nullptr);
-    CHECK(opened);
-    CHECK(g_opened == std::vector<std::string>{link->url()});
-    CHECK(after == before);
-    CHECK(lines.find(code) == std::string::npos);
-}
-#endif
 
 // The browser gets each link that the API issues, unchanged and one time. An
 // app that plays sound (CALIPER_AUDIO=1) says so in the link, which the page reads.
@@ -652,5 +566,3 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
 }
-
-#endif

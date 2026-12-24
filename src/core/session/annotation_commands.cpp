@@ -41,9 +41,9 @@ std::size_t panel_index(const blueprint::Blueprint& s, const std::string& id) {
     return s.panels.size();
 }
 
-BlueprintEdit finish(blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
+BlueprintEdit finish(const LuauChecks& checks, blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -55,7 +55,7 @@ BlueprintEdit finish(blueprint::Blueprint next, const blueprint::SourceResolver&
     return out;
 }
 
-BlueprintEdit annotation_set(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit annotation_set(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string panel = str_arg(args, "panel");
     const std::size_t pi = panel_index(s, panel);
     if (pi == s.panels.size())
@@ -79,10 +79,10 @@ BlueprintEdit annotation_set(const blueprint::Blueprint& s, const json& args, co
             break;
         }
     if (!replaced) list.push_back(std::move(decoded.value));
-    return finish(std::move(next), resolver, json{{"panel", panel}});
+    return finish(checks, std::move(next), resolver, json{{"panel", panel}});
 }
 
-BlueprintEdit annotation_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit annotation_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string panel = str_arg(args, "panel");
     const std::string id = str_arg(args, "id");
     const std::size_t pi = panel_index(s, panel);
@@ -93,7 +93,7 @@ BlueprintEdit annotation_remove(const blueprint::Blueprint& s, const json& args,
     for (std::size_t i = 0; i < list.size(); ++i)
         if (list[i].id == id) {
             list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
-            return finish(std::move(next), resolver, json{{"panel", panel}});
+            return finish(checks, std::move(next), resolver, json{{"panel", panel}});
         }
     return refuse(Error(caliper_codes::kAnnotationNotFound,
                         "The panel " + panel + " has no annotation " + id + ".", "args.id"));
@@ -101,10 +101,10 @@ BlueprintEdit annotation_remove(const blueprint::Blueprint& s, const json& args,
 
 }  // namespace
 
-BlueprintEdit apply_annotation_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_annotation_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                               const blueprint::SourceResolver& resolver) {
-    if (name == "annotation.set") return annotation_set(blueprint, args, resolver);
-    if (name == "annotation.remove") return annotation_remove(blueprint, args, resolver);
+    if (name == "annotation.set") return annotation_set(checks, blueprint, args, resolver);
+    if (name == "annotation.remove") return annotation_remove(checks, blueprint, args, resolver);
     BlueprintEdit out;
     out.error = not_implemented(name);
     return out;

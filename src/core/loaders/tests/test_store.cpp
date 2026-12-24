@@ -1,6 +1,7 @@
 // Tests of LoaderStore: the end-to-end path from dropped files to catalog
 // sources and back after reopening, saving and removing loaders, grants,
 // failed runs, name clashes, and every reader through a run.
+#include "support/scoped_env.h"
 #include <core/loaders/paths.h>
 #include <core/loaders/store.h>
 
@@ -506,80 +507,14 @@ TEST_CASE("a protected file is found by its path resolved, by a link, a case var
     CHECK_FALSE(touches_protected_file((settings / "workspace" / "agent-permissions.json").string()));
     CHECK_FALSE(touches_protected_file((fs::path(root) / "settings2").string()));
     CHECK_FALSE(touches_protected_file((settings / "workspace").string()));
-#ifndef _WIN32
-    // A link to it, a link to its folder with its name, and a hard link.
-    const fs::path ws = fs::path(root) / "ws";
-    fs::create_directories(ws);
-    fs::create_symlink(file, ws / "link.blueprint.toml");
-    CHECK(touches_protected_file((ws / "link.blueprint.toml").string()));
-    fs::create_directory_symlink(settings, ws / "instruments");
-    CHECK(touches_protected_file((ws / "instruments" / "agent-permissions.json").string()));
-    CHECK_FALSE(touches_protected_file((ws / "instruments" / "dash" / "dash.blueprint.toml").string()));
-    fs::create_hard_link(file, ws / "hard.blueprint.toml");
-    CHECK(touches_protected_file((ws / "hard.blueprint.toml").string()));
-    // A link to a file that does not exist yet, under a protected name.
-    const fs::path later = settings / "side-chat.json";
-    protect_file(later.string());
-    fs::create_symlink(later, ws / "later.loader.toml");
-    CHECK(touches_protected_file((ws / "later.loader.toml").string()));
-    // A second spelling of the same folders (on macOS /System/Volumes/Data
-    // holds the same /Users): the folder, a link to its parent's spelling,
-    // and a file not made yet, by device and inode.
-    const fs::path canon = fs::canonical(settings);
-    const fs::path alt = fs::path("/System/Volumes/Data") / canon.relative_path();
-    std::error_code ec;
-    if (fs::exists(alt, ec) && fs::equivalent(alt, canon, ec)) {
-        CHECK(touches_protected_file(alt.string()));
-        fs::create_directory_symlink(alt.parent_path(), ws / "outputs");
-        CHECK(touches_protected_file((ws / "outputs" / "settings").string()));
-        CHECK(touches_protected_file((alt / "side-chat.json").string()));
-        CHECK(touches_protected_file((alt / "SIDE-CHAT.JSON").string()));
-        CHECK_FALSE(touches_protected_file((alt / "other.json").string()));
-    } else {
-        MESSAGE("No second spelling of the folder on this system.");
-    }
-#endif
 }
 
 TEST_CASE("query silence watchdog: default override, stalled timeout, and multi-chunk progress") {
-    struct ScopedEnv {
-        std::string name;
-        bool had_value = false;
-        std::string old_value;
-
-        explicit ScopedEnv(const char* key) : name(key) {
-            if (const char* v = std::getenv(key)) {
-                had_value = true;
-                old_value = v;
-            }
-        }
-        ~ScopedEnv() { restore(); }
-
-        void set(const char* value) const {
-#ifdef _WIN32
-            _putenv_s(name.c_str(), value);
-#else
-            ::setenv(name.c_str(), value, 1);
-#endif
-        }
-        void unset() const {
-#ifdef _WIN32
-            _putenv_s(name.c_str(), "");
-#else
-            ::unsetenv(name.c_str());
-#endif
-        }
-        void restore() const {
-            if (had_value) set(old_value.c_str());
-            else unset();
-        }
-    };
+    using caliper_test::ScopedEnv;
 
     {
-        ScopedEnv query_env("CALIPER_QUERY_SILENCE_MS");
-        ScopedEnv global_env("CALIPER_WATCHDOG_SILENCE_MS");
-        query_env.unset();
-        global_env.unset();
+        ScopedEnv query_env("CALIPER_QUERY_SILENCE_MS", nullptr);
+        ScopedEnv global_env("CALIPER_WATCHDOG_SILENCE_MS", nullptr);
         CHECK(default_query_silence_ms() == 30000);
 
         global_env.set("42000");

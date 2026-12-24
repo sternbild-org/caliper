@@ -35,7 +35,6 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <future>
@@ -45,9 +44,7 @@
 #include <string>
 #include <thread>
 
-#ifndef _WIN32
-#include <unistd.h>
-#endif
+void ignore_soft_stop();
 
 using nlohmann::json;
 
@@ -267,9 +264,7 @@ void run_turn(json id, std::string text) {
     } else if (word == "hang") {
         chunk("Ready.");
     } else if (word == "freeze") {
-#ifndef _WIN32
-        std::signal(SIGTERM, SIG_IGN);
-#endif
+        ignore_soft_stop();
         g_frozen = true;
         chunk("Ready.");
     } else if (word == "crash") {

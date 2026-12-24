@@ -17,6 +17,7 @@
 // <name>-diff.png (the difference scaled up 32 times) there.
 #pragma once
 
+#include "runtime/interface_engine/luau_checks.h"
 #include "../../support/gpu_skip.h"
 
 #import <Metal/Metal.h>
@@ -139,7 +140,7 @@ inline Checked check_piece(const cs::Piece& piece) {
     for (const auto& [name, text] : piece.files) files[name.substr(0, name.find('.'))] = text;
     j["files"] = files;
     cs::Piece decoded;
-    const nlohmann::json r = caliper_builder::check_piece_json(j, false, &decoded);
+    const nlohmann::json r = caliper_builder::check_piece_json(caliper_ui::luau_checks(), j, false, &decoded);
     out.ok = r.value("ok", false);
     if (r.contains("passes") && r["passes"].is_array()) out.passes = r["passes"].size();
     if (r.contains("messages")) out.messages = r["messages"].dump();

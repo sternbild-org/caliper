@@ -1,5 +1,6 @@
 // The blueprint tests of state variables, binding references and the new control kinds
 // (design/instrument-interface.md, Binding References, Shared State and Controls).
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <core/blueprint/format.h>
@@ -15,7 +16,7 @@ namespace {
 
 const char* kHead = "caliper_blueprint = 4\n";
 
-cs::ValidationReport check(const std::string& body) { return cs::check_toml(kHead + body); }
+cs::ValidationReport check(const std::string& body) { return cs::check_toml(caliper_test::format_checks, kHead + body); }
 
 // A state table of the given type; `extra` holds more keys, one per line.
 std::string state(const std::string& id, const std::string& type, const std::string& extra = "") {

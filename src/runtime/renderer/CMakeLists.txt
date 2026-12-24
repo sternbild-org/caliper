@@ -8,9 +8,8 @@ set_target_properties(caliper_vulkan_slot PROPERTIES POSITION_INDEPENDENT_CODE O
 if(BUILD_TESTS AND USE_CUDA AND TARGET CUDA::cudart AND CALIPER_TEST_VULKAN_CUDA)
     add_executable(caliper_vulkan_slot_tests
         ${CMAKE_SOURCE_DIR}/tests/acceptance/gfx/vulkan_slot.cpp
-        ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
     )
-    target_link_libraries(caliper_vulkan_slot_tests PRIVATE caliper_vulkan_slot CUDA::cudart)
+    target_link_libraries(caliper_vulkan_slot_tests PRIVATE caliper_vulkan_slot caliper_sha256 CUDA::cudart)
     if(CALIPER_ACCEPTANCE_PYTHON)
         add_test(NAME caliper_vulkan_slot_acceptance
             COMMAND "${CALIPER_ACCEPTANCE_PYTHON}" "${CMAKE_SOURCE_DIR}/tests/acceptance/gfx/vulkan_slot.py"
@@ -25,7 +24,7 @@ endif()
 # The producer wheel and the session reader do not link GLFW or ImGui.
 if(NOT SKBUILD)
     add_library(caliper_vulkan_backend STATIC
-        linux_vulkan.cpp
+        platform/linux_vulkan.cpp
         ../live/live_vulkan.cpp
         vulkan_display.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp)
@@ -42,8 +41,10 @@ if(NOT SKBUILD)
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/../live/live_net_source.mm"
         TARGET_DIRECTORY libcaliper PROPERTIES LANGUAGE CXX)
     target_sources(libcaliper PRIVATE
+        platform/backend_linux.cpp
         ../live/live_attach.cpp
         ../live/live_core.cpp
+        ../live/platform/viewer_linux.cpp
         ../live/live_net_source.mm)
     target_link_libraries(libcaliper PUBLIC caliper_vulkan_backend)
 endif()

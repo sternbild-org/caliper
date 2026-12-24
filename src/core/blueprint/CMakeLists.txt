@@ -2,18 +2,9 @@
 # It parses a blueprint from TOML or its canonical JSON form, validates it, writes
 # it back and applies merge patches to one panel, source or control.
 add_library(caliper_builder_blueprint STATIC
-    annotation.cpp
-    colormaps.cpp
-    common.cpp
-    control.cpp
-    entity.cpp
-    json_form.cpp
+    ${CALIPER_BLUEPRINT_READER_SOURCES}
     layout.cpp
     patch.cpp
-    reference.cpp
-    blueprint.cpp
-    state.cpp
-    toml_form.cpp
     validate.cpp
     validate_additions.cpp
     validate_annotations.cpp
@@ -27,11 +18,11 @@ add_library(caliper_builder_blueprint STATIC
     validate_states.cpp)
 target_include_directories(caliper_builder_blueprint PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
 # The validator holds programs to the sandbox's declaration checks
-# (caliper_builder_programs), so that the editor and the hosts share one set
+# (caliper_programs), so that the editor and the hosts share one set
 # of limits.
 target_link_libraries(caliper_builder_blueprint
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE tomlplusplus::tomlplusplus caliper_builder_programs caliper_builder_text)
+    PRIVATE tomlplusplus::tomlplusplus caliper_programs caliper_builder_text)
 target_compile_features(caliper_builder_blueprint PUBLIC cxx_std_17)
 if(NOT MSVC)
     target_compile_options(caliper_builder_blueprint PRIVATE -Wall -Wextra)

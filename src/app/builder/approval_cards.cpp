@@ -1,6 +1,7 @@
 // approval_cards.cpp: the approval cards (approval_cards.h): the cards'
 // logic over the session's pending approvals, their layout as plain
 // rectangles, and the strip and the panel mark drawn with ImGui.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/approval_cards.h"
 
 #include <iostream>
@@ -32,10 +33,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#if !defined(__EMSCRIPTEN__)
 #include <filesystem>
 #include <fstream>
-#endif
 #include <set>
 #include <string>
 #include "app/shell/stderr_line.h"
@@ -487,7 +486,7 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
     // The compact diff of the edit made on the open blueprint as it is now; the
     // review's unified diff when it no longer applies.
     if (before && cb::is_blueprint_edit_command(inv.name)) {
-        const cb::BlueprintEdit e = cb::apply_blueprint_edit(*before, inv.name, inv.args, cb::FrameCatalog::resolver(frame->catalog));
+        const cb::BlueprintEdit e = cb::apply_blueprint_edit(caliper_ui::luau_checks(), *before, inv.name, inv.args, cb::FrameCatalog::resolver(frame->catalog));
         if (!e.error) {
             std::string target;
             if (inv.name == "panel.patch" || inv.name == "panel.remove") target = str_arg(inv.args, "id");
@@ -621,7 +620,6 @@ bool ApprovalCards::deny(const std::string& id) { return decide(id, false); }
 
 void ApprovalCards::apply_decisions() {
     if (decisions_path_.empty()) return;
-#if !defined(__EMSCRIPTEN__)   // the test-only decisions file; a browser has no files
     if (waiting()) {
         std::error_code ec;
         const std::uintmax_t size = std::filesystem::file_size(decisions_path_, ec);
@@ -644,7 +642,6 @@ void ApprovalCards::apply_decisions() {
             }
         }
     }
-#endif
     // Each decision goes to the oldest waiting card that matches; one that
     // finds none waits for a card.
     for (auto it = decisions_waiting_.begin(); it != decisions_waiting_.end();) {

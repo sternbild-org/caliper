@@ -276,7 +276,7 @@ status = "active"
 class = "tuning"
 value = 1048576
 copies = [
-    { file = "src/runtime/renderer/metal_renderer.mm", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
+    { file = "src/runtime/renderer/platform/metal_renderer_mac.mm", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
 ]
 
 [limit.runner_series_retained_ring]
@@ -640,12 +640,12 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#lingering_time
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum wait in milliseconds to drain unread request bytes before CommandServer closes."
-source = "Bounds error-response socket drain in src/core/session/command_server.cpp."
+source = "Bounds error-response socket drain in src/core/session/platform/command_server_posix.cpp."
 status = "active"
 class = "wait"
 value = 30000
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kDrainMs = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kDrainMs = (?P<value>\d+);' },
 ]
 
 [limit.command_server_drain_idle_timeout_ms]
@@ -658,7 +658,7 @@ status = "active"
 class = "wait"
 value = 5000
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kDrainIdleMs = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kDrainIdleMs = (?P<value>\d+);' },
 ]
 
 [limit.events_wait_default_s]
@@ -887,12 +887,12 @@ copies = [
 
 [limit.vulkan_timeline_wait_ns]
 summary = "Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame."
-source = "2 s hang guard in vulkan_renderer.cpp so a stuck GPU never deadlocks the UI thread."
+source = "2 s hang guard in vulkan_renderer_win.cpp so a stuck GPU never deadlocks the UI thread."
 status = "active"
 class = "wait"
 value = 2000000000
 copies = [
-    { file = "src/runtime/renderer/vulkan_renderer.cpp", pattern = 'vkWaitSemaphoresKHR\(device_, &wi, (?P<value>\d+)ull\)' },
+    { file = "src/runtime/renderer/platform/vulkan_renderer_win.cpp", pattern = 'vkWaitSemaphoresKHR\(device_, &wi, (?P<value>\d+)ull\)' },
 ]
 
 [limit.runner_start_limit_s]
@@ -2478,13 +2478,13 @@ copies = [
 
 [limit.api_max_json_depth]
 summary = "Maximum JSON nesting depth accepted in Caliper API command bodies."
-source = "64-level JSON parser guard shared by api_server.h and command_server.cpp."
+source = "64-level JSON parser guard shared by api_server.h and command_server_posix.cpp."
 status = "active"
 class = "input_safety"
 value = 64
 copies = [
     { file = "src/app/api/api_server.h", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
 ]
 
 [limit.api_max_pending_calls]
@@ -2542,23 +2542,23 @@ copies = [
 
 [limit.command_server_max_headers]
 summary = "Maximum HTTP header fields accepted on one local HTTP request or response."
-source = "100-header cap shared by command_server.cpp and loopback_http.h."
+source = "100-header cap shared by command_server_posix.cpp and loopback_http.h."
 status = "active"
 class = "input_safety"
 value = 100
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr std::size_t kMaxHeaders = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr std::size_t kMaxHeaders = (?P<value>\d+);' },
     { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_header_count = (?P<value>\d+);' },
 ]
 
 [limit.command_server_max_drain_bytes]
 summary = "Maximum unread request bytes drained before CommandServer closes a refused connection."
-source = "8 MiB drain cap in src/core/session/command_server.cpp."
+source = "8 MiB drain cap in src/core/session/platform/command_server_posix.cpp."
 status = "active"
 class = "input_safety"
 value = 8388608
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr std::size_t kMaxDrainBytes = std::size_t\(8\) << 20;' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr std::size_t kMaxDrainBytes = std::size_t\(8\) << 20;' },
 ]
 
 [limit.hub_max_viewers]
@@ -4543,12 +4543,12 @@ copies = [
 
 [limit.live_stream_file_max_bytes]
 summary = "Maximum byte size of a local stream discovery file read by Caliper App."
-source = "64 KiB read guard on stream discovery files in src/compute/live/live_run.cpp."
+source = "64 KiB read guard on stream discovery files in src/compute/live/discovery.cpp."
 status = "active"
 class = "input_safety"
 value = 65536
 copies = [
-    { file = "src/compute/live/live_run.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
+    { file = "src/compute/live/discovery.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
 ]
 
 [limit.duckdb_threads_override_max]
@@ -4791,12 +4791,12 @@ copies = [
 
 [limit.vulkan_swapchain_min_images]
 summary = "Minimum Vulkan swapchain image count requested for triple-buffered presentation."
-source = "Triple-buffering count of 3 images in src/runtime/renderer/vulkan_renderer.cpp."
+source = "Triple-buffering count of 3 images in src/runtime/renderer/platform/vulkan_renderer_win.cpp."
 status = "active"
 class = "tuning"
 value = 3
 copies = [
-    { file = "src/runtime/renderer/vulkan_renderer.cpp", pattern = 'static constexpr uint32_t kMinImageCount = (?P<value>\d+);' },
+    { file = "src/runtime/renderer/platform/vulkan_renderer_win.cpp", pattern = 'static constexpr uint32_t kMinImageCount = (?P<value>\d+);' },
 ]
 
 [limit.telemetry_feed_period_ms]
@@ -7115,22 +7115,22 @@ copies = [
 
 [limit.demo_git_probe_timeout_ms]
 summary = "Maximum wait in milliseconds for local git revision probes in Demo Manager."
-source = "Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`)."
+source = "Matches the 10 s subprocess probe ceiling in `src/cli/platform/tools_posix.cpp` (`kProbeTimeoutMs`)."
 status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/cli/cli_demo.cpp", pattern = 'constexpr int kGitProbeTimeoutMs = (?P<value>\d+);' },
+    { file = "src/cli/platform/tools_posix.cpp", pattern = 'constexpr int kGitProbeTimeoutMs = (?P<value>\d+);' },
 ]
 
 [limit.demo_probe_output_cap_bytes]
 summary = "Maximum captured stdout byte count for local git revision probes in Demo Manager."
-source = "Matches the 256 KiB subprocess probe output ceiling in `src/cli/cli_setup.cpp` (`kMaxProbeOutputBytes`)."
+source = "Matches the 256 KiB subprocess probe output ceiling in `src/cli/platform/tools_posix.cpp` (`kMaxProbeOutputBytes`)."
 status = "active"
 class = "input_safety"
 value = 262144
 copies = [
-    { file = "src/cli/cli_demo.cpp", pattern = 'constexpr size_t kMaxProbeOutputBytes = 256u \* 1024u;' },
+    { file = "src/cli/platform/tools_posix.cpp", pattern = 'constexpr size_t kMaxProbeOutputBytes = 256u \* 1024u;' },
 ]
 
 # ---------------------------------------------------------------------------

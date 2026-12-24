@@ -3,16 +3,41 @@
 
 add_library(caliper_cpp SHARED
     src/tensor_ops.cpp
-    src/local_shm.cpp
     src/scene_packer.cpp
     src/controls_state.cpp
     src/selection_details_wait.cpp
     src/program_runtime.cpp
     src/run_impl.cpp
-    ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
 )
 add_library(Caliper::Caliper ALIAS caliper_cpp)
+if(APPLE)
+    set(_cpp_host mac)
+    target_sources(caliper_cpp PRIVATE src/platform/local_shm_mac.cpp src/platform/producer_mac.cpp)
+else()
+    target_sources(caliper_cpp PRIVATE src/platform/producer_unsupported.cpp)
+    if(WIN32)
+        set(_cpp_host win)
+        target_sources(caliper_cpp PRIVATE src/platform/local_shm_win.cpp)
+    else()
+        set(_cpp_host linux)
+        target_sources(caliper_cpp PRIVATE src/platform/local_shm_linux.cpp)
+    endif()
+endif()
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_cpp PRIVATE src/platform/host_slots.cpp)
+    set(_torch_sender host)
+else()
+    set(_torch_sender linux)
+endif()
+if(WIN32)
+    target_sources(caliper_cpp PRIVATE src/platform/run_link_win.cpp)
+else()
+    target_sources(caliper_cpp PRIVATE src/platform/run_link_posix.cpp)
+endif()
 
+set_property(TARGET caliper_cpp PROPERTY CALIPER_CPP_HOST "${_cpp_host}")
+# Consumers include the same adapter through the build and install targets.
+configure_file("src/platform/torch_${_torch_sender}.hpp" include/caliper/detail/torch_device.hpp COPYONLY)
 get_target_property(torch_headers caliper_device torch_headers)
 if(torch_headers)
     # The adapter supplies a submission hook only for a deferred framework queue.
@@ -22,6 +47,7 @@ endif()
 target_include_directories(caliper_cpp
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
         $<INSTALL_INTERFACE:include/caliper-cpp>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -34,14 +60,17 @@ target_compile_features(caliper_cpp PUBLIC cxx_std_17)
 target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_EXPORTS)
 if(APPLE)
     # Keep the sender independent of the optional device frameworks.
-    target_sources(caliper_cpp PRIVATE ${CMAKE_SOURCE_DIR}/src/compute/device/host/segment_posix.cpp)
+    target_link_libraries(caliper_cpp PRIVATE caliper_device_segments)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Reuse the PIC client and reader without exporting their C API from the sender.
     add_library(caliper_cpp_posix STATIC $<TARGET_OBJECTS:caliper_live_posix>)
     target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix caliper_device)
     target_link_options(caliper_cpp PRIVATE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:caliper_cpp_posix>")
 endif()
-target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths)
+target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths caliper_sha256 caliper_audio_config)
+if(TARGET caliper_live_ownership)
+    target_link_libraries(caliper_cpp PRIVATE caliper_live_ownership)
+endif()
 if(UNIX)
     target_link_libraries(caliper_cpp PRIVATE ${CMAKE_DL_LIBS})
 endif()
@@ -58,10 +87,6 @@ set_target_properties(caliper_cpp PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 if(APPLE)
-    # The sender maps local pages itself on macOS and opens the producer
-    # dylib on demand. The system C library supplies arc4random_buf.
-    target_compile_definitions(caliper_cpp PRIVATE
-        CALIPER_CPP_LOCAL_MAPPING CALIPER_CPP_PRODUCER_DYLIB CALIPER_CPP_ARC4RANDOM)
     set_target_properties(caliper_cpp PROPERTIES
         BUILD_RPATH "@loader_path"
         INSTALL_RPATH "@loader_path"
@@ -82,6 +107,7 @@ if(TARGET caliper_embed)
     add_library(Caliper::Embed ALIAS caliper_cpp_embed)
     target_include_directories(caliper_cpp_embed INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
     )
     target_link_libraries(caliper_cpp_embed INTERFACE
         caliper_embed

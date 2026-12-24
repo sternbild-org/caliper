@@ -1,5 +1,6 @@
 // builder_pane_edits.cpp: the pure parts of the builder pane
 // (builder_pane_edits.h).
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 
 #include <core/session/blueprint_edit.h>
@@ -106,7 +107,7 @@ PaneShape pane_shape_from(const blueprint::SourceInfo& info) {
 
 std::map<std::string, PaneShape> pane_source_shapes(const blueprint::Blueprint& s, const blueprint::SourceResolver& resolver) {
     std::map<std::string, PaneShape> out;
-    const blueprint::ValidationReport report = blueprint::validate(s, resolver);
+    const blueprint::ValidationReport report = blueprint::validate(caliper_ui::luau_checks(), s, resolver);
     for (const auto& info : report.sources) out[info.id] = pane_shape_from(info);
     return out;
 }
@@ -122,7 +123,7 @@ std::vector<PaneShape> pane_transform_shapes(const blueprint::Blueprint& s, cons
     for (size_t k = 0; k <= n; ++k) {
         blueprint::Blueprint cut = s;
         cut.sources[index].transforms.resize(k);
-        const blueprint::ValidationReport report = blueprint::validate(cut, resolver);
+        const blueprint::ValidationReport report = blueprint::validate(caliper_ui::luau_checks(), cut, resolver);
         PaneShape shape;
         if (index < report.sources.size()) shape = pane_shape_from(report.sources[index]);
         // A step that the validator refuses leaves the shape unknown, so the

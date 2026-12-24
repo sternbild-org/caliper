@@ -3,6 +3,7 @@
 // surface and path steps, entities, annotations, binding references, the new
 // options, the new control kinds, bound texts, layout shares and the params of
 // programs.
+#include "support/builder/format_checks.h"
 #include <set>
 #include <string>
 
@@ -526,7 +527,7 @@ TEST_CASE("a blueprint built in code uses format version 4") {
 TEST_CASE("the validator refuses no key of the instrument document as not built") {
     auto parsed = parse(kInstrumentDocument);
     REQUIRE_MESSAGE(parsed.ok(), dump(parsed.diagnostics));
-    const cs::ValidationReport report = cs::validate(parsed.blueprint);
+    const cs::ValidationReport report = cs::validate(caliper_test::format_checks, parsed.blueprint);
     std::set<std::string> refused;
     for (const auto& d : report.diagnostics) {
         CHECK(d.code != "blueprint.internal");

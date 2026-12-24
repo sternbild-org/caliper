@@ -1,3 +1,5 @@
+#include "runtime/interface_engine/luau_checks.h"
+#include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
@@ -351,7 +353,7 @@ TEST_CASE("Stroke Evidence pins A for delayed scores after B replaces the full f
 TEST_CASE("Stroke Evidence resolves original and refreshed held pairs from accepted frames") {
     const auto bp = instrument();
     const auto group = Bindings::from(bp).value();
-    auto opened = cb::Session::open(blueprint_test::fresh_dir("stroke-held-pairs"));
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), blueprint_test::fresh_dir("stroke-held-pairs"));
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto& raw = session.history();
@@ -431,7 +433,7 @@ TEST_CASE("Stroke Evidence resolves original and refreshed held pairs from accep
 TEST_CASE("Live Stroke Evidence resolves the accepted publication across every panel") {
     const auto bp = instrument(true);
     const auto group = Bindings::from(bp).value();
-    auto opened = cb::Session::open(blueprint_test::fresh_dir("stroke-live-selection"));
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), blueprint_test::fresh_dir("stroke-live-selection"));
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto& raw = session.history();
@@ -2420,7 +2422,6 @@ TEST_CASE_TEMPLATE("Live Stroke Evidence keeps the ink and sends nothing with no
     }
 }
 
-#ifndef __EMSCRIPTEN__
 TEST_CASE("Stroke Evidence preserves Previous on a published redraw before replacement") {
     Surface surface;
     Pen p(true);
@@ -2549,7 +2550,6 @@ end }
     show(1, 1, replacement->command.evaluation_id, 10, false);
     CHECK(accepted->retired);
 }
-#endif
 
 TEST_CASE("Stroke Evidence follows the cursor while the pad retains its stopped body") {
     Surface surface;
