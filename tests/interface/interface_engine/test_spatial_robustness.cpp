@@ -415,12 +415,12 @@ TEST_CASE("landscape: when the run ends the job in flight is dropped and the sho
     CHECK(h.sent.size() == before + 1);
 }
 
-TEST_CASE("landscape: a new run before its first step drops the job and the shown frame in the same frame, then sends one request") {
+TEST_CASE("landscape: a new run before its first step drops the job and the shown frame in the same frame, then sends one request after its script sends its controls") {
     Harness h;
     h.complete({7, 8});
     REQUIRE(h.backend.shows("wrong 55 of 775 grid points"));
     const auto before = h.sent.size();
-    h.input.run_state = "none";  // the state also shows while the same run reconnects
+    h.input.run_state = "none";  // the state of each new attachment until the script sends its controls
     h.frame();
     CHECK(h.backend.shows("wrong 55 of 775 grid points"));
     CHECK(h.sent.size() == before);
@@ -428,6 +428,9 @@ TEST_CASE("landscape: a new run before its first step drops the job and the show
     h.frame();
     CHECK_MESSAGE(!h.backend.shows("of 775 grid points"), h.backend.all_texts());
     CHECK(h.backend.shows("Digit 0  label 3"));
+    for (int k = 0; k < 4; ++k) h.frame();
+    CHECK(h.sent.size() == before);
+    h.input.run_state = "running";
     h.frame();
     CHECK(h.sent.size() == before + 1);
     for (int k = 0; k < 4; ++k) h.frame();
