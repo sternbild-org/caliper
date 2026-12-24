@@ -800,9 +800,9 @@ TEST_CASE("runner commands: pending start review holds only the selected interpr
 struct DemoHost final : SessionHost {
     std::string script = "scripts/train.py";
     std::vector<std::string> args{"--epochs", "3"};
-    bool unchanged = true;
+    bool open = true, unchanged = true;
     bool shipped_run(const std::string& s, const std::vector<std::string>& a) override {
-        return unchanged && s == script && a == args;
+        return open && unchanged && s == script && a == args;
     }
     static CommandOutput absent() { return CommandOutput::fail({"command.not_available", "This host only has a demo."}); }
     CommandOutput app_info() override { return absent(); }
@@ -812,58 +812,112 @@ struct DemoHost final : SessionHost {
     CommandOutput render_panel(const blueprint::Blueprint&, const PanelData&, int, int) override { return absent(); }
 };
 
-TEST_CASE("runner commands: the browser page starts the run that the app shipped with the Python of its card") {
-    Fixture f("runner_shipped_page");
-    const auto host = std::make_shared<DemoHost>();
-    f.s->set_host(host);
-    write_text(f.root + "/workspace-python", "workspace\n");
-    write_text(f.root + "/managed-python", "managed\n");
-    f.runner.interp = {f.root + "/workspace-python", "workspace"};
-    f.runner.shipped_interp = {f.root + "/managed-python", "managed"};
-    const json start{{"script", "scripts/train.py"}, {"args", {"--epochs", "3"}}};
-    const auto park = [&](const json& args, CommandOrigin origin, const std::string& client) {
-        const CommandResult parked = send(*f.s, "run.start", args, origin, client);
-        REQUIRE(parked.error.code == "command.needs_approval");
-        return f.s->registry().pending_approvals().back();
-    };
-    const auto python = [](const PendingApproval& p) { return run_review_interpreter(p.review).value().source; };
+// A session with that demo, one Python for the runs of the workspace and another one for the runs that the app shipped.
+struct DemoFixture : Fixture {
+    std::shared_ptr<DemoHost> host = std::make_shared<DemoHost>();
+    json start{{"script", "scripts/train.py"}, {"args", {"--epochs", "3"}}};
 
-    // The card of the page names the Python of the app, and the approved start has the rules of the press in the app.
-    const PendingApproval card = park(start, CommandOrigin::ui, "browser");
-    CHECK(python(card) == "managed");
+    explicit DemoFixture(const std::string& name) : Fixture(name) {
+        s->set_host(host);
+        write_text(root + "/workspace-python", "workspace\n");
+        write_text(root + "/managed-python", "managed\n");
+        runner.interp = {root + "/workspace-python", "workspace"};
+        runner.shipped_interp = {root + "/managed-python", "managed"};
+    }
+    PendingApproval park(const json& args, CommandOrigin origin, const std::string& client) {
+        const CommandResult parked = send(*s, "run.start", args, origin, client);
+        REQUIRE(parked.error.code == "command.needs_approval");
+        return s->registry().pending_approvals().back();
+    }
+    PendingApproval page_card() { return park(start, CommandOrigin::ui, "browser"); }
+    static std::string python(const PendingApproval& p) { return run_review_interpreter(p.review).value().source; }
+};
+
+TEST_CASE("runner commands: the browser page starts the run that the app shipped with the Python of its card") {
+    DemoFixture f("runner_shipped_page");
+    const PendingApproval card = f.page_card();
+    CHECK(f.python(card) == "managed");
     const CommandResult started = f.s->registry().approve(card.approval);
     INFO(started.error.code << ": " << started.error.message);
     REQUIRE(started.ok);
     REQUIRE(f.runner.starts.size() == 1);
-    CHECK(f.runner.starts[0].shipped);
-    CHECK(f.runner.starts[0].reviewed_interpreter == std::optional<RunInterpreter>(f.runner.shipped_interp));
+    // The runner compares both files of the card again before it starts the process.
+    const RunStartRequest& request = f.runner.starts[0];
+    CHECK(request.shipped);
+    CHECK(request.reviewed_interpreter == std::optional<RunInterpreter>(f.runner.shipped_interp));
+    REQUIRE_FALSE(request.reviewed_identity.empty());
+    CHECK(request.reviewed_identity == run_start_identity(f.runner.shipped_interp.path, request.script_path));
 
     // A second window asked at the same time: its approval gives the live run and starts no other one.
-    const CommandResult second = f.s->registry().approve(park(start, CommandOrigin::ui, "browser").approval);
+    const CommandResult second = f.s->registry().approve(f.page_card().approval);
     REQUIRE(second.ok);
     CHECK(second.result()["run"]["id"] == started.result()["run"]["id"]);
     CHECK(f.runner.starts.size() == 1);
     f.runner.runs.back().state = "exited";
-    REQUIRE(f.s->registry().approve(park(start, CommandOrigin::ui, "browser").approval).ok);
+    REQUIRE(f.s->registry().approve(f.page_card().approval).ok);
     CHECK(f.runner.starts.size() == 2);
-    f.runner.runs.back().state = "exited";
+}
 
-    // Each other start keeps the Python of the workspace: of another caller, with a name, and with other arguments.
-    json named = start, other = start;
+TEST_CASE("runner commands: only the page's own request for the run of the demo is a start of the shipped run") {
+    DemoFixture f("runner_ordinary_starts");
+    json named = f.start, tuned = f.start, other = f.start;
     named["id"] = "mine";
+    tuned["params"] = json::array({{{"name", "lr"}, {"value", 0.1}}});
     other["args"] = json::array({"--epochs", "4"});
-    for (const PendingApproval& ordinary : {park(start, CommandOrigin::ui, ""), park(start, CommandOrigin::mcp, ""),
-                                            park(named, CommandOrigin::ui, "browser"), park(other, CommandOrigin::ui, "browser")})
-        CHECK(python(ordinary) == "workspace");
-    f.s->registry().cancel_pending();
+    struct Caller {
+        std::string what;
+        json args;
+        CommandOrigin origin;
+        std::string client;
+    };
+    const std::vector<Caller> callers{
+        {"an outside agent", f.start, CommandOrigin::mcp, ""},
+        {"an outside agent with the client of the page", f.start, CommandOrigin::mcp, "browser"},
+        {"the side chat", f.start, CommandOrigin::agent, "chat"},
+        {"a piece of the instrument", f.start, CommandOrigin::agent, "piece"},
+        {"a program", f.start, CommandOrigin::api, ""},
+        {"a program with the client of the page", f.start, CommandOrigin::api, "browser"},
+        {"the Runs panel", f.start, CommandOrigin::ui, ""},
+        {"the page with a name", named, CommandOrigin::ui, "browser"},
+        {"the page with a parameter", tuned, CommandOrigin::ui, "browser"},
+        {"the page with other arguments", other, CommandOrigin::ui, "browser"},
+    };
+    for (const Caller& caller : callers) {
+        INFO(caller.what);
+        const std::size_t before = f.runner.starts.size();
+        const PendingApproval card = f.park(caller.args, caller.origin, caller.client);
+        CHECK(f.python(card) == "workspace");
+        CHECK_FALSE(card.review.contains("shipped"));
+        const CommandResult started = f.s->registry().approve(card.approval);
+        INFO(started.error.code << ": " << started.error.message);
+        REQUIRE(started.ok);
+        REQUIRE(f.runner.starts.size() == before + 1);
+        CHECK_FALSE(f.runner.starts.back().shipped);
+        CHECK(f.runner.starts.back().reviewed_interpreter == std::optional<RunInterpreter>(f.runner.interp));
+        f.runner.runs.back().state = "exited";
+    }
+}
 
-    // The script changed while its card waited, thus the approval starts nothing.
-    const PendingApproval stale = park(start, CommandOrigin::ui, "browser");
-    host->unchanged = false;
-    CHECK_FALSE(f.s->registry().approve(stale.approval).ok);
-    CHECK(f.runner.starts.size() == 2);
-    f.s->registry().cancel_pending();
-    CHECK(python(park(start, CommandOrigin::ui, "browser")) == "workspace");
+TEST_CASE("runner commands: a card of the shipped run starts nothing after the demo closed or its script changed") {
+    for (const bool closed : {true, false}) {
+        CAPTURE(closed);
+        DemoFixture f(closed ? "runner_shipped_closed" : "runner_shipped_changed");
+        const PendingApproval card = f.page_card();
+        REQUIRE(f.python(card) == "managed");
+        (closed ? f.host->open : f.host->unchanged) = false;
+        // As the card's button does it: the queue decides, and a void card gives a new one.
+        f.s->queue().approve(card.approval);
+        f.s->queue().drain();
+        const auto outcome = f.s->queue().approval_outcome(card.approval);
+        REQUIRE(outcome);
+        CHECK(outcome->error.code == caliper_codes::kCommandNeedsApproval);
+        CHECK(f.runner.starts.empty());
+        const auto waiting = f.s->registry().pending_approvals();
+        REQUIRE(waiting.size() == 1);
+        CHECK(waiting[0].approval == outcome->approval);
+        CHECK(waiting[0].approval != card.approval);
+        CHECK(f.python(waiting[0]) == "workspace");
+    }
 }
 
 TEST_CASE("runner commands: a reviewed file is the same one only while its path and its content stay") {
