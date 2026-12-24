@@ -800,6 +800,10 @@ end }
       expect(c.codes, `${c.id}: error code`).toContain(stats.code);
       if (c.message) expect(stats.message, `${c.id}: error message`).toContain(c.message);
 
+      await page.waitForFunction(() => {
+        const facts = (window as any).caliperBlueprint.debugState().page;
+        return !facts.covered && facts.uiPieces.panel?.errorCard;
+      });
       const clip = await clipPanel(page, 'panel');
       const px = decodePng(await page.screenshot({ clip })).data;
       // Sternbild statusError is #ff664d = (255, 102, 77).
@@ -1609,7 +1613,6 @@ return { draw = draw }
     const padTopBeforeWheel = afterShiftClick.widgets.find((w) => w.kind === 'canvas' && w.label === 'pad')!.rect[1];
     await page.mouse.wheel(0, 200);
     const afterWheel = await waitUiStats(page, 'interact', {
-      minFrames: afterShiftClick.frames + 1,
       expectErrorCard: false,
       expectStates: { pad_wheel: -2 },
     }, consoleLines);
@@ -1625,6 +1628,8 @@ return { draw = draw }
       expectStates: { selected_tex: 294 },
     }, consoleLines);
     expect(afterDigit.states.selected_tex).toBe(294);
+    // The next click requires a new script input. The outer area must still hold its position.
+    expect(afterDigit.widgets.find(w => w.kind === 'canvas' && w.label === 'pad')!.rect[1]).toBe(padTopBeforeWheel);
 
     // 5. Click cell (row = 1, col = 2) in Confusion plot -> picked_cell = 6.
     const cellPx = Number(initial.states.cell_px);

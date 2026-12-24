@@ -608,6 +608,15 @@ async function received(srv: Server, view: string, type: string, count = 1) {
   return srv.events.filter((e) => e.view === view && e.type === type).at(-1)!;
 }
 
+// The module publishes its input counters after it draws. The two button events are the press and release.
+async function panRight(page: Page, view: string, center: { x: number; y: number }) {
+  const before = Number((await wasmStats(page, view)).inputButtons);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 80, center.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number((await wasmStats(page, view)).inputButtons)).toBeGreaterThanOrEqual(before + 2);
+}
+
 test.describe('selections in the WebAssembly views', () => {
   test('a heatmap selects a block of cells and reports it in source indices; hover and pick report the cell', async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
@@ -672,9 +681,11 @@ test.describe('selections in the WebAssembly views', () => {
       await expect.poll(async () => (await selects(page)).at(-1)).toEqual({ view: 'p', type: 'select', detail: {} });
       expect((await state(page, 'p')).selected).toBe(0);
       // Hover finds the point under the mouse and reports its source row.
+      const hovers = srv.events.filter(e => e.view === 'p' && e.type === 'hover').length;
       await page.mouse.move(p.at(0, 1).x + 2, p.at(0, 1).y + 2);
       await page.mouse.move(p.at(0, 1).x + 3, p.at(0, 1).y + 2);
-      expect((await received(srv, 'p', 'hover')).detail).toEqual({ index: 2, row_id: 6 });
+      await expect.poll(async () => (await geometry(page, 'p')).geo.hover).toBe(2);
+      expect((await received(srv, 'p', 'hover', hovers + 1)).detail).toEqual({ index: 2, row_id: 6 });
       // Wheel zooms; a drag without shift pans.
       await page.mouse.wheel(0, -300);
       await expect.poll(async () => { const g = await geometry(page, 'p'); return g.geo.window[1] - g.geo.window[0]; })
@@ -682,15 +693,13 @@ test.describe('selections in the WebAssembly views', () => {
       const z = (await geometry(page, 'p')).geo.window;
       const c = p.at(0.5, 0.5);
       await page.mouse.move(c.x, c.y);
-      await page.mouse.down();
-      await page.mouse.move(c.x + 80, c.y, { steps: 4 });
-      await page.mouse.up();
+      await panRight(page, 'p', c);
       await expect.poll(async () => (await geometry(page, 'p')).geo.window[0]).toBeLessThan(z[0]);
       // A fast drag, one movement and the release right after it, pans by all of it.
-      await drawn(page, 'caliper-view[view="p"]', 2);
       const g1 = await geometry(page, 'p');
       const [w0, w1] = g1.geo.window;
-      const q = g1.at((w0 + w1) / 2, (g1.geo.window[2] + g1.geo.window[3]) / 2);
+      // Start left of the first press. A second press at the center can double-click and refit the view.
+      const q = g1.at(w0 + (w1 - w0) / 4, (g1.geo.window[2] + g1.geo.window[3]) / 2);
       const qx = Math.round(q.x), qy = Math.round(q.y);
       await page.mouse.move(qx, qy);
       await page.mouse.down();
@@ -850,16 +859,13 @@ test.describe('pan and zoom in the WebAssembly views', () => {
         return Math.max(Math.abs(w.x0 - wantSX0), Math.abs(w.x1 - wantSX1));
       }).toBeLessThanOrEqual(sTol);
       const z = await win(page, 's');
-      await page.mouse.down();
-      await page.mouse.move(c.x + 80, c.y, { steps: 4 });
-      await page.mouse.up();
+      await panRight(page, 's', c);
       await expect.poll(async () => (await win(page, 's')).x0).toBeLessThan(z.x0);
-      // A drag that stops the follow pans from the next frame on (plot_gesture in live_views_draw.cpp), thus wait
-      // for two newer frames.
-      await drawn(page, 'caliper-view[view="s"]', 2);
       const held = await win(page, 's');
-      // A view that follows fits its axes on every frame (plot_flags), thus two newer frames show a refit.
-      await drawn(page, 'caliper-view[view="s"]', 2);
+      // A view that follows refits on every draw. Check the window again after a move without a button.
+      const pointer = Number((await wasmStats(page, 's')).inputPointer);
+      await page.mouse.move(c.x, c.y);
+      await expect.poll(async () => Number((await wasmStats(page, 's')).inputPointer)).toBeGreaterThan(pointer);
       expect(await win(page, 's')).toEqual(held);
       await page.mouse.dblclick(c.x, c.y);
       await expect.poll(async () => (await state(page, 's')).follow).toBe(true);
@@ -912,12 +918,21 @@ test('data view changes and resizes do not grow what the module holds', { tag: '
         (document.querySelector('caliper-view[view="attention"]') as El).dataView = dv;
         (document.querySelector('caliper-view[view="embedding"]') as HTMLElement).style.width = `${w}px`;
       }, [views[i % 2], 560 + (i % 2) * 64] as const);
-      // Until the module has made the heatmap's texture of this shape (its
-      // header says so), and drawn a frame at the new width.
-      await page.waitForFunction((want) => String((document.querySelector('caliper-view[view="attention"]') as El)
-        .debugState().info ?? '').startsWith(want), shapes[i % 2], { polling: 'raf' });
+      // Preserve the churn. At the final pair, require both sizes in order, so an old width cannot match.
+      // The renderer releases retired views before the module publishes dimensions and memory together.
+      await page.waitForFunction(({ want, sample }) => {
+        const heatmap = (document.querySelector('caliper-view[view="attention"]') as El).debugState();
+        if (!String(heatmap.info ?? '').startsWith(want)) return false;
+        if (!sample) return true;
+        const points = document.querySelector('caliper-view[view="embedding"]') as El;
+        const canvas = points.shadowRoot?.querySelector<HTMLCanvasElement>('.body .wasm canvas');
+        const a = heatmap.wasmStats as { viewInfo?: string };
+        const e = points.debugState().wasmStats as { cssW?: number };
+        const [rows, cols] = want.trim().split('×');
+        return a?.viewInfo?.includes(`,w=${cols},h=${rows},`) &&
+          canvas && e?.cssW === canvas.clientWidth;
+      }, { want: shapes[i % 2], sample: i >= n - views.length });
     }
-    await drawn(page, 'caliper-view[view="attention"], caliper-view[view="embedding"]', 5);
   };
   const held = async () => {
     const a = await wasmStats(page, 'attention'), e = await wasmStats(page, 'embedding');
