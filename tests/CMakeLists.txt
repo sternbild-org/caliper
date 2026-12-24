@@ -901,8 +901,8 @@ add_test(NAME caliper_live_tests COMMAND caliper_live_tests)
 set_tests_properties(caliper_live_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_live_tests")
 set_tests_properties(caliper_live_tests PROPERTIES TIMEOUT 0 COST 20 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
-# The label selects this suite (the network receiver and the shared-memory session) for the nightly TSan
-# stress job (tools/sanitize.sh, STRESS_LABELS). No lane filters on it, thus the merge lane does not change.
+# The label selects this suite (the network receiver and the shared-memory session) for the stress shard of
+# tsan-all (tools/sanitize.sh, STRESS_LABELS). No other selection reads it.
 set_tests_properties(caliper_live_tests PROPERTIES LABELS "live_session")
 
 # caliper_live_views_tests — the typed live views (caliper/live_views.h): apply
