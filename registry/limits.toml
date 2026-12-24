@@ -5549,7 +5549,7 @@ status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/_net_programs.py", pattern = 'timeout=_PERIOD_S if self\._installed else (?P<value>[0-9.]+)\)' },
+    { file = "sdk/python/caliper/_net_programs.py", pattern = 'timeout=_PERIOD_S if self\._installed or self\._held else (?P<value>[0-9.]+)\)' },
 ]
 
 [limit.agent_probe_silence_watchdog]

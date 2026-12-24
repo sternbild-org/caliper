@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -166,14 +167,18 @@ private:
         uint64_t seen_failed_passes = 0;
         std::string seen_failure;
         bool params_dirty = false;     // the values changed after the set of this epoch
+        uint32_t params_request = 0;   // the request id of the last values
+        bool limit_refused = false;    // the error `limit` refused the last set
     };
     void apply_item(const caliper_net::Json& item);
+    void apply_refusal(uint32_t request, const ProgramAnswer& a);
     void note_change(Entry& e);
     Entry* find(const std::string& id);
 
     mutable std::mutex mu_;            // guards entries_ for records()
     std::vector<Entry> entries_;
     std::vector<std::string> removing_;   // ids to remove from the script
+    std::map<uint32_t, std::string> removals_;   // the removals without an answer, by request id
     std::vector<ProgramChange> changes_;
     uint64_t epoch_ = 0;
     bool was_ready_ = false;
@@ -351,6 +356,46 @@ inline void ProgramSync::apply_item(const caliper_net::Json& item) {
     note_change(*e);
 }
 
+// A PROGRAM that the script or a hub refused. The error `limit` has two causes: the script has no place for one
+// more program, or the queue of the hub is busy. A program that the script holds already needs no new place, and
+// the script never refuses a removal or new values with this error. Those messages go out again. A new program has
+// no place when the script holds as many wanted programs as it can.
+inline void ProgramSync::apply_refusal(uint32_t request, const ProgramAnswer& a) {
+    const bool limit = a.error_code == CALIPER_NET_ERR_LIMIT;
+    if (const auto removal = removals_.find(request); removal != removals_.end()) {
+        if (limit && !find(removal->second)) removing_.push_back(removal->second);
+        removals_.erase(removal);
+        return;
+    }
+    const auto held = std::count_if(entries_.begin(), entries_.end(),
+                                    [](const Entry& e) { return e.rec.host == "script"; });
+    for (Entry& e : entries_) {
+        if (e.params_request == request) {
+            e.params_request = 0;
+            e.params_dirty = e.params_dirty || limit;
+        }
+        if (e.pending != request) continue;
+        e.pending = 0;
+        const bool installed = e.rec.host == "script";
+        const bool full = limit && !installed && held >= CALIPER_NET_MAX_PROGRAMS;
+        if (limit && !full && (installed || e.sends < kMaxSends)) {
+            e.sent_sha.clear();
+            if (installed) --e.sends;
+            continue;
+        }
+        e.limit_refused = limit;
+        e.rec.state = "refused";
+        e.rec.error_code = full ? caliper_codes::kProgramOverLimits : caliper_codes::kProgramUnavailable;
+        e.rec.error_message = "The stream refused the program (" + a.error_code + ")" +
+                              (a.error_message.empty() ? std::string(".") : ": " + a.error_message);
+        e.rec.line = e.rec.column = 0;
+        e.rec.warning_code.clear();
+        e.rec.warning_message.clear();
+        e.rec.warning_line = e.rec.warning_column = 0;
+        note_change(e);
+    }
+}
+
 inline void ProgramSync::poll(ProgramLink& link) {
     const bool ready = link.ready();
     std::vector<ProgramAnswer> answers = link.take();
@@ -382,6 +427,7 @@ inline void ProgramSync::poll(ProgramLink& link) {
                 e.seen_failure.clear();
             }
             removing_.clear();
+            removals_.clear();
         }
         was_ready_ = false;
         return;
@@ -390,6 +436,7 @@ inline void ProgramSync::poll(ProgramLink& link) {
     const uint64_t epoch = link.epoch();
     if (epoch != epoch_) {
         epoch_ = epoch;
+        removals_.clear();
         for (Entry& e : entries_) {
             e.sent_sha.clear();
             e.sends = 0;
@@ -399,23 +446,11 @@ inline void ProgramSync::poll(ProgramLink& link) {
 
     for (ProgramAnswer& a : answers) {
         if (!a.error_code.empty()) {
-            // A refused PROGRAM: the program it set shows the refusal.
-            for (Entry& e : entries_) {
-                if (!a.request_id || e.pending != *a.request_id) continue;
-                e.pending = 0;
-                e.rec.state = "refused";
-                e.rec.error_code = caliper_codes::kProgramUnavailable;
-                e.rec.error_message = "The stream refused the program (" + a.error_code + ")" +
-                                      (a.error_message.empty() ? std::string(".") : ": " + a.error_message);
-                e.rec.line = e.rec.column = 0;
-                e.rec.warning_code.clear();
-                e.rec.warning_message.clear();
-                e.rec.warning_line = e.rec.warning_column = 0;
-                note_change(e);
-            }
+            if (a.request_id) apply_refusal(*a.request_id, a);
             continue;
         }
         if (!a.programs.is_array()) continue;
+        if (a.request_id) removals_.erase(*a.request_id);
         std::vector<std::string> reported;
         for (const caliper_net::Json& item : a.programs.items()) {
             reported.push_back(program_sync_detail::str_of(item, "id"));
@@ -438,6 +473,27 @@ inline void ProgramSync::poll(ProgramLink& link) {
         }
     }
 
+    // The removals go first, because a script takes a new program only when it has a place. A program that
+    // found no place before goes out again after a removal.
+    while (!removing_.empty()) {
+        caliper_net::wire::Program m;
+        m.op = CALIPER_NET_PROGRAM_REMOVE;
+        m.id = removing_.front();
+        const uint32_t rid = link.send(std::move(m));
+        if (rid == 0) return;   // the queue is full: the next frame tries again
+        removals_[rid] = removing_.front();
+        removing_.erase(removing_.begin());
+        for (Entry& e : entries_) {
+            if (!e.limit_refused) continue;
+            e.limit_refused = false;
+            e.sent_sha.clear();
+            e.sends = 0;
+            e.rec.state = "waiting";
+            e.rec.error_code.clear();
+            e.rec.error_message.clear();
+            note_change(e);
+        }
+    }
     for (Entry& e : entries_) {
         if (!e.rec.want.refused_code.empty() || e.sent_sha == e.rec.want.sha256) continue;
         if (e.sends >= kMaxSends) continue;
@@ -486,6 +542,7 @@ inline void ProgramSync::poll(ProgramLink& link) {
         e.pending = rid;
         e.sent_sha = e.rec.want.sha256;
         e.params_dirty = false;   // the set carries the values of now
+        e.limit_refused = false;
         ++e.sends;
     }
     // New values of a program that the script holds: they apply at its next pass.
@@ -495,15 +552,10 @@ inline void ProgramSync::poll(ProgramLink& link) {
         m.op = CALIPER_NET_PROGRAM_PARAMS;
         m.id = e.rec.want.id;
         m.params = e.rec.want.params;
-        if (link.send(std::move(m)) == 0) break;
+        const uint32_t rid = link.send(std::move(m));
+        if (rid == 0) break;
+        e.params_request = rid;
         e.params_dirty = false;
-    }
-    while (!removing_.empty()) {
-        caliper_net::wire::Program m;
-        m.op = CALIPER_NET_PROGRAM_REMOVE;
-        m.id = removing_.front();
-        if (link.send(std::move(m)) == 0) break;
-        removing_.erase(removing_.begin());
     }
 }
 
