@@ -84,6 +84,8 @@ struct AliveHostFrameInput {
     std::optional<caliper_live::NetSource::AttachmentState> net_attachment;
     std::string net_problem;
     void read_network_attachment(CaliperCore* core);
+    // The step of the attached run, from the readout that the run bar shows (caliper_host::LoadingRun::step()).
+    std::optional<std::int64_t> live_step;
 
     // Optional fallback live stream inputs used when live == nullptr (headless unit tests).
     bool attached = false;
@@ -91,7 +93,6 @@ struct AliveHostFrameInput {
     bool live_pending = false;
     std::string live_session;
     std::string live_run_state;
-    std::optional<std::int64_t> live_step;
     std::vector<ObservedLiveView> live_views;
     // Optional fallback dispatched evaluations keyed by RunControls eval lane key
     // ("owned:<52-hex>", "<key>", or "") when live == nullptr (headless unit tests).

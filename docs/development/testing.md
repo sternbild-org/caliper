@@ -184,10 +184,10 @@ Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in 
 
 ### Offscreen Suites with the NVIDIA Driver
 
-The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu` and `caliper_alive_hub_restart` draw offscreen. These commands run them in the two sanitizer builds:
+The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu`, `caliper_alive_hub_restart` and `caliper_alive_run_step` draw offscreen. These commands run them in the two sanitizer builds:
 
 ```sh
-suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart)$'
+suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart|caliper_alive_run_step)$'
 export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1 CALIPER_REQUIRE_GPU=1
 for kind in asan tsan; do
     cmake --build "cmake-build-$kind" --target caliper_builder_pane_tests caliper_alive_tests

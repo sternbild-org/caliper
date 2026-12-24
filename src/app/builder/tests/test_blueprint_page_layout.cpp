@@ -554,18 +554,37 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
     CHECK(load.run_failed());
 }
 
+// A run whose script sent these values last.
+struct AttachedRun final : caliper_builder::RunControl {
+    caliper_builder::RunState sent;
+    explicit AttachedRun(const std::string& state) { sent.attached = true; sent.state = state; }
+    caliper_builder::RunState state() override { return sent; }
+    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+    caliper_builder::Error run_action(const std::string&) override { return {}; }
+    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+};
+
+TEST_CASE("run status: a loading card states the step of the run bar") {
+    // The data of steps 56 to 64 arrived after the last control report (#445).
+    AttachedRun run("running");
+    run.sent.step = 55;
+    caliper_builder::RunReadout readout;
+    readout.state = "running";
+    readout.step = 64;
+    const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
+    const auto detail = [&] {
+        const LoadingRun frame(&run, {}, readout);
+        ProjectLoading load;
+        return load.report(waiting, {/*session=*/true}).detail;
+    };
+    CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
+    run.sent.state = "stepping";
+    run.sent.steps_left = 15;
+    CHECK(detail() == "Waiting for step 70, now at step 64");
+}
+
 TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    struct AttachedRun final : caliper_builder::RunControl {
-        caliper_builder::RunState state() override {
-            caliper_builder::RunState st;
-            st.attached = true;
-            st.state = "running";   // the last state that the script sent
-            return st;
-        }
-        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-        caliper_builder::Error run_action(const std::string&) override { return {}; }
-        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-    } run;
+    AttachedRun run("running");
     const caliper_live::Attachment attachment;
     {
         LoadingRun frame(&run, attachment, true, false);

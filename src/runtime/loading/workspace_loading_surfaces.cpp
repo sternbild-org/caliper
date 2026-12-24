@@ -85,14 +85,16 @@ LoadSurface ProjectLoading::report(caliper::LoadStage stage, const LoadFacts& fa
     if (stage.id == Id::sources && facts.session) {
         if (starting_) stage = {Id::python, "Starting Python"};
         else if (facts.shaders) stage = caliper::LoadStage{Id::shaders, "Compiling shaders", *facts.shaders};
-        else if (const auto* state = LoadingRun::snapshot()) {
-            if (state->state == "stepping" && state->step && *state->step >= 0 && state->steps_left &&
+        else if (const auto* state = LoadingRun::snapshot(); state && state->step) {
+            // The target needs the two values of one report. The current step is the step that the bars show.
+            const std::int64_t now = LoadingRun::step().value_or(*state->step);
+            if (state->state == "stepping" && *state->step >= 0 && state->steps_left &&
                 *state->steps_left > 0 && *state->steps_left <= std::numeric_limits<std::int64_t>::max() - *state->step) {
                 if (!wait_step_) wait_step_ = state->step;
-                stage = caliper::waiting_for_step(*wait_step_, *state->step, *state->step + *state->steps_left);
-            } else if (state->step && stage.units && stage.units->done == 0) {
+                stage = caliper::waiting_for_step(*wait_step_, now, *state->step + *state->steps_left);
+            } else if (stage.units && stage.units->done == 0) {
                 // The producer can change its cadence. An observed step alone does not supply a target.
-                stage.detail = stage.description() + ", now at step " + std::to_string(*state->step);
+                stage.detail = stage.description() + ", now at step " + std::to_string(now);
                 wait_step_.reset();
             }
         }

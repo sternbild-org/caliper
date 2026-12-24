@@ -88,6 +88,8 @@ struct RunSample {
 // frame snapshot. It has no reason for a failure, because the reason differs between the app window and a client.
 struct RunReadout {
     std::string state;   // a run's state, or caliper::kRunNotStarted
+    // The newest step of the run that the app knows, from the control report and from the data. It is never older than
+    // the step of a reading below.
     std::optional<std::int64_t> step;
     std::optional<RunSample> accuracy, loss;   // of the batch
     // The run that starts has a different ID. An attached stream can also report "starting".

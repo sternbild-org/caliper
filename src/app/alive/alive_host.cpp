@@ -347,7 +347,9 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     std::string live_session = in.live_session;
     std::string run_state = in.live_run_state;
     bool has_step = in.live_step.has_value();
-    std::int64_t step = has_step ? *in.live_step : 0;
+    std::int64_t step = in.live_step.value_or(0);
+    // The step of the last control report alone. A launch and an evaluation count from the reports of the script.
+    std::optional<std::int64_t> control_step = in.live ? std::nullopt : in.live_step;
     CaliperCore* core = nullptr;
     const bool is_network = !in.live_url.empty();
     bool reported_views = !in.live_views.empty();
@@ -366,11 +368,10 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             const auto& ctl = rc->state();
             run_state = ctl.run_state;
             if (ctl.has_step) {
-                has_step = true;
                 constexpr std::uint64_t kMaxSigned =
                     static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-                step = ctl.step > kMaxSigned ? std::numeric_limits<std::int64_t>::max()
-                                             : static_cast<std::int64_t>(ctl.step);
+                control_step = ctl.step > kMaxSigned ? std::numeric_limits<std::int64_t>::max()
+                                                     : static_cast<std::int64_t>(ctl.step);
             }
         }
     }
@@ -391,8 +392,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
     }
 
-    const std::optional<std::int64_t> control_step =
-        has_step ? std::optional<std::int64_t>(step) : std::nullopt;
     bool run_state_from_managed = false;
     if ((run_state.empty() || run_state == "none") && !in.managed_run_state.empty()) {
         run_state = in.managed_run_state;
@@ -435,20 +434,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
     } else if (!in.live) {
         live_views = in.live_views;
-    }
-
-    // Fallback step from live views when Controls has not reported one yet.
-    if (!has_step && attached) {
-        std::int64_t max_view_step = kStampAbsent;
-        for (const auto& v : live_views) {
-            if (v.step != kStampAbsent && (max_view_step == kStampAbsent || v.step > max_view_step)) {
-                max_view_step = v.step;
-            }
-        }
-        if (max_view_step != kStampAbsent) {
-            has_step = true;
-            step = max_view_step;
-        }
     }
 
     // 2. Launch epoch detection, M27 launch.tsv polling, and GPU program counts.
@@ -584,15 +569,12 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         saw_producer_alive_in_session_ = true;
     }
 
-    // Reconcile run step against StepHistory's live retained steps when in the current epoch,
-    // keeping status-bar step, transport bar ("Live N"), and panel freshness synchronized.
+    // Whether the kept steps are those of the attached run.
     bool history_matches_current_run = false;
-    std::optional<std::int64_t> step_before_views;   // the newest kept step, when the run is one step ahead of it
     if (frame) {
         const auto& history = *frame->graph;
-        const auto kept = history.last_step;
         if (awaiting_history_epoch_) {
-            if (history.epoch != baseline_history_epoch_ || !kept) {
+            if (history.epoch != baseline_history_epoch_ || !history.last_step) {
                 awaiting_history_epoch_ = false;
             }
         }
@@ -600,14 +582,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             : !in.live_url.empty() ? in.live_url.substr(0, in.live_url.find('?')) : live_session;
         history_matches_current_run = !awaiting_history_epoch_ &&
             (!in.live || (attached && !attached_run.empty() && history.run == attached_run));
-        if (attached && producer_alive && history_matches_current_run && kept) {
-            if (!has_step || *kept > step) {
-                has_step = true;
-                step = *kept;
-            } else if (*kept < std::numeric_limits<std::int64_t>::max() && step == *kept + 1) {
-                step_before_views = *kept;
-            }
-        }
     }
 
     if (!is_remote_stream && !eff_load_log_path.empty() &&
@@ -670,10 +644,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         (run_state.empty() || run_state == "none")) {
         run_state = "finished";
     }
-    // caliper.watch advances _CTL.n inside optimizer.step() before the iteration's post-step views
-    // publish (and holds pace/pause there); align with StepHistory's completed step ("Live N" in
-    // transport). A run that ended publishes no more views, thus its counter is the final step.
-    if (step_before_views && !is_ended_run_state(run_state)) step = *step_before_views;
     const bool awaiting_first_step_launch =
         launch_log_.has_launch() && !launch_log_.first_step_arrived() && !launch_log_.ended() &&
         !managed_ended && !net_reconnecting;

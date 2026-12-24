@@ -1042,6 +1042,7 @@ void CaliperApp::sync_alive_host() {
 
     in.live = &live_;
     in.live_url = live_url_;
+    in.live_step = caliper_host::LoadingRun::step();
     if (live_.attached() && !live_url_.empty())
         in.read_network_attachment(live_.core());
     in.session = session_ ? session_->session() : nullptr;

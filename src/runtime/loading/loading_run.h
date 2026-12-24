@@ -31,6 +31,7 @@ public:
                const std::optional<RunReadout>& readout) : LoadingRun(run, std::move(instead)) {
         frame_ = true;
         readout_ = readout;
+        if (readout) step_ = readout->step;
     }
     // A published page borrows the state for this draw. The enclosing desktop
     // scope still owns the demo readout and the project guide.
@@ -74,6 +75,13 @@ public:
         return frame && frame->readout_ ? &*frame->readout_ : nullptr;
     }
 
+    // The step of the attached run, computed one time for each frame. The readout has the same value, except while it
+    // describes a different run, such as one that starts or failed before it was attached.
+    static std::optional<std::int64_t> step() {
+        const auto* frame = page_frame();
+        return frame ? frame->step_ : std::nullopt;
+    }
+
     // Why the readout's run failed, in the words of the app window (RunFailure::app). The browser page has none.
     static std::string failure() {
         const auto* frame = page_frame();
@@ -99,6 +107,7 @@ private:
     LoadingRun* previous_;
     std::optional<caliper_builder::RunState> state_;
     std::optional<RunReadout> readout_;
+    std::optional<std::int64_t> step_;
     std::string failure_;
     bool frame_ = false;
     bool mnist_project_ = false;

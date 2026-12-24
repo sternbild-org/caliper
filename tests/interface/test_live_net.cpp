@@ -45,6 +45,7 @@
 #include <imgui_internal.h>
 #ifdef CALIPER_TEST_ALIVE_NETWORK
 #include "app/alive/alive_host.h"
+#include "runtime/loading/loading_run.h"
 #else
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -130,6 +131,7 @@ public:
     std::string refuse_subscription;
     std::shared_ptr<std::promise<void>> control_received;
     std::string run_state = CALIPER_NET_RUN_RUNNING;
+    std::int64_t run_step = 7;
     double lr = 0.001;
     int saves = 0;
     std::vector<wire::Control> controls_in;   // every CONTROL received
@@ -446,7 +448,7 @@ public:
     void send_controls() {
         wire::Controls c;
         c.run.set("state", run_state);
-        c.run.set("step", 7);
+        c.run.set("step", run_step);
         Json param = Json::object();
         param.set("name", "lr");
         param.set("type", CALIPER_NET_PARAM_NUMBER);
@@ -850,6 +852,109 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     CHECK(in.net_attachment == NetAttachment::ended);
     CHECK(host.heartbeat().run_state == "finished");
     CHECK(host.connection().state == Route::ended);
+}
+
+TEST_CASE("live/net: the run bar and the status bar show the newest step of the run") {
+    // A running script reports its step at most one time each second. In one frame of a live run, the run bar showed
+    // step 85 beside a loss of step 96, and the status bar showed step 96 (#445).
+    struct OffscreenHost {
+        std::unique_ptr<caliper_host::HostRenderer> renderer;
+        std::string why;
+        bool ok = false;
+        OffscreenHost() {
+            caliper_host::core_create_ui_context();
+            renderer = caliper_host::core_select_renderer(&why);
+            ok = renderer && renderer->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, 64, 64);
+            caliper_host::services_set_renderer(renderer.get());
+        }
+        ~OffscreenHost() {
+            caliper_host::services_set_renderer(nullptr);
+            if (renderer) renderer->canvas_shutdown();
+            renderer.reset();
+            caliper_host::core_destroy_ui_context();
+        }
+    } offscreen;
+    REQUIRE_MESSAGE(offscreen.ok, offscreen.why);
+
+    FakeProducer producer;
+    producer.script31 = true;
+    producer.list_timelines();   // a value has a step stamp only on a listed timeline
+    producer.run_step = 85;
+    producer.hello_answered = std::make_shared<std::promise<void>>();
+    auto hello = producer.hello_answered->get_future();
+    producer.start();
+    caliper_live::Attachment attachment;
+    std::string err;
+    REQUIRE_MESSAGE(attachment.attach_url(offscreen.renderer.get(), producer.url(), &err), err);
+    hello.get();
+    REQUIRE(producer.fence(1));
+
+    // The control report of the script, as the session reads it.
+    struct Script final : caliper_builder::RunControl {
+        const caliper_live::Attachment& attachment;
+        explicit Script(const caliper_live::Attachment& a) : attachment(a) {}
+        caliper_builder::RunState state() override {
+            caliper_builder::RunState st;
+            const auto& controls = attachment.controls()->state();
+            st.attached = true;
+            st.state = controls.run_state;
+            if (controls.has_step) st.step = static_cast<std::int64_t>(controls.step);
+            return st;
+        }
+        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+        caliper_builder::Error run_action(const std::string&) override { return {}; }
+        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+    } script(attachment);
+
+    using caliper_host::LoadingRun;
+    caliper_alive::AliveHost host;
+    caliper_alive::AliveHostFrameInput in;
+    in.live = &attachment;
+    in.live_url = producer.url();
+    const auto status_bar = [&] {
+        in.live_step = LoadingRun::step();
+        in.read_network_attachment(attachment.core());
+        host.sync(in);
+        return host.heartbeat().has_step ? std::optional(host.heartbeat().step) : std::nullopt;
+    };
+    const auto check_step = [&](std::int64_t step) {
+        CAPTURE(step);
+        REQUIRE(producer.fence(1));
+        attachment.poll();
+        const LoadingRun frame(&script, attachment, true, true);
+        const auto* run_bar = LoadingRun::readout();
+        REQUIRE(run_bar);
+        CHECK(run_bar->step == step);
+        CHECK(status_bar() == step);
+        if (run_bar->loss) CHECK(run_bar->loss->step <= run_bar->step);
+        return run_bar->loss ? run_bar->loss->step : std::nullopt;
+    };
+    CHECK_FALSE(check_step(85));   // the report alone, before the first data
+
+    // Data of a newer step arrives before the next report.
+    producer.call([](FakeProducer& f) { f.append({0.5f}, {96}); });
+    CHECK(check_step(96) == 96);
+    {
+        // The page can show a run that failed before it was attached. The status bar still describes the attached run.
+        const LoadingRun frame(&script, attachment, true, true, "failed", "No data folder.");
+        CHECK_FALSE(LoadingRun::readout()->step);
+        CHECK(status_bar() == 96);
+    }
+
+    // The next report is newer than the data.
+    const auto report = [&](std::int64_t step, const char* state) {
+        producer.call([&](FakeProducer& f) {
+            f.run_step = step;
+            f.run_state = state;
+            f.send_controls();
+        });
+    };
+    report(97, CALIPER_NET_RUN_PAUSED);
+    CHECK(check_step(97) == 96);
+    // The final step of a run can have no data.
+    report(400, CALIPER_NET_RUN_FINISHED);
+    CHECK(check_step(400) == 96);
+    CHECK(host.heartbeat().run_state == "finished");
 }
 #else
 CaliperLiveViewStatus view_status(CaliperCore* core, const std::string& name) {
