@@ -2534,6 +2534,63 @@ return { draw = function(_ctx: UiContext) ui.button("Step " .. tostring(cursor.g
     }
 }
 
+TEST_CASE("ui_piece: a panel draws the data of a later step while a step back waits") {
+    using namespace caliper_ui;
+    for (const auto mode : {UiPanelHost::Mode::Synchronous, UiPanelHost::Mode::Live}) {
+        CAPTURE(mode == UiPanelHost::Mode::Live);
+        PanelSurface surface;
+        UiPanelHost host{mode};
+        host.set_piece("back", "back", R"luau(
+local draws = 0
+return { draw = function(_ctx: UiContext)
+  draws += 1
+  state.set("drawn", { cursor.get().step, draws })
+  ui.button("Step")
+end }
+)luau", {});
+        UiFrameInput input;
+        // The slot keeps the data of a later step until the data of the cursor is there.
+        const auto reply = [&](std::int64_t cursor, std::int64_t data) {
+            input.cursor = {cursor, 1, 9, /*live=*/false};
+            input.cursor.has_history = true;
+            input.bound_sources = {{"value", "value", cursor == data ? caliper::SourceState::ready
+                                                                     : caliper::SourceState::pending, data}};
+            input.step = data;
+            ++input.source_revision;
+        };
+        const auto draw = [&] {
+            surface.begin({3, 3}, false);
+            ++input.frame;
+            auto out = host.draw({12, 12}, {300, 250}, input, sternbild_ui_look());
+            surface.end();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            // A draw of the kept data does not hide that the data of the cursor is complete.
+            if (input.bound_sources.front().state == caliper::SourceState::ready) REQUIRE(out.source_gate.complete());
+            return out;
+        };
+        // Each complete draw writes the step that its script read.
+        const auto draw_step = [&](std::int64_t step) {
+            draw_live_until(draw, [&](const auto& out) {
+                return std::any_of(out.state_writes.begin(), out.state_writes.end(),
+                                   [&](const auto& write) { return write.id == "drawn" && write.value.at(0) == step; });
+            });
+        };
+        reply(3, 3);
+        draw_step(3);
+        // A draw is at work when the data of step 2 arrives.
+        reply(2, 3);
+        draw();
+        reply(2, 2);
+        draw_step(2);
+        // The controls of the frame of step 2 work while step 1 waits.
+        reply(1, 2);
+        draw_step(2);
+        draw_step(2);
+        reply(1, 1);
+        draw_step(1);
+    }
+}
+
 TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound body") {
     using namespace caliper_ui;
     PanelSurface surface;
