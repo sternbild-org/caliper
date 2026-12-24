@@ -191,12 +191,16 @@ using ApprovalObserver = std::function<ApprovalRecord(const std::string&, const 
 // A local window can see every pending review. It needs the disposition
 // of a closed review, but the caller keeps the command output.
 struct ApprovalList {
+    struct Decision {
+        CommandResult result;     // without the output of the command
+        std::string connection;   // that asked for the command (CommandOwner)
+    };
     std::vector<PendingApproval> pending;
-    std::map<std::string, CommandResult> decisions;
+    std::map<std::string, Decision> decisions;
     std::optional<CommandResult> outcome(const std::string& id) const {
         const auto it = decisions.find(id);
         if (it == decisions.end()) return std::nullopt;
-        return it->second;
+        return it->second.result;
     }
 };
 

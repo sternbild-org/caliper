@@ -2447,9 +2447,33 @@ export interface PageSnapshotResultTabsItem {
   loss?: string;
 }
 
+export interface PageSnapshotResultRun {
+  script: string;
+  args: string[];
+  again: boolean;
+}
+
 export interface PageSnapshotResultStop {
   run: string;
   stopping: boolean;
+}
+
+export interface PageSnapshotResultApprovalsItem {
+  id: string;
+  command: string;
+  who: string;
+  what: string;
+  loss?: string;
+  detail?: string;
+  body_lines?: string[];
+}
+
+export interface PageSnapshotResultDecidedItem {
+  id: string;
+  ok: boolean;
+  code?: string;
+  message?: string;
+  approval?: string;
 }
 
 export interface StatusItem {
@@ -2509,7 +2533,10 @@ export interface PageSnapshotResult {
   workspace?: string;
   allow_all?: string;
   device?: string;
+  run?: PageSnapshotResultRun;
   stop?: PageSnapshotResultStop;
+  approvals?: PageSnapshotResultApprovalsItem[];
+  decided?: PageSnapshotResultDecidedItem[];
   link?: StatusItem;
   agent?: StatusItem;
   tabs_busy?: boolean;

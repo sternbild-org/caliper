@@ -12,13 +12,17 @@
 //     values that bound texts read, the run's state and progress, what the loading surfaces read, and
 //     the panels' notices.
 //
-// The answer to a window of the person also has the tabs of the project and the facts of its status bar that the app
-// words (PageProject), with one version for all of them.
+// The answer to a window of the person also has the tabs of the project and the facts of its bars that the app words
+// (PageProject), and the approval cards of the runs that its browser session asked for (PageApprovals), with one version
+// for all of them.
 //
 //   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
 //    "tabs"?: [{"id", "name", "refusal"?, "original"?, "unsaved"?, "unread"?, "loss"?}], "workspace"?, "allow_all"?,
 //    "device"?, "link"?: {"text", "note"?, "tone"}, "agent"?: {"text", "note"?, "tone"}, "tabs_busy"?: true,
-//    "save"?: {"id", "name", "state", "copy"?: true, "error"?},
+//    "save"?: {"id", "name", "state", "copy"?: true, "error"?}, "run"?: {"script", "args", "again"},
+//    "stop"?: {"run", "stopping"},
+//    "approvals"?: [{"id", "command", "who", "what", "loss"?, "detail"?, "body_lines"?}],
+//    "decided"?: [{"id", "ok", "code"?, "message"?, "approval"?}],
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -35,6 +39,7 @@
 // has in its own clock. Nothing here throws.
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
+#include <core/session/approval_card.h>
 #include <core/session/history.h>
 #include <core/session/late_panel.h>
 #include <core/session/page_tab.h>
@@ -152,6 +157,20 @@ nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& r
 nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref,
                            const std::map<std::string, nlohmann::json>& states);
 
+// The approval cards that the windows of one browser session show and decide: the run starts and forks that this session
+// asked for (browser_owns_run_approval()). Each other card is for the app window alone.
+struct PageApprovals {
+    struct Card {
+        std::string id, command;
+        ApprovalCardText text;
+    };
+    std::vector<Card> waiting;   // oldest first
+    // The answer to each command of the session that waits no longer, without its output, while the registry keeps it. A
+    // card with no answer here was withdrawn.
+    std::map<std::string, CommandResult> decided;
+    std::string version;
+};
+
 struct PageSnapshot {
     std::string instrument;
     bool displayed = false;
@@ -166,7 +185,9 @@ struct PageSnapshot {
     // The project: present when the page's version differs. A viewer gets no project and no version, and a session
     // without the app has none.
     std::shared_ptr<const PageProject> project;
-    std::string tabs_version;
+    // Beside the project, null for a browser session that asked for no run.
+    std::shared_ptr<const PageApprovals> approvals;
+    std::string tabs_version;   // of the project and the cards
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);

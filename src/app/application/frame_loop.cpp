@@ -394,6 +394,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             project.agent = caliper_alive::host_agent_status();
             project.tabs_busy = blueprint_page_->tabs_busy(save_prompt_);
             project.save = save_prompt_.question();
+            if (run_choice != RunChoice::none)
+                project.run = {active_demo_->run_script, active_demo_->run_args, run_choice == RunChoice::again};
             project.stop = run_stop;
             save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());

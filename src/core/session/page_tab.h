@@ -1,8 +1,8 @@
 #pragma once
 // What each window of the person shows about the project: its instruments, as the tab row shows them, its name, that
 // agents run commands without a card, the computer, the link with the script, the agent, the open question about unsaved
-// changes and the run to stop. The app window makes it, and a window of the person in the browser gets it in the snapshot
-// of the session (page_snapshot.h).
+// changes, the run to start and the run to stop. The app window makes it, and a window of the person in the browser gets
+// it in the snapshot of the session (page_snapshot.h).
 
 #include <optional>
 #include <string>
@@ -64,6 +64,17 @@ struct SaveQuestion {
 };
 enum class SaveAnswer { save, dont_save, cancel };
 
+// The run of the demo that a window offers to start: Run, or Run Again after a run ended. The press in a page sends
+// run.start with this script and these arguments.
+struct PageRun {
+    std::string script;   // relative to the workspace, empty for no control
+    std::vector<std::string> args;
+    bool again = false;
+    friend bool operator==(const PageRun& a, const PageRun& b) {
+        return a.script == b.script && a.args == b.args && a.again == b.again;
+    }
+};
+
 // The run that a window offers to stop in the place of its Run control (run_to_stop()).
 struct PageStop {
     std::string run;         // its ID, empty for no control
@@ -80,10 +91,12 @@ struct PageProject {
     PageStatus agent;            // of the side chat
     bool tabs_busy = false;      // the app window takes no press on a tab now, because an open or a dialog waits
     std::optional<SaveQuestion> save;
+    PageRun run;
     PageStop stop;
     friend bool operator==(const PageProject& a, const PageProject& b) {
         return a.tabs == b.tabs && a.workspace == b.workspace && a.allow_all == b.allow_all && a.device == b.device &&
-               a.link == b.link && a.agent == b.agent && a.tabs_busy == b.tabs_busy && a.save == b.save && a.stop == b.stop;
+               a.link == b.link && a.agent == b.agent && a.tabs_busy == b.tabs_busy && a.save == b.save && a.run == b.run &&
+               a.stop == b.stop;
     }
 };
 

@@ -885,6 +885,100 @@ TEST_CASE("runner commands: the browser page starts the run that the app shipped
     CHECK(f.runner.starts.size() == 2);
 }
 
+TEST_CASE("runner commands: a window of the browser session gets the cards of its own runs and their answers") {
+    DemoFixture f("runner_page_cards");
+    const auto call = [&](const std::string& name, json args, const std::string& connection,
+                          CommandOrigin origin = CommandOrigin::ui) {
+        CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        inv.origin = origin;
+        inv.client = "browser";
+        inv.connection = connection;
+        return f.s->invoke(std::move(inv));
+    };
+    const auto read = [&](const std::string& connection, json args = json::object()) {
+        const CommandResult result = call("page.snapshot", std::move(args), connection);
+        REQUIRE_MESSAGE(result.ok, result.error.message);
+        PageSnapshotDecode decoded = page_snapshot_from_json(json::parse(command_result_value(result).dump()));
+        REQUIRE_MESSAGE(decoded.ok(), decoded.why);
+        return std::move(decoded.snapshot);
+    };
+    send(*f.s, "blueprint.new", {{"title", "Dash"}}, CommandOrigin::ui, "");
+    PageProject project;
+    project.workspace = "demo";
+    project.run = {f.host->script, f.host->args, true};
+    f.s->set_page_project(project);
+    const PageSnapshot before = read("one");
+    REQUIRE(before.project);
+    CHECK(*before.project == project);
+    CHECK_FALSE(before.approvals);
+
+    // The window holds its request. The card of its run answers it, with the words that the app window has.
+    const CommandResult held = call("page.snapshot", {{"window", "w"}, {"follow", true}, {"known_frame", before.frame_version},
+        {"known_blueprint", before.blueprint_version}, {"known_tabs", before.tabs_version}}, "one");
+    REQUIRE(held.deferred);
+    Error error;
+    CHECK_FALSE(held.deferred->try_write(error));
+    const CommandResult parked = call("run.start", f.start, "one");
+    REQUIRE(parked.error.code == "command.needs_approval");
+    const CommandResult agents = call("run.start", f.start, "agent", CommandOrigin::mcp);
+    REQUIRE(agents.error.code == "command.needs_approval");
+    f.s->publish_frame();
+    REQUIRE(held.deferred->ready());
+    const PageSnapshotDecode next = page_snapshot_from_json(command_result_value(held));
+    REQUIRE_MESSAGE(next.ok(), next.why);
+    REQUIRE(next.snapshot.approvals);
+    CHECK(next.snapshot.tabs_version != before.tabs_version);
+    REQUIRE(next.snapshot.approvals->waiting.size() == 1);
+    const PageApprovals::Card card = next.snapshot.approvals->waiting[0];
+    CHECK(card.id == parked.approval);
+    CHECK(card.command == "run.start");
+    const auto pending = f.s->registry().pending_approvals();
+    const ApprovalCardText words = approval_card_text(pending.front(), nullptr, "");
+    CHECK(card.text.who == words.who);
+    CHECK(card.text.what == words.what);
+    CHECK(card.text.loss == words.loss);
+    CHECK(card.text.detail == words.detail);
+    CHECK(card.text.body_lines == words.body_lines);
+    CHECK(words.body_lines.size() == 3);
+    // The same version has no second copy. Another session and a viewer link get no card.
+    CHECK_FALSE(read("one", {{"known_tabs", next.snapshot.tabs_version}}).approvals);
+    CHECK_FALSE(read("two").approvals);
+    CHECK(read("two").tabs_version == before.tabs_version);
+    const json linked = command_result_value(call("page.snapshot", json::object(), "one", CommandOrigin::viewer));
+    for (const char* field : {"run", "approvals", "decided"}) CHECK_FALSE(linked.contains(field));
+
+    // The answer has the outcome and not the output of the command.
+    REQUIRE(call("approval.decide", {{"approval", card.id}, {"decision", "approve"}}, "one").ok);
+    f.s->queue().drain();
+    REQUIRE(f.runner.starts.size() == 1);
+    const json answered = command_result_value(call("page.snapshot", json::object(), "one"));
+    CHECK(answered["approvals"].empty());
+    CHECK(answered["decided"] == json::array({{{"id", card.id}, {"ok", true}}}));
+    CHECK(read("one").tabs_version != next.snapshot.tabs_version);
+
+    // A file that changed while the card waited: the reason reaches the window.
+    f.runner.runs.back().state = "exited";
+    const CommandResult stale = call("run.start", f.start, "one");
+    write_text(f.root + "/managed-python", "another file\n");
+    REQUIRE(call("approval.decide", {{"approval", stale.approval}, {"decision", "approve"}}, "one").ok);
+    f.s->queue().drain();
+    CHECK(f.runner.starts.size() == 1);
+    const PageSnapshot refused = read("one");
+    REQUIRE(refused.approvals);
+    REQUIRE(refused.approvals->decided.count(stale.approval) == 1);
+    const CommandResult& answer = refused.approvals->decided.at(stale.approval);
+    const CommandResult kept = f.s->registry().approval_outcome(stale.approval).value();
+    CHECK_FALSE(answer.ok);
+    CHECK(answer.error.code == kept.error.code);
+    CHECK(answer.error.message == kept.error.message);
+    CHECK(answer.approval == kept.approval);
+    // A new card for the new file waits in its place.
+    REQUIRE(refused.approvals->waiting.size() == 1);
+    CHECK(refused.approvals->waiting[0].id == kept.approval);
+}
+
 TEST_CASE("runner commands: only the page's own request for the run of the demo is a start of the shipped run") {
     DemoFixture f("runner_ordinary_starts");
     json named = f.start, tuned = f.start, other = f.start;

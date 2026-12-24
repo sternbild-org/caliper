@@ -367,6 +367,12 @@ struct FrameApprovals {
         std::string script;
     };
     std::map<std::string, Review> reviews;
+    // The cards of each browser session of the person, by connection.
+    std::map<std::string, std::shared_ptr<const PageApprovals>> pages;
+    std::shared_ptr<const PageApprovals> page(const std::string& connection) const {
+        const auto it = pages.find(connection);
+        return it == pages.end() ? nullptr : it->second;
+    }
 };
 
 // The status bar, settings and chat read one revision of the permissions.
