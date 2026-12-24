@@ -6886,10 +6886,10 @@ void set_evaluation_id(caliper_ui::UiFrameInput& input, const std::string& slot,
 TEST_CASE("ui_piece: Draw layer panels state the step of the shown result and keep the previous result") {
     struct Panel { const char* piece; const char* version; std::vector<std::pair<const char*, std::int64_t>> sources; };
     const Panel panels[] = {
-        {"conv_layer_maps", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_probs", 10}}},
-        {"pool_and_channel_detail", "4", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
+        {"conv_layer_maps", "5", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_probs", 10}}},
+        {"pool_and_channel_detail", "6", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
                                             {"conv1_filters", 288}, {"eval_probs", 10}}},
-        {"dense_layer_response", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
+        {"dense_layer_response", "6", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
                                          {"eval_fc1", 128}, {"eval_fc1_pre", 128}, {"eval_fc2", 10}, {"eval_probs", 10}}},
     };
     const std::string accepted(32, 'a');
@@ -6991,7 +6991,7 @@ caliper_ui::UiTensorData scores_reply_for(
 
 TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on a held cursor") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/3/ui.luau";
+        / "examples/mnist/pieces/stroke_evidence/5/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct EvidenceBackend final : RecordingBackend {
@@ -7180,7 +7180,7 @@ TEST_CASE("ui_piece: the published pen takes both buttons before a private frame
 
 TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped release endpoint") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/6/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct Pad final : RecordingBackend {
@@ -7287,7 +7287,7 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
 
 TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the accepted live ink") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/6/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7408,7 +7408,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
 
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/dense_layer_response/4/ui.luau";
+        / "examples/mnist/pieces/dense_layer_response/6/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
 
@@ -7471,9 +7471,9 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     const auto pin = pad["piece"];
     REQUIRE(pin["from"].value_or<std::string>("") == "workspace");
     REQUIRE(pin["name"].value_or<std::string>("") == "digit_draw_pad");
-    REQUIRE(pin["version"].value_or(0) == 6);
+    REQUIRE(pin["version"].value_or(0) == 8);
 
-    const auto piece = mnist / "pieces/digit_draw_pad/6";
+    const auto piece = mnist / "pieces/digit_draw_pad/8";
     const auto source = read_text_file(piece / "ui.luau");
     std::string manifest_hash;
     const auto hash = compute_ui_piece_hash(read_text_file(piece / "piece.toml"), source,
@@ -7520,7 +7520,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // The pad.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/6/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/8/ui.luau")), vm.diagnostic().message);
         struct PadBackend final : RecordingBackend {
             std::vector<std::string> labels;
             bool click_clear = false;
@@ -7570,7 +7570,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
         CHECK(has_text(backend, kReadOnly));
     }
     // Frozen layer panels show the read-only notice without waiting text.
-    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/4/ui.luau", "dense_layer_response/4/ui.luau"}) {
+    for (const auto* piece : {"conv_layer_maps/5/ui.luau", "pool_and_channel_detail/6/ui.luau", "dense_layer_response/6/ui.luau"}) {
         caliper_ui::UiVm vm;
         REQUIRE_MESSAGE(vm.load(read_text_file(root / piece)), vm.diagnostic().message);
         RecordingBackend backend;
@@ -7586,7 +7586,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // Stroke Evidence.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/3/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/5/ui.luau")), vm.diagnostic().message);
         struct EvBackend final : RecordingBackend {
             std::vector<std::string> labels;
             void canvas_text(float, float, std::string_view t, std::uint32_t, bool) override { labels.emplace_back(t); }
@@ -9628,6 +9628,92 @@ TEST_CASE("ui_piece: both panels of Decision Boundary show the scan of the windo
     REQUIRE(next_page.load(stage_source));
     draw(next_page);
     CHECK(text_with(draw(next_page).first, "alpha 0.4800  step ") == "101");
+
+    // The page of the app window says what the scan of the app window does. A preset there starts the next scan.
+    input.states["digit_a"] = 32;
+    input.run_state = "finished";
+    input.app_evaluates = true;
+    draw(page_stage);
+    CHECK(text_with(draw(page_stage).first, "at step ") == "101");
+    draw(page_selector, "3 -> 8");
+    CHECK(input.states["digit_a"] == 24);
+    draw(page_stage);
+    const auto waiting = draw(page_stage);
+    CHECK(waiting.second.empty());
+    CHECK(text_with(waiting.first, "Scanning") == "...");
+    CHECK(text_with(waiting.first, "Read-only") == "");
+    input.app_evaluates = false;
+    CHECK(text_with(draw(page_stage).first, "Read-only") != "");
+}
+
+TEST_CASE("ui_piece: the page of the app window has the controls that write a state, and no read-only text") {
+    const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces";
+    struct Page final : RecordingBackend {
+        std::string press;
+        int disabled = 0;
+        std::set<std::string> dead;
+        bool take(std::string_view label) {
+            if (disabled) dead.emplace(label);
+            return label == press && !disabled;
+        }
+        bool button(std::string_view label, float, float) override { return take(label); }
+        bool small_button(std::string_view label) override { return take(label); }
+        std::vector<bool> blocks;
+        void disabled_begin(bool on) override { blocks.push_back(on), disabled += on; }
+        void disabled_end() override { disabled -= blocks.back(), blocks.pop_back(); }
+        void canvas_text(float, float, std::string_view text, std::uint32_t, bool mono) override {
+            RecordingBackend::text(text, false, mono);
+        }
+    };
+    caliper_ui::UiFrameInput input;
+    input.width = 640;
+    input.height = 720;
+    input.step = input.cursor.step = input.cursor.latest = 12;
+    input.run = "first";
+    input.run_state = "paused";
+    for (int page = 0; page < 8; ++page)
+        input.tensors["images_" + std::to_string(page)] = {{64, 784}, "f32", std::vector<double>(64 * 784, 0.25)};
+    input.tensors["labels"] = {{1}, "f32", {7}};
+    input.can_evaluate = false;
+    for (const char* piece : {"conv_layer_maps", "dense_layer_response", "digit_draw_pad", "mnist_probe_scores", "mnist_transform_probe",
+                              "morph_boundary_stage", "morph_digit_selector", "pool_and_channel_detail", "spatial_robustness",
+                              "stroke_evidence"}) {
+        CAPTURE(piece);
+        caliper_ui::UiVm vm;
+        const auto source = read_text_file(std::filesystem::directory_iterator(folder / piece)->path() / "ui.luau");
+        REQUIRE_MESSAGE(vm.load(source), vm.diagnostic().message);
+        for (const bool remote : {false, true}) {
+            input.app_evaluates = remote;
+            Page page;
+            ++input.frame;
+            const auto out = vm.frame(input, page);
+            REQUIRE_MESSAGE(out.ok(), out.error.message);
+            CHECK(out.commands.empty());
+            if (!remote) continue;
+            // The controls of the ink wait for the pen of the page.
+            const bool pad = std::string_view(piece) == "digit_draw_pad";
+            CHECK(page.dead == (pad ? std::set<std::string>{"Center", "Clear"} : std::set<std::string>{}));
+            CHECK(std::none_of(page.calls.begin(), page.calls.end(),
+                               [](const auto& call) { return call.label.find("Read-only") != std::string::npos; }));
+        }
+    }
+
+    // A press writes a state, and the piece of the app window acts on it.
+    const auto press = [&](const char* piece, const char* label) {
+        caliper_ui::UiVm vm;
+        REQUIRE(vm.load(read_text_file(std::filesystem::directory_iterator(folder / piece)->path() / "ui.luau")));
+        Page page;
+        page.press = label;
+        ++input.frame;
+        std::map<std::string, nlohmann::json> written;
+        for (const auto& write : vm.frame(input, page).state_writes) written[write.id] = write.value;
+        return written;
+    };
+    CHECK(press("digit_draw_pad", "5").at("stamp_digit") == 5);
+    CHECK(press("mnist_transform_probe", "Rescan").at("rescan_seq") == 1);
+    CHECK(press("spatial_robustness", ">").at("probe_digit") == 1);
+    input.app_evaluates = false;
+    CHECK(press("digit_draw_pad", "5").count("stamp_digit") == 0);
 }
 
 TEST_CASE("ui_piece: guard, a piece that does not read ctx.run_state is unaffected by it") {

@@ -1153,14 +1153,6 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     for (const fs::path& dir : piece_dirs) {
         CAPTURE(dir.string());
         const json r = check_piece_json(load_piece_json(dir), false, nullptr);
-        // pool_and_channel_detail 4 declares a tensor input, but it has no derive or draw half to read one, and
-        // piece.check refuses that manifest. The test states the refusal, thus a corrected version fails it here.
-        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "4") {
-            CHECK(r["ok"] == false);
-            REQUIRE(r["messages"].size() == 1);
-            CHECK(r["messages"][0]["where"] == "inputs[0].kind");
-            continue;
-        }
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
         CHECK_MESSAGE(r["messages"].empty(), r["messages"].dump());
     }

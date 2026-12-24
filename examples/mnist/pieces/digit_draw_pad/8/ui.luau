@@ -231,6 +231,7 @@ return {
     draw = function(ctx: UiContext): ()
         local pen: StrokeProps? = ctx.props and ctx.props.stroke
         local can_eval = ctx.can_evaluate and pen ~= nil
+        local read_only = not can_eval and not ctx.app_evaluates
         local held = not cursor.get().live
         if pen then
             if ctx.run ~= run or epoch ~= pen.epoch then
@@ -280,45 +281,54 @@ return {
         -- Reserve the original layout. Process the controls and ink before painting the result.
         local banner_x, banner_y = ui.cursor_pos()
         ui.dummy(w, banner_h)
-        if not can_eval and probs then ui.dummy(w, ui.text_line_height()) end
+        if read_only and probs then ui.dummy(w, ui.text_line_height()) end
         ui.spacing()
         local pad_x, pad_y = ui.cursor_pos()
         ui.dummy(pad_size, pad_size)
         ui.spacing()
-        local next_mode, mode_changed = ui.segmented("##tool", tool_mode, { "Draw", "Erase" })
-        if mode_changed then
-            tool_mode = next_mode
-        end
-        ui.same_line()
-        if ui.button("Clear") and can_eval then
-            clear_pixels()
-            finish_button("clear")
-        end
-        ui.same_line()
-        if ui.button("Center") and can_eval then
-            finish_button("center", true)
-        end
+        -- Only the window with the ink draws on the pad and edits it.
+        ui.disabled(not can_eval, function()
+            local next_mode, mode_changed = ui.segmented("##tool", tool_mode, { "Draw", "Erase" })
+            if mode_changed then
+                tool_mode = next_mode
+            end
+            ui.same_line()
+            if ui.button("Clear") and can_eval then
+                clear_pixels()
+                finish_button("clear")
+            end
+            ui.same_line()
+            if ui.button("Center") and can_eval then
+                finish_button("center", true)
+            end
 
-        local next_brush, brush_changed = ui.slider("Brush", brush_radius, 1.1, 3.2, { format = "%.2f px" })
-        if brush_changed then
-            brush_radius = next_brush
-        end
+            local next_brush, brush_changed = ui.slider("Brush", brush_radius, 1.1, 3.2, { format = "%.2f px" })
+            if brush_changed then
+                brush_radius = next_brush
+            end
+        end)
 
         ui.text_muted("Stamps")
         local single_row = (w >= 290)
         if single_row then
             ui.same_line()
         end
-        for d = 0, 9 do
-            if not single_row and d == 5 then
-                -- start second row cleanly aligned at left margin
-            elseif d > 0 then
-                ui.same_line(0, theme.space_1)
+        ui.disabled(read_only, function()
+            for d = 0, 9 do
+                if not single_row and d == 5 then
+                    -- start second row cleanly aligned at left margin
+                elseif d > 0 then
+                    ui.same_line(0, theme.space_1)
+                end
+                if ui.small_button(string.format("%d", d)) then
+                    if can_eval then
+                        stamp_ink(d)
+                    elseif ctx.app_evaluates then
+                        state.set("stamp_digit", d) -- the pad of the app window draws it
+                    end
+                end
             end
-            if ui.small_button(string.format("%d", d)) and can_eval then
-                stamp_ink(d)
-            end
-        end
+        end)
 
         local bars_x, bars_y = ui.cursor_pos()
         ui.set_cursor_pos(pad_x + pad_x_offset, pad_y)
@@ -422,7 +432,8 @@ return {
         canvas.line(mid - 6, mid, mid + 6, mid, mid_col, 1.0)
         canvas.line(mid, mid - 6, mid, mid + 6, mid_col, 1.0)
 
-        if lp.hovered or is_stroke then
+        -- The pen of the page does not draw in the app window, thus the page of the app window has no brush ring.
+        if lp.hovered and not ctx.app_evaluates or is_stroke then
             local br_px = brush_radius * cell_px
             local ring_col = if erase_now then theme.warning else theme.accent
             canvas.circle(lp.x, lp.y, br_px, theme.with_alpha(ring_col, 220), 1.4)
@@ -483,13 +494,13 @@ return {
             local digit_right = pct_right - canvas.text_size(pct_text, { mono = true, size = pct_size }) - 8
             canvas.text(digit_right, 23, digit_text, theme.accent, { mono = true, size = digit_size, align_x = 1.0, align_y = 0.5 })
             canvas.text(pct_right, 23, pct_text, theme.text, { mono = true, size = pct_size, align_x = 1.0, align_y = 0.5 })
-        elseif missing or can_eval then
+        elseif missing or not read_only then
             canvas.circle_filled(12, 23, 4.0, theme.status_wait)
             canvas.text(24, 23, if missing then NO_RESULT else "Awaiting eval", theme.secondary, { align_y = 0.5 })
         end
         if updating then canvas.rect_filled(1, banner_h - 3, w - 2, 2, theme.status_wait) end
         canvas.finish()
-        if not can_eval and probs then ui.text_muted(READ_ONLY) end
+        if read_only and probs then ui.text_muted(READ_ONLY) end
 
         ui.set_cursor_pos(bars_x, bars_y)
         ui.separator()
@@ -507,7 +518,7 @@ return {
             local digit_width = canvas.text_size("8", { size = theme.small_size })
             class_bars.draw(0, 0, w, bars_h, probs, { index_base = 0, pred_class = top_digit, orientation = "vertical", max_bars = 10, min_bar_width = digit_width + theme.space_1 })
             canvas.finish()
-        elseif not can_eval then
+        elseif read_only then
             ui.text_muted(READ_ONLY)
         elseif not missing then
             ui.progress_bar(0, "Waiting for probabilities")

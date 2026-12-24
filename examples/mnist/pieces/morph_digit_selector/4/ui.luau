@@ -188,8 +188,9 @@ return {
             end
         end
 
-        -- A read-only view cannot evaluate a new pair, so the controls that change the input are disabled.
-        local editable = ctx.can_evaluate
+        -- The controls that change the input are of use only while a window evaluates the new pair: this one, or the app
+        -- window for it. They are disabled in a read-only view.
+        local editable = ctx.can_evaluate or ctx.app_evaluates
 
         -- Section 1: Quick Pairs & Blend Mode
         ui.text_muted("Presets")

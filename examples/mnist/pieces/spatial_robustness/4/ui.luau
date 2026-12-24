@@ -615,9 +615,11 @@ return {
 		local dx_index, dy_index, angle_index_now = state_dx, state_dy, state_angle
 		local color_mode = state_typed.int("sr_color", 1, 1, #COLOR_ITEMS)
 
-		-- A control whose effect needs a new evaluation is disabled when the panel cannot evaluate.
+		-- A control whose effect needs a new evaluation is disabled when neither this window nor the app window for it
+		-- can evaluate.
 		local next_sel = sel
-		ui.disabled(not ctx.can_evaluate, function()
+		local evaluated = ctx.can_evaluate or ctx.app_evaluates
+		ui.disabled(not evaluated, function()
 			next_sel = ui.slider_int("Test Digit", sel, 0, MAX_DIGITS - 1)
 		end)
 		ui.row(function()
@@ -626,7 +628,7 @@ return {
 				state.set("sr_color", next_color)
 				color_mode = next_color
 			end
-			ui.disabled(not ctx.can_evaluate, function()
+			ui.disabled(not evaluated, function()
 				-- The previous and the next test digit, as the sketch's "< >" beside the slider.
 				if ui.small_button("<") then
 					next_sel = (sel - 1) % MAX_DIGITS
@@ -892,7 +894,7 @@ return {
 			end
 		end
 
-		if not ctx.can_evaluate then
+		if not evaluated then
 			-- The words that the old probe showed for a view that cannot evaluate the model, in place of a result
 			-- when there is none, and once as a small note beside a stored result.
 			canvas.text(if frame == nil then rx else rx + 170, top, "Read-only view: model evaluation is unavailable.", theme.secondary, true)
@@ -1089,7 +1091,10 @@ return {
 		-- The up-down shifts of this digit's volume that have their scores, for the progress here and in the
 		-- measures panel. A job only moves on to its next request, thus the count never moves back within one job.
 		local pending: Job? = job
-		local done = if pending ~= nil then CHUNKS[pending.chunk].first elseif frame ~= nil and frame.digit == sel then SHIFT_COUNT else 0
+		local done = if ctx.app_evaluates then state_typed.int("sr_land_done", 0)
+			elseif pending ~= nil then CHUNKS[pending.chunk].first
+			elseif frame ~= nil and frame.digit == sel then SHIFT_COUNT
+			else 0
 		if evaluates then
 			state.set("sr_land_done", done)
 			state.set("sr_land_total", SHIFT_COUNT)
@@ -1098,9 +1103,13 @@ return {
 		-- Until the first complete frame of this digit, the landscape area shows the standard progress bar with the
 		-- real fraction and one line with the counts. The canvas starts below the controls, thus its origin is the
 		-- height that the controls took.
-		if frame == nil and ctx.can_evaluate and map_shown then
+		if frame == nil and evaluated and map_shown then
 			local origin_y = panel_h - ah
 			ui.set_cursor_pos(map_x, origin_y + map_y)
+			if ctx.app_evaluates and done >= SHIFT_COUNT then
+				ui.text_muted("The app window shows this result.")
+				return
+			end
 			ui.set_next_width(map_w)
 			ui.progress_bar(done / SHIFT_COUNT)
 			ui.set_cursor_pos(map_x, origin_y + map_y + th + gap)

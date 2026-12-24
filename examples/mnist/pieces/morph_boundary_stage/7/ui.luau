@@ -1187,7 +1187,9 @@ return {
 			end
 			last_live_latest = live_cursor.latest
 		end
-		local can_send = evaluable and not detached and run_state ~= "none" and live_cursor.live
+		-- The conditions for a scan, in this window or in the app window that evaluates for it.
+		local scannable = not detached and run_state ~= "none" and live_cursor.live
+		local can_send = evaluable and scannable
 
 		if playing then
 			local target = if play_dir > 0 then 1 else 0
@@ -1411,7 +1413,11 @@ return {
 			playing = not playing
 		end
 		ui.same_line()
-		local status_txt = if not evaluable then "  Read-only view: model evaluation is unavailable."
+		-- The page of the app window shows the stored scan. Until it is the scan of the input on screen, the app window scans.
+		local app_scans = ctx.app_evaluates and scannable
+			and (recomputing_curve or #samples < 2 or shown_slot_a ~= slot_a or shown_slot_b ~= slot_b or shown_mode ~= mode)
+		local status_txt = if not (evaluable or ctx.app_evaluates) then "  Read-only view: model evaluation is unavailable."
+			elseif app_scans then "  Scanning..."
 			elseif not can_send then (if curve_exact then string.format("  Exact (%d evals) at step %d", #samples, curve_step)
 				elseif #samples >= 2 then string.format("  %d evals at step %d", #samples, curve_step)
 				else "")

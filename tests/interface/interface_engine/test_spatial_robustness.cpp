@@ -456,6 +456,21 @@ TEST_CASE("landscape: a panel that cannot evaluate sends nothing, shows no loadi
     CHECK(h.backend.shows("Digit 0  label 3"));
 }
 
+TEST_CASE("landscape: the page of the app window shows the progress of the scan there and names the window with the result") {
+    Harness h;
+    h.input.can_evaluate = false;
+    h.input.app_evaluates = true;
+    h.input.states["sr_land_done"] = 5;
+    h.frame();
+    CHECK_MESSAGE(h.backend.shows("Scanning 5 of 13 up-down shifts"), h.backend.all_texts());
+    h.input.states["sr_land_done"] = 13;
+    h.frame();
+    CHECK_MESSAGE(h.backend.shows("The app window shows this result."), h.backend.all_texts());
+    CHECK_FALSE(h.backend.shows("Read-only"));
+    CHECK(h.sent.empty());
+    CHECK(h.input.states["sr_land_done"] == 13);
+}
+
 TEST_CASE("landscape: a panel that cannot evaluate draws the stored volume of its source and notes that evaluation is unavailable") {
     Harness h;
     h.input.can_evaluate = false;

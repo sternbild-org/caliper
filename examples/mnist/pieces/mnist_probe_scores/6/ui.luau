@@ -473,7 +473,9 @@ return {
 		local same_digit = sr_digit == digit
 		local land_done = state_typed.int("sr_land_done", 0)
 		local land_total = state_typed.int("sr_land_total", 13)
-		local land_busy = ctx.can_evaluate and not detached and (not same_digit or (land_total > 0 and land_done < land_total))
+		-- The states of the landscape come from the window that evaluates: this one, or the app window for it.
+		local evaluated = ctx.can_evaluate or ctx.app_evaluates
+		local land_busy = evaluated and not detached and (not same_digit or (land_total > 0 and land_done < land_total))
 		local wrong = if has_scores then state_typed.int("sr_wrong", -1) else -1
 		local _, panel_h = ui.avail_size()
 		-- The layout of the sketch and the old panel: the probe line and the class bars at the top, then three groups
@@ -515,7 +517,7 @@ return {
 			end
 			if #p < 10 then
 				-- Before the first complete digit scores exist, show the initial scan progress bar.
-				if ctx.can_evaluate then
+				if evaluated then
 					progress(land_done, land_total, "up-down shifts")
 				end
 				return
@@ -618,6 +620,8 @@ return {
 					label_text = string.format("%s (%d/%d)", label_text, math.floor(building.done / 9), count)
 				end
 				ui.text_muted(label_text)
+			elseif ctx.app_evaluates then
+				ui.text_muted("The app window shows this result.")
 			elseif not ctx.can_evaluate then
 				ui.text_muted("Read-only view: model evaluation is unavailable.")
 			else

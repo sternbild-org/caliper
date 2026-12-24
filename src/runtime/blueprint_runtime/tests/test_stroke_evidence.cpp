@@ -137,6 +137,32 @@ TEST_CASE("Stroke Evidence requires the versioned group and all its activation b
     CHECK_FALSE(match(read_full(full('a', 0)), scores('e', 'a', 1, true)));
 }
 
+TEST_CASE("Stroke Evidence finds the bindings of each version that a saved workspace can pin") {
+    // A saved workspace keeps its pins, thus a version stays in this list when the example takes the next one.
+    const std::map<std::string, std::vector<std::uint32_t>> versions{
+        {"digit_draw_pad", {6, 8}}, {"stroke_evidence", {3, 5}}, {"conv_layer_maps", {4, 5}},
+        {"pool_and_channel_detail", {4, 6}}, {"dense_layer_response", {4, 6}}};
+    const auto example = instrument(true);
+    REQUIRE(example.programs.size() == versions.size());
+    for (std::size_t i = 0; i < example.programs.size(); ++i) {
+        const auto& piece = *example.programs[i].piece;
+        CAPTURE(piece.name);
+        const auto& accepted = versions.at(piece.name);
+        CHECK(accepted.back() == piece.version);
+        for (const auto version : accepted) {
+            CAPTURE(version);
+            auto saved = example;
+            saved.programs[i].piece->version = version;
+            const auto bindings = Bindings::from(saved);
+            REQUIRE(bindings);
+            CHECK(bindings->combined);
+        }
+        auto unknown = example;
+        unknown.programs[i].piece->version = accepted.back() + 1;
+        CHECK_FALSE(Bindings::from(unknown));
+    }
+}
+
 TEST_CASE("Live Stroke Evidence selects one complete publication or an older legacy pair") {
     auto bp = instrument(true);
     const auto group = Bindings::from(bp).value();

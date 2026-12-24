@@ -277,7 +277,8 @@ return {
         local size_now = state_typed.int("square_size", DEFAULT_SIZE, 1, 6)
         if not table.find(SIZES, size_now) then size_now = DEFAULT_SIZE end
         local target_state = state_typed.int("target_class", -1, -1, 9)
-        local frozen = not ctx.can_evaluate
+        -- Square and the target are states, thus they are of use also while the app window evaluates for this one.
+        local frozen = not (ctx.can_evaluate or ctx.app_evaluates)
         local held = not cursor.get().live
         local writable = not frozen and not held
         if target_run ~= ctx.run then

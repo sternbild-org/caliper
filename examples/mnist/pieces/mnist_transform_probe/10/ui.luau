@@ -44,7 +44,6 @@ local next_case, completed = 1, 0
 local scan_min_step = -1
 local scan_step_lo = math.huge
 local scan_step_hi = -1
-local rescan_seq = 0
 local last_scan_model_step = -1
 local last_latest = -1
 local last_run_state: string? = nil
@@ -505,6 +504,7 @@ return {
         local count = math.min(#bank * PAGE_DIGITS, #truth.values)
         if count < 1 then ui.text_muted("No probe digits.") return end
         local digit = state_typed.int("probe_digit", 0, 0, count - 1)
+        local rescan_seq = state_typed.int("rescan_seq", 0)
         local raw_index = state_typed.int("cover_index", 3, 0, #PRESETS)
         local fallback_size = if raw_index >= 1 and raw_index <= #PRESETS then PRESETS[raw_index] else 6
         local raw_w = state_typed.int("cover_width", fallback_size, 1, 27)
@@ -552,7 +552,10 @@ return {
 
             map_mode = ui.segmented("Map", map_mode, MAP_ITEMS)
             ui.same_line(0, theme.space_2)
-            if ui.small_button("Rescan") then rescan_seq += 1 end
+            if ui.small_button("Rescan") then
+                rescan_seq += 1
+                state.set("rescan_seq", rescan_seq)
+            end
             if map_mode == 1 then
                 ui.same_line(0, theme.space_3)
                 local rem_w = ui.avail_size()
@@ -569,6 +572,8 @@ return {
 
         local map_w, map_h = 29 - cover_w, 29 - cover_h
         local total = map_w * map_h
+        -- The scan of the app window, when it evaluates for this one: its count is a state, and only its own memory has the map.
+        local app_completed = if ctx.app_evaluates then state_typed.int("completed", 0) else nil
         local lo_x, hi_x = 0, 28 - cover_w
         local lo_y, hi_y = 0, 28 - cover_h
         local x = state_typed.int("probe_x", 11, lo_x, hi_x)
@@ -698,7 +703,12 @@ return {
             if shown == nil then
                 canvas.finish()
                 ui.same_line(0, gap)
-                ui.progress_bar(completed / total, string.format("%d / %d positions", completed, total))
+                local done = app_completed or completed
+                if app_completed and done >= total then
+                    ui.text_muted("The app window shows this result.")
+                else
+                    ui.progress_bar(done / total, string.format("%d / %d positions", done, total))
+                end
                 return
             end
 
@@ -784,15 +794,17 @@ return {
             if ui.text_width(line1) > mw then
                 line1 = "Zeiler & Fergus (2014), Captum Occlusion"
             end
-            local line2 = string.format("%d x %d px, %d / %d positions. Pause for a full scan.", cover_w, cover_h, completed, total)
+            local done = app_completed or completed
+            local line2 = string.format("%d x %d px, %d / %d positions. Pause for a full scan.", cover_w, cover_h, done, total)
             if ui.text_width(line2) > mw then
-                line2 = string.format("%d x %d px, %d / %d positions.", cover_w, cover_h, completed, total)
+                line2 = string.format("%d x %d px, %d / %d positions.", cover_w, cover_h, done, total)
             end
-            local line3 = if ctx.viewer_only
+            local read_only = ctx.viewer_only and not ctx.app_evaluates
+            local line3 = if read_only
                 then "Read-only view: model evaluation is unavailable."
                 else "Drag cover or corner, or select a map cell."
             if ui.text_width(line3) > mw then
-                line3 = if ctx.viewer_only then "Read-only view." else "Drag cover or select a map cell."
+                line3 = if read_only then "Read-only view." else "Drag cover or select a map cell."
             end
             ui.text_muted(line1)
             ui.text_muted(line2)
