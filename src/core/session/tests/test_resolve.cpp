@@ -832,7 +832,7 @@ const SlotData* slot_named(const PanelData& d, const std::string& name) {
 TEST_CASE("a live window ends at the step of the copy that its panel shows") {
     StoreOpen opened = LoaderStore::open(fresh_dir("resolve-live-window"));
     REQUIRE(opened.error.ok());
-    const blueprint::ParseResult parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+    const blueprint::ParseResult parsed = blueprint::parse_toml(std::string() + R"(caliper_blueprint = 4
 [[source]]
 id = "logits"
 catalog = "live:logits"
@@ -842,11 +842,7 @@ id = "trail"
 from = "logits"
   [[source.transform]]
   op = "window"
-[[panel]]
-id = "axes"
-primitive = "ui"
-bind = { logits = "logits", trail = "trail" }
-)");
+)" + panel_text("axes", "ui", "logits = \"logits\", trail = \"trail\""));
     REQUIRE(parsed.ok());
     StepHistory history;
     history.configure(parsed.blueprint);

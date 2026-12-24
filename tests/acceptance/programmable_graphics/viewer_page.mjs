@@ -778,7 +778,7 @@ async function main() {
         if (by === 'page') await pressTab(page, id);
         result = await readTab(page, id, verify);
         // The scripts of the pieces can write a state.
-        result.session = await verify(verifySession(id, true, ['instrument.open', 'state.set']));
+        result.session = await verify(verifySession(id, true, ['app.open_tab', 'state.set']));
         await page.screenshot({ path: path.join(captures, `browser-tab-${id}.png`), timeout: 0 });
         emit(result);
       }
@@ -820,7 +820,7 @@ async function main() {
             [1, 2].includes(s.page.panels?.replacement?.phase) && !document.querySelector('#drawing').inert;
         }, replacement, { timeout: 0 }));
         result.transition = await verify(checkDisplayTransition(page, sameDocument, instrument, replacement, 'instrument'));
-        result.session = await verify(verifySession(replacement, true, ['instrument.open']));
+        result.session = await verify(verifySession(replacement, true, ['app.open_tab']));
         if (captures) await page.screenshot({ path: path.join(captures, 'browser-instrument-replacement.png'), timeout: 0 });
         if (result.session.snapshots <= out.session.snapshots) {
           throw new Error('The pressed tab did not read another snapshot');
@@ -830,7 +830,7 @@ async function main() {
         const followed = (await verify(messages.next())).value;
         if (!followed) return;
         result.shown = await readTab(page, followed, verify);
-        result.session = await verify(verifySession(followed, true, ['instrument.open']));
+        result.session = await verify(verifySession(followed, true, ['app.open_tab']));
       }
     }
   } catch (e) {

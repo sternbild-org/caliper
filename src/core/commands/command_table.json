@@ -14259,7 +14259,7 @@
                 "type": "null"
               }
             ],
-            "description": "The step of the script's last report, which counts its caliper.step() calls, or null before the first. A running script does not report at each step. readout.step in the frame of page.snapshot holds the step that the bars of the app show."
+            "description": "The step of the script's last report, which is the step of its newest data at that time, or null before the first. A running script does not report at each step. readout.step in the frame of page.snapshot holds the step that the bars of the app show."
           },
           "steps_left": {
             "anyOf": [
@@ -23917,7 +23917,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The step the script applied it at, or null while it is pending."
+                  "description": "The first step whose data has the intervention, or null while it is pending."
                 },
                 "source_position": {
                   "description": "The one source position, or matching positions when absent.",

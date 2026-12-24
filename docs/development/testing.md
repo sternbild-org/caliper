@@ -282,7 +282,7 @@ The MNIST agent driver holds the model weights fixed for the three probe reads. 
 
 The `caliper_cli_tests` target checks instrument search, setup, demo management and command options. Process tests also use the app executable.
 
-The command suites have separate executables. The `builder_piece_layouts` suite checks library layouts with the blueprint parser and the program compiler. The `builder_command_server` suite links the command server and the Caliper MCP client. The `caliper_live_wire_tests` suite checks live programs with the hub.
+The command suites have separate executables. The `builder_piece_layouts` suite checks library layouts with the blueprint parser and the program compiler. The `builder_command_server` suite links the command server and the Caliper MCP client. The `caliper_live_wire_tests` suite checks live programs with the hub. The `caliper_shown_programs_tests` suite checks the programs of all instruments that the app window and a browser window show, with a link in place of the script.
 
 The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It checks source locations and the full set of lint warnings. The compiler requires an explicit provider for each session and blueprint check.
 

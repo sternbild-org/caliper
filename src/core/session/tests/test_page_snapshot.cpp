@@ -890,7 +890,7 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     CHECK(newer.frame->cursor.latest == 15);
     CHECK(newer.frame->readout->step == 15);
     CHECK(f.s->publish_frame()->page->readout->step == 15);
-    // The script counts a step before its data comes.
+    // The report of a step can come before its data.
     bar.step = 16;
     f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
     CHECK(page().frame->readout->step == 16);

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  columnSlot, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
+  blueprintPanel, columnSlot, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
   type Json, type MockApp,
 } from './blueprint-mock.js';
 import { onePixelPerUnit, sliderPlace } from './page-units.js';
@@ -930,9 +930,9 @@ test('each panel title shows the step of its data', async ({ page }, info) => {
     instrument: { title: 'Title Steps' },
     source: [{ id: 'scores', catalog: 'live:scores' }, { id: 'loss', catalog: 'live:loss' }],
     panel: [
-      { id: 'curve', primitive: 'series', title: 'Loss', bind: { x: 'loss.step', y: 'loss.value' } },
-      { id: 'evidence', primitive: 'ui', title: 'Evidence', bind: { values: 'scores' } },
-      { id: 'legend', primitive: 'ui', title: 'Evidence' },
+      blueprintPanel('curve', 'series', 'Loss', { bind: { x: 'loss.step', y: 'loss.value' } }),
+      blueprintPanel('evidence', 'ui', 'Evidence', { bind: { values: 'scores' } }),
+      blueprintPanel('legend', 'ui', 'Evidence'),
     ],
     layout: { split: 'vertical', children: ['curve', 'evidence', 'legend'] },
   };

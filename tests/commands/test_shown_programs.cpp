@@ -142,7 +142,7 @@ std::string shape(const std::string& id, const std::string& size, const std::str
 }
 std::string scene_instrument(const std::string& title, const std::string& programs) {
     return "caliper_blueprint = 4\n[instrument]\ntitle = \"" + title + "\"\n" + programs +
-           "[[panel]]\nid = \"world\"\nprimitive = \"scene\"\nbind = { scene = \"live:model\" }\n";
+           panel_text("world", "scene", "scene = \"live:model\"");
 }
 
 TensorData one_value(float value) {

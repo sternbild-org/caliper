@@ -611,7 +611,9 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
             if not np.array_equal(loss_steps, batch_steps) or not np.isfinite(loss_vals).all():
                 raise Fail(f"Class Separation final loss is incomplete: {loss_steps[:5]}..{loss_steps[-5:]}, {loss_vals[-5:]}")
             traj_steps = final_values["trajectory_x"][1]
-            if not np.array_equal(traj_steps, [0, 1, *range(2, 401, 2)]):
+            # The step of the early pause has a probe too when the pause came before the views of that step.
+            held = {history_step}.intersection(traj_steps.astype(int).tolist())
+            if not np.array_equal(traj_steps, sorted({0, 1, *range(2, 401, 2), *held})):
                 raise Fail(f"Class Separation final digit trace is incomplete: {traj_steps[:5]}..{traj_steps[-5:]}")
         elif spatial is not None:
             landscape = s.call("panel_data", {"panel": "landscape"})["data"]
@@ -924,7 +926,7 @@ def main(args) -> dict:
         def reopened_history():
             values = values_snapshot(s, "class_separation")
             steps = values["accuracy_x"][1]
-            return values if steps.size and int(steps[-1]) == history_step - 1 else None
+            return values if steps.size and int(steps[-1]) == history_step else None
         try:
             early_values["class_separation"] = s.until("reopened Class Separation reaches the pause", reopened_history, 45)
         except Fail as error:

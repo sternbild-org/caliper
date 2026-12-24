@@ -124,6 +124,7 @@ class ControlsPort:
         self._scheduled = False                   # the Python sender: a flush is on its way
         self._held = None                         # the CONTROLS that waits for data to go out
         self._data_fence = None
+        self.data_wait = False                    # the data of a held step goes out at any rate
         self._series_cutoff = None                # series append ends at the start of the checkpoint wait
         self._held_series = None
         self._held_notice = False
@@ -145,8 +146,8 @@ class ControlsPort:
             # Resume cancels the pending pause announcement, including its data hold.
             if state not in (_wire.RUN_PAUSED, _wire.RUN_FINISHED):
                 self._controls = publication
-                if self._held is not None and self.native:
-                    self.server.nio.reset_data_wait()
+                if self._held is not None:
+                    self._end_data_wait()
                 self._held = None
                 self._data_fence = None
                 self._held_series = None
@@ -478,8 +479,7 @@ class ControlsPort:
                 held, self._held = self._held, None
                 self._data_fence = None
                 self._held_series = None
-                if self.native:
-                    self.server.nio.reset_data_wait()
+                self._end_data_wait()
                 return held
             notice = not self._held_notice
             self._held_notice = True
@@ -504,6 +504,7 @@ class ControlsPort:
             for ln in list(p.links):
                 if ln.closed:
                     continue
+                ln.wake.set()                         # the writer may wait for the rate of a subscription
                 for n, sub in list(ln.subs.items()):
                     series = sub.series
                     end = 0
@@ -585,12 +586,18 @@ class ControlsPort:
                 # Gathered refs on another thread can only be moved by their owner.
                 cutoff = {st: st.accepted - (st.nref if st.thread != thread else 0)
                           for st in ring.series.values()}
+                self.data_wait = True
                 if self.native:
                     self.server.nio.begin_data_wait({st.name: end for st, end in cutoff.items()})
                 self._series_cutoff = cutoff
         # Close the old tick and queue this thread's gathered refs before held work
         # can append to the same series. The later wait checks the earlier copies.
         ring.flush(timeout=0)
+
+    def _end_data_wait(self) -> None:
+        self.data_wait = False
+        if self.native:
+            self.server.nio.reset_data_wait()
 
     def _before_wait(self) -> None:
         """On the training thread, before a pause waits and is announced: the

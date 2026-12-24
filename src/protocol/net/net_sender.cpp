@@ -497,6 +497,11 @@ void NetSender::capture_data_wait(const std::optional<std::map<std::string, uint
 void NetSender::begin_data_wait(const std::optional<std::map<std::string, uint64_t>>& series_ends) {
     std::lock_guard<std::mutex> g(mu_);
     capture_data_wait(series_ends);
+    wake_all();  // The loop can wait for the rate of a subscription.
+}
+
+uint64_t NetSender::due_ns(const Sub& s) const {
+    return data_wait_ || !s.last_sent_ns ? 0 : s.last_sent_ns + s.interval_ns;
 }
 
 bool NetSender::data_pending(bool ordered) {
@@ -948,7 +953,7 @@ int NetSender::next_timeout_ms() {
                 has = h != histories_.end() && s.next < h->second.total;
             }
             if (!has) continue;
-            const uint64_t due = s.last_sent_ns + s.interval_ns;
+            const uint64_t due = due_ns(s);
             wait = std::min(wait, due > now ? due - now : 0);
         }
     }
@@ -1659,7 +1664,7 @@ SharedBytes NetSender::next_data(Link& l, uint64_t now, bool final, bool& requir
         if (!s.series) continue;
         auto h = histories_.find(s.view);
         if (h == histories_.end() || s.next >= h->second.total) continue;
-        if (!final && s.last_sent_ns && now < s.last_sent_ns + s.interval_ns) continue;
+        if (!final && now < due_ns(s)) continue;
         const uint64_t start = std::max(s.next, h->second.first());
         const uint64_t stop = std::min<uint64_t>(h->second.total, start + CALIPER_NET_SERIES_MAX_VALUES);
         h->second.values(start, stop, &scratch_);
@@ -1687,7 +1692,7 @@ SharedBytes NetSender::next_data(Link& l, uint64_t now, bool final, bool& requir
         Sub* best = nullptr;
         for (auto& [n, s] : l.subs) {
             if (!s.snap) continue;
-            if (!final && s.last_sent_ns && now < s.last_sent_ns + s.interval_ns) continue;
+            if (!final && now < due_ns(s)) continue;
             if (!best || s.last_sent_ns < best->last_sent_ns) best = &s;
         }
         if (!best) return nullptr;

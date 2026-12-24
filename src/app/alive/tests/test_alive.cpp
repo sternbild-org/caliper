@@ -3067,32 +3067,26 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
     }
 }
 
+namespace {
+// An instrument with one plot of the live series `id`.
+void write_live_plot(const fs::path& workspace, const std::string& id) {
+    write_bytes(workspace / "instruments" / id / (id + ".caliper.toml"),
+                "[instrument]\nid = \"ai.caliperapp." + id + "\"\nname = \"" + id +
+                    "\"\nversion = \"0.1.0\"\nsummary = \"A plot.\"\nkind = \"blueprint\"\nblueprint = \"" + id +
+                    ".blueprint.toml\"\n");
+    write_bytes(workspace / "instruments" / id / (id + ".blueprint.toml"),
+                "caliper_blueprint = 4\n[instrument]\ntitle = \"" + id + "\"\n[[source]]\nid = \"values\"\ncatalog = \"live:" +
+                    id + "\"\nhistory = 64\n[[panel]]\nid = \"chart\"\nprimitive = \"series\"\nbind = { y = \"values\" }\n");
+}
+}  // namespace
+
 TEST_CASE("AliveHost: the status bar shows the step of the run and not the newest kept step") {
     // Digit Occlusion keeps steps 0 to 399 of a run that ends at step 400 (#421). A kept step can also be newer than
     // the step of the run bar in the same frame (#445).
     const fs::path tmp = fresh_test_dir("alive_final_step");
     write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Final Step\"\n");
-    write_bytes(tmp / "instruments/loss/loss.caliper.toml", R"toml([instrument]
-id = "ai.caliperapp.loss"
-name = "Loss"
-version = "0.1.0"
-summary = "A loss plot."
-kind = "blueprint"
-blueprint = "loss.blueprint.toml"
-)toml");
-    write_bytes(tmp / "instruments/loss/loss.blueprint.toml", R"toml(caliper_blueprint = 4
-[instrument]
-title = "Loss"
-[[source]]
-id = "loss"
-catalog = "live:loss"
-history = 64
-[[panel]]
-id = "chart"
-primitive = "series"
-bind = { y = "loss" }
-)toml");
-    auto opened = caliper_builder::Session::open(tmp.string(), {});
+    write_live_plot(tmp, "loss");
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), tmp.string(), {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     caliper_builder::CommandInvocation open;
     open.name = "instrument.open";
@@ -3115,7 +3109,7 @@ bind = { y = "loss" }
     turn(host, in);
     CHECK(host.heartbeat().step == 398);
 
-    // A script counts a step before the views of that step arrive.
+    // The report of a step can come before its data.
     in.live_step = 400;
     turn(host, in);
     CHECK(host.heartbeat().step == 400);
@@ -3135,16 +3129,8 @@ bind = { y = "loss" }
 TEST_CASE("AliveHost: the late panels of a browser page have the time of their data") {
     const fs::path tmp = fresh_test_dir("alive_late_pages");
     write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Late Pages\"\n");
-    for (const std::string id : {"loss", "accuracy"}) {
-        write_bytes(tmp / "instruments" / id / (id + ".caliper.toml"),
-                    "[instrument]\nid = \"ai.caliperapp." + id + "\"\nname = \"" + id +
-                        "\"\nversion = \"0.1.0\"\nsummary = \"A plot.\"\nkind = \"blueprint\"\nblueprint = \"" + id +
-                        ".blueprint.toml\"\n");
-        write_bytes(tmp / "instruments" / id / (id + ".blueprint.toml"),
-                    "caliper_blueprint = 4\n[instrument]\ntitle = \"" + id + "\"\n[[source]]\nid = \"values\"\ncatalog = \"live:" +
-                        id + "\"\nhistory = 64\n[[panel]]\nid = \"chart\"\nprimitive = \"series\"\nbind = { y = \"values\" }\n");
-    }
-    auto opened = caliper_builder::Session::open(tmp.string(), {});
+    for (const char* id : {"loss", "accuracy"}) write_live_plot(tmp, id);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), tmp.string(), {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     caliper_builder::CommandInvocation open;

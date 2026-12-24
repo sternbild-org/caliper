@@ -1,7 +1,7 @@
 // The bars of the page, against the facts of the app window that the snapshot gives.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  ORIGIN, TOKEN, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, type Json, type MockApp,
+  ORIGIN, TOKEN, blueprintPanel, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { shotPath } from '../../tests/support/browser/util.js';
 
@@ -11,8 +11,8 @@ const blueprint = {
   instrument: { title: 'Class Separation' },
   source: [{ id: 'loss', catalog: 'live:loss' }],
   panel: [
-    { id: 'first', primitive: 'series', title: 'First', bind: { y: 'loss' } },
-    { id: 'second', primitive: 'text', title: 'Second', options: { text: 'Two' } },
+    blueprintPanel('first', 'series', 'First', { bind: { y: 'loss' } }),
+    blueprintPanel('second', 'text', 'Second', { options: { text: 'Two' } }),
   ],
 };
 const loss = [{ source: 'live:loss', slot: 'y', state: 'ready', on_demand: false }];

@@ -45,6 +45,11 @@ export function tensorSlot(slot: string, binding: string, tensor: Json, override
     truncated: false, live_only: false, tensor, columns: [], values: null, ...overrides };
 }
 
+/** A panel of a blueprint. */
+export function blueprintPanel(id: string, kind: string, title: string, rest: Json = {}): Json {
+  return { id, primitive: kind, title, ...rest };
+}
+
 export function panelData(panel: string, primitive: string, slots: Json[] = [], overrides: Json = {}): Json {
   const sources = [...new Map(slots.map((slot) =>
     [slot.source, { source: slot.source, slot: slot.slot, state: 'ready', on_demand: false }])).values()];

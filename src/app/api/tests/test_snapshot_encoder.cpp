@@ -6,6 +6,7 @@
 #include "../../../../tests/support/test_temp.h"
 #include "app/api/api_server.h"
 #include "app/api/session_gateway.h"
+#include "runtime/interface_engine/luau_checks.h"
 
 #include <core/session/session.h>
 
@@ -84,7 +85,7 @@ json answer(PendingCommand& p) {
 
 TEST_CASE("page snapshots of two instruments in one browser session each answer their own request") {
     const std::string root = caliper_test::unique_temp_path("caliper-snapshot-encoder");
-    auto opened = caliper_builder::Session::open(root + "/workspace");
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), root + "/workspace");
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     caliper_builder::Session& session = *opened.session;
     const auto finish_reads = [&] {

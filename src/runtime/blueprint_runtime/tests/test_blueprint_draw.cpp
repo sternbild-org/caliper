@@ -554,28 +554,14 @@ TEST_CASE("blueprint panel title text leaves room for Remove panel") {
 
 TEST_CASE("the title of a UI panel states the step of the data that it shows in each state of the run and the cursor") {
     namespace cb = caliper_builder;
-    blueprint::Blueprint bp = blueprint_test::parse(R"(caliper_blueprint = 4
-[[source]]
-id = "scores"
-catalog = "live:scores"
-[[panel]]
-id = "strip"
-primitive = "ui"
-title = "Scores"
-bind = { values = "scores" }
-[[panel]]
-id = "tab"
-primitive = "ui"
-title = "Scores"
-bind = { values = "scores" }
-[[panel]]
-id = "other"
-primitive = "ui"
-title = "Other"
-[layout]
-split = "vertical"
-children = ["strip", { tabs = ["tab", "other"] }]
-)");
+    const auto panel = [](const std::string& id, const std::string& rest) {
+        return "[[panel]]\nid = \"" + id + "\"\nprimitive = \"ui\"\n" + rest;
+    };
+    const std::string scores = "title = \"Scores\"\nbind = { values = \"scores\" }\n";
+    blueprint::Blueprint bp = blueprint_test::parse(
+        "caliper_blueprint = 4\n[[source]]\nid = \"scores\"\ncatalog = \"live:scores\"\n" + panel("strip", scores) +
+        panel("tab", scores) + panel("other", "title = \"Other\"\n") +
+        "[layout]\nsplit = \"vertical\"\nchildren = [\"strip\", { tabs = [\"tab\", \"other\"] }]\n");
     blueprint::Piece piece;
     piece.name = "scores_piece";
     piece.version = 1;

@@ -25,10 +25,10 @@ clip_norm = caliper.param("clip_norm", 1.0, min=0.1, max=10.0)
 use_clip = caliper.param("clip_grads", False)
 ```
 
-Apply parameter values after `caliper.step(step_idx)` so every batch runs under one consistent configuration:
+Apply parameter values after `caliper.step()` so every batch runs under one consistent configuration:
 
 ```python
-caliper.step(step_idx)
+caliper.step()
 for group in optimizer.param_groups:
     group["lr"] = lr.value
 if use_clip.value:
@@ -60,9 +60,9 @@ At a checkpoint, the training thread applies pending parameters and updates inte
 
 ## Checkpoints and Pausing
 
-Call `caliper.step(step_idx)` once per batch on the training thread. A pause holds the run at a checkpoint. A step request sets the number of steps before the next pause. Another control request or the end of the run can interrupt that count. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
+Call `caliper.step()` once per batch on the training thread. A pause holds the run at a checkpoint, at the step of the data that the script sent before the call. A script that numbers its steps calls `caliper.step(step_idx)` at the start of the step, because the number names the step that begins. A step request sets the number of steps before the next pause. Another control request or the end of the run can interrupt that count. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
 
-`caliper.watch(model, optimizer)` calls `caliper.step()` before each optimizer step. If you use `caliper.watch(model, optimizer)`, omit the manual call to `caliper.step()`.
+`caliper.watch(model, optimizer)` runs the checkpoint before each optimizer step. If you use `caliper.watch(model, optimizer)`, omit the manual call to `caliper.step()`.
 
 A script can also pause itself at the next checkpoint, for example when the MNIST loss becomes non-finite:
 
