@@ -38,6 +38,7 @@
 #include <memory>
 #include <string>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -773,6 +774,29 @@ TEST_CASE("gfx/Metal layer: a write after a queued write lands last, while the q
             gfx->release(tex);
         }
     }
+}
+
+TEST_CASE("gfx/Metal layer: a backend destroyed without a wait keeps its objects until the GPU ends its last submit") {
+    caliper_host::HostRenderer* renderer = gfx_metal_renderer();
+    std::unique_ptr<Backend> gfx = metal_layer();
+    if (!gfx || renderer == nullptr) CALIPER_SKIP_NO_GPU("no Metal device");
+    // The event is signalled whatever happens, so that nothing stays held on the shared queue.
+    struct Gate {
+        id<MTLSharedEvent> event;
+        ~Gate() { event.signaledValue = 1; }
+    } gate{[(__bridge id<MTLDevice>)renderer->native_device() newSharedEvent]};
+    Buffer buf = gfx->create_buffer({256, kCopySrc | kCopyDst, false, "kept"});
+    Texture tex = gfx->create_texture({64, 1, Format::RGBA8Unorm, kSampled | kCopyDstTex, "kept"});
+    REQUIRE((buf && tex));
+    Frame f;
+    f.wait(ExternalSync{ExternalSync::Event, (__bridge void*)gate.event, 1});
+    f.copy_buffer_to_texture(buf, 0, 256, tex);
+    REQUIRE_MESSAGE(gfx->submit(std::move(f)) != 0, gfx->last_error());
+    const size_t before = metal_backends_reaping();
+    destroy_metal_backend_without_wait(std::move(gfx));   // returns while the submit waits for the event
+    CHECK(metal_backends_reaping() == before + 1);
+    gate.event.signaledValue = 1;
+    while (metal_backends_reaping() != before) std::this_thread::yield();
 }
 
 TEST_CASE("gfx/Metal layer: a queued texture write reads only the rows the caller gave") {

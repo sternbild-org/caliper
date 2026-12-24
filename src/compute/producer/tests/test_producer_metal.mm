@@ -69,8 +69,13 @@ static long g_fail_code = MTLCommandBufferErrorPageFault;   // the MTLCommandBuf
     const bool fail = g_fail_next > 0;
     if (fail) --g_fail_next;
     [(id<MTLCommandBuffer>)_target addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        block((id<MTLCommandBuffer>)[[CaliperCompletionView alloc] initWithTarget:done failed:fail]);
+        caliper_gfx::metal_tsan_acquire((__bridge void*)done);
+        id<MTLCommandBuffer> view = (id<MTLCommandBuffer>)[[CaliperCompletionView alloc] initWithTarget:done failed:fail];
+        // The block gets the view and not the target, thus the order goes on through the view.
+        caliper_gfx::metal_tsan_release((__bridge void*)view);
+        block(view);
     }];
+    caliper_gfx::metal_tsan_release((__bridge void*)_target);
 }
 @end
 

@@ -669,6 +669,7 @@ public:
         cap_->state.store(kCapCopying);
         std::shared_ptr<CaptureShared> cap = cap_;
         [frame_cmd_ addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+            caliper_gfx::metal_tsan_acquire((__bridge void*)cb);
             if (cb.status == MTLCommandBufferStatusCompleted) {
                 cap->state.store(kCapReady);
                 return;
@@ -677,6 +678,7 @@ public:
                            caliper_gfx::metal_command_buffer_failure((__bridge void*)cb);
             cap->state.store(kCapFailed);
         }];
+        caliper_gfx::metal_tsan_release((__bridge void*)frame_cmd_);
         return true;
     }
 
@@ -1041,6 +1043,7 @@ private:
         if (!stats_on_ || cb == nil) return;
         std::shared_ptr<GpuTimes> g = gpu_times_;
         [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+            caliper_gfx::metal_tsan_acquire((__bridge void*)done);
             const double ms = (done.GPUEndTime - done.GPUStartTime) * 1000.0;
             if (!(ms > 0.0)) return;   // unknown (0) or failed
             std::lock_guard<std::mutex> lk(g->mu);
@@ -1048,6 +1051,7 @@ private:
             std::vector<float>& run = gpu_series(g->run, kind);
             if (run.size() < kStatsRunCap) run.push_back((float)ms);
         }];
+        caliper_gfx::metal_tsan_release((__bridge void*)cb);
     }
     void stats_update(const char* path) {
         if (!stats_on_ || path == nullptr) return;
