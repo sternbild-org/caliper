@@ -178,6 +178,20 @@ def shown_result(frame):
     return identity, step
 
 
+def check_live_result(before, shown, revision, newest, live_revision):
+    """Return the newest step that the live pad has shown.
+
+    The app prepares the newest result after the return to live. Until each panel is ready, the pad
+    draws the live ink with the result of the frame before. A change shows the newest result.
+    """
+    identity, step = shown
+    if identity == before:
+        return newest
+    if step < newest or revision != live_revision:
+        raise ProofError("the return to live did not display the newest result of the live ink")
+    return step
+
+
 def expected_pointer(rect, fraction):
     return tuple(math.floor(rect[i] + rect[i + 2] * fraction[i] + 0.5) for i in range(2))
 

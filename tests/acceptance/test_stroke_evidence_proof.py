@@ -11,8 +11,8 @@ from unittest.mock import Mock, call
 from stroke_evidence_live_pen import STOCK_ARGS, WINDOW_SIZE, ui_script, wait_stock_run
 from stroke_evidence_proof import (
     DRAG_POINTS, DRAG_STEPS, LUT, RELEASE_POINT, SERIES, SLOTS, THEME, Marks, ProofError, centered_ink,
-    bar_pixels, check_display, check_lane, check_release_ink, expected_pointer, map_pixels, motion_pair,
-    pad_replay, stroke_events,
+    bar_pixels, check_display, check_lane, check_live_result, check_release_ink, expected_pointer, map_pixels,
+    motion_pair, pad_replay, stroke_events,
 )
 
 
@@ -239,6 +239,16 @@ class MotionProofTests(unittest.TestCase):
             pad_replay(frame, live)
         with self.assertRaisesRegex(ProofError, "cleared live pad"):
             pad_replay(display(1, 1, 0))
+
+    def test_the_return_to_live_keeps_one_result_until_the_newest_one_is_ready(self):
+        # The live ink has the revision 92, and its newest shown result is of step 77.
+        newest = 77
+        for shown, revision, expected in ((("held", 73), 91, 77), (("held", 73), 91, 77), (("next", 81), 92, 81)):
+            newest = check_live_result("held", shown, revision, newest, 92)
+            self.assertEqual(newest, expected)
+        for shown, revision in ((("held", 73), 91), (("older", 80), 92), (("other", 82), 91)):
+            with self.subTest(shown=shown), self.assertRaisesRegex(ProofError, "newest result of the live ink"):
+                check_live_result("next", shown, revision, newest, 92)
 
     def test_distinct_activations_can_quantize_to_the_same_colors(self):
         before = result_frame(5, 1, Readback(1), {})

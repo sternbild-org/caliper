@@ -19,8 +19,8 @@ import tempfile
 from platforms.desktop import NoGpu, check_gpu, check_renderer
 from stroke_evidence_proof import (
     DRAG_POINTS, DRAG_STEPS, RELEASE_POINT, ProofError, check_display,
-    check_input, check_lane, check_release_ink, has_tail_ink, motion_pair,
-    pad_replay, shown_result, stroke_events,
+    check_input, check_lane, check_live_result, check_release_ink, has_tail_ink,
+    motion_pair, pad_replay, shown_result, stroke_events,
 )
 
 
@@ -444,7 +444,7 @@ def verify(captures, trace, bounds, scrub):
         live_final = bounds["live"][-1]
         pad = live_pad
         previous = trace.rows["live"][-1]
-        live_step = shown_result(previous)[1]
+        shown, live_step = shown_result(previous)
         check_held_cursor([previous, *trace.rows["scrub"]])
         for frame in trace.rows["scrub"]:
             if frame["frame"] != previous["frame"] + 1:
@@ -468,9 +468,9 @@ def verify(captures, trace, bounds, scrub):
             request = training_requests[identity]
             request.setdefault("step", step)
             if not held:
-                if step < live_step or request["revision"] != live_final["revision"]:
-                    raise ProofError("the return to live did not display the newest result of the live ink")
-                live_step = step
+                live_step = check_live_result(shown, (identity, step), request["revision"],
+                                              live_step, live_final["revision"])
+            shown = identity
             check_display(image_for(captures, frame), frame, request, read, training_results, pad)
             if (frame is scrub[0] and not held) or (frame is scrub[1] and held):
                 raise ProofError("the control scrub did not display the requested pad")
