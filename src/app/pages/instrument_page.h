@@ -36,11 +36,6 @@ class PageCapture;
 // the instrument's data folder.
 CaliperHost instrument_host_proto();
 
-// The page bar of the instrument and live pages: a main menu bar one frame tall,
-// with the landing command bar's height. Call ImGui::EndMainMenuBar() when it
-// returns true.
-bool begin_page_bar();
-
 class JobsTray;
 
 class InstrumentPage {

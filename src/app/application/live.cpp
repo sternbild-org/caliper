@@ -3,7 +3,6 @@
 #include "app/application/application.h"
 #include "app/alive/alive_host.h"
 #include "app/builder/chat_pane.h"
-#include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stream_attach.h"
@@ -14,8 +13,8 @@
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/ui/sternbild_fonts.h"
-#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -361,63 +360,24 @@ void CaliperApp::draw_live_page() {
         if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
     }
 
-    // Page bar: Home, Detach, then the script, which names this page.
-    if (caliper_host::begin_page_bar()) {
-        if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) go_back = true;
-        if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home");
-        if (caliper_ui::pressed("page:detach", sternbild::key_button("", "Detach"))) detach = true;
-        if (blueprint_ui_) blueprint_ui_->remember_page_item("page:detach");
-
-        const bool show_chat = caliper_host::ChatPane::built();
+    // The page bar has the name of the script as its title.
+    caliper_ui::PageBarInput bar;
+    bar.leading = {{"page:home", "Home"}, {"page:detach", "Detach"}};
+    bar.title = live_script_;
 #if CALIPER_WITH_BUILDER && defined(__APPLE__)
-        const bool show_demo = can_open_live_mnist();
-#else
-        const bool show_demo = false;
+    if (can_open_live_mnist()) bar.actions.push_back({"live:mnist", "Open MNIST Demo"});
 #endif
-        const float gap = ImGui::GetStyle().ItemSpacing.x;
-        const float chat_width = show_chat ? caliper_host::ChatPane::toggle_width() + gap : 0.0f;
-        const float demo_width = show_demo ? sternbild::key_button_width("Open MNIST Demo") + gap : 0.0f;
-        const float script_width = ImGui::CalcTextSize(live_script_.c_str()).x + 3.0f * gap;
-        const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
-        const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + script_width > end;
-
-        const auto draw_actions = [&](bool in_popup) {
+    if (caliper_host::ChatPane::built()) bar.actions.push_back(chat_->bar_action());
+    if (blueprint_ui_) bar.drawn = [this](const std::string& name) { blueprint_ui_->remember_page_item(name); };
+    caliper_ui::BarItems items;
+    const std::string action = caliper_ui::draw_page_bar(bar, items).action;
+    if (action == "page:home") go_back = true;
+    if (action == "page:detach") detach = true;
+    if (action == "page:chat") chat_->toggle();
 #if CALIPER_WITH_BUILDER && defined(__APPLE__)
-            if (show_demo) {
-                if (!compact) ImGui::Separator();
-                if (caliper_ui::pressed("live:mnist", sternbild::word_button("Open MNIST Demo"))) {
-                    if (in_popup) ImGui::CloseCurrentPopup();
-                    save_prompt_.ask("open MNIST", [this, session = st.session] {
-                        pending_mnist_session_ = session;
-                    });
-                }
-                if (blueprint_ui_) blueprint_ui_->remember_page_item("live:mnist");
-            }
+    if (action == "live:mnist")
+        save_prompt_.ask("open MNIST", [this, session = st.session] { pending_mnist_session_ = session; });
 #endif
-            if (show_chat) {
-                if (!compact && end - chat_width > ImGui::GetCursorPosX())
-                    ImGui::SetCursorPosX(end - chat_width);
-                if (chat_->draw_toggle() && in_popup) ImGui::CloseCurrentPopup();
-                if (blueprint_ui_) blueprint_ui_->remember_page_item("page:chat");
-            }
-        };
-        if (compact && ImGui::GetCursorPosX() + chat_width + demo_width > end) {
-            if (caliper_ui::pressed("page:actions", sternbild::key_button("", "Actions"))) ImGui::OpenPopup("Live actions");
-            if (blueprint_ui_) blueprint_ui_->remember_page_item("page:actions");
-            if (ImGui::BeginPopup("Live actions")) {
-                draw_actions(true);
-                ImGui::EndPopup();
-            }
-        } else if (compact) {
-            draw_actions(false);
-        }
-        ImGui::Separator();
-        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-        ImGui::TextUnformatted(live_script_.c_str());
-        ImGui::PopStyleColor();
-        if (!compact) draw_actions(false);
-        ImGui::EndMainMenuBar();
-    }
 
     // The run bar (wire protocol 3.1) under the page bar, for a stream:
     // the run state, pause, resume and step, the script's parameters and

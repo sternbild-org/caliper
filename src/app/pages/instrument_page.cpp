@@ -2,7 +2,6 @@
 #include "app/pages/instrument_page.h"
 
 #include "app/pages/landing_screen.h"   // draw_host_status_items
-#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/instrument_host/host_services.h"
@@ -39,8 +38,6 @@ CaliperHost instrument_host_proto() {
     };
     return proto;
 }
-
-bool begin_page_bar() { return sternbild::page_bar_begin(); }
 
 InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instrument,
                                             const CaliperFrameInfo& fi,
