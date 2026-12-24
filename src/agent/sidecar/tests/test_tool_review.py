@@ -3,8 +3,8 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
+from caliper.agent._tool_review import ToolReview
 from caliper.agent.caliper_api import ToolOutput
-from caliper.agent.loop import ToolReview
 from caliper.agent.tools import Command
 
 

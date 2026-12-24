@@ -648,10 +648,10 @@ copies = [
 
 [entries."agent.denied"]
 summary = "The user or active permission mode denies a Caliper AI tool call."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_tool_review.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_DENIED\b' },
+    { file = "sdk/python/caliper/agent/_tool_review.py", pattern = '\bAGENT_DENIED\b' },
 ]
 
 [entries."agent.forbidden"]

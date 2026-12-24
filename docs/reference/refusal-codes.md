@@ -105,7 +105,7 @@ Codes under `agent.*` originate from `sdk/python/caliper/agent/loop.py`.
 | `agent.bad_request` | `sdk/python/caliper/agent/_provider_errors.py` | The upstream model provider rejects the request from Caliper AI with HTTP 400. |
 | `agent.bad_widget` | `sdk/python/caliper/agent/agent.py` | Caliper AI rejects an invalid or incomplete widget session descriptor. |
 | `agent.billing` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider refuses the Caliper AI request because of billing or quota limits. |
-| `agent.denied` | `sdk/python/caliper/agent/loop.py` | The user or active permission mode denies a Caliper AI tool call. |
+| `agent.denied` | `sdk/python/caliper/agent/_tool_review.py` | The user or active permission mode denies a Caliper AI tool call. |
 | `agent.forbidden` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider refuses the Caliper AI request with HTTP 403. |
 | `agent.internal` | `sdk/python/caliper/agent/_provider_errors.py` | Caliper AI encounters an unexpected internal error during turn execution. |
 | `agent.key_rejected` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider rejects the Caliper AI API key with HTTP 401. |
