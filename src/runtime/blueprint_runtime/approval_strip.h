@@ -45,7 +45,10 @@ struct ApprovalCard : caliper_builder::ApprovalCardText {
     caliper_builder::CommandInvocation invocation;   // the parked call, whose command a rule names
     std::string rule;                     // its rule key (permission_rule_key()): "run.set_param:lr"
     std::string error;                    // conflict, failed: the command's error code
+    std::string message;                  // conflict, failed: why, in the session's words
     double decided_at = 0.0;              // when the card learnt its outcome
+    // The approved command did not run. The card stays with the reason until the person's next press or the next card.
+    bool refused() const { return state == ApprovalState::conflict || state == ApprovalState::failed; }
 };
 
 // Wraps `text` into lines whose widths measured by `measure_width` fit within
@@ -67,6 +70,9 @@ public:
     // the rule is added for the card's own command, then the card is approved.
     virtual bool allow_always(const std::string& id, bool saved) = 0;
 
+    // Drops a refused card, whose reason the person has seen.
+    void close_refused(const std::string& id);
+
     // The waiting cards, oldest first, then the decided ones still kept.
     const std::vector<ApprovalCard>& cards() const { return cards_; }
     const ApprovalCard* find(const std::string& id) const;
@@ -75,6 +81,9 @@ public:
     const ApprovalCard* card_for_panel(const std::string& panel_id) const;
 
 protected:
+    // Takes a card that waits. The refused cards go, because the person has a new card to read.
+    void add(ApprovalCard card);
+
     std::vector<ApprovalCard> cards_;
 };
 
@@ -102,6 +111,7 @@ struct ApprovalCardShape {
     bool warnings = false;
     std::vector<std::string> warning_texts; // full warning lines for wrapped layout sizing
     bool decided = false;     // an outcome line and no buttons
+    std::string message;      // the reason under the outcome line of a refused card
     bool rules = false;       // a row of the two rule answers above the buttons
     std::string what_command; // the rule key a rule names, for the rule labels (permission_rule_key())
     bool details = false;     // full details popup button ("Details") when !review
@@ -124,7 +134,7 @@ struct ApprovalCardLayout {
     WidgetRect body;          // the compact diff, the loss or the outcome
     int diff_shown = 0;       // compact lines shown; the rest fold into "+N"
     bool diff_folded = false;
-    WidgetRect warnings;      // empty when none or no room
+    WidgetRect warnings;      // the warnings, or the reason of a refused card; empty when none or no room
     WidgetRect approve, deny, diff;   // the buttons; empty when decided (diff: Diff for review, Details for detail card)
     WidgetRect session, always;       // the rule answers, a row above; empty without rules
 };
@@ -193,6 +203,7 @@ public:
 
     // Once per frame, after the list took its cards: whether the strip is open.
     void frame(double now);
+    // A press of the person anywhere in the window closes the refused cards that the last draw showed.
     void draw();
     // Marks the panel that a waiting edit changes: the title its strip shows,
     // its rectangle and its title strip's height (0 for a tab).

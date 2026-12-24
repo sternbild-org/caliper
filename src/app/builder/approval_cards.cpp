@@ -163,7 +163,7 @@ void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
     cards_.erase(std::remove_if(cards_.begin(), cards_.end(),
                                 [&](const ApprovalCard& c) {
                                     return c.state != ApprovalState::waiting && c.state != ApprovalState::deciding &&
-                                           now - c.decided_at >= kKeepDecided;
+                                           !c.refused() && now - c.decided_at >= kKeepDecided;
                                 }),
                  cards_.end());
 }
@@ -175,7 +175,7 @@ void ApprovalCards::read_pending(ApprovalSource& s, double now) {
     for (const cb::PendingApproval& p : pending) {
         ids.insert(p.approval);
         if (find(p.approval)) continue;
-        cards_.push_back(s.card(p));
+        add(s.card(p));
         line(cards_.back(), "waiting");
         changed = true;
     }
@@ -311,6 +311,7 @@ void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
         // is no longer the one shown.
         c.state = r->error.code == caliper_codes::kHistoryConflict ? ApprovalState::conflict : ApprovalState::failed;
         c.error = r->error.code;
+        c.message = r->error.message;
         detail = r->error.code;
     }
     c.decided_at = now;

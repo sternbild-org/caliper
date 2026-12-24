@@ -370,12 +370,106 @@ TEST_CASE("approval cards: an edit that conflicts after the blueprint changed un
     CHECK(r.cards->approve(id));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(r.outcome(f).error.code == "history.conflict");
+    const CommandResult refusal = r.outcome(f);
+    CHECK(refusal.error.code == "history.conflict");
     CHECK(r.only().state == ApprovalState::conflict);
     CHECK(r.only().error == "history.conflict");
     CHECK(r.activity.back()[2] == "history.conflict");
     CHECK(std::string(approval_state_tag(ApprovalState::conflict)) == "CONFLICT");
-    r.frame(2.1);
+    // The card keeps the reason in the session's words, until the next card comes.
+    CHECK(r.only().refused());
+    CHECK_FALSE(r.only().message.empty());
+    CHECK(r.only().message == refusal.error.message);
+    r.frame(3600.0);
+    CHECK(r.only().id == id);
+    auto next = r.submit("panel.patch", y_log_patch(true));
+    r.frame();
+    CHECK(r.only().state == ApprovalState::waiting);
+    CHECK(r.only().id != id);
+}
+
+TEST_CASE("approval cards: the strip shows why an approved command did not run until the person's next press") {
+    Rig r("refusal-strip");
+    ImGuiContext* context = ImGui::CreateContext();
+    struct Guard {
+        ImGuiContext* c;
+        ~Guard() { ImGui::DestroyContext(c); }
+    } guard{context};
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.DisplaySize = ImVec2(420.0f, 900.0f);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    ApprovalStrip strip(*r.cards);
+    const auto draw = [&](double dt = 0.2) {
+        r.frame(dt);
+        strip.frame(r.now);
+        ImGui::NewFrame();
+        strip.draw();
+        ImGui::Render();
+        for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
+            if (tex->Status != ImTextureStatus_WantCreate && tex->Status != ImTextureStatus_WantUpdates) continue;
+            tex->SetTexID((ImTextureID)(intptr_t)1);
+            tex->SetStatus(ImTextureStatus_OK);
+        }
+    };
+    const auto press = [&](bool down) { io.AddMouseButtonEvent(ImGuiMouseButton_Left, down); };
+    const auto drawn = [] {
+        const ImGuiWindow* window = ImGui::FindWindowByName("##caliper_approvals");
+        return window && window->Active;
+    };
+    // The area with the reason, a child of the strip.
+    const auto reason = []() -> const ImGuiWindow* {
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (w->Active && std::string(w->Name).find("##approval.card.warnings") != std::string::npos) return w;
+        return nullptr;
+    };
+    io.AddMousePosEvent(20.0f, 20.0f);   // a press outside the strip counts too
+
+    auto call = r.submit("panel.patch", y_log_patch(false));
+    for (int i = 0; i < 6; ++i) draw();
+    REQUIRE(strip.shown_waiting() == 1);
+    ok(*r.s, "panel.patch", y_log_patch(false));   // the shown change no longer applies
+    REQUIRE(r.cards->approve(r.only().id));
+
+    // A press in the frame that brings the refusal does not close it, because the person has not seen it.
+    press(true);
+    draw();
+    REQUIRE(r.only().refused());
+    press(false);
+    draw(3600.0);
+    draw(3600.0);
+    REQUIRE(r.only().refused());
+    CHECK(drawn());
+    const ImGuiWindow* area = reason();
+    REQUIRE(area);
+    // The whole reason is on the card: more than one line at this width, and nothing to scroll.
+    const BlueprintLook look = house_blueprint_look();
+    const auto lines = wrap_card_text(r.only().message, area->Size.x, [&](const std::string& text) {
+        return card_text_extent(look.ui, look.small_size, text).x;
+    });
+    CHECK(lines.size() > 1);
+    CHECK(area->ContentSize.y == doctest::Approx(20.0f * (float)lines.size()));
+    CHECK(area->ScrollMax.y == 0.0f);
+
+    press(true);
+    draw();
+    CHECK(r.cards->cards().empty());
+    CHECK_FALSE(drawn());
+    press(false);
+    draw();
+
+    // An approved card has nothing to read. It goes as before, and a press does not close it earlier.
+    auto good = r.submit("panel.patch", y_log_patch(true));
+    for (int i = 0; i < 6; ++i) draw();
+    REQUIRE(r.cards->approve(r.only().id));
+    draw();
+    REQUIRE(r.only().state == ApprovalState::approved);
+    press(true);
+    draw();
+    CHECK(r.cards->cards().size() == 1);
+    press(false);
+    draw(ApprovalCards::kKeepDecided);
     CHECK(r.cards->cards().empty());
 }
 
@@ -728,6 +822,18 @@ TEST_CASE("approval cards: what collapses as the window shrinks, and the minimum
         CHECK(L.cards[0].deny.empty());
         CHECK(L.cards[0].diff.empty());
         CHECK(L.cards[0].body.h == m.line);
+        CHECK(L.cards[0].warnings.empty());
+        // A refused card: the whole reason under that line.
+        in.cards[0].message = "The Python interpreter or the script changed before launch. Review the run again.";
+        in.width = m.min_card;
+        const ApprovalStripLayout refused = layout_approval_strip(in, m, measure());
+        check_strip(refused, in, m);
+        CHECK(refused.cards[0].approve.empty());
+        CHECK(refused.cards[0].body.h == m.line);
+        const auto lines = wrap_card_text(in.cards[0].message, refused.cards[0].warnings.w,
+                                          [&](const std::string& text) { return measure()(text, WidgetFont::label); });
+        CHECK(lines.size() > 1);
+        CHECK(refused.cards[0].warnings.h == doctest::Approx(m.line * (float)lines.size()));
     }
     // No card, no strip.
     ApprovalLayoutInput none;
