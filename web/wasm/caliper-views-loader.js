@@ -20,15 +20,12 @@
 //                   // pieces, for a comparison; default globalThis.caliperViewsShapes, else 'pieces'
 //     feed,         // 'page': scene programs; 'ui': Luau UI piece; 'frames': wire v3 frames from the page (no WebSocket);
 //                   // 'session': the app's own runtime draws the instrument page from page.snapshot answers
-//     instrument,   // feed 'session': the saved instrument of the page's address; '' for a window of the person that has none
-//     window,       // feed 'session': the name in page.snapshot that makes the page a window of the person, with the tabs
-//                   // of the project; '' for a viewer link
-//     onPageSelect, // feed 'session': (instrument) => {}, the window of the person shows another instrument
+//     instrument,   // feed 'session': the saved instrument of the page's address; '' for the one open in the app
 //     onPageDraw,   // feed 'session': (covered, tabs) => {}, a draw reached the canvas; `tabs`: the tab row is above the cover
 //     onStopped,    // feed 'session': (message) => {}, the module's frame stopped with an error
 //     onPageCommand, // feed 'session': (ticket, name, argsJson, contextJson) => {}, a command of the person's
-//                   // control, which the page sends to the app; handle.pageReply(ticket, envelopeText, completed)
-//                   // gives back each answer
+//                   // tab or control, which the page sends to the app; given, the page is the person's own page,
+//                   // and handle.pageReply(ticket, envelopeText, completed) gives back each answer
 //     onFrame,      // feed 'frames': (bytes, handle) => {}, outgoing wire v3 frames from the viewer
 //     onUiState,    // feed 'ui': (id, value, panel) => {}, local state writes emitted by a UI piece
 //     onUiPick,     // feed 'ui': (pick, panel) => {}, local pick updates (object or null to clear) emitted by a UI piece
@@ -105,7 +102,7 @@ export function preloadCaliperViews(assetBase, assetQuery = '') {
 export async function mountCaliperViews(container, options = {}) {
   const { src = '', view = '', kind = '', height, header = true, assetBase, onSelect, onEvent, onInfo, onToggle, augment, onDataView,
           onFrame, onUiState, onUiPick, onUiCursor, onUiAudio, audio = false, compat = globalThis.caliperViewsCompat ?? false, feed = '', scene, assetQuery = '',
-          instrument = '', window: pageWindow = '', onStopped, onPageDraw, onPageCommand, onPageSelect } = options;
+          instrument = '', onStopped, onPageDraw, onPageCommand } = options;
   if (!container) throw new Error('caliper-views: no container element');
   if (!navigator.gpu) throw webGpuUnavailable('caliper-views: this browser has no WebGPU');
 
@@ -210,7 +207,7 @@ export async function mountCaliperViews(container, options = {}) {
   };
   const caliperConfig = { src, view, kind, header: header ? 'true' : 'false', compat: compat ? 'true' : 'false',
                           feed, scene: scene ? JSON.stringify(scene) : '', instrument,
-                          window: feed === 'session' ? pageWindow : '' };
+                          commands: feed === 'session' && typeof onPageCommand === 'function' ? 'true' : 'false' };
   if (audio === true) caliperConfig['audio'] = true;
   try {
     let failInstantiation;
@@ -230,9 +227,6 @@ export async function mountCaliperViews(container, options = {}) {
       onPageFailure,
       onPageDraw: (covered, tabs) => {
         if (!destroyed && readiness !== 'failed') onPageDraw?.(covered, tabs);
-      },
-      onPageSelect: (id) => {
-        if (!destroyed && readiness !== 'failed') onPageSelect?.(id);
       },
       onPageCommand: (ticket, name, argsJson, contextJson) => {
         if (!destroyed && readiness !== 'failed') onPageCommand?.(ticket, name, argsJson, contextJson);

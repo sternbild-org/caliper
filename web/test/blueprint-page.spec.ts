@@ -255,7 +255,7 @@ test.describe('WebGPU Instrument Page', () => {
           const args = req.postDataJSON() as Json;
           const headers = req.headers();
           app.requests.push({ name: 'page.snapshot', args, headers });
-          if (req.method() !== 'POST' || sessionRequests.length !== 1 || args.instrument !== instrument ||
+          if (req.method() !== 'POST' || sessionRequests.length !== 1 || args.instrument !== undefined ||
               headers.authorization !== `Bearer ${sessionToken}` || headers['x-caliper-origin'] !== 'ui') {
             return route.fulfill({ status: 401 });
           }

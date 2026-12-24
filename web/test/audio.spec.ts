@@ -271,7 +271,7 @@ async function mockAudioApp(
 
   const { person } = opts;
   await mockApp(page, { requests: [], session: Boolean(person), command: person?.command, snapshots: {
-    [opts.instrumentId]: async (args: Json) => {
+    [person ? '' : opts.instrumentId]: async (args: Json) => {
       await opts.beforeReply?.(args);
       const first = availableSteps[0];
       const latest = availableSteps[availableSteps.length - 1];

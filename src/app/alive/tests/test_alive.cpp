@@ -3297,7 +3297,7 @@ bind = { y = "loss" }
     fs::remove_all(tmp);
 }
 
-TEST_CASE("AliveHost: the late panels of each browser window have the time of their data") {
+TEST_CASE("AliveHost: the late panels of a browser page have the time of their data") {
     const fs::path tmp = fresh_test_dir("alive_late_pages");
     write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Late Pages\"\n");
     for (const std::string id : {"loss", "accuracy"}) {
@@ -3341,37 +3341,30 @@ TEST_CASE("AliveHost: the late panels of each browser window have the time of th
     turn(host, in);
     CHECK(host.panel_header_freshness("chart")->is_behind);
     CHECK(host.panel_header_freshness("chart")->step_text == "step 10");
-    CHECK(host.late_panels().empty());   // no browser window
+    CHECK(host.late_panels().empty());   // no browser page
 
-    session.keep_browser_windows("browser");
-    caliper_builder::CommandInvocation page;
-    page.name = "page.snapshot";
-    page.args = {{"window", "w1"}, {"instrument", "accuracy"}};
-    page.origin = caliper_builder::CommandOrigin::ui;
-    page.client = page.connection = "browser";
-    REQUIRE(session.invoke(page).ok);
-    REQUIRE(session.has_browser_window());
-    session.publish_frame();
+    in.browser_page = true;
     const auto before = std::chrono::steady_clock::now();
-    turn(host, in);   // The host knows the panels of a page after its first publication.
     turn(host, in);
-    REQUIRE(host.late_panels().count("accuracy") == 1);
-    const auto late = host.late_panels().at("accuracy").at("chart");
+    REQUIRE(host.late_panels().count("loss") == 1);
+    const auto late = host.late_panels().at("loss").at("chart");
     CHECK(late.step == 10);
     CHECK(late.arrived >= before - std::chrono::seconds(5));
     CHECK(late.arrived <= std::chrono::steady_clock::now() - std::chrono::seconds(5));
-    // The browser can show the instrument of the app window too.
-    CHECK(host.late_panels().at("loss").at("chart").step == 10);
     // The time of one arrival stays, thus the page gets no new frame while the data gets older.
     in.wall_now_ns += kNsPerSec;
     turn(host, in);
-    CHECK(host.late_panels().at("accuracy").at("chart").arrived == late.arrived);
+    CHECK(host.late_panels().at("loss").at("chart").arrived == late.arrived);
 
-    in.live_views[1] = ObservedLiveView{"accuracy", 2, 20, 0, std::nullopt};
+    // The page shows the instrument that the app window opens next.
+    open.args = {{"id", "accuracy"}};
+    REQUIRE(session.invoke(open).ok);
+    session.publish_frame();
+    turn(host, in);   // The host knows the panels of a page after its first publication.
     turn(host, in);
-    CHECK(host.late_panels().count("accuracy") == 0);
-    CHECK(host.late_panels().count("loss") == 1);
-    in.live_views[0] = ObservedLiveView{"loss", 2, 20, 0, std::nullopt};
+    CHECK(host.late_panels().count("loss") == 0);
+    CHECK(host.late_panels().at("accuracy").at("chart").step == 10);
+    in.live_views[1] = ObservedLiveView{"accuracy", 2, 20, 0, std::nullopt};
     turn(host, in);
     CHECK(host.late_panels().empty());
 

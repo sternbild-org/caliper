@@ -65,20 +65,18 @@ interface Loader {
   mountCaliperViews(container: HTMLElement, options: {
     feed: 'session';
     instrument: string;
-    window?: string;
     assetBase: string;
     assetQuery: string;
     audio?: boolean;
     onUiAudio?(panel: string, actionsJson: string): void;
     onStopped(message: string): void;
     onPageDraw(covered: boolean, tabs: boolean): void;
-    onPageSelect?(instrument: string): void;
     onPageCommand?(ticket: number, name: string, argsJson: string, contextJson: string): void;
   }): Promise<SessionHandle>;
 }
 
 const ENDED_DETAIL = 'This link or session has ended. Open the page again with Open in browser in Caliper App.';
-const NOT_OPEN_BANNER = 'The app does not have this instrument open. This page shows data when the app window or a browser page of the app shows the instrument.';
+const NOT_OPEN_BANNER = 'The app does not have this instrument open. It shows data when the instrument is open in the app.';
 const STOPPED_DETAIL = 'The browser stopped this page\'s drawing after a graphics error. Reload the page to draw it again.';
 
 export class BlueprintPage {
@@ -101,21 +99,21 @@ export class BlueprintPage {
   /** The last draw had the tabs of the project. */
   private tabs = false;
   private readonly connection: SessionConnection;
-  /** The name of this window in page.snapshot. The app shows an instrument while a window of the person asks for it. */
-  private readonly windowName = crypto.randomUUID();
-  /** Ends the request that waits when this window selects another instrument. */
-  private selection = new AbortController();
 
-  /** `instrument` is the one of the address. A window of the person selects another one with its tabs. */
+  /** `instrument` is the one of the address, for a viewer link. The page of the person shows the one of the app window. */
   constructor(private readonly parts: PageParts, private readonly base: URL, private readonly credentials: PageCredentials,
-              private instrument: string) {
+              private readonly instrument: string) {
     this.connection = new SessionConnection(base, credentials, () => this.reads.signal);
     parts.reload.addEventListener('click', () => { void this.reloadView(); });
   }
 
-  /** The person's own window, which has the tabs of the project. A viewer link shows one instrument and only reads. */
+  /** The page of the person, which has the tabs of the project. A viewer link shows one instrument and only reads. */
   private get person(): boolean {
     return this.credentials.origin === 'ui';
+  }
+
+  private get snapshotInstrument(): string {
+    return this.person ? '' : this.instrument;
   }
 
   start(): void {
@@ -180,29 +178,16 @@ export class BlueprintPage {
   }
 
   /** `args` is the JSON text of the arguments when the instrument build wrote it. */
-  private command(name: 'page.snapshot', args: string, signal: AbortSignal): Promise<Response>;
+  private command(name: 'page.snapshot', args: string): Promise<Response>;
   private command<N extends keyof Commands>(name: N, args: Commands[N]['args']): Promise<Response>;
-  private command<N extends keyof Commands>(name: N, args: Commands[N]['args'] | string, signal?: AbortSignal): Promise<Response> {
+  private command<N extends keyof Commands>(name: N, args: Commands[N]['args'] | string): Promise<Response> {
     const body = typeof args === 'string' ? args : JSON.stringify(args);
-    return this.connection.post(name, body, {}, signal);
+    return this.connection.post(name, body);
   }
 
   /**
-   * The module shows another instrument in this window: the person pressed its tab, or the window had none. The address
-   * keeps it for a copy of the page, and the request that waits belongs to the instrument before.
-   */
-  private select(instrument: string): void {
-    this.instrument = instrument;
-    const url = new URL(location.href);
-    url.searchParams.set('instrument', instrument);
-    history.replaceState(history.state, '', url);
-    this.selection.abort();
-    this.selection = new AbortController();
-  }
-
-  /**
-   * A command of the person's control in this window: the app's session runs it as it runs the same
-   * control's command in the app's window, and the control shows the answer (a refusal and its reason).
+   * A command of the person's tab or control in this page: the app's session runs it as it runs the command
+   * of the same control in the app's window, and the control shows the answer (a refusal and its reason).
    * Its effect comes back with the next page.snapshot.
    */
   private sendControlCommand(ticket: number, name: string, argsJson: string, contextJson: string): void {
@@ -292,22 +277,19 @@ export class BlueprintPage {
   }
 
   private async readSnapshot(): Promise<void> {
-    // Validate access before the loader fetches assets.
-    const signal = AbortSignal.any([this.reads.signal, this.selection.signal]);
-    const request: Commands['page.snapshot']['args'] = {
-      ...(this.instrument ? { instrument: this.instrument } : {}),
-      ...(this.person ? { window: this.windowName } : {}),
-    };
+    // Validate access before the loader fetches assets. The page of the person follows the app window.
+    const instrument = this.snapshotInstrument;
+    const request: Commands['page.snapshot']['args'] = instrument ? { instrument } : {};
     const body = this.handle?.snapshotRequest() ?? JSON.stringify(request);
     let response: Response;
     try {
       this.requests++;
-      response = await this.command('page.snapshot', body, signal);
+      response = await this.command('page.snapshot', body);
     } catch {
-      if (!signal.aborted) this.showOffline();
+      if (!this.reads.signal.aborted) this.showOffline();
       return;
     }
-    if (signal.aborted) return;
+    if (this.reads.signal.aborted) return;
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       if (this.hasDrawn && [404, 408, 409, 503, 504].includes(response.status)) this.showOffline();
@@ -323,10 +305,10 @@ export class BlueprintPage {
     try {
       text = await response.text();
     } catch {
-      if (!signal.aborted) this.showOffline();
+      if (!this.reads.signal.aborted) this.showOffline();
       return;
     }
-    if (signal.aborted) return;
+    if (this.reads.signal.aborted) return;
     let handle = this.handle;
     if (!handle) {
       handle = await this.mount();
@@ -416,17 +398,15 @@ export class BlueprintPage {
       const loader = await import(/* @vite-ignore */ assetBase + LOADER_FILE + assetQuery) as Loader;
       if (this.reads.signal.aborted) return null;
       const handle = await loader.mountCaliperViews(this.parts.drawing, {
-        feed: 'session', instrument: this.instrument, assetBase, assetQuery,
+        feed: 'session', instrument: this.snapshotInstrument, assetBase, assetQuery,
         ...(this.audioEnabled ? {
           audio: true,
           onUiAudio: (_panel: string, actionsJson: string) => this.applyAudioActions(actionsJson),
         } : {}),
         onStopped: (message) => this.showStopped(message),
         onPageDraw: (covered, tabs) => this.didDraw(covered, tabs),
-        // The person's own window sends the commands of its controls. A viewer's page only reads.
+        // The page of the person sends the commands of its tabs and controls. A viewer's page only reads.
         ...(this.person ? {
-          window: this.windowName,
-          onPageSelect: (instrument: string) => this.select(instrument),
           onPageCommand: (ticket: number, name: string, argsJson: string, contextJson: string) =>
             this.sendControlCommand(ticket, name, argsJson, contextJson),
         } : {}),

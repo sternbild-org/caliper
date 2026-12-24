@@ -1112,7 +1112,7 @@ void start() {
     g.programs = std::make_unique<caliper_web::WebPrograms>(g.device);
 
     if (g.cfg.session_feed) {
-        caliper_web::page_runtime_start(g.core, config_string("instrument"), config_string("window"));
+        caliper_web::page_runtime_start(g.core, config_string("instrument"), config_string("commands") == "true");
         g.ready = true;
         EM_ASM({
             var f = Module["onReady"];

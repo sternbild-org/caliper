@@ -1,6 +1,6 @@
 // page_runtime.cpp: the instrument page of Caliper Web (page_runtime.h). The app's BlueprintRuntime
-// draws the instrument of this window from the mirror of the app's session (blueprint_mirror.h), which the
-// snapshots of page.snapshot fill.
+// draws the instrument from the mirror of the app's session (blueprint_mirror.h), which the snapshots of
+// page.snapshot fill.
 #include "page_runtime.h"
 #include "web_input.h"
 #include "web_interface_engine.h"
@@ -12,7 +12,6 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/blueprint_runtime/view_header_format.h"
-#include "protocol/caliper_codes.gen.h"
 #include "runtime/draw/draw_runtime_impl.h"   // the parameter bytes of the last encoded frame
 #include "runtime/live/live_scene.h"
 #include "runtime/live/live_views_scene.h"
@@ -138,7 +137,7 @@ struct Page {
     Page(CaliperCore* host, std::string id, bool person_window)
         : core(host), instrument(std::move(id)), person(person_window), serial(++g_page_serial) {}
     CaliperCore* const core;
-    std::string instrument;   // the one that this window asks for; empty: a window of the person that has none yet
+    std::string instrument;   // of the link of a viewer; for the person, the one of the app window in the last answer
     const bool person;            // the person's own window: its host takes the run's commands
     const std::uint64_t serial;   // which page a command's answer belongs to
     caliper_host::BlueprintTextures textures;
@@ -178,7 +177,6 @@ std::unique_ptr<Page> g_replacement;
 // The project of the app, which only a window of the person gets. It stays while a page of another workspace loads.
 std::shared_ptr<const cb::PageProject> g_project;
 std::string g_project_version;
-std::string g_window;   // the name of this window in page.snapshot, only for a window of the person
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
 
@@ -194,13 +192,21 @@ struct SentCommand {
 std::map<int, SentCommand> g_sent;
 int g_last_ticket = 0;
 
-// Gives the person's control commands of the last draw to the page's host, in click order. The host
-// sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
-void send_commands(Page& p) {
+// Gives the person's control commands of the last draw to the page's host, in click order, and then the pressed tab. The
+// host sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
+void send_commands(Page& p, const std::string& pressed_tab) {
     const std::string& instrument = p.mirror.instrument();
-    for (cb::CommandInvocation& inv : p.runtime.take_control_commands()) {
-        // The app window can show another instrument, thus each command names the one of this window. A query with
-        // request_id reads the reply of an earlier run.eval and takes no other argument.
+    auto commands = p.runtime.take_control_commands();
+    if (!pressed_tab.empty()) {
+        // The app window opens it, and this page shows the instrument of the app window.
+        cb::CommandInvocation open;
+        open.name = "instrument.open";
+        open.args = {{"id", pressed_tab}};
+        commands.push_back(std::move(open));
+    }
+    for (cb::CommandInvocation& inv : commands) {
+        // The app window can change its instrument before the command arrives, thus each command names the one of its
+        // control. A query with request_id reads the reply of an earlier run.eval and takes no other argument.
         if (!instrument.empty() && cb::takes_instrument(inv.name) && !inv.args.contains("instrument") &&
             !inv.args.contains("request_id"))
             inv.args["instrument"] = instrument;
@@ -460,28 +466,9 @@ std::optional<caliper_alive::PanelHeaderFreshness> data_panel_step(std::string_v
     return caliper_alive::panel_step_title(*step, late_seconds);
 }
 
-// Shows another instrument in this window of the person. The present one stays below the cover until the app gives the
-// new one. The host keeps the choice in the address and ends the request that waits for the present one.
-void select_instrument(const std::string& id) {
-    g_replacement.reset();
-    g_page->instrument = id;
-    g_page->waiting = g_page->covered = true;
-    EM_ASM({
-        var f = Module["onPageSelect"];
-        if (f) f(UTF8ToString($0));
-    }, id.c_str());
-}
-
 bool has_tab(const std::string& instrument) {
     return g_project && std::any_of(g_project->tabs.begin(), g_project->tabs.end(),
                                     [&](const cb::PageTab& tab) { return tab.id == instrument; });
-}
-
-// The instrument for a window of the person that has none: the one of the app window if it has a tab, then the first
-// tab that opens. Empty when the project has none, or when the app did not give its project yet.
-std::string first_instrument(const std::string& app_window) {
-    if (!app_window.empty() && (!g_project || has_tab(app_window))) return app_window;
-    return g_project ? cb::first_available(g_project->tabs) : std::string();
 }
 
 // The run item of the status bar. The app window reads the run from its connection with the script, and the page reads
@@ -507,17 +494,17 @@ caliper_ui::StatusItem run_item(Page& p) {
     return item;
 }
 
-// The bars of the app window, for the controls and the facts that this window has. Returns a pressed tab.
+// The bars of the app window, for the controls and the facts that this page has. Returns a pressed tab.
 std::string draw_bars(Page& p) {
     using caliper_ui::StatusFact;
     auto& items = p.bar_items;
     items.clear();
     p.status_items.clear();
     const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
-    // After a tab press the window still has the page of the instrument before, below the cover.
+    // While the app window loads another instrument, the one before stays below the cover.
     const bool current = blueprint && (!p.person || p.mirror.instrument() == p.instrument);
     caliper_ui::PageBarInput bar;
-    // A window of the person waits for its project, because the title goes when the project has a tab for the instrument.
+    // The page of the person waits for the project, because the title goes when the project has a tab for the instrument.
     if (p.person ? g_project && !has_tab(p.instrument) : true) bar.title = page_title(p);
     caliper_ui::draw_page_bar(bar, items);
     std::string pressed;
@@ -553,15 +540,14 @@ std::string draw_bars(Page& p) {
 
 }  // namespace
 
-void page_runtime_start(CaliperCore* core, const std::string& instrument, const std::string& window) {
+void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person) {
     caliper_alive::set_panel_header_freshness_fn(&data_panel_step);
     g_submitted_cover = true;
     g_submitted_terminal = false;
     g_sent.clear();
     g_project.reset();
     g_project_version.clear();
-    g_window = window;
-    g_page = make_page(core, instrument, !window.empty());
+    g_page = make_page(core, instrument, person);
 }
 
 void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint64_t completed) {
@@ -603,7 +589,8 @@ std::string page_runtime_request() {
     if (!g_page) return "{}";
     const Page& p = drawing_page();
     json args = json::object();
-    if (!p.instrument.empty()) args["instrument"] = p.instrument;
+    // Without a name, the answer and each later one have the instrument of the app window.
+    if (!p.person) args["instrument"] = p.instrument;
     if (!p.waiting) {
         if (!p.mirror.blueprint_version().empty()) args["known_blueprint"] = p.mirror.blueprint_version();
         if (!p.mirror.frame_version().empty()) {
@@ -614,7 +601,6 @@ std::string page_runtime_request() {
             }
         }
     }
-    if (p.person) args["window"] = g_window;
     if (!g_project_version.empty()) args["known_tabs"] = g_project_version;
     if (!p.person && !p.drop_override) {
         if (const std::optional<std::int64_t> step = p.mirror.page_step()) args["cursor_step"] = *step;
@@ -643,14 +629,6 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         accepted.answer = string_field(err, "code");
         if (accepted.answer.empty()) accepted.answer = "error";
         ++accepted.refused;
-        if (accepted.person && accepted.answer == caliper_codes::kInstrumentNotFound) {
-            // The project has the instrument no more, or it never had it. The next answer gives this window another one.
-            g_replacement.reset();
-            accepted.instrument.clear();
-            accepted.waiting = accepted.covered = true;
-            accepted.answer = "pending";
-            return false;
-        }
         *why = accepted.answer;
         return false;
     }
@@ -666,25 +644,23 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         g_project_version = snapshot.tabs_version;
     }
     const auto* frame = snapshot.frame ? &*snapshot.frame : nullptr;
-    if (accepted.person && accepted.instrument.empty()) {
-        const std::string next = first_instrument(snapshot.instrument);
-        if (!next.empty()) select_instrument(next);
-        if (next.empty() || next != snapshot.instrument) {
+    if (accepted.person) {
+        accepted.instrument = snapshot.instrument;
+        // The app window has no instrument: it opens a project, or no instrument of the project opens.
+        if (!frame && snapshot.blueprint_version.empty() && snapshot.frame_version.empty()) {
+            g_replacement.reset();
             accepted.waiting = accepted.covered = true;
-            const bool none = next.empty() && g_project;
-            accepted.answer = !none ? "pending" : g_project->tabs.empty() ? "empty" : caliper_codes::kInstrumentNotFound;
+            const bool none = g_project && cb::first_available(g_project->tabs).empty();
+            accepted.answer = !none ? "pending" : g_project->tabs.empty() ? "empty" : "ok";
             return false;
         }
     }
     const bool starting = snapshot.displayed && frame && frame->load_state == "starting";
     const bool restart_failed = frame && frame->load_state == "restart_failed";
-    // No window shows the instrument any more, for example after the project opened again. The next request asks the app
-    // to show it.
-    const bool not_shown = accepted.person && !frame && snapshot.blueprint_version.empty() && snapshot.frame_version.empty();
     const bool old_run = !frame || (frame->run == accepted.mirror.history().run() &&
         (frame->workspace_generation.empty() || frame->workspace_generation == accepted.mirror.workspace_generation()));
-    if (not_shown || (accepted.mirror.blueprint() && (starting ||
-        (accepted.starting && old_run && !restart_failed && snapshot.displayed)))) {
+    if (accepted.mirror.blueprint() && (starting ||
+        (accepted.starting && old_run && !restart_failed && snapshot.displayed))) {
         g_replacement.reset();
         accepted.waiting = true;
         accepted.starting |= starting;
@@ -796,11 +772,10 @@ void page_runtime_draw() {
             // replaces, in the same words, over the panels' data as panel.data reads it. A panel without
             // data shows that page's state of such a panel, in its words, not a source's.
             caliper_host::LoadingRun loading_run(&p.mirror.run(),
-                caliper_host::LoadSurface{kInstrumentNotOpen, "shows data when the app window or a browser page of the app shows it",
+                caliper_host::LoadSurface{kInstrumentNotOpen, "shows data when it is open in the app",
                                           0, 0, false, true});
             ImRect shown = area;
-            const char* text = "The app does not have this instrument open. "
-                               "This page shows data when the app window or a browser page of the app shows the instrument.";
+            const char* text = "The app does not have this instrument open. It shows data when the instrument is open in the app.";
             const float h = ImGui::GetFrameHeight();
             ImDrawList* dl = ImGui::GetWindowDrawList();
             dl->AddRectFilled(area.Min, ImVec2(area.Max.x, area.Min.y + h), sternbild::col::plate);
@@ -842,7 +817,7 @@ void page_runtime_draw() {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
     if (p.person) {
-        send_commands(p);
+        send_commands(p, pressed);
     } else {
         // A read-only page owns its control values.
         for (const auto& command : p.runtime.take_control_commands())
@@ -854,7 +829,6 @@ void page_runtime_draw() {
     p.audio.pending.clear();
     p.draw_ms_sum += emscripten_get_now() - t0;
     ++p.frames;
-    if (!pressed.empty()) select_instrument(pressed);   // This can end the page that drew.
 }
 
 std::string page_runtime_stats() {

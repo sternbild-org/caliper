@@ -40,7 +40,7 @@ test.describe('Page Bars', () => {
     const answer = snapshot(instrument, blueprint, { ...project, allow_all: 'allow all for MCP clients', device: 'Apple M4 Max',
       link: { text: 'Mac · Metal · local', note: 'Apple M4 Max · Metal · local process', tone: 'ready' },
       agent: { text: 'Agent idle', tone: 'idle' }, frame: running });
-    const mock: MockApp = { session: true, snapshots: { [instrument]: answer }, requests: [] };
+    const mock: MockApp = { session: true, snapshots: { '': answer }, requests: [] };
     await mockApp(page, mock);
     await openBlueprint(page, instrument);
     const person = await drawn(page, 'f1');
@@ -66,7 +66,7 @@ test.describe('Page Bars', () => {
 
   test('a lock in the app window and a new project change the status bar', async ({ page }) => {
     let answer: Json = snapshot(instrument, blueprint, { ...project, frame: running });
-    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     await drawn(page, 'f1');
     // The layout belongs to the instrument, thus the page says that it is locked and has no control for it.
@@ -86,7 +86,7 @@ test.describe('Page Bars', () => {
     const at = (version: string, late: Json | null) => snapshot(instrument, blueprint, { ...project, frame_version: version,
       frame: { ...running, panels: [panelData('first', 'series', [tensorSlot('y', 'loss', f64([0.5, 0.25]))], { sources }), running.panels[1]], ...(late ? { late } : {}) } });
     let answer = at('current', null);
-    await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
+    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
     await openBlueprint(page, instrument);
     const title = async (version: string, late: Json | null) => {
       answer = at(version, late);
@@ -100,73 +100,58 @@ test.describe('Page Bars', () => {
     expect((await title('passed', { first: { step: 11, age_ms: 3_600_000 } })).equals(current)).toBe(true);
   });
 
-  test('a page without an instrument, and one whose instrument is gone, shows the one of the app window', async ({ page }) => {
-    const other = 'digit_occlusion';
+  test('the page has the instrument of the app window, and the address names no other one', async ({ page }) => {
+    const nothing = (fields: Json) => ({ id: 'api-1', ok: true, result:
+      { instrument: '', displayed: false, blueprint_version: '', frame_version: '', completed: 0, ...fields } });
     const tab = (id: string, fields: Json = {}) => ({ id, name: id, data_version: 1, ...fields });
-    const answer = (id: string, tabs: Json[]) => snapshot(id, blueprint, { ...project, tabs, frame: running });
-    const nothing = (fields: Json) => ({ id: 'api-1', ok: true, result:
-      { instrument: '', displayed: false, blueprint_version: '', frame_version: '', completed: 0, ...fields } });
-    const open = async (id: string | null, app: Json, tabs: Json[]) => {
-      const mock: MockApp = { session: true, requests: [],
-        snapshots: { '': app, [instrument]: answer(instrument, tabs), [other]: answer(other, tabs) } };
-      await page.unrouteAll();
-      await mockApp(page, mock);
-      await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}${id === null ? '' : `&instrument=${id}`}`);
-      return mock;
-    };
-    const selected = async () => [(await drawn(page, 'f1')).instrument, new URL(page.url()).searchParams.get('instrument')];
-
-    const both = [tab(instrument), tab(other)];
-    const first = await open(null, answer(other, both), both);
-    expect(await selected()).toEqual([other, other]);
-    expect(first.requests.some((r) => r.name === 'instrument.list')).toBe(false);
-    await open('gone', answer(other, both), both);
-    expect(await selected()).toEqual([other, other]);
-
-    // The app window shows an instrument without a tab, or none. The first tab that opens is next.
-    const refused = [tab(instrument, { refusal: 'The blueprint has an error.' }), tab(other)];
-    await open(null, answer('draft', refused), refused);
-    expect(await selected()).toEqual([other, other]);
-    await open(null, nothing({ ...project, tabs: refused }), refused);
-    expect(await selected()).toEqual([other, other]);
-
-    // No tab opens.
-    const none = refused.slice(0, 1);
-    await open('gone', nothing({ ...project, tabs: none }), none);
-    await expect(page.getByRole('heading', { name: 'Missing instrument' })).toBeVisible();
-    await expect(page.locator('#detail')).toHaveText('gone');
-  });
-
-  test('a project without instruments shows one notice, and its first instrument replaces it', async ({ page }, info) => {
-    const nothing = (fields: Json) => ({ id: 'api-1', ok: true, result:
-      { instrument: '', displayed: false, blueprint_version: '', frame_version: '', completed: 0, ...fields } });
-    // The page can ask before the app gives its project.
+    const tabs = [tab('digit_occlusion'), tab(instrument)];
+    // The page can ask before the app gives its project, and while the app opens it.
     let app: Json = nothing({});
     const mock: MockApp = { session: true, requests: [], snapshots: { '': () => app } };
     await mockApp(page, mock);
-    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=digit_occlusion`);
     await expect.poll(async () => (await pageState(page)).answer).toBe('pending');
+    app = nothing({ ...project, tabs });
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.bars['tab:digit_occlusion']);
+    expect((await pageState(page)).answer).toBe('pending');
     await expect(page.locator('#notice')).toBeHidden();
-    app = nothing({ tabs_version: 'none', workspace: 'digits', tabs: [] });
+    app = snapshot(instrument, blueprint, { ...project, tabs, frame: running });
+    expect((await drawn(page, 'f1')).instrument).toBe(instrument);
+    expect(mock.requests.some((r) => r.name === 'instrument.list')).toBe(false);
+
+    // No instrument of the project opens.
+    app = nothing({ ...project, tabs_version: 't2', tabs: [tab(instrument, { refusal: 'The blueprint has an error.' })] });
+    await expect(page.getByRole('heading', { name: 'No blueprint' })).toBeVisible();
+  });
+
+  test('a project without instruments shows one notice, and its first instrument replaces it', async ({ page }, info) => {
+    let app: Json = { id: 'api-1', ok: true, result: { instrument: '', displayed: false, blueprint_version: '', frame_version: '',
+      completed: 0, tabs_version: 'none', workspace: 'digits', tabs: [] } };
+    await mockApp(page, { session: true, requests: [], snapshots: { '': () => app } });
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
     await expect(page.getByRole('heading', { name: 'No instruments' })).toBeVisible();
     await expect(page.locator('#detail')).toHaveText('Caliper App has no instruments to show.');
     await expect(page.locator('#status')).toHaveText('connected');
     await page.screenshot({ path: shotPath(info, 'no-instruments') });
 
     app = snapshot(instrument, blueprint, { ...project, frame: running });
-    mock.snapshots[instrument] = app;
     expect((await drawn(page, 'f1')).instrument).toBe(instrument);
     await expect(page.locator('#notice')).toBeHidden();
   });
 
-  test('a command of a control names the instrument of this window, and the cover takes the clicks', async ({ page }) => {
+  test('a command of a control names its instrument, and the cover takes the clicks', async ({ page }) => {
     const other = 'digit_occlusion';
     const gain = { ...blueprint, control: [{ id: 'gain', kind: 'slider', title: 'Gain', bind: 'value', options: { min: 0, max: 1 } }] };
     const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion', data_version: 1 }];
     const answer = snapshot(instrument, gain, { ...project, tabs, frame: { ...running, controls: { gain: 0 } } });
-    const mock: MockApp = { session: true, requests: [],
-      snapshots: { [instrument]: answer, [other]: () => new Promise<Json>(() => {}) },
-      command: async () => ({ body: { id: 'api-2', ok: true, result: {} } }) };
+    const loading = snapshot(other, blueprint, { ...project, tabs, frame_version: 'f2',
+      frame: { ...running, panels: running.panels.slice(1) } });
+    let app: Json = answer;
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': () => app },
+      command: async (name, args) => {
+        if (name === 'instrument.open') app = args.id === other ? loading : answer;
+        return { body: { id: 'api-2', ok: true, result: {} } };
+      } };
     await mockApp(page, mock);
     await openBlueprint(page, instrument);
     const { bars, controls } = (await drawn(page, 'f1')).page;
@@ -175,7 +160,7 @@ test.describe('Page Bars', () => {
     await click(controls.gain.rect);
     expect((await sent).postDataJSON()).toMatchObject({ id: 'gain', instrument });
 
-    // The control stays below the cover until the other instrument is complete. The page handles the clicks in their order.
+    // The control stays below the cover until the other instrument is complete.
     await click(bars[`tab:${other}`]);
     await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.covered);
     await click(controls.gain.rect, 0.9);

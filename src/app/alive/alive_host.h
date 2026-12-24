@@ -118,6 +118,7 @@ struct AliveHostFrameInput : ShownFrameInput {
     std::vector<ObservedLiveView> live_views;
 
     std::vector<AliveTabSpec> tabs;   // of the project
+    bool browser_page = false;        // a page of the browser session can show what the app window shows
 };
 
 class AliveHost {

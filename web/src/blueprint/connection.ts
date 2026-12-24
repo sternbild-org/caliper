@@ -67,7 +67,7 @@ export class SessionConnection {
               private readonly signal: () => AbortSignal, private readonly send: typeof fetch = fetch.bind(globalThis)) {}
 
   /** One command, as the page reads with it. The caller reads the response. */
-  post(name: string, body: string, context: ControlContext = {}, signal = this.signal()): Promise<Response> {
+  post(name: string, body: string, context: ControlContext = {}): Promise<Response> {
     const headers: Record<string, string> = {
       'Authorization': `Bearer ${this.credentials.token}`,
       'Content-Type': 'application/json',
@@ -79,7 +79,7 @@ export class SessionConnection {
     if (context.control_attachment !== undefined)
       headers['X-Caliper-Control-Attachment'] = encodeURIComponent(context.control_attachment);
     return this.send(new URL(`/${HTTP_API_PREFIX}/commands/${name}`, this.base), {
-      method: 'POST', headers, body, cache: 'no-store', signal,
+      method: 'POST', headers, body, cache: 'no-store', signal: this.signal(),
     });
   }
 

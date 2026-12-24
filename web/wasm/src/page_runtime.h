@@ -1,5 +1,5 @@
 // page_runtime.h: the instrument page of Caliper Web (caliperConfig.feed "session"). The app's own
-// BlueprintRuntime (src/runtime/blueprint_runtime) draws the instrument that this window shows, over the
+// BlueprintRuntime (src/runtime/blueprint_runtime) draws the instrument that the page shows, over the
 // whole canvas, from the snapshots of the app's session that the page applies (the command
 // page.snapshot). The page draws nothing of its own in the instrument's area.
 #pragma once
@@ -10,13 +10,11 @@ struct CaliperCore;
 
 namespace caliper_web {
 
-// Starts the page without a blueprint, for the saved instrument `instrument` that the page's address
-// names; its scenes draw on the hosted core's renderer. `window` is the name of a window of the person in
-// page.snapshot, empty for a viewer link. A window of the person has the tabs of the project. It gives its
-// host each instrument that it selects (Module.onPageSelect), and without `instrument` it selects one from
-// the first answers. Its host also takes the commands of the controls (Module.onPageCommand) and gives back
-// each answer with page_runtime_reply().
-void page_runtime_start(CaliperCore* core, const std::string& instrument, const std::string& window);
+// Starts the page without a blueprint; its scenes draw on the hosted core's renderer. A viewer link shows the
+// saved instrument `instrument` that its address names. The page of the person (`person`) shows the instrument
+// of the app window and has the tabs of the project. Its host takes the commands of the tabs and the controls
+// (Module.onPageCommand) and gives back each answer with page_runtime_reply().
+void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person);
 bool page_runtime_active();
 bool page_runtime_feed_audio(const char* audio_json);
 // The arguments of the next page.snapshot, as JSON text.

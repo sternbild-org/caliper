@@ -1,9 +1,9 @@
 // Browser verifier for viewer_driver.py. The app serves the instrument page in Chromium.
 // In programs mode, verify the scene programs' draw state and compare the drawn panels with their backgrounds.
 // In not-open mode, read the banner and the state of every panel.
-// In session mode, sample a submitted canvas draw and select another tab of the page
-// on the same document. In run-again mode, follow the replacement run and then select each tab.
-// The driver sends the link, the tabs and the change on standard input.
+// In session mode, sample a submitted canvas draw, press another tab of the page and follow the tab
+// that the app window opens, on the same document. In run-again mode, follow the replacement run, and
+// then press or follow each tab. The driver sends the link, the tabs and the change on standard input.
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -242,23 +242,17 @@ async function pressTab(page, id) {
   await page.mouse.click(canvas.x + tab.x + tab.w / 2, canvas.y + tab.y + tab.h / 2);
 }
 
-// Selects each tab of the page, and gives the run and the kept steps that the page shows for each instrument.
-async function readTabs(page, ids, captures, verify) {
-  const tabs = {};
-  for (const id of ids) {
-    await pressTab(page, id);
-    const shown = await verify(page.waitForFunction((instrument) => {
-      const s = window.caliperBlueprint.debugState();
-      return s.page.instrument === instrument && s.displayed && s.answer === 'ok' && s.status === 'connected' &&
-        !s.page.covered && !s.page.snapshotPending && document.querySelector('#notice').hidden &&
-        { run: s.page.run, load: s.page.loadState, step: s.page.readout?.step, cursor: s.page.cursor,
-          address: new URLSearchParams(location.search).get('instrument') };
-    }, id, { timeout: 0 }));
-    tabs[id] = await shown.jsonValue();
-    await shown.dispose();
-    await page.screenshot({ path: path.join(captures, `browser-tab-${id}.png`), timeout: 0 });
-  }
-  return tabs;
+// Waits for an instrument, and gives the run and the kept steps that the page shows for it.
+async function readTab(page, id, verify) {
+  const shown = await verify(page.waitForFunction((instrument) => {
+    const s = window.caliperBlueprint.debugState();
+    return s.page.instrument === instrument && s.displayed && s.answer === 'ok' && s.status === 'connected' &&
+      !s.page.covered && !s.page.snapshotPending && document.querySelector('#notice').hidden &&
+      { run: s.page.run, load: s.page.loadState, step: s.page.readout?.step, cursor: s.page.cursor };
+  }, id, { timeout: 0 }));
+  const facts = await shown.jsonValue();
+  await shown.dispose();
+  return facts;
 }
 
 function watchSession(page) {
@@ -281,7 +275,7 @@ function watchSession(page) {
     if (path === '/v0/commands/page.snapshot' && response.status() === 200 &&
         request.headers()['x-caliper-origin'] === 'ui') snapshots++;
   });
-  // `writes`: the commands that the scripts of the instrument send. The page never opens an instrument in the app.
+  // `writes`: the other commands that this session can send.
   return async (instrument, displayed, writes = []) => {
     const facts = await page.evaluate(() => {
       const s = window.caliperBlueprint.debugState();
@@ -787,14 +781,17 @@ async function main() {
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
       emit(await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures));
-      const ids = JSON.parse((await verify(messages.next())).value);
-      result = { tabs: await readTabs(page, ids, captures, verify) };
-      const seen = await page.evaluate(() => window.caliperBlueprint.debugState().page.snapshots);
-      emit(result);
-      // The app window shows other instruments now. This window reads the app again and keeps its own instrument.
-      if ((await verify(messages.next())).value !== 'app window changed') throw new Error('The driver did not change the app window');
-      await verify(page.waitForFunction((count) => window.caliperBlueprint.debugState().page.snapshots > count, seen, { timeout: 0 }));
-      result = { session: await verify(verifySession(ids.at(-1), true, ['state.set'])) };
+      // Each message names an instrument and the window whose tab opens it. The other window follows.
+      for (let next = (await verify(messages.next())).value; next !== 'end'; next = (await verify(messages.next())).value) {
+        const { id, by } = JSON.parse(next);
+        if (by === 'page') await pressTab(page, id);
+        result = await readTab(page, id, verify);
+        // The scripts of the pieces can write a state.
+        result.session = await verify(verifySession(id, true, ['instrument.open', 'state.set']));
+        await page.screenshot({ path: path.join(captures, `browser-tab-${id}.png`), timeout: 0 });
+        emit(result);
+      }
+      result = {};
     } else if (mode === 'read-only') {
       result = await readOnlyPad(page, instrument, captures, writes, verify);
     } else if (mode === 'not-open') {
@@ -832,11 +829,17 @@ async function main() {
             [1, 2].includes(s.page.panels?.replacement?.phase) && !document.querySelector('#drawing').inert;
         }, replacement, { timeout: 0 }));
         result.transition = await verify(checkDisplayTransition(page, sameDocument, instrument, replacement, 'instrument'));
-        result.session = await verify(verifySession(replacement, true));
+        result.session = await verify(verifySession(replacement, true, ['instrument.open']));
         if (captures) await page.screenshot({ path: path.join(captures, 'browser-instrument-replacement.png'), timeout: 0 });
         if (result.session.snapshots <= out.session.snapshots) {
-          throw new Error('The selected tab did not read another snapshot');
+          throw new Error('The pressed tab did not read another snapshot');
         }
+        emit({ ...result, console: lines.slice(-20) });
+        result = { project, mode: 'app window' };
+        const followed = (await verify(messages.next())).value;
+        if (!followed) return;
+        result.shown = await readTab(page, followed, verify);
+        result.session = await verify(verifySession(followed, true, ['instrument.open']));
       }
     }
   } catch (e) {

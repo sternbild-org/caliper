@@ -1068,6 +1068,7 @@ void CaliperApp::sync_alive_host() {
             }
         }
     }
+    in.browser_page = !api_.browser_connection().empty();
     const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
     in.program_statuses = frame ? frame->graph->programs : program_host_.status();
     caliper_alive::alive_host().sync(in);

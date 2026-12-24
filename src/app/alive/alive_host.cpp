@@ -753,11 +753,11 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
     }
 
-    // What the browser pages show of a late source, for the panels of the last published frame. The app window evaluates
-    // its own panels in each draw.
+    // What the page of the browser session shows of a late source, for the panels of the last published frame. The app
+    // window evaluates its own panels in each draw.
     late_panels_.clear();
     std::map<std::string, LateSource> late;
-    if (in.session && in.session->has_browser_window())
+    if (in.browser_page)
         for (const BoundPanel& panel : bound_panels_) {
             const ViewFreshness vf = freshness_.evaluate(panel.key, wall_now, run_ctx_);
             if (!vf.is_behind || vf.step == kStampAbsent || vf.arrived_ns == kStampAbsent) continue;

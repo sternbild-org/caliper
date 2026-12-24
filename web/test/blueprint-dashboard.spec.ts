@@ -135,7 +135,7 @@ test('a saved dashboard distinguishes Not Open from an offline source', async ({
   await expect.poll(state).toBe('Instrument not open in the app');
   const before = await pageState(page);
   expect(before.notOpen).toBe(true);
-  expect(before.banner).toBe('The app does not have this instrument open. This page shows data when the app window or a browser page of the app shows the instrument.');
+  expect(before.banner).toBe('The app does not have this instrument open. It shows data when the instrument is open in the app.');
   const [left, top, width] = before.page.area;
   const bottom = before.page.panels.digits.rect.y;
   const right = left + width;
