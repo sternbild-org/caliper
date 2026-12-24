@@ -10,6 +10,7 @@
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/instrument_draw.h"
+#include "runtime/blueprint_runtime/view_header_format.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/draw/draw_runtime_impl.h"   // the parameter bytes of the last encoded frame
 #include "runtime/live/live_scene.h"
@@ -509,9 +510,19 @@ std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument
     return page;
 }
 
+// The step in the title of a data panel, for an attached run as in the app window. The app window reads it from its
+// freshness records, which also give the age of a late source. The page has no records, thus it reads the drawn data.
+std::optional<caliper_alive::PanelHeaderFreshness> data_panel_step(std::string_view panel) {
+    if (!g_page || !drawing_page().mirror.run().state().attached) return std::nullopt;
+    const auto step = drawing_page().runtime.data_step(std::string(panel));
+    if (!step) return std::nullopt;
+    return caliper_alive::PanelHeaderFreshness{"step " + std::to_string(*step), {}, false};
+}
+
 }  // namespace
 
 void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person) {
+    caliper_alive::set_panel_header_freshness_fn(&data_panel_step);
     g_submitted_cover = true;
     g_submitted_terminal = false;
     g_sent.clear();

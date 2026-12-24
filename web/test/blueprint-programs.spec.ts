@@ -5,11 +5,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
+  columnSlot, mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
   type Json, type MockApp,
 } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
-import { REPO } from '../../tests/support/browser/util.js';
+import { REPO, shotPath } from '../../tests/support/browser/util.js';
 
 const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
 const INSTRUMENT_ID = 'mnist_parity';
@@ -924,32 +924,37 @@ return { draw = draw }
   expect(pageErrors).toEqual([]);
 });
 
-test('the title of a UI panel shows the step of its data', async ({ page }) => {
+test('each panel title shows the step of its data', async ({ page }, info) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
   test.setTimeout(0);
   const instrument = 'title_steps';
   const blueprint: Json = {
     caliper_blueprint: 4,
     instrument: { title: 'Title Steps' },
-    source: [{ id: 'scores', catalog: 'live:scores' }],
+    source: [{ id: 'scores', catalog: 'live:scores' }, { id: 'loss', catalog: 'live:loss' }],
     panel: [
+      { id: 'curve', primitive: 'series', title: 'Loss', bind: { x: 'loss.step', y: 'loss.value' } },
       { id: 'evidence', primitive: 'ui', title: 'Evidence', bind: { values: 'scores' } },
       { id: 'legend', primitive: 'ui', title: 'Evidence' },
     ],
-    layout: { split: 'vertical', ratio: 0.5, children: ['evidence', 'legend'] },
+    layout: { split: 'vertical', children: ['curve', 'evidence', 'legend'] },
   };
   // The pieces draw the same pixels at each step, thus only a title can change.
   const piece = "--!strict\nreturn { draw = function(_ctx: UiContext): () ui.text('Scores') end }\n";
   attachUiPiece(blueprint, 'evidence', piece);
   attachUiPiece(blueprint, 'legend', piece);
+  const source = (id: string, slot: string, step?: number) =>
+    ({ source: `live:${id}`, slot, state: 'ready', on_demand: false, ...(step === undefined ? {} : { step }) });
   const at = (version: string, step?: number) => (args: Json) => unchangedParts(snapshot(instrument, blueprint, {
     frame_version: version,
     frame: {
-      run: 'run-1', cursor: { step: step ?? 0, first: 0, latest: step ?? 0, live: true, playing: false, speed: 1 },
+      run: 'run-1', run_state: { state: 'running', attached: true, control: false, params: [], actions: [] },
+      cursor: { step: step ?? 0, first: 0, latest: step ?? 0, live: true, playing: false, speed: 1 },
       panels: [
         // New data has a new generation. The page keeps the prepared panel of an equal one.
-        panelData('evidence', 'ui', [], { generation: step ?? 1, sources: [
-          { source: 'live:scores', slot: 'values', state: 'ready', on_demand: false, ...(step === undefined ? {} : { step }) }] }),
+        panelData('curve', 'series', [columnSlot('x', 'loss.step', 'BIGINT', [1, 2]), columnSlot('y', 'loss.value', 'DOUBLE', [2, 1])],
+          { generation: step ?? 1, sources: [source('loss', 'y', step)] }),
+        panelData('evidence', 'ui', [], { generation: step ?? 1, sources: [source('scores', 'values', step)] }),
         panelData('legend', 'ui'),
       ],
     },
@@ -966,7 +971,8 @@ test('the title of a UI panel shows the step of its data', async ({ page }) => {
       return (await page.screenshot({ clip: { x, y, width, height: state.panels[id].contentRect.y - y }, timeout: 0 })).toString('base64');
     };
     expect(state.uiPieces.evidence.shownStep).toBe(step);
-    return { evidence: await title('evidence'), legend: await title('legend') };
+    await page.screenshot({ path: shotPath(info, `title-steps-${version}`), timeout: 0 });
+    return { curve: await title('curve'), evidence: await title('evidence'), legend: await title('legend') };
   };
 
   // Data without a step states none, as the panel without data.
@@ -975,10 +981,12 @@ test('the title of a UI panel shows the step of its data', async ({ page }) => {
   reply = at('first', 12);
   const first = await drawn('first', 12);
   expect(first.evidence).not.toBe(none.evidence);
+  expect(first.curve).not.toBe(none.curve);
   expect(first.legend).toBe(none.legend);
   reply = at('second', 13);
   const second = await drawn('second', 13);
   expect(second.evidence).not.toBe(first.evidence);
+  expect(second.curve).not.toBe(first.curve);
   expect(second.legend).toBe(none.legend);
 });
 

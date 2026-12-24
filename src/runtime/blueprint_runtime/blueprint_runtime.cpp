@@ -4030,6 +4030,11 @@ const PreparedPanel* BlueprintRuntime::prepared(const std::string& panel_id) con
     return it == entries_.end() || it->second.stale ? nullptr : &it->second.view.data;
 }
 
+std::optional<std::int64_t> BlueprintRuntime::data_step(const std::string& panel_id) const {
+    const auto it = entries_.find(panel_id);
+    return it == entries_.end() || it->second.view.held_sources ? std::nullopt : it->second.view.source_gate.step;
+}
+
 const caliper_ui::UiPanelHost* BlueprintRuntime::ui_panel_host(const std::string& panel_id) const {
     const auto it = ui_states_->hosts.find(panel_id);
     return it == ui_states_->hosts.end() ? nullptr : it->second.get();
