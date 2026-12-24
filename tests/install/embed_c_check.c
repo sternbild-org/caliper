@@ -13,5 +13,12 @@
 #if (CALIPER_EMBED_VERSION >> 16) != CALIPER_EMBED_API_VERSION
 #error "the major of CALIPER_EMBED_VERSION is not CALIPER_EMBED_API_VERSION"
 #endif
+#if ((CALIPER_EMBED_VERSION >> 8) & 0xff) != CALIPER_EMBED_VERSION_MINOR
+#error "the minor of CALIPER_EMBED_VERSION is not CALIPER_EMBED_VERSION_MINOR"
+#endif
 
 uint32_t caliper_embed_c_check_version(void) { return caliper_embed_api_version(); }
+
+void caliper_embed_c_check_set_error(CaliperCore* core, const char* message) {
+    caliper_core_set_error(core, message);
+}
