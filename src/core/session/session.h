@@ -445,9 +445,9 @@ public:
     // the four commands answer command.not_available.
     void set_chat_control(ChatControl* control);
 
-    // The hosts of the open blueprint's GPU programs (in the attached script) and
-    // pieces' draw halves (in the viewer), which program.status reads and which the
-    // session reconciles with the open blueprint after each change of it
+    // The hosts of the shown instruments' GPU programs (in the attached script) and of the
+    // draw halves of the open blueprint's pieces (in the viewer), which program.status reads.
+    // The session gives the shown instruments to the program host after each change of them
     // (program_host.h, design/gpu-programs.md). The app gives its own and takes
     // them back with null before it destroys them; without them program.status
     // reports host none.

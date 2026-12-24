@@ -12,8 +12,8 @@
 // the tests drive it through a fake ProgramLink.
 //
 // AppProgramHost (only with CALIPER_WITH_BUILDER) is the builder session's
-// ProgramHost over a ProgramSync: reconcile() makes the wanted programs from
-// the open blueprint, status() gives the status items of program.status, and pump()
+// ProgramHost over a ProgramSync: show() makes the wanted programs from the
+// instruments that a window shows, status() gives the status items of program.status, and pump()
 // runs the sync once per frame and pushes the program events.
 //
 // An instance of a piece (design/programmable-graphics.md, Program
@@ -129,6 +129,20 @@ struct ProgramRecord {
     std::string warning_code;          // the active warning while running (e.g. program.over_budget)
     std::string warning_message;
     uint32_t warning_line = 0, warning_column = 0;
+
+    // The app refuses the program itself, with the reason in `want`: nothing of the script applies.
+    void refuse() {
+        const bool review = want.refused_code == kNeedsReview;
+        host = "none";
+        item = caliper_net::Json();
+        state = review ? "review" : "refused";
+        error_code = review ? std::string() : want.refused_code;
+        error_message = review ? std::string() : want.refused_message;
+        line = column = 0;
+        warning_code.clear();
+        warning_message.clear();
+        warning_line = warning_column = 0;
+    }
 };
 
 // A change of a program that its `program` event reports.
@@ -266,16 +280,7 @@ inline void ProgramSync::want(std::vector<WantedProgram> programs) {
             if (e.rec.host == "script" || !e.sent_sha.empty() || was_out[i]) removing_.push_back(e.rec.want.id);
             e.sent_sha.clear();
             e.pending = 0;
-            e.rec.host = "none";
-            e.rec.item = caliper_net::Json();
-            const bool review = e.rec.want.refused_code == kNeedsReview;
-            e.rec.state = review ? "review" : "refused";
-            e.rec.error_code = review ? std::string() : e.rec.want.refused_code;
-            e.rec.error_message = review ? std::string() : e.rec.want.refused_message;
-            e.rec.line = e.rec.column = 0;
-            e.rec.warning_code.clear();
-            e.rec.warning_message.clear();
-            e.rec.warning_line = e.rec.warning_column = 0;
+            e.rec.refuse();
             note_change(e);
         }
     }
@@ -586,8 +591,7 @@ inline std::vector<ProgramChange> ProgramSync::take_changes() {
 
 #if defined(CALIPER_WITH_BUILDER) && CALIPER_WITH_BUILDER
 // ---- the builder session's ProgramHost (the caliper executable only) --------------------------
-#include "protocol/base/sha256.h"
-
+#include <core/commands/sha256.h>
 #include <core/operators/operators.h>
 #include <compute/programs/pieces.h>
 #include <compute/programs/sandbox.h>
@@ -609,42 +613,54 @@ inline std::vector<ProgramChange> ProgramSync::take_changes() {
 
 namespace caliper_live {
 
+// The ID in the script of a program that is different from the one that has its blueprint ID there: the ID, a
+// hyphen and 12 hex digits of the SHA-256 of the instrument and the ID. An operator has them in its source,
+// operator.<source>-<digits>.0. A longer ID loses its end, because the script takes 55 bytes. The digits still
+// name the complete ID. The same program of an instrument thus has the same second ID each time.
+inline std::string second_program_id(const std::string& instrument, const std::string& id) {
+    const std::string pair = instrument + "\n" + id;
+    const std::string digits = "-" + caliper_builder::command_sha256_hex(pair).substr(0, 12);
+    const std::size_t end = id.rfind("operator.", 0) == 0 ? id.rfind('.') : id.size();
+    const std::string tail = digits + id.substr(end);
+    return id.substr(0, std::min<std::size_t>(end, CALIPER_NET_PROGRAM_ID_MAX - tail.size())) + tail;
+}
+
 class AppProgramHost final : public caliper_builder::ProgramHost {
 public:
-    // The programs of `blueprint`, each with its declaration, its target scene and
+    // The programs of the shown instruments, each with its declaration, its target scene and
     // its hash, and the program of each operator that runs in the script
-    // (design/instrument-interface.md, Operator Programs); the next pump()
+    // (design/instrument-interface.md, Operator Programs). The next pump()
     // sends what differs. Frame thread.
-    void reconcile(const caliper_builder::blueprint::Blueprint& blueprint) override {
-        active_blueprint_ = blueprint;
-        blueprint_ = blueprint;
-        for (const auto& program : capture_blueprint_.programs)
-            if (std::none_of(blueprint_.programs.begin(), blueprint_.programs.end(),
-                             [&](const auto& active) { return active.id == program.id; }))
-                blueprint_.programs.push_back(program);
-        for (const auto& panel : capture_blueprint_.panels)
-            if (!blueprint_.find_panel(panel.id)) blueprint_.panels.push_back(panel);
-        for (const auto& piece : capture_blueprint_.pieces)
-            if (std::none_of(blueprint_.pieces.begin(), blueprint_.pieces.end(),
-                             [&](const auto& active) { return active.name == piece.name && active.version == piece.version; }))
-                blueprint_.pieces.push_back(piece);
-        operators_.clear();
-        for (const auto& source : blueprint_.sources)
-            if (caliper_builder::operator_runs_in_script(blueprint_, source, 0)) {
-                Operator op;
-                op.source = source;
-                op.source.catalog = root_catalog(blueprint_, source);
-                operators_.push_back(std::move(op));
-            }
+    caliper_builder::ScriptProgramIds show(std::vector<caliper_builder::HostedInstrument> shown) override {
+        // An empty list ends the project, and the next one starts with all IDs.
+        if (shown.empty()) owners_.clear();
+        const std::string window = shown.empty() ? std::string() : shown.front().part;
+        // An instrument keeps its place while a window shows it. The first ones get the places in the script.
+        const auto place = [this](const caliper_builder::HostedInstrument& h) {
+            return std::find_if(instruments_.begin(), instruments_.end(), [&](const auto& old) { return old.part == h.part; });
+        };
+        std::stable_sort(shown.begin(), shown.end(), [&](const auto& a, const auto& b) { return place(a) < place(b); });
+        instruments_ = std::move(shown);
+        find_operators();
+        {
+            std::lock_guard<std::mutex> lock(placed_mutex_);
+            window_ = window;
+        }
         rebuild();
+        caliper_builder::ScriptProgramIds out;
+        for (const auto& instrument : instruments_)
+            for (const auto& [program, script_id] : names_)
+                if (program.first == instrument.part && program.second != script_id)
+                    out[instrument.instrument][program.second] = script_id;
+        return out;
     }
 
     // Companion instruments share one live capture. Their compute programs
     // stay installed before and after the person opens each view.
     void set_capture_blueprint(const caliper_builder::blueprint::Blueprint& blueprint) {
-        capture_blueprint_ = blueprint;
-        const auto active = active_blueprint_;
-        reconcile(active);
+        capture_ = {kCapturePart, std::string(), blueprint, nullptr};
+        find_operators();
+        rebuild();
     }
 
     // How many values of a reference the declared range of their param refused.
@@ -704,41 +720,56 @@ public:
 
     std::set<std::string> stopped_programs() const { return sync_.stopped_programs(); }
 
-    std::vector<caliper_builder::ProgramStatus> status() const override {
+    std::vector<caliper_builder::ProgramStatus> status(const std::string& part) const override {
+        const std::vector<ProgramRecord> records = sync_.records();
+        std::lock_guard<std::mutex> lock(placed_mutex_);
         std::vector<caliper_builder::ProgramStatus> out;
-        for (const ProgramRecord& r : sync_.records()) out.push_back(to_status(r));
+        if (const auto own = placed_.find(part); own != placed_.end())
+            for (const Placed& p : own->second)
+                for (const ProgramRecord& r : records)
+                    if (r.want.id == p.script_id) out.push_back(status_of(r, p));
         return out;
+    }
+    std::vector<caliper_builder::ProgramStatus> status() const override {
+        std::string window;
+        {
+            std::lock_guard<std::mutex> lock(placed_mutex_);
+            window = window_;
+        }
+        return status(window);
     }
 
     // What a reference reads now (ValueStore::value() in the app).
     using Evaluate = std::function<nlohmann::json(const caliper_builder::blueprint::Reference&)>;
 
-    // Evaluates the references of each program's params with `evaluate` and,
+    // Evaluates the references of each program's params with the values of its
+    // instrument, or with `evaluate` when it has none, and,
     // when `resolver` is given, asks it for the shape of each operator's
     // input. A changed value goes out at the next pump() as PROGRAM op params
     // (applied at the next pass, with no new hash), and a changed shape sends
     // the operator again. Returns whether anything changed. Frame thread.
     bool refresh(const Evaluate& evaluate, const caliper_builder::blueprint::SourceResolver* resolver) {
         bool changed = false;
-        if (evaluate)
-            for (auto& [id, params] : params_) {
-                (void)id;
-                for (auto& [name, slot] : params) {
-                    (void)name;
-                    if (!caliper_builder::blueprint::is_reference(slot.place)) continue;
-                    const nlohmann::json v = evaluate(std::get<caliper_builder::blueprint::Reference>(slot.place));
-                    if (!v.is_number() || !std::isfinite(v.get<double>()) || v.get<double>() == slot.value) continue;
-                    // A value outside the declared range of the field in
-                    // struct Params is refused: the program keeps the last
-                    // value it took, and nothing goes to the script.
-                    if (slot.type && !caliper_builder::programs::param_in_range(*slot.type, v.get<double>())) {
-                        ++refused_params_;
-                        continue;
-                    }
-                    slot.value = v.get<double>();
-                    changed = true;
+        for (auto& [id, params] : params_) {
+            (void)id;
+            if (!params.values && !evaluate) continue;
+            for (auto& [name, slot] : params.slots) {
+                (void)name;
+                if (!caliper_builder::blueprint::is_reference(slot.place)) continue;
+                const auto& reference = std::get<caliper_builder::blueprint::Reference>(slot.place);
+                const nlohmann::json v = params.values ? params.values->value(reference) : evaluate(reference);
+                if (!v.is_number() || !std::isfinite(v.get<double>()) || v.get<double>() == slot.value) continue;
+                // A value outside the declared range of the field in
+                // struct Params is refused: the program keeps the last
+                // value it took, and nothing goes to the script.
+                if (slot.type && !caliper_builder::programs::param_in_range(*slot.type, v.get<double>())) {
+                    ++refused_params_;
+                    continue;
                 }
+                slot.value = v.get<double>();
+                changed = true;
             }
+        }
         if (resolver && *resolver)
             for (Operator& op : operators_) {
                 std::vector<std::int64_t> shape;
@@ -754,18 +785,16 @@ public:
         return changed;
     }
 
-    // Once per frame with the open session: refresh() with the session's
-    // values, and with its catalog every kShapeFrames frames, then the sync
-    // and the program events. Frame thread.
+    // Once per frame with the open session: refresh(), with the session's
+    // catalog every kShapeFrames frames, then the sync and the program events.
+    // Frame thread.
     void pump(ProgramLink& link, caliper_builder::Session* session) {
         if (session) {
-            const caliper_builder::ValueStore& values = session->values();
-            const Evaluate evaluate = [&values](const caliper_builder::blueprint::Reference& r) { return values.value(r); };
             if (!operators_.empty() && frames_++ % kShapeFrames == 0) {
                 const caliper_builder::blueprint::SourceResolver resolver = session->source_resolver();
-                refresh(evaluate, &resolver);
+                refresh(nullptr, &resolver);
             } else if (!params_.empty()) {
-                refresh(evaluate, nullptr);
+                refresh(nullptr, nullptr);
             }
         }
         pump(link, session ? &session->events() : nullptr);
@@ -779,14 +808,23 @@ public:
         std::vector<ProgramChange> changes = sync_.take_changes();
         if (!sink || changes.empty()) return;
         const std::vector<ProgramRecord> recs = sync_.records();
-        for (const ProgramChange& c : changes) {
+        const auto push = [&](const ProgramChange& c, caliper_builder::ProgramStatus status, const std::string& instrument) {
+            if (c.failure.is_object()) status.error = program_error(&c.failure);
+            caliper_builder::push_program_event(*sink, status, c.change, instrument);
+        };
+        for (const ProgramChange& c : changes)
             for (const ProgramRecord& r : recs) {
                 if (r.want.id != c.id) continue;
-                auto status = to_status(r);
-                if (c.failure.is_object()) status.error = program_error(&c.failure);
-                caliper_builder::push_program_event(*sink, status, c.change);
+                bool shown = false;
+                for (const auto& instrument : instruments_)
+                    for (const Placed& p : placed_.at(instrument.part)) {
+                        if (p.script_id != c.id) continue;
+                        shown = true;
+                        const bool saved = instrument.instrument.rfind('#', 0) != 0;
+                        push(c, status_of(r, p), saved ? instrument.instrument : std::string());
+                    }
+                if (!shown) push(c, to_status(r), {});
             }
-        }
     }
 
     // The wanted program of `p`: its declaration without the source, the
@@ -800,7 +838,7 @@ public:
         WantedProgram w;
         w.id = p.id;
         w.wgsl = p.wgsl;
-        w.sha256 = caliper_host::sha256_hex(p.wgsl.data(), p.wgsl.size());
+        w.sha256 = caliper_builder::command_sha256_hex(p.wgsl);
         const bool geometry = p.output.kind == sp::OutputKind::geometry;
         const bool tensor = p.output.kind == sp::OutputKind::tensor;
         w.kind = p.builtin ? "operator" : sp::output_kind_name(p.output.kind);
@@ -1060,6 +1098,7 @@ private:
     // An operator that runs in the script: its source with the root's
     // catalog, and the input shape the catalog gave last (empty before).
     struct Operator {
+        std::string part;                    // the instrument that has it
         caliper_builder::blueprint::Source source;
         std::vector<std::int64_t> shape;
     };
@@ -1069,6 +1108,12 @@ private:
         caliper_builder::blueprint::ValueOr<double> place;
         double value = 0;
         std::optional<caliper_builder::programs::ParamType> type;
+    };
+
+    // The params of a program with the values of its instrument.
+    struct ProgramParams {
+        std::shared_ptr<const caliper_builder::ValueStore> values;
+        std::map<std::string, ParamSlot> slots;
     };
 
     // The keep, the element's fields and the declared form of one published resource.
@@ -1109,11 +1154,12 @@ private:
         return r.bytes->size() == std::uint64_t(r.count) * r.stride;
     }
 
-    // The piece that `ref` pins: an inline piece of the open blueprint, or one of
+    // The piece that `ref` pins: an inline piece of its blueprint, or one of
     // the lookup's.
-    std::optional<caliper_builder::blueprint::Piece> find_piece(const caliper_builder::blueprint::PieceRef& ref) const {
+    std::optional<caliper_builder::blueprint::Piece> find_piece(const caliper_builder::blueprint::Blueprint& blueprint,
+                                                                const caliper_builder::blueprint::PieceRef& ref) const {
         if (ref.from == caliper_builder::blueprint::PieceFrom::inline_piece) {
-            for (const auto& piece : blueprint_.pieces)
+            for (const auto& piece : blueprint.pieces)
                 if (piece.name == ref.name && piece.version == ref.version) return piece;
             return std::nullopt;
         }
@@ -1150,89 +1196,309 @@ private:
         return out;
     }
 
-    // The wanted programs from the blueprint, the operators and the params' values.
-    void rebuild() {
+    // A program that an instrument asks for.
+    struct Candidate {
+        const caliper_builder::HostedInstrument* owner = nullptr;
+        std::string id;                      // in the blueprint
+        std::string panel;
+        std::string message;                 // what the script would get, see set_identities()
+        bool reads_values = false;           // a param or a step reads a control, a state or the selection
+        std::string identity;                // set_identities()
+        std::optional<WantedProgram> want;   // none for an operator before the catalog gives the shape of its input
+        ProgramParams params;
+        std::map<std::string, ResourceInfo> resources;
+    };
+
+    void find_operators() {
+        const std::vector<Operator> before = std::exchange(operators_, {});
+        const auto add = [&](const caliper_builder::HostedInstrument& instrument) {
+            for (const auto& source : instrument.blueprint.sources) {
+                if (!caliper_builder::operator_runs_in_script(instrument.blueprint, source, 0)) continue;
+                Operator op{instrument.part, source, {}};
+                op.source.catalog = root_catalog(instrument.blueprint, source);
+                for (const Operator& old : before)
+                    if (old.source == op.source) op.shape = old.shape;
+                operators_.push_back(std::move(op));
+            }
+        };
+        for (const auto& instrument : instruments_) add(instrument);
+        add(capture_);
+    }
+
+    // The programs of one instrument with the params' values.
+    void add_programs(const caliper_builder::HostedInstrument& instrument, std::vector<Candidate>* out) const {
         namespace sp = caliper_builder::blueprint;
-        std::vector<WantedProgram> wanted;
-        std::map<std::string, std::map<std::string, ParamSlot>> next;
-        resource_info_.clear();
-        for (const auto& p : blueprint_.programs) {
+        const sp::Blueprint& blueprint = instrument.blueprint;
+        const std::size_t first = out->size();
+        for (const auto& p : blueprint.programs) {
+            Candidate c;
+            c.owner = &instrument;
+            c.id = p.id;
+            c.params.values = instrument.values;
             std::map<std::string, double> values;
             std::vector<caliper_builder::programs::ParamField> fields;
             std::optional<sp::Piece> piece;
             if (p.piece) {
-                piece = find_piece(*p.piece);
+                piece = find_piece(blueprint, *p.piece);
                 if (piece) {
                     const auto ui_file = piece->files.find("ui.luau");
                     // The panel host runs UI-only pieces. This host sends only GPU work to the script.
                     if (piece->ui && !piece->derive && !piece->draw &&
                         ui_file != piece->files.end() && !ui_file->second.empty())
                         continue;
-                    resource_info_[p.id] = resource_infos(*piece);
+                    c.resources = resource_infos(*piece);
                     for (const sp::PieceParam& pp : piece->params)
                         fields.push_back({pp.name, static_cast<caliper_builder::programs::ParamType>(pp.type)});
                 }
             } else {
                 caliper_builder::programs::params_fields(p.wgsl, &fields, nullptr);
             }
-            for (const auto& [name, place] : p.params) {
+            const auto name = names_.find({instrument.part, p.id});
+            const auto old = name == names_.end() ? params_.end() : params_.find(name->second);
+            for (const auto& [param, place] : p.params) {
                 ParamSlot slot{place, 0, std::nullopt};
                 for (const auto& f : fields)
-                    if (f.name == name) slot.type = f.type;
+                    if (f.name == param) slot.type = f.type;
                 if (!sp::is_reference(place)) {
                     slot.value = std::get<double>(place);
-                } else if (auto old = params_.find(p.id); old != params_.end() && old->second.count(name)) {
-                    slot.value = old->second.at(name).value;   // the last evaluated value
+                } else if (old != params_.end() && old->second.slots.count(param)) {
+                    slot.value = old->second.slots.at(param).value;   // the last evaluated value
                 } else if (const auto& d = std::get<sp::Reference>(place).fallback;
                            d.is_number() && (!slot.type || caliper_builder::programs::param_in_range(*slot.type, d.get<double>()))) {
                     slot.value = d.get<double>();
                 }
-                values[name] = slot.value;
-                next[p.id][name] = slot;
+                c.reads_values = c.reads_values || sp::is_reference(place);
+                values[param] = slot.value;
+                c.params.slots[param] = slot;
             }
             WantedProgram w = p.piece ? wanted_instance(p, piece ? &*piece : nullptr, values)
-                                      : wanted_program(blueprint_, p, &values);
+                                      : wanted_program(blueprint, p, &values);
             // A program of a foreign blueprint runs only after a review of its hash: the source's
             // SHA-256 for the one-pass form, the 64 hex digits of the piece's hash for an
             // instance, whatever the piece's source. wanted_instance() has checked that hash
             // against the piece's text already, thus the reviewed hash is the text that would go out.
-            if (w.refused_code.empty() && blueprint_.provenance.foreign) {
+            if (w.refused_code.empty() && blueprint.provenance.foreign) {
                 const caliper_builder::programs::Verdict v =
-                    caliper_builder::programs::check_provenance(blueprint_.provenance, sp::program_target(p), w.sha256);
+                    caliper_builder::programs::check_provenance(blueprint.provenance, sp::program_target(p), w.sha256);
                 if (!v.ok()) {
                     w.refused_code = kNeedsReview;
                     w.refused_message = v.message;
                 }
             }
-            wanted.push_back(std::move(w));
+            c.panel = w.panel;
+            c.message = message_of(w);
+            for (const auto& [param, slot] : c.params.slots)
+                if (!sp::is_reference(slot.place)) c.message += param + "=" + caliper_net::format_double(slot.value) + "\n";
+            c.want = std::move(w);
+            out->push_back(std::move(c));
         }
         for (const Operator& op : operators_) {
-            const sp::Program p = caliper_builder::operators::operator_program(op.source, 0, op.shape);
+            if (op.part != instrument.part) continue;
+            Candidate c;
+            c.owner = &instrument;
+            c.id = "operator." + op.source.id + ".0";
+            // The input and the step decide the message, also before the shape is known.
+            c.message = op.source.catalog.value_or(std::string()) + "\n" +
+                        sp::to_json(op.source).value("transform", nlohmann::json::array()).at(0).dump();
+            c.reads_values = !op.source.transforms[0].references.empty();
             // Before the catalog gives the input's shape, the operator waits
             // and program.status reports it with host none.
-            if (op.shape.empty()) continue;
-            WantedProgram w = wanted_program(blueprint_, p);
-            if (p.output.shape.empty()) {
-                w.refused_code = caliper_codes::kBlueprintOperatorShape;
-                w.refused_message = "The operator " + std::string(sp::to_string(op.source.transforms[0].op)) +
-                                    " takes a tensor of rank 2, and " + op.source.catalog.value_or("its input") +
-                                    " has rank " + std::to_string(op.shape.size()) + ".";
+            if (!op.shape.empty()) {
+                const sp::Program p = caliper_builder::operators::operator_program(op.source, 0, op.shape);
+                c.want = wanted_program(blueprint, p);
+                if (p.output.shape.empty()) {
+                    c.want->refused_code = caliper_codes::kBlueprintOperatorShape;
+                    c.want->refused_message = "The operator " + std::string(sp::to_string(op.source.transforms[0].op)) +
+                                              " takes a tensor of rank 2, and " + op.source.catalog.value_or("its input") +
+                                              " has rank " + std::to_string(op.shape.size()) + ".";
+                }
             }
-            wanted.push_back(std::move(w));
+            out->push_back(std::move(c));
         }
-        params_ = std::move(next);
-        sync_.want(std::move(wanted));
+        set_identities(out->begin() + static_cast<std::ptrdiff_t>(first), out->end());
     }
 
+    // The message of a program without the two texts that change nothing in the script: the title and the name of
+    // the panel. The hash of a piece stands for its manifest and its files.
+    static std::string message_of(const WantedProgram& w) {
+        caliper_net::Json declaration = w.declaration;
+        declaration.erase("title");
+        if (const caliper_net::Json* output = declaration.find("output")) {
+            caliper_net::Json kept = *output;
+            kept.erase("panel");
+            declaration.set("output", std::move(kept));
+        }
+        std::string out;
+        for (const std::string& part : {w.kind, w.scene, w.sha256, declaration.dump(), w.piece.dump(), w.bind.dump(), w.refused_code})
+            out += part + "\n";
+        return out;
+    }
+
+    // What decides whether instruments share a program: they do when it has the same identity in each. That is the
+    // case when the script would get the same message from each, and nothing that the program computes from reads a
+    // control, a state or the selection, because each instrument has its own values. A program also computes from the
+    // programs whose resources it binds, thus their messages count too. [first, last) are the programs of one instrument.
+    template <class It>
+    static void set_identities(It first, It last) {
+        for (It c = first; c != last; ++c) {
+            std::vector<const Candidate*> all{&*c};
+            bool reads_values = false;
+            std::string messages;
+            for (std::size_t i = 0; i < all.size(); ++i) {
+                reads_values = reads_values || all[i]->reads_values;
+                messages += all[i]->message + "\n";
+                if (!all[i]->want) continue;
+                for (const auto& [input, target] : all[i]->want->bind.members())
+                    for (It other = first; other != last; ++other)
+                        if (other->id == bound_program(target.as_string()) &&
+                            std::find(all.begin(), all.end(), &*other) == all.end())
+                            all.push_back(&*other);
+            }
+            c->identity = (reads_values ? c->owner->part : std::string()) + "\n" + messages;
+        }
+    }
+
+    // The program in the binding "program:<id>/<resource>", or nothing for another one.
+    static std::string bound_program(const std::string& binding) {
+        constexpr std::string_view prefix = "program:";
+        const std::size_t slash = binding.find('/');
+        if (binding.rfind(prefix, 0) != 0 || slash == std::string::npos) return {};
+        return binding.substr(prefix.size(), slash - prefix.size());
+    }
+
+    // Gives each program its ID in the script. A program that did not change keeps its ID, and an equal one
+    // shares it. An edited program keeps its ID while no other program has it. A new program gets the ID of its
+    // blueprint, or its second ID when that one belongs to another program. An ID belongs to the first program
+    // that ran under it, because the kept steps of the project stay under this ID after the program ends.
+    void name_programs(const std::vector<Candidate>& candidates) {
+        std::map<std::pair<std::string, std::string>, std::string> shared;   // by blueprint ID and identity
+        std::set<std::string> taken;
+        std::map<std::pair<std::string, std::string>, std::string> names;
+        for (const Candidate& c : candidates) {
+            const auto old = names_.find({c.owner->part, c.id});
+            if (old == names_.end() || running_.at(old->second).identity != c.identity) continue;
+            if (shared.emplace(std::pair(c.id, c.identity), old->second).second) taken.insert(old->second);
+        }
+        const auto free = [&](const Candidate& c, const std::string& name) {
+            const auto owner = owners_.find(name);
+            return !taken.count(name) && (owner == owners_.end() || owner->second.first == c.owner->part ||
+                                          owner->second.second == c.identity);
+        };
+        for (const Candidate& c : candidates) {
+            auto same = shared.find({c.id, c.identity});
+            if (same == shared.end()) {
+                const auto old = names_.find({c.owner->part, c.id});
+                std::string name = old != names_.end() && free(c, old->second) ? old->second : c.id;
+                while (!free(c, name)) name = second_program_id(c.owner->instrument, name);
+                same = shared.emplace(std::pair(c.id, c.identity), name).first;
+                taken.insert(name);
+            }
+            names[{c.owner->part, c.id}] = same->second;
+        }
+        names_ = std::move(names);
+        for (const Candidate& c : candidates) {
+            const auto [owner, added] = owners_.emplace(names_.at({c.owner->part, c.id}), std::pair(c.owner->part, c.identity));
+            if (!added && owner->second.first == c.owner->part) owner->second.second = c.identity;
+        }
+    }
+
+    // The wanted program under its ID in the script: its own ID, the entity of a geometry output, which
+    // keeps its parent, and the programs that it binds.
+    void set_script_id(const Candidate& c, WantedProgram* w) const {
+        w->id = names_.at({c.owner->part, c.id});
+        for (const auto& [input, target] : std::vector<caliper_net::Json::Member>(w->bind.members())) {
+            const std::string& text = target.as_string();
+            if (const auto name = names_.find({c.owner->part, bound_program(text)}); name != names_.end())
+                w->bind.set(input, "program:" + name->second + text.substr(text.find('/')));
+        }
+        if (w->id == c.id || w->kind != "geometry") return;
+        caliper_net::Json output = *w->declaration.find("output");
+        const std::string entity = output.find("entity")->as_string();
+        output.set("entity", entity.substr(0, entity.rfind('/') + 1) + w->id);
+        w->declaration.set("output", std::move(output));
+    }
+
+    // The wanted programs of the shown instruments and of the capture, each one time.
+    void rebuild() {
+        std::vector<Candidate> candidates;
+        for (const auto& instrument : instruments_) add_programs(instrument, &candidates);
+        add_programs(capture_, &candidates);
+        name_programs(candidates);
+        resource_info_.clear();
+        params_.clear();
+        std::vector<WantedProgram> programs;
+        std::map<std::string, std::vector<Placed>> placed;
+        for (const auto& instrument : instruments_) placed[instrument.part];
+        const std::map<std::string, Running> before = std::exchange(running_, {});
+        for (Candidate& c : candidates) {
+            const std::string& name = names_.at({c.owner->part, c.id});
+            placed[c.owner->part].push_back({c.id, name, c.panel});
+            if (const auto old = running_.find(name); old != running_.end() && (old->second.sent || !c.want)) continue;
+            Running& now = running_[name];
+            now.identity = c.identity;
+            if (!c.want) continue;
+            set_script_id(c, &*c.want);
+            // The same program keeps its title and its panel too, thus it does not start again when an
+            // instrument that shares it closes.
+            if (const auto old = before.find(name); old != before.end() && old->second.sent && old->second.identity == c.identity) {
+                c.want->declaration = old->second.declaration;
+                c.want->panel = old->second.panel;
+            }
+            now.sent = true;
+            now.declaration = c.want->declaration;
+            now.panel = c.want->panel;
+            if (!c.resources.empty()) resource_info_[name] = std::move(c.resources);
+            if (!c.params.slots.empty()) params_[name] = std::move(c.params);
+            programs.push_back(std::move(*c.want));
+        }
+        {
+            std::lock_guard<std::mutex> lock(placed_mutex_);
+            placed_ = std::move(placed);
+        }
+        sync_.want(std::move(programs));
+    }
+
+    // A program in the script.
+    struct Running {
+        std::string identity;
+        bool sent = false;                   // false for an operator that waits for the shape of its input
+        caliper_net::Json declaration;
+        std::string panel;
+    };
+    // A program of a shown instrument.
+    struct Placed {
+        std::string id, script_id, panel;
+    };
+    // The status of `r` as the instrument of `p` has it.
+    static caliper_builder::ProgramStatus status_of(const ProgramRecord& r, const Placed& p) {
+        caliper_builder::ProgramStatus out = to_status(r);
+        caliper_builder::blueprint::Blueprint own;
+        if (p.id != p.script_id) own.script_ids[p.id] = p.script_id;
+        out.id = p.id;
+        out.panel = p.panel;
+        for (auto* text : {&out.error, &out.warning, &out.last_failure})
+            if (*text) (*text)->message = own.with_own_ids(std::move((*text)->message));
+        return out;
+    }
+
+    // A part of the step history has a number as its name, thus no shown instrument has this one.
+    static constexpr const char* kCapturePart = "capture";
+
     ProgramSync sync_;
-    caliper_builder::blueprint::Blueprint blueprint_;
-    caliper_builder::blueprint::Blueprint active_blueprint_, capture_blueprint_;
+    std::vector<caliper_builder::HostedInstrument> instruments_;   // the one that a window showed first is first
+    caliper_builder::HostedInstrument capture_{kCapturePart, {}, {}, nullptr};
     std::vector<Operator> operators_;
-    std::map<std::string, std::map<std::string, ParamSlot>> params_;   // by program id, then name
+    std::map<std::pair<std::string, std::string>, std::string> names_;   // by part and blueprint ID: the ID in the script
+    std::map<std::string, Running> running_;                             // by ID in the script
+    std::map<std::string, std::pair<std::string, std::string>> owners_;  // by ID in the script: the first part and its identity
+    std::map<std::string, ProgramParams> params_;                        // by ID in the script
+    mutable std::mutex placed_mutex_;    // the frame thread writes placed_ and window_, and status() reads them on any thread
+    std::map<std::string, std::vector<Placed>> placed_;                  // by part
+    std::string window_;                 // the part of the instrument of the app window
     std::uint64_t frames_ = 0;
     std::uint64_t refused_params_ = 0;   // values refused for the declared range of their field
     PieceLookup pieces_;                 // the library's and the workspace's pieces
-    std::map<std::string, std::map<std::string, ResourceInfo>> resource_info_;   // by program id, then resource id
+    std::map<std::string, std::map<std::string, ResourceInfo>> resource_info_;   // by ID in the script, then resource id
     mutable std::atomic<std::uint64_t> resources_received_ = 0;
     mutable std::atomic<std::uint64_t> resources_refused_ = 0;
 };

@@ -70,10 +70,18 @@ blueprint::ResolvedSource FrameCatalog::source(const CatalogEntry& e) {
     return r;
 }
 
-blueprint::SourceResolver Session::Impl::resolver() const {
+blueprint::SourceResolver Session::Impl::resolver(const std::string& instrument) const {
     const Catalog* cat = catalog.get();
-    return [cat](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
-        CatalogDescribeResult d = cat->describe(id);
+    blueprint::Blueprint reader;
+    {
+        std::lock_guard<std::mutex> lock(script_ids_mutex);
+        const auto names = named_programs.find(instrument.empty() ? open_state_key : instrument);
+        if (names != named_programs.end()) reader.script_ids = names->second;
+    }
+    return [cat, reader = std::move(reader)](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
+        blueprint::Source source;
+        source.catalog = id;
+        CatalogDescribeResult d = cat->describe(reader.read_catalog(source));
         if (d.error || !d.entry) return std::nullopt;
         return FrameCatalog::source(*d.entry);
     };
@@ -458,7 +466,15 @@ blueprint::Blueprint Session::Impl::evaluation_blueprint(blueprint::Blueprint bp
                                                          std::uint64_t document_id) const {
     if (options.scope_instrument_evaluations)
         scope_evaluation_sources(bp, workspace, instrument.value_or(""), document_id);
+    bp.script_ids = script_ids(instrument, document_id);
     return bp;
+}
+
+std::map<std::string, std::string> Session::Impl::script_ids(const std::optional<std::string>& instrument,
+                                                             std::uint64_t document) const {
+    std::lock_guard<std::mutex> lock(script_ids_mutex);
+    const auto names = named_programs.find(instrument ? *instrument : "#" + std::to_string(document));
+    return names == named_programs.end() ? std::map<std::string, std::string>{} : names->second;
 }
 
 const std::shared_ptr<InstrumentState>& Session::Impl::instrument_state(const std::string& key) {
@@ -497,6 +513,12 @@ void Session::Impl::move_instrument_state(const std::string& from, const std::st
     held.key() = to;
     held.mapped()->key = to;
     states.insert(std::move(held));
+    std::lock_guard<std::mutex> lock(script_ids_mutex);
+    named_programs.erase(to);
+    if (auto names = named_programs.extract(from)) {
+        names.key() = to;
+        named_programs.insert(std::move(names));
+    }
 }
 
 void Session::Impl::drop_instrument_state(const std::string& key) {
@@ -564,9 +586,8 @@ Error Session::Impl::load_saved(const std::string& instrument, std::shared_ptr<c
 }
 
 // Makes the pages of the browser windows equal to what the windows name. The app window has its own page, thus
-// a browser window with the same instrument (`app_key`) shares it. `open` is the state of the open blueprint,
-// which reset_instruments() resets. Returns whether the shown instruments changed.
-bool Session::Impl::select_browser_pages(const std::shared_ptr<InstrumentState>& open, const std::string& app_key) {
+// a browser window with the same instrument (`app_key`) shares it. Returns whether the shown instruments changed.
+bool Session::Impl::select_browser_pages(const std::string& app_key) {
     std::set<std::string> wanted;
     for (const auto& [_, browser] : browser_windows)
         if (!browser.instrument.empty() && browser.instrument != app_key) wanted.insert(browser.instrument);
@@ -594,6 +615,15 @@ bool Session::Impl::select_browser_pages(const std::shared_ptr<InstrumentState>&
             page.state = instrument_state(id);
             changed = true;
         }
+    }
+    return changed;
+}
+
+// Resets the state of each browser page whose blueprint changed. `open` is the state of the open blueprint,
+// which reset_instruments() resets.
+bool Session::Impl::reset_browser_pages(const std::shared_ptr<InstrumentState>& open) {
+    bool changed = false;
+    for (auto& [id, page] : browser_pages) {
         const auto saved = evaluation_blueprint(page.doc->blueprint, id, page.doc->id);
         if (page.state == open || page.state->is_for(saved)) continue;
         page.state->reset(saved);
@@ -621,17 +651,25 @@ void Session::Impl::reset_instruments() {
     {
         std::lock_guard<std::mutex> doc_lock(doc_mutex);
         if (doc) {
-            now = evaluation_blueprint(doc->blueprint, doc->instrument_id, doc->id);
             key = working_key(*doc);
             shown_key = displayed_key(*doc);
+        }
+    }
+    const std::shared_ptr<InstrumentState> next = instrument_state(key);
+    bool browser_changed = select_browser_pages(shown_key);
+    // The host names the programs before a state reads one of them.
+    show_programs(next);
+    browser_changed = reset_browser_pages(next) || browser_changed;
+    {
+        std::lock_guard<std::mutex> doc_lock(doc_mutex);
+        if (doc) {
+            now = evaluation_blueprint(doc->blueprint, doc->instrument_id, doc->id);
             if (shown_key != key || (doc->staged && doc->displayed_blueprint))
                 displayed = evaluation_blueprint(*doc->displayed_blueprint, doc->displayed_instrument_id, doc->id);
         }
     }
-    const std::shared_ptr<InstrumentState> next = instrument_state(key);
     const std::shared_ptr<InstrumentState> shown = shown_key != key ? instrument_state(shown_key) : next;
     std::optional<blueprint::Blueprint> before_edit;
-    const bool browser_changed = select_browser_pages(next, shown_key);
     // A staged edit of an instrument that a window shows.
     if (const auto page = browser_pages.find(key); shown != next && page != browser_pages.end())
         before_edit = evaluation_blueprint(page->second.doc->blueprint, key, page->second.doc->id);
@@ -714,32 +752,32 @@ std::string Session::Impl::open_instrument_id() const {
     return doc && doc->instrument_id ? *doc->instrument_id : std::string();
 }
 
-// Makes the host of GPU programs run what the open blueprint holds
-// (program_host.h, design/gpu-programs.md, Attachment): after each
-// journaled command (an edit, an undo, a redo, an open), each host's
-// reconcile() gets the open blueprint when it differs from what the hosts got
-// last, or when a host was set since; with no blueprint open, an empty one.
-// Journal callbacks and host reconciliation share the drain thread.
-void Session::Impl::reconcile_hosts() {
-    reset_instruments();
-    ProgramHost* programs = program_host.load();
-    if (!programs && !reconciled) return;
-    blueprint::Blueprint now;
+// Gives the open blueprint and the instrument of each browser window to the host of GPU programs
+// (program_host.h, design/gpu-programs.md, Attachment), when one of them changed or when a host was
+// set since. With no blueprint open, the first one is empty. Only the drain thread calls it.
+void Session::Impl::show_programs(const std::shared_ptr<InstrumentState>& open) {
+    ProgramHost* const host = program_host.load();
+    if (!host && !hosted) return;
+    std::vector<HostedInstrument> now;
+    const auto add = [&](const std::shared_ptr<InstrumentState>& state, blueprint::Blueprint bp) {
+        now.push_back({state->part, state->key, std::move(bp), std::shared_ptr<const ValueStore>(state, &state->values)});
+    };
+    blueprint::Blueprint opened;
     {
         std::lock_guard<std::mutex> doc_lock(doc_mutex);
-        if (doc) now = doc->blueprint;
+        if (doc) opened = doc->blueprint;
     }
-    const bool changed = !reconciled || !(*reconciled == now);
-    const bool new_hosts = programs != reconciled_program_host;
-    if (!changed && !new_hosts) return;
-    reconciled = now;
-    reconciled_program_host = programs;
-    if (programs) programs->reconcile(now);
-}
-
-void Session::Impl::reconcile_hosts_on_frame() {
-    if (!hosts_dirty.exchange(false, std::memory_order_acq_rel)) return;
-    reconcile_hosts();
+    add(open, std::move(opened));
+    for (const auto& [_, page] : browser_pages)
+        if (page.state != open) add(page.state, page.doc->blueprint);
+    if (hosted && *hosted == now && hosted_by == host) return;
+    hosted = now;
+    hosted_by = host;
+    ScriptProgramIds names;
+    if (host) names = host->show(std::move(now));
+    std::lock_guard<std::mutex> lock(script_ids_mutex);
+    named_programs = std::move(names);
+    open_state_key = open->key;
 }
 
 void Session::Impl::bind_all() {
@@ -889,10 +927,8 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                 return;
             }
             note_journal_event(*ring, e, self->open_instrument_id());
+            // The drain owns the program host and the journal, including job replies.
             self->reset_instruments();
-            // The drain owns the host and the journal, including job replies.
-            self->hosts_dirty.store(true, std::memory_order_release);
-            self->reconcile_hosts_on_frame();
             if (app) app(e);
         };
         const std::string journal_file = (im.ws() / "journal" / "commands.jsonl").u8string();
@@ -1076,7 +1112,7 @@ void Session::note_page_command(const std::string& panel, const std::string& com
 DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
 void Session::reconcile_hosts() {
     impl_->queue->check_sequence();
-    impl_->reconcile_hosts_on_frame();
+    if (impl_->hosts_dirty.exchange(false, std::memory_order_acq_rel)) impl_->reset_instruments();
 }
 RunControl* Session::run_control() const { return impl_->run_control.load(); }
 EventRing& Session::events() { return *impl_->events; }

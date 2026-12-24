@@ -123,7 +123,7 @@ std::optional<RingPlan> plan_of(const blueprint::Blueprint& s, const blueprint::
     if (path.empty() || !is_live_catalog(path.front()->catalog)) return std::nullopt;
     RingPlan plan;
     const auto& root = *path.front();
-    plan.catalog = root.evaluation_catalog.empty() ? *root.catalog : root.evaluation_catalog;
+    plan.catalog = s.read_catalog(root);
     plan.evaluation_role = root.evaluation_role;
     plan.point = history_point(s, source);
     plan.requested = history_depth(s, source);
@@ -336,7 +336,7 @@ std::optional<std::pair<std::int64_t, TensorData>> kept_value_at(const StepHisto
     const bool scoped = !root.evaluation_catalog.empty();
     const bool reads_newest = reads_newest_evaluation(*blueprint, *found);
     if (!reads_newest) return history.at(source, step);
-    const std::string& catalog = scoped ? root.evaluation_catalog : *root.catalog;
+    const std::string catalog = blueprint->read_catalog(root);
     std::optional<std::pair<std::int64_t, TensorData>> newest;
     const bool has_live_provider = sources && sources->get(CatalogKind::live);
     if (reads_newest && has_live_provider) {
@@ -478,7 +478,7 @@ struct StepHistory::Impl {
     // The shown instruments. The first one is the instrument of the app window, and there is always one.
     std::vector<Part> parts = std::vector<Part>(1);
     std::map<std::string, ResourceRing> resources;   // by "<program>/<resource>"
-    std::map<std::string, std::string> pins;  // the shown instruments' instances of pieces: ID to piece hash
+    std::map<std::string, std::string> pins;  // the shown instruments' instances of pieces: ID in the script to piece hash
     std::map<std::string, std::string> retained_pins;
     // The largest depth that an instrument of the open project requests, by
     // catalog id (retain_depths()); every run shares it.
@@ -495,6 +495,38 @@ struct StepHistory::Impl {
     // The evaluation rings of instruments that no window shows, by key, the oldest first.
     std::deque<std::pair<std::string, std::map<std::string, Ring>>> saved_instruments;
     std::deque<std::pair<std::string, std::unique_ptr<Impl>>> inactive;
+
+    // The key "<program>/<resource>" of a ring with the program ID of the instrument. Empty when the
+    // instrument has another program under that ID.
+    static std::optional<std::string> own_key(const Part& part, const std::string& program, const std::string& key) {
+        const auto id = part.blueprint.program_of(program);
+        if (!id) return std::nullopt;
+        return *id + key.substr(program.size());
+    }
+    const ResourceRing* resource_ring(const Part& part, const std::string& key) const {
+        const std::size_t slash = std::min(key.find('/'), key.size());
+        const auto it = resources.find(part.blueprint.script_id(key.substr(0, slash)) + key.substr(slash));
+        return it == resources.end() ? nullptr : &it->second;
+    }
+    std::optional<ResourceVersion> resource_at(const Part& part, const std::string& key, std::int64_t step) const {
+        const ResourceRing* ring = resource_ring(part, key);
+        if (!ring) return std::nullopt;
+        const auto v = ring->versions.upper_bound(step);
+        if (v == ring->versions.begin()) return std::nullopt;
+        return std::prev(v)->second;
+    }
+    std::vector<ResourceVersion> resource_versions(const Part& part, const std::string& key) const {
+        std::vector<ResourceVersion> out;
+        if (const ResourceRing* ring = resource_ring(part, key))
+            for (const auto& [step, version] : ring->versions) out.push_back(version);
+        return out;
+    }
+    std::vector<KeptResource> kept_resources(const Part& part) const {
+        std::vector<KeptResource> out;
+        for (const auto& [key, ring] : resources)
+            if (const auto own = own_key(part, ring.program, key)) out.push_back(ring.summary(*own));
+        return out;
+    }
 
     const Part& part(const std::string& key) const {
         static const Part none;
@@ -1127,12 +1159,12 @@ struct StepHistory::Impl {
             }
         }
         // The shown instruments' instances of pieces, and the resource rings that still belong to them: a
-        // removed program or another pinned piece drops a ring. The app window decides a program ID that two
-        // instruments pin.
+        // removed program or another pinned piece drops a ring. The blueprint that a window shows decides before
+        // its staged edit.
         pins = retained_pins;
         for (auto p = parts.rbegin(); p != parts.rend(); ++p)
             for (const blueprint::Program& program : p->blueprint.programs)
-                if (program.piece) pins[program.id] = program.piece->hash;
+                if (program.piece) pins[p->blueprint.script_id(program.id)] = program.piece->hash;
         for (auto it = resources.begin(); it != resources.end();) {
             const auto pin = pins.find(it->second.program);
             auto next = std::next(it);
@@ -1781,43 +1813,17 @@ void StepHistory::append_resource(const std::string& program, const std::string&
 
 std::optional<ResourceVersion> StepHistory::resource_at(const std::string& key, std::int64_t step) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    const auto it = impl_->resources.find(key);
-    if (it == impl_->resources.end()) return std::nullopt;
-    const auto& versions = it->second.versions;
-    auto v = versions.upper_bound(step);
-    if (v == versions.begin()) return std::nullopt;
-    return std::prev(v)->second;
+    return impl_->resource_at(impl_->parts.front(), key, step);
 }
 
 std::vector<ResourceVersion> StepHistory::resource_versions(const std::string& key) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    std::vector<ResourceVersion> out;
-    const auto it = impl_->resources.find(key);
-    if (it != impl_->resources.end())
-        for (const auto& [step, version] : it->second.versions) out.push_back(version);
-    return out;
+    return impl_->resource_versions(impl_->parts.front(), key);
 }
 
 std::vector<KeptResource> StepHistory::kept_resources() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    std::vector<KeptResource> out;
-    for (const auto& [key, ring] : impl_->resources) out.push_back(ring.summary(key));
-    return out;
-}
-
-std::vector<std::pair<KeptResource, ResourceVersion>> StepHistory::resources_at(
-    const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    std::vector<std::pair<KeptResource, ResourceVersion>> out;
-    for (const auto& [key, ring] : impl_->resources) {
-        const auto pin = pins.find(ring.program);
-        if (pin == pins.end() || pin->second != ring.pin) continue;
-        const auto version = ring.versions.upper_bound(step);
-        if (version == ring.versions.begin()) continue;
-        frames.emplace(key, ring.publish());
-        out.emplace_back(ring.summary(key), std::prev(version)->second);
-    }
-    return out;
+    return impl_->kept_resources(impl_->parts.front());
 }
 
 namespace {
@@ -2021,6 +2027,43 @@ std::vector<std::pair<std::int64_t, TensorData>> InstrumentHistory::window(const
     const StepHistory::Impl& h = *history_.impl_;
     std::lock_guard<std::mutex> lock(h.mutex);
     return h.window(h.part(key_), source, lo, hi);
+}
+
+std::optional<ResourceVersion> InstrumentHistory::resource_at(const std::string& key, std::int64_t step) const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return h.resource_at(h.part(key_), key, step);
+}
+
+std::vector<ResourceVersion> InstrumentHistory::resource_versions(const std::string& key) const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return h.resource_versions(h.part(key_), key);
+}
+
+std::vector<KeptResource> InstrumentHistory::kept_resources() const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return h.kept_resources(h.part(key_));
+}
+
+std::vector<std::pair<KeptResource, ResourceVersion>> InstrumentHistory::resources_at(
+    const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const {
+    const StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    const auto& part = h.part(key_);
+    std::vector<std::pair<KeptResource, ResourceVersion>> out;
+    for (const auto& [key, ring] : h.resources) {
+        const auto id = part.blueprint.program_of(ring.program);
+        const auto pin = id ? pins.find(*id) : pins.end();
+        if (pin == pins.end() || pin->second != ring.pin) continue;
+        const auto version = ring.versions.upper_bound(step);
+        if (version == ring.versions.begin()) continue;
+        const std::string own = *id + key.substr(ring.program.size());
+        frames.emplace(own, ring.publish());
+        out.emplace_back(ring.summary(own), std::prev(version)->second);
+    }
+    return out;
 }
 
 std::vector<KeptSource> InstrumentHistory::kept(std::map<std::string, std::int64_t>* latest) const {

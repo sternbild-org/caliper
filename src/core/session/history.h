@@ -326,14 +326,12 @@ public:
     // Thus the kept versions span the whole run evenly.
     void append_resource(const std::string& program, const std::string& resource, std::uint32_t keep,
                          std::vector<ResourceField> fields, ResourceVersion version);
-    // The newest kept version of "<program>/<resource>" at or before `step`.
+    // The newest kept version of "<program>/<resource>" at or before `step`. This read and the next two
+    // have the program IDs of the instrument, and append_resource() has the ones of the script.
     std::optional<ResourceVersion> resource_at(const std::string& key, std::int64_t step) const override;
     std::vector<ResourceVersion> resource_versions(const std::string& key) const override;
     // What each resource keeps, by key.
     std::vector<KeptResource> kept_resources() const override;
-    // Capture the metadata and version at the cursor together for the given program pins.
-    std::vector<std::pair<KeptResource, ResourceVersion>> resources_at(
-        const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const;
 
     // The newest kept value of `source` at or before `step`.
     std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;
@@ -390,13 +388,12 @@ public:
     const std::string& key() const { return key_; }
 
     std::string run() const override { return history_.run(); }
-    std::optional<ResourceVersion> resource_at(const std::string& key, std::int64_t step) const override {
-        return history_.resource_at(key, step);
-    }
-    std::vector<ResourceVersion> resource_versions(const std::string& key) const override {
-        return history_.resource_versions(key);
-    }
-    std::vector<KeptResource> kept_resources() const override { return history_.kept_resources(); }
+    std::optional<ResourceVersion> resource_at(const std::string& key, std::int64_t step) const override;
+    std::vector<ResourceVersion> resource_versions(const std::string& key) const override;
+    std::vector<KeptResource> kept_resources() const override;
+    // Capture the metadata and version at the cursor together for the given program pins.
+    std::vector<std::pair<KeptResource, ResourceVersion>> resources_at(
+        const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const;
     std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;
     std::optional<RetainedEvaluation> evaluation_at(const std::string& catalog, std::int64_t step) const override {
         return history_.evaluation_at(catalog, step);

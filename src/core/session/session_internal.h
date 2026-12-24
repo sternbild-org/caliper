@@ -214,7 +214,8 @@ struct InstrumentState {
     std::string notice_run, notice_attachment;
 
     bool is_for(const blueprint::Blueprint& bp) const {
-        return blueprint && *blueprint == bp && blueprint->evaluation_owner == bp.evaluation_owner;
+        return blueprint && *blueprint == bp && blueprint->evaluation_owner == bp.evaluation_owner &&
+               blueprint->script_ids == bp.script_ids;
     }
     void reset(const blueprint::Blueprint& now) {
         blueprint = now;
@@ -265,10 +266,16 @@ struct Session::Impl {
     std::atomic<ChatControl*> chat_control{nullptr};
     std::atomic<ProgramHost*> program_host{nullptr};
     std::atomic<DrawStatusHost*> draw_host{nullptr};
-    // What the program host was last given (reconcile_hosts()).
-    std::optional<blueprint::Blueprint> reconciled;
-    ProgramHost* reconciled_program_host = nullptr;
+    // What the program host was last given (show_programs()), and the IDs that it gave the programs in the
+    // script, by the key of the instrument state. Under script_ids_mutex, because each thread scopes a blueprint.
+    std::optional<std::vector<HostedInstrument>> hosted;
+    ProgramHost* hosted_by = nullptr;
     std::atomic<bool> hosts_dirty{false};
+    mutable std::mutex script_ids_mutex;
+    ScriptProgramIds named_programs;
+    std::string open_state_key;                     // of the open blueprint
+    std::map<std::string, std::string> script_ids(const std::optional<std::string>& instrument,
+                                                  std::uint64_t document) const;
     std::string workspace;
     std::string workspace_generation;
     // What set_page_run_transition() gave, and the runner's last list, under page_run_mutex. A read never waits on the
@@ -325,7 +332,8 @@ struct Session::Impl {
     std::map<std::string, BrowserPage> browser_pages;
     bool saved_files_changed = false;
     Error load_saved(const std::string& instrument, std::shared_ptr<const Document>* doc);
-    bool select_browser_pages(const std::shared_ptr<InstrumentState>& open, const std::string& app_key);
+    bool select_browser_pages(const std::string& app_key);
+    bool reset_browser_pages(const std::shared_ptr<InstrumentState>& open);
     void end_closed_windows();
     // Each change of the saved instruments, with the depths that they request (rule G3).
     void saved_instruments_changed(std::map<std::string, std::int64_t> depths);
@@ -444,7 +452,8 @@ struct Session::Impl {
 
     // ---- shared helpers and app commands (session.cpp) ----
     std::shared_ptr<SessionHost> current_host() const;
-    blueprint::SourceResolver resolver() const;
+    // The catalog as an instrument reads it. Without an ID, the open blueprint reads it.
+    blueprint::SourceResolver resolver(const std::string& instrument = {}) const;
     std::string rel(const std::filesystem::path& p) const;
     std::filesystem::path ws() const;
     std::string blueprint_label() const;
@@ -515,15 +524,14 @@ struct Session::Impl {
     CommandOutput interactive_cmd(const CommandContext& ctx);
     static ChainContext chain_context(const InstrumentHistory& history, const ShownValues& values);
     void reset_instruments();
-    // Rule G3: the raw rings keep the largest depth that a saved instrument of
-    // the workspace requests. At open and after each change of the saved instruments.
+    // The blueprint with what it reads as this instrument: its own evaluations, and its programs under
+    // their IDs in the script.
     blueprint::Blueprint evaluation_blueprint(blueprint::Blueprint bp, const std::optional<std::string>& instrument,
                                               std::uint64_t document_id) const;
     CommandOutput interpretation_cmd(const CommandContext& ctx);
     CommandOutput intervene_cmd(const CommandContext& ctx);
     std::string open_instrument_id() const;
-    void reconcile_hosts();
-    void reconcile_hosts_on_frame();
+    void show_programs(const std::shared_ptr<InstrumentState>& open);
     void bind_all();
 
     // ---- catalog, data and loaders (session_catalog.cpp) ----
@@ -557,6 +565,7 @@ struct Session::Impl {
     CommandOutput blueprint_validate(const CommandContext& ctx);
     CommandOutput blueprint_check(const CommandContext& ctx);
     BlueprintEdit edit_blueprint(const blueprint::Blueprint& s, const std::string& name, nlohmann::json& args);
+    Error use_own_program_ids(nlohmann::json& args) const;
     CommandOutput blueprint_edit(const CommandContext& ctx);
     CommandOutput provenance_approve(const CommandContext& ctx);
     CommandOutput instrument_save(const CommandContext& ctx);

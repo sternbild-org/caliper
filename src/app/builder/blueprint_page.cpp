@@ -819,7 +819,7 @@ struct BlueprintPage::Impl {
             dirty = false;
             return;
         }
-        if (app.activate_restored_document(open->resolved)) restore_loading = true;
+        if (app.activate_restored_document()) restore_loading = true;
         const auto& id = open->instrument;
         if (caliper_load::file && !id.empty() && (new_open || !has_blueprint || id != instrument_id))
             load_frame().begin(id);

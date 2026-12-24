@@ -319,7 +319,7 @@ public:
     // The recovery worker found a document that the person has yet to open.
     bool restored_document() const;
 #if CALIPER_WITH_BUILDER
-    bool activate_restored_document(const caliper_builder::blueprint::Blueprint& blueprint);
+    bool activate_restored_document();
 #endif
     const std::string& workspace() const;
 

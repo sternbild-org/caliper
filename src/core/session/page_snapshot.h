@@ -70,9 +70,10 @@ struct SnapshotKeptValue {
     TensorData value;
 };
 
-// The refusal of the last command that a piece of a panel sent, as the app's panel shows it.
+// The refusal of the last command that a piece of a panel sent, or else of a program that the panel
+// reads, as the app's panel shows it.
 struct SnapshotNotice {
-    std::string command;
+    std::string command;                 // the name of the command, or "Program <id>"
     Error error;
 };
 

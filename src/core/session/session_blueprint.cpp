@@ -206,7 +206,7 @@ CommandOutput Session::Impl::instrument_open(const CommandContext& ctx) {
         return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
     const std::string id = str_arg(ctx.invocation.args, "id");
     caliper_load::Span span{"instrument.open", id};
-    LoadedBlueprint loaded = load_instrument(id, resolver());
+    LoadedBlueprint loaded = load_instrument(id, resolver(id));
     if (loaded.error) return CommandOutput::fail(loaded.error);
     const std::string fallback = loaded.manifest_name.empty() ? id : loaded.manifest_name;
     json result{{"id", id}, {"title", loaded.blueprint.instrument.title.value_or(fallback)}};
@@ -690,12 +690,48 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     });
 }
 
+// The live catalog has the IDs of the script. Another session can give a program another ID there, thus a
+// second ID must not go into a blueprint. An own one becomes the ID of the blueprint. The one of another
+// instrument is refused, because its program ends with that instrument.
+Error Session::Impl::use_own_program_ids(json& args) const {
+    blueprint::Blueprint open;
+    std::map<std::string, std::string> others;   // by ID in the script: the instrument
+    {
+        std::lock_guard<std::mutex> lock(script_ids_mutex);
+        for (const auto& [instrument, names] : named_programs)
+            if (instrument == open_state_key) open.script_ids = names;
+            else for (const auto& [id, name] : names) others.emplace(name, instrument);
+    }
+    if (open.script_ids.empty() && others.empty()) return {};
+    Error error;
+    const std::function<void(json&)> visit = [&](json& value) {
+        if (value.is_structured())
+            for (json& item : value) visit(item);
+        if (!value.is_string()) return;
+        const std::string text = open.with_own_ids(value.get<std::string>());
+        for (const auto& [name, instrument] : others)
+            if (!error && text.find(name) != std::string::npos)
+                error = Error(caliper_codes::kProgramNotFound,
+                              "The program " + name + " of the script belongs to the instrument " + instrument +
+                                  ". Add the program to this blueprint, and use its ID here.", "args");
+        value = text;
+    };
+    visit(args);
+    return error;
+}
+
 // apply_blueprint_edit(), and for program.create and program.patch of an
 // instance of a piece the resolution of its pin against the library, the
 // workspace and the blueprint's inline pieces (piece_commands.h): the missing
 // or changed piece refuses the edit, a pin without a hash takes the
-// piece's, and `args` gets that hash so that the journal replays it.
+// piece's, and `args` gets that hash so that the journal replays it. `args` also
+// gets the program IDs of the blueprint in place of the IDs in the script.
 BlueprintEdit Session::Impl::edit_blueprint(const blueprint::Blueprint& s, const std::string& name, json& args) {
+    if (Error e = use_own_program_ids(args)) {
+        BlueprintEdit refused;
+        refused.error = std::move(e);
+        return refused;
+    }
     const blueprint::SourceResolver res = resolver();
     BlueprintEdit e = apply_blueprint_edit(s, name, args, res);
     if (e.error || (name != "program.create" && name != "program.patch")) return e;

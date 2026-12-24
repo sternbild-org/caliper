@@ -6,10 +6,10 @@
 // The app gives the session a ProgramHost and a DrawStatusHost, as it gives
 // its RunControl (Session::set_program_host(), Session::set_draw_host()), and
 // takes them back with null before it destroys them. The session calls
-// reconcile() on the frame thread after each change of the open blueprint (an
-// edit, an undo, a redo, an open), and the host then makes what it runs equal
-// to the blueprint: the program host sends PROGRAM set and remove to the attached
-// script. program.status reads status() of both; the draw status host only
+// show() on the frame thread after each change of the instruments that a window
+// shows (an edit, an undo, a redo, an open, a browser window), and the host then
+// makes what it runs equal to their blueprints: the program host sends PROGRAM set
+// and remove to the attached script. program.status reads status() of both; the draw status host only
 // reports. Each host pushes its own `program` events (push_program_event()). Without a host, program.status reports each item
 // with host none and state waiting.
 #include <core/session/event.h>
@@ -19,12 +19,16 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace caliper_builder {
+
+class ValueStore;
 
 // The last error of a program: a code of sandbox.h, one plain
 // sentence, and the line and column in its source (0 when none).
@@ -112,20 +116,42 @@ inline std::optional<caliper::LoadUnits> program_compile_units(const std::vector
 }
 
 // Pushes one `program` event: change "compiled", "warned", "failed", "refused" or "stopped",
-// with the item's id, host, panel and, when it has one, its error or warning.
-void push_program_event(EventSink& sink, const ProgramStatus& status, std::string_view change);
+// with the item's id, host, panel and, when it has one, its error or warning. `instrument` is the
+// saved instrument whose program it is, and it is empty for another one.
+void push_program_event(EventSink& sink, const ProgramStatus& status, std::string_view change,
+                        const std::string& instrument = {});
+
+// An instrument whose programs the script runs.
+struct HostedInstrument {
+    std::string part;                             // InstrumentState::part, which a rename does not change
+    // InstrumentState::key: the ID of a saved instrument, or "#<document>" for a draft, which has no name
+    // that outlives the session.
+    std::string instrument;
+    blueprint::Blueprint blueprint;
+    std::shared_ptr<const ValueStore> values;     // what the references of its parameters read
+};
+inline bool operator==(const HostedInstrument& a, const HostedInstrument& b) {
+    return a.part == b.part && a.instrument == b.instrument && a.blueprint == b.blueprint && a.values == b.values;
+}
+// The ID in the script of each program and operator whose ID there is not the one of its blueprint
+// (Blueprint::script_ids), by HostedInstrument::instrument.
+using ScriptProgramIds = std::map<std::string, std::map<std::string, std::string>>;
 
 // The programs in the attached script. The app's implementation owns the
 // script side of the wire path (PROGRAM and PROGRAM_STATE).
 class ProgramHost {
 public:
     virtual ~ProgramHost() = default;
-    // Makes the attached script's programs equal to blueprint.programs, by id and
-    // hash: set for a new or changed program, remove for a removed one. Frame
-    // thread.
-    virtual void reconcile(const blueprint::Blueprint& blueprint) = 0;
-    // One item for each program of the last reconciled blueprint, in its order. Any
-    // thread.
+    // Makes the attached script's programs equal to the programs of the shown
+    // instruments, by id and hash: set for a new or changed program, remove for
+    // a removed one. The first instrument is the one of the app window. An equal
+    // program of two instruments runs one time, and each different one runs under
+    // an ID of its own, which the result names. Frame thread.
+    virtual ScriptProgramIds show(std::vector<HostedInstrument> shown) = 0;
+    // One item for each program of a shown instrument that the host has, with the
+    // program IDs of its blueprint. `part` names the instrument, and without it the
+    // items are the ones of the app window. Any thread.
+    virtual std::vector<ProgramStatus> status(const std::string& part) const = 0;
     virtual std::vector<ProgramStatus> status() const = 0;
 };
 

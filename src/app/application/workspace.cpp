@@ -570,7 +570,7 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
 #if CALIPER_WITH_BUILDER
     session_->set_program_host(nullptr);
     session_->set_draw_host(nullptr);
-    program_host_.reconcile({});
+    program_host_.show({});
 #endif
     session_ = std::make_unique<caliper_host::AppSession>(std::move(session_));
 

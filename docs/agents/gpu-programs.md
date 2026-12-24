@@ -8,7 +8,15 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 
 [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the nested keys and the result. `program.create` adds a program, `program.patch` changes it and checks it again, and `program.remove` removes it. `program.status` reads the state of each program.
 
-The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
+The app sends the programs of each instrument that a window shows to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
+
+## Program IDs in the Script
+
+The app window and each browser window can show different instruments. The script then runs the programs of all of them. Two instruments share one program when the script would get the same message from both, and nothing that the program computes from reads a control, a state or the selection. The title and the name of the panel do not count. A shared program takes one of the 16 places of the script.
+
+An instrument can have a different program under an ID that is in use, for example after the person duplicates an instrument and edits a program. The script then runs both. The second one gets the ID of its blueprint, a hyphen and 12 hex digits, such as `rows-67746e663158` for the program `rows` of the instrument `two`. The digits come from these two IDs, thus the same pair always gets the same digits. A long ID loses its end, because an ID in the script has at most 55 characters. An ID stays with the first instrument that used it until the project closes, because the kept steps stay under it.
+
+The ID of the blueprint is the one to use in each command and in each blueprint. `program.status`, the events and the texts in the panels also have it. The ID in the script shows in the Live page, in `catalog.list`, in the script itself, and in the messages of a client that reads the stream. An edit that names it gets the ID of the blueprint in its place. The ID of another instrument is refused with `program.not_found`.
 
 ## Linux CUDA Inputs
 

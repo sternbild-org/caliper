@@ -1541,16 +1541,16 @@ bool AppSession::restored_document() const {
     return impl_->state == Impl::State::ready && impl_->restored;
 }
 
-bool AppSession::activate_restored_document(const cb::blueprint::Blueprint& blueprint) {
-    cb::ProgramHost* host;
+bool AppSession::activate_restored_document() {
+    cb::Session* opened;
     {
         std::lock_guard<std::mutex> lock(impl_->m);
         if (!impl_->restored || !impl_->session) return false;
         impl_->restored = false;
-        host = impl_->program_host.load();
-        impl_->session->set_program_host(host);
+        opened = impl_->session.get();
+        opened->set_program_host(impl_->program_host.load());
     }
-    if (host) host->reconcile(blueprint);
+    opened->reconcile_hosts();
     return true;
 }
 

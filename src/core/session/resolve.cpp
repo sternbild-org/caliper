@@ -57,10 +57,11 @@ bool is_served(RootKind k) { return k == RootKind::served_tensor || k == RootKin
 // Returns true if catalog is not a live:program.* view or names a declared producer
 // program in blueprint (or an operator program).
 bool waiting_is_declared_program(const blueprint::Blueprint& blueprint, std::string_view catalog) {
-    constexpr std::string_view kProgramPrefix = "live:program.";
-    if (catalog.rfind(kProgramPrefix, 0) != 0) return true;
+    constexpr std::string_view prefix = blueprint::kProgramCatalogPrefix;
+    if (catalog.rfind(prefix, 0) != 0) return true;
     if (catalog.rfind("live:program.operator.", 0) == 0) return true;
-    const auto* program = blueprint.find_program(catalog.substr(kProgramPrefix.size()));
+    const auto id = blueprint.program_of(std::string(catalog.substr(prefix.size())));
+    const auto* program = id ? blueprint.find_program(*id) : nullptr;
     return program && !program->panel;
 }
 
@@ -103,12 +104,11 @@ Chain chain_of(const blueprint::Blueprint& blueprint, const std::string& id, con
         return c;
     }
     c.catalog_kind = parsed.kind;
-    c.catalog = *root.catalog;
+    c.catalog = blueprint.read_catalog(root);
     if (!root.evaluation_catalog.empty()) {
-        c.catalog = root.evaluation_catalog;
         c.evaluation_role = root.evaluation_role;
     } else if (parsed.kind == CatalogKind::live && operator_runs_in_script(blueprint, root, 0))
-        c.catalog = "live:program.operator." + root.id + ".0";
+        c.catalog = std::string(blueprint::kProgramCatalogPrefix) + blueprint.script_id("operator." + root.id + ".0");
     switch (parsed.kind) {
         case CatalogKind::tensor: c.kind = RootKind::tensor; return c;
         case CatalogKind::table: c.kind = RootKind::table; return c;
@@ -776,12 +776,13 @@ private:
             Error err = data.error;
             if (err.code == caliper_codes::kResolveWaiting && !waiting_is_declared_program(blueprint_, chain.catalog))
                 err.code = caliper_codes::kResolveUnavailable;
+            err.message = blueprint_.with_own_ids(std::move(err.message));
             if (err.where.empty()) err.where = root.id;
             return err;
         }
         if (data.tabular || !data.tensor.valid())
             return Error(caliper_codes::kResolveNotATensor,
-                         "The served source " + chain.catalog + " gave no tensor.", root.id);
+                         blueprint_.with_own_ids("The served source " + chain.catalog + " gave no tensor."), root.id);
         if (data.tensor.nbytes() > limits_.max_tensor_bytes)
             return Error(caliper_codes::kResolveTooLarge,
                          "The source " + *root.catalog + " gave a tensor of " + std::to_string(data.tensor.nbytes()) +
@@ -914,7 +915,7 @@ private:
         if (!chain_.cursor_live && v.snapshot_step && *v.snapshot_step > chain_.cursor_step &&
             !keeps_no_history(blueprint_, *chain.path.back()))
             return Error(keep_ui_frame ? caliper_codes::kResolveWaiting : caliper_codes::kResolveUnavailable,
-                         "No publication at or before the cursor for " + chain.catalog + ".", bound);
+                         blueprint_.with_own_ids("No publication at or before the cursor for " + chain.catalog + "."), bound);
         values_[bound] = {v, g};
         *generation = g;
         *out = std::move(v);
@@ -1151,6 +1152,19 @@ private:
 };
 
 }  // namespace
+
+bool panel_reads_program(const blueprint::Blueprint& blueprint, const blueprint::Panel& panel, const std::string& id,
+                         const ChainContext* chain) {
+    const std::string catalog = std::string(blueprint::kProgramCatalogPrefix) + blueprint.script_id(id);
+    const auto reads = [&](const std::string& binding) {
+        return chain_of(blueprint, split_binding(binding).source, nullptr).catalog == catalog;
+    };
+    for (const BoundSlot& b : panel_bindings(panel, chain, nullptr))
+        if (reads(b.binding)) return true;
+    for (const auto& [entity, b] : entity_bindings(panel, chain, nullptr))
+        if (reads(b.binding)) return true;
+    return false;
+}
 
 std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view panel_id, const DataSources& sources,
                                const ChainContext* chain) {

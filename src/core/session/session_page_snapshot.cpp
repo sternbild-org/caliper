@@ -465,7 +465,7 @@ ShownDocument Session::Impl::shown_document() {
 void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& shown) {
     const auto& d = shown.doc;
     const auto* bp = shown.blueprint;
-    if (c.doc != d || c.staged != d->staged) {
+    if (c.doc != d || c.staged != d->staged || c.blueprint->resolved.script_ids != script_ids(shown.instrument, d->id)) {
         auto b = std::make_shared<PageBlueprint>();
         b->instrument = shown.instrument.value_or(std::string());
         b->document = d->id;
@@ -600,7 +600,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     std::vector<SnapshotResource> resources;
     ResourceFrames resource_frames;
     if (steps)
-        for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step, resource_frames))
+        for (auto& [kept, version] : steps->resources_at(pb.program_pins, at_step, resource_frames))
             resources.push_back({std::move(kept), std::move(version)});
     std::vector<SnapshotKeptValue> text_values;
     // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
@@ -616,15 +616,15 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     // What the app page's loading surfaces read: the state of the run that the page waits for, and the
     // compile units of the attached script's programs, as ProjectLoading::run_status() and report() read them.
     std::optional<caliper::LoadUnits> load_shaders;
+    std::vector<ProgramStatus> programs;
+    if (ProgramHost* const host = program_host.load(); host && state)
+        programs = graph && state == working.get() ? graph->programs : host->status(state->part);
     if (control) {
         // Two scripts can have identical run state. The control must address the one on screen.
         run_attachment = control->control_session();
         m.str(run_attachment);
         run_state = control->state();
-        if (run_state->attached) {
-            if (graph) load_shaders = program_compile_units(graph->programs, *bp);
-            else if (ProgramHost* host = program_host.load()) load_shaders = program_compile_units(host->status(), *bp);
-        }
+        if (run_state->attached) load_shaders = program_compile_units(programs, *bp);
         // Only the parameters and actions that the blueprint's controls bind, which the page draws: the
         // read reaches no more of the run than the controls of the open instrument show.
         std::set<std::string> params, actions;
@@ -666,8 +666,14 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     if (state && (state->notice_document != pb.document || state->notice_run != run ||
                   state->notice_attachment != run_attachment))
         state->notices.clear();
-    static const std::map<std::string, SnapshotNotice> no_notices;
-    const auto& notices = state ? state->notices : no_notices;
+    std::map<std::string, SnapshotNotice> notices = state ? state->notices : std::map<std::string, SnapshotNotice>{};
+    // A panel without the program that it reads shows the reason. A refused command of the person comes first.
+    for (const ProgramStatus& program : programs) {
+        if (program.state != "refused" || !program.error) continue;
+        for (const blueprint::Panel& panel : resolved.panels)
+            if (program.panel == panel.id || panel_reads_program(resolved, panel, program.id, &chain))
+                notices.emplace(panel.id, SnapshotNotice{"Program " + program.id, Error(program.error->code, program.error->message)});
+    }
     for (const auto& [panel, n] : notices) {
         m.str(panel);
         m.str(n.command);
@@ -776,7 +782,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.load_state = std::move(load_state);
         f.load_reason = std::move(awaited.failure);
         f.load_shaders = load_shaders;
-        f.notices = notices;
+        f.notices = std::move(notices);
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));
         c.identity = identity.h;
