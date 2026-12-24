@@ -299,6 +299,8 @@ struct Session::Impl {
     // Gives the shown instruments to the step history, the one of the window first, and ends the
     // evaluations of the states that ended.
     void show_instruments();
+    // Gives each shown instrument the cursor as it reads it.
+    void share_cursor();
     // The states of the open blueprint and of the window. Both change on the drain
     // thread and under doc_mutex. Neither is null, and they differ only while a
     // staged draft of another instrument waits. A reader on another thread takes its

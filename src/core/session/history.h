@@ -343,6 +343,9 @@ public:
     // A required UI window limits the range to steps all timed bindings can serve.
     std::vector<std::int64_t> kept_steps() const override;
 
+    // The session has one wanted step, with live, play and speed. A cursor command, play
+    // or a new run changes it. Each instrument reads it within the steps that it can
+    // serve, and a read changes nothing.
     CursorState cursor() const override;
     // Moves the cursor as cursor.set does; a step outside the kept steps
     // goes to the nearest kept step. Returns the cursor it took.
@@ -395,9 +398,9 @@ public:
                                                             std::int64_t hi) const override;
     std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
     std::vector<std::int64_t> kept_steps() const override;
-    CursorState cursor() const override { return history_.cursor(); }
-    CursorState set_cursor(const CursorState& wanted) override { return history_.set_cursor(wanted); }
-    CursorState step_cursor(std::int64_t count) override { return history_.step_cursor(count); }
+    CursorState cursor() const override;
+    CursorState set_cursor(const CursorState& wanted) override;
+    CursorState step_cursor(std::int64_t count) override;
     void tick(double seconds) override { history_.tick(seconds); }
     std::unique_ptr<StepHistorySource> copy() const override { return history_.clone(key_); }
 

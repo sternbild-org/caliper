@@ -356,7 +356,7 @@ CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::resource_cmd(const CommandContext& ctx) {
-    return resource_command(ctx, open_copy(), history);
+    return resource_command(ctx, open_copy(), working->history);
 }
 
 CommandOutput Session::Impl::program_cmd(const CommandContext& ctx) {
@@ -381,18 +381,22 @@ CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
             is_open = true;
         }
     }
-    InteractiveContext ic{open, is_open, working->values, history, events.get(), store.get(), &sources, options.resolve,
-                          workspace};
     const std::string& n = ctx.invocation.name;
+    // The cursor moves over the steps that the window shows. The other commands read the open blueprint.
+    const bool moves_cursor = n == "cursor.get" || n == "cursor.set" || n == "cursor.step";
+    InteractiveContext ic{open, is_open, working->values, moves_cursor ? window->history : working->history, events.get(),
+                          store.get(), &sources, options.resolve, workspace};
     if (n == "state.set" || n == "state.get" || n == "control.set") return state_command(ctx, ic);
     if (n == "selection.set" || n == "selection.input" || n == "selection.get" || n == "annotation.pick")
         return selection_command(ctx, ic);
-    return cursor_command(ctx, ic);
+    CommandOutput out = cursor_command(ctx, ic);
+    share_cursor();
+    return out;
 }
 
 // What references and kept steps read when a panel resolves.
 ChainContext Session::Impl::chain_context(const InstrumentState& state, const ShownValues& values) const {
-    const CursorState c = history.cursor();
+    const CursorState c = state.history.cursor();
     return ChainContext{&values.get(), &state.history, c.step, c.live};
 }
 
@@ -456,7 +460,12 @@ void Session::Impl::show_instruments() {
             shown.push_back({state->part, state->blueprint.value_or(blueprint::Blueprint{}), {state, &state->values}});
     history.show(std::move(shown));
     for (const std::string& part : std::exchange(ended_parts, {})) history.forget(part);
-    for (const auto& state : {window, working}) state->values.set_cursor(history.cursor());
+    share_cursor();
+}
+
+void Session::Impl::share_cursor() {
+    for (const auto& state : {window, working, file})
+        if (state) state->values.set_cursor(state->history.cursor());
 }
 
 // Selects the states of the open blueprint and of the window, and resets each one whose blueprint is not the
@@ -873,9 +882,7 @@ std::shared_ptr<const FrameSnapshot> Session::publish_frame(double playback_seco
     impl_->queue->check_sequence();
     if (playback_seconds > 0) {
         impl_->history.tick(playback_seconds);
-        const CursorState cursor = impl_->history.cursor();
-        impl_->working->values.set_cursor(cursor);
-        impl_->window->values.set_cursor(cursor);
+        impl_->share_cursor();
     }
     return impl_->publish_frame();
 }

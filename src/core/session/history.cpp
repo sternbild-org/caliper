@@ -664,7 +664,6 @@ struct StepHistory::Impl {
         if (!prune_pairs()) return;
         apply_budget();
         fit_inactive();
-        bounds();
     }
 
     void apply_budget() {
@@ -711,15 +710,12 @@ struct StepHistory::Impl {
     }
 
     void refresh_cursor_scope() {
-        bool changed = false;
         for (Part& p : parts) {
             if (!p.values || std::all_of(p.scope.references.begin(), p.scope.references.end(), [&](const auto& read) {
                     return p.values->version(read.first) == read.second;
                 })) continue;
             p.scope = cursor_sources(p.blueprint, p.values.get());
-            changed = true;
         }
-        if (changed) bounds();
     }
 
     // The latest of the first usable stamps. Earlier samples stay readable
@@ -880,12 +876,13 @@ struct StepHistory::Impl {
         }
     }
 
-    // Updates `first` and clamps a held cursor that fell out of the usable range.
-    void bounds() {
-        const Part& p = parts.front();
-        const auto floor = cursor_floor(p);
+    // The cursor as a part reads it: the wanted step, within the steps that the part can serve. With no usable
+    // sample in a required source, the part is live. A read writes nothing back, thus the wanted step holds for
+    // each other instrument.
+    CursorState cursor_of(const Part& p) const {
+        CursorState c = cursor;
         std::optional<std::int64_t> first;
-        if (floor) {
+        if (const auto floor = cursor_floor(p)) {
             const auto add_first = [&](const auto& it, const auto& end) {
                 if (it != end) first = first ? std::min(*first, it->first) : it->first;
             };
@@ -893,17 +890,28 @@ struct StepHistory::Impl {
                 if (shows_steps(p, key, r)) add_first(first_visible(p, key, r, *floor), r.values.end());
             for (const auto& [_, r] : resources) add_first(r.versions.lower_bound(*floor), r.versions.end());
         }
-        cursor.first = first.value_or(cursor.latest);
+        c.first = first.value_or(c.latest);
         if (!first && !p.scope.required.empty()) {
-            cursor.live = true;
-            cursor.playing = false;
-            play = 0;
+            c.live = true;
+            c.playing = false;
         }
-        if (cursor.live) {
-            cursor.step = cursor.latest;
-        } else if (cursor.step < cursor.first) {
-            cursor.step = cursor.first;
-        }
+        c.step = c.live ? c.latest : std::max(c.step, c.first);
+        return c;
+    }
+
+    CursorState set_cursor(const Part& p, const CursorState& wanted) {
+        const auto kept = wanted.live ? std::vector<std::int64_t>{} : steps_locked(p);
+        cursor_set(kept, wanted, &cursor, &play);
+        return cursor_of(p);
+    }
+
+    // A move by kept steps starts at the step that the part shows.
+    CursorState step_cursor(const Part& p, std::int64_t count) {
+        const std::vector<std::int64_t> all = steps_locked(p);
+        if (all.empty() || count == 0) return cursor_of(p);
+        cursor = cursor_of(p);
+        cursor_step(all, count, &cursor, &play);
+        return cursor_of(p);
     }
 
     // Clears the kept steps of every source and makes the cursor live, for a
@@ -1115,7 +1123,6 @@ struct StepHistory::Impl {
             cursor.live = true;
             cursor.playing = false;
         }
-        bounds();
         publish_ids();
         fit_inactive();
     }
@@ -1210,7 +1217,6 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
         if (resized || h.prune_pairs() || (h.pending_bytes && h.bytes() > h.budget_bytes)) h.apply_budget();
         h.fit_inactive();
         h.cursor.latest = std::max(h.cursor.latest, step);
-        h.bounds();
         return;
     }
     if (!h.retains(list->full, record.full_step) || !h.retains(list->scores, record.scores_step)) return;
@@ -1371,7 +1377,6 @@ void StepHistory::retain_depths(std::map<std::string, std::int64_t> depths) {
     for (auto& [id, ring] : impl_->rings)
         if (ring.raw_view) ring.plan.requested = impl_->raw_request(ring.plan.catalog);
     impl_->apply_budget();
-    impl_->bounds();
 }
 
 void StepHistory::append(const std::string& catalog_id, std::int64_t step, const TensorData& value) {
@@ -1414,7 +1419,6 @@ bool StepHistory::reserve_frames(const std::string& catalog_id, std::uint64_t by
     impl_->pending_bytes = bytes;
     if (bytes == 0 || impl_->bytes() > impl_->budget_bytes) {
         impl_->apply_budget();
-        impl_->bounds();
     }
     impl_->fit_inactive();
     return true;
@@ -1431,7 +1435,6 @@ void StepHistory::forget_view(const std::string& catalog_id) {
         ring.bytes = 0;
     }
     impl_->apply_budget();
-    impl_->bounds();
     impl_->publish_ids();
 }
 
@@ -1469,7 +1472,6 @@ void StepHistory::refill_view(const std::string& catalog_id, std::uint32_t kind,
     impl_->apply_budget();
     impl_->fit_inactive();
     if (!raw.values.empty()) impl_->cursor.latest = std::max(impl_->cursor.latest, raw.values.rbegin()->first);
-    impl_->bounds();
     if (first) impl_->publish_ids();
 }
 
@@ -1542,7 +1544,6 @@ bool StepHistory::series_events(const std::string& catalog_id, std::uint32_t kin
     if (resized) impl_->apply_budget();
     if (!corrections.values.empty() || count != 0) {
         impl_->fit_inactive();
-        impl_->bounds();
     }
     return true;
 }
@@ -1645,7 +1646,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
     if (!touched) return out;
     impl_->cursor.latest = std::max(impl_->cursor.latest, steps[n - 1]);
     impl_->fit_inactive();
-    impl_->bounds();
     return out;
 }
 
@@ -1702,7 +1702,6 @@ void StepHistory::append_to(const std::string& catalog_id, std::int64_t step, co
         (impl_->pending_bytes && impl_->bytes() > impl_->budget_bytes)) impl_->apply_budget();
     impl_->fit_inactive();
     impl_->cursor.latest = std::max(impl_->cursor.latest, step);
-    impl_->bounds();
 }
 
 void StepHistory::append_resource(const std::string& program, const std::string& resource, std::uint32_t keep,
@@ -1738,7 +1737,6 @@ void StepHistory::append_resource(const std::string& program, const std::string&
     if (source_bytes + impl_->resource_bytes > impl_->budget_bytes) impl_->apply_budget();
     impl_->fit_inactive();
     impl_->cursor.latest = std::max(impl_->cursor.latest, step);
-    impl_->bounds();
 }
 
 std::optional<ResourceVersion> StepHistory::resource_at(const std::string& key, std::int64_t step) const {
@@ -1909,31 +1907,28 @@ std::vector<std::int64_t> StepHistory::kept_steps() const {
 CursorState StepHistory::cursor() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    return impl_->cursor;
+    return impl_->cursor_of(impl_->parts.front());
 }
 
 CursorState StepHistory::set_cursor(const CursorState& wanted) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    const auto kept = wanted.live ? std::vector<std::int64_t>{} : impl_->steps_locked(impl_->parts.front());
-    cursor_set(kept, wanted, &impl_->cursor, &impl_->play);
-    impl_->bounds();
-    return impl_->cursor;
+    return impl_->set_cursor(impl_->parts.front(), wanted);
 }
 
 CursorState StepHistory::step_cursor(std::int64_t count) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    const std::vector<std::int64_t> all = impl_->steps_locked(impl_->parts.front());
-    if (all.empty() || count == 0) return impl_->cursor;
-    cursor_step(all, count, &impl_->cursor, &impl_->play);
-    impl_->bounds();
-    return impl_->cursor;
+    return impl_->step_cursor(impl_->parts.front(), count);
 }
 
 void StepHistory::tick(double seconds) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
+    // Play moves the wanted step from the one that the app window shows.
+    const CursorState shown = impl_->cursor_of(impl_->parts.front());
+    if (!shown.playing) return;
+    impl_->cursor = shown;
     cursor_tick(seconds, &impl_->cursor, &impl_->play);
 }
 
@@ -1996,6 +1991,27 @@ std::vector<std::int64_t> InstrumentHistory::kept_steps() const {
     std::lock_guard<std::mutex> lock(h.mutex);
     h.refresh_cursor_scope();
     return h.steps_locked(h.part(key_));
+}
+
+CursorState InstrumentHistory::cursor() const {
+    StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    h.refresh_cursor_scope();
+    return h.cursor_of(h.part(key_));
+}
+
+CursorState InstrumentHistory::set_cursor(const CursorState& wanted) {
+    StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    h.refresh_cursor_scope();
+    return h.set_cursor(h.part(key_), wanted);
+}
+
+CursorState InstrumentHistory::step_cursor(std::int64_t count) {
+    StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    h.refresh_cursor_scope();
+    return h.step_cursor(h.part(key_), count);
 }
 
 }  // namespace caliper_builder

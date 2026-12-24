@@ -224,8 +224,9 @@ TEST_CASE("instrument state: the preview of a local file reads its own start val
 
 namespace {
 
-std::string with_source(const char* blueprint, const std::string& id, const std::string& catalog) {
-    return blueprint + ("[[source]]\nid = \"" + id + "\"\ncatalog = \"" + catalog + "\"\nhistory = 64\n");
+std::string with_source(const char* blueprint, const std::string& id, const std::string& catalog, int history = 64) {
+    return blueprint + ("[[source]]\nid = \"" + id + "\"\ncatalog = \"" + catalog +
+                        "\"\nhistory = " + std::to_string(history) + "\n");
 }
 
 TensorData one_value(float value) {
@@ -287,4 +288,39 @@ TEST_CASE("instrument state: a draft saved over the instrument of the window giv
     CHECK(p.page().states.at("level") == 1.0);
     REQUIRE(p.s->history().at("act", 1));
     CHECK(p.s->history().at("act", 1)->second.element(0) == 2);
+}
+
+TEST_CASE("instrument state: the held step returns with the instrument that keeps it") {
+    Project p("instrument-state-cursor");
+    p.save("short", with_source(kOther, "act", "live:act", 4));
+    p.save("deep", with_source(kDash, "act", "live:act", 16));
+    for (int step = 1; step <= 10; ++step) p.s->history().append_view("live:act", step, one_value(float(step)));
+    const auto step = [&] { return ok(*p.s, "cursor.get")["cursor"]["step"].get<int>(); };
+    ok(*p.s, "cursor.set", {{"step", 2}});
+    CHECK(p.page().cursor.step == 2);
+    p.open("short");
+    CHECK(step() == 7);
+    CHECK(p.page().cursor.step == 7);
+    p.open("deep");
+    CHECK(step() == 2);
+    CHECK(p.page().cursor.step == 2);
+
+    // A move starts at the step that the window shows.
+    p.open("short");
+    CHECK(ok(*p.s, "cursor.step", {{"count", 1}})["cursor"]["step"] == 8);
+    p.open("deep");
+    CHECK(step() == 8);
+}
+
+TEST_CASE("instrument state: the window and a staged draft each read the cursor within their own steps") {
+    Project p("instrument-state-cursor-draft");
+    p.save("deep", with_source(kDash, "act", "live:act", 16));
+    for (int step = 1; step <= 10; ++step) p.s->history().append_view("live:act", step, one_value(float(step)));
+    ok(*p.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    ok(*p.s, "blueprint.set_text", {{"text", with_source(kOther, "act", "live:act", 4)}});
+    CHECK(ok(*p.s, "cursor.set", {{"step", 2}})["cursor"]["step"] == 2);
+    CHECK(p.page().cursor.step == 2);
+    CHECK(p.s->history().cursor().step == 2);
+    CHECK(p.s->open_history().cursor().step == 7);
+    CHECK(ok(*p.s, "cursor.step", {{"count", 1}})["cursor"]["step"] == 3);
 }

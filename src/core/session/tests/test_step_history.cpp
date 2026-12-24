@@ -547,6 +547,72 @@ TEST_CASE("a deeper source takes the earlier steps from the raw view, also from 
     CHECK(h.kept_steps().size() == 8);
 }
 
+TEST_CASE("each shown instrument reads the one cursor within its own steps, and a read changes nothing") {
+    const auto deep = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 16\n");
+    const auto shallow = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 4\n");
+    // Its panel needs a sample of a view that has not arrived yet.
+    const auto waiting = parse(std::string(kHead) + R"(
+[[source]]
+id = "late"
+catalog = "live:late"
+history = 8
+[[source]]
+id = "path"
+from = "late"
+transform = [{ op = "window", steps = 8 }]
+[[panel]]
+id = "chart"
+primitive = "ui"
+bind = { path = "path" }
+)");
+    StepHistory h;
+    InstrumentHistory a(h, "a"), b(h, "b"), c(h, "c");
+    h.show({{"a", deep, {}}, {"b", shallow, {}}, {"c", waiting, {}}});
+    for (int step = 1; step <= 10; ++step) h.append_view("live:act", step, filled({1}, float(step)));
+
+    CursorState want = a.cursor();
+    CHECK(want.first == 1);
+    want.live = false;
+    want.step = 2;
+    CHECK(a.set_cursor(want).step == 2);
+    CHECK(b.cursor().step == 7);
+    CHECK(b.cursor().first == 7);
+    CHECK_FALSE(b.cursor().live);
+    CHECK(c.cursor().live);
+    CHECK(c.cursor().step == 10);
+    CHECK(a.cursor().step == 2);   // the reads of the other two left it
+    CHECK(h.cursor().step == 2);
+
+    // The app window shows b and then a again: no command, thus the held step returns.
+    h.show({{"b", shallow, {}}, {"c", waiting, {}}});
+    CHECK(h.cursor().step == 7);
+    h.show({{"a", deep, {}}, {"b", shallow, {}}, {"c", waiting, {}}});
+    CHECK(h.cursor().step == 2);
+
+    // The sample arrives, and the held step applies to c.
+    h.append_view("live:late", 10, filled({1}, 1));
+    CHECK_FALSE(c.cursor().live);
+    CHECK(c.cursor().step == 10);
+
+    // A move starts at the step that its instrument shows, and it is the new step for all.
+    CHECK(b.step_cursor(1).step == 8);
+    CHECK(a.cursor().step == 8);
+    CHECK(a.step_cursor(-3).step == 5);
+    CHECK(b.cursor().step == 7);
+
+    // Play starts at the step of the app window.
+    want = a.cursor();
+    want.playing = true;
+    want.speed = 1;
+    a.set_cursor(want);
+    h.tick(1);
+    CHECK(h.cursor().step == 6);
+    h.show({{"b", shallow, {}}, {"a", deep, {}}});
+    h.tick(1);
+    CHECK(h.cursor().step == 8);
+    CHECK(h.cursor().playing);
+}
+
 TEST_CASE("an explicit run change starts a fresh history and releases the held cursor") {
     const blueprint::Blueprint s = parse(std::string(kHead) +
                                "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 3\n"

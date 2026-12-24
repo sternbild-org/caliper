@@ -23,7 +23,7 @@ Error no_history() {
                  "");
 }
 
-json sources_json(const StepHistory& history) {
+json sources_json(const InstrumentHistory& history) {
     json out = json::array();
     for (const KeptSource& k : history.kept())
         out.push_back({{"id", k.id},
@@ -53,10 +53,9 @@ void push_cursor_event(EventSink* events, const CursorState& c, const std::strin
 CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) {
     const std::string& name = ctx.invocation.name;
     const json& args = ctx.invocation.args;
-    StepHistory& history = ic.history;
+    InstrumentHistory& history = ic.history;
     if (name == "cursor.get") {
         const CursorState c = history.cursor();
-        ic.values.set_cursor(c);
         return CommandOutput::ok({{"cursor", cursor_json(c)}, {"sources", sources_json(history)}});
     }
     if (name == "cursor.step") {
@@ -68,7 +67,6 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
                       "args.count"));
         if (history.kept_steps().empty()) return CommandOutput::fail(no_history());
         const CursorState c = history.step_cursor(count.get<std::int64_t>());
-        ic.values.set_cursor(c);
         push_cursor_event(ic.events, c, "moved", ctx.invocation.origin);
         return CommandOutput::ok({{"cursor", cursor_json(c)}});
     }
@@ -102,7 +100,6 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
     const bool moves = has_step || has_playing || (has_live && !wanted.live);
     if (moves && !wanted.live && history.kept_steps().empty()) return CommandOutput::fail(no_history());
     const CursorState c = history.set_cursor(wanted);
-    ic.values.set_cursor(c);
     std::string change;
     if (c.live && !before.live) change = "live";
     else if (c.playing && !before.playing) change = "playing";

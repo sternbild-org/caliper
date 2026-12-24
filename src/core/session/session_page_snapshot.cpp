@@ -599,7 +599,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     InstrumentState& state = *shown.state;
     const ShownValues shown_values(state, *bp);
     const ValueStore& values = shown_values.get();
-    const CursorState cursor = history.cursor();
+    const CursorState cursor = state.history.cursor();
     std::vector<std::int64_t> kept = state.history.kept_steps();
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
