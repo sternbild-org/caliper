@@ -797,6 +797,12 @@ int64_t ControlsState::current_step() const {
     return step_n_;
 }
 
+StepState ControlsState::step_state() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return {step_n_, state_ == CALIPER_NET_RUN_PAUSING ||
+                         (state_ == CALIPER_NET_RUN_STEPPING && steps_left_ <= 1)};
+}
+
 bool ControlsState::apply_pending_locked() {
     if (pending_count_ == 0) return false;
     for (auto& [name, p] : params_) {

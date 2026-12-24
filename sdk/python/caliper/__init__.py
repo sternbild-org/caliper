@@ -1798,9 +1798,12 @@ def step(step=None) -> None:
     While it waits, it still sets values and runs actions as they arrive. Ctrl-C, or the
     interrupt of a notebook, ends the wait with `KeyboardInterrupt`, and the run is no longer
     paused afterward. Right before it waits, it sends the snapshots and series values of the step
-    where it paused. The run state goes to each viewer after them, so a view that reads `paused`
-    already shows that step ([What a viewer may rely
-    on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)).
+    where it paused. The step that ends in a wait takes one snapshot of each view that the script
+    calls in it, whatever the rate of the view. The run state goes to each viewer after them, so a
+    view that reads `paused` already shows that step ([What a viewer may rely
+    on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)). A pause
+    can also arrive after the views of the step. Each of them then shows its newest snapshot at or
+    before that step.
 
     With nothing waiting, a call only counts the step and reads one flag. While the run runs and
     a server is open, the first call after each second also sends the step number to the viewers.
@@ -1830,8 +1833,7 @@ def _before_step(step=None) -> None:
         actions_before = c.counters["actions_run"]
         interp_service = c.interpretation_service
         had_work = c.busy and (
-            c.state == _controls.RUN_PAUSING
-            or (c.state == _controls.RUN_STEPPING and c.steps_left <= 1)
+            c.holds_next()
             or bool(c.queue)
             or (interp_service is not None and interp_service.pending)
         )

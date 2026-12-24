@@ -27,6 +27,13 @@ namespace caliper::detail {
 
 class ControlsState;
 
+// The step of the run, and whether the run holds at the end of it: a pause waits for the checkpoint, or it is the
+// last of the single steps. Such a step takes one snapshot of each view at any rate, thus the held run shows it.
+struct StepState {
+    int64_t step = 0;
+    bool holds_next = false;
+};
+
 struct ParamImpl {
     std::weak_ptr<ControlsState> owner;
     std::string name;
@@ -137,6 +144,7 @@ public:
     void resume();
     bool paused() const;
     int64_t current_step() const;
+    StepState step_state() const;
     // The checkpoint at the end of a step. A request, a pause and `at_end` get the step of the data that the script
     // sent, because the count stays as it is.
     void checkpoint(const std::function<void()>& at_end = nullptr);

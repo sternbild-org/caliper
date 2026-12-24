@@ -915,14 +915,16 @@ class Link:
             self.control_bytes -= len(item)
             return item, None
         wait = None
-        # series before snapshots; every subscription at its own rate
+        # series before snapshots; every subscription at its own rate, except at the end and while a held
+        # state waits for the data of its step
+        at_once = self.ending or (self.p.controls is not None and self.p.controls.data_wait)
         for s in self.subs.values():
             if s.series is None:
                 continue
             h = self.p.history(s.series)
             if h is None or s.next >= h.total:
                 continue
-            due = 0 if self.ending else s.last_sent + s.interval - now
+            due = 0 if at_once else s.last_sent + s.interval - now
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue
@@ -948,7 +950,7 @@ class Link:
         for s in self.subs.values():
             if s.snap is None:
                 continue
-            due = 0 if self.ending else s.last_sent + s.interval - now
+            due = 0 if at_once else s.last_sent + s.interval - now
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue

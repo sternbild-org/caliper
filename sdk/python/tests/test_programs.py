@@ -992,10 +992,30 @@ def test_a_producer_module_of_another_abi_is_refused_with_both_versions(monkeypa
     assert f"needs ABI {P.PRODUCER_ABI}" in e.value.error["message"]
 
 
-def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
-    """After the held step's run at a pause, a slow program's every agrees with its warning."""
+def _held(monkeypatch, step):
+    """The programs of a run that holds at ``step``, with a framework that is done."""
     from types import SimpleNamespace
 
+    monkeypatch.setattr(P, "_torch_adapter", lambda: SimpleNamespace(framework_fence=lambda: None))
+    monkeypatch.setattr(P, "_publish_output", lambda p, outs: None)
+    controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
+    held = P.PausedPrograms(step)
+    held.service(controls)
+    held.service(controls)
+
+
+def test_a_held_step_runs_a_program_that_declares_every(sim, monkeypatch):
+    """The program of a held run has the step of the run, also between two steps of its every."""
+    loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
+    P._PROGS["sim"].every_min = 50
+    loop.train(400)
+    assert P._CAD.period(50) > 1
+    _held(monkeypatch, 401)
+    assert P.status()[0]["last_step"] == 401
+
+
+def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
+    """After the held step's run at a pause, a slow program's every agrees with its warning."""
     loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
     prog = P._PROGS["sim"]
     prog.time_ms = 4.0
@@ -1003,13 +1023,7 @@ def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
     loop.train(400)
     item = P.status()[0]
     assert item["warning"] is not None and item["warning"]["code"] == "program.slow_pass", item
-    adapter = SimpleNamespace(framework_fence=lambda: None)
-    controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
-    monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
-    monkeypatch.setattr(P, "_publish_output", lambda p, outs: None)
-    held = P.PausedPrograms(10000)
-    held.service(controls)
-    held.service(controls)
+    _held(monkeypatch, 10000)
     item = P.status()[0]
     assert item["warning"]["code"] == "program.slow_pass"
     assert item["every"] == P._CAD.period(P._program_every(prog)) and item["every"] > 1, item

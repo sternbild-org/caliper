@@ -1438,6 +1438,7 @@ def test_controls_port_held_frame_does_not_mark_points_sent():
             self.subs = {}
             self._coalesced = {}
             self.pushed = []
+            self.wake = threading.Event()
 
         def push(self, frame):
             self.pushed.append(frame)

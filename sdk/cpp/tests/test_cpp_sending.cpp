@@ -1528,10 +1528,20 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
         // The sender measures the default interval in whole nanoseconds.
         const auto interval = static_cast<uint64_t>(1'000'000'000 / caliper::kDefaultRateHz);
         view.last_emit_ns = interval;
-        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns));
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns, {}));
         view.seq = 1;
-        CHECK(rate_limited(view, std::nullopt, view.last_emit_ns + interval - 1));
-        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns + interval));
+        CHECK(rate_limited(view, std::nullopt, view.last_emit_ns + interval - 1, {}));
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns + interval, {}));
+        return;
+    }
+    SUBCASE("A step that ends in a hold takes one snapshot at any rate") {
+        caliper::detail::ViewRecord view;
+        view.rate_hz = std::numeric_limits<double>::min();
+        view.seq = 1;
+        view.last_emit_step = 3;
+        CHECK(rate_limited(view, std::nullopt, 1, {4, false}));
+        CHECK_FALSE(rate_limited(view, std::nullopt, 1, {4, true}));
+        CHECK(rate_limited(view, std::nullopt, 1, {3, true}));
         return;
     }
     SUBCASE("Remove cancels a call before declaration") {
@@ -1661,7 +1671,8 @@ TEST_CASE("show() reconciles stale subscriber data_view on rank/shape change wit
 
 TEST_CASE("run controls: a held run has the step of its newest data") {
     // The script calls step() first or last in its loop, or gives the number of the step. In each case the data that it
-    // sent before the checkpoint has the step at which the run holds.
+    // sent before the checkpoint has the step at which the run holds. The rate of the picture allows one snapshot, but
+    // the step that ends in a hold takes one more.
     enum class Loop { First, Last, Numbered };
     Loop loop = Loop::First;
     SUBCASE("step() is the first call") {}
@@ -1675,6 +1686,10 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
     sess.serve(so);
     caliper_test::TestViewer viewer;
     REQUIRE(viewer.connect(sess.stream_url()));
+
+    const std::array<float, 4> pixels{1, 2, 3, 4};
+    caliper::ShowOptions picture;
+    picture.rate_hz = 0.001;
 
     struct Script {
         caliper::Session& session;
@@ -1690,17 +1705,23 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
                      if (loop == Loop::First) sess.step();
                      if (loop == Loop::Numbered) sess.step(i);
                      sess.series(1.0, "value");
+                     sess.show(caliper::TensorView::from_cpu(pixels.data(), caliper::DType::F32, {2, 2}), "picture",
+                               picture);
                      if (sess.current_step() == kPause) sess.pause();
                      if (loop == Loop::Last) sess.step();
                  }
              })};
 
-    auto newest = [](const wire::Series& series) {
+    // A row of stamps holds the step and the time of a value.
+    auto step_of = [](const wire::Section& stamps, size_t at) {
+        REQUIRE(stamps.size >= at + 2 * sizeof(int64_t));
+        int64_t step = 0;
+        std::memcpy(&step, stamps.data + at, sizeof(step));
+        return step;
+    };
+    auto newest = [&](const wire::Series& series) {
         REQUIRE(series.stamps.has_value());
-        REQUIRE(series.stamps->size >= 2 * sizeof(int64_t));
-        int64_t stamp = 0;  // The last row is the step and the time of the newest value.
-        std::memcpy(&stamp, series.stamps->data + series.stamps->size - 2 * sizeof(int64_t), sizeof(stamp));
-        return stamp;
+        return step_of(*series.stamps, series.stamps->size - 2 * sizeof(int64_t));
     };
     auto held_at = [&](int64_t step) {
         wire::Controls held;
@@ -1715,6 +1736,11 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
     subscribe.sub = 1;
     subscribe.view = "value";
     subscribe.request_id = 1;
+    REQUIRE(viewer.send(subscribe));
+    subscribe.sub = 2;
+    subscribe.view = "picture";
+    subscribe.request_id = 2;
+    subscribe.max_rate = 0.001;
     REQUIRE(viewer.send(subscribe));
     uint64_t total = 0;
     for (int64_t step = kPause; step <= kPause + 2; ++step) {
@@ -1731,6 +1757,12 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
         REQUIRE(viewer.wait_for<wire::Series>(&series, [&](const wire::Series& s) { return s.total > total; }, &raw));
         total = series.total;
         CHECK(newest(series) == step);
+        if (step == kPause) continue;
+        wire::Snapshot snapshot;
+        REQUIRE(viewer.wait_for<wire::Snapshot>(&snapshot, [&](const wire::Snapshot& s) {
+            return s.stamp && step_of(*s.stamp, 0) >= step;
+        }, &raw));
+        CHECK(step_of(*snapshot.stamp, 0) == step);
     }
 }
 

@@ -31,7 +31,7 @@ import torch
 
 import caliper
 from conftest import DEVICES
-from caliper import _net_scene, _scene, _wire as w
+from caliper import _controls, _net_scene, _scene, _wire as w
 from net_helpers import RawViewer, close_viewer, confirm_attachment, views_entry
 
 websockets = pytest.importorskip("websockets")
@@ -383,6 +383,12 @@ def test_rate_limit_drops_a_batch_and_never_a_static_one(server, monkeypatch):
             assert sc.points("p", torch.full((1, 3), 21.0)) is True       # the next interval
             assert arr(await v.update("p"), "positions")[0, 0] == 21.0
             assert counters["rate_limited"] == 20 and counters["taken"] == 1 + 5 + 2 + 1
+            # The step that ends in a hold takes one batch within the interval.
+            with monkeypatch.context() as held:
+                held.setattr(_controls.CONTROLS, "holds_next", lambda: True)
+                held.setattr(_controls.CONTROLS, "n", _controls.CONTROLS.n + 1)
+                assert sc.points("p", torch.full((1, 3), 22.0)) is True
+                assert sc.points("p", torch.full((1, 3), 23.0)) is False
     run(body())
 
 

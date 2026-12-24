@@ -52,6 +52,7 @@ struct ViewRecord {
     bool raw = false;
     double rate_hz = kDefaultRateHz;
     uint64_t last_emit_ns = 0;
+    int64_t last_emit_step = 0;
     uint64_t seq = 0;
     // Changes when the record is created or replaced and at each offer().
     uint64_t epoch = 0;
@@ -59,14 +60,19 @@ struct ViewRecord {
     bool is_scene = false;
     std::shared_ptr<SceneRecord> scene;
     std::map<std::pair<std::string, std::string>, std::string> scene_prog_ids;
-    std::map<std::pair<std::string, std::string>, uint64_t> scene_last_emit_ns;
+    struct SceneEmit {
+        uint64_t ns = 0;
+        int64_t step = 0;
+    };
+    std::map<std::pair<std::string, std::string>, SceneEmit> scene_last_emit;
     std::optional<PreparedSnapshot> latest_audio_snap;
     uint32_t audio_sample_rate = 0;
 };
 
-inline bool rate_limited(const ViewRecord& view, std::optional<double> rate_hz, uint64_t now) {
+inline bool rate_limited(const ViewRecord& view, std::optional<double> rate_hz, uint64_t now, const StepState& step) {
     const double rate = rate_hz.value_or(view.rate_hz);
     if (view.seq == 0 || !(rate > 0.0)) return false;
+    if (step.holds_next && view.last_emit_step != step.step) return false;
     const uint64_t elapsed = now - std::min(now, view.last_emit_ns);
     return static_cast<double>(elapsed) < std::floor(1e9 / rate);
 }

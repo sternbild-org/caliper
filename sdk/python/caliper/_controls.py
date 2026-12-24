@@ -226,6 +226,11 @@ class Controls(_SelectionMixin, _InterventionsMixin):
     def _preparing_source(self) -> bool:
         return self._iv_model is not None and self._iv_model.executor.preparing_source
 
+    def holds_next(self) -> bool:
+        """The run holds at its next checkpoint: a pause waits for it, or it is the last of the single
+        steps. The present step then takes a snapshot of each view (``NetRing.open_pass``)."""
+        return self.state == RUN_PAUSING or (self.state == RUN_STEPPING and self.steps_left <= 1)
+
     def step(self, step=None) -> None:
         """The checkpoint of the present step, then the begin of the next one."""
         self.before_step(step)
@@ -340,6 +345,9 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                      or (self.interpretation_service is not None
                          and self.interpretation_service.pending)
                      or (self.eval_service is not None and self.eval_service.pending))
+        if self.holds_next():            # the views of the present step take their snapshots
+            from . import _programs
+            _programs.hold_views()
 
     def _arm_report(self) -> None:
         if self.state == RUN_RUNNING and not self._report_armed:

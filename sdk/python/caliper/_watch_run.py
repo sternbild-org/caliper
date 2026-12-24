@@ -223,14 +223,19 @@ class RunHooks:
         return self.scene.boxes(ENTITY, c, h, colors=_GREY if colors is None else colors,
                                 labels=self._labels, fill=True, rate=0)
 
-    def _scene_tick(self) -> None:
+    def _scene_colors(self) -> None:
+        """Before the checkpoint, thus a held run shows the colors of its own step."""
         if self.armed:                   # the forward pass of this step recorded the colors
             self.armed = False
             colors, dev = self._colors()
             self._publish(colors, dev)
             self.means = [None] * len(self.means)
+
+    def _arm_scene(self) -> None:
+        """After the checkpoint: whether the next forward pass records the colors."""
         now = time.perf_counter()
-        if now >= self._next and _programs.pass_next():   # the colors join a pass of the cadence
+        # The colors join a pass of the cadence, or the step that ends in a hold.
+        if (now >= self._next and _programs.pass_next()) or self.pkg._CTL.holds_next():
             self._next = now + self._interval
             self.armed = self.scene._watched()
 
@@ -298,6 +303,8 @@ class RunHooks:
             if self._saved is not None:  # a step that raised before the post-hook ran
                 self._restore()
             self._loss_tick()
+            if self.scene is not None:
+                self._scene_colors()
         except Exception as e:
             self._failed(e)
         self.pkg._before_step()
@@ -313,7 +320,7 @@ class RunHooks:
             if groups:
                 self.pkg.series(self._apply_lr(groups), "lr", rate=self.rate)
             if self.scene is not None:
-                self._scene_tick()
+                self._arm_scene()
         except Exception as e:
             self._failed(e)
 

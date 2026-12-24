@@ -253,7 +253,7 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 - Series values merge into one pending SERIES message per subscription, and no value is dropped. A message that would exceed 262,144 values is split.
 - Control messages, which are every type but SNAPSHOT and SERIES, go in order and before pending data. Among pending data, series go before snapshots, and subscriptions take turns.
 - A newer CONTROLS replaces an unsent older one. A newer SELECTION of an item space replaces an unsent older one of the same space.
-- A producer sends at most `max_rate` messages per second for each subscription.
+- A producer sends at most `max_rate` messages per second for each subscription. The data of a step at which the run holds goes out at once.
 - A hub applies the same rules on each viewer connection, so one slow viewer does not slow the others or the producer.
 
 ## Resource Limits

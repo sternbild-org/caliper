@@ -75,6 +75,7 @@ class _Script:
     def __init__(self, ctl, loop, finish=False):
         self.ctl, self.loop, self.finish = ctl, loop, finish
         self.handle = None                    # the watch of the loop
+        self.reached = threading.Event()      # the loop is at the step that waits for the viewer
         self.finished = types.SimpleNamespace(stopping=False)
         self.error = None
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -144,6 +145,45 @@ def test_a_held_run_has_the_step_of_its_newest_data(server, ctl, loop, names):
                     # Each update is done. No batch measured the final model, thus the loss is one step below.
                     assert end.run["step"] == STEPS
                     assert _newest(v, end) == {"loss": STEPS - 1, "before": STEPS - 1, "after": STEPS}
+    run(go())
+
+
+def _pictures(script):
+    """A view whose values are the step of its call. At step PAUSE + 5 the view call comes after the pause."""
+    ctl = script.ctl
+    for _ in range(PAUSE + 6):
+        if ctl.n == PAUSE:
+            caliper.pause()
+        if ctl.n == PAUSE + 5:
+            script.reached.set()                          # the checkpoint before this step is behind the script
+            with ctl.cond:
+                ctl.cond.wait_for(lambda: ctl.state != "running" or script.finished.stopping)
+        caliper.show(torch.full((4, 4), float(ctl.n)), "picture")
+        caliper.step()
+
+
+def test_a_held_run_shows_the_view_of_its_step_at_any_rate(server, ctl):
+    """The step that ends in a hold takes a snapshot of each view that the script calls after the pause, also when
+    the rate of the subscription allows none. The snapshot comes before the state of the held run."""
+    async def go():
+        async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
+            with _Script(ctl, _pictures) as script:
+                await v.state(lambda m: m.run["state"] == "paused")
+                await v.send(w.Subscribe(1, "picture", 1, max_rate=0.001))
+
+                async def held_at(step):
+                    held = await v.state(lambda m: m.run["state"] == "paused" and m.run["step"] >= step)
+                    assert held.run["step"] == step
+                    before = [m for m in v.seen[:v.seen.index(held)] if isinstance(m, w.Snapshot)]
+                    assert set(before[-1].data.array().ravel().tolist()) == {float(step)}
+
+                for step, count in ((PAUSE + 1, 1), (PAUSE + 2, 1), (PAUSE + 4, 2)):
+                    assert (await v.control("step", count=count)).status == "ok"
+                    await held_at(step)
+                assert (await v.control("resume")).status == "ok"
+                await asyncio.to_thread(script.reached.wait)
+                assert (await v.control("pause")).status == "ok"
+                await held_at(PAUSE + 5)
     run(go())
 
 
