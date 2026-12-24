@@ -5,7 +5,8 @@
 LIBRARY is the static library caliper_wgsl, PROGRAM is the build of devices.cpp,
 and FOLDER receives all output. The programs, the inputs and the defined results
 are those of host.py. The rule of the comparison follows the accuracy that the
-WGSL specification permits.
+WGSL specification permits. A program with no Vulkan result is compared with its
+host form, which is the same text on the processor.
 """
 
 import json
@@ -100,31 +101,37 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     os.chdir(output)
     entries = list(host.translate(library))
+    alone = [entry for entry in entries if entry[0].startswith(NO_VULKAN)]
+    host.compile_host(alone)
     devices = Devices(program)
     expected = json.loads((host.TESTS / "expected.json").read_text())
     host.run_cases(lambda *run: devices.run(*run)[0], expected["cases"])
     failures = []
     compared = equal = 0
-    for name, _, flat, bindings, _ in entries:
+    for entry in entries:
+        name, threads, flat, bindings, _ = entry
+        grid = [2, 2, 1] if flat else [3, 1, 1]
         for variant in host.SETS:
             data = list(host.inputs(name, bindings, variant))
             if name.startswith("depth-derive"):
                 data = list(depth_inputs(bindings, data))
-            cuda, vulkan = devices.run(name, data, [2, 2, 1] if flat else [3, 1, 1])
+            cuda, vulkan = devices.run(name, data, grid)
             for i, (binding, before, after) in enumerate(zip(bindings, data, cuda, strict=True)):
                 if binding[0] != "w" and before != after:
                     failures.append(f"{name} ({variant}): CUDA changed the input {i}")
+            reference, place = vulkan, "Vulkan"
             if vulkan is None:
-                continue
-            compared += 1
+                reference, place = host.execute("checked", alone.index(entry), threads, data, grid), "the processor"
+            compared += vulkan is not None
             equal += cuda == vulkan
             atomic = "atomicAdd" in devices.sources[name.rpartition(".")[0]]
-            for i, (binding, x, y) in enumerate(zip(bindings, cuda, vulkan, strict=True)):
+            for i, (binding, x, y) in enumerate(zip(bindings, cuda, reference, strict=True)):
                 size = int(binding[1:])
                 pair = difference(x, y, 4 if len(x) % size else size, atomic)
                 if pair:
-                    failures.append(f"{name} ({variant}): buffer {i} has {show(pair[0])} on CUDA and {show(pair[1])} on Vulkan")
-    print(f"{len(entries)} programs, {compared} runs on both backends, {equal} with equal bytes")
+                    failures.append(f"{name} ({variant}): buffer {i} has {show(pair[0])} on CUDA and {show(pair[1])} on {place}")
+    print(f"{len(entries)} programs, {compared} runs on both backends, {equal} with equal bytes, "
+          f"{len(alone)} programs compared with their host form")
     devices.process.stdin.close()
     if status := devices.process.wait():
         failures.append(f"The program ended with status {status}")

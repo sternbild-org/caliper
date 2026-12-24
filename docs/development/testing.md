@@ -844,7 +844,7 @@ Integers must have equal bytes. Numbers of the type `f32` follow the accuracy th
 - A value below the normal range is equal to zero. The depth piece tests such a value against zero, thus its inputs hold none.
 - Two NaN values are equal.
 
-The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Four kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64.
+The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Four kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. The test compares these four kernels with their host form, which is the same text on the processor, by the same rule.
 
 ## Chat Captures
 
