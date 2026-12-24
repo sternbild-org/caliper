@@ -264,11 +264,12 @@ TEST_CASE("status bar: each item shows whole or not at all, and the items go in 
     };
     // The places in the bar are the ones of an instrument.
     const std::vector<StatusItem> items = {
-        text(StatusFact::renderer, "METAL"), text(StatusFact::device, "Device"), text(StatusFact::address, "api 127.0.0.1:1"), run,
+        text(StatusFact::renderer, "METAL"), text(StatusFact::device, "Device"), text(StatusFact::permission, "Allow all"),
+        text(StatusFact::address, "api 127.0.0.1:1"), run,
         text(StatusFact::connection, "local"), text(StatusFact::workspace, "workspace"), text(StatusFact::panels, "2 panels"),
         text(StatusFact::sources, "11 sources"), text(StatusFact::unsaved, "unsaved"), text(StatusFact::refusal, "refused")};
     const std::vector<std::string> order = {"11 sources", "2 panels", "workspace", "METAL", "Device",
-                                            "api 127.0.0.1:1", "local", "unsaved", "run", "refused"};
+                                            "api 127.0.0.1:1", "local", "unsaved", "run", "refused", "Allow all"};
     std::size_t gone = 0;
     for (float width = 1200.0f; width >= 20.0f; width -= 10.0f) {
         CAPTURE(width);

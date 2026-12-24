@@ -110,7 +110,8 @@ struct PageBarRequest {
 PageBarRequest draw_page_bar(const PageBarInput& input, BarItems& items);
 
 // What an item of the status bar says, in the order in which the items go when the bar is narrow. The facts that do not
-// change while a person works go first. The items that ask the person to act go last.
+// change while a person works go first. The items that ask the person to act go last, and after them the one that says
+// that an agent does not ask.
 enum class StatusFact {
     sources,       // or the views of the Live page
     panels,
@@ -125,9 +126,9 @@ enum class StatusFact {
     connection,
     unsaved,
     run,           // or the session of the Live page
-    permission,    // agents run commands without a card
     notice,        // why something on the page does not start or is slow
     refusal,
+    permission,    // agents run commands without a card, which the window shows as long as it shows any item
 };
 
 struct StatusItem {

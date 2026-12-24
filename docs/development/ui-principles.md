@@ -37,7 +37,7 @@ An instrument or live page has bars around its panels. Each bar has one purpose,
 - **Run bar.** It holds the state of the run, its last readings and its controls.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
 
-In a narrow window, each item of the status bar shows whole or not at all, because a cut item can state another fact. The facts that do not change while a person works go first, and the items that ask the person to act go last. The items keep their places in the bar, and they go in this order:
+In a narrow window, each item of the status bar shows whole or not at all, because a cut item can state another fact. The facts that do not change while a person works go first, and the items that ask the person to act go last. The fact that agents run commands without a card goes after all other items, because it tells the person what an agent does without a question. The items keep their places in the bar, and they go in this order:
 
 1. The count of the sources, or of the views on the Live page
 2. The count of the panels
@@ -52,9 +52,9 @@ In a narrow window, each item of the status bar shows whole or not at all, becau
 11. The connection
 12. The fact that the instrument has unsaved changes
 13. The run, or the session of the Live page
-14. The fact that agents run commands without a card
-15. The notice that a demo does not start or that the page is slow
-16. The code of a refused change in build mode
+14. The notice that a demo does not start or that the page is slow
+15. The code of a refused change in build mode
+16. The fact that agents run commands without a card
 
 Home has another form. Its status bar shows the newest event at the left and the facts of the machine at the right.
 
