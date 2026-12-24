@@ -1156,7 +1156,7 @@ TEST_CASE("api commands: a client that closes its waiting request gives the plac
     SessionApp app;
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "state.create", {{"id", "level"}, {"type", "number"}, {"default", 0.5}})["ok"] == true);
     open_browser_session(app);
     const auto must_wait = [&](int fd) {
         // The answer of a later command shows that the session has the waiting request.
@@ -1172,6 +1172,8 @@ TEST_CASE("api commands: a client that closes its waiting request gives the plac
             const int fd = send_command(port, "events.wait", args, "ui", "", "");
             while (ring.waiting(caliper_builder::EventKind::pick) == 0) std::this_thread::yield();
             must_wait(fd);
+            // Some clients send a line end after the body. It belongs to no request.
+            REQUIRE(::send(fd, "\r\n", 2, 0) == 2);
             ::close(fd);
             while (ring.waiting(caliper_builder::EventKind::pick) != 0) std::this_thread::yield();
         }
@@ -1186,7 +1188,7 @@ TEST_CASE("api commands: a client that closes its waiting request gives the plac
         }
         const int held = send_command(port, "page.snapshot", args, "ui", "", "");
         must_wait(held);
-        REQUIRE(command(port, "panel.patch", {{"id", "note"}, {"patch", {{"title", "New"}}}})["ok"] == true);
+        REQUIRE(command(port, "state.set", {{"id", "level"}, {"value", 0.75}})["ok"] == true);
         caliper_test::on_drain(*app.session, [&] { app.session->publish_frame(); });
         const json answer = read_response(held).value();
         REQUIRE(answer["ok"] == true);

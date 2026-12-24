@@ -1073,13 +1073,7 @@ TEST_CASE("net/ws: a watched request ends with its client, and another request w
         REQUIRE(p.sev.back().type == Type::Request);
         return p.sev.back().conn;
     };
-    const auto end_stream = [](Raw& peer) {
-#ifdef _WIN32
-        REQUIRE(::shutdown(peer.fd, SD_SEND) == 0);
-#else
-        REQUIRE(::shutdown(peer.fd, SHUT_WR) == 0);
-#endif
-    };
+    const auto end_stream = [](Raw& peer) { REQUIRE(::shutdown(peer.fd, RAW_SHUT_WR) == 0); };
 
     SUBCASE("the end of the stream closes a watched connection") {
         Raw peer(server.port());
@@ -1103,12 +1097,14 @@ TEST_CASE("net/ws: a watched request ends with its client, and another request w
         std::string got;
         REQUIRE(p.until([&] { return (got += plain.recv_some()).find("answer") != std::string::npos; }));
     }
-    SUBCASE("more data ends the watch, stays unread and wakes no round") {
-        Raw peer(server.port());
-        const ConnId c = request(peer);
-        server.watch_end(c);
-        peer.send_all("more");
-        CHECK(server.poll(-1).empty());   // The data wakes this round only.
+    SUBCASE("more data is dropped, wakes no later round, and ends neither the watch nor the answer") {
+        Raw peer(server.port()), answered(server.port());
+        const ConnId c = request(peer), a = request(answered);
+        for (const auto& [raw, id] : {std::pair{&peer, c}, std::pair{&answered, a}}) {
+            server.watch_end(id);
+            raw->send_all("more");
+            CHECK(server.poll(-1).empty());   // The data wakes this round only.
+        }
         std::atomic<bool> woken{false};
         std::thread waker([&] {
             woken = true;
@@ -1121,9 +1117,23 @@ TEST_CASE("net/ws: a watched request ends with its client, and another request w
         } while (!woken);
         waker.join();
         CHECK(rounds == 1);
-        REQUIRE(server.respond(c, 200, "text/plain", "answer"));
+        REQUIRE(server.respond(a, 200, "text/plain", "answer"));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += answered.recv_some()).find("answer") != std::string::npos; }));
+        end_stream(peer);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed && p.sev.back().conn == c; }));
+    }
+    SUBCASE("a connection that stays open after its answer ends at its next byte") {
+        Raw peer(server.port());
+        const ConnId c = request(peer);
+        REQUIRE(server.respond(c, 200, "text/plain", "answer", {}, /*hold=*/true));
         std::string got;
         REQUIRE(p.until([&] { return (got += peer.recv_some()).find("answer") != std::string::npos; }));
+        CHECK(server.connections() == 1);
+        peer.send_all("GET /second HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn == c);
+        CHECK(server.connections() == 0);
     }
 }
 

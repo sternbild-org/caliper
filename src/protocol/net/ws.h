@@ -271,8 +271,8 @@ public:
     // watch_end: from now on, the end of the client's stream closes the connection of
     //   this pending Request. Without it the server does not see a client that closes
     //   while its request waits, because the end of a stream is no hang-up. A client
-    //   that ends only its sending side loses the answer. The server reads nothing, and
-    //   it stops to look when the client sends more data.
+    //   that ends only its sending side loses the answer. The server drops the bytes that
+    //   arrive during the wait.
     void watch_end(ConnId c);
 
     // Queues one data message (binary unless `binary` is false). False when the
