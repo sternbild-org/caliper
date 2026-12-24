@@ -771,6 +771,69 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     f.s->set_run_control(nullptr);
 }
 
+TEST_CASE("page.snapshot gives the run bar of the app window, and its readings only to the person's windows") {
+    Fixture f("page_snapshot_readout");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;
+    run.st.attached = true;
+    run.st.state = "running";
+    run.st.step = 12;
+    f.s->set_run_control(&run);
+    const auto page = [&](CommandOrigin origin = CommandOrigin::ui) {
+        const auto read = page_snapshot_from_json(json::parse(ok(*f.s, "page.snapshot", json::object(), origin).dump()));
+        REQUIRE_MESSAGE(read.ok(), read.why);
+        REQUIRE(read.snapshot.frame);
+        return read.snapshot;
+    };
+    // A session without the app has no run bar.
+    CHECK_FALSE(page().frame->readout);
+
+    RunReadout bar;
+    bar.state = "running";
+    bar.step = 12;
+    bar.accuracy = RunSample{0.9375, 12};
+    bar.loss = RunSample{0.25, 11};
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    const PageSnapshot live = page();
+    REQUIRE(live.frame->readout);
+    CHECK(live.frame->readout->state == "running");
+    CHECK(live.frame->readout->step == 12);
+    REQUIRE(live.frame->readout->accuracy);
+    CHECK(live.frame->readout->accuracy->value == 0.9375);
+    CHECK(live.frame->readout->accuracy->step == 12);
+    REQUIRE(live.frame->readout->loss);
+    CHECK(live.frame->readout->loss->value == 0.25);
+    CHECK(live.frame->readout->loss->step == 11);
+    CHECK(page().frame_version == live.frame_version);
+    // A viewer link gives no new right. It has the state and the step in run_state too.
+    const PageSnapshot viewer = page(CommandOrigin::viewer);
+    REQUIRE(viewer.frame->readout);
+    CHECK(viewer.frame->readout->state == "running");
+    CHECK(viewer.frame->readout->step == 12);
+    CHECK_FALSE(viewer.frame->readout->accuracy);
+    CHECK_FALSE(viewer.frame->readout->loss);
+
+    // Only a reading changes. A page that follows needs the new frame.
+    bar.loss->value = 0.125;
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    const PageSnapshot next = page();
+    CHECK(next.frame_version != live.frame_version);
+    CHECK(next.frame->readout->loss->value == 0.125);
+
+    // The run is over. Its last readings stay.
+    run.st.state = bar.state = "finished";
+    run.st.step = bar.step = 400;
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    const PageSnapshot finished = page();
+    CHECK(finished.frame->load_state == "finished");
+    CHECK(finished.frame->readout->state == "finished");
+    CHECK(finished.frame->readout->step == 400);
+    CHECK(finished.frame->readout->accuracy->value == 0.9375);
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    CHECK_FALSE(page().frame->readout);
+    f.s->set_run_control(nullptr);
+}
+
 TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no line of its output") {
     Fixture f("page_snapshot_failure");
     ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});

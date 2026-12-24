@@ -473,8 +473,10 @@ public:
     std::shared_ptr<const PageBlueprint> page_blueprint();
     // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
     // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
+    // `readout` is what the run bar of the app window shows in the next frame, and the snapshot gives it to each window.
     enum class PageRunTransition { none, not_started, starting, failed };
-    void set_page_run_transition(PageRunTransition transition, std::string failure = {});
+    void set_page_run_transition(PageRunTransition transition, std::string failure = {},
+                                 std::optional<RunReadout> readout = {});
     // The final reply of a piece command sets or clears its panel notice.
     void note_page_command(const std::string& panel, const std::string& command, const Error& error);
     DrawStatusHost* draw_host() const;

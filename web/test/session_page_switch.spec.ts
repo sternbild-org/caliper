@@ -163,6 +163,57 @@ test.describe('Browser Display Transitions', () => {
     expect(second.other.equals(first.other)).toBe(true);
   });
 
+  test('the run bar shows the readings of the app window for a live, a finished and a new run', async ({ page }, info) => {
+    const live = { ...blueprint, source: [{ id: 'loss', catalog: 'live:loss' }],
+      panel: [firstPanel('series', { bind: { y: 'loss' } }), blueprint.panel[1]] };
+    const data = panelData('first', 'series', [], { sources: [{ source: 'live:loss', slot: 'y', state: 'ready', on_demand: false }] });
+    const reply = (version: string, state: string, readout: Json | null) => snapshot(instrument, live, {
+      frame_version: version,
+      frame: { panels: [data, panels[1]], run: 'run-1', workspace_generation: 'a', load: { state, reason: '', shaders: null },
+        ...(readout ? { readout } : {}) },
+    });
+    const at = (step: number) => ({ step, accuracy: { value: 0.9375, step }, loss: { value: 0.25, step } });
+    let answer = reply('live', 'running', { state: 'running', ...at(12) });
+    await mockApp(page, { session: true, snapshots: { '': () => answer }, requests: [] });
+    await openBlueprint(page, instrument);
+    const { width, height } = page.viewportSize()!;
+    // The run bar is the first row under the page bar. The second panel is in the lower half.
+    const row = (y: number, h: number) => page.screenshot({ clip: { x: 0, y, width, height: h }, timeout: 0 });
+    const draw = async (version: string, covered = false) => {
+      await waitForDraw(page, version, covered);
+      await page.screenshot({ path: shotPath(info, `run-bar-${version}`), timeout: 0 });
+      return { bar: await row(28, 22), other: await row(height / 2 + 50, 100) };
+    };
+    const shown = async () => (await pageState(page)).page.readout;
+
+    const first = await draw('live');
+    expect(await shown()).toEqual({ state: 'running', step: 12, accuracy: 0.9375, loss: 0.25 });
+    // The loss alone changes.
+    answer = reply('loss', 'running', { state: 'running', ...at(12), loss: { value: 0.125, step: 12 } });
+    const loss = await draw('loss');
+    expect(loss.bar.equals(first.bar)).toBe(false);
+    expect(loss.other.equals(first.other)).toBe(true);
+
+    answer = reply('finished', 'finished', { state: 'finished', ...at(400) });
+    const finished = await draw('finished');
+    expect(await shown()).toEqual({ state: 'finished', step: 400, accuracy: 0.9375, loss: 0.25 });
+    // An app of an earlier version sends no readout, and the bar has the state only.
+    answer = reply('earlier', 'finished', null);
+    const earlier = await draw('earlier');
+    expect(await shown()).toBeNull();
+    expect(earlier.bar.equals(finished.bar)).toBe(false);
+
+    // The kept frame shows the finished run. The run bar and the cover show the start of the new one.
+    answer = reply('restored', 'finished', { state: 'finished', ...at(400) });
+    await draw('restored');
+    answer = reply('starting', 'starting', { state: 'starting' });
+    await waitForDraw(page, 'restored', true);
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.readout?.state === 'starting',
+      null, { timeout: 0 });
+    await page.screenshot({ path: shotPath(info, 'run-bar-starting'), timeout: 0 });
+    expect((await row(28, 22)).equals(finished.bar)).toBe(false);
+  });
+
   test('Run Again keeps input disabled until the first complete UI draw', async ({ page }) => {
     const view = { ...blueprint, panel: [firstPanel('ui'), blueprint.panel[1]] };
     // A loop forces Luau to suspend before publication, independent of the browser's speed.

@@ -78,6 +78,22 @@ struct RunState {
     bool stop_pending = false; // Only an unanswered cancellation blocks the next run transition.
 };
 
+// A reading of the run, and the step that it was measured at.
+struct RunSample {
+    double value;
+    std::optional<std::int64_t> step;
+};
+
+// What the run bar shows. The app makes it one time for each frame. The browser page reads the same value from the
+// frame snapshot. It has no reason for a failure, because the reason differs between the app window and a client.
+struct RunReadout {
+    std::string state;   // a run's state, or caliper::kRunNotStarted
+    std::optional<std::int64_t> step;
+    std::optional<RunSample> accuracy, loss;   // of the batch
+    // The run that starts has a different ID. An attached stream can also report "starting".
+    bool awaiting_attachment = false;
+};
+
 // The result of run.state in the command table's form.
 nlohmann::json run_state_json(const RunState& state);
 

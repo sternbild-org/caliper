@@ -337,9 +337,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // The connection and the history of the workspace hold no run whose state or data the page shows instead.
         const bool demo_not_started = run_choice == RunChoice::first && !page_run_failure_ && !live_.attached() &&
             session_->session()->history().run().empty();
-        std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
         if (auto* s = session_->session()) {
-            using Transition = caliper_builder::Session::PageRunTransition;
             if (page_run_ && !page_run_->empty()) {
                 const auto& id = *page_run_;
                 const auto entry = std::find_if(demo_runs_cache_.begin(), demo_runs_cache_.end(),
@@ -353,15 +351,6 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     page_run_.reset();
                 }
             }
-            // Opening an instrument can reuse the attached run or start no child.
-            // Only a run transition supersedes the snapshot's run state.
-            s->set_page_run_transition(page_run_ || starting_demo ? Transition::starting
-                : demo_not_started ? Transition::not_started
-                : page_run_failure_ ? Transition::failed : Transition::none,
-                page_run_failure_ ? page_run_failure_->shared : std::string());
-            // Publish after the catalog and run transition. Audio playback supplies its own clock.
-            const bool play = page_ == AppPage::Blueprint && !blueprint_page_->audio_playing();
-            window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
         }
         // The reason of a failure: of the run that the person asked for, else of the attached run whose script failed.
         std::string failure = page_run_failure_ ? page_run_failure_->app : std::string();
@@ -373,6 +362,21 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
                                            demo_state, std::move(failure));
+        std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
+        if (auto* s = session_->session()) {
+            using Transition = caliper_builder::Session::PageRunTransition;
+            // Opening an instrument can reuse the attached run or start no child.
+            // Only a run transition supersedes the snapshot's run state.
+            const auto* readout = caliper_host::LoadingRun::readout();
+            s->set_page_run_transition(page_run_ || starting_demo ? Transition::starting
+                : demo_not_started ? Transition::not_started
+                : page_run_failure_ ? Transition::failed : Transition::none,
+                page_run_failure_ ? page_run_failure_->shared : std::string(),
+                readout ? std::optional(*readout) : std::nullopt);
+            // Publish after the catalog and run transition. Audio playback supplies its own clock.
+            const bool play = page_ == AppPage::Blueprint && !blueprint_page_->audio_playing();
+            window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
+        }
 
         // Publish the complete navigation state after the drain and
         // deferred actions, at the same boundary as the visible frame.
@@ -487,7 +491,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                         run_preview.state = current->state;
                     if (current->step && *current->step >= 0)
                         run_preview.step = static_cast<std::uint64_t>(*current->step);
-                    auto sample = [](const std::optional<caliper_host::RunSample>& source)
+                    auto sample = [](const std::optional<caliper_builder::RunSample>& source)
                         -> std::optional<LandingScreen::RunPreview::Sample> {
                         if (!source) return std::nullopt;
                         LandingScreen::RunPreview::Sample result{source->value, {}};

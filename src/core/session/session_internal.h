@@ -211,12 +211,14 @@ struct Session::Impl {
     std::mutex page_run_mutex;
     Session::PageRunTransition page_run_transition = Session::PageRunTransition::none;
     std::string page_run_failure;
+    std::optional<RunReadout> page_run_readout;
     std::vector<RunEntry> page_run_entries;
     // The state of the run that the app's page waits for, as its loading surfaces read it, and for a failed run the
     // reason that each reader may have. `requested` marks a run that a press asked for and that the app did not attach to.
     struct PageRun {
         std::string state, failure;
         bool requested = false;
+        std::optional<RunReadout> readout;
     };
     PageRun page_run(const RunState& attached_run);
     SessionOptions options;

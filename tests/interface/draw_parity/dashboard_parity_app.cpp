@@ -25,7 +25,8 @@
 // with LoadingRun over the run, so that the page's loading surfaces are in the pictures. Two more pictures show
 // them with the run paused (the run's status strip, and the run's state on a panel and on the whole instrument):
 //   - paused.rgba: the recording, with the run paused and the panel class_scores without data, as the live app
-//     answers while the run is paused before that source's window holds a step;
+//     answers while the run is paused before that source's window holds a step. The run bar has the readings of the
+//     app window, and the loss is one step older than the run;
 //   - paused_cover.rgba: the run paused before any panel has data, which covers the whole instrument.
 // Each has its page.snapshot answer (snapshot_paused.json, snapshot_paused_cover.json) and its facts in report.json
 // ("paused" and "paused_cover": the layout, whether the instrument is covered, and the run status shown).
@@ -365,16 +366,18 @@ int main(int argc, char** argv) {
     // One page draw as the app's blueprint page draws the open instrument: LoadingRun over the run, the run's
     // status while the blueprint reads a live source, and the loading surfaces of ProjectLoading.
     auto page_draw = [&](caliper_host::BlueprintRuntime& r, caliper_host::ProjectLoading& load,
-                         caliper_builder::RunControl* run) {
-        return [&r, &load, run, &s, &c](const ImRect& area) {
-            caliper_host::LoadingRun loading_run(run);
+                         caliper_builder::RunControl* run, std::optional<caliper_builder::RunReadout> readout = {}) {
+        return [&r, &load, run, readout, &s, &c](const ImRect& area) {
+            caliper_host::LoadingRun loading_run(run, {}, readout);
             std::optional<caliper_host::LoadSurface> status;
+            caliper_host::InstrumentWindow window;
             if (run && caliper_host::ProjectLoading::live_sources(s)) {
                 const caliper_builder::RunState st = run->state();
-                status = load.run_status(st.state, st.attached);
+                window.readout = caliper_host::LoadingRun::readout();
+                status = load.run_status(caliper_host::ProjectLoading::shown_state(window.readout, st.state), st.attached);
             }
             // The native page has a session and permits independent panel loads.
-            caliper_host::draw_instrument(r, load, area, c->look(), status, {true, {}}, false);
+            caliper_host::draw_instrument(r, load, area, c->look(), status, {true, {}}, false, window);
         };
     };
     auto rtp = std::make_unique<caliper_host::BlueprintRuntime>(c->textures());
@@ -440,7 +443,7 @@ int main(int argc, char** argv) {
     // piece, every panel's data from the panel source, the states, the cursor and the kept steps, each
     // resource's version at the cursor, and the run with what the loading surfaces read.
     auto snapshot_of = [&](caliper_host::BlueprintPanelSource& src, caliper_builder::StepHistory& h,
-                           caliper_builder::RunControl* run) {
+                           caliper_builder::RunControl* run, std::optional<caliper_builder::RunReadout> readout = {}) {
         caliper_builder::PageSnapshot snap;
         snap.instrument = "mnist_parity";
         snap.open_in_app = true;
@@ -470,6 +473,7 @@ int main(int argc, char** argv) {
         if (run) {
             frame.run_state = run->state();
             frame.load_state = frame.run_state->state;
+            frame.readout = std::move(readout);
         }
         snap.frame = std::move(frame);
         return json{{"id", "fixture"}, {"ok", true}, {"result", caliper_builder::page_snapshot_json(snap)}}.dump();
@@ -492,6 +496,10 @@ int main(int argc, char** argv) {
     empty.configure(s);
     for (const bool pending : {false, true}) {
         const std::string name = pending ? "paused_cover" : "paused";
+        // The cover has the run of a session without the app, which publishes no run bar.
+        std::optional<caliper_builder::RunReadout> bar;
+        if (!pending)
+            bar = {"paused", step, caliper_builder::RunSample{0.953125, step}, caliper_builder::RunSample{0.1542, step - 1}};
         values.reset(s);
         PausedSource psrc(source, "class_scores", step, pending);
         caliper_builder::StepHistory& h = pending ? empty : history;
@@ -507,11 +515,11 @@ int main(int argc, char** argv) {
         auto ready = [&] { return pending ? r.page_covered() : drawn() >= programs; };
         int n = 0;
         for (; n < 240 && !ready(); ++n)
-            if (!c->render(1, page_draw(r, l, &paused), &px, &why)) {
+            if (!c->render(1, page_draw(r, l, &paused, bar), &px, &why)) {
                 std::fprintf(stderr, "render: %s\n", why.c_str());
                 return 1;
             }
-        if (!ready() || !c->render(2, page_draw(r, l, &paused), &px, &why)) {
+        if (!ready() || !c->render(2, page_draw(r, l, &paused, bar), &px, &why)) {
             std::fprintf(stderr, "%s: %s\n", name.c_str(), ready() ? why.c_str() : "not drawn in 240 frames");
             return 1;
         }
@@ -527,7 +535,10 @@ int main(int argc, char** argv) {
         const auto status = caliper_host::ProjectLoading{}.run_status(paused.state().state, true);
         report[name] = {{"frames", n}, {"layout", lay}, {"covered", r.page_covered()},
                         {"status", status ? json(status->title + "  " + status->detail) : json()}};
-        const std::string ptext = snapshot_of(psrc, h, &paused);
+        if (bar) report[name]["readout"] = {{"state", bar->state}, {"step", *bar->step},
+                                            {"accuracy", bar->accuracy->value}, {"loss", bar->loss->value}};
+        else report[name]["readout"] = nullptr;
+        const std::string ptext = snapshot_of(psrc, h, &paused, bar);
         if (!write_file(out / "app" / (name + ".rgba"), px.data(), px.size()) ||
             !write_file(out / "app" / ("snapshot_" + name + ".json"), ptext.data(), ptext.size()) ||
             !caliper_host::export_encode_png(px.data(), std::uint32_t(W), std::uint32_t(H), &png) ||

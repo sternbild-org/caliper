@@ -511,11 +511,12 @@ Session::Impl::PageRun Session::Impl::page_run(const RunState& attached_run) {
             if (out.state == "failed") out.failure = run_failure(*entry).shared;
         }
     }
+    out.readout = page_run_readout;
     switch (page_run_transition) {
-        case Session::PageRunTransition::not_started: return {caliper::kRunNotStarted, {}, false};
-        case Session::PageRunTransition::starting: return {"starting", {}, false};
+        case Session::PageRunTransition::not_started: return {caliper::kRunNotStarted, {}, false, out.readout};
+        case Session::PageRunTransition::starting: return {"starting", {}, false, out.readout};
         case Session::PageRunTransition::failed:
-            return {page_run_failure.empty() ? "exited" : "failed", page_run_failure, true};
+            return {page_run_failure.empty() ? "exited" : "failed", page_run_failure, true, out.readout};
         case Session::PageRunTransition::none: break;
     }
     return out;
@@ -699,6 +700,21 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     std::string load_state = awaited.requested ? "restart_failed" : std::move(awaited.state);
     m.str(load_state);
     m.str(awaited.failure);
+    m.u64(awaited.readout ? 1 : 0);
+    if (const auto& readout = awaited.readout) {
+        const auto step = [&m](const std::optional<std::int64_t>& at) {
+            m.u64(at ? 1 : 0);
+            m.i64(at.value_or(0));
+        };
+        m.str(readout->state);
+        step(readout->step);
+        for (const auto* sample : {&readout->accuracy, &readout->loss}) {
+            m.u64(*sample ? 1 : 0);
+            if (!*sample) continue;
+            m.dbl((*sample)->value);
+            step((*sample)->step);
+        }
+    }
     m.u64(load_shaders ? 1 : 0);
     if (load_shaders) {
         m.i64(load_shaders->done);
@@ -812,6 +828,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.progress = std::move(progress);
         f.load_state = std::move(load_state);
         f.load_reason = std::move(awaited.failure);
+        f.readout = std::move(awaited.readout);
         f.load_shaders = load_shaders;
         if (!local_file) f.notices = page_notices;
         c.frame_version = m.hex();

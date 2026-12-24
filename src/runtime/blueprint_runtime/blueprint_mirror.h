@@ -79,6 +79,8 @@ public:
     const std::string& load_state() const { return load_state_; }
     const std::string& load_reason() const { return load_reason_; }
     const std::optional<caliper::LoadUnits>& load_shaders() const { return load_shaders_; }
+    // The run bar of the app window (PageFrame::readout).
+    const std::optional<caliper_builder::RunReadout>& readout() const { return readout_; }
 
     BlueprintPanelSource& panels();
     caliper_builder::ValueStore& values() { return values_; }
@@ -112,6 +114,7 @@ private:
     std::map<std::string, caliper_builder::SnapshotNotice> notices_;
     std::string load_state_, load_reason_;
     std::optional<caliper::LoadUnits> load_shaders_;
+    std::optional<caliper_builder::RunReadout> readout_;
     std::map<caliper_builder::InputKey, std::uint64_t> applied_versions_;
     std::set<caliper_builder::InputKey> local_;
 };

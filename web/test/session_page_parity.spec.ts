@@ -16,9 +16,9 @@
 //   - an interior pixel, whose 3 by 3 neighborhood is one color in both pictures, has the same color in both;
 //   - an edge pixel may differ; the edge pixels that differ and take neither side are counted and recorded
 //     (parity-metrics), not gated, as is the share of identical pixels.
-// A second test draws the two pictures with the run paused (paused.rgba and paused_cover.rgba): the run's
-// status strip above the panels and the run's state on the panel class_scores, which has no data, and the
-// run's state over the whole instrument when no panel has data. Both sides draw these loading surfaces with
+// A second test draws the two pictures with the run paused (paused.rgba and paused_cover.rgba): the run bar
+// above the panels with the readings of the app window and the run's state on the panel class_scores, which has no
+// data, and the run's state over the whole instrument when no panel has data. Both sides draw these surfaces with
 // the same code (src/runtime/loading/workspace_loading.h); the browser reads the run and what the surfaces read from
 // the snapshot. The same rules apply, and the browser's page must be covered exactly when the app's is.
 // The pictures and their difference are saved as parity-session-page.png under the shots folder and
@@ -175,6 +175,7 @@ test("the MNIST dashboard shows a paused run in Caliper Web as in the app", { ta
     await moreFrames(page, 3);
     const st = await pageStats(page);
     expect(st.covered, `${name}: the page is covered as the app's is`).toBe(facts.covered);
+    expect(st.readout, `${name}: the run bar has the readings of the app window`).toEqual(facts.readout);
     const rect = (r: Json) => [Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h)];
     const layoutApp = Object.fromEntries((facts.layout as Json[]).map((l) => [l.id, rect(l.rect)]));
     const layoutWeb = Object.fromEntries((st.layout as Json[]).map((l) => [l.id, rect(l.rect)]));

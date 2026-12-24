@@ -1174,13 +1174,13 @@ struct BlueprintPage::Impl {
             }
             if (!live_sources || building() || !page) run_status.reset();
             else {
-                const bool from_readout = readout && readout->state != "connected";
-                const std::string& state = from_readout ? readout->state : page->load_state;
+                const std::string& state = ProjectLoading::shown_state(readout, page->load_state);
+                const bool from_readout = &state != &page->load_state;
                 const bool attached = page->run_state && page->run_state->attached;
                 // Each client can capture the panels, thus they show only the reason that each reader may have.
                 const auto shared = load.run_status(state, attached, page->load_reason);
                 if (shared && load.run_failed()) loading_run.show_instead(*shared);
-                run_status = load.run_status(state, attached, from_readout ? readout->failure : page->load_reason);
+                run_status = load.run_status(state, attached, from_readout ? LoadingRun::failure() : page->load_reason);
             }
             const bool page_cover = !building() && runtime->page_covered();
             InstrumentWindow window;

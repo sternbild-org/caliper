@@ -64,13 +64,13 @@ const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
                        bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure)
     : LoadingRun(run) {
-    desktop_ = true;
+    frame_ = true;
     mnist_project_ = mnist_project;
     if (!demo_state.empty()) {
         auto& incoming = readout_.emplace();
         incoming.state = demo_state;
         incoming.awaiting_attachment = demo_state == "starting";
-        incoming.failure = std::move(failure);
+        failure_ = std::move(failure);
         return;
     }
     if (!attachment.attached()) return;
@@ -85,7 +85,7 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
     else if (!status.alive && readout.state != "finished") {
         // A stream only ends. The runner's list says whether its script failed.
         readout.state = failure.empty() ? "exited" : "failed";
-        readout.failure = std::move(failure);
+        failure_ = std::move(failure);
     }
     else if (readout.state.empty() || readout.state == "none") readout.state = "connected";
 
@@ -121,7 +121,7 @@ void ProjectLoading::finish(bool complete) {
     caliper_workspace::write_regular(caliper::app_data_dir(), file_, values.dump());
 }
 
-bool ProjectLoading::replacing_run(const RunReadout* run) const {
+bool ProjectLoading::replacing_run(const cb::RunReadout* run) const {
     if (!run || !run->awaiting_attachment) return false;
     // A detach can leave retained panels. A first launch with no prior run keeps its normal load stages.
     if (had_attachment_) return true;

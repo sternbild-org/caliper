@@ -305,6 +305,15 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
         failed.last_line = last_line;
         runner.runs = {failed};
         LoadingRun run(session.run_control(), attachment, true, false, "failed", cb::run_failure(failed).app);
+        // The run bar of the browser page has no text that only the app window may show.
+        session.set_page_run_transition(cb::Session::PageRunTransition::failed, cb::run_failure(failed).shared,
+                                        *LoadingRun::readout());
+        CHECK(LoadingRun::failure().find(last_line) != std::string::npos);
+        const auto published = session.publish_frame();
+        REQUIRE(published->page->readout);
+        CHECK(published->page->readout->state == "failed");
+        CHECK(cb::page_snapshot_json({}, published->page.get(), cb::PageAudience::person).dump().find(last_line) ==
+              std::string::npos);
         Picture picture;
         // The first draw of a text can grow the glyph atlas.
         for (int i = 0; i < 2; ++i) {
@@ -564,6 +573,11 @@ TEST_CASE("run status: a panel without data waits for no run after the frame say
     }
     LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
     CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
+    // The browser page reads the same end from the readout of the snapshot.
+    const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
+    LoadingRun page(&run, {}, published);
+    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
+    CHECK(LoadingRun::failure().empty());
 }
 
 TEST_CASE("press driver: a refused MNIST launch stops only its own script") {

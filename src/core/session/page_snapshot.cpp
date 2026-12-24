@@ -62,6 +62,36 @@ json step_runs(const std::vector<std::int64_t>& steps) {
     return runs;
 }
 
+// The browser page knows a run that starts from the load state, thus awaiting_attachment stays in the app.
+json readout_json(const RunReadout& readout, PageAudience audience) {
+    json o = {{"state", readout.state}};
+    if (readout.step) o["step"] = *readout.step;
+    if (audience == PageAudience::viewer) return o;
+    const auto put = [&o](const char* key, const std::optional<RunSample>& sample) {
+        if (!sample) return;
+        o[key] = {{"value", sample->value}};
+        if (sample->step) o[key]["step"] = *sample->step;
+    };
+    put("accuracy", readout.accuracy);
+    put("loss", readout.loss);
+    return o;
+}
+
+bool readout_from(Reader& r, const json& o, const std::string& path, RunReadout* readout) {
+    if (!o.is_object()) return r.fail(path, "not an object");
+    const auto sample = [&](const char* key, std::optional<RunSample>* out) {
+        if (!o.contains(key)) return true;
+        const json* value = r.object(o, key, path);
+        RunSample read{};
+        if (!value || !r.number(*value, "value", path + "." + key, &read.value) ||
+            !r.optional_integer(*value, "step", path + "." + key, &read.step)) return false;
+        *out = read;
+        return true;
+    };
+    return r.str(o, "state", path, &readout->state) && r.optional_integer(o, "step", path, &readout->step) &&
+           sample("accuracy", &readout->accuracy) && sample("loss", &readout->loss);
+}
+
 json frame_json(const PageFrame& f, PageAudience audience) {
     json panels = json::array();
     for (const auto& p : f.panels) {
@@ -113,6 +143,7 @@ json frame_json(const PageFrame& f, PageAudience audience) {
             if (s) shown.push_back(shown_panel_json(*s, f.panels));
         o["shown"] = std::move(shown);
     }
+    if (f.readout) o["readout"] = readout_json(*f.readout, audience);
     if (!f.workspace_generation.empty()) o["workspace_generation"] = f.workspace_generation;
     if (audience == PageAudience::person && !f.run_attachment.empty()) o["run_attachment"] = f.run_attachment;
     if (f.page_step) o["page_step"] = *f.page_step;
@@ -251,6 +282,9 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             !(*shaders)[1].is_number_integer())
             return r.fail(path + ".load.shaders", "not a pair of integers");
         f->load_shaders = caliper::LoadUnits{(*shaders)[0].get<std::int64_t>(), (*shaders)[1].get<std::int64_t>()};
+    }
+    if (const auto readout = o.find("readout"); readout != o.end() && !readout->is_null()) {
+        if (!readout_from(r, *readout, path + ".readout", &f->readout.emplace())) return false;
     }
     if (const auto shown = o.find("shown"); shown != o.end() && !shown->is_null()) {
         if (!shown->is_array()) return r.fail(path + ".shown", "not an array");

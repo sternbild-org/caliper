@@ -68,6 +68,10 @@ std::optional<LoadSurface> ProjectLoading::run_status(const std::string& state, 
     return {};
 }
 
+const std::string& ProjectLoading::shown_state(const cb::RunReadout* run, const std::string& load_state) {
+    return run && run->state != "connected" ? run->state : load_state;
+}
+
 bool ProjectLoading::live_sources(const caliper_builder::blueprint::Blueprint& blueprint) {
     return std::any_of(blueprint.sources.begin(), blueprint.sources.end(), [](const auto& source) {
         return source.catalog && source.catalog->rfind("live:", 0) == 0;
@@ -180,7 +184,8 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
     ImGui::PopStyleColor();
 }
 
-void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const RunReadout* run, const char* hint) {
+void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const cb::RunReadout* run,
+                           const char* hint) {
     using namespace sternbild;
     if (run && run->state != "connected" && status && status->title != run_title(run->state)) status = nullptr;
     if (!status && !run && !hint) return;

@@ -178,6 +178,28 @@ TEST_CASE("mirror: the panels, history and run control answer from the snapshot"
     CHECK(m.load_state() == "paused");
     REQUIRE(m.load_shaders());
     CHECK(m.load_shaders()->total == 5);
+    CHECK_FALSE(m.readout());
+}
+
+TEST_CASE("mirror: the run bar follows the last frame and leaves with its instrument") {
+    BlueprintMirror m;
+    cb::PageSnapshot s = snapshot(kInstrument, 50);
+    s.frame->readout = cb::RunReadout{"finished", 50, cb::RunSample{0.75, 50}, {}, false};
+    REQUIRE(m.apply(s).why.empty());
+    REQUIRE(m.readout());
+    CHECK(m.readout()->state == "finished");
+    CHECK(m.readout()->accuracy->value == 0.75);
+    // An answer without a frame changes nothing.
+    cb::PageSnapshot same = s;
+    same.frame.reset();
+    REQUIRE(m.apply(same).why.empty());
+    CHECK(m.readout());
+    // The app does not have the next instrument open, thus its answer has no run.
+    cb::PageSnapshot saved = snapshot(kInstrument, 50);
+    saved.instrument = "run43";
+    saved.open_in_app = false;
+    REQUIRE(m.apply(saved).why.empty());
+    CHECK_FALSE(m.readout());
 }
 
 TEST_CASE("mirror: a requested run that ended before its attachment failed only when the frame gives a reason") {

@@ -225,6 +225,18 @@ std::size_t panel_count(const Page& p) {
     return 0;
 }
 
+// What the run bar shows, null while it has no readout.
+json readout_info(const Page& p) {
+    if (p.starting) return {{"state", "starting"}};
+    const auto& readout = p.mirror.readout();
+    if (!readout) return nullptr;
+    json info = {{"state", readout->state}};
+    if (readout->step) info["step"] = *readout->step;
+    if (readout->accuracy) info["accuracy"] = readout->accuracy->value;
+    if (readout->loss) info["loss"] = readout->loss->value;
+    return info;
+}
+
 json page_info(Page& p) {
     const auto& blueprint = p.mirror.blueprint();
     json info{{"answer", p.answer}, {"hasBlueprint", blueprint.has_value()}, {"instrument", p.mirror.instrument()},
@@ -232,7 +244,7 @@ json page_info(Page& p) {
             {"panelCount", panel_count(p)}, {"sourceCount", blueprint ? blueprint->sources.size() : 0},
             {"progress", p.mirror.open_in_app() ? p.mirror.run().progress_state() : json()},
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
-            {"loadReason", p.starting ? "" : p.mirror.load_reason()},
+            {"loadReason", p.starting ? "" : p.mirror.load_reason()}, {"readout", readout_info(p)},
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
             {"terminalCover", g_submitted_terminal}};
     if (caliper_audio::enabled()) {
@@ -723,7 +735,14 @@ void page_runtime_draw() {
             const auto stage = p.starting
                 ? caliper::LoadStage{caliper::LoadStageId::python, "Waiting for the new run to connect"}
                 : caliper::LoadStage{caliper::LoadStageId::frame, "Waiting for the first frame"};
-            p.load.cover(area, p.load.report(stage, caliper_host::LoadFacts{}));
+            // The kept frame has the readout of the old run. The app shows the start in its run bar too.
+            ImRect shown = area;
+            if (p.starting && blueprint && caliper_host::ProjectLoading::live_sources(*blueprint)) {
+                cb::RunReadout incoming;
+                incoming.state = "starting";
+                p.load.strip(shown, nullptr, &incoming);
+            }
+            p.load.cover(shown, p.load.report(stage, caliper_host::LoadFacts{}));
         } else if (blueprint && !p.mirror.open_in_app()) {
             // A saved instrument that the app does not have open: the banner of the page that this one
             // replaces, in the same words, over the panels' data as panel.data reads it. A panel without
@@ -742,7 +761,7 @@ void page_runtime_draw() {
             p.runtime.draw(shown, caliper_host::house_blueprint_look());
             p.covered = false;
         } else if (blueprint) {
-            // The open instrument, with the loading surfaces of the app's blueprint page: the run's status
+            // The open instrument, with the loading surfaces of the app's blueprint page: the run bar
             // above the panels while the blueprint reads a live source, and one cover over the whole
             // instrument while it loads, from the mirror's run and the load facts of the snapshot.
             std::optional<caliper_host::LoadSurface> no_data;
@@ -751,13 +770,17 @@ void page_runtime_draw() {
                 gate.unavailable = true;
                 no_data = {caliper::source_gate_title(gate, caliper::RunPhase::not_started), kSelectRunInApp, 0, 0, false, true};
             }
-            caliper_host::LoadingRun loading_run(&p.mirror.run(), std::move(no_data));
+            caliper_host::LoadingRun loading_run(&p.mirror.run(), std::move(no_data), p.mirror.readout());
             std::optional<caliper_host::LoadSurface> status;
-            if (caliper_host::ProjectLoading::live_sources(*blueprint))
-                status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached, p.mirror.load_reason());
+            caliper_host::InstrumentWindow window;
+            if (caliper_host::ProjectLoading::live_sources(*blueprint)) {
+                window.readout = caliper_host::LoadingRun::readout();
+                status = p.load.run_status(caliper_host::ProjectLoading::shown_state(window.readout, p.mirror.load_state()),
+                                           p.mirror.run().state().attached, p.mirror.load_reason());
+            }
             if (status && p.load.run_failed()) loading_run.show_instead(*status);
             const auto draw = caliper_host::draw_instrument(p.runtime, p.load, area, caliper_host::house_blueprint_look(),
-                                                           status, {true, p.mirror.load_shaders()}, p.group_loading);
+                                                           status, {true, p.mirror.load_shaders()}, p.group_loading, window);
             using Draw = caliper_host::InstrumentDraw;
             p.covered = draw != Draw::instrument;
             p.terminal_cover = draw == Draw::terminal_cover;

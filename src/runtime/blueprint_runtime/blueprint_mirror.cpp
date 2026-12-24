@@ -385,6 +385,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
         load_state_.clear();
         load_reason_.clear();
         load_shaders_.reset();
+        readout_.reset();
         frame_version_.clear();
     }
     if (s.blueprint_text) {
@@ -425,6 +426,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     // The requested run ended before the app attached to it. Without a reason it ended with no error.
     load_state_ = f.load_state != "restart_failed" ? f.load_state : load_reason_.empty() ? "exited" : "failed";
     load_shaders_ = f.load_shaders;
+    readout_ = f.readout;
     // Preserve the local values of a viewer. Apply a pick first, because its `select`
     // writes a state, then the states and the controls, each only when it differs.
     const auto local = [this](cb::InputKey::Kind kind, const std::string& id) { return local_.count({kind, id}) != 0; };

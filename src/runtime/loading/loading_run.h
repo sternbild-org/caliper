@@ -13,19 +13,8 @@ namespace caliper_live { class Attachment; }
 
 namespace caliper_host {
 
-struct RunSample {
-    double value;
-    std::optional<std::int64_t> step;
-};
-
-struct RunReadout {
-    std::string state;   // a run's state, or caliper::kRunNotStarted
-    std::string failure;   // why the run failed (RunFailure::app), with the state "failed"
-    std::optional<std::int64_t> step;
-    std::optional<RunSample> accuracy, loss;
-    // The incoming demo has a different ID. An attached stream can also report "starting".
-    bool awaiting_attachment = false;
-};
+using caliper_builder::RunReadout;
+using caliper_builder::RunSample;
 
 // `demo_state` is the state of a demo run that is not attached: "starting", caliper::kRunNotStarted, "failed", or empty.
 // `failure` is why that run, or the attached run whose stream ended, failed.
@@ -37,6 +26,12 @@ class LoadingRun {
 public:
     explicit LoadingRun(caliper_builder::RunControl* run, std::optional<LoadSurface> instead = {})
         : run_(run), instead_(std::move(instead)), previous_(current_) { current_ = this; }
+    // The browser page: the run and its readout, both from the frame snapshot.
+    LoadingRun(caliper_builder::RunControl* run, std::optional<LoadSurface> instead,
+               const std::optional<RunReadout>& readout) : LoadingRun(run, std::move(instead)) {
+        frame_ = true;
+        readout_ = readout;
+    }
     // A published page borrows the state for this draw. The enclosing desktop
     // scope still owns the demo readout and the project guide.
     explicit LoadingRun(const std::optional<caliper_builder::RunState>& state) : LoadingRun(nullptr) {
@@ -68,26 +63,33 @@ public:
 
     static const caliper_builder::RunState* snapshot() {
         if (!current_ || !current_->run_) return current_ ? current_->published_ : nullptr;
-        auto* scope = desktop_frame();
+        auto* scope = page_frame();
         if (!scope || scope->run_ != current_->run_) scope = current_;
         if (!scope->state_) scope->state_ = scope->run_->state();
         return &*scope->state_;
     }
 
     static const RunReadout* readout() {
-        const auto* frame = desktop_frame();
+        const auto* frame = page_frame();
         return frame && frame->readout_ ? &*frame->readout_ : nullptr;
     }
 
+    // Why the readout's run failed, in the words of the app window (RunFailure::app). The browser page has none.
+    static std::string failure() {
+        const auto* frame = page_frame();
+        return frame ? frame->failure_ : std::string();
+    }
+
     static bool mnist_project() {
-        const auto* frame = desktop_frame();
+        const auto* frame = page_frame();
         return frame && frame->mnist_project_;
     }
 
 private:
-    static LoadingRun* desktop_frame() {
+    // The scope of the whole window, which owns the readout.
+    static LoadingRun* page_frame() {
         auto* frame = current_;
-        while (frame && !frame->desktop_) frame = frame->previous_;
+        while (frame && !frame->frame_) frame = frame->previous_;
         return frame;
     }
 
@@ -97,7 +99,8 @@ private:
     LoadingRun* previous_;
     std::optional<caliper_builder::RunState> state_;
     std::optional<RunReadout> readout_;
-    bool desktop_ = false;
+    std::string failure_;
+    bool frame_ = false;
     bool mnist_project_ = false;
     inline static thread_local LoadingRun* current_ = nullptr;
 };
