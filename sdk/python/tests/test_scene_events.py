@@ -30,6 +30,7 @@ import threading
 import numpy as np
 import pytest
 
+from api_start import give_link
 import caliper
 from caliper import _scene
 from process_end import end_processes
@@ -52,8 +53,9 @@ class App(AppLog):
                    CALIPER_USER_INSTRUMENTS_DIR=os.path.join(data, "user"), CALIPER_TEST_UI=ui)
         os.makedirs(env["CALIPER_DATA_DIR"])
         os.makedirs(env["CALIPER_USER_INSTRUMENTS_DIR"])
-        self.p = subprocess.Popen([EXE, "--hidden", "--url", url], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([EXE, "--hidden", "--url", "-"], env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        give_link(self.p, url)
         self.read_output(events)
 
     def close(self):

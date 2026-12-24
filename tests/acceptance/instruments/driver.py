@@ -29,7 +29,7 @@ from approval import command_answer
 from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
-from api_start import api_args
+from api_start import api_args, give_link
 from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -172,9 +172,10 @@ def run(a):
         sout.wait_for(r"https?://\S+", 120, lambda: script.poll() is None)
 
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_UI=UI_SCRIPT)
-        app = subprocess.Popen([a.app, "--hidden", "--url", control_link(work / "data", script.pid), *api_args(work / "api-token")],
-                               env=app_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        app = subprocess.Popen([a.app, "--hidden", "--url", "-", *api_args(work / "api-token")], env=app_env,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
+        give_link(app, control_link(work / "data", script.pid))
         log = AppLog(app, work)
         api_file = log.wait_for_api(Fail)
         sout.wait_for(r"^lr \S+ step \d+$", 120, lambda: script.poll() is None)   # attached and the loop runs

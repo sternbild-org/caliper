@@ -14,7 +14,8 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 | Option | Effect |
 |---|---|
 | `--session <token>` | Attach to this session at once |
-| `--url <link>` | Attach to a network stream by its link ([Network Streams](stream-links.md)) |
+| `--url -` | Attach to a network stream by its link, which is the first line of standard input ([Network Streams](stream-links.md#stream-attachment)) |
+| `--url <link>` | The same with the link as an argument, which each user of the computer can read |
 | `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
 | `--exit-after <s>` | Close the window after `s` seconds |
 | `--size <w>x<h>` | Window size in points, 1280x800 by default |

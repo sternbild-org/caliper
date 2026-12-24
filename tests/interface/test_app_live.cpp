@@ -323,9 +323,9 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
         t.str("detached");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", link,
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
-                      app_env(env, t, script)));
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -397,9 +397,9 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
         ";worker idle;page landing;touch " + t.str("idle");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", link,
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
-                      app_env(env, t, script)));
+                      app_env(env, t, script), link + "\n"));
     REQUIRE(has_metal(app));
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     constexpr char attached_prefix[] = "[live] attached: ";
@@ -481,9 +481,9 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
                                t.str("home");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", link,
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
-                      app_env(env, t, script)));
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -555,9 +555,9 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
                                ";key f4;worker idle;press session:attach";
     Proc app;
     REQUIRE(app.start(env.exe,
-                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", link,
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
-                      app_env(env, t, script)));
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -611,9 +611,9 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
         ";page blueprint;pane source table:runs_c;touch " + t.str("third");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", link,
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
-                      app_env(env, t, script)));
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -1310,8 +1310,8 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     Proc producer;
     const std::string link = start_producer(producer, env);
     Proc app;
-    REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", link,
-                                                               "--workspace", t.str("ws")}), settings));
+    REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                               "--workspace", t.str("ws")}), settings, link + "\n"));
     if (!has_metal(app)) return;
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const json api = json::parse(std::ifstream(t.str("data/api.json")));

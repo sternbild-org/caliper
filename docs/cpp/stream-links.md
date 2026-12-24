@@ -49,7 +49,7 @@ The token of a link decides what a viewer may do. `session.url()`, `session.stre
 
 A viewer needs the control token to pause the run, change parameters, run actions or install GPU programs. The session gives this token in two ways:
 
-- **Private file:** set `CALIPER_RUN_LINK_FILE` to a path before you start the program. `serve()` writes the link with the control token into this file with mode `0600`. On macOS, pass the content of the file to [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
+- **Private file:** set `CALIPER_RUN_LINK_FILE` to a path before you start the program. `serve()` writes the link with the control token into this file with mode `0600`. Pass the content of the file to [`caliper --url -`](#viewer-attachment).
 - **Token of your program:** set `opts.control_token` to a random secret of at least 128 bits, and give it to a viewer that your program starts. Do not print it.
 
 The mode of the private file protects the link from other users of the computer. It does not protect the link from an agent that has its own file access and runs as you.
@@ -58,17 +58,19 @@ The mode of the private file protects the link from other users of the computer.
 
 ## Viewer Attachment
 
-Attach Caliper App or Caliper Viewer (`caliper-viewer`) to the printed `stream_url()`:
+Attach Caliper App or Caliper Viewer (`caliper-viewer`) to `stream_url()`. Put the link into a private file, or use the file of `CALIPER_RUN_LINK_FILE`. With `--url -`, the program reads the link from standard input:
 
 ```sh
-caliper --url "ws://127.0.0.1:8765/v3/stream?token=$TOKEN"
+caliper --url - < "$LINK_FILE"
 ```
 
 Run a headless verification check with Caliper Viewer (`caliper-viewer`):
 
 ```sh
-caliper-viewer --headless --url "ws://127.0.0.1:8765/v3/stream?token=$TOKEN" --exit-after 5 --stats
+caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
+
+Both programs also take the link as an argument, `--url <link>`. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
 
 In Caliper App, you can also click **Attach Session**, paste either `session.url()` or `session.stream_url()`, and click `Attach link`.
 

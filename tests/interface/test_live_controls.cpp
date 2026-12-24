@@ -2,7 +2,7 @@
 // private link on stdin. The headless cases check the command results.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../support/api_start.h"
-#include "../support/gpu_skip.h"
+#include "../support/app_renderer.h"
 #include "../support/net_hub.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
@@ -51,9 +51,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     std::filesystem::remove_all(dir);
     CHECK_FALSE(shown(kToken));
     CHECK_FALSE(shown("private_path_fixture"));
-    const auto renderer = caliper_test::app_renderer_start(app.text, code, "metal");
-    if (renderer == caliper_test::AppRendererStart::no_device) CALIPER_SKIP_NO_GPU("No Metal device");
-    REQUIRE_MESSAGE(renderer == caliper_test::AppRendererStart::started, app.text);
+    if (!caliper_test::app_renderer_ready(app.text, code)) return;
     CHECK(shown("[live] control update (private)"));
     CHECK_MESSAGE(code == 0, app.text);
     CHECK(answered);

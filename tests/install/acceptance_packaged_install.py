@@ -1439,7 +1439,7 @@ def _step_mnist_and_finder_app(
             str(caliper_exe),
             "--hidden",
             "--url",
-            stream_url,
+            "-",
             *api_args(tmp_dir / "api-token"),
             "--workspace",
             str(workspace_dir),
@@ -1464,12 +1464,13 @@ def _step_mnist_and_finder_app(
         app_proc = subprocess.Popen(
             app_cmd,
             env=app_env,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         try:
-            app_stdout, app_stderr = app_proc.communicate(timeout=120.0)
+            app_stdout, app_stderr = app_proc.communicate(stream_url + "\n", timeout=120.0)
         except subprocess.TimeoutExpired as exc:
             end_processes(app_proc)
             raise AcceptanceError(

@@ -1436,27 +1436,20 @@ TEST_CASE("cli: --url stdin keeps the input out of startup errors") {
     const std::string marker = "private_link_fixture_0123456789";
     const std::string link = "http://127.0.0.1:8765/?token=" + marker;
     const auto check = [&](const std::vector<std::string>& args, const std::string& input,
-                           int code, const char* message, bool keep_input_open = false) {
+                           int code, const char* message) {
         Proc p;
         REQUIRE(p.start(exe, args, {"CALIPER_DATA_DIR=" + data, "CALIPER_HIDDEN=1",
-                                   "CALIPER_TEST_RENDERER_FAIL=1"}, input, keep_input_open));
+                                   "CALIPER_TEST_RENDERER_FAIL=1"}, input));
         REQUIRE_MESSAGE(p.wait() == code, p.text);
         CHECK_MESSAGE(p.text.find(message) != std::string::npos, p.text);
         CHECK(p.text.find(marker) == std::string::npos);
         CHECK(p.text.find("=== ") == std::string::npos);
         CHECK_FALSE(fs::exists(data));
-        if (keep_input_open && !input.empty()) {
-            // A complete line must still be in the pipe after the child exits.
-            REQUIRE(::fcntl(p.input_reader, F_SETFL, O_NONBLOCK) == 0);
-            std::string unread(input.size(), '\0');
-            CHECK(::read(p.input_reader, unread.data(), unread.size()) == static_cast<ssize_t>(input.size()));
-        }
     };
     check({"--url", "-", "--help"}, marker, 0, "usage: caliper");
     check({"list", "--url=-"}, marker, 2, "--url applies only to starting the app and dev");
     check({"--url=-", "--api-port", "0"}, marker, 2, "--api-port needs --api");
     check({"dev", t.str("missing"), "--url=-"}, "", 1, "not a folder");
-#ifdef __APPLE__
     const char* invalid = "--url - needs a valid stream link on stdin";
     check({"--url", "-"}, "", 2, invalid);
     check({"dev", t.path.string(), "--url=-"}, " \t\r\n", 2, invalid);
@@ -1477,13 +1470,6 @@ TEST_CASE("cli: --url stdin keeps the input out of startup errors") {
     };
     check_valid({"--url", "-"}, marker);
     check_valid({"dev", t.path.string(), "--url=-"}, "run." + marker + "-1");
-#else
-    const char* unsupported = "attaching to a stream from stdin requires macOS";
-    check({"--url", "-"}, link + "\n", 1, unsupported, true);
-    check({"--url=-"}, "", 1, unsupported);
-    // The writer stays open without a line or EOF until the child exits.
-    check({"dev", t.path.string(), "--url=-"}, "", 1, unsupported, true);
-#endif
 }
 
 TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and leaves nothing behind") {

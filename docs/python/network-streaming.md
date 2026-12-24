@@ -75,7 +75,7 @@ A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to 
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
 
-Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with `caliper --url <http-url>`, or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The URL of `caliper.serve()` gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. On macOS, pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
+Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with [`caliper --url -`](stream-links.md#stream-attachment), or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The URL of `caliper.serve()` gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. Pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
 
 Caliper App shows the round-trip time of the stream connection in its status bar. The measurement includes application and SSH tunnel time. See [Session Timing](viewer.md#session-timing).
 

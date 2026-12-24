@@ -68,6 +68,7 @@
 #include <new>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <variant>
@@ -1032,6 +1033,27 @@ TEST_CASE("live/net: stream links are checked and normalised") {
         CHECK_FALSE(caliper_live::parse_stream_url(bad + tok, &u, &err));
         CHECK_FALSE(err.empty());
         CHECK(err.find(tok) == std::string::npos);
+    }
+}
+
+TEST_CASE("live/net: a link comes from the first line of standard input, and an error never quotes it") {
+    const std::string tok = "abcdefghijklmnopqrstuv";
+    const std::string link = "ws://127.0.0.1:9/v3/stream?token=" + tok;
+    const auto read = [](const std::string& text, bool terminal, std::string* url, std::string* err) {
+        std::istringstream in(text);
+        return caliper_live::read_stream_url(in, terminal, url, err);
+    };
+    std::string url, err;
+    REQUIRE(read("\t http://127.0.0.1:9/?token=" + tok + "&session=clp-1-a \r\nnext\n", false, &url, &err));
+    CHECK(url == link + "&session=clp-1-a");
+    REQUIRE(read(link, false, &url, &err));   // a file without a line end
+    CHECK(url == link);
+    CHECK_FALSE(read(link + "\n", true, &url, &err));
+    CHECK(err == "--url - needs a pipe or redirected stdin");
+    for (const std::string& bad : {std::string(), std::string(" \t\r\n"), "\n" + link, tok, link + '\0', link + "&session=a/b"}) {
+        err.clear();
+        CHECK_FALSE(read(bad, false, &url, &err));
+        CHECK(err == "--url - needs a valid stream link on stdin");
     }
 }
 

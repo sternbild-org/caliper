@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -88,7 +89,8 @@ struct ChatApp {
             build << row.dump() << "\n";
     }
 
-    bool run(const std::string& steps, const std::vector<std::string>& extra = {}) {
+    bool run(const std::string& steps, const std::vector<std::string>& extra = {},
+             const std::optional<std::string>& input = std::nullopt) {
         const char* exe = caliper_test::app_executable();
         if (!exe) return false;
         std::vector<std::string> args = {"--hidden", "--workspace", ws.string()};
@@ -106,7 +108,7 @@ struct ChatApp {
             script += "tab run42-dashboard; ";
         }
         env.push_back(std::string(caliper_env::kTestBlueprintUi) + "=" + script + steps);
-        REQUIRE(child.start(exe, args, env));
+        REQUIRE(child.start(exe, args, env, input));
         const int code = caliper_test::script_exit(child);
         if (!caliper_test::app_renderer_ready(child.text, code)) return false;
         REQUIRE(code == 0);
@@ -254,7 +256,7 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
         "page live; catalog live:attn; catalog live:attn.entropy; press chat:input; "
         "type Plot attention entropy per layer while it trains; key enter; chat item tool catalog.list completed; "
         "chat item stop - DONE; press chat:input; type Compare the first and the last layer; key enter; chat until exited; quit";
-    if (!app.run(ui, caliper_test::with_api(app.root, {"--instruments", instruments, "--url", link}))) return;
+    if (!app.run(ui, caliper_test::with_api(app.root, {"--instruments", instruments, "--url", "-"}), link + "\n")) return;
     const auto& log = app.child.text;
     // The script built the blueprint over the live sources through the command
     // layer, every edit approved on the cards, and opened it.

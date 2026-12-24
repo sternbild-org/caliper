@@ -76,19 +76,21 @@ When a hub holds multiple sessions, append `&session=<session id>` to select one
 ### Stream Attachment
 
 1. In Caliper App, click **Attach Session**, select a listed stream row, and press Enter. Or paste a link below the session list and click `Attach link`.
-2. To open Caliper App directly on a stream, pass `--url`:
+2. To open Caliper App directly on a stream, put the link into a private file and pass `--url -`. The app reads the link from standard input:
 
 ```sh
-caliper --url "ws://127.0.0.1:8765/v3/stream?token=$TOKEN"
+caliper --url - < "$LINK_FILE"
 ```
 
-3. To attach Caliper Viewer (`caliper-viewer`) or run a headless CI check, pass `--url`:
+3. To attach Caliper Viewer (`caliper-viewer`) or run a headless CI check, pass `--url -` in the same way:
 
 ```sh
-caliper-viewer --headless --url "ws://127.0.0.1:8765/v3/stream?token=$TOKEN" --exit-after 5 --stats
+caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
 
-On macOS, use a private pipe with `--url -` to keep the app's link out of process arguments. See [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment) for the command.
+The file of `CALIPER_RUN_LINK_FILE` is such a file. To type the link at a prompt instead, see [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment).
+
+Both programs also take the link as an argument, `--url <link>`. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
 
 The viewer subscribes to every view with its default data view. If the script stops or the connection drops, views keep their last rendered pixels and display a session-ended status.
 

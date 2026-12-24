@@ -5,7 +5,7 @@
 // libcaliper's (caliper_core_live_picker / _attach / the status window's
 // Detach button), so the Caliper app's "Attach to process" can reuse them.
 //
-//   caliper-viewer [--session <token> | --url <link>] [--data-dir <root>]
+//   caliper-viewer [--session <token> | --url <link|->] [--data-dir <root>]
 //                  [--exit-after <s>] [--stats] [--latency-log <file>]
 //                  [--size <w>x<h>] [--headless --dump-dir <dir>]
 //                  [--probe-file <file>]
@@ -16,7 +16,8 @@
 // starting). --url attaches to a wire protocol v3 stream on this machine
 // (caliper/live_net.h): ws://127.0.0.1:<port>/v3/stream?token=<token>, or the
 // http://127.0.0.1:<port>/?token=<token> link that caliper.serve() prints
-// (caliper_core_live_attach_url). Detach (status window) returns to the list.
+// (caliper_core_live_attach_url). `--url -` reads the link from standard input
+// (stream_url.h). Detach (status window) returns to the list.
 // The title reads "caliper: <script> (<pid>)", plus "session ended" once the
 // training process is gone (its last frames stay). The token is never printed.
 //
@@ -65,6 +66,7 @@
 #include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/stream_url.h"
 #include "core/names_gen.h"
 
 #include <mach/mach.h>
@@ -80,6 +82,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -722,7 +725,7 @@ static int run_headless() {
 
 static void usage() {
     std::fprintf(stderr, "%.*s: standalone live session viewer\n"
-                         "usage: caliper-viewer [--session <token> | --url <link>] [--data-dir <root>] "
+                         "usage: caliper-viewer [--session <token> | --url <link|->] [--data-dir <root>] "
                          "[--exit-after <seconds>] [--stats] [--size <w>x<h>] [--latency-log <file>] "
                          "[--headless --dump-dir <dir>] [--probe-file <file>]\n",
                  static_cast<int>(caliper_names::kProductViewerTitle.size()),
@@ -769,6 +772,13 @@ int main(int argc, const char* argv[]) {
     if (!g_opt.session.empty() && !g_opt.url.empty()) {
         std::fprintf(stderr, "caliper-viewer: give --session or --url, not both\n");
         return 64;
+    }
+    if (g_opt.url == "-") {
+        std::string error;
+        if (!caliper_live::read_stream_url(std::cin, isatty(STDIN_FILENO) != 0, &g_opt.url, &error)) {
+            std::fprintf(stderr, "caliper-viewer: %s\n", error.c_str());
+            return 2;
+        }
     }
     // --stats turns on the renderer's frame statistics before the core exists.
     if (g_opt.stats) setenv(caliper_env::kMetalStats, "1", 0);

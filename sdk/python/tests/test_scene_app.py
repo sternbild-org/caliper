@@ -36,7 +36,7 @@ import numpy as np
 import pytest
 import torch
 
-from api_start import api_args
+from api_start import api_args, give_link
 import caliper
 from caliper import _scene, _wire as w
 from caliper._env_gen import (
@@ -320,8 +320,9 @@ class App(AppLog):
         os.makedirs(env[CALIPER_USER_INSTRUMENTS_DIR])
         self.data = env[CALIPER_DATA_DIR]
         self.api_port = api_port  # With --api-port 0 the OS selects a free port.
-        self.p = subprocess.Popen([EXE, "--hidden", "--url", url, *api_args(os.path.join(data, "api-token"), api_port)], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([EXE, "--hidden", "--url", "-", *api_args(os.path.join(data, "api-token"), api_port)], env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        give_link(self.p, url)
         self.read_output()
 
     def capture(self) -> bytes:

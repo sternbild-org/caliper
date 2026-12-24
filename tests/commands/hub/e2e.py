@@ -117,8 +117,9 @@ def stop(proc, stop_file: str, timeout: float = 60.0) -> int | None:
 
 
 def native_viewer(exe: str, link: str, data_dir: str, seconds: int = 5) -> dict:
-    r = subprocess.run([exe, "--headless", "--url", link, "--exit-after", str(seconds), "--stats",
-                        "--data-dir", data_dir], capture_output=True, text=True, timeout=seconds + 30)  # hang guard
+    r = subprocess.run([exe, "--headless", "--url", "-", "--exit-after", str(seconds), "--stats",
+                        "--data-dir", data_dir], input=link + "\n", capture_output=True, text=True,
+                       timeout=seconds + 30)  # hang guard
     views = {}
     session = None
     for line in r.stderr.splitlines():

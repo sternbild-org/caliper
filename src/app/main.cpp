@@ -10,6 +10,7 @@
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/negotiation.h"
+#include "runtime/live/stream_url.h"
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -23,11 +24,6 @@
 #include <io.h>
 #else
 #include <unistd.h>
-#ifdef __APPLE__
-#include "runtime/live/live_net_source.h"
-#include <algorithm>
-#include <utility>
-#endif
 #endif
 
 using caliper_app::CaliperApp;
@@ -113,34 +109,11 @@ int main(int argc, char** argv) {
 
 #ifndef _WIN32
     if (cl.url == "-") {
-#ifdef __APPLE__
-        if (::isatty(STDIN_FILENO)) {
-            std::fputs("caliper: --url - needs a pipe or redirected stdin\n", stderr);
+        std::string error;
+        if (!caliper_live::read_stream_url(std::cin, ::isatty(STDIN_FILENO) != 0, &cl.url, &error)) {
+            std::fprintf(stderr, "caliper: %s\n", error.c_str());
             return 2;
         }
-        const auto invalid_link = [] {
-            std::fputs("caliper: --url - needs a valid stream link on stdin\n", stderr);
-            return 2;
-        };
-        std::string line;
-        if (!std::getline(std::cin, line)) return invalid_link();
-        const auto first = line.find_first_not_of(" \t");
-        const auto last = line.find_last_not_of(" \t\r");
-        if (last == std::string::npos || first > last ||
-            std::any_of(line.begin() + first, line.begin() + last + 1,
-                        [](unsigned char c) { return c < ' ' || c > '~'; }))
-            return invalid_link();
-        caliper_live::StreamUrl link;
-        std::string error;
-        // The validator can quote parts of invalid input. Keep its error private.
-        if (!caliper_live::parse_stream_url(line, &link, &error)) return invalid_link();
-        // Use the canonical URL so attach logs only a validated endpoint.
-        cl.url = std::move(link.ws_url);
-        if (!link.session.empty()) cl.url += "&session=" + link.session;
-#else
-        std::fputs("caliper: attaching to a stream from stdin requires macOS\n", stderr);
-        return 1;
-#endif
     }
 #endif
 

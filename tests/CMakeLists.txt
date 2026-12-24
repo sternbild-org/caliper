@@ -708,14 +708,12 @@ if(TARGET caliper)
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
             SKIP_RETURN_CODE 77)
-        # Only the hidden viewer needs Metal. The run commands have a headless entry.
-        if(APPLE)
-            add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
-            target_link_libraries(caliper_live_controls_tests PRIVATE doctest::doctest caliper_net)
-            add_test(NAME caliper_app_live_controls COMMAND caliper_live_controls_tests)
-            set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
-                ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
-        endif()
+        # Only the hidden viewer needs a GPU. The run commands have a headless entry.
+        add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
+        target_link_libraries(caliper_live_controls_tests PRIVATE doctest::doctest caliper_net)
+        add_test(NAME caliper_app_live_controls COMMAND caliper_live_controls_tests)
+        set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
+            ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
     endif()
 endif()
 

@@ -609,6 +609,7 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/scene_legacy.cpp
     src/runtime/live/scene_overlays.cpp
     src/runtime/live/scene_piece_form.cpp
+    src/runtime/live/stream_url.cpp
 )
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES

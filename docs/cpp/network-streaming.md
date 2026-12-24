@@ -55,7 +55,7 @@ On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `c
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
 
-After the tunnel opens, attach Caliper App on macOS with `caliper --url <http-url>` or open the same URL in Caliper Web. This URL gives the [right to watch](stream-links.md#rights-of-a-link). For run control, use the link that `serve()` writes into the file of `CALIPER_RUN_LINK_FILE`. The remote `libcaliper_cpp.so` binary still binds only to loopback while SSH encrypts traffic between both machines. Headless Linux sessions support views, scenes, and run control, while `Caliper::Embed` targets macOS and Windows and `libcaliper_producer.dylib` targets macOS only.
+After the tunnel opens, attach Caliper App on macOS with [`caliper --url -`](stream-links.md#viewer-attachment) or open the same URL in Caliper Web. This URL gives the [right to watch](stream-links.md#rights-of-a-link). For run control, use the link that `serve()` writes into the file of `CALIPER_RUN_LINK_FILE`. The remote `libcaliper_cpp.so` binary still binds only to loopback while SSH encrypts traffic between both machines. Headless Linux sessions support views, scenes, and run control, while `Caliper::Embed` targets macOS and Windows and `libcaliper_producer.dylib` targets macOS only.
 
 ## Security and Limits
 
