@@ -45,11 +45,6 @@
   .list a { color: var(--caliper-parchment); text-decoration: none; }
   .list a:hover { color: var(--caliper-bronze); }
   .list span { font: 11.14px var(--caliper-mono); color: var(--caliper-faint); }
-  .attachment { display: flex; align-items: center; gap: 12px; padding: 4px 12px; background: var(--caliper-deep);
-                border-top: 1px solid var(--caliper-rule); font: 12px/1.4 var(--caliper-text); }
-  .attachment button { border: 1px solid var(--caliper-bronze); background: transparent; color: var(--caliper-parchment);
-                       padding: 4px 12px; font: inherit; cursor: pointer; }
-  .attachment button:disabled { color: var(--caliper-faint); cursor: default; }
   /* This bar stands in for the drawn status bar while a notice shows. page.ts gives the CSS pixels of one drawn unit. */
   .status { --unit: var(--caliper-unit, 1); flex: 0 0 calc(22px * var(--unit)); display: flex; align-items: center;
             padding: 0 calc(12px * var(--unit)); background: var(--caliper-deep); border-top: calc(1px * var(--unit)) solid var(--caliper-rule);
@@ -68,10 +63,6 @@
   </section>
   <ul class="list" id="list" hidden></ul>
 </main>
-<div class="attachment" id="attachment" hidden>
-  <button id="detach" type="button" title="Detach from the script and keep it running">Detach</button>
-  <span id="attachment-state" role="status"></span>
-</div>
 <footer class="status" id="status" role="status" data-state="connecting">connecting</footer>
 <script type="module">/*@SCRIPT@*/</script>
 </body>

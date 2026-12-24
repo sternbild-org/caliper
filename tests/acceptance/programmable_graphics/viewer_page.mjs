@@ -261,15 +261,6 @@ async function readTabs(page, ids, captures, verify) {
   return tabs;
 }
 
-// Detach needs the attachment of the script, thus the page of a session follows the app events.
-function followsAttachment(command, body) {
-  if (command !== 'events.wait') return false;
-  const { kinds, ...rest } = JSON.parse(body ?? '{}');
-  const keys = Object.keys(rest).sort().join();
-  return JSON.stringify(kinds) === '["app"]' &&
-    ((keys === 'snapshot' && rest.snapshot === true) || (keys === 'cursor,follow' && rest.follow === true));
-}
-
 function watchSession(page) {
   const exchangeStatus = [];
   const otherCommands = new Set();
@@ -280,7 +271,7 @@ function watchSession(page) {
     const path = new URL(request.url()).pathname;
     if (request.method() !== 'POST' || !path.startsWith('/v0/commands/')) return;
     const command = path.slice('/v0/commands/'.length);
-    if (command !== 'page.snapshot' && !followsAttachment(command, request.postData())) otherCommands.add(command);
+    if (command !== 'page.snapshot') otherCommands.add(command);
   });
   page.on('response', (response) => {
     const request = response.request();

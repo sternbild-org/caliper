@@ -119,10 +119,8 @@ test.describe('Browser Display Transitions', () => {
 
     const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));
     expect(calls.every((r) => r.headers['x-caliper-origin'] === 'ui')).toBe(true);
-    // Detach needs the attachment of the script, thus the page follows it.
-    expect(calls.filter((r) => r.name === 'events.wait').map((r) => r.args)).toEqual([{ kinds: ['app'], snapshot: true }]);
-    // The page sends no command that opens the instrument in the app window.
-    expect(calls.filter((r) => r.name !== 'events.wait').every((r) => r.name === 'page.snapshot' && r.args.window === window)).toBe(true);
+    // The page only reads. It opens no instrument in the app window and has no control of the link with the script.
+    expect(calls.every((r) => r.name === 'page.snapshot' && r.args.window === window)).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn') });
   });
 
