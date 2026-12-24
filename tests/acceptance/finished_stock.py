@@ -488,11 +488,34 @@ def complete_frame(s: Session, name: str, panel: str, gesture: dict) -> dict:
     return check
 
 
+def check_producer(pid: int) -> None:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError as error:
+        raise Fail(f"finished producer {pid} exited") from error
+
+
+def check_run_stayed_finished(s: Session, rid: str, pid: int) -> None:
+    """Read each state that the runner sent since the run finished, and the state now."""
+    while s.pace(0):
+        pass
+    if "run" in s.gaps:
+        raise Fail("the event ring dropped run events, thus a change of the finished run can be unseen")
+    states = [event["state"] for event in s.events
+              if event.get("kind") == "run" and event.get("change") == "runner" and event.get("run") == rid]
+    # The wait for the stock run can take the event of the finish. Each state in the list is then a later one.
+    later = states[states.index("finished") + 1:] if "finished" in states else states
+    run = s.runs()[rid]
+    if later or run["state"] != "finished" or run.get("step") != 400:
+        raise Fail(f"finished run changed state: {later}; {run}")
+    check_producer(pid)
+
+
 def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: int | None,
           early_values: dict) -> dict:
     rid = run["id"]
     if run["state"] != "finished" or run.get("step") != 400:
-        raise Fail(f"stock run did not finish at 400: {run}; {(run_dir / 'output.log').read_text()[-1200:]}")
+        raise Fail(f"stock run did not finish at 400: {run}; {redact((run_dir / 'output.log').read_text())[-1200:]}")
     if not (run_dir / "kept" / "checkpoint-400.pt").is_file():
         raise Fail("finished run did not retain its final weights at step 400")
     output = (run_dir / "output.log").read_text()
@@ -500,10 +523,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
     if not match:
         raise Fail("stock output has no producer PID")
     pid = int(match.group(1))
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError as error:
-        raise Fail(f"finished producer {pid} exited") from error
+    check_producer(pid)
 
     specs = [
         ("class_separation", "class_projection", {"op": "drag", "panel": "class_projection",
@@ -702,6 +722,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                          "check": final_check.get("ok") and replay.get("ok"), "step": 400}
         if spatial is not None:
             results[name]["measurements"] = spatial
+    check_run_stayed_finished(s, rid, pid)
     fork_reply = s.call("run_fork", {"run": rid, "id": "finished-stock-fork"}, allow_error=True)
     if not fork_reply.get("isError"):
         raise Fail(f"run_fork unexpectedly succeeded: {fork_reply}")
@@ -720,39 +741,14 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
 
 def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path) -> dict:
     rid = run["id"]
-    records = [{"time": time.time(), "run": run}]
-
-    def finished():
-        records.append({"time": time.time(), "run": s.runs()[rid]})
-        return records[-1]["run"]["state"] == "finished"
-
-    s.until("the early packaged run is finished", finished)
-    current = records[-1]["run"]
-    if current.get("step") != 400:
-        raise Fail(f"early packaged run did not stay finished: {current}")
+    s.until("the early packaged run is finished", lambda: s.runs()[rid]["state"] == "finished")
     output = (run_dir / "output.log").read_text()
     if "done  steps=400" not in output:
-        raise Fail(f"early packaged run has no final output: {output}")
-    match = re.search(r"stream \S+ \(pid (\d+)\)", output)
-    if not match:
-        raise Fail("early packaged run has no producer PID")
-    pid = int(match.group(1))
-    end = time.monotonic() + 10
-    while time.monotonic() < end:
-        current = s.runs()[rid]
-        records.append({"time": time.time(), "run": current})
-        if current["state"] != "finished" or current.get("step") != 400:
-            raise Fail(f"early finished run changed state: {current}")
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError as error:
-            raise Fail(f"early finished producer {pid} exited") from error
-        s.pace(.5)
+        raise Fail(f"early packaged run has no final output: {redact(output)}")
     capture = s.capture("early-finished")
-    instruments = drive(s, current, run_dir, captures, None, {})
-    (captures / "early-run-record.json").write_text(json.dumps(records, indent=2))
-    return {"check": True, "capture": capture, "records": len(records), "step": 400,
-            "instruments": instruments}
+    # Each instrument gives a complete capture at step 400 and evaluates the model of the finished producer.
+    instruments = drive(s, s.runs()[rid], run_dir, captures, None, {})
+    return {"check": True, "capture": capture, "step": 400, "instruments": instruments}
 
 
 def stock_app_log(app: subprocess.Popen, path: Path, opened: Future) -> int:
