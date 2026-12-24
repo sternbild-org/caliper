@@ -139,6 +139,15 @@ struct PageSession {
             app.frame();
         }
     }
+    // Runs frames until `done`. A frame ends its queue work at its time budget, thus a slow
+    // command can move the answer of the next command to a later frame.
+    void frames_until(const std::function<bool()>& done) {
+        app.frame();
+        while (!done()) {
+            app.session()->queue().wait_for_work();
+            app.frame();
+        }
+    }
     void scan(const std::function<void()>& sequence) {
         auto& session = *app.session();
         finish_jobs();
@@ -287,9 +296,11 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
         request.origin = cb::CommandOrigin::mcp;
         request.connection = "second";
         request.name = name;
-        auto result = session.queue().submit(std::move(request));
-        fixture.app.frame();
-        return result;
+        return session.queue().submit(std::move(request));
+    };
+    const auto answer = [&](std::future<cb::CommandResult>& result) {
+        fixture.frames_until([&] { return result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+        return result.get();
     };
     // The triangles of the window, and those of the capture that the second connection gets.
     struct Picture { std::vector<float> window, content; };
@@ -333,11 +344,12 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     CHECK(first.content != other.content);    // the panel gives how the script ended
 
     auto capture = submit("capture.frame");
+    fixture.frames_until([&] { return requested.has_value(); });
     CHECK(requested == caliper_api::CaptureContent::page);
     fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
-    fixture.app.frame();
-    CHECK(capture.get().ok);
-    const auto list = submit("run.list").get();
+    CHECK(answer(capture).ok);
+    auto listed = submit("run.list");
+    const auto list = answer(listed);
     REQUIRE(list.ok);
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
@@ -541,8 +553,7 @@ TEST_CASE("page bar: it names the page only when no tab does") {
 
     // A new instrument has no tab before its first save.
     REQUIRE(page.request_new(app, "Untitled"));
-    app.frame();
-    REQUIRE(page.request_answered(nullptr));
+    fixture.frames_until([&] { return page.request_answered(nullptr); });
     REQUIRE(page.take_new());
     page.enter(app);
     draw(&prompt);
