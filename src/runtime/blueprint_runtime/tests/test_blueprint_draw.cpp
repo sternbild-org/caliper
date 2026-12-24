@@ -11,6 +11,7 @@
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/view_header_format.h"
 
 #include "core/stores/export_service.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -40,8 +41,10 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -435,7 +438,64 @@ std::string extract_text_in_rect(const ImDrawData* dd, const ImRect& region, con
     return out;
 }
 
+// A drawn title has the whole step or none of it, and each cut text is the start of the text that it stands for. The text
+// after the step gives way before the name does.
+void check_title(const std::string& drawn, const std::string& name, const std::string& step, const std::string& tail,
+                 bool room_for_step) {
+    CAPTURE(drawn);
+    const auto starts = [](const std::string& whole, std::string part) {
+        part.erase(0, part.find_first_not_of(' '));
+        part.erase(part.find_last_not_of(' ') + 1);
+        const std::string ellipsis = "\xE2\x80\xA6";
+        if (part.size() >= ellipsis.size() && part.compare(part.size() - ellipsis.size(), ellipsis.size(), ellipsis) == 0)
+            part.resize(part.size() - ellipsis.size());
+        return whole.compare(0, part.size(), part) == 0;
+    };
+    const auto at = drawn.find(step);
+    CHECK((at != std::string::npos) == room_for_step);
+    CHECK(starts(name, drawn.substr(0, at)));
+    if (at == std::string::npos) return;
+    const std::string after = drawn.substr(at + step.size());
+    CHECK(starts(tail, after));
+    if (!after.empty()) CHECK(drawn.find(name) == 0);
+}
+
 }  // namespace
+
+TEST_CASE("the title of a narrow data panel shows the whole step or none") {
+    HeadlessDrawUi ui;
+    BlueprintPanelView view;
+    view.data.id = "canvas";
+    view.data.title = "Digit Canvas";
+    view.data.primitive = blueprint::Primitive::text;
+    view.data.info = "64 pts";
+    view.live_header = true;
+    auto& freshness = caliper_alive::detail::panel_header_freshness_slot();
+    const auto previous = std::exchange(freshness, [](std::string_view) {
+        return std::optional(caliper_alive::PanelHeaderFreshness{"step 400", "updated 12 s ago", true});
+    });
+    ImFont* mono = ui.look.mono ? ui.look.mono : ImGui::GetFont();
+    const float step = mono->CalcTextSizeA(ui.look.mono_size, FLT_MAX, 0.0f, "step 400").x;
+    const float pad = std::round(8.0f * ui.look.text_scale);
+    bool cut_name = false, no_step = false, whole = false;
+    for (float width = 2.0f * pad; !whole && width <= ImGui::GetIO().DisplaySize.x; width += 1.0f) {
+        CAPTURE(width);
+        BlueprintPanelFrame frame;
+        ui.frame([&](const ImRect& area) {
+            frame = draw_blueprint_panel(view, ImRect(area.Min, ImVec2(area.Min.x + width, area.Max.y)), ui.look, *ui.textures);
+        });
+        const auto drawn = extract_text_in_rect(ImGui::GetDrawData(), frame.header, ui.look);
+        const bool room = step <= width - 2.0f * pad;
+        check_title(drawn, view.data.title, "step 400", "\xC2\xB7 updated 12 s ago \xC2\xB7 64 pts", room);
+        no_step = no_step || !room;
+        cut_name = cut_name || (room && drawn.find(view.data.title) == std::string::npos);
+        whole = drawn.find("64 pts") != std::string::npos;
+    }
+    CHECK(no_step);
+    CHECK(cut_name);
+    CHECK(whole);
+    freshness = previous;
+}
 
 TEST_CASE("blueprint panel title text leaves room for Remove panel") {
     HeadlessDrawUi ui;
@@ -582,10 +642,13 @@ children = ["strip", { tabs = ["tab", "other"] }]
         source.step = step;
         ++source.rev;
     };
+    float page_width = ImGui::GetIO().DisplaySize.x;
     // The text of the title strip and of the tab bar after a draw that `ready` accepts.
     const auto titles = [&](const auto& ready) {
         for (;;) {
-            ui.frame([&](const ImRect& area) { rt.draw(area, ui.look); });
+            ui.frame([&](const ImRect& area) {
+                rt.draw(ImRect(area.Min, ImVec2(area.Min.x + page_width, area.Max.y)), ui.look);
+            });
             bool done = true;
             for (const char* panel : {"strip", "tab"}) {
                 const auto out = rt.ui_panel_output(panel);
@@ -637,6 +700,19 @@ children = ["strip", { tabs = ["tab", "other"] }]
         CHECK(has(text.second, "step 10"));
         CHECK_FALSE(has(text.second, "30"));
         source.state = caliper::SourceState::ready;
+    }
+
+    // In a narrow page each title shows the whole step or none.
+    show("finished", {}, 30);
+    ImFont* mono = ui.look.mono ? ui.look.mono : ImGui::GetFont();
+    const float step = mono->CalcTextSizeA(ui.look.mono_size, FLT_MAX, 0.0f, "step 30").x;
+    const float pad = std::round(8.0f * ui.look.text_scale);
+    for (page_width = 220.0f; page_width > step; page_width -= 1.0f) {
+        CAPTURE(page_width);
+        text = shows(30);
+        check_title(text.first, "Scores", "step 30", "",
+                    step <= rt.last_draw_links().panel_rects.at("strip").GetWidth() - 2.0f * pad);
+        check_title(text.second, "Scores Other", "step 30", "", has(text.second, "step 30"));
     }
     rt.set_instruments(nullptr, nullptr);
     rt.set_instrument_state(nullptr, nullptr);
