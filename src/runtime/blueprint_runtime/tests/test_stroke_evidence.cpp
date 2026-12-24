@@ -2384,6 +2384,20 @@ TEST_CASE_TEMPLATE("Live Stroke Evidence gives the ink of a closed controller to
         CHECK(p.control->updating());
         CHECK(p.asks());
     }
+    SUBCASE("New ink after a clear shows no result of the removed drawing") {
+        p.edit('b', 0, "clear", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.edit('c', .5f, "stamp", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.reopen(p.control->ink());
+        CHECK(p.control->pixels().front() == .5f);
+        CHECK(p.shown(p.group.evidence).empty());
+        CHECK(p.asks());
+    }
     SUBCASE("A cleared pad stays clear") {
         p.edit('b', 0, "clear", 0);
         p.control->accept_input(false);
