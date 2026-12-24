@@ -3249,6 +3249,70 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
     }
 }
 
+TEST_CASE("AliveHost: an ended run shows its final step without data of that step") {
+    // Digit Occlusion keeps steps 0 to 399 of a run that ends at step 400 (#421).
+    const fs::path tmp = fresh_test_dir("alive_final_step");
+    write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Final Step\"\n");
+    write_bytes(tmp / "instruments/loss/loss.caliper.toml", R"toml([instrument]
+id = "ai.caliperapp.loss"
+name = "Loss"
+version = "0.1.0"
+summary = "A loss plot."
+kind = "blueprint"
+blueprint = "loss.blueprint.toml"
+)toml");
+    write_bytes(tmp / "instruments/loss/loss.blueprint.toml", R"toml(caliper_blueprint = 4
+[instrument]
+title = "Loss"
+[[source]]
+id = "loss"
+catalog = "live:loss"
+history = 64
+[[panel]]
+id = "chart"
+primitive = "series"
+bind = { y = "loss" }
+)toml");
+    auto opened = caliper_builder::Session::open(tmp.string(), {});
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    caliper_builder::CommandInvocation open;
+    open.name = "instrument.open";
+    open.args = {{"id", "loss"}};
+    open.origin = caliper_builder::CommandOrigin::ui;
+    const auto shown = opened.session->invoke(std::move(open));
+    REQUIRE_MESSAGE(shown.ok, shown.error.message);
+    opened.session->history().select_run("child");
+
+    AliveHost host;
+    AliveHostFrameInput in;
+    in.session = opened.session.get();
+    in.workspace_dir = tmp.string();
+    in.attached = in.producer_alive = true;
+    in.live_session = in.managed_run_id = in.attached_managed_run_id = "child";
+    in.managed_run_state = in.live_run_state = "running";
+    in.live_step = 399;
+    host.sync(in);
+    opened.session->history().append_view("live:loss", 399, evaluation_packet('a', 399, false, {"reply"}));
+    host.sync(in);
+    CHECK(host.heartbeat().step == 399);
+
+    // The counter advances before the views of its step arrive.
+    in.live_step = 400;
+    host.sync(in);
+    CHECK(host.heartbeat().step == 399);
+    in.live_run_state = "paused";
+    host.sync(in);
+    CHECK(host.heartbeat().step == 399);
+
+    SUBCASE("The script reports the end and stays connected") { in.live_run_state = "finished"; }
+    SUBCASE("The runner reports the end first") { in.managed_run_state = "stopped"; }
+    host.sync(in);
+    CHECK(host.heartbeat().step == 400);
+
+    opened.session.reset();
+    fs::remove_all(tmp);
+}
+
 TEST_CASE("AliveHost: Detach resets tab observations while Home preserves them") {
     AliveHost host;
     const fs::path tmp = fresh_test_dir("alive_detach_tab");

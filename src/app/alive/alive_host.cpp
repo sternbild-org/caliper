@@ -587,6 +587,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     // Reconcile run step against StepHistory's live retained steps when in the current epoch,
     // keeping status-bar step, transport bar ("Live N"), and panel freshness synchronized.
     bool history_matches_current_run = false;
+    std::optional<std::int64_t> step_before_views;   // the newest kept step, when the run is one step ahead of it
     if (frame) {
         const auto& history = *frame->graph;
         const auto kept = history.last_step;
@@ -603,13 +604,8 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             if (!has_step || *kept > step) {
                 has_step = true;
                 step = *kept;
-            } else if (has_step &&
-                       *kept < std::numeric_limits<std::int64_t>::max() &&
-                       step == *kept + 1) {
-                // caliper.watch advances _CTL.n inside optimizer.step() before the
-                // iteration's post-step views publish (and holds pace/pause there);
-                // align with StepHistory's completed step ("Live N" in transport).
-                step = *kept;
+            } else if (*kept < std::numeric_limits<std::int64_t>::max() && step == *kept + 1) {
+                step_before_views = *kept;
             }
         }
     }
@@ -674,6 +670,10 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         (run_state.empty() || run_state == "none")) {
         run_state = "finished";
     }
+    // caliper.watch advances _CTL.n inside optimizer.step() before the iteration's post-step views
+    // publish (and holds pace/pause there); align with StepHistory's completed step ("Live N" in
+    // transport). A run that ended publishes no more views, thus its counter is the final step.
+    if (step_before_views && !is_ended_run_state(run_state)) step = *step_before_views;
     const bool awaiting_first_step_launch =
         launch_log_.has_launch() && !launch_log_.first_step_arrived() && !launch_log_.ended() &&
         !managed_ended && !net_reconnecting;
