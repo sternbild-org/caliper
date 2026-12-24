@@ -541,6 +541,8 @@ public:
     // the scope changes. While it is covered the page shows one loading surface for the instrument;
     // once it is open, a panel that enters Loading shows its own surface and the others keep theirs.
     bool page_covered() const;
+    // Whether a visible panel of the published page has no complete data yet. The page does not open during this wait.
+    bool waiting_for_sources() const;
     // The notice that the panel's title strip showed at its last draw, as drawn; empty when none.
     std::string panel_notice(const std::string& panel_id) const;
 #ifndef __EMSCRIPTEN__
