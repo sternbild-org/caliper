@@ -415,10 +415,9 @@ void CaliperApp::request_window_close() {
 // The window's close request (its close button, ⌘W, ⌘Q, the input driver's
 // `close`), which GLFW makes after it has set the close flag: with unsaved
 // changes in the open blueprint it asks first, and the window closes after
-// Save or Don't Save. While the session's worker runs a command the open
-// blueprint cannot be read, so the close waits for the command, saying so with
-// Cancel, and then asks if there is anything to save (save_prompt.h,
-// hold_close). A hidden app's SIGTERM, CALIPER_EXIT_AFTER and the
+// Save or Don't Save. If the workspace is still unavailable, the prompt
+// offers Cancel until it can check the blueprint (SavePrompt::hold_close).
+// A hidden app's SIGTERM, CALIPER_EXIT_AFTER and the
 // driver's `quit` set the flag without a request and never ask.
 void CaliperApp::on_close_request() {
     if (quit_confirmed_) return;

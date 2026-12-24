@@ -20,7 +20,9 @@ The Save of "Save changes to <name>?" opens the same dialog for an instrument th
 
 The open blueprint stays open, with its unsaved changes, when you go Home. If the blueprint has unsaved changes, the app asks "Save changes to <name>?" before New Instrument, before you open another instrument or another project, and before you close the window or quit with ⌘Q. The name is the blueprint's title. Click **Save** or press Enter to save and continue. **Don't Save** continues without a save. Click **Cancel** or press Esc to keep the current instrument.
 
-While a long command runs on the app's worker, such as an agent's query or import, the app cannot read the open blueprint. The action waits and shows "Waiting for the running command" with **Cancel**. Esc cancels the wait. Then the app asks if the blueprint has unsaved changes. A drop, the launches of Caliper API and `app.launch`, and the open blueprint's own instrument do not ask. An agent that replaces the open blueprint is reviewed on an approval card instead. After any replacement, ⌘Z brings the previous blueprint back with its unsaved changes.
+If the workspace must open before the app can check the blueprint, the prompt immediately shows "Waiting for the workspace to open". Click **Cancel** or press Esc to cancel the action. When the workspace opens, the app asks about any unsaved changes.
+
+A drop, the launches of Caliper API and `app.launch`, and the open blueprint's own instrument do not ask. An agent that replaces the open blueprint is reviewed on an approval card instead. After any replacement, ⌘Z brings the previous blueprint back with its unsaved changes.
 
 ## Session Recovery
 

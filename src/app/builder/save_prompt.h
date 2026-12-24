@@ -65,12 +65,8 @@ public:
     using Log = std::function<void(const std::string& event, const std::string& object, const std::string& detail)>;
     void set_log(Log log) { log_ = std::move(log); }
 
-    // Whether the session's open blueprint has changes that are not saved: `no`
-    // (nothing open, or saved; also without the builder and before the
-    // session opens), `yes`, with its instrument id and its name (its title, else
-    // its id), or `unknown` while the session's worker runs a command and
-    // the open blueprint cannot be read. A new blueprint that was never saved has
-    // unsaved changes. `unknown` is never "nothing to save".
+    // While the workspace opens, the app cannot read the blueprint yet.
+    // An unknown state must not allow a close without a save check.
     enum class Unsaved { no, yes, unknown };
     static Unsaved state(AppSession& app, std::string* id = nullptr, std::string* name = nullptr,
                          std::uint64_t* document_id = nullptr) {
@@ -92,9 +88,8 @@ public:
 
     // One of the person's actions that would replace or close the open blueprint:
     // `go` runs at the next frame() when the open blueprint has no unsaved
-    // changes, or after Save or Don't Save; Cancel drops it. While the
-    // session's worker runs a command the check waits for it, and after a
-    // few frames the question says so, with Cancel. When the open blueprint
+    // changes, or after Save or Don't Save. Cancel drops the action, also
+    // while the workspace opens. When the open blueprint
     // turns out to have unsaved changes and its instrument id is `keep_id`,
     // `keep` runs instead of the question (opening the open blueprint's own
     // dashboard shows it, changes and all). False, and `go` dropped, while
@@ -108,23 +103,20 @@ public:
         keep_ = std::move(keep);
         resume_workspace_ = resume_workspace;
         error_.clear();
-        waited_ = 0;
         state_ = State::checking;
         return true;
     }
 
-    // The window's close request: true when the close must be held, because
-    // a question is open already, or the open blueprint has unsaved changes or
-    // cannot be read while the worker runs a command, in which case the
-    // question is asked (once the worker is done) and `quit` runs after Save
-    // or Don't Save, or at once if nothing turned out to be unsaved.
+    // Hold the close until the workspace opens and the save check completes.
     bool hold_close(AppSession& app, std::function<void()> quit) {
 #if CALIPER_WITH_BUILDER
         if (instruments.active()) return true;
 #endif
         if (state_ != State::idle) return true;
-        if (state(app) == Unsaved::no) return false;
+        const Unsaved u = state(app);
+        if (u == Unsaved::no) return false;
         ask("quit", std::move(quit));
+        if (u == Unsaved::unknown) wait_for_workspace();
         return true;
     }
 
@@ -140,8 +132,7 @@ public:
 #endif
 
     bool is_open() const { return state_ == State::asking || state_ == State::saving; }
-    // Waiting for the session's worker before it can ask, shown with Cancel.
-    bool waiting_for_worker() const { return state_ == State::checking && waited_ > kShowWaitFrames; }
+    bool waiting_for_worker() const { return state_ == State::opening; }
     bool waiting() const { return state_ != State::idle; }
     const std::string& name() const { return name_; }
     // The continuation can use this identity for work it queues.
@@ -150,7 +141,7 @@ public:
     // The answer, as a click on its button: "save", "dont-save" or "cancel".
     // False when no question is open, a save runs, or the answer is unknown.
     bool answer(const std::string& a) {
-        if (state_ == State::checking && a == "cancel") {   // while it waits for the worker
+        if ((state_ == State::checking || waiting_for_worker()) && a == "cancel") {
             pending_ = Answer::cancel;
             return true;
         }
@@ -170,19 +161,16 @@ public:
             else cancel();
             return;
         }
-        if (state_ == State::checking && pending_ == Answer::cancel) {
-            pending_ = Answer::none;
-            cancel();
-            return;
-        }
-        if (state_ == State::checking) {
-            std::string id;
-            const Unsaved u = state(app, &id, &name_, &document_id_);
-            if (u == Unsaved::unknown) {   // the open blueprint cannot be read yet: wait, never "nothing to save"
-                if (++waited_ == kShowWaitFrames + 1)
-                    say("wait", "Waiting for the running command before " + what_ + ", then asks about unsaved changes");
+        if (state_ == State::checking || waiting_for_worker()) {
+            if (pending_ == Answer::cancel) {
+                pending_ = Answer::none;
+                cancel();
                 return;
             }
+            std::string id;
+            const Unsaved u = state(app, &id, &name_, &document_id_);
+            if (u == Unsaved::unknown) return wait_for_workspace();
+            state_ = State::checking;
             const bool same = !keep_id_.empty() && id == keep_id_;
             const bool resume = app.restored_document() && (same || resume_workspace_);
             if (keep_ && ((same && u == Unsaved::yes) || resume)) {
@@ -276,9 +264,7 @@ public:
         if (ImGui::BeginPopupModal(kId, nullptr, flags)) {
             if (sternbild::fonts().ui) ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
             if (waiting_for_worker()) {
-                // Before the question: the open blueprint cannot be read while the
-                // worker runs a command. Cancel drops the action.
-                const char* waiting = "Waiting for the running command";
+                const char* waiting = "Waiting for the workspace to open";
                 ImGui::TextUnformatted(waiting);
                 ImGui::Dummy(ImVec2(std::max(360.0f, ImGui::CalcTextSize(waiting).x), sternbild::metric::pad));
                 if (sternbild::key_button("Esc", "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
@@ -318,8 +304,14 @@ public:
     }
 
 private:
-    enum class State { idle, checking, asking, saving, copying, copied };
+    enum class State { idle, checking, opening, asking, saving, copying, copied };
     enum class Answer { none, save, dont_save, cancel };
+
+    void wait_for_workspace() {
+        if (waiting_for_worker()) return;
+        state_ = State::opening;
+        say("wait", "Waiting for the workspace to open before " + what_);
+    }
 
     bool same_document(AppSession& app) const {
         std::uint64_t id = 0;
@@ -364,7 +356,6 @@ private:
         if (log_) log_(event, name_, what_);
     }
 
-    static constexpr int kShowWaitFrames = 10;   // a short wait shows nothing
     State state_ = State::idle;
     Answer pending_ = Answer::none;
     std::uint64_t document_id_ = 0;
@@ -372,7 +363,6 @@ private:
     bool untitled_ = false;   // the open blueprint was never saved: Save asks for its name
     std::function<void()> go_, keep_;
     bool resume_workspace_ = false;
-    int waited_ = 0;                             // frames the check has waited for the worker
     Log log_;
 #if CALIPER_WITH_BUILDER
     std::optional<std::future<caliper_builder::CommandResult>> request_;
