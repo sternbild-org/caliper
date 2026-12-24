@@ -430,6 +430,32 @@ TEST_CASE("run status: the state of the run gives the text of a panel without da
     session.set_model_runner(nullptr);
 }
 
+TEST_CASE("run status: a source that no run can give keeps its own text in a panel, whatever the run is") {
+    HeadlessPageUi ui;
+    AttachedRun run;
+    caliper::SourceGate gate;
+    gate.total = 1;
+    gate.unavailable = gate.fault = true;
+    gate.missing = "loss";
+    const ImRect area(10, 10, 510, 310);
+    for (const std::string state : {"running", "paused", "finished", "exited"})
+        for (const bool attached : {true, false}) {
+            CAPTURE(state);
+            CAPTURE(attached);
+            run.st.state = state;
+            LoadingRun scope(attached ? &run : nullptr, state);
+            for (int i = 0; i < 2; ++i)
+                ui.frame([&] {
+                    ImGui::SetNextWindowPos(area.Min);
+                    ImGui::SetNextWindowSize(area.GetSize());
+                    ImGui::Begin("panel", nullptr, ImGuiWindowFlags_NoDecoration);
+                    caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
+                    ImGui::End();
+                });
+            CHECK(drawn_words(area) == "SourceUnavailableNodataforthesourceloss.");
+        }
+}
+
 TEST_CASE("a page capture keeps the filter of an image and drops the callbacks that can draw") {
     HeadlessPageUi ui;
     const ImDrawCallback nearest = [](const ImDrawList*, const ImDrawCmd*) { FAIL("no renderer"); };

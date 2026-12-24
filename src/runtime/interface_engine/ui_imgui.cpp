@@ -1647,9 +1647,9 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
         caliper_host::ViewLoading::note_panel_loading_surface();
         return;
     }
-    // The gate has the text for a run that the person did not start yet.
+    // The gate has the text for a run that the person did not start yet, and for a fault that no run corrects.
     if (const auto state = caliper_host::LoadingRun::state();
-        !caliper_host::ViewLoading::project() && state != caliper::kRunNotStarted) {
+        !caliper_host::ViewLoading::project() && !gate.fault && state != caliper::kRunNotStarted) {
         if (const auto action = caliper_host::run_action(state)) {
             draw_load_surface(rect_min, rect_max, *action, look);
             return;
