@@ -781,7 +781,8 @@ ResolvedUiProgram resolve_ui_program(const blueprint::Blueprint& shown, const bl
 nlohmann::json read_ui_ref(const blueprint::Reference& r, const caliper_builder::ValueStore* values,
                            const caliper_builder::StepHistorySource* history) {
     if (r.kind == blueprint::Reference::Kind::state && r.target == blueprint::kCursorState && history) {
-        const caliper_builder::CursorState cur = history->cursor();
+        // A parameter that follows the cursor belongs to the same snapshot as the data (draw_param_values).
+        const caliper_builder::CursorState cur = history->frame_cursor();
         const std::string f = r.field.value_or("step");
         if (f == "first") return cur.first;
         if (f == "latest") return cur.latest;
@@ -954,7 +955,8 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     const std::map<std::string, std::string>* panel_selection_spaces = nullptr,
     const std::map<std::string, caliper_ui::UiPickData>* prior_implicit_hovers = nullptr,
     std::shared_ptr<const caliper_builder::PageFrame> published = {},
-    const std::map<std::string, nlohmann::json>& published_states = {}) {
+    const std::map<std::string, nlohmann::json>& published_states = {},
+    const caliper_builder::CursorState& window_cursor = {}) {
     caliper_ui::UiFrameInput input;
     input.panel_id = panel_id;
     input.width = content.GetWidth();
@@ -965,15 +967,22 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     input.viewer_only = viewer_only;
     std::vector<caliper_builder::SnapshotResource> local;
     if (published || history) {
-        const auto cur = published ? published->cursor : history->cursor();
+        // The step belongs to the snapshot that supplies the data. The window can already ask for another one.
+        const auto cur = published ? published->cursor : history->frame_cursor();
+        const auto page = published ? window_cursor : history->cursor();
         const auto kept = published ? published->kept_steps : history->kept_steps();
         input.cursor.has_history = !kept.empty();
         input.cursor.step = (cur.live && input.cursor.has_history) ? cur.latest : cur.step;
         input.cursor.first = cur.first;
         input.cursor.latest = cur.latest;
         input.cursor.live = cur.live;
-        input.cursor.playing = cur.playing;
-        input.cursor.speed = cur.speed;
+        input.cursor.playing = page.playing;
+        input.cursor.speed = page.speed;
+        if (page.live != cur.live || (!page.live && page.step != cur.step)) {
+            input.page_cursor = input.cursor;
+            input.page_cursor->step = page.step;
+            input.page_cursor->live = page.live;
+        }
         if (kept.size() > caliper_ui::limits::kResourceElementsMax) {
             const std::size_t start = kept.size() - caliper_ui::limits::kResourceElementsMax;
             input.cursor.steps.assign(kept.begin() + static_cast<std::ptrdiff_t>(start), kept.end());
@@ -1017,11 +1026,10 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     }
     input.bound_sources = ui_data.bound_sources;
     if (published) {
+        // A busy loader names no sources, and a held panel then keeps the sources of its shown data. A panel without
+        // data draws its waiting state and not its script.
         const auto* panel = caliper_builder::shown_panel(*published, panel_id);
-        if (panel && panel->wait()) {
-            input.snapshot_pending = panel->wait()->loader_busy;
-            if (!input.snapshot_pending) input.bound_sources = panel->wait()->sources;
-        }
+        if (panel && panel->wait() && !panel->wait()->loader_busy) input.bound_sources = panel->wait()->sources;
     }
     // Fixed panel sources also supply readiness through their prepared slots.
     if (input.bound_sources.empty()) {
@@ -2113,6 +2121,12 @@ ProgramHost& program_host() {
 std::string current_program_workspace() {
     ProgramHost& p = program_host();
     return p.workspace ? p.workspace() : std::string();
+}
+
+// The arguments of the cursor.set that gives this cursor. A live cursor has no step of its own.
+nlohmann::json cursor_args(const caliper_builder::CursorState& c) {
+    if (c.live) return {{"live", true}, {"speed", c.speed}};
+    return {{"step", c.step}, {"live", false}, {"playing", c.playing}, {"speed", c.speed}};
 }
 
 // The cursor of the step history for the programs, before a panel draws them.
@@ -3347,6 +3361,8 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
         h.run = run_;
         h.values = values_;
         h.history = history_;
+    } else {
+        h.asked_cursor = asked_cursor();
     }
     h.blueprint = shown;
     const bool held = source_ && source_->frame_held();
@@ -4109,7 +4125,39 @@ std::vector<BlueprintRuntime::UiPanelPickWrite> BlueprintRuntime::take_ui_pick_w
 }
 
 std::vector<caliper_builder::CommandInvocation> BlueprintRuntime::take_control_commands() {
-    return std::exchange(ui_states_->control_commands, {});
+    auto commands = std::exchange(ui_states_->control_commands, {});
+    const auto* frame = displayed_frame();
+    if (!frame) return commands;
+    // The window keeps the cursor that it asks for, and a request for the cursor that it has sends no command.
+    std::vector<caliper_builder::CommandInvocation> sent;
+    for (auto& command : commands) {
+        const bool move = command.name == "cursor.step";
+        if (move || command.name == "cursor.set") {
+            const auto& kept = frame->kept_steps;
+            const auto before = asked_cursor().value_or(frame->cursor);
+            auto now = before, next = before;
+            double play = 0;
+            caliper_builder::cursor_set(kept, before, &now, &play);
+            if (move) caliper_builder::cursor_step(kept, command.args.at("count").get<std::int64_t>(), &next, &play);
+            else caliper_builder::cursor_set(kept, caliper_builder::cursor_wanted(before, command.args), &next, &play);
+            const auto asked = cursor_args(next);
+            if (!move && asked == cursor_args(now)) continue;
+            if (!command.window_command) command.window_command = ++ui_states_->window_commands;
+            ui_states_->asked.record("cursor", asked, command.window_command);
+        }
+        sent.push_back(std::move(command));
+    }
+    return sent;
+}
+
+std::optional<caliper_builder::CursorState> BlueprintRuntime::asked_cursor() const {
+    const auto* frame = displayed_frame();
+    const auto* asked = ui_states_->asked.asked("cursor");
+    if (!frame || !asked) return {};
+    auto cursor = frame->cursor;
+    double play = 0;
+    caliper_builder::cursor_set(frame->kept_steps, caliper_builder::cursor_wanted(cursor, *asked), &cursor, &play);
+    return cursor;
 }
 
 std::vector<BlueprintRuntime::UiPanelCommand> BlueprintRuntime::take_ui_commands() {
@@ -4538,7 +4586,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     // Each window prepares the panels of its own tab from the complete publication.
     update_only(&layout_);
     if (caliper_audio::enabled() && ui_states_->audio_sync.loaded && (instruments.frame || history_)) {
-        const auto cur = instruments.frame ? instruments.frame->cursor : history_->cursor();
+        const auto cur = instruments.window_cursor();
         const std::int64_t cur_step = cur.live ? cur.latest : cur.step;
         if (ui_states_->audio_sync.cursor_step.has_value() && *ui_states_->audio_sync.cursor_step != cur_step) {
             audio_engine_.pause();
@@ -4699,13 +4747,13 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             viewer_only, values_, history_, ui_data, hovered,
             &read_key_spaces, ui_states_->key_spaces.global_version,
             ui_states_->key_spaces.next_seq, &ui_states_->key_spaces.panel_selection_space,
-            &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states());
+            &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states(),
+            instruments.window_cursor());
         input.can_evaluate = ui_states_->can_evaluate;
         input.run_state = ui_states_->run_state;
         input.run = displayed_run;
         input.held_mark_in_chrome = title_strip;
 #ifdef __EMSCRIPTEN__
-        if (!instruments.frame) input.snapshot_pending = ui_states_->live && source_ && source_->frame_held();
         input.browser_panels = browser_panels;
         if (ui_states_->live && browser_audio_.read) input.audio = browser_audio_.read(panel_id);
 #else
@@ -4812,8 +4860,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     }
                     std::set<std::string> targets(cleared.begin(), cleared.end());
                     if (pw.space.empty()) {
-                        for (const auto& [id, fields] : instruments.frame->picks) targets.insert(id);
-                        targets.insert(panel_id);
+                        // The frame cannot have a pick whose command waits, thus each panel gets the command.
+                        for (const auto& panel : shown.panels) targets.insert(panel.id);
                     } else if (targets.empty() && (pw.space == "default" || pw.space == panel_id)) {
                         targets.insert(panel_id);
                     }
@@ -4855,7 +4903,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 if (live && browser_audio_.submit && !out.error_card && !out.partial_frame) {
                     const auto step = browser_audio_.submit(panel_id, out.audio_actions);
                     if (step && instruments.frame) {
-                        const auto& cursor = instruments.frame->cursor;
+                        const auto cursor = instruments.window_cursor();
                         if (cursor.live || cursor.playing)
                             submit(panel_id, "cursor.set", {{"step", *step}, {"playing", false}});
                     } else if (step && history_) {
@@ -4900,10 +4948,12 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                             ui_states_->audio_sync.loaded = id;
                         }
                         if (instruments.frame) {
-                            const auto& cur = instruments.frame->cursor;
-                            const auto step = rit->second.step.value_or(cur.live ? cur.latest : cur.step);
-                            if (cur.live || cur.playing)
+                            const auto cur = instruments.window_cursor();
+                            auto step = cur.step;
+                            if (cur.live || cur.playing) {
+                                step = rit->second.step.value_or(cur.live ? cur.latest : cur.step);
                                 submit(panel_id, "cursor.set", {{"step", step}, {"playing", false}});
+                            }
                             ui_states_->audio_sync.cursor_step = step;
                         } else if (history_ != nullptr) {
                             const caliper_builder::CursorState cur = history_->cursor();
@@ -4938,7 +4988,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                                         if (audio_engine_.set_clip(std::move(clip), /*reset_playhead=*/false)) {
                                             ui_states_->audio_sync.loaded = id;
                                             if (displayed_frame() || history_) {
-                                                const auto cur = displayed_frame() ? displayed_frame()->cursor : history_->cursor();
+                                                const auto cur = instruments.window_cursor();
                                                 ui_states_->audio_sync.cursor_step =
                                                     cur.live ? cur.latest : cur.step;
                                             }
@@ -5119,7 +5169,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
 #endif
             if (e.view.data.primitive == blueprint::Primitive::ui) {
-                e.view.ui = [this, &shown,
+                e.view.ui = [this, &shown, &instruments,
 #ifndef __EMSCRIPTEN__
                              pen, linked, &placements, &pad_last, &drawn_native_pieces,
 #endif
@@ -5199,13 +5249,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                             } else {
                                 const auto cur_id =
                                     UiPanelStates::make_audio_track_identity(panel_id, active_slot, rit->second);
-                                if (cur_id != *ui_states_->audio_sync.loaded) {
+                                // While a request of the window waits, the frame has the data of another step.
+                                if (cur_id != *ui_states_->audio_sync.loaded && !instruments.asked_cursor) {
                                     audio_engine_.pause();
                                     if (auto clip = audio_clip_data_from_tensor(rit->second.tensor)) {
                                         audio_engine_.set_clip(std::move(clip), /*reset_playhead=*/true);
                                         ui_states_->audio_sync.loaded = cur_id;
                                         if (displayed_frame() || history_) {
-                                            const auto cur = displayed_frame() ? displayed_frame()->cursor : history_->cursor();
+                                            const auto cur = instruments.window_cursor();
                                             ui_states_->audio_sync.cursor_step = cur.live ? cur.latest : cur.step;
                                         }
                                     }
@@ -5560,7 +5611,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 #ifndef __EMSCRIPTEN__
     if (ui_states_->stroke) {
         pen = &*ui_states_->stroke;
-        pen->bind(ui_states_->evaluations);
+        pen->bind(ui_states_->evaluations, instruments.asked_cursor);
         const auto stopped = [&](const auto& id) {
             const auto* host = ui_panel_host(id);
             return host && host->stopped();
@@ -5810,12 +5861,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     if (pen) {
         // Intake closes after every visible child has had its normal service
         // pass. No replay, hit data or ordinary write changes before the vote.
-        const bool valid = pen->same_cursor(instruments.frame ? instruments.frame->cursor : history_->cursor());
-        if (valid && instruments.frame) submit_cursor(pen->bindings.pad, pen->follow);
-        const bool followed = valid && !instruments.frame && apply_ui_cursor_writes(ui_states_->active_program_host(), pen->follow,
-                                                             history_, values_, events_);
-        pending_cursor_changed |= followed;
-        needs_update |= followed;
+        const bool valid = pen->same_cursor();
+        bool followed = valid && !pen->follow.empty();
+        if (followed && instruments.frame) submit_cursor(pen->bindings.pad, pen->follow);
+        else if (followed) {
+            followed = apply_ui_cursor_writes(ui_states_->active_program_host(), pen->follow, history_, values_, events_);
+            pending_cursor_changed |= followed;
+            needs_update |= followed;
+        }
         if (valid) pen->accept_input(followed);
         else {
             pen->invalidated = true;
@@ -5857,8 +5910,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 needs_update = true;
             }
         }
-        const auto current = instruments.frame ? instruments.frame->cursor : history_->cursor();
-        if (!pending && pen->same_cursor(current) && current.live) {
+        if (!pending && pen->same_cursor() && pen->live()) {
             for (const auto& [id, place] : placements) {
                 if (!ui_states_->outputs.at(id).published) continue;
                 if (auto request = pen->submit(id))

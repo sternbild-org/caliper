@@ -21,7 +21,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -33,35 +32,6 @@ using namespace caliper_host;
 using namespace blueprint_test;
 
 namespace {
-
-struct EnvGuard {
-    std::string key;
-    bool had = false;
-    std::string old_val;
-
-    explicit EnvGuard(const char* k) : key(k) {
-        if (const char* v = std::getenv(k)) {
-            had = true;
-            old_val = v;
-        }
-    }
-
-    void set(const char* v) {
-#if defined(_WIN32)
-        _putenv_s(key.c_str(), v ? v : "");
-#else
-        if (v) ::setenv(key.c_str(), v, 1);
-        else ::unsetenv(key.c_str());
-#endif
-    }
-
-    void unset() { set(nullptr); }
-
-    ~EnvGuard() {
-        if (had) set(old_val.c_str());
-        else unset();
-    }
-};
 
 cb::TensorData make_audio_tensor(std::uint32_t sample_rate, std::uint32_t channels, std::uint64_t frames) {
     cb::TensorResult r = cb::TensorData::allocate(
