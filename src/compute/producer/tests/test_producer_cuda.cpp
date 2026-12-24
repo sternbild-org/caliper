@@ -8,9 +8,12 @@
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
 #include "compute/producer/producer_linux.h"
+#include "compute/producer/tests/operator_source.h"
+#include "compute/programs/operator_kernels.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -321,6 +324,86 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) { out[id.x] = w[id.x + 2u] 
     const auto out = output(fixture, program);
     const auto* bytes = static_cast<const float*>(out.owner->info().host_base);
     CHECK(std::vector<float>(bytes + 4, bytes + 16) == std::vector<float>(12, 0));
+}
+
+TEST_CASE("the operators of a blueprint run as kernels and give the values of the CPU reference") {
+    namespace k = caliper_builder::programs::operator_kernels;
+    Fixture fixture;
+    const int64_t rows = 75, cols = 41;
+    std::vector<float> values(size_t(rows * cols));
+    for (int64_t r = 0; r < rows; ++r)
+        for (int64_t c = 0; c < cols; ++c)
+            values[size_t(r * cols + c)] = float(std::sin(0.21 * double(r)) * std::cos(0.13 * double(c)) + 0.01 * double(r));
+    // One NaN inside a block of numbers, and one block that holds only NaN.
+    const int64_t factor = k::pool_factor(rows, cols, 300);
+    REQUIRE(factor == 4);
+    values[size_t(3 * cols + 5)] = k::quiet_nan();
+    for (int64_t r = 0; r < factor; ++r) values[size_t(r * cols + 40)] = k::quiet_nan();
+    const auto memory = fixture.allocate(values);
+    const auto input = fixture.import(memory, {rows, cols});
+
+    auto compile = [&](const char* name, std::vector<caliper_producer_param> params, std::array<int64_t, 2> shape) {
+        const std::string source = operator_wgsl(name);
+        REQUIRE_FALSE(source.empty());
+        const caliper_producer_input binding{"input", input};
+        caliper_producer_program_desc desc{};
+        desc.id = name;
+        desc.wgsl = source.c_str();
+        desc.wgsl_size = source.size();
+        desc.inputs = &binding;
+        desc.input_count = 1;
+        desc.output_kind = CALIPER_PRODUCER_TENSOR;
+        desc.tensor_ndim = 2;
+        desc.tensor_shape = shape.data();
+        desc.params = params.data();
+        desc.param_count = params.size();
+        desc.workgroups[0] = uint32_t(k::ceil_div(shape[0] * shape[1], k::kWorkgroupSize));
+        desc.workgroups[1] = desc.workgroups[2] = 1;
+        desc.memory_limit_bytes = 64u << 20;
+        uint32_t program = 0;
+        Error e;
+        REQUIRE_MESSAGE(caliper_producer_compile(fixture.runtime, &desc, &program, &e.value) == CALIPER_PRODUCER_OK,
+                        e.text());
+        return program;
+    };
+    auto result = [&](uint32_t program) {
+        fixture.run(program);
+        linux_producer::Output out;
+        Error e;
+        REQUIRE_MESSAGE(linux_producer::read_output(fixture.runtime, program, "out", &out, &e.value) ==
+                            CALIPER_PRODUCER_OK, e.text());
+        return fixture.read<float>(out);
+    };
+
+    const int64_t out_rows = k::ceil_div(rows, factor), out_cols = k::ceil_div(cols, factor);
+    const auto surface = compile("surface", {{"rows", double(rows)}, {"cols", double(cols)}, {"factor", double(factor)},
+                                             {"out_rows", double(out_rows)}, {"out_cols", double(out_cols)},
+                                             {"pool", double(k::kPoolMean)}}, {out_rows, out_cols});
+    for (const uint32_t pool : {k::kPoolMean, k::kPoolMax, k::kPoolMin}) {
+        CAPTURE(pool);
+        const caliper_producer_param param{"pool", double(pool)};
+        Error e;
+        REQUIRE(caliper_producer_set_params(fixture.runtime, surface, &param, 1, &e.value) == CALIPER_PRODUCER_OK);
+        std::vector<float> want;
+        k::surface_heights(values.data(), rows, cols, factor, pool, &want);
+        const auto got = result(surface);
+        REQUIRE(got.size() == want.size());
+        for (size_t i = 0; i < want.size(); ++i) {
+            CAPTURE(i);
+            REQUIRE(k::is_nan_bits(got[i]) == k::is_nan_bits(want[i]));
+            // A mean adds up to 16 values, and each addition may round.
+            if (!k::is_nan_bits(want[i])) CHECK(got[i] == doctest::Approx(want[i]).epsilon(1e-5));
+        }
+    }
+
+    const int64_t stride = k::path_stride(rows, 20), points = k::ceil_div(rows, stride), width = 4;
+    const auto path = compile("path", {{"rows", double(rows)}, {"cols", double(cols)}, {"stride", double(stride)},
+                                       {"points", double(points)}, {"out_cols", double(width)}}, {points, width});
+    std::vector<float> want;
+    k::path_rows(values.data(), rows, cols, width, stride, &want);
+    const auto got = result(path);
+    REQUIRE(got.size() == want.size());
+    CHECK(std::memcmp(got.data(), want.data(), 4 * want.size()) == 0);
 }
 
 TEST_CASE("a kernel gets the buffers of its own entry point when the source has another one") {

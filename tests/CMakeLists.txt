@@ -1040,6 +1040,16 @@ if(TARGET caliper::wgsl AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 $<TARGET_FILE:caliper_wgsl> ${CMAKE_CURRENT_BINARY_DIR}/wgsl-host)
     set_tests_properties(caliper_wgsl_host PROPERTIES LABELS "wgsl" TIMEOUT 0
         ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER}")
+    # caliper_wgsl_devices: the same programs as CUDA kernels and through Vulkan, on one GPU.
+    if(CALIPER_TEST_VULKAN_CUDA)
+        add_executable(caliper_wgsl_devices commands/wgsl_host/devices.cpp)
+        target_link_libraries(caliper_wgsl_devices PRIVATE caliper_gfx caliper_device caliper::wgsl volk::volk)
+        add_test(NAME caliper_wgsl_devices
+            COMMAND ${Python3_EXECUTABLE} -Es ${CMAKE_SOURCE_DIR}/tests/commands/wgsl_host/devices.py
+                    $<TARGET_FILE:caliper_wgsl> $<TARGET_FILE:caliper_wgsl_devices> ${CMAKE_CURRENT_BINARY_DIR}/wgsl-devices)
+        set_tests_properties(caliper_wgsl_devices PROPERTIES LABELS "wgsl;spark" TIMEOUT 0 RESOURCE_LOCK gpu
+            ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER}")
+    endif()
 endif()
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
