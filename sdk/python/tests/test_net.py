@@ -1318,6 +1318,149 @@ def test_event_queue_is_bounded(server, viewer_closed):
     assert len(evs) == w.MAX_QUEUED_EVENTS and evs[-1]["detail"] == {"step": w.MAX_QUEUED_EVENTS + 49}
 
 
+class _EventArrival:
+    """Wait for event markers after the producer queues them."""
+
+    def __init__(self, server):
+        self._lock = threading.Lock()
+        self._seen: set[tuple[str, int]] = set()
+        self._waiting: dict[tuple[str, int], tuple[asyncio.AbstractEventLoop, asyncio.Event]] = {}
+        self._server = server
+        server.on_event(self._record)
+
+    def _record(self, ev: dict) -> None:
+        detail = ev["detail"]
+        key = (detail["who"], detail["step"])
+        with self._lock:
+            self._seen.add(key)
+            waiter = self._waiting.pop(key, None)
+        if waiter is not None:
+            loop, ready = waiter
+            loop.call_soon_threadsafe(ready.set)
+
+    async def wait(self, who: str, step: int) -> None:
+        key = (who, step)
+        ready = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if key in self._seen:
+                return
+            self._waiting[key] = (loop, ready)
+        await ready.wait()
+
+    def close(self) -> None:
+        self._server.remove_event_handler(self._record)
+
+
+async def _send_events(client: Client, arrival: _EventArrival, who: str, start: int, stop: int) -> None:
+    chunk = w.MAX_QUEUED_EVENTS // 2
+    for begin in range(start, stop, chunk):
+        end = min(begin + chunk, stop)
+        for step in range(begin, end):
+            await client.send(w.Event("v", "hover", {"who": who, "step": step}))
+        await arrival.wait(who, end - 1)
+
+
+@pytest.mark.parametrize("quiet_count, busy_count", [
+    (2, w.MAX_QUEUED_EVENTS - 1),
+    (1, w.MAX_QUEUED_EVENTS),
+    (1, w.MAX_QUEUED_EVENTS + 1),
+])
+def test_event_limit_per_connection(server, quiet_count, busy_count):
+    arrival = _EventArrival(server)
+
+    async def go():
+        async with Client(server) as quiet, Client(server) as busy:
+            await quiet.expect(w.Views)
+            await busy.expect(w.Views)
+            await _send_events(quiet, arrival, "quiet", 0, quiet_count)
+            await _send_events(busy, arrival, "busy", 0, busy_count)
+            evs = server.events()
+            quiet_evs = [e for e in evs if e["detail"]["who"] == "quiet"]
+            busy_evs = [e for e in evs if e["detail"]["who"] == "busy"]
+            assert [e["detail"]["step"] for e in quiet_evs] == list(range(quiet_count))
+            busy_kept = min(busy_count, w.MAX_QUEUED_EVENTS)
+            assert [e["detail"]["step"] for e in busy_evs] == list(range(busy_count - busy_kept, busy_count))
+            assert len({e["connection"] for e in quiet_evs}) == 1
+            assert len({e["connection"] for e in busy_evs}) == 1
+            assert quiet_evs[0]["connection"] != busy_evs[0]["connection"]
+            assert server.events() == []
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_events_keep_arrival_order_across_connections(server):
+    arrival = _EventArrival(server)
+
+    async def go():
+        async with Client(server) as a, Client(server) as b:
+            await a.expect(w.Views)
+            await b.expect(w.Views)
+            interleaved = [("a", 0), ("b", 0), ("a", 1), ("b", 1), ("a", 2), ("b", 2)]
+            for who, step in interleaved:
+                client = a if who == "a" else b
+                await client.send(w.Event("v", "hover", {"who": who, "step": step}))
+                await arrival.wait(who, step)
+            first = server.events()
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in first] == interleaved
+
+            await a.send(w.Event("v", "hover", {"who": "a", "step": 10}))
+            await arrival.wait("a", 10)
+            await b.send(w.Event("v", "hover", {"who": "b", "step": 10}))
+            await arrival.wait("b", 10)
+            await a.send(w.Event("v", "hover", {"who": "a", "step": 11}))
+            await arrival.wait("a", 11)
+            await _send_events(b, arrival, "b", 11, 11 + w.MAX_QUEUED_EVENTS)
+            await a.send(w.Event("v", "hover", {"who": "a", "step": 12}))
+            await arrival.wait("a", 12)
+            second = server.events()
+            expected = (
+                [("a", 10), ("a", 11)]
+                + [("b", i) for i in range(11, 11 + w.MAX_QUEUED_EVENTS)]
+                + [("a", 12)]
+            )
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in second] == expected
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_closed_connection_events_stay_until_read(server, monkeypatch):
+    arrival = _EventArrival(server)
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        a_closed = asyncio.Event()
+        orig_close = _net.Link.close
+
+        def record_close(link):
+            orig_close(link)
+            if link.p is server.producer:
+                loop.call_soon_threadsafe(a_closed.set)
+
+        monkeypatch.setattr(_net.Link, "close", record_close)
+        async with Client(server) as b:
+            await b.expect(w.Views)
+            async with Client(server) as a:
+                await a.expect(w.Views)
+                await _send_events(a, arrival, "a", 0, 2)
+            await a_closed.wait()
+            assert len(server.producer.links) == 1
+            await _send_events(b, arrival, "b", 0, w.MAX_QUEUED_EVENTS + 1)
+            evs = server.events()
+            expected = [("a", 0), ("a", 1)] + [("b", i) for i in range(1, w.MAX_QUEUED_EVENTS + 1)]
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == expected
+            assert server.events() == []
+            assert not server.producer.events
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------

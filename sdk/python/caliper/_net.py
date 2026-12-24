@@ -1019,7 +1019,9 @@ class _Producer:
         self.links: set[Link] = set()
         self.views_version = -1
         self.hist: dict = {}                       # SeriesState -> _History
-        self.events: collections.deque = collections.deque(maxlen=_wire.MAX_QUEUED_EVENTS)
+        self._events_lock = threading.Lock()
+        self._event_seq = 0
+        self.events: dict[int, collections.deque[tuple[int, dict]]] = {}
         self.handlers: list[Callable] = []
         self._event_q: queue.SimpleQueue | None = None
         self.counters = collections.Counter()
@@ -1199,7 +1201,12 @@ class _Producer:
               "seq": msg.seq, "data_view": msg.data_view, "connection": link.id,
               "time": time.time()}
         self.counters["events"] += 1
-        self.events.append(ev)
+        with self._events_lock:
+            conn_q = self.events.get(link.id)
+            if conn_q is None:
+                conn_q = self.events[link.id] = collections.deque(maxlen=_wire.MAX_QUEUED_EVENTS)
+            self._event_seq += 1
+            conn_q.append((self._event_seq, ev))
         q = self._event_q
         if q is not None:
             q.put(ev)
@@ -2143,7 +2150,8 @@ class NetServer:
 
         The functions run on a thread named `caliper.events`, never on the training thread. An
         exception in one becomes a `RuntimeWarning` and does not stop the others. The server keeps
-        at most 256 unread events for `events()` and drops the oldest.
+        at most 256 unread events per connection for `events()` and drops the oldest event of a
+        full connection queue.
 
         Args:
             fn (Callable[[dict], object]): The function to call with each event.
@@ -2194,20 +2202,27 @@ class NetServer:
                                   RuntimeWarning, stacklevel=1)
 
     def events(self) -> list[dict]:
-        """Return the events received since the last call, oldest first, and clear them.
+        """Return the unread events of all connections in arrival order and clear them.
 
-        The call never blocks. The server keeps at most 256 unread events and drops the oldest.
+        The call never blocks. The server keeps at most 256 unread events per connection and drops
+        the oldest event of a full connection queue. Events of a closed connection stay until this
+        call reads them.
 
         Returns:
             list[dict]: The events, in the form that `on_event` describes.
         """
-        out = []
-        d = self.producer.events
-        while True:
-            try:
-                out.append(d.popleft())
-            except IndexError:
-                return out
+        p = self.producer
+        with p._events_lock:
+            if not p.events:
+                return []
+            if len(p.events) == 1:
+                conn_q = next(iter(p.events.values()))
+                p.events.clear()
+                return [ev for _, ev in conn_q]
+            items = [item for conn_q in p.events.values() for item in conn_q]
+            p.events.clear()
+        items.sort(key=lambda item: item[0])
+        return [ev for _, ev in items]
 
     # -- inspection ----------------------------------------------------------------
     def stats(self) -> dict:
