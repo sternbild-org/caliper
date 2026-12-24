@@ -7623,6 +7623,8 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     struct PadBackend final : RecordingBackend {
         std::vector<std::string> labels;
         int marks = 0;
+        float width = 320;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
         void progress_bar(float, std::optional<std::string_view> text) override {
             if (text) labels.emplace_back(*text);
         }
@@ -7645,14 +7647,17 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
         REQUIRE_MESSAGE(out.ok(), out.error.message);
         std::vector<std::string> states;
         for (const auto& label : backend.labels)
-            if (label == "Draw a digit" || label.rfind("Waiting for", 0) == 0) states.push_back(label);
+            if (label.rfind("Draw a digit", 0) == 0 || label.rfind("Waiting for", 0) == 0) states.push_back(label);
         return states;
     };
     using States = std::vector<std::string>;
     // An empty pad waits for the person, thus it has no wait mark.
-    CHECK(draw(0, false) == States{"Draw a digit"});
+    CHECK(draw(0, false) == States{"Draw a digit or select a stamp"});
     CHECK(backend.marks == 0);
+    CHECK(draw(0, true) == States{"Draw a digit or select a stamp"});
+    backend.width = 160;
     CHECK(draw(0, true) == States{"Draw a digit"});
+    backend.width = 320;
     CHECK(draw(1, false) == States{"Waiting for a run", "Waiting for probabilities"});
     CHECK(backend.marks == 1);
     CHECK(draw(1, true) == States{"Waiting for a result", "Waiting for probabilities"});

@@ -498,7 +498,10 @@ return {
             canvas.text(24, 23, wait, theme.secondary, { align_y = 0.5 })
         elseif can_eval then
             -- An empty pad waits for the person, thus it has no wait mark.
-            canvas.text(12, 23, "Draw a digit", theme.secondary, { align_y = 0.5 })
+            local hint = "Draw a digit or select a stamp"
+            -- A box that is too narrow for the text keeps its first part.
+            if 12 + canvas.text_size(hint) > w then hint = "Draw a digit" end
+            canvas.text(12, 23, hint, theme.secondary, { align_y = 0.5 })
             canvas.text_size(WAIT_RUN)
             canvas.text_size(WAIT_RESULT)
         end

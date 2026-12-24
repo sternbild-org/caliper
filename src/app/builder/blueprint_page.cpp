@@ -1186,9 +1186,6 @@ struct BlueprintPage::Impl {
             InstrumentWindow window;
             window.readout = readout;
             window.guide = guide;
-            // A drawing before the first run waits for the model, thus the hint is correct in that state too.
-            if (guide && !building() && instrument_id == "stroke_evidence")
-                window.hint = "Draw a digit in Digit Canvas or select a stamp.";
             window.building = building();
             window.finish = [&](bool complete) { load.finish(complete); };
             window.content = [&](const ImRect& area, const ViewLoading& loading) {

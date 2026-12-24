@@ -12,7 +12,7 @@ InstrumentDraw draw_instrument(BlueprintRuntime& runtime, ProjectLoading& load, 
                                const LoadFacts& facts, bool group_panel_loading, const InstrumentWindow& window) {
     const ImRect full_area = area;
     const bool page_cover = !window.building && runtime.page_covered();
-    ProjectLoading::strip(area, status ? &*status : nullptr, window.readout, page_cover ? nullptr : window.hint);
+    ProjectLoading::strip(area, status ? &*status : nullptr, window.readout);
     ViewLoading loading(!window.building, page_cover);
     if (window.content) window.content(area, loading);
     else runtime.draw(area, look);
