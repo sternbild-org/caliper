@@ -32,7 +32,7 @@ server = caliper.serve()
 
 The server binds to `127.0.0.1` on an available port (or a specific `port=`), generates a random session token, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. Pass `control=False` to serve views read-only. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
 
-An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait.
+An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait. If a GPU program compiles at that time, the script ends after the compile, also after a second stop.
 
 After a close, `server.stats()["last_close"]` gives the end of the last connection. The fields `requested_code` and `requested_reason` give the first close that the server requested, and they are absent when it requested none. The fields `code` and `reason` give the close frame of the viewer. Without one, `code` is 1006 and `reason` gives the cause. The field `initiated_here` is true when the server started the close.
 

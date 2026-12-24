@@ -12,6 +12,7 @@ import io
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import warnings
@@ -681,6 +682,94 @@ def test_the_runtime_loads_only_at_the_first_program():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip().splitlines()[-1] == "False"
+
+
+# Two installs wait for the program thread. The first compile begins in the close of the stream, or in
+# the wait after an interrupt of that close if a stop signal belongs there.
+EXIT_DURING_A_COMPILE = r"""
+import atexit, contextlib, io, os, signal, sys, threading
+from types import SimpleNamespace
+
+@atexit.register                                    # before the import, thus after the hooks of caliper
+def threads():
+    left = [t.name for t in threading.enumerate() if t.name.startswith("caliper")]
+    os.write(1, b"threads left: %d\n" % len(left))
+
+import torch, caliper
+from caliper import _programs, _wire
+
+device, stop_script, stop_close, stop_wait = sys.argv[1:]
+torch.zeros(1, device=device)
+with contextlib.redirect_stdout(io.StringIO()):     # the link has a token
+    server = caliper.serve()
+port = server.producer.controls.programs
+producer = _programs._producer_module()
+inside, closing, started, complete = threading.Event(), threading.Event(), [], []
+
+def prepare(wgsl, entry, native=producer.prepare):
+    started.append(1)
+    inside.set()
+    closing.wait()
+    native(wgsl, entry)                             # the compile lets the GIL go
+    complete.append(1)
+
+def stop(name):
+    if name:
+        os.kill(os.getpid(), getattr(signal, name))
+
+def close(first=port.close):
+    stop(stop_close)
+    if not stop_wait:
+        closing.set()
+    first()
+
+def ended(waits=[], wait=server._ended.wait):
+    waits.append(1)
+    if len(waits) == 2 and stop_wait:
+        closing.set()
+        stop(stop_wait)
+    wait()
+
+class Last:
+    # Python deletes this object after its exit began. A thread that wants the GIL then ends. On
+    # Linux it ends inside a C++ destructor, and that ends the process.
+    def __del__(self, os=os, sys=sys, started=started, complete=complete, lock=threading.Lock()):
+        os.write(1, b"%d of %d compiles complete\n" % (len(complete), len(started)))
+        if len(complete) < len(started) and sys.platform == "linux":
+            lock.acquire(); lock.acquire()
+
+producer.prepare, port.close, server._ended.wait = prepare, close, ended
+caliper.last = Last()
+work = "\n".join(f"  x = sin(x * {i}.5) + cos(x);" for i in range(40))
+wgsl = ("@group(0) @binding(0) var<storage, read_write> out: array<f32>;\n"
+        "@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {\n"
+        "  var x = f32(id.x);\n" + work + "\n  out[id.x % arrayLength(&out)] = x;\n}\n")
+declaration = {"inputs": [], "output": {"kind": "tensor", "shape": [64]}}
+for name in ("first", "second"):
+    port._jobs.put((SimpleNamespace(caps=(), closed=False),
+                    _wire.Program(1, _wire.PROGRAM_SET, name, declaration, wgsl, "")))
+port._start()
+inside.wait()
+stop(stop_script)
+"""
+
+
+@pytest.mark.gpu
+@needs_device
+@pytest.mark.parametrize("stops, status", [
+    (("", "", ""), 0),
+    (("SIGTERM", "SIGTERM", ""), 128 + signal.SIGTERM),
+    (("SIGTERM", "SIGINT", ""), 128 + signal.SIGTERM),
+    (("", "SIGINT", "SIGINT"), 0),                          # Python: the script itself had ended
+    (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
+], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
+def test_the_end_of_a_script_waits_for_the_compile_in_progress(tmp_path, stops, status):
+    out = subprocess.run([sys.executable, "-c", EXIT_DURING_A_COMPILE, DEVICE, *stops], text=True,
+                         capture_output=True, env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path)))
+    assert "terminate called" not in out.stderr
+    assert out.stdout == "threads left: 0\n1 of 1 compiles complete\n", out.stderr
+    assert out.returncode == status, out.stderr
+    assert ("KeyboardInterrupt" in out.stderr) == ("SIGINT" in stops), out.stderr
 
 
 @pytest.mark.gpu

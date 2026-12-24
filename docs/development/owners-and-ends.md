@@ -47,6 +47,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Metrics summary thread | `MetricsCatalog` | A stop flag, then a join in the destructor | None |
 | Network source thread | `NetSourceImpl` (`src/runtime/live/live_net_source.mm`) | A stop flag and a wake of the socket, then a join in the destructor | The loop polls in slices of 50 ms. |
 | Native sender thread and upstream thread | `NetSender` (`src/protocol/net/net_sender.cpp`) | A stop flag and a wake, then a join | None |
+| Program thread of a script | `ProgramsPort` (`sdk/python/caliper/_net_programs.py`) | A closed flag and a wake, then a join by the network thread at the end of the stream. The join waits for the compile in progress, and the installs that still wait do not start. | None |
 | Agent reader, writer and error output threads | `JsonRpcPeer` and `AcpClient` (`src/agent/acp/`) | A stop flag, then joins | The reader and the writer check the flag each 25 ms. The end of the agent output closes the peer. |
 | Side chat start threads | `SideChat` (`src/app/builder/side_chat.cpp`) | An abandoned flag, then joins in the destructor | The destructor waits for each agent stop, on the frame thread. |
 | Inline chat worker | `AcpWidgetAgent` (`src/app/builder/inline_chat_acp.cpp`) | A stop flag, then a join in the destructor | The join waits for the task that runs. |
