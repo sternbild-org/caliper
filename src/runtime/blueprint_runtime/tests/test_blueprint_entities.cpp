@@ -259,9 +259,10 @@ TEST_CASE("entities: a wrong shape or a length that differs shows nothing for th
     CHECK_FALSE(scene.draws[2].error);
 }
 
-TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick at a cell gives its row and column") {
+TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick at a cell gives its row and column" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     Events events;
     const blueprint::Blueprint s = parse(kBlueprint);
@@ -333,9 +334,10 @@ TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick 
     c->with_context([&] { rt.reset(); });
 }
 
-TEST_CASE("entities: view_camera and a saved view set the starting camera, and a reset returns to it") {
+TEST_CASE("entities: view_camera and a saved view set the starting camera, and a reset returns to it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     std::string text = kBlueprint;
     const std::string opts = R"(options = { up = "+z" })";
@@ -369,9 +371,10 @@ TEST_CASE("entities: view_camera and a saved view set the starting camera, and a
     c->with_context([&] { rt.reset(); });
 }
 
-TEST_CASE("entities: a line that lies on the surface wins by its depth offset, and loses when pushed back") {
+TEST_CASE("entities: a line that lies on the surface wins by its depth offset, and loses when pushed back" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     // The ridge of column 8, drawn on the surface itself: x, y and z from the terrain's own data.
     auto ridge_scene = [](int offset) {
         std::string text = kBlueprint;
@@ -437,9 +440,10 @@ TEST_CASE("entities: a line that lies on the surface wins by its depth offset, a
 // IDs within 1 level, as surface@1's match allows, every other pixel within 1 level of a generic
 // pixel of its 3 x 3 neighbourhood), and a pick at an interior pixel gives the same entity, item and
 // pick fields in both views.
-TEST_CASE("entities: the library pieces draw the surface, the path, the points and the walls as generic scene pieces do") {
+TEST_CASE("entities: the library pieces draw the surface, the path, the points and the walls as generic scene pieces do" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     const blueprint::Blueprint s = parse(kBlueprint);
     const EntityScene scene = caliper_host::build_entity_scene(s.panels[0], world_data());
     const int W = 640, H = 400;
@@ -586,9 +590,10 @@ TEST_CASE("entities: the library pieces draw the surface, the path, the points a
     generic.view.reset();
 }
 
-TEST_CASE("entities: view_camera angles open the panel at those angles with its box framed") {
+TEST_CASE("entities: view_camera angles open the panel at those angles with its box framed" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     std::string text = kBlueprint;
     const std::string opts = R"(options = { up = "+z" })";
@@ -847,9 +852,10 @@ TEST_CASE("programs: the text table gives a label at each valid anchor and refus
     for (const caliper_draw::Label& l : kept) CHECK(l.text != "");
 }
 
-TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its item map's fields, writes a select state and places its labels") {
+TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its item map's fields, writes a select state and places its labels" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     Events events;
     std::string text = kBlueprint;
@@ -1084,9 +1090,10 @@ double field_of(const nlohmann::json& f, const char* name) {
 
 }  // namespace
 
-TEST_CASE("programs: a pick after a detach, a new attachment or a patch that drops the scene binding reads the view the panel draws now") {
+TEST_CASE("programs: a pick after a detach, a new attachment or a patch that drops the scene binding reads the view the panel draws now" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     auto first = std::make_unique<LiveCore>();
     if (!first->open()) {
         MESSAGE("skipped: no offscreen canvas or scene view for the embed core");
@@ -1158,9 +1165,10 @@ TEST_CASE("programs: a pick after a detach, a new attachment or a patch that dro
     CHECK_FALSE(fresh->has_target());
 }
 
-TEST_CASE("programs: a pick gives the fields of the version its frame showed, and a version at the same step replaces it") {
+TEST_CASE("programs: a pick gives the fields of the version its frame showed, and a version at the same step replaces it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* own = p.running();
     REQUIRE(own != nullptr);
@@ -1190,9 +1198,10 @@ TEST_CASE("programs: a pick gives the fields of the version its frame showed, an
     CHECK(field_of(f, "weight") == doctest::Approx(same[f["item"].get<std::uint32_t>()].weight));
 }
 
-TEST_CASE("programs: a runtime that goes takes its history back from the program host of the process") {
+TEST_CASE("programs: a runtime that goes takes its history back from the program host of the process" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     const blueprint::Blueprint s = arcs_blueprint(false);
     auto first = std::make_unique<ArcsPanel>(c, s, canvas_layer(c));
     REQUIRE(first->running() != nullptr);
@@ -1316,9 +1325,10 @@ void check_each_frame(const std::vector<DragFrame>& frames, int moves) {
 
 }  // namespace
 
-TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera, with no new version") {
+TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera, with no new version" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1327,9 +1337,10 @@ TEST_CASE("programs: a drag in a panel of programs draws each frame with that fr
     CHECK(view->draw_runtimes()[0]->resource_step("arcs") == 0);
 }
 
-TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera while versions arrive slowly") {
+TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera while versions arrive slowly" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1346,9 +1357,10 @@ TEST_CASE("programs: a drag in a panel of programs draws each frame with that fr
     CHECK(view->draw_runtimes()[0]->resource_step("arcs") == step);
 }
 
-TEST_CASE("programs: source gate lets resources advance at their own cadence and holds pixels while pending") {
+TEST_CASE("programs: source gate lets resources advance at their own cadence and holds pixels while pending" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     auto* view = p.running();
     REQUIRE(view != nullptr);
@@ -1541,12 +1553,10 @@ TEST_CASE("programs: a press and release in one batch pick the arc under the pre
 }
 
 TEST_CASE("programs: a click in a scene panel with a point of wobble puts the camera back exactly and picks the item "
-          "under its press, at its release") {
+          "under its press, at its release" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1587,12 +1597,10 @@ TEST_CASE("programs: a click in a scene panel with a point of wobble puts the ca
     }
 }
 
-TEST_CASE("programs: a drag in a scene panel that goes 30 points out and comes back within a point stays a drag") {
+TEST_CASE("programs: a drag in a scene panel that goes 30 points out and comes back within a point stays a drag" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1627,12 +1635,10 @@ TEST_CASE("programs: a drag in a scene panel that goes 30 points out and comes b
     }
 }
 
-TEST_CASE("programs: a double click in a scene panel fits, and the release of its wobbling second press keeps the fit") {
+TEST_CASE("programs: a double click in a scene panel fits, and the release of its wobbling second press keeps the fit" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1663,12 +1669,10 @@ TEST_CASE("programs: a double click in a scene panel fits, and the release of it
     CHECK(orbit_numbers(*view) == fitted);
 }
 
-TEST_CASE("programs: a resting finger's jitter on a scene panel moves the camera only while it rests, with no drift") {
+TEST_CASE("programs: a resting finger's jitter on a scene panel moves the camera only while it rests, with no drift" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1726,12 +1730,10 @@ struct EntityPanel {
 };
 }  // namespace
 
-TEST_CASE("entities: camera.set during a click stays, and the click's wobble after it goes") {
+TEST_CASE("entities: camera.set during a click stays, and the click's wobble after it goes" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     EntityPanel p(c);
     caliper_live_views::SceneView* view = p.rt->entity_view("world");
     REQUIRE(view != nullptr);
@@ -1757,12 +1759,10 @@ TEST_CASE("entities: camera.set during a click stays, and the click's wobble aft
 }
 
 TEST_CASE("programs: a drag that starts while a click's pick is in flight moves the camera from its first point, and "
-          "the click's pick still answers with the item under it") {
+          "the click's pick still answers with the item under it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1795,12 +1795,10 @@ TEST_CASE("programs: a drag that starts while a click's pick is in flight moves 
     CHECK(orbit_numbers(*view) != pressed);
 }
 
-TEST_CASE("programs: a press on a control in a child window over a scene panel's picture moves no camera") {
+TEST_CASE("programs: a press on a control in a child window over a scene panel's picture moves no camera" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1858,12 +1856,10 @@ struct CloudSource : BlueprintPanelSource {
 };
 }  // namespace
 
-TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back; a right drag of 3 points keeps it") {
+TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back; a right drag of 3 points keeps it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     CloudSource source;
     const blueprint::Blueprint s = one_panel("[[source]]\nid = \"w\"\ncatalog = \"tensor:w\"",
                                    "primitive = \"points\"\nbind = { positions = \"w\" }");
@@ -1941,9 +1937,10 @@ TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back
     c->with_context([&] { rt.reset(); });
 }
 
-TEST_CASE("programs: a runtime that goes takes its history back also after another runtime gave the event sink") {
+TEST_CASE("programs: a runtime that goes takes its history back also after another runtime gave the event sink" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     const blueprint::Blueprint s = arcs_blueprint(false);
     // The history and the values outlive the runtime that gave them, thus a host that still read
     // them would draw the arcs.
@@ -2343,7 +2340,7 @@ TEST_SUITE("gpu") {
 
 TEST_CASE("continuous channel: same-frame state.set reaches WGSL params in both layout orders with zero cards, journal, or undo") {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
 
     const std::string ui_src = R"luau(
 --!strict
@@ -2487,7 +2484,7 @@ children = )") + (ui_first ? "[\"ctrl\", \"view\"]" : "[\"view\", \"ctrl\"]") + 
 
 TEST_CASE("continuous channel: same-frame cursor.set and cursor.step scrub updates history, ValueStore, DrawHost, and sibling panels") {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
 
     // Frame 3..7 scrub across kept steps {10, 20, 30, 40, 50}:
     // frame 3: cursor.set(10) -> step 10, live=false

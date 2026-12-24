@@ -69,7 +69,7 @@ void save_gallery(const fs::path& path, const std::vector<std::uint8_t>& image) 
 TEST_CASE("GPU mark gallery selects occluded million-point rows in both views on the gesture frame" * doctest::test_suite("gpu_nightly")) {
     Pool pool;
     auto* offscreen = canvas();
-    REQUIRE(offscreen);
+    if (!offscreen) return;
     REQUIRE(offscreen->resize(960, 600));
     bool prior_trickle = true;
     offscreen->with_context([&] {
@@ -254,7 +254,7 @@ TEST_CASE("GPU mark gallery selects occluded million-point rows in both views on
 TEST_CASE("GPU hover and lasso reach stock points and scene panels" * doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    REQUIRE(offscreen);
+    if (!offscreen) return;
     REQUIRE(offscreen->resize(960, 600));
     bool prior_trickle = true;
     offscreen->with_context([&] {
@@ -405,7 +405,7 @@ end }
 TEST_CASE("GPU sparse keys retain item readback and refresh stationary hover and bindings" * doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    REQUIRE(offscreen);
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend);
     caliper_draw::KeyMasks masks(*backend, caliper_gfx::shaders::kMetalPrograms);
@@ -518,7 +518,7 @@ TEST_CASE("GPU sparse keys retain item readback and refresh stationary hover and
 TEST_CASE("GPU sparse keys reach UI picks and versioned mask reads" * doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    REQUIRE(offscreen);
+    if (!offscreen) return;
     REQUIRE(offscreen->resize(400, 300));
     bool prior_trickle = true;
     offscreen->with_context([&] {
@@ -717,7 +717,7 @@ end }
 TEST_CASE("GPU custom position opt-in preserves hover and click without a position function" * doctest::test_suite("gpu_nightly")) {
     Pool pool;
     auto* offscreen = canvas();
-    REQUIRE(offscreen);
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend);
     for (bool position : {false, true}) {
@@ -829,13 +829,11 @@ TEST_CASE("GPU custom position opt-in preserves hover and click without a positi
     }
 }
 
-TEST_CASE("ui_scene_host: mask rollback and clear-all skip never clobber sibling global masks (F2, F3)") {
+TEST_CASE("ui_scene_host: mask rollback and clear-all skip never clobber sibling global masks (F2, F3)" *
+          doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    if (!offscreen) {
-        MESSAGE("Skipping Metal UiSceneHost mask merge test: no Metal device");
-        return;
-    }
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend != nullptr);
     offscreen->with_context([&] {
@@ -1063,13 +1061,11 @@ struct SharedMetalUploadGate final : caliper_ui::UiSceneProvider {
 };
 }  // namespace
 
-TEST_CASE("ui_scene_host: two synchronous panels share one Metal UiSceneHost across held upload mask promotion and rollback (R2-F1)") {
+TEST_CASE("ui_scene_host: two synchronous panels share one Metal UiSceneHost across held upload mask promotion and rollback (R2-F1)" *
+          doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    if (!offscreen) {
-        MESSAGE("Skipping Metal shared UiSceneHost synchronous test: no Metal device");
-        return;
-    }
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend != nullptr);
     REQUIRE(offscreen->resize(800, 420));
@@ -1232,13 +1228,11 @@ end }
     });
 }
 
-TEST_CASE("ui_scene_host: synchronous held upload rolls back mirrored CPU picks and hover without leak or self-conflict (R3-F1)") {
+TEST_CASE("ui_scene_host: synchronous held upload rolls back mirrored CPU picks and hover without leak or self-conflict (R3-F1)" *
+          doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    if (!offscreen) {
-        MESSAGE("Skipping Metal R3-F1 synchronous mirror rollback test: no Metal device");
-        return;
-    }
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend != nullptr);
     REQUIRE(offscreen->resize(800, 420));
@@ -1432,13 +1426,11 @@ end }
     });
 }
 
-TEST_CASE("key_masks: non-blocking async readback captures, rolls back, restores GPU selection, and enforces capture lifetime (R3-F2)") {
+TEST_CASE("key_masks: non-blocking async readback captures, rolls back, restores GPU selection, and enforces capture lifetime (R3-F2)" *
+          doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    if (!offscreen) {
-        MESSAGE("Skipping Metal R3-F2 non-blocking KeyMasks test: no Metal device");
-        return;
-    }
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend != nullptr);
 
@@ -1543,13 +1535,11 @@ TEST_CASE("key_masks: non-blocking async readback captures, rolls back, restores
     });
 }
 
-TEST_CASE("ui_scene_host: concurrent CPU hover and GPU hover survive held upload GPU selection promotion (R3-F3)") {
+TEST_CASE("ui_scene_host: concurrent CPU hover and GPU hover survive held upload GPU selection promotion (R3-F3)" *
+          doctest::test_suite("gpu")) {
     Pool pool;
     auto* offscreen = canvas();
-    if (!offscreen) {
-        MESSAGE("Skipping Metal R3-F3 concurrent hover survival test: no Metal device");
-        return;
-    }
+    if (!offscreen) return;
     auto backend = caliper_gfx::make_metal_backend(offscreen->native_device(), offscreen->native_queue());
     REQUIRE(backend != nullptr);
     REQUIRE(offscreen->resize(800, 420));

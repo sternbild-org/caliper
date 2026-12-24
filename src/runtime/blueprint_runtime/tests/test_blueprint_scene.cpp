@@ -173,9 +173,10 @@ void keep_picture(caliper_live_views::SceneView& v, const char* name) {
 
 }  // namespace
 
-TEST_CASE("scene view: a late viewer fits the parts as they arrive until the person moves the camera") {
+TEST_CASE("scene view: a late viewer fits the parts as they arrive until the person moves the camera" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+y");
     caliper_live_views::SceneView& v = *o.view;
     std::vector<float> first, second, third;
@@ -205,9 +206,10 @@ TEST_CASE("scene view: a late viewer fits the parts as they arrive until the per
     CHECK(all_inside(v, {first, second, third}));
 }
 
-TEST_CASE("scene view: view_camera from the scene's description opens the view and a reset returns to it") {
+TEST_CASE("scene view: view_camera from the scene's description opens the view and a reset returns to it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+z");
     caliper_live_views::SceneView& v = *o.view;
     wire::SceneView info;
@@ -250,9 +252,10 @@ TEST_CASE("scene view: view_camera from the scene's description opens the view a
     REQUIRE(v.render(400, 300, 1.0f, 0xff161616u, &why));
     CHECK(std::get<caliper_scene::Orbit>(v.camera()).distance == 4.0);
 }
-TEST_CASE("scene panel: a panel bound to a live scene opens on its view_camera and draws its axes mark") {
+TEST_CASE("scene panel: a panel bound to a live scene opens on its view_camera and draws its axes mark" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+z");
     caliper_live_views::SceneView& v = *o.view;
     std::vector<float> pts;
@@ -298,9 +301,10 @@ TEST_CASE("scene panel: a panel bound to a live scene opens on its view_camera a
     CHECK(red(before) == 0);
     CHECK(red(after) > 0);
 }
-TEST_CASE("scene panel: a live scene panel's include and exclude leave entities out of the view, and the app's window keeps them") {
+TEST_CASE("scene panel: a live scene panel's include and exclude leave entities out of the view, and the app's window keeps them" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+z");
     caliper_live_views::SceneView& v = *o.view;
     std::vector<float> a, b, d;
