@@ -56,6 +56,7 @@ public:
             page_.TotalVtxCount += list->VtxBuffer.Size;
             page_.CmdLists.push_back(list);
         };
+        const auto& platform = ImGui::GetPlatformIO();
         for (auto* list : frame.CmdLists) {
             const ImDrawList* source = list;
             if (replays) {
@@ -76,7 +77,8 @@ public:
             for (const auto& cmd : list->CmdBuffer) {
                 if (cmd.UserCallback) {
                     // The filter of an image is a callback. Another callback can draw outside the page.
-                    if (caliper_ui::sets_renderer_state(cmd.UserCallback)) copy->CmdBuffer.push_back(cmd);
+                    if (caliper_ui::renderer_op(platform, cmd.UserCallback) != caliper_ui::RendererOp::None)
+                        copy->CmdBuffer.push_back(cmd);
                     continue;
                 }
                 ImDrawCmd run = cmd;
