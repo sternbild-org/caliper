@@ -16,7 +16,6 @@ The driver waits on events and on published state, never for a fixed time, and r
 network. Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--capture-dir <dir>]
-                 [--limit-s 900]
 """
 import argparse
 import base64
@@ -24,11 +23,9 @@ import importlib.util
 import json
 import os
 import re
-import signal
 import struct
 import subprocess
 import sys
-import time
 import tomllib
 from pathlib import Path
 
@@ -58,8 +55,6 @@ TRAIN_CAP = 800
 # Ablating fc1 zeroes the hidden layer before fc2, dropping probe accuracy to ~0.10 (chance)
 # and raising training NLL loss toward ln(10) ~= 2.30.
 ABLATED_ACC_MAX = 0.30
-STALL_S = 120       # hang guard: fail if the training step stops advancing
-TRAIN_WAIT_S = 600  # hang guard: fail if a training wait never finishes
 LOG = re.compile(r"step (\d+) loss ([0-9.eE+-]+)")
 # The commands that wait on a card of the person; the driver approves each as the person would.
 CARDS = {"blueprint_new", "blueprint_open", "run_start", "run_pause", "run_set_param", "run_stop", "piece_update",
@@ -393,16 +388,20 @@ def steps(r):
     # 9. Training improves probe accuracy and drops loss; cursor_set scrubs between early and trained steps.
     r.step("training improves accuracy and cursor_set scrubs between early and trained steps")
     r.call("run_pause", {"op": "resume", "run": c.run})
+    seen = {}
+
     def trained():
         b, els, accs = r.metrics()
         log = r.logs(c.run)
+        seen.update(accuracies=accs, loss=log[-1:])
         if len(accs) == 10 and (sum(accs) / 10.0) >= TRAIN_ACC_TARGET and log and log[-1][1] <= TRAIN_LOSS_TARGET:
             return b, els, accs, log
+        if r.run_step(c.run) > TRAIN_CAP:
+            raise Fail(f"the run is past step {TRAIN_CAP}")
         return None
-    newest, els_new, accs_new, log = until_trained(
-        c, r, c.run,
+    newest, els_new, accs_new, log = c.until(
         f"mean probe accuracy >= {TRAIN_ACC_TARGET} and loss <= {TRAIN_LOSS_TARGET} by step {TRAIN_CAP}",
-        trained, TRAIN_CAP,
+        trained, trains=True, seen=seen,
     )
     first_step = newest["kept"]["first"]
     old, _, accs_old = r.metrics(first_step)
@@ -569,33 +568,7 @@ def _differs(c, a, b, n):
         return False
 
 
-def until_trained(c, r, run, what, pred, cap: int | None = None):
-    """Poll pred() while `run` trains.
-
-    Fails when step exceeds ``cap`` (if set) or when a hang guard triggers after ``STALL_S``
-    seconds without step progress or ``TRAIN_WAIT_S`` total seconds.
-    """
-    seen, since = -1, time.monotonic()
-    end = since + TRAIN_WAIT_S  # hang guard
-    while True:
-        v = pred()
-        if v:
-            return v
-        step, now = r.run_step(run), time.monotonic()
-        if cap is not None and step > cap:
-            raise Fail(f"{what}: not reached by step {cap} (step {step})")
-        if step > seen:
-            seen, since = step, now
-        elif now - since > STALL_S:  # hang guard
-            raise Fail(f"{what}: the run stayed at step {step} for {STALL_S} s")
-        if now > end:  # hang guard
-            raise Fail(f"{what}: not reached within {TRAIN_WAIT_S} s (step {step})")
-        c.pace(1)
-
-
 def run(a):
-    signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Fail("over the time limit")))
-    signal.alarm(a.limit_s)
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
@@ -673,7 +646,6 @@ def main():
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--work", required=True)
     ap.add_argument("--capture-dir")
-    ap.add_argument("--limit-s", type=int, default=900)
     a = ap.parse_args()
     try:
         res = run(a)

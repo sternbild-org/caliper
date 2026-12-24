@@ -27,7 +27,7 @@ const flags = {
   swiftshader: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'],
 }[project] ?? ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'];
 
-const browser = await chromium.launch({ headless: true, args: flags });
+const browser = await chromium.launch({ headless: true, args: flags, timeout: 0 });
 const out = { project, writeCommands: [], console: [] };
 const consoleLines = [];
 const writeCommands = [];
@@ -35,6 +35,7 @@ let page = null;
 
 try {
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  page.setDefaultTimeout(0);
   page.on('console', (m) => consoleLines.push(`[${m.type()}] ${redactCredentials(m.text())}`));
   page.on('pageerror', (e) => consoleLines.push(`[pageerror] ${redactCredentials(e.message)}`));
   page.on('request', (req) => {
@@ -49,7 +50,7 @@ try {
 
   await page.addInitScript(installPanelPixelProbe, { rectKey: 'contentRect', tolerance: 2 });
 
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
 
   // The pieces can publish on different draws. Check each published output.
   await Promise.all(['mnist_ctrl', 'digit_samples'].map(async (panel) => {
@@ -65,7 +66,7 @@ try {
       return widgets.some((w) => w.kind === 'plot' && w.label === 'Probe Confusion Matrix (512)') &&
         widgets.some((w) => w.kind === 'plot' && w.label === 'Per-Class Probe Accuracy (%)') &&
         !widgets.some((w) => w.label?.startsWith('Pick Digit '));
-    }, panel, { timeout: 0 });
+    }, panel);
     await ready.dispose();
   }));
 
@@ -86,7 +87,7 @@ try {
           rect: w.rect,
         },
       };
-    }, { pid: panelId, lbl: label, rx: fx, ry: fy }, { timeout: 0 });
+    }, { pid: panelId, lbl: label, rx: fx, ry: fy });
     const { point } = await result.jsonValue();
     await result.dispose();
     return point;
@@ -107,7 +108,7 @@ try {
       if (matrix ? typeof pick.column !== 'number' || pick.column < 0 : pick.row < 5) return false;
       if (state?.selected_true !== pick.row || state?.selected_pred !== (matrix ? pick.column : -1)) return false;
       return { pick, frame: gallery.frames };
-    }, { entity, matrix }, { timeout: 0 });
+    }, { entity, matrix });
     const { pick, frame } = await selection.jsonValue();
     await selection.dispose();
     // The state is common to the page. Wait for the gallery to draw with the selection.
@@ -119,7 +120,7 @@ try {
       if (!gallery?.published || gallery.frames <= frame) return false;
       if (facts.states?.selected_true !== row || facts.states?.selected_pred !== column) return false;
       return !matrix || gallery.widgets.some((w) => w.kind === 'image' && w.label?.startsWith('probe_tile_'));
-    }, { frame, row: pick.row, column: matrix ? pick.column : -1, matrix }, { timeout: 0 });
+    }, { frame, row: pick.row, column: matrix ? pick.column : -1, matrix });
     await published.dispose();
     return pick;
   };
@@ -132,7 +133,7 @@ try {
       if (control?.errorCard || control?.stopped) throw new Error(`mnist_ctrl: ${control.message || control.state}`);
       if (!control?.published || control.frames <= before) return false;
       return { frame: control.frames, commandsQueued: control.commandsQueued };
-    }, before, { timeout: 0 });
+    }, before);
     const draw = await drawn.jsonValue();
     await drawn.dispose();
     return draw;

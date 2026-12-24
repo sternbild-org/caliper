@@ -20,7 +20,7 @@ MNIST demo (``examples/mnist/``):
 Usage:
     python tests/acceptance/demo_run_again.py [<capture_dir>]
         [--app <caliper>] [--mcp <caliper-mcp>] [--python <python>]
-        [--data-dir <mnist_cache>] [--work <work_dir>] [--limit-s 240] [--ctest] [--browser]
+        [--data-dir <mnist_cache>] [--work <work_dir>] [--ctest] [--browser]
 
 Browser mode keeps the Open in Browser document through Run Again and waits for
 the replacement run's finished event. It also captures the pinned Stroke Evidence viewer.
@@ -37,10 +37,9 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, NoGpu, check_gpu, check_renderer
 from queue import Empty, Queue
 from threading import Event, Thread
-from typing import BinaryIO
 
 from class_separation_instrument import (
     AgentSession,
@@ -81,54 +80,11 @@ from caliper._env_gen import (  # noqa: E402
 
 # Named bounds from existing acceptance suites and demo manifests (examples/mnist/demo.toml --steps 400).
 SKIP_CODE = 77                  # tests/CMakeLists.txt SKIP_RETURN_CODE 77
-SUITE_LIMIT_S = 240.0           # tests/acceptance/class_separation_instrument.py --limit-s 240
 DEMO_STEPS = 400                # examples/mnist/demo.toml --steps 400
 
 
-def check_mnist_launch_refusal(log: BinaryIO) -> None:
-    while True:
-        offset = log.tell()
-        line = log.readline()
-        if not line.endswith(b"\n"):
-            log.seek(offset)
-            return
-        if line.rstrip(b"\r\n") == b"[ui] stopped: MNIST launch refused":
-            raise Fail("MNIST launch refused. See app.log.")
-
-
-def wait_marker(path: Path, app: subprocess.Popen, app_log: Path, what: str, deadline: float,
-                *, launch_log: BinaryIO | None = None) -> None:
-    while True:
-        if launch_log is not None:
-            check_mnist_launch_refusal(launch_log)
-        if path.exists():
-            return
-        if app.poll() is not None:
-            tail = app_log.read_text(encoding="utf-8", errors="replace")[-1600:] if app_log.exists() else ""
-            raise Fail(f"app exited ({app.returncode}) while waiting for {what}:\n{tail}")
-        if time.monotonic() > deadline:
-            tail = app_log.read_text(encoding="utf-8", errors="replace")[-1600:] if app_log.exists() else ""
-            raise Fail(f"exceeded suite budget waiting for {what}:\n{tail}")
-        time.sleep(0.05)
-
-
-def wait_for_native_run_folder(runs_dir: Path, app: subprocess.Popen, app_log: Path,
-                               deadline: float, launch_log: BinaryIO) -> None:
-    while True:
-        check_mnist_launch_refusal(launch_log)
-        if runs_dir.is_dir() and any(runs_dir.iterdir()):
-            return
-        if app.poll() is not None:
-            raise Fail(f"app exited ({app.returncode}) before starting mnist-1:\n{app_log.read_text()[-1600:]}")
-        if time.monotonic() > deadline:
-            raise Fail(f"exceeded suite budget waiting for mnist-1 run folder:\n{app_log.read_text()[-1600:]}")
-        time.sleep(0.05)
-
-
-def native_running_run(s: AgentSession, launch_log: BinaryIO, previous: str | None = None) -> dict | None:
-    check_mnist_launch_refusal(launch_log)
+def native_running_run(s: AgentSession, previous: str | None = None) -> dict | None:
     runs = s.runs()
-    check_mnist_launch_refusal(launch_log)
     return next(
         (r for r in runs.values() if (previous is None or r["id"] != previous)
          and r.get("managed") and r.get("attached") and r.get("state") == "running" and (r.get("step") or 0) >= 2),
@@ -332,14 +288,12 @@ def drive(args: argparse.Namespace) -> dict:
     app: subprocess.Popen | None = None
     mcp: McpClient | None = None
     pids: set[int] = set()
-    app_fh = app_log.open("wb")
-    launch_log = None
+    app_fh = app_log.open("wb") if args.browser else None
     browser_scope = ExitStack()
     api_reader = log_reader = None
     browser_readers = []
     browser_result = None
     transcript = (work / "transcript.jsonl").open("w", encoding="utf-8")
-    suite_deadline = float("inf") if args.browser else time.monotonic() + args.limit_s
 
     def read_browser(browser, mode):
         def read():
@@ -361,8 +315,9 @@ def drive(args: argparse.Namespace) -> dict:
         app = subprocess.Popen(
             [str(app_exe), "--hidden", "--api", "--api-port", "0"],
             env=app_env,
-            stdout=subprocess.PIPE if args.browser else app_fh,
+            stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if args.browser else subprocess.STDOUT,
+            text=not args.browser,
         )
         if args.browser:
             handoffs = Queue()
@@ -417,34 +372,30 @@ def drive(args: argparse.Namespace) -> dict:
                 raise Fail("UI script did not finish cleanly")
             return {"run1_id": "mnist-1", "run2_id": "mnist-2", "browser": browser_result}
 
-        launch_log = app_log.open("rb")
-        wait_marker(api_file, app, app_log, "api.json", suite_deadline, launch_log=launch_log)
-
-        # Wait until the built-in demo launch switches the workspace and starts run 1 before attaching MCP.
-        wait_for_native_run_folder(runs_dir, app, app_log, suite_deadline, launch_log)
-        check_renderer(app_log.read_text(errors="replace"), Fail)
+        log = AppLog(app, work)
+        log_reader = log.reader
+        log.wait_for_api(Fail)
+        # The workspace switch closes the previous command queue. Only connect after the switch.
+        log.wait_for_line("[ui] selected project tab class_separation", Fail)
 
         mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
         mcp.request("initialize", {})
-        s = AgentSession(mcp, approvals, transcript, app)
+        s = AgentSession(mcp, approvals, transcript, app, log)
 
         # 1. Run 1 live (running): Run Again must be absent.
-        run1 = s.until(
-            "mnist-1 running",
-            lambda: native_running_run(s, launch_log),
-        )
-        s.run = rid1 = run1["id"]
+        s.run = "mnist-1"
+        rid1 = s.until("mnist-1 running", lambda: native_running_run(s), trains=True)["id"]
         if rid1 != "mnist-1":
             raise Fail(f"expected first built-in demo run id 'mnist-1', got {rid1!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
         (work / "run1_running").touch()
-        wait_marker(work / "run1_running_checked", app, app_log, "run1_running_checked", suite_deadline)
+        s.until("the UI script reaches run1_running_checked", (work / "run1_running_checked").is_file, trains=True)
 
         # 2. Run 1 paused: Run Again must stay absent.
         s.call("run_pause", {"op": "pause", "run": rid1})
         s.until("mnist-1 paused", lambda: s.runs().get(rid1, {}).get("state") == "paused", trains=True)
         (work / "run1_paused").touch()
-        wait_marker(work / "run1_paused_checked", app, app_log, "run1_paused_checked", suite_deadline)
+        s.until("the UI script reaches run1_paused_checked", (work / "run1_paused_checked").is_file)
 
         # 3. Resume run 1 to finished (step 400), then capture before-run-again.png and press Run Again.
         s.call("run_pause", {"op": "resume", "run": rid1})
@@ -462,15 +413,11 @@ def drive(args: argparse.Namespace) -> dict:
             ),
         )
         (work / "run1_finished").touch()
-        wait_marker(work / "run_again_clicked", app, app_log, "run_again_clicked", suite_deadline, launch_log=launch_log)
+        s.until("the UI script reaches run_again_clicked", (work / "run_again_clicked").is_file)
 
         # 4. Run 2 starts from step 0, hides Run Again, preserves mnist-1, and becomes the followed run.
-        s.run = None
-        run2 = s.until(
-            "mnist-2 running and attached",
-            lambda: native_running_run(s, launch_log, rid1),
-        )
-        s.run = rid2 = run2["id"]
+        s.run = "mnist-2"
+        rid2 = s.until("mnist-2 running and attached", lambda: native_running_run(s, rid1), trains=True)["id"]
         if rid2 != "mnist-2":
             raise Fail(f"expected second built-in demo run id 'mnist-2', got {rid2!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
@@ -512,7 +459,7 @@ def drive(args: argparse.Namespace) -> dict:
         check_ui_panel_ready(s, "digit_inspector")
 
         (work / "run2_live").touch()
-        wait_marker(work / "run2_captured", app, app_log, "run2_captured", suite_deadline)
+        s.until("the UI script reaches run2_captured", (work / "run2_captured").is_file)
 
         (work / "end").touch()
         rc = app.wait()
@@ -553,8 +500,6 @@ def drive(args: argparse.Namespace) -> dict:
         }
     finally:
         primary_exc = sys.exc_info()[0]
-        if launch_log is not None:
-            launch_log.close()
         browser_scope.__exit__(*sys.exc_info())
         browser_link.unlink(missing_ok=True)
         try:
@@ -574,7 +519,8 @@ def drive(args: argparse.Namespace) -> dict:
             api_reader.join()
         if log_reader:
             log_reader.join()
-        app_fh.close()
+        if app_fh:
+            app_fh.close()
         for reader in browser_readers:
             reader.join()
         try:
@@ -596,7 +542,6 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     ap.add_argument("--work", default=str(ROOT / "build" / "demo-run-again-work"))
-    ap.add_argument("--limit-s", type=float, default=SUITE_LIMIT_S)
     ap.add_argument("--ctest", action="store_true")
     ap.add_argument("--browser", action="store_true")
     args = ap.parse_args()

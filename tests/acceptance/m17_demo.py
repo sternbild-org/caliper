@@ -24,14 +24,14 @@ a unique sibling directory.
 
 usage: m17_demo.py --app <caliper> --mcp <caliper-mcp> --work <dir> [--python <python>]
                    [--instruments <dir>] [--data-dir <mnist cache>] [--root <repository>]
-                   [--instrument <id>] [--limit-s <seconds>]
+                   [--instrument <id>]
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
-import math
 import os
 import re
 import secrets
@@ -40,25 +40,20 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import tomllib
 import urllib.request
-from contextlib import contextmanager
 from pathlib import Path
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 
 from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from app_wait import AppWaits
 from process_end import end_processes
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77
-SUITE_BUDGET_S = 300.0                    # tests/CMakeLists.txt caliper_class_separation_acceptance TIMEOUT 300
-PACKAGED_SUITE_BUDGET_S = 600.0           # tests/CMakeLists.txt caliper_finished_stock_acceptance TIMEOUT 600
-POLL_FAST_S = 0.05                        # tests/acceptance/class_separation_instrument.py startup poll
-POLL_STATE_S = 0.2                        # tests/acceptance/class_separation_instrument.py AgentSession.until poll
 WINDOW_SIZE = "1440x900"                  # tests/acceptance/class_separation_instrument.py CALIPER_WINDOW_SIZE
 
 DEMO_RUN_ARGS = [                         # examples/mnist/demo.toml [run].args
@@ -112,6 +107,7 @@ EXPECTED_UNDO_STEPS = [
     ("instrument.copy", 1, "ui"),         # copying the original
     ("instrument.open", 1, "ui"),         # opening the selected original
 ]
+FAULTS = ("QUARANTINED", "FAILED", "REFUSED")   # the states of an instrument that cannot draw
 EXPECTED_SIGKILL_REASON = f"Instrument process exited ({-int(signal.SIGKILL)})."  # src/runtime/instrument_process/surface.mm
 
 META = {
@@ -124,48 +120,6 @@ API_LINE = re.compile(r"\[api\] Caliper API on (http://127\.0\.0\.1:\d+/v0) with
 
 class Fail(Exception):
     pass
-
-
-class Budget:
-    """One deadline for test work. Cleanup has a separate post-kill wait."""
-
-    def __init__(self, limit_s: float):
-        self.limit_s = limit_s
-        self.deadline = time.monotonic() + limit_s
-
-    def remaining(self) -> float:
-        return max(0.0, self.deadline - time.monotonic())
-
-    def timeout(self, what: str, cap_s: float = math.inf) -> float:
-        remaining = self.remaining()
-        if remaining <= 0:
-            raise Fail(f"{what}: exceeded suite budget ({self.limit_s:g} s)")
-        return min(cap_s, remaining)
-
-    @contextmanager
-    def rpc_timeout(self, what: str):
-        # Bound blocking I/O by the suite deadline. AppClient (mcp/app_client.cpp)
-        # and Caliper API (api/api_server.h) set the limits for each operation.
-        timeout = self.timeout(what)
-
-        def expired(_signum, _frame):
-            raise Fail(f"{what}: exceeded suite budget ({self.limit_s:g} s)")
-
-        previous = signal.signal(signal.SIGALRM, expired)
-        try:
-            signal.setitimer(signal.ITIMER_REAL, timeout)
-            yield timeout
-        finally:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, previous)
-
-    def until(self, what: str, pred, step: float = POLL_STATE_S):
-        while True:
-            self.timeout(what)
-            val = pred()
-            if val:
-                return val
-            time.sleep(min(step, self.remaining()))
 
 
 def is_packaged_app(app_path: Path) -> bool:
@@ -182,9 +136,8 @@ def sha256_file(path: Path) -> str:
 
 
 class Mcp:
-    def __init__(self, argv: list[str], env: dict[str, str], budget: Budget):
-        self.budget = budget
-        budget.timeout("launch caliper-mcp")
+    def __init__(self, argv: list[str], env: dict[str, str], app: App):
+        self.app = app
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=env)
         self.n = 0
@@ -193,23 +146,23 @@ class Mcp:
         self.n += 1
         body = dict(params, _meta=dict(META, **(meta or {})))
         assert self.p.stdin is not None and self.p.stdout is not None
-        with self.budget.rpc_timeout(f"caliper-mcp {params.get('name', method)}"):
-            self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": body}) + "\n")
-            self.p.stdin.flush()
-            while True:
-                line = self.p.stdout.readline()
-                if not line:
-                    raise Fail("caliper-mcp closed its output")
-                msg = json.loads(line)
-                if msg.get("id") == self.n and "method" not in msg:
-                    return msg
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": body}) + "\n")
+        self.p.stdin.flush()
+        while True:
+            line = self.p.stdout.readline()
+            if not line:
+                raise Fail("caliper-mcp closed its output")
+            msg = json.loads(line)
+            if msg.get("id") == self.n and "method" not in msg:
+                return msg
 
     def call_raw(self, tool: str, arguments: dict, meta: dict | None = None) -> dict:
         r = self.request("tools/call", {"name": tool, "arguments": arguments}, meta)
         res = r.get("result")
         if res is None:
             raise Fail(f"{tool}: {json.dumps(r)[:900]}")
-        return command_answer(self.request, res)
+        self.app.last_answer = tool, command_answer(self.request, res)
+        return self.app.last_answer[1]
 
     def call(self, tool: str, arguments: dict | None = None, meta: dict | None = None, *, allow_error: bool = False):
         res = self.call_raw(tool, arguments or {}, meta)
@@ -240,13 +193,15 @@ class Mcp:
                     pass
 
 
-class App:
-    """One hidden app instance, with its log, api.json and session token."""
+class App(AppWaits):
+    """One hidden app instance, with its log, api.json, session token and waits."""
 
-    def __init__(self, a, work: Path, env: dict[str, str], extra_args: list[str], label: str, budget: Budget):
+    failure = Fail
+    pace_s = 0.2
+
+    def __init__(self, a, work: Path, env: dict[str, str], extra_args: list[str], label: str):
         self.label = label
-        self.budget = budget
-        self.log_path = work / f"app-{label}.log"
+        self.last_answer = None   # the newest command and its answer, over HTTP or through caliper-mcp
         self.api_file = work / "data" / "api.json"
         # The person's session token, in a file only its owner can read: the
         # app reads it (--api-token-file) and never prints it into the log.
@@ -257,13 +212,13 @@ class App:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(self.token + "\n")
         self.instrument_host = Path(a.app).resolve().with_name("caliper-instrument-host")
-        budget.timeout(f"launch caliper ({label})")
         self.api_file.unlink(missing_ok=True)
-        with self.log_path.open("w", encoding="utf-8") as log:
-            self.p = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0",
-                                       "--api-token-file", str(self.token_file), *extra_args],
-                                      env=env, stdout=log, stderr=subprocess.STDOUT, text=True,
-                                      start_new_session=True)
+        self.p = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0",
+                                   "--api-token-file", str(self.token_file), *extra_args],
+                                  env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  start_new_session=True)
+        self.log = AppLog(self.p, work, f"app-{label}.log")
+        super().__init__(self, self.p, self.log)
 
     def owns(self, pid: int) -> bool:
         try:
@@ -272,8 +227,7 @@ class App:
             return False
 
     def instrument_hosts(self) -> list[int]:
-        timeout = self.budget.timeout("list instrument host processes")
-        out = subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,command="], text=True, timeout=timeout)
+        out = subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,command="], text=True)
         prefix = f"{self.instrument_host} {self.p.pid} "
         found = []
         for line in out.splitlines():
@@ -292,41 +246,29 @@ class App:
         out = subprocess.check_output(["ps", "-axo", "pid="], text=True)
         end_processes(*filter(self.owns, map(int, out.split())))
 
+    def read(self, tool: str, args: dict) -> dict:
+        return self.command(tool.replace("_", ".", 1), args)
+
     def wait_ready(self) -> None:
-        def ready():
-            if self.p.poll() is not None:
-                text = self.log_path.read_text(errors="replace")
-                raise Fail(f"caliper ({self.label}) exited early ({self.p.returncode}): {text[-1200:]}")
-            return self.api_file.exists() and API_LINE.search(self.log_path.read_text(errors="replace"))
-
-        m = self.budget.until(f"api.json and session token ({self.label})", ready, POLL_FAST_S)
-        log = self.log_path.read_text(errors="replace")
-        check_renderer(log, Fail)
-        if f"with the session token from {os.path.abspath(self.token_file)}" not in log:
+        self.log.wait_for_api(Fail)
+        match = API_LINE.search(self.log.api_line or "")
+        if not match:
+            raise Fail(f"caliper ({self.label}) did not announce its API. See {self.log.path.name}.")
+        if f"with the session token from {os.path.abspath(self.token_file)}" not in self.log.api_line:
             raise Fail(f"caliper ({self.label}) does not name its token file {self.token_file}")
-        self.base = m.group(1)
-
-    def wait_for_ui(self, marker: Path, what: str) -> None:
-        def reached():
-            log = self.log_path.read_text(errors="replace")
-            if self.p.poll() is not None or "[ui] stopped:" in log:
-                raise Fail(f"{what} failed in caliper ({self.label}): {log[-1200:]}")
-            return marker.is_file()
-
-        self.budget.until(what, reached, POLL_FAST_S)
+        self.base = match.group(1)
 
     def http_raw(self, method: str, path: str, body=None) -> bytes:
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=data, method=method,
                                      headers={"Authorization": f"Bearer {self.token}",
                                               "Content-Type": "application/json"})
-        if path == "/commands/events.wait" and body.get("follow"):
-            # Only an event or a closed connection ends a follow.
+        # The answer or a closed connection ends the request.
+        try:
             with urllib.request.urlopen(req, timeout=None) as response:
                 return response.read()
-        with (self.budget.rpc_timeout(f"caliper ({self.label}) {method} {path}") as timeout,
-              urllib.request.urlopen(req, timeout=timeout) as r):
-            return r.read()
+        except (OSError, http.client.HTTPException) as error:
+            raise Fail(f"caliper ({self.label}) {method} {path}: {error}") from error
 
     def http(self, method: str, path: str, body=None) -> dict:
         raw = self.http_raw(method, path, body)
@@ -335,6 +277,7 @@ class App:
     def command(self, name: str, args: dict | None = None, *, ok: bool = True) -> dict:
         env = self.http("POST", f"/commands/{name}", args or {})
         env = job_answer(lambda query: self.command("events.wait", query), env)
+        self.last_answer = name, env
         if ok and not env.get("ok"):
             raise Fail(f"{name}: {json.dumps(env)[:900]}")
         return env.get("result", {}) if env.get("ok") else env
@@ -350,8 +293,9 @@ class App:
         if code != 0:
             raise Fail(f"caliper ({self.label}) exited with {code} after SIGTERM")
         self.end_descendants()
+        self.log.reader.join()
         # The whole log, to the exit, never holds the session token.
-        if self.token in self.log_path.read_text(errors="replace"):
+        if self.token in (self.log.api_line or "") + self.log.path.read_text(errors="replace"):
             raise Fail(f"caliper ({self.label}) printed the session token into its log")
         return code
 
@@ -517,8 +461,6 @@ def drive(a) -> dict:
         if not exe.is_file():
             raise Fail(f"{exe} is not built")
 
-    limit_s = a.limit_s if a.limit_s is not None else (PACKAGED_SUITE_BUDGET_S if packaged else SUITE_BUDGET_S)
-    budget = Budget(limit_s)
     original_id = a.instrument
     copy_id = f"{original_id}_demo"
     renamed_id = f"{copy_id}_renamed"
@@ -610,9 +552,10 @@ def drive(a) -> dict:
         if original_id != DEFAULT_INSTRUMENT:
             ui_steps += [f"tab ready {original_id}", f"press tab:{original_id}", f"tab {original_id}"]
         ui_steps.append(f"touch {installed_marker}")
-        app = install_app = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI="; ".join(ui_steps)), [], "install", budget)
+        app = install_app = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI="; ".join(ui_steps)), [], "install")
         install_app.wait_ready()
-        install_app.wait_for_ui(installed_marker, "built-in MNIST demo workspace installed and original displayed")
+        # The last step shows that the demo workspace is installed and that the page draws the original.
+        install_app.log.wait_for_line(f"[ui] touch {installed_marker.name}", Fail)
         bundled_manifest = ws / ".caliper-bundled-files.json"
         if not bundled_manifest.is_file():
             raise Fail(f"demo installer did not write {bundled_manifest}")
@@ -628,7 +571,7 @@ def drive(a) -> dict:
             rows = {i["id"]: i for i in install_app.command("instrument.list", {}).get("instruments", [])}
             return rows.get(original_id)
 
-        orig = budget.until(f"{original_id} listed in installed demo workspace", original_row, POLL_STATE_S)
+        orig = install_app.until(f"{original_id} listed in installed demo workspace", original_row)
         if orig.get("origin") != "bundled" or orig.get("read_only") is not True:
             raise Fail(f"expected bundled read-only original for {original_id}, got: {orig}")
         report["original_before_copy"] = {"origin": orig.get("origin"), "read_only": orig.get("read_only")}
@@ -639,7 +582,7 @@ def drive(a) -> dict:
             raise Fail(f"bundled original {original_id} has missing piece pins: {original_pins}")
 
         # Confirm that saving directly over the bundled original is refused with instrument.read_only.
-        mcp = Mcp([str(mcp_path), "--api-file", str(install_app.api_file)], base_env, budget)
+        mcp = Mcp([str(mcp_path), "--api-file", str(install_app.api_file)], base_env, install_app)
         mcp.request("server/discover", {})
         approve(approvals, "approve instrument.save mcp")
         refused = mcp.call("instrument_save", {"id": original_id, "overwrite": True}, allow_error=True)
@@ -675,19 +618,16 @@ def drive(a) -> dict:
         # Workspace switching clears command scripts. Select the installed workspace
         # at launch for the scripted edit. The recovery launch below has no workspace argument.
         app = first = App(a, work, dict(env, CALIPER_COMMAND_SCRIPT=str(script), CALIPER_COMMAND_RESULTS=str(results)),
-                          ["--workspace", str(ws)], "first", budget)
+                          ["--workspace", str(ws)], "first")
         first.wait_ready()
 
         def script_done():
-            if first.p.poll() is not None:
-                text = first.log_path.read_text(errors="replace")
-                raise Fail(f"caliper (first) exited before command script finished ({first.p.returncode}): {text[-1200:]}")
             if not results.exists():
                 return None
             lines = [json.loads(l) for l in results.read_text(encoding="utf-8").splitlines() if l.strip()]
             return lines if lines and lines[-1].get("done") else None
 
-        lines = budget.until("the command script", script_done, POLL_FAST_S)
+        lines = first.until("the command script", script_done)
         if lines[-1].get("failed"):
             raise Fail(f"command script failed: {lines}")
         copied_blueprint = first.command("blueprint.get")
@@ -695,20 +635,15 @@ def drive(a) -> dict:
         if piece_pins(copied_blueprint["json"]) != original_pins:
             raise Fail(f"copy {copy_id} did not keep the original piece references")
 
-        mcp = Mcp([str(mcp_path), "--api-file", str(first.api_file)], base_env, budget)
+        mcp = Mcp([str(mcp_path), "--api-file", str(first.api_file)], base_env, first)
         mcp.request("server/discover", {})
         approve(approvals, "approve run.start mcp")
         run = mcp.call("run_start", {
             "script": "mnist.py",
             "args": [*DEMO_RUN_ARGS, *PACE_ARGS, "--data-dir", str(data_dir)],
         })
-        run_id = run["run"]["id"]
-        budget.until(
-            "MNIST run attached",
-            lambda: (lambda r: r and r["state"] in ("running", "exited", "finished")
-                     and (r.get("attached") or r["state"] != "running"))(mcp.runs().get(run_id)),
-            POLL_STATE_S,
-        )
+        first.run = run_id = run["run"]["id"]
+        first.until("MNIST run attached", lambda: (first.runs().get(run_id) or {}).get("attached"), trains=True)
 
         def panels_ready_now(required=panel_slots) -> bool:
             for pid, slots in required.items():
@@ -723,18 +658,14 @@ def drive(a) -> dict:
             return True
 
         if original_id == DEFAULT_INSTRUMENT:
-            probe_steps = 0
+            seen: dict = {}
 
             def probe_ready():
-                nonlocal probe_steps
-                probe_steps = kept_source(mcp, "probe_logits").get("steps", 0)
-                return probe_steps >= HISTORY_STEPS
+                seen["kept probe_logits steps"] = steps = kept_source(mcp, "probe_logits").get("steps", 0)
+                return steps if steps >= HISTORY_STEPS else None
 
-            try:
-                budget.until("probe_logits populates StepHistory", probe_ready)
-            except Fail as e:
-                raise Fail(f"{e}; probe_logits retained {probe_steps} steps, expected at least {HISTORY_STEPS}") from e
-            report["probe_steps_before_edits"] = probe_steps
+            report["probe_steps_before_edits"] = first.until(
+                f"probe_logits keeps {HISTORY_STEPS} steps", probe_ready, trains=True, seen=seen)
             live_catalog = {entry["id"]: entry for entry in mcp.call("catalog_list", {"kind": "live"})["entries"]}
             for source, shape in PROBE_SHAPES.items():
                 if live_catalog.get(source, {}).get("shape") != shape:
@@ -744,21 +675,21 @@ def drive(a) -> dict:
             # panel to receive them before it requests fixed-checkpoint evaluations.
             training_slots = ({"pool_inspector": ("conv1_filters",)} if original_id == "stroke_evidence"
                               else {"landscape": ("labels", "images_0")})
-            budget.until("first MNIST checkpoint and its training views",
-                         lambda: mcp.run_step(run_id) >= 1 and panels_ready_now(training_slots))
+            first.until("first MNIST checkpoint and its training views",
+                        lambda: mcp.run_step(run_id) >= 1 and panels_ready_now(training_slots), trains=True)
             approve(approvals, "approve run.pause mcp")
             mcp.call("run_pause", {"op": "pause", "run": run_id})
-            budget.until("MNIST run paused for evaluation", lambda: mcp.runs()[run_id]["state"] == "paused")
+            first.until("MNIST run paused for evaluation", lambda: first.runs()[run_id]["state"] == "paused")
 
         if original_id == "stroke_evidence":
             from finished_stock import stroke_evidence_result
 
             approve(approvals, "approve state.set mcp")
             mcp.call("state_set", {"id": "stamp_digit", "value": 7})  # same stamp as finished_stock.py
-            budget.until("Stroke Evidence copy receives the ink evaluation and its evidence",
-                         lambda: stroke_evidence_result(mcp) is not None)
+            first.until("Stroke Evidence copy receives the ink evaluation and its evidence",
+                        lambda: stroke_evidence_result(mcp) is not None)
 
-        budget.until(f"{original_id} panels ready with live MNIST data", panels_ready_now)
+        first.until(f"{original_id} panels ready with live MNIST data", panels_ready_now)
         check_ui_data(mcp, panel_slots, Fail)
         for pid in panel_slots:
             check_ui_panel_ready(mcp, pid)
@@ -804,14 +735,14 @@ def drive(a) -> dict:
             "patience event",
             "page blueprint", f"tab {copy_id}", f"tab marks {copy_id} unsaved", f"touch {recovered_marker}",
         ])
-        app = second = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI=recovery_ui), extra, "second", budget)
+        app = second = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI=recovery_ui), extra, "second")
         second.wait_ready()
-        second.wait_for_ui(recovered_marker, "recovered blueprint page, selected copy tab and unsaved mark")
+        # The last step shows the recovered page, the selected tab of the copy and its unsaved mark.
+        second.log.wait_for_line(f"[ui] touch {recovered_marker.name}", Fail)
         report["recovered_ui"] = True
-        history = budget.until(
+        history = second.until(
             "the restored history",
             lambda: (lambda h: h if undo_steps(h) else None)(second.command("history.list", {})),
-            POLL_STATE_S,
         )
         report["after_restart"] = check_steps(history, expected_steps, "after the restart")
         listed_after = {i["id"]: i for i in second.command("instrument.list", {})["instruments"]}
@@ -920,20 +851,25 @@ def drive(a) -> dict:
         if MNIST_ID not in second.instruments():
             raise Fail(f"{MNIST_ID} is not built (give --instruments)")
         launch_reply = second.http("POST", f"/instruments/{MNIST_ID}/launch")
-        hosts = budget.until(
-            "the C++ MNIST instrument host process",
-            second.instrument_hosts,
-            POLL_FAST_S,
-        )
+
+        def host_entry() -> dict:
+            second.last_answer = MNIST_ID, second.instruments().get(MNIST_ID, {})
+            return second.last_answer[1]
+
+        def host_works() -> dict:
+            if host_entry().get("status") in FAULTS:
+                raise Fail(f"{MNIST_ID} faulted before producing its first frame")
+            return second.last_answer[1]
+
+        hosts = second.until("the C++ MNIST instrument host process",
+                             lambda: host_works() and second.instrument_hosts())
         if len(hosts) != 1:
             raise Fail(f"expected one {MNIST_ID} host process, found {hosts}")
         host_pid = hosts[0]
         report["host_pids"] = hosts
 
         def first_frame_ready():
-            entry = second.instruments().get(MNIST_ID, {})
-            if entry.get("status") in ("QUARANTINED", "FAILED", "REFUSED"):
-                raise Fail(f"{MNIST_ID} faulted before producing its first frame: {entry}")
+            host_works()
             reply = second.http("POST", f"/instruments/{MNIST_ID}/launch")
             if reply.get("status") == "ACTIVE" and reply.get("already_open") is True:
                 return reply
@@ -942,7 +878,7 @@ def drive(a) -> dict:
         frame_reply = (
             launch_reply
             if launch_reply.get("status") == "ACTIVE" and launch_reply.get("already_open") is True
-            else budget.until(f"{MNIST_ID} first rendered frame", first_frame_ready, POLL_STATE_S)
+            else second.until(f"{MNIST_ID} first rendered frame", first_frame_ready)
         )
         png = second.http_raw("GET", "/capture.png")
         if png[:8] != b"\x89PNG\r\n\x1a\n":
@@ -952,14 +888,11 @@ def drive(a) -> dict:
         report["host_first_frame"] = {"launch_status": frame_reply.get("status"), "capture_bytes": len(png)}
 
         os.kill(host_pid, signal.SIGKILL)
-        status = budget.until(
-            "the process fault",
-            lambda: (lambda i: i if i.get("status") == "QUARANTINED" else None)(second.instruments().get(MNIST_ID, {})),
-            POLL_STATE_S,
-        )
-        reason = status.get("reason")
-        if reason != EXPECTED_SIGKILL_REASON:
-            raise Fail(f"expected quarantine reason {EXPECTED_SIGKILL_REASON!r}, got {reason!r}")
+        fault = second.until("the process fault", lambda: (
+            lambda entry: entry if entry.get("status") in FAULTS else None)(host_entry()))
+        reason = fault.get("reason")
+        if fault["status"] != "QUARANTINED" or reason != EXPECTED_SIGKILL_REASON:
+            raise Fail(f"expected quarantine reason {EXPECTED_SIGKILL_REASON!r}, got {fault}")
         report["fault"] = reason
         if second.owns(host_pid):
             raise Fail(f"{MNIST_ID} host pid {host_pid} remained after quarantine")
@@ -976,6 +909,7 @@ def drive(a) -> dict:
             finally:
                 if app is not None:
                     app.end_descendants()
+                    app.log.reader.join()
                 if mcp is not None:
                     mcp.close_pipes()
         except (OSError, subprocess.SubprocessError) as e:
@@ -996,10 +930,7 @@ def main() -> int:
                                                          str(Path.home() / ".cache" / "caliper" / "mnist")))
     ap.add_argument("--root", default=str(here.parents[1]))
     ap.add_argument("--instrument", choices=TITLE_EDITS, default=DEFAULT_INSTRUMENT)
-    ap.add_argument("--limit-s", type=float, default=None)
     a = ap.parse_args()
-    if a.limit_s is not None and (not math.isfinite(a.limit_s) or a.limit_s <= 0):
-        ap.error("--limit-s must be positive and finite")
     try:
         report = drive(a)
     except NoGpu as e:
@@ -1008,7 +939,7 @@ def main() -> int:
             return 1
         print(f"caliper_m17_demo_acceptance skipped: {e}", flush=True)
         return SKIP
-    except (Fail, subprocess.TimeoutExpired) as e:
+    except Fail as e:
         print(f"FAIL: {e}")
         return 1
     print("PASS " + json.dumps(report), flush=True)

@@ -17,9 +17,23 @@ RUN_ENDED = ("exited", "failed")
 AWAITED_KINDS = ("pick", "program", "run", "state")
 
 
-def _short(value) -> str:
+def short(value) -> str:
     # The output of a script can hold the private link of its stream.
     return re.sub(r"(token=)[^&\s'\"\\]*", r"\1...", json.dumps(value, default=str))[:2000]
+
+
+def wait(what: str, fact, pace, state):
+    """Return the first true value of `fact`. `fact` raises when it can no longer come.
+
+    `pace` waits for news between two reads. `state` gives the text of a notice, which fails nothing.
+    """
+    waited, notice = 0, time.monotonic() + NOTICE_S
+    while not (value := fact()):
+        if time.monotonic() >= notice:
+            waited, notice = waited + NOTICE_S, notice + NOTICE_S
+            print(f"{what}: the wait continues after {waited} seconds; {state()}", file=sys.stderr, flush=True)
+        pace()
+    return value
 
 
 class AppWaits:
@@ -76,35 +90,37 @@ class AppWaits:
 
         def state() -> str:
             last = self.events[-1] if self.events else None
-            return (f"run {_short(run)}; last state {_short(answer if seen is None else seen)}; "
-                    f"last event {_short(last)}")
+            return (f"run {short(run)}; last state {short(answer if seen is None else seen)}; "
+                    f"last event {short(last)}")
 
-        waited, notice = 0, time.monotonic() + NOTICE_S
+        def reached():
+            nonlocal run, answer
+            before = self.mcp.last_answer
+            if value := fact():
+                return value
+            if self.mcp.last_answer is not before:
+                tool, reply = self.mcp.last_answer
+                answer = {tool: reply.get("structuredContent", reply)}
+            if self.run is not None:
+                run = self.runs().get(self.run)
+                if run and run["state"] in ended:
+                    # The fact can become true between the two reads.
+                    if value := fact():
+                        return value
+                    raise self.failure(f"the run {self.run} is {run['state']}")
+            if self.app_log is not None and self.app_log.ui_stopped:
+                raise self.failure(self.app_log.ui_stopped)
+            return None
+
+        def news():
+            # A step, the data of a panel and a live value make no event, thus each round reads the published
+            # state again. The time of this call is the pace of that read and never an end of the wait.
+            for event in self.pace():
+                if event.get("kind") == "session":
+                    raise self.failure(f"the session of the app ended: {short(event)}")
+
         try:
-            while True:
-                before = self.mcp.last_answer
-                if value := fact():
-                    return value
-                if self.mcp.last_answer is not before:
-                    tool, reply = self.mcp.last_answer
-                    answer = {tool: reply.get("structuredContent", reply)}
-                if self.run is not None:
-                    run = self.runs().get(self.run)
-                    if run and run["state"] in ended:
-                        # The fact can become true between the two reads.
-                        if value := fact():
-                            return value
-                        raise self.failure(f"the run {self.run} is {run['state']}")
-                if self.app_log is not None and self.app_log.ui_stopped:
-                    raise self.failure(self.app_log.ui_stopped)
-                if time.monotonic() >= notice:
-                    waited, notice = waited + NOTICE_S, notice + NOTICE_S
-                    print(f"{what}: the wait continues after {waited} seconds; {state()}", file=sys.stderr, flush=True)
-                # A step, the data of a panel and a live value make no event, thus each round reads the published
-                # state again. The time of this call is the pace of that read and never an end of the wait.
-                for event in self.pace():
-                    if event.get("kind") == "session":
-                        raise self.failure(f"the session of the app ended: {_short(event)}")
+            return wait(what, reached, news, state)
         except (self.failure, RuntimeError) as error:
             code = None if self.process is None else self.process.poll()
             end = "" if code is None else f"the app ended with exit code {code}: "
@@ -124,7 +140,7 @@ class AppWaits:
                 if (kind == "program" and event.get("program") == match["program"]
                         and event.get("change") in ("refused", "stopped")
                         and (match.get("half") is None or event.get("half") in (match["half"], None))):
-                    raise self.failure(f"the program cannot give this event: {_short(event)}")
+                    raise self.failure(f"the program cannot give this event: {short(event)}")
             if self.gaps.get(kind, -1) >= since:
                 raise self.failure(f"the event ring dropped {kind} events before the driver read them")
             return None

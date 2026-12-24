@@ -721,14 +721,14 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
 def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path) -> dict:
     rid = run["id"]
     records = [{"time": time.time(), "run": run}]
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        current = s.runs()[rid]
-        records.append({"time": time.time(), "run": current})
-        if current["state"] in ("finished", "exited", "failed"):
-            break
-        s.pace(.1)
-    if current["state"] != "finished" or current.get("step") != 400:
+
+    def finished():
+        records.append({"time": time.time(), "run": s.runs()[rid]})
+        return records[-1]["run"]["state"] == "finished"
+
+    s.until("the early packaged run is finished", finished)
+    current = records[-1]["run"]
+    if current.get("step") != 400:
         raise Fail(f"early packaged run did not stay finished: {current}")
     output = (run_dir / "output.log").read_text()
     if "done  steps=400" not in output:

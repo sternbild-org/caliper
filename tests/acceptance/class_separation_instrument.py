@@ -304,8 +304,8 @@ class AgentSession(AppWaits):
     failure = Fail
     pace_s = 0.2
 
-    def __init__(self, mcp: McpClient, approvals: Path, transcript, process=None):
-        super().__init__(mcp, process)
+    def __init__(self, mcp: McpClient, approvals: Path, transcript, process=None, app_log=None):
+        super().__init__(mcp, process, app_log)
         self.approvals = approvals
         self.transcript = transcript
 
