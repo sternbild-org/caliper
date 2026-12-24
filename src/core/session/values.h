@@ -5,9 +5,9 @@
 //
 // One ValueStore per session holds, for the open blueprint, the value of each
 // control bound to `value` or to a state, each state variable, the last pick
-// of each panel and the cursor. A change of an input bumps its version and
-// marks its readers in the DependencyIndex; each marked reader evaluates
-// again at the next frame, at most once. The blueprint never saves these values.
+// of each panel and the cursor. A change of an input bumps its version, and a
+// reader compares the versions of its inputs. The blueprint never saves these
+// values.
 //
 // Threads: a ValueStore is shared by the command thread and the frame
 // thread, and every member function takes its own lock.

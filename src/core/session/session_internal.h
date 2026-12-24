@@ -232,11 +232,10 @@ struct Session::Impl {
     std::unique_ptr<CommandQueue> queue;
     std::unique_ptr<CommandJobs> jobs;
     // The session state of instruments (design/instrument-interface.md):
-    // the values that references read, the readers of each input and the
-    // kept steps. reconcile_hosts() resets them when the open blueprint changes.
+    // the values that references read and the kept steps. reset_instruments()
+    // resets them when the open blueprint changes.
     ValueStore values;
     StepHistory history;
-    DependencyIndex deps;
     std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for
     std::uint64_t instrumented_doc_id = 0;
 

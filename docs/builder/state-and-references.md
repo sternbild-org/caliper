@@ -103,7 +103,7 @@ Every other key takes a literal: ids, kinds, `from`, `catalog`, the axes of a st
 
 ## Re-Evaluation
 
-Caliper builds a dependency index when a blueprint opens and after each edit. Its inputs are the value of each control and state variable, the last pick of each panel, the cursor and the generation of each source. A change of an input marks the readers of that input. At the next frame, each marked reader evaluates again, at most once. A slider drag thus costs one evaluation for each frame, and the last value wins. The steps of a chain before the first step that reads the changed input keep their cached results.
+Each control, each state variable, the last pick of each panel, the cursor and each source has a version. A change gives it a new version. At each frame, Caliper compares the versions of the inputs that a panel reads. When one of them changed, the panel evaluates again, at most once in a frame. A slider drag thus costs one evaluation for each frame, and the last value wins. The steps of a chain before the first step that reads the changed input keep their cached results.
 
 A changed program parameter goes to the script in the message `PROGRAM` with the op `params`, and it applies at the next pass.
 

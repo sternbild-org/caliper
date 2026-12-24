@@ -422,7 +422,6 @@ void Session::Impl::reset_instruments() {
     instrumented = now;
     instrumented_doc_id = doc_id;
     values.reset(now, doc_id);
-    deps.rebuild(now);
     history.configure(now, instrument_id, &values);
 }
 
