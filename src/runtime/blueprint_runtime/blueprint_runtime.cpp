@@ -5597,7 +5597,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 #ifndef __EMSCRIPTEN__
     if (ui_states_->stroke) {
         pen = &*ui_states_->stroke;
-        pen->bind(ui_states_->evaluations);
+        pen->bind(ui_states_->evaluations, instruments.asked_cursor);
         const auto stopped = [&](const auto& id) {
             const auto* host = ui_panel_host(id);
             return host && host->stopped();
@@ -5847,12 +5847,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     if (pen) {
         // Intake closes after every visible child has had its normal service
         // pass. No replay, hit data or ordinary write changes before the vote.
-        const bool valid = pen->same_cursor(instruments.frame ? instruments.frame->cursor : history_->cursor());
-        if (valid && instruments.frame) submit_cursor(pen->bindings.pad, pen->follow);
-        const bool followed = valid && !instruments.frame && apply_ui_cursor_writes(ui_states_->active_program_host(), pen->follow,
-                                                             history_, values_, events_);
-        pending_cursor_changed |= followed;
-        needs_update |= followed;
+        const bool valid = pen->same_cursor();
+        bool followed = valid && !pen->follow.empty();
+        if (followed && instruments.frame) submit_cursor(pen->bindings.pad, pen->follow);
+        else if (followed) {
+            followed = apply_ui_cursor_writes(ui_states_->active_program_host(), pen->follow, history_, values_, events_);
+            pending_cursor_changed |= followed;
+            needs_update |= followed;
+        }
         if (valid) pen->accept_input(followed);
         else {
             pen->invalidated = true;
@@ -5894,8 +5896,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 needs_update = true;
             }
         }
-        const auto current = instruments.frame ? instruments.frame->cursor : history_->cursor();
-        if (!pending && pen->same_cursor(current) && current.live) {
+        if (!pending && pen->same_cursor() && pen->live()) {
             for (const auto& [id, place] : placements) {
                 if (!ui_states_->outputs.at(id).published) continue;
                 if (auto request = pen->submit(id))
