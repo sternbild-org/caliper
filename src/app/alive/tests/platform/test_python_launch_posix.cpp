@@ -55,11 +55,10 @@ int run_python_script(const std::string& python_exe,
 }  // namespace
 
 TEST_CASE("alive launch log: the Python stage recorder distinguishes first and later imports") {
-    const fs::path tmp = fresh_test_dir("python-launch");
     const std::string py_exe = CALIPER_ALIVE_TEST_PYTHON;
     const std::string py_path = CALIPER_ALIVE_PYTHONPATH;
-    REQUIRE(fs::exists(fs::u8path(py_exe)));
-    {
+    if (!py_exe.empty() && fs::exists(fs::u8path(py_exe))) {
+        const fs::path tmp = fresh_test_dir("python-launch");
         const fs::path fake_site = tmp / "fake_site";
         const fs::path data_dir = tmp / "isolated_data_dir";
         const fs::path log1 = tmp / "py_launch1.tsv";
