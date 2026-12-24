@@ -45,9 +45,9 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | `ui.end_tab_bar()` | `() -> ()` |
 | `ui.collapsing_header()` | `(label: string, default_open: boolean?) -> boolean` |
 | `ui.avail_size()` | `() -> (number, number)` |
-| `ui.text()` | `(text: string) -> ()` |
-| `ui.text_muted()` | `(text: string) -> ()` |
-| `ui.text_mono()` | `(text: string) -> ()` |
+| `ui.text()` | `(text: string, width: number?) -> ()` |
+| `ui.text_muted()` | `(text: string, width: number?) -> ()` |
+| `ui.text_mono()` | `(text: string, width: number?) -> ()` |
 | `ui.button()` | `(label: string, width: number?, height: number?) -> boolean` |
 | `ui.small_button()` | `(label: string) -> boolean` |
 | `ui.checkbox()` | `(label: string, value: boolean) -> (boolean, boolean)` |

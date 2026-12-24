@@ -16,7 +16,7 @@ Caliper separates five visual taxonomies across its headers and runtimes. Mixed 
 
 ## Frozen Primitive Lowering
 
-`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` lowers each frozen primitive to its built-in stock Luau piece under `src/compute/programs/library/pieces/panel_<primitive>/1/`. No hard-coded ImGui or ImPlot3D panel draw paths remain in `blueprint_runtime.cpp`.
+`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` lowers each frozen primitive to its built-in stock Luau piece under `src/compute/programs/library/pieces/panel_<primitive>/<version>/`. It uses the newest version of the piece. No hard-coded ImGui or ImPlot3D panel draw paths remain in `blueprint_runtime.cpp`.
 
 The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
@@ -28,8 +28,8 @@ The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 | `histogram` | `panel_histogram@1` |
 | `table` | `panel_table@1` |
 | `image` | `panel_image@1` |
-| `text` | `panel_text@1` |
-| `scene` | `panel_scene@1` |
+| `text` | `panel_text@2` |
+| `scene` | `panel_scene@2` |
 
 ## Custom Visuals in UI Pieces
 

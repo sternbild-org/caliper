@@ -28,8 +28,6 @@ struct ProgramDesc;
 
 namespace caliper_host {
 
-inline constexpr std::uint32_t kComponentKitVersion = 1;
-
 // Standard-library component name for a blueprint panel primitive:
 // "panel_<primitive>" for the eight declarative primitives, or "" for Primitive::ui.
 std::string_view panel_component_name(caliper_builder::blueprint::Primitive primitive);
@@ -41,17 +39,17 @@ std::string_view control_component_name(caliper_builder::blueprint::ControlKind 
 // Resolved built-in UI component from PieceLibrary::builtin().
 struct LibraryUiComponent {
     std::string name;
-    std::uint32_t version = kComponentKitVersion;
+    std::uint32_t version = 0;
     std::string hash;
     std::string ui_source;
     double frame_ms = caliper_ui::limits::kFrameMsDefault;
 };
 
-// Looks up and caches a built-in library UI component by name and version.
+// Looks up and caches a built-in library UI component by name and version, the newest version when the caller names none.
 // Returns nullptr when the library lacks the piece or it has no [ui] script.
 const LibraryUiComponent* find_library_ui_component(
     std::string_view name,
-    std::uint32_t version = kComponentKitVersion);
+    std::optional<std::uint32_t> version = std::nullopt);
 
 // Converts BlueprintLook into caliper_ui::UiLookColors for component rendering.
 caliper_ui::UiLookColors component_ui_look(const BlueprintLook& look);

@@ -1,12 +1,10 @@
 --!strict
--- Library component control_slider@1: Sternbild slider control row.
--- Renders a left-aligned muted title (truncated to at most 35% width with an
--- ellipsis and full-title tooltip on hover) and a right-aligned numeric or
--- integer slider widget supporting step snapping, logarithmic scaling, and
--- disabled state tooltips.
+-- Library component control_slider@2: Sternbild slider control row.
+-- Renders a left-aligned muted title of at most 35% width and a right-aligned
+-- numeric or integer slider widget supporting step snapping, logarithmic
+-- scaling, and disabled state tooltips.
 
 local SLIDER_LIMIT = 1e15
-local ELLIPSIS = utf8.char(8230)
 
 local standalone_value: number = 0.5
 
@@ -76,42 +74,6 @@ local function prop_bool(props: { [string]: any }?, key: string, fallback: boole
     return fallback
 end
 
-local function fit_with_ellipsis(text: string, max_width: number): string
-    if text == "" or max_width <= 0 then
-        return ""
-    end
-    if ui.text_width(text) <= max_width then
-        return text
-    end
-    if ui.text_width(ELLIPSIS) > max_width then
-        return ""
-    end
-    local cuts: { number } = {}
-    local n = #text
-    for i = 1, n - 1 do
-        local next_byte = string.byte(text, i + 1)
-        local cur_byte = string.byte(text, i)
-        if bit32.band(next_byte, 192) ~= 128 and cur_byte ~= 32 then
-            table.insert(cuts, i)
-        end
-    end
-    local lo = 0
-    local hi = #cuts
-    while lo < hi do
-        local mid = math.floor((lo + hi + 1) / 2)
-        local candidate = string.sub(text, 1, cuts[mid]) .. ELLIPSIS
-        if ui.text_width(candidate) <= max_width then
-            lo = mid
-        else
-            hi = mid - 1
-        end
-    end
-    if lo == 0 then
-        return ELLIPSIS
-    end
-    return string.sub(text, 1, cuts[lo]) .. ELLIPSIS
-end
-
 local function draw(ctx: UiContext): ()
     if ctx.width <= 1 or ctx.height <= 1 then
         return
@@ -151,17 +113,9 @@ local function draw(ctx: UiContext): ()
     local widget_x = pad + title_w
     local widget_w = math.max(1, ctx.width - pad - widget_x)
 
-    if title_w > 0 and title ~= "" then
-        local avail_title = math.max(0, title_w - pad)
-        local shown_title = fit_with_ellipsis(title, avail_title)
-        if shown_title ~= "" then
-            local title_y = y + (frame_h - line_h) * 0.5
-            ui.set_cursor_pos(pad, title_y)
-            ui.text_muted(shown_title)
-            if shown_title ~= title and ui.item_hovered(true) then
-                ui.tooltip(title)
-            end
-        end
+    if title ~= "" then
+        ui.set_cursor_pos(pad, y + (frame_h - line_h) * 0.5)
+        ui.text_muted(title, title_w - pad)
     end
 
     local fmt = if integer then "%.0f" else "%.4g"

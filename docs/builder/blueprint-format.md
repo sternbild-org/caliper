@@ -94,7 +94,7 @@ The `bind` string has one of these forms:
 - `state:<id>` is a [state variable](state-and-references.md).
 - `cursor` is the [time cursor](time-cursor.md#transport-control) of a `transport` control.
 
-Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@1`, `control_button@1`, and `control_transport@1`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
+Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
 | Kind | Targets | Options |
 |---|---|---|
