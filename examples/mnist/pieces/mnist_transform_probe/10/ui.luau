@@ -454,8 +454,8 @@ return {
             last_scan_model_step = -1
             last_latest = -1
         end
-        -- The run state none also shows while a connection to the same run comes back, thus it ends only the scan
-        -- that waits for a reply.
+        -- The run state none also shows after a new attachment to the same run, until its script sends its controls.
+        -- Thus it ends only the scan that waits for a reply.
         local run_state = ctx.run_state
         if run_state ~= last_run_state then
             if run_state == nil or run_state == "none" then
