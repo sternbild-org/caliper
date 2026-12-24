@@ -4,6 +4,7 @@
 #include "runtime/interface_engine/ui_vector.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <implot.h>
 #include <implot3d.h>
 
@@ -1066,5 +1067,13 @@ public:
 };
 
 bool imgui_mouse_dragged_before_release(const ImGuiIO& io, int button);
+
+// Marks a complete frame of another step than the step of a placed cursor, in the page and in a live panel.
+// `gate` has the sources of `input`, and `drawn_step` is the cursor step that the script of the frame read.
+// While a live run is followed the frame stays unmarked: a newer step that is still arriving is the normal
+// flow, and sources of mixed cadence would toggle a mark per step.
+void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const caliper::SourceGate& gate,
+                        std::optional<std::int64_t> drawn_step, const ImRect& content, const ImRect& clip,
+                        const UiLookColors& look, ImDrawList* dl);
 
 }  // namespace caliper_ui
