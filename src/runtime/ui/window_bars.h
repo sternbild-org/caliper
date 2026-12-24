@@ -94,8 +94,8 @@ struct PageBarInput {
     std::optional<BarContent> command_input;   // it takes the place of the title
     std::optional<BarContent> group;           // the builder's buttons
     std::vector<BarAction> actions;            // at the right. A narrow bar has them in one menu.
-    // Called after the draw of each control, while the control is the last item of ImGui. The hidden input driver reads
-    // the ID and the hover state of the item there.
+    // The hidden input driver of the app is the only user. It reads the ID and the hover state of the last item of ImGui,
+    // thus the bar calls this after the draw of each control.
     std::function<void(const std::string& name)> drawn = {};
 };
 
