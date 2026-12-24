@@ -420,6 +420,8 @@ The optional `frame.readout` holds what the run bar of the app window shows. It 
 
 The optional `frame.late` names each panel whose live source is behind the run. Each entry has the step that this source has in the same frame and `age_ms`, which is the time since that data arrived. The server writes the age when it answers, and time alone makes no new frame version. Thus the page adds only the time since the answer. A viewer token does not get this field.
 
+The optional `frame.app_evaluates` is `true` while the app window draws the panels of the instrument. The pieces of the app window then run the evaluations that the states of the instrument ask for, thus a control of the page that writes a state is of use. The field is absent while the app window shows Home, another file or the graph of Build, and for a viewer token.
+
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 
 The [page snapshot reference](../reference/mcp-commands.md#pagesnapshot) lists the arguments. A request reads the instrument of the app window or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.

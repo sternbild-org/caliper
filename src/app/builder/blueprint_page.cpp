@@ -1675,6 +1675,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
 }
 
 bool BlueprintPage::build_mode() const { return impl_->building(); }
+bool BlueprintPage::draws_panels() const { return !impl_->from_file && !(impl_->building() && impl_->builder->graph_mode()); }
 
 void BlueprintPage::set_build_mode(bool on) {
     if (impl_->builder && !impl_->from_file) impl_->builder->set_build_mode(on);
@@ -2014,6 +2015,7 @@ void BlueprintPage::enter(AppSession&) {}
 BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
+bool BlueprintPage::draws_panels() const { return false; }
 void BlueprintPage::set_build_mode(bool) {}
 bool BlueprintPage::drop_files(AppSession&, const std::vector<std::string>&, std::string* why) {
     if (why) *why = "the builder is not in this build";

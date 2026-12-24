@@ -309,6 +309,9 @@ public:
     // Build mode, for the open blueprint the page shows (not for an instrument's
     // file drawn from outside the workspace).
     bool build_mode() const;
+    // The page draws the panels of the open blueprint and sends the commands of their pieces. The graph of build mode
+    // draws no panel, and the page drops the commands of a file from outside the workspace.
+    bool draws_panels() const;
     void set_build_mode(bool on);
     // Files dropped on the window: build mode on, then data.import of the
     // paths from the ui origin through the builder pane, which selects the

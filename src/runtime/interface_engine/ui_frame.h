@@ -286,6 +286,8 @@ struct UiFrameInput {
     std::optional<std::int64_t> step;
     bool viewer_only = false;
     bool can_evaluate = true;
+    // This window cannot evaluate, and the app window evaluates for it (caliper_builder::PageFrame::app_evaluates).
+    bool app_evaluates = false;
     // The run state words of run.state, or none when no run is attached.
     std::optional<std::string> run_state;
     std::string run;

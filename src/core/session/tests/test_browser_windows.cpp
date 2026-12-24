@@ -324,6 +324,35 @@ TEST_CASE("browser window: a window of the person gets the step and the age of i
     CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).frame->late.empty());
 }
 
+TEST_CASE("page: the person learns whether the app window evaluates for the page") {
+    Browser b("browser-app-evaluates");
+    b.open("loss");
+    const auto page = [&](CommandOrigin origin = CommandOrigin::ui) {
+        return command_result_value(b.request(json::object(), origin)).at("frame");
+    };
+    CHECK_FALSE(page().contains("app_evaluates"));
+
+    // The app window draws the panels of its instrument. A page that waits learns it.
+    const PageSnapshot before = b.read(json::object());
+    const CommandResult held = b.request({{"follow", true}, {"known_frame", before.frame_version},
+                                          {"known_blueprint", before.blueprint_version}});
+    REQUIRE(held.deferred);
+    Error error;
+    CHECK_FALSE(held.deferred->try_write(error));
+    b.s->set_app_evaluates(true);
+    b.s->publish_frame();
+    REQUIRE(held.deferred->ready());
+    CHECK(page().at("app_evaluates") == true);
+    CHECK(b.read(json::object()).frame->app_evaluates);
+    CHECK_FALSE(page(CommandOrigin::viewer).contains("app_evaluates"));
+    // The app window evaluates for its own instrument only.
+    CHECK_FALSE(b.read({{"window", "w1"}, {"instrument", "scores"}}).frame->app_evaluates);
+
+    b.s->set_app_evaluates(false);   // Home
+    b.s->publish_frame();
+    CHECK_FALSE(page().contains("app_evaluates"));
+}
+
 TEST_CASE("browser window: two windows with one instrument share its state") {
     Browser b("browser-window-shared");
     b.read({{"window", "w1"}, {"instrument", "scores"}});

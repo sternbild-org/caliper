@@ -2193,6 +2193,8 @@ int prepare_draw(lua_State* state) {
     lua_setfield(state, -2, "viewer_only");
     lua_pushboolean(state, in.can_evaluate && !in.viewer_only);
     lua_setfield(state, -2, "can_evaluate");
+    lua_pushboolean(state, in.app_evaluates);
+    lua_setfield(state, -2, "app_evaluates");
     if (in.run_state.has_value()) {
         lua_pushlstring(state, in.run_state->data(), in.run_state->size());
     } else {

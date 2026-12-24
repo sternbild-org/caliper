@@ -485,6 +485,9 @@ public:
     // The panels of each shown instrument whose source is behind the run, by instrument ID and panel ID. The app gives
     // them before each publication (AliveHost::late_panels()).
     void set_late_panels(std::map<std::string, LatePanels> late);
+    // The app window draws the panels of its instrument, thus its pieces can evaluate (PageFrame::app_evaluates). The app
+    // gives it before each publication. It is false on Home and while Build shows the graph.
+    void set_app_evaluates(bool evaluates);
     // What the bars of the app window say about the project. The frame loop of the app gives it before each publication,
     // and the snapshot gives it to each window of the person.
     void set_page_project(PageProject project);

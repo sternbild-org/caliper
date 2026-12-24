@@ -155,6 +155,7 @@ json frame_json(const PageFrame& f, PageAudience audience) {
             const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - late.arrived);
             o["late"][panel] = {{"step", late.step}, {"age_ms", std::max<std::int64_t>(0, age.count())}};
         }
+    if (audience == PageAudience::person && f.app_evaluates) o["app_evaluates"] = true;
     if (f.page_step) o["page_step"] = *f.page_step;
     else if (f.page_live) o["page_step"] = nullptr;
     return o;
@@ -326,6 +327,7 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             f->late[panel].arrived = std::chrono::steady_clock::now() - std::chrono::milliseconds(age);
         }
     }
+    if (o.contains("app_evaluates") && !r.boolean(o, "app_evaluates", path, &f->app_evaluates)) return false;
     const json* scenes = r.object(o, "program_entities", path);
     if (!scenes) return false;
     for (const auto& [scene, paths] : scenes->items()) {
@@ -537,9 +539,9 @@ json tabs_json(const std::vector<PageTab>& tabs) {
         if (!tab.opens()) o["refusal"] = tab.refusal;
         if (tab.original) o["original"] = true;
         if (tab.unsaved) o["unsaved"] = true;
+        if (tab.unread) o["unread"] = true;
         if (!tab.loss.empty()) o["loss"] = tab.loss;
         out.push_back(std::move(o));
-        if (tab.unread) o["unread"] = true;
     }
     return out;
 }
@@ -555,9 +557,9 @@ bool tabs_from(Reader& r, const json& value, const std::string& path, std::vecto
         if ((x.contains("refusal") && !r.str(x, "refusal", tp, &tab.refusal)) ||
             (x.contains("original") && !r.boolean(x, "original", tp, &tab.original)) ||
             (x.contains("unsaved") && !r.boolean(x, "unsaved", tp, &tab.unsaved)) ||
+            (x.contains("unread") && !r.boolean(x, "unread", tp, &tab.unread)) ||
             (x.contains("loss") && !r.str(x, "loss", tp, &tab.loss)))
             return false;
-            (x.contains("unread") && !r.boolean(x, "unread", tp, &tab.unread)) ||
         out->push_back(std::move(tab));
     }
     return true;

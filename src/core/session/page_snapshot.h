@@ -27,7 +27,7 @@
 //               "kept_values": [{"source", "step", "tensor"}], "run_state": state | null,
 //               "progress": progress | null, "load": {"state", "shaders": [done, total] | null},
 //               "notices": {panel: {"command", "code", "message", "where"}},
-//               "late"?: {panel: {"step", "age_ms"}},
+//               "late"?: {panel: {"step", "age_ms"}}, "app_evaluates"?: true,
 //               "program_entities": {scene: {path: own path}}}}
 //
 // Everything here is written field by field and read back to the same values, except the time in "late", which a reader
@@ -143,6 +143,10 @@ struct PageFrame {
     // the answer, because the two machines have their own clocks, and a reader counts on from there. Only the person's
     // windows get it.
     LatePanels late;
+    // The app window draws the panels of this instrument, thus its pieces run the evaluations that the states of the
+    // instrument ask for. The controls of a page that only write a state are of use then. Only the person's windows get
+    // it, because a viewer writes no state of the session.
+    bool app_evaluates = false;
     ProgramEntities program_entities;    // the entities that a live scene panel hides or gives another path
 };
 

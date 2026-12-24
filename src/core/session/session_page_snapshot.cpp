@@ -510,6 +510,11 @@ void Session::set_late_panels(std::map<std::string, LatePanels> late) {
     impl_->late_panels = std::move(late);
 }
 
+void Session::set_app_evaluates(bool evaluates) {
+    impl_->queue->check_sequence();
+    impl_->app_evaluates = evaluates;
+}
+
 void Session::set_page_project(PageProject project) {
     impl_->queue->check_sequence();
     if (impl_->page_project && *impl_->page_project == project) return;
@@ -740,6 +745,8 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.i64(at.step);
         m.i64(at.arrived.time_since_epoch().count());
     }
+    const bool evaluates = app_evaluates && state && state == window.get();
+    m.u64(evaluates);
     ProgramEntities program_entities;
     if (state) program_entities = programs_in_script(shown.instrument, d->id).entities;
     for (const auto& [scene, paths] : program_entities)
@@ -852,6 +859,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.load_shaders = load_shaders;
         f.notices = std::move(notices);
         f.late = std::move(late);
+        f.app_evaluates = evaluates;
         f.program_entities = std::move(program_entities);
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));

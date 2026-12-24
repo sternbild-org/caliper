@@ -295,6 +295,7 @@ struct Session::Impl {
     std::shared_ptr<const PageProject> page_project;   // what set_page_project() gave, on the session sequence
     std::string page_tabs_version;
     std::map<std::string, LatePanels> late_panels;     // what set_late_panels() gave, on the session sequence
+    bool app_evaluates = false;                        // what set_app_evaluates() gave, on the session sequence
     SessionOptions options;
     std::unique_ptr<caliper_workspace::WorkspaceLock> checkpoint_owner;
     std::unique_ptr<LoaderStore> store;

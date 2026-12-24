@@ -4741,6 +4741,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states(),
             instruments.window_cursor());
         input.can_evaluate = ui_states_->can_evaluate;
+        const auto* frame = displayed_frame();
+        input.app_evaluates = !input.can_evaluate && frame && frame->app_evaluates;
         input.run_state = ui_states_->run_state;
         input.run = displayed_run;
         input.held_mark_in_chrome = title_strip;
