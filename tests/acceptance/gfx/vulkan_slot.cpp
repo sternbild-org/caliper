@@ -93,8 +93,8 @@ void check_import_failure(caliper_gfx::VulkanDevice& device, std::unique_ptr<Vul
             "failed import exposed a frame or lost its error");
 }
 
-// Use the per-device table as in test_producer_vulkan.cpp. Report loss
-// *after* the actual queue accepts the work. The renderer must still drain it.
+// Use the per-device table. Report loss *after* the actual queue accepts the
+// work. The renderer must still drain it.
 void check_submit_loss(caliper_gfx::VulkanDevice& device, std::unique_ptr<VulkanSlotFrame> frame) {
     static const auto submit = device.vk.vkQueueSubmit;
     static const auto wait = device.vk.vkDeviceWaitIdle;

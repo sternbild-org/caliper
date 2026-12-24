@@ -67,6 +67,8 @@ A local Python session uses shared snapshot slots when the CUDA device supports 
 
 The producer uses `copy_` and `aminmax` to write the snapshot and its range on the calling thread's CUDA stream. The publisher polls a `torch.cuda.Event` on that stream and publishes the slot after completion. A CPU reader in another process can then read the shared bytes. An unsupported CUDA device skips the local snapshot. If a network route is active, it uses its own host snapshot plan.
 
+A [GPU program](../agents/gpu-programs.md#linux-cuda-inputs) of a Linux script reads each CUDA input at its own address, with no copy and no special allocation. Its outputs are in host memory that the script registers with CUDA.
+
 A local CUDA series uses the CPU path. Caliper detaches the CUDA value, copies it to the CPU, converts it to float32 when necessary, and appends it to the single shared slot. A later append can update that slot before the next publish. The snapshot claims protect separate slots, and the series format has no claim that protects a later append. A Metal series can append on MPS.
 
 ## Data Crossings per Path

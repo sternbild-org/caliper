@@ -353,30 +353,6 @@ def stamp_robust_draws(draws: torch.Tensor, step: int) -> torch.Tensor:
     return torch.cat((draws, steps), dim=1)
 
 
-def _stream_probe_copies(tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor] | None:
-    """Give the desktop programs persistent, importable storage for their inputs."""
-    from caliper import _programs
-
-    buffers = {}
-    try:
-        if not hasattr(_programs._producer_module(), "stream_empty"):
-            print("Caliper's producer does not support registered probe storage.", file=sys.stderr, flush=True)
-            return None
-        for name, value in tensors.items():
-            buffers[name] = _programs._stream_empty(value.shape, dtype=value.dtype, device=value.device)
-            buffers[name].copy_(value)
-    except BaseException as exc:
-        buffers.clear()
-        _programs._collect_stream()
-        if not isinstance(exc, _programs._Refused):
-            raise
-        if exc.error["code"] != _programs.PROGRAM_UNAVAILABLE:
-            raise RuntimeError(f"Caliper could not allocate registered probe storage. {exc}") from exc
-        print(f"Caliper registered probe storage is unavailable. {exc}", file=sys.stderr, flush=True)
-        return None
-    return buffers
-
-
 def train(
     model: nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -397,7 +373,6 @@ def train(
     probe_series: bool = False,
     lr_factor=None,
     seed: int = 1,
-    _probe_buffers: dict[str, torch.Tensor] | None = None,
 ) -> dict[str, float | int]:
     """Run the MNIST training loop and publish live Caliper views."""
     from caliper._publish import publish as publish_tensor
@@ -441,11 +416,7 @@ def train(
     h_fc1 = model.fc1.register_forward_hook(save_hidden)
 
     def publish_probe_tensor(name: str, value: torch.Tensor) -> None:
-        if _probe_buffers is None:
-            value = value.to(probe_x.device).contiguous()
-        else:
-            value = _probe_buffers[name].copy_(value)
-        publish_tensor(name, value)
+        publish_tensor(name, value.to(probe_x.device).contiguous())
 
     def publish_robustness(logits: torch.Tensor) -> None:
         model_step = initial_step + step
@@ -649,16 +620,10 @@ def main(argv: list[str] | None = None) -> int:
         "probe.labels": probe_labels,
         "probe.logits": probe_logits,
     }
-    probe_buffers = None
     startup_versions = {}
     previous_server = caliper._server
     try:
-        # The model runner starts a managed run in the default mode none, and the demo uses the mode app. Both
-        # modes train on this thread, which owns the registered storage that the app's programs import.
-        if _device.of(device).capabilities.registered_storage and args.mode in ("none", "app") and managed is not None:
-            # The offered Class Separation logits keep their initial values until the first subscriber.
-            probe_buffers = _stream_probe_copies(publications)
-        _publish_many(probe_buffers if probe_buffers is not None else publications, versions=startup_versions)
+        _publish_many(publications, versions=startup_versions)
         # Limit the number of offered digits without pooling across their identities.
         pixels = probe_images[:LIMIT_MAX_EXTENT].flatten(1)
         caliper.offer(_CLASS_PROBE_IMAGES_VIEW, pixels, dims=("digit", "pixel"),
@@ -680,11 +645,6 @@ def main(argv: list[str] | None = None) -> int:
         if managed is not None and server is not None and server is not previous_server:
             server.close()
         _remove_versions(startup_versions)
-        if probe_buffers is not None:
-            from caliper import _programs
-
-            probe_buffers.clear()
-            _programs._collect_stream()
         raise
     # --8<-- [end:setup]
     _load_stages.end_device_warmup(_warmup)
@@ -699,7 +659,6 @@ def main(argv: list[str] | None = None) -> int:
         probe_series=args.probe_series,
         lr_factor=lambda: watch._run.factor if watch._run is not None else 1.0,
         seed=args.seed,
-        _probe_buffers=probe_buffers,
     )
 
     try:
@@ -751,8 +710,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         caliper.finish()
     finally:
-        if probe_buffers is not None:
-            probe_buffers.clear()
         watch.remove()
         caliper.close()
     return 0

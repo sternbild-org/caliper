@@ -64,7 +64,7 @@ typedef struct caliper_producer caliper_producer;
 typedef enum caliper_producer_status {
     CALIPER_PRODUCER_OK = 0,
     CALIPER_PRODUCER_ARGUMENT = 1,        /* a NULL pointer, a bad size, an unknown handle          */
-    CALIPER_PRODUCER_UNSUPPORTED = 2,     /* no Metal or Vulkan device, or no WGSL compiler          */
+    CALIPER_PRODUCER_UNSUPPORTED = 2,     /* no Metal or CUDA device, or no compiler for it          */
     CALIPER_PRODUCER_REFUSED = 3,         /* a sandbox check or the compiler refused the program     */
     CALIPER_PRODUCER_IMPORT_REFUSED = 4,  /* another device, not contiguous, or a short buffer       */
     CALIPER_PRODUCER_OVER_BUDGET = 5,     /* the outputs and bound tensors are above memory_bytes    */
@@ -236,7 +236,8 @@ caliper_producer_status caliper_producer_compile(caliper_producer* runtime, cons
 
 /* Checks and translates a program's WGSL and compiles its MSL and compute
  * pipeline for `device` (an id<MTLDevice>, NULL for the system's default
- * device) ahead of caliper_producer_compile(), without a runtime. A later
+ * device) ahead of caliper_producer_compile(), without a runtime. On Linux,
+ * prepare() of producer_linux.h compiles the CUDA kernel in the same way. A later
  * caliper_producer_compile() of the same source and entry on that device takes
  * the compiled library and pipeline, thus its compile takes the time of the
  * checks and the binder only. It uses no runtime, thus another thread may call
@@ -260,8 +261,8 @@ caliper_producer_status caliper_producer_rebind(caliper_producer* runtime, uint3
  * command buffer the driver ends with an error is a failed pass (pass.failed, the
  * status's last_failure); the program runs again at its next pass. An error that
  * lost the device (Metal: access revoked or device removed) stops every program
- * and returns CALIPER_PRODUCER_DEVICE_LOST; a new runtime can run them again. The
- * pass itself cannot be stopped, and Caliper has no clock of its own for it: a
+ * and returns CALIPER_PRODUCER_DEVICE_LOST; a new runtime can run them again.
+ * After a CUDA fault, only a new process can run them. The pass itself cannot be stopped, and Caliper has no clock of its own for it: a
  * long pass holds the caller until the GPU ends it, as the framework's own work
  * on a hung GPU does. */
 caliper_producer_status caliper_producer_run(caliper_producer* runtime, const uint32_t* programs, size_t count,

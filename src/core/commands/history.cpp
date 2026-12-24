@@ -87,10 +87,7 @@ void CommandHistory::edit_stacks() {
 
 void CommandHistory::begin_command(const CommandInvocation& inv) {
     if (turn_open_ && !turn_open_->load()) seal();
-    if (active_turn_.empty()) return;
-    const bool person = inv.origin == CommandOrigin::api || inv.origin == CommandOrigin::ui ||
-                        inv.origin == CommandOrigin::builder;
-    if (!inv.group.empty() || (person && !inv.view_refresh && turn_origin_ == CommandOrigin::mcp)) seal();
+    if (!active_turn_.empty() && !inv.group.empty()) seal();
 }
 
 void CommandHistory::group_edit(CommandInvocation& inv) {
@@ -102,15 +99,15 @@ void CommandHistory::group_edit(CommandInvocation& inv) {
     // An explicit label on the shared MCP token identifies only this request.
     if (!inv.group.empty() && inv.origin == CommandOrigin::mcp && !inv.turn_open)
         inv.turn_open = std::make_shared<std::atomic<bool>>(true);
-    if (!inv.group.empty() || inv.agent_turn.empty()) {
+    if (!inv.group.empty()) {
         if (!active_turn_.empty()) seal();
         return;
     }
+    if (inv.agent_turn.empty()) return;  // record() ends the open turn when this command has a step.
     if (inv.agent_turn != active_turn_) {
         seal();  // An explicit group can have the same public label.
         active_turn_ = inv.agent_turn;
         turn_open_ = inv.turn_open;
-        turn_origin_ = inv.origin;
         ++turn_group_;
     }
     inv.group = "turn-" + std::to_string(turn_group_);
@@ -121,6 +118,9 @@ void CommandHistory::record(HistoryRecord rec, std::string at) {
     stacks_->redo.clear();
     rec.cost = record_cost(rec);
     const CommandInvocation& inv = rec.invocation;
+    // This step stands between two edits of the turn, and Undo takes the steps back in their order. A command without a
+    // step stands between nothing, thus it ends no turn.
+    if (inv.agent_turn.empty() && !active_turn_.empty()) seal();
     if (!stacks_->undo.empty() && !sealed_) {
         HistoryStep& top = stacks_->undo.back();
         const HistoryRecord& last = top.records.back();

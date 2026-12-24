@@ -161,6 +161,8 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
         due = ([p for p in live if p.last_attempt != step] if capture else
                [p for p in live if (is_pass and budget and _mod._every_ok(p, step)) or
                 (p.last_attempt is None and (p.state == "compiled" or _inference_work(p, ())))])
+        if due and _mod._torch_adapter().recording():
+            due = []                                 # CUDA refuses the work of a pass until the graph is complete
         links = [(ctl, ln) for ctl in _mod._controls_ports() for ln in _mod._resource_links(ctl)] if inference else []
         if inference:
             due = [p for p in due if p.kind != "piece" or _inference_work(p, links, ready=True)]
@@ -432,6 +434,9 @@ class PausedPrograms:
                         self.delivered.setdefault(p, set())
             due = {p for p in live if self._due(p)}
         self.delivered = {p: links for p, links in self.delivered.items() if p in self.ran}
+        if due and _mod._torch_adapter().recording():
+            self.tried.update(due)                   # the held state does not wait for the graph
+            return
         if due and not controls.wait_paused_fence(_mod._torch_adapter().framework_fence()):
             return
 

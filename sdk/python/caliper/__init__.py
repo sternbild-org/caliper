@@ -1639,7 +1639,23 @@ def _exit() -> None:
     server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
     if server is not None:
         server._exiting = True
-    close()
+    # Python runs a signal handler only after a native call returns (documentation of the module
+    # signal, "Execution of Python signal handlers"). Thus Ctrl-C does not end a compile on this
+    # thread, and here it does not end the wait for the compile on the program thread. Without that
+    # wait the process can abort (ProgramsPort.close).
+    interrupt = None
+    while True:
+        try:
+            try:
+                close()
+            finally:
+                if server is not None:
+                    server.abort()     # Ctrl-C can interrupt an earlier close
+            break
+        except KeyboardInterrupt as e:
+            interrupt = e
+    if interrupt is not None:
+        raise interrupt                # Python reports it and keeps the status of the script
 
 
 atexit.register(_exit)
