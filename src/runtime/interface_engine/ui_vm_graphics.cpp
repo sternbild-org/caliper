@@ -2235,7 +2235,6 @@ void open_canvas_tracking(UiVm::Impl* self, std::string_view id, bool explicit_s
 }
 
 void check_canvas_backend_ok(lua_State* state, bool ok, const std::string& err, const char* fallback) {
-    auto* self = UiVm::Impl::from_state(state);
     if (!ok)
         luaL_error(state, "%s", err.empty() ? fallback : err.c_str());
 }

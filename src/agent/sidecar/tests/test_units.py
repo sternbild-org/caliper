@@ -168,11 +168,18 @@ def test_every_command_of_the_real_table_becomes_a_tool_strict_within_the_limits
     assert "blueprint.new" not in previewable and "catalog.list" not in previewable
 
 
-def test_names_are_reversible_and_kinds_follow_the_flags():
+def test_tool_names_are_reversible():
     assert tool_name("blueprint.set_text") == "blueprint_set_text"
     assert command_name("blueprint_set_text") == "blueprint.set_text"
+
+
+def test_only_commands_with_the_read_effect_have_the_acp_read_kind():
     tools = {t.name: t for t in derive_tools(load_command_table(COMMAND_TABLE))}
-    assert acp_tool_kind(tools["catalog_list"].command) == "read"
+    change = tools["state_set"].command
+    assert change.effect == "change" and not change.mutates
+    assert acp_tool_kind(change) == "edit"
+    for tool in tools.values():
+        assert (acp_tool_kind(tool.command) == "read") == (tool.command.effect == "read"), tool.name
     assert acp_tool_kind(tools["panel_remove"].command) == "delete"
     assert acp_tool_kind(tools["loader_run"].command) == "execute"
     assert acp_tool_kind(tools["panel_create"].command) == "edit"

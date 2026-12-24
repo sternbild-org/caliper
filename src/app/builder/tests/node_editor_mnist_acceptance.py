@@ -35,7 +35,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import time
 import tomllib
 import zlib
 from pathlib import Path
@@ -43,9 +42,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
 from approval import command_answer
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
+from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -205,6 +205,7 @@ class McpClient:
             stderr=subprocess.DEVNULL, text=True, env=env,
         )
         self.n = 0
+        self.last_answer = None   # the newest tool and its answer
 
     def request(self, method: str, params: dict) -> dict:
         self.n += 1
@@ -224,7 +225,8 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"])
+        return self.last_answer[1]
 
     def close(self) -> None:
         for stream in (self.p.stdin, self.p.stdout):
@@ -235,12 +237,14 @@ class McpClient:
                     pass
 
 
-class AgentSession:
-    def __init__(self, mcp: McpClient, approvals: Path, transcript):
-        self.mcp = mcp
+class AgentSession(AppWaits):
+    failure = Fail
+    pace_s = 0.25
+
+    def __init__(self, mcp: McpClient, approvals: Path, transcript, process: subprocess.Popen, app_log: AppLog):
+        super().__init__(mcp, process, app_log)
         self.approvals = approvals
         self.transcript = transcript
-        self.cursor = 0
 
     def call_raw(self, tool: str, args: dict | None = None, *, allow_error: bool = False) -> dict:
         args = args or {}
@@ -260,22 +264,8 @@ class AgentSession:
         r = self.call_raw(tool, args, allow_error=allow_error)
         return r.get("structuredContent", {}) if not r.get("isError") else r
 
-    def pace(self, seconds: float = 0.25) -> None:
-        b = self.call("events_wait", {"cursor": self.cursor, "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
-
-    def until(self, what: str, pred, limit: float = 90.0):
-        end = time.monotonic() + limit
-        while True:
-            val = pred()
-            if val:
-                return val
-            if time.monotonic() > end:
-                raise Fail(f"{what}: timed out after {limit:.0f} s")
-            self.pace(0.25)
-
-    def runs(self) -> dict[str, dict]:
-        return {r["id"]: r for r in self.call("run_list", {}).get("runs", [])}
+    def read(self, tool: str, args: dict) -> dict:
+        return self.call(tool, args)
 
 
 def panel_y_bindings(bp_toml: str, panel_id: str) -> list[str]:
@@ -351,7 +341,7 @@ def drive(args) -> dict:
     pids: set[int] = set()
     run_id: str | None = None
     transcript = None
-    alog_fh = None
+    app_log: AppLog | None = None
     try:
         (work / "data").mkdir(parents=True)
         work_created = True
@@ -369,7 +359,6 @@ def drive(args) -> dict:
 
         approvals = work / "approvals.txt"
         approvals.write_text("", encoding="utf-8")
-        app_log = work / "app.log"
 
         gate_enter_graph = work / "gate-enter-graph"
         gate_connect = work / "gate-connect"
@@ -435,29 +424,18 @@ def drive(args) -> dict:
         })
 
         transcript = open(work / "transcript.jsonl", "w", encoding="utf-8")
-        alog_fh = open(app_log, "w", encoding="utf-8")
         app = subprocess.Popen(
             [app_exe, "--hidden", "--api", "--api-port", "0"],
-            env=app_env, stdout=alog_fh, stderr=subprocess.STDOUT, text=True,
+            env=app_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         procs.append(app)
 
-        api_file = work / "data" / "api.json"
-        deadline = time.monotonic() + 90.0
-        while not api_file.exists():
-            if app.poll() is not None:
-                alog_fh.flush()
-                log_txt = app_log.read_text(errors="replace")
-                raise Fail(f"caliper exited early ({app.returncode}):\n{log_txt[-1500:]}")
-            if time.monotonic() > deadline:
-                raise Fail("caliper wrote no api.json within 90 s")
-            time.sleep(0.05)
-
-        check_renderer(app_log.read_text(errors="replace"), Fail)
+        app_log = AppLog(app, work)
+        api_file = app_log.wait_for_api(Fail)
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        s = AgentSession(mcp, approvals, transcript)
+        s = AgentSession(mcp, approvals, transcript, app, app_log)
 
         # 1. Create and open a writable saved user copy of class_separation with a live series panel.
         s.call("instrument_copy", {"from": "class_separation", "id": copy_id})
@@ -495,12 +473,12 @@ def drive(args) -> dict:
                 "--data-dir", str(data_dir),
             ],
         })
-        run_id = started["run"]["id"]
+        s.run = run_id = started["run"]["id"]
         pids.update(pids_of(ws / "mnist.py"))
         s.until(
             f"MNIST {device.upper()} run attached",
             lambda: (lambda r: r and r["state"] == "running" and r.get("attached"))(s.runs().get(run_id)),
-            90.0,
+            trains=True,
         )
         pids.update(pids_of(ws / "mnist.py"))
 
@@ -518,7 +496,7 @@ def drive(args) -> dict:
                 return None
             return latest
 
-        initial_step = s.until("live MNIST views and steps >= 3", live_streams_and_steps_ready, 120.0)
+        initial_step = s.until("live MNIST views and steps >= 3", live_streams_and_steps_ready, trains=True)
 
         def trail_enabled():
             states = s.call("state_get", {"ids": ["show_trail"]}).get("states", [])
@@ -531,16 +509,11 @@ def drive(args) -> dict:
         check_ui_panel_ready(s, "class_projection")
         plot_without_trail = projection_plot(s)
         gate_enter_graph.touch()
-        s.until("inline Trail is on", lambda: trail_enabled() is True, 30.0)
+        s.until("inline Trail is on", lambda: trail_enabled() is True)
         if projection_plot(s) == plot_without_trail:
             raise Fail("Enabling Trail did not change the projection plot")
         gate_connect.touch()
-        s.until("Node Editor live pin drag, Trail press, and capture finished",
-                lambda: gate_wired_done.exists() or app.poll() is not None,
-                args.limit_s)
-        if not gate_wired_done.exists():
-            alog_fh.flush()
-            raise Fail(f"caliper exited during the Node Editor edit:\n{app_log.read_text(errors='replace')[-2000:]}")
+        s.until("Node Editor live pin drag, Trail press, and capture finished", gate_wired_done.is_file)
 
         # Verify blueprint_get shows the newly wired accuracy_history!
         bp_wired = s.call("blueprint_get", {}).get("text", "")
@@ -551,7 +524,7 @@ def drive(args) -> dict:
         if trail_enabled() is not True:
             raise Fail("Class Separation lost the Trail state after rewiring")
         gate_clear_trail.touch()
-        s.until("inline Trail is off", lambda: trail_enabled() is False, 30.0)
+        s.until("inline Trail is off", lambda: trail_enabled() is False)
         if projection_plot(s) != plot_without_trail:
             raise Fail("Disabling Trail did not restore the projection plot")
         s.call("cursor_set", {"live": True})
@@ -575,16 +548,13 @@ def drive(args) -> dict:
                 return None
             return by_bind
 
-        wired_lines = s.until("live_curve hot-reloaded and advances both MNIST streams", advancing_dual_lines, 90.0)
+        wired_lines = s.until("live_curve hot-reloaded and advances both MNIST streams", advancing_dual_lines, trains=True)
         check_ui_panel_ready(s, "class_projection")
         check_ui_panel_ready(s, "digit_inspector")
 
         # 4. Trigger Undo (Cmd+Z) and verify the wire reverts live!
         gate_undo.touch()
-        s.until("Node Editor Undo completed", lambda: gate_undone.exists() or app.poll() is not None, 60.0)
-        if not gate_undone.exists():
-            alog_fh.flush()
-            raise Fail(f"caliper exited during Undo:\n{app_log.read_text(errors='replace')[-2000:]}")
+        s.until("Node Editor Undo completed", gate_undone.is_file)
         y_undone = panel_y_bindings(s.call("blueprint_get", {}).get("text", ""), "live_curve")
         if y_undone != ["loss_history"]:
             raise Fail(f"expected Undo to revert live_curve.bind.y to ['loss_history'], got: {y_undone}")
@@ -594,15 +564,11 @@ def drive(args) -> dict:
                 ln.get("binding")
                 for ln in ((s.call("panel_data", {"panel": "live_curve"}).get("data") or {}).get("lines") or [])
             ] == ["loss_history"],
-            30.0,
         )
 
         # 5. Redo the edit and press Save. Verify the disk round trip.
         gate_redo.touch()
-        s.until("Node Editor Redo and Save completed", lambda: gate_saved.exists() or app.poll() is not None, 60.0)
-        if not gate_saved.exists():
-            alog_fh.flush()
-            raise Fail(f"caliper exited during Redo/Save:\n{app_log.read_text(errors='replace')[-2000:]}")
+        s.until("Node Editor Redo and Save completed", gate_saved.is_file)
         y_redone = panel_y_bindings(s.call("blueprint_get", {}).get("text", ""), "live_curve")
         if y_redone != ["loss_history", "accuracy_history"]:
             raise Fail(f"expected Redo to restore accuracy_history wire, got: {y_redone}")
@@ -619,7 +585,7 @@ def drive(args) -> dict:
                 return None
             return txt if y == ["loss_history", "accuracy_history"] else None
 
-        disk_toml = s.until("saved .blueprint.toml written to disk with rewired live_curve", saved_on_disk, 30.0)
+        disk_toml = s.until("saved .blueprint.toml written to disk with rewired live_curve", saved_on_disk)
         parsed = tomllib.loads(disk_toml)
         if parsed.get("caliper_blueprint") != 4:
             raise Fail(f"unexpected blueprint version on disk: {parsed.get('caliper_blueprint')}")
@@ -652,17 +618,13 @@ def drive(args) -> dict:
         # 7. Stop MNIST cleanly and exit app.
         if run_id is not None:
             s.call("run_stop", {"run": run_id}, allow_error=True)
-            s.until(
-                "MNIST run stopped",
-                lambda: (s.runs().get(run_id) or {}).get("state") in ("stopped", "exited", None),
-                30.0,
-            )
+            s.until_exited(run_id)
             run_id = None
 
         gate_quit.touch()
-        app.wait(timeout=30)
-        alog_fh.flush()
-        log_txt = app_log.read_text(errors="replace")
+        app.wait()
+        app_log.reader.join()
+        log_txt = app_log.path.read_text(errors="replace")
         if "[imgui-error]" in log_txt:
             raise Fail("app log reported Dear ImGui error during live Node Editor session")
         if app.returncode != 0:
@@ -699,16 +661,13 @@ def drive(args) -> dict:
                 transcript.close()
             except Exception:
                 pass
-        if alog_fh is not None:
-            try:
-                alog_fh.close()
-            except Exception:
-                pass
         try:
             pids.update(pids_of(ws / "mnist.py"))
         except Exception:
             pass
         end_processes(*filter(alive, pids))
+        if app_log is not None:
+            app_log.reader.join()
         if work_created and not args.keep_work and work.exists():
             try:
                 shutil.rmtree(work)
@@ -725,7 +684,6 @@ def main() -> int:
     parser.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     parser.add_argument("--work", default=str(ROOT / "build" / "node-editor-mnist-work"))
     parser.add_argument("--keep-work", action="store_true", help="keep temporary work directory after the run")
-    parser.add_argument("--limit-s", type=float, default=240.0)
     parser.add_argument("--ctest", action="store_true")
     args = parser.parse_args()
 

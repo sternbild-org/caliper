@@ -48,7 +48,7 @@ class ReachTests(unittest.TestCase):
     def test_an_unselected_registration_fails_even_when_another_suite_passes(self, _tracked):
         with tempfile.TemporaryDirectory() as temp:
             data = dict(tests={"runs": [], "lost": ["nightly"]}, results={"runs": "passed"}, scripts={}, native={})
-            for job in ("macos", "linux", "windows"):
+            for job in check_reach.JOBS.values():
                 (Path(temp) / f"{job}.json").write_text(json.dumps(data))
             with self.assertRaisesRegex(SystemExit, "lost"):
                 check_reach.report(Path(temp))

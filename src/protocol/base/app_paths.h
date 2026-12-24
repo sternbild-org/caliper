@@ -84,12 +84,13 @@ std::string default_workspace_dir();
 // (Contents/MacOS -> Contents/Resources), "" otherwise.
 std::string bundle_resources_dir();
 
-// The folder holding shipped built-in demos (each in <sub >/demo.toml):
-// Contents/Resources/examples inside a macOS .app bundle when present;
-// outside a bundle, walks up at most three parent directories from
-// executable_dir() looking for examples/ containing at least one <sub >/demo.toml.
-// Returns "" when none is found.
+// In a bundle, use Contents/Resources/examples. Outside a bundle, start
+// the search at executable_dir(). Return an empty string if neither exists.
 std::string shipped_examples_dir();
+
+// Search start_dir and up to three parent folders for examples/<demo>/demo.toml.
+// Return the examples folder or an empty string if the search fails.
+std::string find_examples_dir(const std::string& start_dir);
 
 // The root folder where built-in demos materialize their writable workspaces:
 // demos/ under the app-data folder (so CALIPER_DATA_DIR moves it too, matching

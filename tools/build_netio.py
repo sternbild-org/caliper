@@ -7,8 +7,7 @@ On Linux the probe also uses the device adapters. The script copies the module
 into sdk/python/caliper/ and into the installed caliper package, if present.
 Run it with the Python of the training script:
 
-    .venv/bin/python tools/build_netio.py            # Release
-    .venv/bin/python tools/build_netio.py --asan     # AddressSanitizer, plus the caliper_net tests
+    .venv/bin/python tools/build_netio.py
 
 Run the script again after you reinstall the wheel.
 On macOS the module is built for macOS 14 (Sonoma) or later, as
@@ -42,15 +41,12 @@ def installed_package() -> str | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--asan", action="store_true", help="build with AddressSanitizer")
-    ap.add_argument("--build-dir", default=None, help="default: build/netio (or build/netio-asan)")
+    ap.add_argument("--build-dir", default=os.path.join(ROOT, "build", "netio"), help="default: build/netio")
     args = ap.parse_args()
-    build = args.build_dir or os.path.join(ROOT, "build", "netio-asan" if args.asan else "netio")
+    build = args.build_dir
     gen = ["-G", "Ninja"] if shutil.which("ninja") else []
     cfg = ["cmake", "-S", os.path.join(ROOT, "sdk", "python", "netio"), "-B", build, *gen,
-           f"-DPython_EXECUTABLE={sys.executable}",
-           f"-DCMAKE_BUILD_TYPE={'Debug' if args.asan else 'Release'}",
-           f"-DNETIO_ASAN={'ON' if args.asan else 'OFF'}"]
+           f"-DPython_EXECUTABLE={sys.executable}", "-DCMAKE_BUILD_TYPE=Release"]
     subprocess.run(cfg, check=True)
     subprocess.run(["cmake", "--build", build], check=True)
     built = glob.glob(os.path.join(build, "out", "_netio*"))

@@ -22,23 +22,17 @@ from __future__ import annotations
 import math
 import os
 import shutil
-import subprocess
 import tempfile
 import threading
 
 import numpy as np
-import pytest
-from _platform import has_viewer
 
 import caliper
 from caliper import _scene
 from process_end import end_processes
-from test_scene_app import AppLog
+from test_scene_app import AppLog, needs_app
 
-EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
-pytestmark = pytest.mark.skipif(not has_viewer or not EXE or not os.path.exists(EXE),
-                                reason="needs the Caliper app (CALIPER_TEST_CALIPER_EXE) on macOS")
-
+pytestmark = needs_app
 RADIUS = 0.12
 UI = ("hover world 0.5 0.5; wait 10; pick world 0.5 0.5; wait 10; "
       "rect world 0.45 0.45 0.55 0.55; wait 10; wait 400")
@@ -52,9 +46,7 @@ class App(AppLog):
                    CALIPER_USER_INSTRUMENTS_DIR=os.path.join(data, "user"), CALIPER_TEST_UI=ui)
         os.makedirs(env["CALIPER_DATA_DIR"])
         os.makedirs(env["CALIPER_USER_INSTRUMENTS_DIR"])
-        self.p = subprocess.Popen([EXE, "--hidden", "--url", url], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        self.read_output(events)
+        self.start(url, env, progress=events)
 
     def close(self):
         end_processes(self.p)
@@ -83,10 +75,6 @@ def test_picks_hovers_and_selections_in_the_apps_scene_view_reach_the_script(mon
                     events.notify_all()
 
         app = App(s.stream_url, tmp, UI, events)
-        renderer = app.wait_for(lambda l: l.startswith("[renderer] "))
-        if renderer is None or "metal" not in renderer:
-            pytest.skip(f"the app has no Metal renderer here ({renderer})")
-
         # A closed app cannot send another event.
         expected = {"hover", "pick", "select"}
         with events:

@@ -1,4 +1,4 @@
-// The frame thread calls the host backend with the options of each draw.
+// The frame thread or the live piece worker calls the host backend for each draw.
 // The host owns the resources and reports failures to the caller.
 #pragma once
 
