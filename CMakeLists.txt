@@ -396,6 +396,9 @@ elseif(WIN32)
     # Isolated Win32 NT handle RAII and Vulkan Win32 helpers (<windows.h> confined here).
     target_sources(caliper_gfx PRIVATE src/compute/gfx/vulkan_win32.cpp)
     target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The compute backend of the producer. It reaches CUDA through the device adapter only.
+    target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
 endif()
 
 # The scene store, transforms, cameras, labels, and frame picks. Library pieces draw the batches.

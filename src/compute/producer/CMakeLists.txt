@@ -63,7 +63,8 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)
     if(TARGET caliper_producer_tests)
         target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_storage.cpp)
         if(NOT WIN32)   # the Windows package has no producer, thus nothing there loads NVRTC
-            target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_kernels.cpp)
+            target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_kernels.cpp
+                                                          ../gfx/tests/test_cuda_backend.cpp)
         endif()
         target_link_libraries(caliper_producer_tests PRIVATE caliper_device)
         if(WIN32)

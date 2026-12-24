@@ -264,6 +264,8 @@ struct ProgramDesc {
     // handling). A program sets this only when no float rounding can change its output: the
     // colormap's compute form, whose float guess only chooses which integer comparisons run.
     bool fast_math = false;
+    // The CUDA backend: the kernel of the one entry. It has an argument for each entry of `bindings`.
+    const char* cuda = nullptr;
 };
 
 // ---- Capabilities and limits -----------------------------------------------------------------
@@ -286,6 +288,7 @@ enum Cap : uint64_t {
     kCapImportHostMemory   = 1ull << 9,   // page-aligned host memory wrapped in place
     kCapImportBackendBuffer = 1ull << 10, // retained view of a buffer the backend allocated
     kCapImportNativeTexture = 1ull << 11,
+    kCapImportDeviceAddress = 1ull << 12, // an address that a kernel reads in place
     kCapWaitEvent          = 1ull << 13,  // the queue can wait on a producer event value
     kCapDepthWholeCopy     = 1ull << 15,  // a copy from a depth texture covers all of it (WebGPU): no region of it is read
 };
@@ -297,6 +300,7 @@ struct Caps {
         switch (kind) {
             case ExternalKind::NativeBuffer: return has(kCapImportNativeBuffer);
             case ExternalKind::BackendBuffer: return has(kCapImportBackendBuffer);
+            case ExternalKind::DeviceAddress: return has(kCapImportDeviceAddress);
             case ExternalKind::HostMemory: return has(kCapImportHostMemory);
             case ExternalKind::NativeTexture: return has(kCapImportNativeTexture);
         }
@@ -305,7 +309,7 @@ struct Caps {
 
     uint64_t bits = 0;
     Limits limits;
-    const char* backend = "";      // metal, vulkan, webgpu (browser), dawn, recording
+    const char* backend = "";      // metal, vulkan, cuda, webgpu (browser), dawn, recording
     const char* adapter = "";
     bool has(Cap c) const { return (bits & c) != 0; }
 };
