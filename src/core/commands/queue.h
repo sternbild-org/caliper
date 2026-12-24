@@ -35,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace caliper_builder {
 
@@ -83,9 +84,12 @@ public:
     CommandQueue& operator=(const CommandQueue&) = delete;
 
     std::future<CommandResult> submit(CommandInvocation invocation);
+    // A window gesture with several immediate edits occupies one queue position.
+    // Each edit goes through the registry. A refusal rolls back the gesture.
+    std::future<CommandResult> submit_edits(std::vector<CommandInvocation> edits);
     // A headless owner runs the earlier work first. A frame takes the next turn, but not for its own readback.
     CommandResult invoke(CommandInvocation invocation);
-    void bind_to_current_thread(std::function<bool()> frame_ready = {});
+    void bind_to_current_thread(std::function<bool(CommandOrigin)> frame_ready = {});
     // A headless server with blocking clients needs an independent drain.
     void start_headless(std::function<void()> after_drain = {});
     // A token is available only inside a queue item on this sequence.
@@ -93,6 +97,8 @@ public:
     void check_sequence() const;
     // A local job wait reads the drain's records and can pump its replies.
     bool can_follow_job() const;
+    // A blocking client can wait for a reply only if a separate thread owns the drain.
+    bool has_independent_drain() const;
     // The caller can subscribe when it submits, before a fast job can finish.
     std::future<CommandResult> submit_following(CommandInvocation invocation);
     void post_reply(std::function<void()> reply);
@@ -118,7 +124,7 @@ public:
     // False if a close already started. The first statement stands.
     bool close(const DrainToken&, End end);
     // Closes the queue and returns when the close is complete. The owner
-    // drains here and waits on the condition variable between replies, thus
+    // drains here and waits for work between replies, thus
     // only an owner with no frame to draw calls it: a headless host, a test
     // or a destructor. A thread that is not the owner submits the close as a
     // queue item and waits for the owner to complete it.
@@ -135,6 +141,7 @@ private:
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;
+        std::vector<CommandInvocation> edits;
         std::string approval;
         std::promise<CommandResult> promise;
         bool follow = false;
@@ -158,9 +165,11 @@ private:
     DrainToken token_;
     std::thread headless_;
     bool draining_ = false;
-    std::function<bool()> frame_ready_;
+    std::function<bool(CommandOrigin)> frame_ready_;
     std::deque<Item> items_;
-    std::condition_variable changed_;
+    // Each condition has its own variable, thus a wakeup cannot go to a thread that waits for the other.
+    std::condition_variable work_changed_;   // An item waits, or the queue is shut down.
+    std::condition_variable close_changed_;  // The queue is shut down, and no drain runs.
     std::function<void(const DrainToken&)> applied_;
     CloseSteps steps_;
     // Only the drain resolves a job. A submission can have one local follower.

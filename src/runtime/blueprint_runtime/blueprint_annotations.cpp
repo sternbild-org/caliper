@@ -26,6 +26,7 @@
 
 #include "runtime/scene/label_layout.h"
 
+#include <core/session/page_snapshot.h>
 #include <core/session/resolve.h>
 #include <core/text/bound_text.h>
 
@@ -49,38 +50,44 @@ using nlohmann::json;
 
 // The value that `r` reads now: the session's value, else its default, else
 // null.
-json blueprint_reference_value(const blueprint::Reference& r, const BlueprintLiveHost& host) {
-    if (r.kind == blueprint::Reference::Kind::control && host.blueprint) {
-        const blueprint::Control* control = host.blueprint->find_control(r.target);
+json AnnotationInput::value(const blueprint::Reference& r) const {
+    const auto* bp = published_ ? &published_->blueprint : live_->blueprint;
+    if (r.kind == blueprint::Reference::Kind::control && bp) {
+        const blueprint::Control* control = bp->find_control(r.target);
         const auto target = control ? blueprint::parse_control_target(control->bind) : std::nullopt;
         if (target && target->kind == blueprint::ControlTarget::Kind::param) {
             // Unplaced parameter controls still supply current readout values.
-            if (!host.run || r.field) return r.fallback;
-            const caliper_builder::RunState state = host.run->state();
-            if (!state.attached) return r.fallback;
-            for (const auto& param : state.params)
-                if (param.name == target->name)
-                    return param.pending.is_null() ? param.value : param.pending;
-            return r.fallback;
+            if (r.field) return r.fallback;
+            const auto parameter = [&](const caliper_builder::RunState& state) -> json {
+                if (!state.attached) return r.fallback;
+                for (const auto& param : state.params)
+                    if (param.name == target->name)
+                        return param.pending.is_null() ? param.value : param.pending;
+                return r.fallback;
+            };
+            if (published_) {
+                const auto& state = published_->frame.run_state;
+                return state ? parameter(*state) : r.fallback;
+            }
+            return live_->run ? parameter(live_->run->state()) : r.fallback;
         }
     }
-    if (host.values) {
-        json v = host.values->value(r);
-        if (!v.is_null()) return v;
-    }
-    return r.fallback;
+    json v;
+    if (published_) v = caliper_builder::frame_value(published_->frame, r);
+    else if (live_->values) v = live_->values->value(r);
+    return v.is_null() ? r.fallback : v;
 }
 
 namespace {
 
 // A literal or a reference at a value place.
-json place_value(const json& v, const BlueprintLiveHost& host) {
+json place_value(const json& v, const AnnotationInput& host) {
     if (blueprint::looks_like_reference(v))
-        if (std::optional<blueprint::Reference> r = blueprint::parse_reference(v)) return blueprint_reference_value(*r, host);
+        if (std::optional<blueprint::Reference> r = blueprint::parse_reference(v)) return host.value(*r);
     return v;
 }
 
-std::optional<double> place_number(const json& v, const BlueprintLiveHost& host) {
+std::optional<double> place_number(const json& v, const AnnotationInput& host) {
     json x = place_value(v, host);
     if (x.is_array() && x.size() == 1) x = x[0];
     if (!x.is_number()) return std::nullopt;
@@ -102,46 +109,48 @@ json tensor_json(const caliper_builder::TensorData& t) {
 // The values of a bound text's fields at the cursor: a reference's value, or
 // a source's kept value at the cursor's step. A source that keeps no step
 // there gives null, which formats as a dash.
-std::map<std::string, json> blueprint_bound_text_values(const blueprint::BoundText& text, const BlueprintLiveHost& host) {
+std::map<std::string, json> blueprint_bound_text_values(const blueprint::BoundText& text, const AnnotationInput& host) {
     std::map<std::string, json> out;
     for (const auto& [name, field] : text.fields) {
-        if (const blueprint::Reference* r = std::get_if<blueprint::Reference>(&field)) {
-            out[name] = blueprint_reference_value(*r, host);
-            continue;
-        }
-        const std::string& source = std::get<std::string>(field);
-        json v = nullptr;
-        if (host.history) {
-            const caliper_builder::CursorState cursor = host.history->cursor();
-            const auto* named = host.bound_evaluations && host.blueprint ? host.blueprint->find_source(source) : nullptr;
-            auto* kept_fields = named && caliper_builder::reads_newest_evaluation(*host.blueprint, *named)
-                                    ? host.bound_evaluations : nullptr;
-            if (kept_fields && (kept_fields->step != cursor.step || kept_fields->live != cursor.live)) {
-                kept_fields->values.clear();
-                kept_fields->step = cursor.step;
-                kept_fields->live = cursor.live;
-            }
-            if (kept_fields && host.hold_evaluations) {
-                const auto it = kept_fields->values.find(source);
-                if (it != kept_fields->values.end()) {
-                    out[name] = it->second;
-                    continue;
-                }
-            }
-            if (auto kept = caliper_builder::kept_value_at(*host.history, host.blueprint, source, cursor.step, host.sources))
-                v = tensor_json(kept->second);
-            if (kept_fields && !host.hold_evaluations) kept_fields->values[source] = v;
-        }
-        out[name] = std::move(v);
+        if (const auto* r = std::get_if<blueprint::Reference>(&field)) out[name] = host.value(*r);
+        else out[name] = host.kept(std::get<std::string>(field));
     }
     return out;
+}
+
+json AnnotationInput::kept(const std::string& source) const {
+    if (published_) {
+        for (const auto& kept : published_->frame.kept_values)
+            if (kept.source == source) return tensor_json(kept.value);
+        return nullptr;
+    }
+    const auto& host = *live_;
+    if (!host.history) return nullptr;
+    const caliper_builder::CursorState cursor = host.history->cursor();
+    const auto* named = host.bound_evaluations && host.blueprint ? host.blueprint->find_source(source) : nullptr;
+    auto* kept_fields = named && caliper_builder::reads_newest_evaluation(*host.blueprint, *named)
+                            ? host.bound_evaluations : nullptr;
+    if (kept_fields && (kept_fields->step != cursor.step || kept_fields->live != cursor.live)) {
+        kept_fields->values.clear();
+        kept_fields->step = cursor.step;
+        kept_fields->live = cursor.live;
+    }
+    if (kept_fields && host.hold_evaluations) {
+        const auto it = kept_fields->values.find(source);
+        if (it != kept_fields->values.end()) return it->second;
+    }
+    json v;
+    if (auto kept = caliper_builder::kept_value_at(*host.history, host.blueprint, source, cursor.step, host.sources))
+        v = tensor_json(kept->second);
+    if (kept_fields && !host.hold_evaluations) kept_fields->values[source] = v;
+    return v;
 }
 
 // The text of a bound text at the cursor, with `extra` fields such as a
 // text panel's bound `value`; empty when its format does not parse. The
 // format is parsed once, and the text is formatted again only when a value
 // changed, so that a new value shows in the same frame.
-std::string blueprint_bound_text_string(const blueprint::BoundText& text, const BlueprintLiveHost& host,
+std::string blueprint_bound_text_string(const blueprint::BoundText& text, const AnnotationInput& host,
                                    const std::map<std::string, json>& extra) {
     struct Kept {
         caliper_builder::text::ParsedText parsed;
@@ -212,19 +221,28 @@ struct PlotLabel {
     double x = 0, y = 0;     // the anchor in data units, for a pick
 };
 
-void push_annotation_pick(const blueprint::Panel& panel, const PlotLabel& l, const BlueprintLiveHost& host) {
-    if (!host.events) return;
-    caliper_builder::Event ev;
-    ev.kind = caliper_builder::EventKind::pick;
-    ev.panel = panel.id;
-    ev.origin = "ui";
-    ev.fields = json{{"annotation", l.annotation->id}, {"position", json::array({l.x, l.y})}};
-    host.events->push(std::move(ev));
-}
-
 }  // namespace
 
-void draw_plot_annotations(const blueprint::Panel& panel, const BlueprintLiveHost& host) {
+void AnnotationInput::pick(const std::string& panel, const std::string& id, double x, double y) const {
+    if (published_) {
+        caliper_builder::CommandInvocation click;
+        click.name = "annotation.pick";
+        click.origin = caliper_builder::CommandOrigin::ui;
+        click.source_panel = panel;
+        click.args = json{{"panel", panel}, {"id", id}, {"x", x}, {"y", y}};
+        published_->commands.push_back(std::move(click));
+        return;
+    }
+    if (!live_->events) return;
+    caliper_builder::Event ev;
+    ev.kind = caliper_builder::EventKind::pick;
+    ev.panel = panel;
+    ev.origin = "ui";
+    ev.fields = json{{"annotation", id}, {"position", json::array({x, y})}};
+    live_->events->push(std::move(ev));
+}
+
+void draw_plot_annotations(const blueprint::Panel& panel, const AnnotationInput& host) {
     if (panel.primitive == blueprint::Primitive::series && panel.options.legend.is_boolean()) {
         if (ImPlotPlot* plot = ImPlot::GetCurrentPlot()) {
             if (panel.options.legend.get<bool>()) plot->Flags &= ~ImPlotFlags_NoLegend;
@@ -354,12 +372,12 @@ void draw_plot_annotations(const blueprint::Panel& panel, const BlueprintLiveHos
         dl->AddText(at, k.text, l.text.c_str());
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && mouse.x >= p.x && mouse.x < p.x + b.width &&
             mouse.y >= p.y && mouse.y < p.y + b.height)
-            push_annotation_pick(panel, l, host);
+            host.pick(panel.id, l.annotation->id, l.x, l.y);
     }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         for (const PlotLabel& l : marks)
             if (std::hypot(mouse.x - l.box.anchor_x, mouse.y - l.box.anchor_y) <= ring + 2.0f) {
-                push_annotation_pick(panel, l, host);
+                host.pick(panel.id, l.annotation->id, l.x, l.y);
                 break;
             }
     ImPlot::PopPlotClipRect();
@@ -378,7 +396,7 @@ void draw_panel_overlays(const blueprint::Panel& panel, const ImRect& content, c
     (void)host;
 }
 
-std::vector<SceneAnnotationMark> scene_annotation_marks(const blueprint::Panel& panel, const BlueprintLiveHost& host) {
+std::vector<SceneAnnotationMark> scene_annotation_marks(const blueprint::Panel& panel, const AnnotationInput& host) {
     std::vector<SceneAnnotationMark> out;
     for (const blueprint::Annotation& a : panel.annotations) {
         SceneAnnotationMark m;

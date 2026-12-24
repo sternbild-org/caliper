@@ -207,6 +207,7 @@ int main(int argc, char** argv) {
 
     std::set<std::string> announced;
     session.queue().start_headless([&] {
+        session.publish_frame();
         for (const PendingApproval& p : session.registry().pending_approvals()) {
             if (!announced.insert(p.approval).second) continue;
             nlohmann::json line{{"approval", p.approval},

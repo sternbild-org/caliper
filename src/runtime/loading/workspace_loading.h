@@ -1,13 +1,13 @@
 #pragma once
 
 #include "runtime/loading/load_progress.h"
-#include <core/session/runner_commands.h>
+#include <optional>
+#include <string>
 #include <filesystem>
 #include <string_view>
 
 struct ImRect;
 namespace caliper_builder {
-class Session;
 namespace blueprint { struct Blueprint; }
 }
 
@@ -44,14 +44,8 @@ public:
     // Ends the load; the durations to record when the load was a real, complete one that select() named.
     std::optional<LoadProgress::Durations> end(bool complete);
     std::optional<LoadSurface> settle_scan();
-    // The app only: report() with the facts of the app's session.
-    LoadSurface report(caliper::LoadStage stage, caliper_builder::Session* session,
-                       const caliper_builder::blueprint::Blueprint* blueprint,
-                       const std::optional<LoadSurface>& status = {});
     LoadSurface report(caliper::LoadStage stage, const LoadFacts& facts, const std::optional<LoadSurface>& status = {});
     bool replacing_run(const RunReadout* run) const;
-    // The app only: run_status() of the run that the session's page waits for (awaited_run()).
-    std::optional<LoadSurface> run_status(caliper_builder::Session& session);
     // The app's note for a demo whose run was not started, such as a changed script; "" for none. While it is
     // set and no run is attached, run_status() gives it as the page notice in the panels' place.
     void set_notice(const std::string& title, const std::string& notice) { notice_title_ = title; notice_ = notice; }
@@ -76,7 +70,6 @@ private:
     bool had_attachment_ = false;
     std::string notice_title_;
     std::string notice_;
-    std::vector<caliper_builder::RunEntry> run_entries_;
     bool starting_ = false;
     bool run_failed_ = false;
     bool scan_pending_ = false;

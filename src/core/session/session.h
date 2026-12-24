@@ -111,6 +111,7 @@
 #include <core/session/chat_control.h>
 #include <core/session/events.h>
 #include <core/session/history.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/program_host.h>
 #include <core/session/resolve.h>
@@ -127,6 +128,7 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -323,6 +325,48 @@ struct PermissionCodeRules {
     AgentRule first;
 };
 
+// The node editor shares the page values and catalog. These are the
+// additional observations of the graph and the window's activity indicator.
+struct EvaluationFrame;
+struct FrameGraph {
+    std::uint64_t epoch = 0;
+    std::string run;
+    CursorState cursor;
+    std::size_t kept_steps = 0;
+    std::optional<std::int64_t> last_step;
+    std::map<std::string, std::int64_t> latest;
+    std::shared_ptr<const EvaluationFrame> evaluations;
+    std::vector<KeptSource> sources;
+    std::vector<ProgramStatus> programs, draws;
+};
+
+struct FrameApprovals {
+    std::shared_ptr<const ApprovalList> list;
+    struct Review {
+        bool rules = false;
+        std::string script;
+    };
+    std::map<std::string, Review> reviews;
+};
+
+// The status bar, settings and chat read one revision of the permissions.
+struct FramePermissions {
+    AgentPermissionsFile active;
+    AgentMode saved_chat = AgentMode::ask, saved_mcp = AgentMode::ask;
+    PermissionErrors errors;
+    PermissionCodeRules code_rules;
+    std::string save_error;
+    AgentPermissionsChange change;
+    std::uint64_t serial = 0;
+
+    AgentMode agent_mode(AgentPrincipal who) const {
+        return who == AgentPrincipal::chat ? active.chat : who == AgentPrincipal::mcp ? active.mcp : AgentMode::ask;
+    }
+    AgentMode saved_agent_mode(AgentPrincipal who) const {
+        return who == AgentPrincipal::chat ? saved_chat : who == AgentPrincipal::mcp ? saved_mcp : AgentMode::ask;
+    }
+};
+
 // The open blueprint as the app reads it.
 struct OpenBlueprint {
     blueprint::Blueprint blueprint;
@@ -373,10 +417,6 @@ public:
     // True while an undo or a redo runs as a job. The history does not move
     // for another caller until the end of that job.
     bool history_job_open() const;
-    // The end of a command job from its event record: nothing while the job
-    // runs. A pane of the local window reads it in each frame in place of a
-    // wait. The pane acts for the person, who reads each answer (CommandOwner).
-    std::optional<CommandResult> job_end(std::uint64_t job);
     void clear_finished_jobs();
 
     // Attach and detach hosts on the session thread. Setup precedes the first drain.
@@ -414,14 +454,29 @@ public:
     void set_program_host(ProgramHost* host);
     ProgramHost* program_host() const;
     void set_draw_host(DrawStatusHost* host);
-    // The refusals that the app's panels show for the last command that a piece of each panel sent,
-    // which page.snapshot carries to the browser's instrument page (page_snapshot.h). The app's
-    // instrument page gives them; null gives none. The frame thread sets and reads it.
+    // The frame snapshot (frame_snapshot.h, design: Frame Snapshot). publish_frame() makes the snapshot
+    // of the state after the commands that the session applied so far, and gives the last object again
+    // when nothing changed. The app calls it one time in each frame, after the drain and before the
+    // draw. page.snapshot calls it too, thus a host without frames publishes when a client reads.
+    // frame_snapshot() gives the last published object, or null before the first one. Both run on the
+    // session sequence. The object is immutable, and a holder on any thread can read it.
+    // Only the app supplies playback time. Another reader cannot advance the clock.
+    std::shared_ptr<const FrameSnapshot> publish_frame(double playback_seconds = 0);
+    std::shared_ptr<const FrameSnapshot> frame_snapshot() const;
+    // The window owns the file until it leaves the page. The session resolves
+    // its panels beside the open instrument without a change to the document.
+    void show_window_file(std::weak_ptr<const blueprint::Blueprint> file);
+    // A window reads the publication. A headless owner without a frame loop publishes on demand.
+    std::shared_ptr<const FrameSnapshot> window_frame();
+    // Navigation needs the title before the live catalog update. It prepares only
+    // the document part of the next frame, without a publication or a panel read.
+    std::shared_ptr<const PageBlueprint> page_blueprint();
     // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
     // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
     enum class PageRunTransition { none, not_started, starting, failed };
     void set_page_run_transition(PageRunTransition transition, std::string failure = {});
-    void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);
+    // The final reply of a piece command sets or clears its panel notice.
+    void note_page_command(const std::string& panel, const std::string& command, const Error& error);
     DrawStatusHost* draw_host() const;
 
     // Reconcile a newly attached host on the frame thread.
@@ -450,6 +505,8 @@ public:
     // ---- agent permissions: the app's own UI only (see above)
     // The mode of the side chat's agent or of mcp clients.
     AgentMode agent_mode(AgentPrincipal who) const;
+    // The session reports the initial state before the first frame.
+    std::shared_ptr<const FramePermissions> permission_snapshot() const;
     // Sets it and saves it, Allow all as any other mode: it holds, across
     // launches, until the person sets another. Allow all takes effect only
     // after a successful save. Another mode takes effect at once, also when

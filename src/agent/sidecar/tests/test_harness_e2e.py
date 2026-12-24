@@ -111,8 +111,8 @@ def test_a_turn_through_the_cpp_client(tmp_path):
                 if c["path"].startswith("/v0/commands/")
                 and c["path"] not in ("/v0/commands/blueprint.get", "/v0/commands/review.status")]
     assert commands == [("/v0/commands/catalog.list", "agent", False), ("/v0/commands/panel.create", "agent", True),
-                        ("/v0/commands/panel.create", "agent", False), ("/v0/commands/instrument.save", "agent", False)]
-    assert fake.calls[-1]["path"] == "/v0/capture.png"
+                        ("/v0/commands/panel.create", "agent", False), ("/v0/commands/instrument.save", "agent", False),
+                        ("/v0/commands/capture.frame", "agent", False)]
 
     requests = read_requests(record)
     assert len(requests) == 4 and {r["host"] for r in requests} == {"api.anthropic.com"}

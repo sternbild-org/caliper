@@ -1,4 +1,5 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/catalog_providers/live_catalog.h"
@@ -7,6 +8,7 @@
 
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
+#include <core/session/evaluation_frame.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/values.h>
 
@@ -172,8 +174,23 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     CHECK(saved.at(14)->scores.id == id('f'));
     auto valid = match(read_full(last), last);
     REQUIRE(valid);
-    saved.publish(raw.run(), *valid);
+    auto sample = std::make_shared<cb::EvaluationFrame>();
+    sample->epoch = raw.epoch();
+    auto page = std::make_shared<cb::PageFrame>();
+    page->run = raw.run();
+    sample->page = page;
+    for (const auto& name : {group.full.catalog, group.scores.catalog})
+        sample->lanes[name].history = cb::AcceptedEvaluations::snapshot(raw, name);
+    std::vector<cb::EvaluationChange> updates;
+    History held(group, [&](cb::EvaluationChange edit) { updates.push_back(std::move(edit)); });
+    held.bind(sample);
+    held.publish(raw.run(), *valid);
+    REQUIRE(updates.size() == 1);
+    CHECK(saved.at(14)->scores.id == id('f'));
+    updates.front().apply(raw);
     CHECK(saved.at(14)->scores.id == id('c'));
+    REQUIRE(held.at(14));
+    CHECK(held.at(14)->scores.id == id('f'));
     auto bytes = raw.retained_bytes();
     raw.append_view(group.full.catalog, 14, bad);
     History reopened(group, raw);
@@ -1529,11 +1546,8 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     const std::string sibling_problem = "No script is attached.";
     runtime.note_command_result(sibling, "run.set_param", cb::CommandResult::failure(
         "", cb::Error("run.not_attached", sibling_problem, sibling)), runtime.blueprint_generation());
-    session.set_page_notices([&runtime] {
-        std::map<std::string, cb::SnapshotNotice> notices;
-        for (const auto& [panel, refusal] : runtime.command_refusals()) notices[panel] = {refusal.first, refusal.second};
-        return notices;
-    });
+    session.publish_frame();
+    session.note_page_command(sibling, "run.set_param", cb::Error("run.not_attached", sibling_problem, sibling));
     auto snapshot = [&] {
         cb::CommandInvocation get;
         get.name = "page.snapshot";
@@ -1547,6 +1561,7 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     };
 
     draw();
+    session.note_page_command(pad, "run.eval", pen->notice());
     const auto refused = snapshot();
     REQUIRE(refused.frame->notices.count(pad) == 1);
     CHECK(refused.frame->notices.at(pad).command == "run.eval");
@@ -1557,7 +1572,6 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     SUBCASE("A snapshot precedes the first draw of another run") {
         history.select_run("replacement");
         CHECK(snapshot().frame->notices.empty());
-        session.set_page_notices(nullptr);
         return;
     }
     SUBCASE("A new edit clears the refusal") {
@@ -1568,13 +1582,13 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
         sink.evaluation({Signal::Open, 9, lane, 2, 5});
     }
     draw();
+    session.note_page_command(pad, "run.eval", pen->notice());
     const auto cleared = snapshot();
     CHECK(cleared.frame_version != refused.frame_version);
     CHECK(cleared.frame->notices.count(pad) == 0);
     CHECK(runtime.panel_notice(pad).empty());
     REQUIRE(cleared.frame->notices.count(sibling) == 1);
     CHECK(cleared.frame->notices.at(sibling).error.message == sibling_problem);
-    session.set_page_notices(nullptr);
 }
 
 struct Upload final : UiSceneProvider {

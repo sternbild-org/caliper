@@ -1039,6 +1039,13 @@ class ReviewStatusResult(TypedDict):
     destructive: bool
 
 
+class CaptureFrameResult(TypedDict):
+    png_base64: str
+    width: int
+    height: int
+    unsettled: list[str]
+
+
 class ControlOptions(TypedDict):
     min: NotRequired[float | Reference]
     max: NotRequired[float | Reference]
@@ -2454,6 +2461,7 @@ class PageSnapshotArgs(TypedDict):
     instrument: NotRequired[str]
     known_blueprint: NotRequired[str]
     known_frame: NotRequired[str]
+    follow: NotRequired[bool]
     cursor_step: NotRequired[int | None]
 
 
@@ -2505,6 +2513,20 @@ class SessionCloseResult(TypedDict):
     closing: bool
 
 
+class AnnotationPickArgs(TypedDict):
+    panel: str
+    id: str
+    x: float
+    y: float
+
+
+class SelectionInputArgs(TypedDict):
+    panel: str
+    kind: Literal['pick', 'select']
+    view: NotRequired[str]
+    fields: Any
+
+
 def app_info() -> Request[AppInfoResult]:
     """Returns the Caliper App version, ABI epoch, SDK version, and active services."""
     return Request("app.info", _args({}, {}, {}), "never", False)
@@ -2540,9 +2562,9 @@ def catalog_describe(*, id: str) -> Request[CatalogDescribeResult]:
     return Request("catalog.describe", _args({"id": id}, {}, {}), "never", False)
 
 
-def catalog_sample(*, id: str, limit: int | None = None, start: list[int] | None = None, count: list[int] | None = None) -> Request[CatalogSample]:
+def catalog_sample(*, id: str, limit: int | None = None, start: list[int] | None = None, count: list[int] | None = None) -> Request[Job[CatalogSample]]:
     """Reads sample rows or tensor slice values and summary statistics from a catalog source."""
-    return Request("catalog.sample", _args({"id": id}, {"limit": limit, "start": start, "count": count}, {}), "never", False)
+    return Request("catalog.sample", _args({"id": id}, {"limit": limit, "start": start, "count": count}, {}), "always", False)
 
 
 def data_query(*, sql: str, limit: int | None = None, cursor: int | None = None, timeout_ms: int | None = None) -> Request[Job[DataQueryResult]]:
@@ -2735,8 +2757,8 @@ def review_status() -> Request[ReviewStatusResult]:
     return Request("review.status", _args({}, {}, {}), "never", False)
 
 
-def capture_frame() -> Request[Png]:
-    """Captures the current Caliper App window frame and returns it as a PNG image."""
+def capture_frame() -> Request[CaptureFrameResult]:
+    """Returns the current instrument page as a PNG image."""
     return Request("capture.frame", _args({}, {}, {}), "never", False)
 
 
@@ -3070,11 +3092,21 @@ def history_list(*, limit: int | None = None) -> Request[HistoryListResult]:
     return Request("history.list", _args({}, {"limit": limit}, {}), "never", False)
 
 
-def page_snapshot(*, instrument: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
+def page_snapshot(*, instrument: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
     """Reads the instrument snapshot used by Caliper Web."""
-    return Request("page.snapshot", _args({}, {"instrument": instrument, "known_blueprint": known_blueprint, "known_frame": known_frame}, {"cursor_step": cursor_step}), "never", False)
+    return Request("page.snapshot", _args({}, {"instrument": instrument, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow}, {"cursor_step": cursor_step}), "never", False)
 
 
 def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: str | None = None) -> Request[SessionCloseResult]:
     """Closes the session of the open workspace."""
     return Request("session.close", _args({}, {"end": end, "reason": reason}, {}), "never", False)
+
+
+def annotation_pick(*, panel: str, id: str, x: float, y: float) -> Request[dict[str, Any]]:
+    """Reports a click on a plot annotation."""
+    return Request("annotation.pick", _args({"panel": panel, "id": id, "x": x, "y": y}, {}, {}), "never", False)
+
+
+def selection_input(*, panel: str, kind: Literal['pick', 'select'], fields: Any, view: str | None = None) -> Request[dict[str, Any]]:
+    """Reports the selection from the displayed panel."""
+    return Request("selection.input", _args({"panel": panel, "kind": kind, "fields": fields}, {"view": view}, {}), "never", False)

@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace cb = caliper_builder;
@@ -185,6 +186,41 @@ TEST_CASE("blueprint transport: the keys step, go to the first step and go live,
     CHECK(s.history.cursor().live);
 }
 
+// A host that submits the person's commands, as the app and the person's browser window do: the
+// session has one cursor, thus each move goes to the outbox as the cursor that the person wants, and
+// the transport moves no cursor of its own.
+TEST_CASE("blueprint transport: with a session host, the buttons and keys send cursor commands and move nothing") {
+    State s;
+    Ui ui;
+    std::vector<cb::CommandInvocation> outbox;
+    cb::PageFrame frame;
+    frame.cursor = s.history.cursor();
+    frame.kept_steps = s.history.kept_steps();
+    BlueprintLiveHost host;
+    host.frame = &frame;
+    host.commands = &outbox;
+    const blueprint::Control& t = s.blueprint.controls.front();
+    auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
+    auto keys = [&] { return caliper_host::handle_transport_keys(s.blueprint, host); };
+    CHECK(ui.click(15, 25, draw) == 1);   // "<" from the live step
+    CHECK(ui.click(50, 25, draw) == 1);   // the cursor is still live: hold
+    CHECK(ui.key(ImGuiKey_Home, keys) == 1);
+    CHECK(ui.key(ImGuiKey_End, keys) == 0);   // the cursor is still live
+    CHECK(s.history.cursor().live);
+    CHECK(s.events.events.empty());
+    std::vector<std::pair<std::string, nlohmann::json>> sent;
+    for (const auto& inv : outbox) {
+        CHECK(inv.origin == cb::CommandOrigin::ui);
+        CHECK(inv.source_panel == "time");
+        CHECK_FALSE(inv.control_attachment);
+        sent.push_back({inv.name, inv.args});
+    }
+    CHECK(sent == std::vector<std::pair<std::string, nlohmann::json>>{
+                      {"cursor.step", {{"count", -1}}},
+                      {"cursor.set", {{"live", false}, {"playing", false}}},
+                      {"cursor.set", {{"step", 10}, {"live", false}, {"playing", false}}}});
+}
+
 TEST_CASE("blueprint transport: play moves the cursor once a frame at its speed and goes live at the newest step") {
     State s;
     BlueprintLiveHost host = s.host();
@@ -242,13 +278,15 @@ TEST_CASE("blueprint transport: a held transport beside a paused run, and a held
     blueprint::Panel loss;
     loss.id = "loss";
     loss.primitive = blueprint::Primitive::series;
+    cb::PageFrame frame;
+    frame.cursor = s.history.cursor();
     const int pw = 480, ph = 300;
     const blueprint_test::Image plot = blueprint_test::render(pw, ph, [&](const ImRect& area) {
         ImGui::SetCursorScreenPos(area.Min);
         if (ImPlot::BeginPlot("##loss", area.GetSize(), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
             ImPlot::SetupAxesLimits(0, 50, 0, 1.1, ImPlotCond_Always);
             ImPlot::PlotLine("loss", xs.data(), ys.data(), (int)xs.size());
-            caliper_host::draw_cursor_line(loss, host);
+            caliper_host::draw_cursor_line(loss, frame.cursor);
             ImPlot::EndPlot();
         }
     });

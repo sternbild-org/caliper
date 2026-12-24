@@ -47,9 +47,11 @@ bool launch_digest(cudaStream_t, const void*, size_t, uint64_t*);
 using namespace caliper_live;
 
 #ifdef __linux__
-static bool fail_reservation = false;
+// Each fault belongs to the caller that arms it. Concurrent clients
+// also reserve pages and must neither read nor consume another client's fault.
+static thread_local bool fail_reservation = false;
 enum class Interrupt { None, BeforeControl, AfterView };
-static Interrupt interrupt = Interrupt::None;
+static thread_local Interrupt interrupt = Interrupt::None;
 extern "C" int __real_posix_fallocate(int, off_t, off_t);
 extern "C" int __wrap_posix_fallocate(int fd, off_t offset, off_t len) {
     if (std::exchange(fail_reservation, false)) return ENOSPC;

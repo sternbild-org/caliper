@@ -1,8 +1,13 @@
 // The time transport in the blueprint runtime (blueprint_transport.h,
 // design/instrument-interface.md, Transport Control, Run Pause and Cursor).
-// The control moves the cursor of the session's StepHistory and copies it
-// into the value store, so that references to the state `cursor` and the
-// panels that read kept steps follow it. A hold never pauses the run.
+// The session has one cursor, which each window of the person shows. Thus a
+// host that submits the person's commands (blueprint_live_host.h) gets each
+// move as cursor.set or cursor.step, and the session moves its StepHistory
+// and the value store in queue order: when two windows move the cursor at
+// once, the later command sets it. A host that submits nothing, as a replay
+// or the page of a viewer, moves its own cursor and copies it into its value
+// store, so that references to the state `cursor` and the panels that read
+// kept steps follow it. A hold never pauses the run.
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -16,6 +21,7 @@
 
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace caliper_host {
 
@@ -37,19 +43,36 @@ void moved(BlueprintLiveHost& host, const cb::CursorState& c, const char* change
     host.events->push(std::move(e));
 }
 
-// The transport's actions, shared by the buttons and the keys.
+// The person's move of the session's cursor, for the host to submit. The
+// command states the cursor that the person wants, never a toggle, so that
+// a second window that sends the same request gets the same cursor.
+bool send(BlueprintLiveHost& host, const std::string& control, const char* name, nlohmann::json args) {
+    cb::CommandInvocation inv;
+    inv.origin = cb::CommandOrigin::ui;
+    inv.source_panel = control;
+    inv.name = name;
+    inv.args = std::move(args);
+    host.commands->push_back(std::move(inv));
+    return true;
+}
+
+// The transport's actions, shared by the buttons and the keys of the
+// transport `control`.
 enum class Act { back, play_hold, forward, first, live };
 
-bool act(BlueprintLiveHost& host, Act a) {
-    if (!host.history) return false;
-    cb::StepHistorySource& h = *host.history;
-    const cb::CursorState now = h.cursor();
-    const bool kept = !h.kept_steps().empty();
+bool act(BlueprintLiveHost& host, Act a, const std::string& control) {
+    // A viewer or a replay can move its local history. A published cursor changes only by command.
+    const bool session = host.frame != nullptr;
+    if (session ? !host.commands : !host.history) return false;
+    const cb::CursorState now = session ? host.frame->cursor : host.history->cursor();
+    const bool kept = session ? !host.frame->kept_steps.empty() : !host.history->kept_steps().empty();
     switch (a) {
         case Act::back:
         case Act::forward: {
             if (!kept) return false;
-            moved(host, h.step_cursor(a == Act::back ? -1 : 1), "moved");
+            const int count = a == Act::back ? -1 : 1;
+            if (session) return send(host, control, "cursor.step", {{"count", count}});
+            moved(host, host.history->step_cursor(count), "moved");
             return true;
         }
         case Act::play_hold: {
@@ -58,27 +81,32 @@ bool act(BlueprintLiveHost& host, Act a) {
                 want.live = false;
                 want.playing = false;
                 if (!kept) return false;
-                moved(host, h.set_cursor(want), "held");
+                if (session) return send(host, control, "cursor.set", {{"live", false}, {"playing", false}});
+                moved(host, host.history->set_cursor(want), "held");
             } else {   // Play: toward the newest step
                 want.playing = true;
-                moved(host, h.set_cursor(want), "playing");
+                // The session plays only over kept steps (cursor.no_history).
+                if (session) return kept && send(host, control, "cursor.set", {{"playing", true}});
+                moved(host, host.history->set_cursor(want), "playing");
             }
             return true;
         }
         case Act::first: {
             if (!kept) return false;
+            if (session) return send(host, control, "cursor.set", {{"step", now.first}, {"live", false}, {"playing", false}});
             cb::CursorState want = now;
             want.live = false;
             want.playing = false;
             want.step = now.first;
-            moved(host, h.set_cursor(want), "moved");
+            moved(host, host.history->set_cursor(want), "moved");
             return true;
         }
         case Act::live: {
             if (now.live) return false;
+            if (session) return send(host, control, "cursor.set", {{"live", true}});
             cb::CursorState want = now;
             want.live = true;
-            moved(host, h.set_cursor(want), "live");
+            moved(host, host.history->set_cursor(want), "live");
             return true;
         }
     }
@@ -109,10 +137,10 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
         return false;
     }
 
-    const bool has_history = host.history != nullptr;
-    const cb::CursorState c = has_history ? host.history->cursor() : cb::CursorState{};
-    const bool has_kept = has_history && !host.history->kept_steps().empty();
-    const bool run_paused = host.run && host.run->state().state == "paused";
+    const bool has_history = host.frame || host.history;
+    const cb::CursorState c = host.frame ? host.frame->cursor : host.history ? host.history->cursor() : cb::CursorState{};
+    const bool has_kept = host.frame ? !host.frame->kept_steps.empty() : host.history && !host.history->kept_steps().empty();
+    const bool run_paused = host.run_state().state == "paused";
 
     nlohmann::json props = nlohmann::json::object();
     props["id"] = control.id;
@@ -146,26 +174,29 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
     record_component_draw_output(host_id, out);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(cursor_pos);
-    if (!out.error.ok() || !host.history) return false;
+    if (!out.error.ok() || (host.frame ? !host.commands : !host.history)) return false;
 
     bool changed = false;
     for (const caliper_ui::UiCommandCall& cmd : out.commands) {
         if (!cmd.args.is_object()) continue;
         if (cmd.name == "transport.act") {
             const std::string op = cmd.args.value("op", std::string());
-            if (op == "back") changed = act(host, Act::back) || changed;
-            else if (op == "play_hold") changed = act(host, Act::play_hold) || changed;
-            else if (op == "forward") changed = act(host, Act::forward) || changed;
-            else if (op == "live") changed = act(host, Act::live) || changed;
+            if (op == "back") changed = act(host, Act::back, control.id) || changed;
+            else if (op == "play_hold") changed = act(host, Act::play_hold, control.id) || changed;
+            else if (op == "forward") changed = act(host, Act::forward, control.id) || changed;
+            else if (op == "live") changed = act(host, Act::live, control.id) || changed;
         } else if (cmd.name == "transport.speed") {
             if (cmd.args.contains("speed") && cmd.args["speed"].is_number()) {
                 const double speed = cmd.args["speed"].get<double>();
-                if (std::isfinite(speed) && speed > 0.0) {
-                    cb::CursorState want = host.history->cursor();
-                    want.speed = speed;
-                    host.history->set_cursor(want);
-                    if (host.values) host.values->set_cursor(host.history->cursor());
+                if (!std::isfinite(speed) || speed <= 0.0) continue;
+                if (host.frame) {
+                    send(host, control.id, "cursor.set", {{"speed", speed}});
+                    continue;
                 }
+                cb::CursorState want = host.history->cursor();
+                want.speed = speed;
+                host.history->set_cursor(want);
+                if (host.values) host.values->set_cursor(host.history->cursor());
             }
         }
     }
@@ -174,22 +205,20 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
 
 bool handle_transport_keys(const blueprint::Blueprint& blueprint, BlueprintLiveHost& host) {
     const blueprint::Control* t = transport_of(blueprint);
-    if (!t || !t->options.keys.value_or(true) || !host.history) return false;
+    if (!t || !t->options.keys.value_or(true) || (!host.frame && !host.history)) return false;
     // A text field that holds the keyboard keeps its keys.
     if (ImGui::GetIO().WantTextInput) return false;
     bool changed = false;
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) changed = act(host, Act::play_hold) || changed;
-    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) changed = act(host, Act::back) || changed;
-    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) changed = act(host, Act::forward) || changed;
-    if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) changed = act(host, Act::first) || changed;
-    if (ImGui::IsKeyPressed(ImGuiKey_End, false)) changed = act(host, Act::live) || changed;
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) changed = act(host, Act::play_hold, t->id) || changed;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) changed = act(host, Act::back, t->id) || changed;
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) changed = act(host, Act::forward, t->id) || changed;
+    if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) changed = act(host, Act::first, t->id) || changed;
+    if (ImGui::IsKeyPressed(ImGuiKey_End, false)) changed = act(host, Act::live, t->id) || changed;
     return changed;
 }
 
-void draw_cursor_line(const blueprint::Panel& panel, const BlueprintLiveHost& host) {
-    if (panel.primitive != blueprint::Primitive::series || !host.history) return;
-    const cb::CursorState c = host.history->cursor();
-    if (c.live) return;
+void draw_cursor_line(const blueprint::Panel& panel, const cb::CursorState& c) {
+    if (panel.primitive != blueprint::Primitive::series || c.live) return;
     const double x = static_cast<double>(c.step);
     const ImPlotRect limits = ImPlot::GetPlotLimits();
     if (x < limits.X.Min || x > limits.X.Max) return;
@@ -205,7 +234,7 @@ void draw_cursor_line(const blueprint::Panel& panel, const BlueprintLiveHost& ho
 }
 
 void tick_transport(BlueprintLiveHost& host, double seconds) {
-    if (!host.history) return;
+    if (host.frame || !host.history) return;
     host.history->tick(seconds);
     if (host.values) host.values->set_cursor(host.history->cursor());
 }

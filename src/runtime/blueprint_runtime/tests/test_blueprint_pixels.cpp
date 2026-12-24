@@ -72,7 +72,7 @@ struct Setup {
         caliper_builder::CommandResult r = session->invoke(std::move(inv));
         INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
         REQUIRE(r.ok);
-        return r.result;
+        return r.result();
     }
     void build_blueprint() {
         run("blueprint.new", json::object());

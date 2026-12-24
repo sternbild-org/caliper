@@ -178,8 +178,7 @@ struct Image {
     }
 };
 
-Image decode(const json& result) {
-    const std::string png = unb64(result["png_base64"].get<std::string>());
+Image decode_png(const std::string& png) {
     Image img;
     int n = 0;
     unsigned char* px =
@@ -187,6 +186,11 @@ Image decode(const json& result) {
     REQUIRE_MESSAGE(px != nullptr, "not a PNG");
     img.px.assign(px, px + (size_t)img.w * img.h * 4);
     stbi_image_free(px);
+    return img;
+}
+
+Image decode(const json& result) {
+    Image img = decode_png(unb64(result["png_base64"].get<std::string>()));
     CHECK(img.w == result["width"].get<int>());
     CHECK(img.h == result["height"].get<int>());
     return img;
@@ -265,8 +269,10 @@ TEST_CASE("app route: an agent builds, opens, renders and captures a dashboard i
     const Http table = http(port, "GET", "/v0/commands", token);
     REQUIRE_MESSAGE(table.status == 200, table.body << p.text);
     CHECK(json::parse(table.body)["commands"].size() > 30);
-    const Image landing = decode(ok(port, token, "capture.frame"));
-    CHECK(landing.colours() > 1);
+    const auto initial = ok(port, token, "capture.frame");
+    CHECK(initial.at("unsettled") == json::array());
+    const Image landing = decode(initial);
+    CHECK(landing.colours() == 1);   // The landing screen has no instrument content.
 
     // Import both files, which runs their loaders.
     const json imported = ok(port, token, "data.import",
@@ -354,6 +360,26 @@ TEST_CASE("app route: an agent builds, opens, renders and captures a dashboard i
     CHECK(page.h == landing.h);
     CHECK(page.colours() > 16);
     CHECK(page.px != landing.px);
+
+    // A failed job stays in the tray until the person clears it. Both
+    // capture routes of the second client leave the window bars blank.
+    auto failed = command(port, token, "data.query", {{"sql", "SELECT * FROM private_job_marker"}});
+    REQUIRE(failed.at("result").contains("job"));
+    caliper_test::follow_command_job(failed, [&](const json& query) {
+        return command(port, token, "events.wait", query).at("result");
+    });
+    REQUIRE(failed.at("error").at("code") == "data.sql_error");
+    const auto second = api.at("token").get<std::string>();
+    const auto raw = http(port, "GET", "/v0/capture.png", second);
+    REQUIRE(raw.status == 200);
+    for (const auto& image : {decode_png(raw.body), decode(ok(port, second, "capture.frame"))}) {
+        REQUIRE(image.w == landing.w);
+        REQUIRE(image.h == landing.h);
+        const auto row = image.w * 4;
+        CHECK(std::equal(image.px.begin(), image.px.begin() + row, landing.px.begin()));
+        CHECK(std::equal(image.px.end() - row, image.px.end(), landing.px.end() - row));
+        CHECK(image.px != landing.px);
+    }
 
     // caliper-mcp against the same app: a command tool reads the open blueprint.
     {

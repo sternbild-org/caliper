@@ -7,6 +7,7 @@ import type { CommandEvent, Commands } from '../../../sdk/js/commands.gen.js';
 import { PRODUCTS } from '../../../sdk/js/names.gen.js';
 import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
 import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
+import { SessionConnection, type ControlContext } from './connection.js';
 
 export interface PageCredentials { token: string; assetToken: string; origin: 'viewer' | 'ui'; audio: boolean }
 
@@ -62,6 +63,7 @@ interface SessionHandle {
   pageAction(action: PageAction): CloseResult;
   setPageConnection(state: Connection): void;
   setPageInputEnabled(enabled: boolean): void;
+  pageReply(ticket: number, envelope: string): void;
   feedUiAudio(info: UiAudioInfo): boolean;
   destroy(): void;
 }
@@ -76,6 +78,7 @@ interface Loader {
     onUiAudio?(panel: string, actionsJson: string): void;
     onStopped(message: string): void;
     onPageDraw(covered: boolean): void;
+    onPageCommand?(ticket: number, name: string, argsJson: string, contextJson: string): void;
   }): Promise<SessionHandle>;
 }
 
@@ -100,9 +103,11 @@ export class BlueprintPage {
   private hasDrawn = false;
   private validAnswer = false;
   private publishInfo = false;
+  private readonly connection: SessionConnection;
 
   constructor(private readonly parts: PageParts, private readonly base: URL, private readonly credentials: PageCredentials,
               private readonly instrument: string) {
+    this.connection = new SessionConnection(base, credentials, () => this.reads.signal);
     parts.detach.addEventListener('click', () => { void this.detach(); });
     parts.reload.addEventListener('click', () => { void this.reloadView(); });
   }
@@ -195,16 +200,25 @@ export class BlueprintPage {
   private command<N extends keyof Commands>(name: N, args: Commands[N]['args']): Promise<Response>;
   private command<N extends keyof Commands>(name: N, args: Commands[N]['args'] | string): Promise<Response> {
     const body = typeof args === 'string' ? args : JSON.stringify(args);
-    return fetch(new URL(`/${HTTP_API_PREFIX}/commands/${name}`, this.base), {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${this.credentials.token}`,
-        'Content-Type': 'application/json',
-        'X-Caliper-Origin': this.credentials.origin,
-      },
-      body,
-      cache: 'no-store',
-      signal: this.reads.signal,
+    return this.connection.post(name, body);
+  }
+
+  /**
+   * A command of the person's control in this window: the app's session runs it as it runs the same
+   * control's command in the app's window, and the control shows the answer (a refusal and its reason).
+   * Its effect comes back with the next page.snapshot.
+   */
+  private sendControlCommand(ticket: number, name: string, argsJson: string, contextJson: string): void {
+    const handle = this.handle;
+    let context: ControlContext = {};
+    try {
+      context = JSON.parse(contextJson) as ControlContext;
+    } catch {
+      context = {};
+    }
+    void this.connection.submit(name, argsJson, context).then((envelope) => {
+      // A ticket belongs to the module that gave it.
+      if (this.handle === handle) handle?.pageReply(ticket, envelope);
     });
   }
 
@@ -435,6 +449,11 @@ export class BlueprintPage {
         } : {}),
         onStopped: (message) => this.showStopped(message),
         onPageDraw: (covered) => this.didDraw(covered),
+        // The person's own window sends the commands of its controls. A viewer's page only reads.
+        ...(this.credentials.origin === 'ui' ? {
+          onPageCommand: (ticket: number, name: string, argsJson: string, contextJson: string) =>
+            this.sendControlCommand(ticket, name, argsJson, contextJson),
+        } : {}),
       });
       if (this.reads.signal.aborted) {
         handle.destroy();

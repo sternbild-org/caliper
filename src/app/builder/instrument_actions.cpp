@@ -22,6 +22,12 @@ namespace {
 
 using Action = LandingScreen::FileAction;
 
+std::shared_ptr<const caliper_builder::OpenBlueprint> editor_document(AppSession& app) {
+    auto* session = app.session();
+    const auto frame = session ? session->window_frame() : nullptr;
+    return frame ? frame->editor.document : nullptr;
+}
+
 const char* label(Action action) {
     switch (action) {
         case Action::open_copy: return "Open as Copy";
@@ -48,12 +54,12 @@ bool InstrumentActions::refresh(AppSession& app) {
             occupied_.clear();
             scan_error_ = list.ok ? "" : list.error.message;
             if (list.ok) {
-                for (const auto& item : list.result.at("instruments")) {
+                for (const auto& item : list.result().at("instruments")) {
                     const auto id = item.at("id").get<std::string>();
                     rows_.emplace(id, LandingScreen::SavedRow{id, item.at("title").get<std::string>(),
                         item.at("origin") == "bundled", item.at("read_only").get<bool>(), item.at("dirty").get<bool>()});
                 }
-                occupied_ = list.result.at("occupied_ids").get<std::set<std::string>>();
+                occupied_ = list.result().at("occupied_ids").get<std::set<std::string>>();
                 listed_ = true;
             }
             journal_ = version;
@@ -147,15 +153,6 @@ void InstrumentActions::save_untitled(AppSession& app, std::function<void(bool)>
     error_.clear();
     done_ = std::move(done);
     save_documents_ = app.documents_opened();
-    std::string title = "Untitled";
-    if (app.session())
-        if (const auto open = app.session()->open_blueprint()) title = open->blueprint.instrument.title.value_or(title);
-    std::snprintf(title_.data(), title_.size(), "%s", title.c_str());
-    // The ID that a save derives from the name today (Run 42 gives run-42),
-    // so the first save's IDs stay as they were; one in use takes -2, -3 and
-    // so on, as that save does, so keeping "Untitled" still saves.
-    const std::string target = available_save_id(title);
-    std::snprintf(target_.data(), target_.size(), "%s", target.c_str());
 }
 
 std::string InstrumentActions::available_save_id(const std::string& title) const {
@@ -242,7 +239,7 @@ bool InstrumentActions::apply(AppSession& app) {
         case Action::open_copy:
             return run("instrument.copy", {{"from", source_}, {"id", target}, {"title", title_.data()}});
         case Action::save_copy: {
-            const auto open = app.session()->open_blueprint();
+            const auto open = editor_document(app);
             if (!open || open->id != source_ || app.documents_opened() != save_documents_) {
                 error_ = "The open instrument changed.";
                 return false;
@@ -253,7 +250,7 @@ bool InstrumentActions::apply(AppSession& app) {
         case Action::save: {
             // The open instrument, still never saved: its name, then the save
             // under the ID. The open document becomes the saved instrument.
-            const auto open = app.session()->open_blueprint();
+            const auto open = editor_document(app);
             if (!open || open->id || app.documents_opened() != save_documents_) {
                 error_ = "The open instrument changed.";
                 return false;
@@ -312,6 +309,14 @@ void InstrumentActions::draw(AppSession& app) {
         const float label_w = std::max(named ? ImGui::CalcTextSize("Name").x : 0.0f, ImGui::CalcTextSize(id_label).x);
         const float field_x = ImGui::GetCursorPosX() + label_w + ImGui::GetStyle().ItemSpacing.x;
         const bool appearing = ImGui::IsWindowAppearing();
+        // A save can start before the first publication of the new document.
+        if (appearing && *action_ == Action::save) {
+            const auto open = editor_document(app);
+            const auto name = open ? open->blueprint.instrument.title.value_or("Untitled") : "Untitled";
+            std::snprintf(title_.data(), title_.size(), "%s", name.c_str());
+            const auto target = available_save_id(name);
+            std::snprintf(target_.data(), target_.size(), "%s", target.c_str());
+        }
         auto label_cell = [&](const char* text) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(text);

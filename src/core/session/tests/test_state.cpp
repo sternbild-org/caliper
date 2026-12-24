@@ -8,6 +8,7 @@
 #include <core/session/values.h>
 
 #include "core/session/tests/helpers.h"
+#include "support/builder/panel.h"
 #include "../../../../tests/support/gfx/example_pieces.h"   // the attention arcs piece and its resources
 
 #include <core/commands/command_table.h>
@@ -295,6 +296,26 @@ options = { select = { state = "point", field = "index" } }
     CHECK(values.value(index) == 41.0);
     // The pick's own keys stay as they were.
     CHECK(pick_fields_json(picked)["index"] == json::array({41, -1, -1, -1}));
+}
+
+TEST_CASE("a click on a plot annotation sends its position and leaves the selection alone") {
+    auto s = bench("annotation-click");
+    ok(*s, "source.add", {{"id", "src"}, {"catalog", "live:x"}});
+    ok(*s, "panel.create", caliper_test::panel_args("bins", "histogram", {{"values", "src"}}));
+    ok(*s, "annotation.set", {{"panel", "bins"}, {"annotation", {{"id", "peak"}, {"kind", "marker"},
+                                                                 {"at", {1.25, 3.0}}}}});
+    const json click = {{"panel", "bins"}, {"id", "peak"}, {"x", 1.25}, {"y", 3.0}};
+    ok(*s, "annotation.pick", click);
+    const auto picks = events_of(*s, EventKind::pick);
+    REQUIRE(picks.size() == 1);
+    CHECK(picks[0].panel == "bins");
+    CHECK(picks[0].origin == "ui");
+    CHECK(picks[0].fields == json{{"annotation", "peak"}, {"position", {1.25, 3.0}}});
+    CHECK(ok(*s, "selection.get", {{"panel", "bins"}})["fields"].is_null());
+
+    ok(*s, "annotation.remove", {{"panel", "bins"}, {"id", "peak"}});
+    CHECK(err(*s, "annotation.pick", click) == "annotation.not_found");
+    CHECK(events_of(*s, EventKind::pick).size() == 1);
 }
 
 // selection.get and selection.set through the session.

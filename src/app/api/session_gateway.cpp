@@ -56,10 +56,13 @@ private:
     std::string text_;
 };
 
-// A command in the session's queue.
+std::string envelope_text(std::string encoded) { return encoded; }
+
+// An event reader returns the encoded reply. Other commands return a value.
+template<class Reply>
 class QueuedCommand final : public PendingCommand {
 public:
-    explicit QueuedCommand(std::future<CommandResult> f, std::function<void()> cancel = {})
+    explicit QueuedCommand(std::future<Reply> f, std::function<void()> cancel = {})
         : f_(std::move(f)), cancel_(std::move(cancel)) {}
     ~QueuedCommand() override {
         // A delivered answer consumes the future. Only an abandoned request
@@ -79,7 +82,7 @@ public:
     }
 
 private:
-    std::future<CommandResult> f_;
+    std::future<Reply> f_;
     std::function<void()> cancel_;
 };
 
@@ -99,7 +102,7 @@ public:
         try {
             RequestInvocation r = request_invocation(std::move(request));
             if (!r.refused.empty()) return ready_command(std::move(r.refused));
-            return session_command(session_, std::move(r.invocation), &encoder_);
+            return session_command(session_, std::move(r.invocation), encoder_);
         } catch (...) {
             return ready_command(refused(request.id, caliper_codes::kCommandHandlerFailed,
                                          "The command could not be handed to the command layer.", ""));
@@ -119,7 +122,7 @@ private:
     caliper_builder::Session& session_;
     const std::string table_;
     const std::string agent_table_;
-    // page.snapshot's writer; its thread ends with the gateway.
+    // The writer of published pages and captured images ends with the gateway.
     SnapshotEncoder encoder_;
 
     // The table without the commands agents may not run (`agents: false`).
@@ -137,15 +140,15 @@ private:
 
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
-                                                SnapshotEncoder* encoder) {
-    if (encoder && invocation.name == "page.snapshot") {
+                                                SnapshotEncoder& encoder) {
+    if (invocation.name == "page.snapshot" || invocation.name == "capture.frame") {
         std::string slot = snapshot_slot(invocation);
-        return encoder->pending(session.queue().submit(std::move(invocation)), std::move(slot));
+        return encoder.pending(session.queue().submit(std::move(invocation)), std::move(slot));
     }
     if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
     auto cancelled = std::make_shared<std::atomic<bool>>(false);
     auto result = session.events().read_async(session.queue(), std::move(invocation), cancelled);
-    return std::make_unique<QueuedCommand>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
+    return std::make_unique<QueuedCommand<std::string>>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
         if (auto events = ring.lock()) events->cancel_wait(*cancelled);
     });
 }
@@ -178,6 +181,13 @@ RequestInvocation request_invocation(CommandRequest request) {
     // The token's client names an agent the app started, or the browser
     // session (client browser, origin ui); no other token has one.
     if (*origin == CommandOrigin::agent || *origin == CommandOrigin::ui) r.invocation.client = std::move(request.client);
+    if (*origin == CommandOrigin::ui) {
+        // The context of the person's control, which the server takes from
+        // the browser access token only, as the app window sets it.
+        r.invocation.source_panel = std::move(request.source_panel);
+        r.invocation.parameter_drag = request.parameter_drag;
+        r.invocation.control_attachment = std::move(request.control_attachment);
+    }
     r.invocation.connection = std::move(request.connection);
     r.invocation.agent_turn = std::move(request.agent_turn);
     r.invocation.turn_open = std::move(request.turn_open);
@@ -191,7 +201,7 @@ std::unique_ptr<PendingCommand> ready_command(std::string envelope) {
 }
 
 std::unique_ptr<PendingCommand> queued_command(std::future<CommandResult> result) {
-    return std::make_unique<QueuedCommand>(std::move(result));
+    return std::make_unique<QueuedCommand<CommandResult>>(std::move(result));
 }
 
 std::string approval_state_json(const std::string& approval_id, bool decided,

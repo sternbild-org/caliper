@@ -86,7 +86,7 @@ TEST_CASE("invocations submitted from several threads run in order on the draini
         for (int i = 0; i < kEach; ++i) {
             const CommandResult r = futures[t][i].get();
             REQUIRE(r.ok);
-            CHECK(r.result["n"] == t * 1000 + i);
+            CHECK(r.result()["n"] == t * 1000 + i);
         }
         // Each thread's invocations ran in the order it submitted them.
         for (const int n : ran)
@@ -137,7 +137,7 @@ TEST_CASE("an approval request returns its ID before a decision from another thr
     ui.join();
     CHECK(deletes == 0);
     queue.drain();
-    CHECK(answer.get().result.at("deleted") == true);
+    CHECK(answer.get().result().at("deleted") == true);
     CHECK(deletes == 1);
     CHECK(queue.approval_outcome(asked.approval)->ok);
     auto late = queue.deny(asked.approval);
@@ -183,6 +183,23 @@ TEST_CASE("shutdown completes every future, and later submits complete at once")
     CHECK(after.get().error.code == "command.shutdown");
     CHECK(queue.drain() == 0);
     queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));  // twice is fine
+}
+
+TEST_CASE("each reply of a worker reaches the drain while another thread waits for the close") {
+    CommandRegistry registry;
+    CommandQueue queue(registry);
+    // The queue has no event for a drain that sleeps. Each leg is one more reply that can come
+    // after the drain sleeps. One lost wakeup leaves the job open, and the close never ends.
+    int legs = 100;  // Only the drain changes it.
+    std::vector<std::thread> workers;
+    cb::CloseSteps job;
+    job.open = [&] { return legs > 0; };
+    job.join = [&] { for (auto& worker : workers) worker.join(); };
+    queue.on_close(std::move(job));
+    queue.start_headless([&] { workers.emplace_back([&] { queue.post_reply([&] { --legs; }); }); });
+
+    queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
+    CHECK(legs == 0);
 }
 
 TEST_CASE("peek tells what drain runs next without running it") {
