@@ -283,4 +283,52 @@ test.describe('Page Bars', () => {
     await click('save:cancel');
     expect((await decided).postDataJSON()).toEqual({ question: '7', decision: 'cancel' });
   });
+
+  test('the page state has the question and the buttons of the same draw', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let completed = 0;
+    let state = 'asking';
+    let answer = () => {};
+    const named = new Promise<void>((next) => { answer = next; });
+    const quiet = new Promise<void>(() => {});
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': async (args) => {
+      if (args.known_completed === 1) await named;
+      if (args.known_completed === 2) await quiet;
+      const shown = snapshot(instrument, blueprint, { ...project, tabs, tabs_version: `t${completed}`, frame: running,
+        ...(completed && { save: { id: '7', name: 'Class Separation', state }, tabs_busy: true }) });
+      shown.result.completed = completed;
+      return shown;
+    } }, command: async () => ({ body: { id: 'api-2', ok: true, result: {} }, headers: { 'X-Caliper-Completed': String(++completed) } }) };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    const tab = (await drawn(page, 'f1')).page.bars[`tab:${other}`];
+    await page.mouse.click(tab.x + tab.w / 2, tab.y + tab.h / 2);
+    await saveQuestion(page, 'asking');
+
+    // The page draws nothing from here, thus the snapshot of the read on its way arrives without its draw.
+    await expect.poll(() => mock.requests.some((r) => r.name === 'page.snapshot' && r.args.known_completed === 1)).toBe(true);
+    await page.evaluate(() => {
+      const draw = window.requestAnimationFrame;
+      const held: FrameRequestCallback[] = [];
+      window.requestAnimationFrame = (next) => held.push(next);
+      Object.assign(window, { heldDraws: () => held.length, drawAgain: () => {
+        window.requestAnimationFrame = draw;
+        for (const next of held) draw(next);
+      } });
+    });
+    // The draw that the browser already had runs first, and it asks for the next one.
+    await expect.poll(() => page.evaluate(() => (window as any).heldDraws())).toBe(1);
+    const { snapshots } = (await pageState(page)).page;
+    [completed, state] = [2, 'naming'];
+    answer();
+    await expect.poll(async () => (await pageState(page)).page.snapshots).toBe(snapshots + 1);
+    const before = (await pageState(page)).page;
+    expect(before.saveQuestion).toMatchObject({ asking: true, naming: false });
+    expect(before.bars['save:save']).toBeDefined();
+
+    await page.evaluate(() => (window as any).drawAgain());
+    await saveQuestion(page, 'naming');
+    expect((await pageState(page)).page.bars['save:save']).toBeUndefined();
+  });
 });

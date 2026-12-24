@@ -165,6 +165,7 @@ struct Page {
     // What the bars of the last draw have: the place of each control, and the text of each status item.
     caliper_ui::BarItems bar_items;
     std::vector<std::string> status_items;
+    std::optional<cb::SaveQuestion> question;   // about unsaved changes, in the last draw
     // Facts for Module.caliperStats.page.
     std::uint64_t snapshots = 0, frames_applied = 0, blueprints = 0, refused = 0;
     std::uint64_t completed = 0;   // the last command that the shown frame includes (FrameSnapshot::completed)
@@ -567,13 +568,12 @@ std::optional<cb::SaveQuestion> shown_question() {
     return question;
 }
 
-// The question as the page draws it. Its buttons take a press only while it is asking.
-json save_question_info() {
+// The question of the last draw, as the places of its buttons are. The buttons take a press only while it is asking.
+json save_question_info(const Page& p) {
     using State = cb::SaveQuestion::State;
-    const auto question = shown_question();
-    if (!question) return nullptr;
-    return {{"id", question->id}, {"name", question->name}, {"asking", question->state == State::asking},
-            {"naming", question->state == State::naming}};
+    if (!p.question) return nullptr;
+    return {{"id", p.question->id}, {"name", p.question->name}, {"asking", p.question->state == State::asking && !g_press},
+            {"naming", p.question->state == State::naming}};
 }
 
 }  // namespace
@@ -791,9 +791,9 @@ void page_runtime_draw() {
     p.covered = true;
     p.terminal_cover = false;
     const std::string pressed = draw_bars(p);
-    const std::optional<cb::SaveQuestion> question = shown_question();
+    p.question = shown_question();
     // Escape answers the question and does nothing in the instrument below it.
-    if (question) caliper_ui::UiPieceInput::reserve_escape(*ImGui::GetCurrentContext());
+    if (p.question) caliper_ui::UiPieceInput::reserve_escape(*ImGui::GetCurrentContext());
 
     // The instrument over the work area that the bars leave, as the app's blueprint page draws it.
     const ImRect area = caliper_host::work_area();
@@ -870,7 +870,7 @@ void page_runtime_draw() {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
     if (p.person) {
-        auto answer = caliper_ui::draw_save_question(question, &p.bar_items);
+        auto answer = caliper_ui::draw_save_question(p.question, &p.bar_items);
         if (g_press) answer.reset();   // The question of the wait keeps its Cancel, and one press is enough.
         send_commands(p, pressed, answer);
     } else {
@@ -996,7 +996,7 @@ std::string page_runtime_stats() {
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
                   {"covered", g_submitted_cover}, {"area", css_rect(p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight())},
-                  {"bars", std::move(bars)}, {"status", p.status_items}, {"saveQuestion", save_question_info()},
+                  {"bars", std::move(bars)}, {"status", p.status_items}, {"saveQuestion", save_question_info(p)},
                   {"tabsBusy", tabs_busy()},
                   {"panels", std::move(panels)}, {"controls", std::move(controls)}, {"uiPieces", std::move(ui_pieces)}});
     return stats.dump();
