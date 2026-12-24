@@ -46,7 +46,7 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
-Branch protection on `main` requires the eight checks `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries` and `layout`. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required checks `asan` and `tsan` get no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+Branch protection on `main` requires the eight checks `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries` and `layout`. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required checks `macos`, `asan` and `tsan` get no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
 
 ## Layout Checks
 
@@ -80,7 +80,7 @@ The nightly macOS job uploads parity metrics. On failure it also uploads the ava
 
 Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job, lane or [local gate](testing.md#local-test-selection) that selects the item. A lane in this table identifies a selection. The job log gives the result of a run.
 
-The three native jobs each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The Mac job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the workspace, project and tag filters of each lane.
+The jobs `macos-release`, `windows` and `linux` each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The `macos-release` job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the workspace, project and tag filters of each lane.
 
 Download the three `inventory-*` artifacts into one folder to repeat the check. Run `python tools/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
 
@@ -103,7 +103,7 @@ The Windows job builds `caliper_agent_platform_tests` without the builder. It ch
 
 On macOS, `tools/check_macos_min.py` fails unless `caliper`, `caliper-viewer`, `libcaliper_cpp.dylib`, `libcaliper_producer.dylib`, `libcaliper_embed.dylib`, and binaries built with Caliper SDK target macOS 14.0. The `Browser views` wheel job checks the wheel platform tag and bundled binaries in the same way. On Windows, `tests/CMakeLists.txt` copies LibTorch DLLs beside test binaries because Windows has no rpath.
 
-The macOS and Windows jobs in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.
+The `macos-release` and `windows` jobs in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.
 
 1. Check out the repository and run `./init-submodules.sh`, which clears `third_party/` and build directories before submodule setup.
 2. Restore the shared LibTorch cache at `~/.cache/caliper/libtorch` and initialize `sccache`.
@@ -113,7 +113,9 @@ The macOS and Windows jobs in `.github/workflows/build.yml` use these core steps
 6. Upload `Testing/Temporary/LastTest.log` on failure.
 7. In the merge lane, run the `sdk-instruments` action. It installs Caliper SDK and builds `examples/hello_world`. If the SDK includes LibTorch and the MNIST project exists, it also builds `examples/mnist`. The same script uses `caliper new demo-starter` and checks the new instrument against the installed SDK. The job requires its fixture test.
 
-The macOS job also builds the full `debug` preset because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow. The tests use the release build and can run if the debug build fails. Windows and macOS test the same merge commit.
+The `macos-debug` job builds the full `debug` preset because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow. The tests use the release build, thus the debug job runs no test and runs beside the `macos-release` job. Both lanes run the two jobs. Windows and macOS test the same merge commit.
+
+The required check `macos` runs no build. It reads the results of `macos-release` and `macos-debug`, and it passes if both jobs pass. It also passes if the scope job excludes the change and both jobs skip. A canceled run gives no result. The nightly lane skips this check because no ruleset reads it there.
 
 The macOS merge lane adds Python, builder, and interpretability checks:
 
@@ -333,21 +335,21 @@ Outside the nightly lane, the second step runs the `canvas2d` project with WebGP
 
 **Compiled objects.** [sccache](https://github.com/mozilla/sccache) stores objects on the runner. The compiler, flags and preprocessed source determine which objects it can reuse. The action `.github/actions/compiler-cache` restores one archive for the `sccache` version, operating system, architecture, build configuration and commit. If the exact key is absent, the action looks for the latest archive that matches all fields except the commit.
 
-The build configuration defaults to the job ID. The `macos` job uses `macos-build` because the `macos-` prefix also matches `macos-package`, which has no debug objects. The `linux` job uses `linux-build` because the `linux-` prefix also matches `linux-asan` and `linux-tsan`. The release build cannot reuse their instrumented objects.
+The build configuration defaults to the job ID. The `macos-release` job uses `macos-build` because the archives on `main` have this name. With the job ID as the name, its first builds find no archive. The `linux` job uses `linux-build` because the `linux-` prefix also matches `linux-asan` and `linux-tsan`. The release build cannot reuse their instrumented objects.
 
 Build, Sanitizers and the wheel job request a save after the last successful compile step. The package action also requests a save before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
 
 Both `asan-all` shards request a save of the same key on `main`. The first save stores the archive. The second save step passes and gives no annotation. Its log has the line `Failed to save: Unable to reserve cache with key`. The two archives hold the same objects, thus the order of the shards does not matter.
 
-The `macos` job saves the cache only if both presets succeed because they share one compiler archive.
+The `macos-debug` job has its own archive and saves it after the debug build. Thus a failed debug build does not prevent the save of the release objects. A new archive name has no archive until the first successful build on `main`. Each build before that compiles every object.
 
-The merge lane checks the Python module build on macOS and the SDK instrument build on Windows before a save. The Windows step also runs the fixture test. The nightly lane skips these steps, and its `macos` and `windows` jobs save no compiler archive. An archive without these objects would make the next push compile them again.
+The merge lane checks the Python module build on macOS and the SDK instrument build on Windows before a save. The Windows step also runs the fixture test. The nightly lane skips these steps, and its `macos-release` and `windows` jobs save no compiler archive. An archive without these objects would make the next push compile them again.
 
 **Docs packages.** `.github/workflows/docs.yml` and `.github/workflows/pages.yml` use the `pip-cache` action with the documentation extra, Python version, platform and `pyproject.toml` hash. When the pinned docs packages do not change, the install step reads them from the cache.
 
 **Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure and after success. Other branches can read caches from the default branch. Thus only trusted pushes and scheduled runs on `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
 
-**Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos` job needs the most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects and 112 MiB of objects of the release build and the Python modules. Two sets need 2262 MiB, and 3 GiB is the next full GiB. All jobs use this limit.
+**Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos-debug` job needs the most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects. Two sets need 2038 MiB. A limit of 2 GiB leaves only 10 MiB for new code, thus the limit is 3 GiB. All jobs use this limit.
 
 **Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
 

@@ -83,7 +83,7 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
+Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos-release` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
 
 ### Old Tests
 
@@ -544,7 +544,7 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 | `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
 | `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
 
-The `macos` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
+The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
 
 ## Hosted Runs Acceptance
 
