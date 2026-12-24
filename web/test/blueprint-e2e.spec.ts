@@ -30,7 +30,7 @@ import {
   CALIPER_TEST_OPEN_URL,
   CALIPER_WINDOW_SIZE,
 } from '../../sdk/js/env.gen.js';
-import { PAGE_CANVAS, pageState, settled, shownPanels, type Json } from './blueprint-mock.js';
+import { PAGE_CANVAS, pageState, saveQuestion, settled, shownPanels, type Json } from './blueprint-mock.js';
 import { inUnits } from './page-units.js';
 import { REPO, WEB } from '../../tests/support/browser/util.js';
 
@@ -232,11 +232,8 @@ test('the page saves a new instrument, and the app window asks for its name', as
       ...dialog(1, 'key cmd+a', 'type Named', 'key enter'), ...dialog(2, 'key escape')].join(';'),
   }, true);
   const file = (name: string) => untilFiles(app.proc, app.log, [root], () => fs.existsSync(at(name)) || undefined);
-  const shows = (title: string, question?: 'asking' | 'naming') => page.waitForFunction(([title, question]) => {
-    const { title: shown, page } = (window as any).caliperBlueprint.debugState();
-    return shown === title && Boolean(page.saveQuestion) === Boolean(question) &&
-      (!question || (question === 'naming' ? page.saveQuestion.naming : page.bars['save:save']));
-  }, [title, question] as const, { timeout: 0 });
+  const shows = (title: string) => page.waitForFunction((title) =>
+    (window as any).caliperBlueprint.debugState().title === title, title, { timeout: 0 });
   const press = async (item: string) => {
     const { x, y, w, h } = (await pageState(page)).page.bars[item];
     await page.mouse.click(x + w / 2, y + h / 2);
@@ -244,11 +241,12 @@ test('the page saves a new instrument, and the app window asks for its name', as
   const saveInPage = async (n: number) => {
     go(`new-${n}`);
     await shows('Untitled');
+    await saveQuestion(page);
     await press('tab:run42-dashboard');
-    await shows('Untitled', 'asking');
+    await saveQuestion(page, 'asking');
     await press('save:save');
     await file(`asks-${n}`);
-    await shows('Untitled', 'naming');
+    await saveQuestion(page, 'naming');
     expect((await pageState(page)).page.bars['save:save']).toBeUndefined();
   };
   try {
@@ -270,7 +268,8 @@ test('the page saves a new instrument, and the app window asks for its name', as
     // Without a name nothing is saved, and the new instrument stays open in both windows.
     await saveInPage(2);
     go('answer-2');
-    await shows('Untitled');
+    await saveQuestion(page);
+    expect((await pageState(page)).title).toBe('Untitled');
     expect((await pageState(page)).page.bars['tab:named']).toBeDefined();
   } finally {
     await stopApp(app);

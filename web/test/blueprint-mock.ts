@@ -153,6 +153,17 @@ export const pageState = (page: Page): Promise<PageState> =>
   page.evaluate(() => (window as unknown as { caliperBlueprint: { debugState(): PageState } }).caliperBlueprint.debugState());
 
 /**
+ * Waits until the page shows the question about unsaved changes in this state, or shows none. A dim tab or button takes
+ * no press, and a new dialog has the places of its buttons from its second frame.
+ */
+export const saveQuestion = (page: Page, state?: 'asking' | 'naming') => page.waitForFunction((wanted) => {
+  const { caliperBlueprint } = window as unknown as { caliperBlueprint: { debugState(): PageState } };
+  const { saveQuestion: shown, tabsBusy, bars } = caliperBlueprint.debugState().page;
+  if (!wanted) return !shown && !tabsBusy;
+  return shown?.[wanted] && (wanted === 'naming' || bars['save:save']);
+}, state, { timeout: 0 });
+
+/**
  * Return the first uncovered canvas submission after this call that meets the request.
  * Use versions for an edit. Set after to the previous framesApplied count to require
  * a new payload, or omit it to allow another draw of the same snapshot.

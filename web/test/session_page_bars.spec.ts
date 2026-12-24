@@ -1,7 +1,8 @@
 // The bars of the page, against the facts of the app window that the snapshot gives.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  ORIGIN, TOKEN, blueprintPanel, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, type Json, type MockApp,
+  ORIGIN, TOKEN, blueprintPanel, f64, mockApp, openBlueprint, pageState, panelData, saveQuestion, snapshot, tensorSlot,
+  type Json, type MockApp,
 } from './blueprint-mock.js';
 import { shotPath } from '../../tests/support/browser/util.js';
 
@@ -204,13 +205,11 @@ test.describe('Page Bars', () => {
       const { x, y, w, h } = (await bars())[name];
       await page.mouse.click(x + w / 2, y + h / 2);
     };
-    const shown = (name: string, there = true) => page.waitForFunction(([item, wanted]) =>
-      Boolean((window as any).caliperBlueprint.debugState().page.bars[item as string]) === wanted, [name, there] as const, { timeout: 0 });
     const open = ['app.open_tab', { id: other }];
     const decide = (decision: string) => ['app.decide_save', { question: '7', decision }];
 
     await click(`tab:${other}`);
-    await shown('save:save');
+    await saveQuestion(page, 'asking');
     await page.screenshot({ path: shotPath(info, 'save-question') });
 
     // The buttons are dim while the answer is on its way, thus a second press sends nothing.
@@ -221,27 +220,67 @@ test.describe('Page Bars', () => {
     await click('save:dont-save');
     await page.keyboard.press('Enter');
     release();
-    await shown('save:cancel', false);
+    await saveQuestion(page);
     expect(presses()).toEqual([open, decide('cancel')]);
 
     // Escape cancels and Enter saves, as in the app window.
     await click(`tab:${other}`);
-    await shown('save:save');
+    await saveQuestion(page, 'asking');
     await page.keyboard.press('Escape');
-    await shown('save:save', false);
+    await saveQuestion(page);
     await click(`tab:${other}`);
-    await shown('save:save');
+    await saveQuestion(page, 'asking');
     await page.keyboard.press('Enter');
     await expect.poll(presses).toEqual([open, decide('cancel'), open, decide('cancel'), open, decide('save')]);
 
     // The app window asks for the name, thus the page has no button until the question ends.
-    await shown('save:save', false);
+    await saveQuestion(page, 'naming');
+    expect((await bars())['save:save']).toBeUndefined();
     await page.screenshot({ path: shotPath(info, 'save-question-name') });
     await click(`tab:${other}`);
     ask();
-    await expect.poll(async () => (await pageState(page)).page.saveQuestion).toBe(null);
+    await saveQuestion(page);
     expect(presses().length).toBe(6);
     await click(`tab:${other}`);
     await expect.poll(() => presses().length).toBe(7);
+  });
+
+  test('the question takes an answer when its snapshot comes before the answer of the tab press', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let completed = 0;
+    let release = () => {};
+    const hold = new Promise<void>((next) => { release = next; });
+    // The app publishes nothing after the question, thus the page gets no other snapshot.
+    const quiet = new Promise<void>(() => {});
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': async (args) => {
+      if (args.known_completed === 1) await quiet;
+      const answer = snapshot(instrument, blueprint, { ...project, tabs, tabs_version: `t${completed}`, frame: running,
+        ...(completed && { save: { id: '7', name: 'Class Separation', state: 'asking' }, tabs_busy: true }) });
+      answer.result.completed = completed;
+      return answer;
+    } }, command: async (name) => {
+      if (name === 'app.open_tab') {
+        ++completed;
+        await hold;
+      }
+      return { body: { id: 'api-2', ok: true, result: {} }, headers: { 'X-Caliper-Completed': String(completed) } };
+    } };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    const click = async (name: string) => {
+      const { x, y, w, h } = (await pageState(page)).page.bars[name];
+      await page.mouse.click(x + w / 2, y + h / 2);
+    };
+
+    await drawn(page, 'f1');
+    await click(`tab:${other}`);
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.saveQuestion);
+    expect((await pageState(page)).page.saveQuestion.asking).toBe(false);
+    release();
+    await saveQuestion(page, 'asking');
+    const decided = page.waitForRequest((request) => request.url().endsWith('/app.decide_save'));
+    await click('save:cancel');
+    expect((await decided).postDataJSON()).toEqual({ question: '7', decision: 'cancel' });
   });
 });

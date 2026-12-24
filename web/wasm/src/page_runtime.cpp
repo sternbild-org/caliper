@@ -186,6 +186,7 @@ struct Press {
     std::uint64_t completed = 0;   // the place of its command, 0 before the answer
 };
 std::optional<Press> g_press;
+std::uint64_t g_completed = 0;   // the last command that a snapshot of the app includes
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
 
@@ -509,6 +510,9 @@ caliper_ui::StatusItem run_item(Page& p) {
     return item;
 }
 
+// Dim tabs: a press of this page has no effect yet, or the app window takes none.
+bool tabs_busy() { return g_press || (g_project && g_project->tabs_busy); }
+
 // The bars of the app window, for the controls and the facts that this page has. Returns a pressed tab.
 std::string draw_bars(Page& p) {
     using caliper_ui::StatusFact;
@@ -524,7 +528,7 @@ std::string draw_bars(Page& p) {
     caliper_ui::draw_page_bar(bar, items);
     std::string pressed;
     if (page_runtime_has_tabs())
-        pressed = p.tab_row.draw({g_project->tabs, p.instrument, g_press || g_project->tabs_busy}, items).open;
+        pressed = p.tab_row.draw({g_project->tabs, p.instrument, tabs_busy()}, items).open;
 
     std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
     if (g_project && !g_project->device.empty()) status.push_back({StatusFact::device, g_project->device});
@@ -554,12 +558,6 @@ std::string draw_bars(Page& p) {
     return pressed;
 }
 
-json save_question_info() {
-    if (!g_project || !g_project->save) return nullptr;
-    const auto& question = *g_project->save;
-    return {{"id", question.id}, {"name", question.name}, {"naming", question.state == cb::SaveQuestion::State::naming}};
-}
-
 // The question about unsaved changes that the app window asks. Its buttons are dim while an answer is on its way.
 std::optional<cb::SaveQuestion> shown_question() {
     std::optional<cb::SaveQuestion> question;
@@ -567,6 +565,15 @@ std::optional<cb::SaveQuestion> shown_question() {
     if (question && g_press && question->state == cb::SaveQuestion::State::asking)
         question->state = cb::SaveQuestion::State::saving;
     return question;
+}
+
+// The question as the page draws it. Its buttons take a press only while it is asking.
+json save_question_info() {
+    using State = cb::SaveQuestion::State;
+    const auto question = shown_question();
+    if (!question) return nullptr;
+    return {{"id", question->id}, {"name", question->name}, {"asking", question->state == State::asking},
+            {"naming", question->state == State::naming}};
 }
 
 }  // namespace
@@ -577,6 +584,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
     g_submitted_terminal = false;
     g_sent.clear();
     g_press.reset();
+    g_completed = 0;
     g_project.reset();
     g_project_version.clear();
     g_page = make_page(core, instrument, person);
@@ -588,9 +596,10 @@ void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint6
     const SentCommand sent = std::move(it->second);
     g_sent.erase(it);
     if (g_press && g_press->ticket == ticket) {
-        // A refused command, or one that did not reach the app, has no effect to wait for.
+        // A refused command, or one that did not reach the app, has no effect to wait for. The snapshot with the effect
+        // can come before the answer, and an app that does nothing more sends no other one.
         const json envelope = json::parse(envelope_json, nullptr, false);
-        if (completed && envelope.is_object() && envelope.value("ok", false)) g_press->completed = completed;
+        if (completed > g_completed && envelope.is_object() && envelope.value("ok", false)) g_press->completed = completed;
         else g_press.reset();
     }
     Page* p = g_page && g_page->serial == sent.page                 ? g_page.get()
@@ -678,7 +687,8 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         return false;
     }
     const auto& snapshot = decoded.snapshot;
-    if (g_press && g_press->completed && snapshot.completed >= g_press->completed) g_press.reset();
+    g_completed = snapshot.completed;
+    if (g_press && g_press->completed && g_completed >= g_press->completed) g_press.reset();
     if (snapshot.project) {
         g_project = snapshot.project;
         g_project_version = snapshot.tabs_version;
@@ -987,6 +997,7 @@ std::string page_runtime_stats() {
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
                   {"covered", g_submitted_cover}, {"area", css_rect(p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight())},
                   {"bars", std::move(bars)}, {"status", p.status_items}, {"saveQuestion", save_question_info()},
+                  {"tabsBusy", tabs_busy()},
                   {"panels", std::move(panels)}, {"controls", std::move(controls)}, {"uiPieces", std::move(ui_pieces)}});
     return stats.dump();
 }
