@@ -924,6 +924,64 @@ return { draw = draw }
   expect(pageErrors).toEqual([]);
 });
 
+test('the title of a UI panel shows the step of its data', async ({ page }) => {
+  // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
+  test.setTimeout(0);
+  const instrument = 'title_steps';
+  const blueprint: Json = {
+    caliper_blueprint: 4,
+    instrument: { title: 'Title Steps' },
+    source: [{ id: 'scores', catalog: 'live:scores' }],
+    panel: [
+      { id: 'evidence', primitive: 'ui', title: 'Evidence', bind: { values: 'scores' } },
+      { id: 'legend', primitive: 'ui', title: 'Evidence' },
+    ],
+    layout: { split: 'vertical', ratio: 0.5, children: ['evidence', 'legend'] },
+  };
+  // The pieces draw the same pixels at each step, thus only a title can change.
+  const piece = "--!strict\nreturn { draw = function(_ctx: UiContext): () ui.text('Scores') end }\n";
+  attachUiPiece(blueprint, 'evidence', piece);
+  attachUiPiece(blueprint, 'legend', piece);
+  const at = (version: string, step?: number) => (args: Json) => unchangedParts(snapshot(instrument, blueprint, {
+    frame_version: version,
+    frame: {
+      run: 'run-1', cursor: { step: step ?? 0, first: 0, latest: step ?? 0, live: true, playing: false, speed: 1 },
+      panels: [
+        // New data has a new generation. The page keeps the prepared panel of an equal one.
+        panelData('evidence', 'ui', [], { generation: step ?? 1, sources: [
+          { source: 'live:scores', slot: 'values', state: 'ready', on_demand: false, ...(step === undefined ? {} : { step }) }] }),
+        panelData('legend', 'ui'),
+      ],
+    },
+  }), args);
+  let reply = at('no-step');
+  await openProgramPage(page, instrument, (args) => reply(args), 640, 480);
+  const drawn = async (version: string, step: number | null) => {
+    // A suspended piece can still publish its frame of the previous data.
+    await page.waitForFunction((step) => (window as any).caliperBlueprint.debugState().page.uiPieces?.evidence?.shownStep === step,
+      step, { timeout: 0 });
+    const { page: state } = await waitForBlueprintDraw(page, { versions: { blueprint: 'b1', frame: version }, pieces: ['evidence', 'legend'] });
+    const title = async (id: string) => {
+      const { x, y, w: width } = state.panels[id].rect;
+      return (await page.screenshot({ clip: { x, y, width, height: state.panels[id].contentRect.y - y }, timeout: 0 })).toString('base64');
+    };
+    expect(state.uiPieces.evidence.shownStep).toBe(step);
+    return { evidence: await title('evidence'), legend: await title('legend') };
+  };
+
+  // Data without a step states none, as the panel without data.
+  const none = await drawn('no-step', null);
+  expect(none.evidence).toBe(none.legend);
+  reply = at('first', 12);
+  const first = await drawn('first', 12);
+  expect(first.evidence).not.toBe(none.evidence);
+  expect(first.legend).toBe(none.legend);
+  reply = at('second', 13);
+  const second = await drawn('second', 13);
+  expect(second.evidence).not.toBe(first.evidence);
+  expect(second.legend).toBe(none.legend);
+});
+
 test('page-local cursor.set({ playing = true }), live resume after cursor.follow(), and run restart update UI and WGSL { state: cursor }', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
   test.setTimeout(0);

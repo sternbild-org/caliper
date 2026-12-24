@@ -123,7 +123,7 @@ void draw_hint(const std::string& label_in, const std::string& hint_in, const Im
 
 // The held mark in a panel's title strip, right aligned after the title: a wait dot, the step of the
 // frame that the panel keeps, and the current stage. A narrow strip drops the stage's counts first,
-// then the stage. Native callers can fit the full step separately when the mark has no room.
+// then the stage. The caller fits the full step separately when the mark has no room.
 bool draw_held_title_mark(ImDrawList* dl, const ImRect& header, const std::string& title, std::optional<std::int64_t> step,
                           const caliper::LoadStage& stage, const BlueprintLook& L) {
     const float s = L.text_scale, pad = std::round(8.0f * s), dot = std::round(3.0f * s);
@@ -139,10 +139,6 @@ bool draw_held_title_mark(ImDrawList* dl, const ImRect& header, const std::strin
                 break;
             }
         }
-#ifdef __EMSCRIPTEN__
-        // The browser's immediate title still uses its existing clipped step fallback.
-        if (text.empty()) text = head;
-#endif
     } else {
         const std::string desc = stage.description();
         for (const std::string& candidate : {desc, stage.label}) {
@@ -1743,7 +1739,7 @@ std::optional<std::int64_t> displayed_ui_step(const caliper_ui::UiPanelDrawOutpu
     return output && (output->published || output->kept_last_good_frame) ? output->shown_step : std::nullopt;
 }
 
-[[maybe_unused]] std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
+std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
     std::string_view id, const caliper_ui::UiPanelDrawOutput* output) {
     const auto step = displayed_ui_step(output);
     if (!step) return std::nullopt;
@@ -1753,7 +1749,6 @@ std::optional<std::int64_t> displayed_ui_step(const caliper_ui::UiPanelDrawOutpu
     return caliper_alive::PanelHeaderFreshness{text, {}, false};
 }
 
-#ifndef __EMSCRIPTEN__
 void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
                           std::string_view info, const caliper_ui::UiPanelDrawOutput* output,
                           const std::optional<caliper_alive::PanelHeaderFreshness>& fresh) {
@@ -1767,11 +1762,9 @@ void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLo
     draw_panel_header_info(dl, ImRect(ImVec2(left, strip.Min.y), ImVec2(right, strip.Max.y)), L, info, fresh);
     dl->PopClipRect();
 }
-#endif
 
 }  // namespace
 
-#ifndef __EMSCRIPTEN__
 void draw_blueprint_held_title(ImDrawList* dl, const ImRect& strip, const std::string& title,
                                const caliper_ui::UiPanelDrawOutput& output, const BlueprintLook& L) {
     // Reserve the full retained step before fitting the title. The stage can
@@ -1800,7 +1793,6 @@ void draw_blueprint_held_title(ImDrawList* dl, const ImRect& strip, const std::s
     }
     dl->PopClipRect();
 }
-#endif
 
 BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect& rect, const BlueprintLook& L, BlueprintTextures& textures,
                                float band, const std::function<float(const BlueprintPanelFrame&)>& header_right) {
@@ -1830,7 +1822,7 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
         dl->AddRectFilled(ImVec2(rect.Min.x, f.header.Max.y - 1.0f), ImVec2(rect.Max.x, f.header.Max.y),
                           view.preview ? L.accent : L.rule_faint);
     }
-    // A notice and a preview keep their normal title. Other native UI
+    // A notice and a preview keep their normal title. Other UI
     // strips wait for the drawn output even when the early title would fill them.
     const PanelState& notice = view.data.notice.ready() ? view.command_notice : view.data.notice;
     f.header_has_notice = hh > 0.0f && view.data.state.ready() && !notice.ready();
@@ -4189,7 +4181,7 @@ void BlueprintRuntime::flush_ui_state_writes() {
 }
 
 void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLook& L,
-                                 [[maybe_unused]] const std::set<std::string>& drawn_native_pieces) {
+                                 const std::set<std::string>& drawn_pieces) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a(t.bar.x, t.bar.y), b(t.bar.right(), t.bar.bottom());
     dl->AddRectFilled(a, b, L.ground);
@@ -4243,14 +4235,11 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
         const auto* frame = displayed_frame();
         if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) &&
             !blueprint_preview_ && pv == previews_.end()) {
-#ifndef __EMSCRIPTEN__
             if (ui_states_->live && e->view.data.primitive == blueprint::Primitive::ui) {
                 const auto output = ui_states_->outputs.find(lp.id);
-                if (drawn_native_pieces.count(lp.id) && output != ui_states_->outputs.end())
+                if (drawn_pieces.count(lp.id) && output != ui_states_->outputs.end())
                     fresh = displayed_ui_header(lp.id, &output->second);
-            } else
-#endif
-            if (!e->view.held_sources)
+            } else if (!e->view.held_sources)
                 fresh = caliper_alive::query_panel_header_freshness(e->view.data.id);
         }
         const float right = b.x - std::round(8.0f * s);
@@ -4540,8 +4529,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 #endif
 
     std::vector<std::string> live_compiles;
-    std::set<std::string> drawn_native_pieces;
-#ifndef __EMSCRIPTEN__
+    std::set<std::string> drawn_pieces;
     struct DeferredUiInfo {
         ImDrawList* list;
         ImRect strip, clip;
@@ -4549,7 +4537,6 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         bool live;
     };
     std::vector<DeferredUiInfo> deferred_ui_info;
-#endif
     auto panel_uses_live_source = [&](const blueprint::Panel& p) -> bool {
         auto is_live = [&](const std::string& binding) -> bool {
             const std::string src_id = binding.substr(0, binding.find('.'));
@@ -5033,15 +5020,13 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.instruments = e.view.published ? nullptr : &instruments;
             e.view.live_header = !blueprint_preview_ && (e.view.published ? e.view.published->frame.cursor.live :
                                                          history_ && history_->frame_cursor().live);
-#ifndef __EMSCRIPTEN__
             e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
-#endif
             if (e.view.data.primitive == blueprint::Primitive::ui) {
                 e.view.ui = [this, &shown,
 #ifndef __EMSCRIPTEN__
-                             pen, linked, &placements, &pad_last, &drawn_native_pieces,
+                             pen, linked, &placements, &pad_last,
 #endif
-                             panel_id = lp.id, panel_preview = e.view.preview, &ui_data = e.view.data.ui,
+                             &drawn_pieces, panel_id = lp.id, panel_preview = e.view.preview, &ui_data = e.view.data.ui,
                              title_strip = e.view.show_title, out_changed, out_cursor_changed, &live_display_budget,
                              &ui_panel_cache_key, &make_panel_ui_frame_input, &apply_panel_output, &live_compiles](
                                 const ImRect& content, const BlueprintLook& look) -> bool {
@@ -5262,9 +5247,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     apply_panel_output(panel_id, prog->id, ui_data, input, out, panel_preview,
                                        out_changed, out_cursor_changed);
                     ui_states_->outputs[panel_id] = std::move(out);
-#ifndef __EMSCRIPTEN__
-                    drawn_native_pieces.insert(panel_id);
-#endif
+                    drawn_pieces.insert(panel_id);
                     return true;
                 };
             }
@@ -5296,26 +5279,18 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             }
             BlueprintPanelFrame f = draw_blueprint_panel(e.view, r, L, textures_, band, header_right_);
             ui_states_->drawn_notices[lp.id] = f.notice;
-#ifndef __EMSCRIPTEN__
             if (f.ui_header_deferred) {
                 auto* list = ImGui::GetWindowDrawList();
                 if (ui_states_->live) {
                     deferred_ui_info.push_back({list, f.header_text, ImGui::GetCurrentWindow()->ClipRect,
                                                 lp.id, e.view.data.title, e.view.data.info, e.view.live_header});
                 } else {
-                    const auto* output = drawn_native_pieces.count(lp.id) ? &ui_states_->outputs.at(lp.id) : nullptr;
+                    const auto* output = drawn_pieces.count(lp.id) ? &ui_states_->outputs.at(lp.id) : nullptr;
                     const auto fresh = e.view.live_header && !e.view.held_sources
                         ? caliper_alive::query_panel_header_freshness(lp.id) : std::nullopt;
                     draw_ui_panel_header(list, f.header_text, L, e.view.data.title, e.view.data.info, output, fresh);
                 }
             }
-#else
-            // The browser's held mark keeps the existing immediate title path.
-            if (e.view.data.primitive == blueprint::Primitive::ui && f.header.GetHeight() > 0.0f && !f.header_has_notice)
-                if (const auto uo = ui_panel_output(lp.id); uo && uo->held_mark && !uo->running)
-                    draw_held_title_mark(ImGui::GetWindowDrawList(), f.header_text, e.view.data.title,
-                                         displayed_ui_step(&*uo), uo->held_stage, L);
-#endif
             if (stock) ui_states_->scene_host.set_key_spaces(nullptr);
             e.view.key_spaces = nullptr;
             e.view.scene_provider = nullptr;
@@ -5800,18 +5775,16 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         update_only(&layout_);
     }
 
-#ifndef __EMSCRIPTEN__
     for (const auto& header : deferred_ui_info) {
         const auto it = ui_states_->outputs.find(header.panel);
-        const auto* output = drawn_native_pieces.count(header.panel) && it != ui_states_->outputs.end()
+        const auto* output = drawn_pieces.count(header.panel) && it != ui_states_->outputs.end()
             ? &it->second : nullptr;
         header.list->PushClipRect(header.clip.Min, header.clip.Max);
         const auto fresh = header.live ? displayed_ui_header(header.panel, output) : std::nullopt;
         draw_ui_panel_header(header.list, header.strip, L, header.title, header.info, output, fresh);
         header.list->PopClipRect();
     }
-#endif
-    for (const auto& t : layout_.tabs) draw_tabs(t, L, drawn_native_pieces);
+    for (const auto& t : layout_.tabs) draw_tabs(t, L, drawn_pieces);
 
     // Pass 2: draw all non-UI panels (and controls when not already drawn in Pass 0)
     // with updated values, cursor, and resolved data.

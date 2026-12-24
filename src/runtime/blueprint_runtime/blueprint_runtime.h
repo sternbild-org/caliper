@@ -166,7 +166,7 @@ struct BlueprintPanelFrame {
     bool preview = false;
     std::string notice;   // the notice that the strip showed, as drawn; empty when none
     ImRect header_text;   // title strip before any right-hand control
-    bool ui_header_deferred = false; // the native UI frame supplies its title's held state
+    bool ui_header_deferred = false; // the UI frame supplies the step and the held state of its title
     bool header_has_notice = false;
 };
 
@@ -258,7 +258,7 @@ struct BlueprintPanelView {
     BlueprintColorKey* key = nullptr;    // the blueprint's colour key; null: colours by position
     bool show_title = true;         // false for a tab, whose label carries it
     bool live_header = false;       // the displayed cursor permits a live stamp
-    bool defer_ui_header = false;   // choose title text after drawing the native UI piece
+    bool defer_ui_header = false;   // choose title text after drawing the UI piece
     bool preview = false;           // drawn from a preview: the strip says so
     bool added = false;             // a panel the previewed blueprint adds: a dashed bronze frame
     BlueprintSelection* selection = nullptr;   // the runtime's selection, which a shift-drag sets
@@ -299,10 +299,10 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
                                float band = 0.0f,
                                const std::function<float(const BlueprintPanelFrame&)>& header_right = {});
 
-#ifndef __EMSCRIPTEN__
+// The title strip of a UI panel that keeps a frame of another step than the cursor's: the title, a wait dot, the step
+// of the kept frame and the stage of the new one.
 void draw_blueprint_held_title(ImDrawList* list, const ImRect& strip, const std::string& title,
                                const caliper_ui::UiPanelDrawOutput& output, const BlueprintLook& look);
-#endif
 
 // The event of a pick or a selection (`type` "pick" or "select") in the
 // scene panel `panel_id`, which draws the live scene `scene`, from the scene
@@ -646,7 +646,7 @@ private:
     void open_page();
     void update_only(const BlueprintLayout* shown);
     void draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLook& look,
-                   const std::set<std::string>& drawn_native_pieces);
+                   const std::set<std::string>& drawn_pieces);
     bool draw_control(const caliper_builder::blueprint::Control& control, const ImRect& rect, const BlueprintLook& look);
     // Sets e.view.scene for a scene panel: draws through the live core and
     // pushes its picks and selections.
