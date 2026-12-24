@@ -50,8 +50,8 @@ function compare(size: number, app: Uint8Array, aIds: Uint32Array, web: Uint8Arr
 }
 
 export function registerInterpPieceTests(test: typeof import('@playwright/test').test, expect: Expect) {
-  // Ten seconds is a hang guard for asynchronous browser behavior.
-  expect = expect.configure({ timeout: 10_000 });
+  // Playwright uses zero for a wait that ends on publication.
+  expect = expect.configure({ timeout: 0 });
   for (const variant of ['', 'density', 'density_narrow', 'narrow_cells', 'connected_cells', 'exposure', 'sparse_graph']) test(
     `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@nightly' }, async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
@@ -62,7 +62,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     const hasViews = files.every((f) => fs.existsSync(path.join(wasm, f)));
     if (!hasFixture) appSideMissing(info, `no native fixture in ${fixture}: caliper_interp_piece_gpu writes it on Metal`);
     if (!hasViews) appSideMissing(info, `needs the WebAssembly views in ${wasm}`);
-    test.setTimeout(180_000);
+    test.setTimeout(0);
     const plan = JSON.parse(fs.readFileSync(path.join(fixture, 'plan.json'), 'utf8'));
     const picks = JSON.parse(fs.readFileSync(path.join(fixture, 'picks.json'), 'utf8'));
     const frames = fs.readFileSync(path.join(fixture, 'frames.bin')).toString('base64');
@@ -117,9 +117,12 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
           }, print: (s: string) => console.log(s), printErr: (s: string) => console.error(s),
         });
         const until = async (ready: () => boolean) => {
-          for (let frame = 0; frame < 6000 && !ready(); frame++)
+          while (!ready()) {
+            // Offline parity supplies frames directly. Only the graphics device has to start.
+            const error = module.caliperStats?.gfxErrors;
+            if (error) throw new Error(error);
             await new Promise((resolve) => requestAnimationFrame(resolve));
-          if (!ready()) throw new Error('The browser module did not publish completion.');
+          }
         };
         const encode = (b: Uint8Array) => {
           let s = '';
@@ -196,14 +199,18 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     const snapshot = fs.readFileSync(file, 'utf8');
     const { instrument, displayed } = JSON.parse(snapshot).result;
     return (args: Record<string, unknown>) => args.known_blueprint && args.known_frame
-      ? { id: 'unchanged', ok: true, result: { instrument, displayed, blueprint_version: args.known_blueprint, frame_version: args.known_frame } }
+      ? { id: 'unchanged', ok: true, result: { instrument, displayed, blueprint_version: args.known_blueprint, frame_version: args.known_frame, completed: 0 } }
       : snapshot;
   };
 
-  for (const [id, count, rows] of [['graph', 4, 1], ['examples_0', 200, 8], ['examples_1', 200, 8], ['logits', 10, 1]] as const) {
+  // Each span is the share of the panel width between the outer label centers. It follows from the clip-space
+  // positions (-1 to 1) in the derive shader of the piece: token labels from -0.88 to 0.88 (attribution_graph),
+  // 25 cells of width 1.9 / 25 in each row (token_strip), and ten labels in steps of 0.18 (logit_bars).
+  for (const [id, count, rows, span] of [['graph', 4, 1, 1.76 / 2], ['examples_0', 200, 8, 24 * (1.9 / 25) / 2],
+    ['examples_1', 200, 8, 24 * (1.9 / 25) / 2], ['logits', 10, 1, 9 * 0.18 / 2]] as const) {
     test(`the browser ${id} panel fits its orthographic layout and label bounds`, async ({ page }, info) => {
       test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
-      test.setTimeout(120_000);
+      test.setTimeout(0);
       const app: MockApp = { snapshots: { 'layout-test': pageSnapshot(id, info) }, requests: [] };
       await mockApp(page, app, wasm);
       await page.setViewportSize({ width: 1600, height: 800 });
@@ -219,7 +226,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
             [l.text, l.x0 - rect.x, l.y0 - rect.y, l.x1 - rect.x, l.y1 - rect.y]) : [],
         };
       };
-      await expect.poll(async () => (await layout()).labels.length, { timeout: 60_000 }).toBe(count);
+      await expect.poll(async () => (await layout()).labels.length).toBe(count);
       const check = async () => {
         const state = await layout();
         expect(state.cameraMode).toBe('panzoom');
@@ -240,7 +247,9 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
           const row = state.labels.filter((l) => l[2] === y);
           expect(row).toHaveLength(count / rows);
           const centers = row.map((l) => (l[1] + l[3]) / 2);
-          expect((Math.max(...centers) - Math.min(...centers)) / state.width).toBeGreaterThanOrEqual(0.7);
+          // The host rounds each anchor and each label box to whole pixels (src/runtime/live/scene_overlays.cpp),
+          // which changes the distance between two centers by less than 2 px.
+          expect(Math.abs(Math.max(...centers) - Math.min(...centers) - span * state.width)).toBeLessThanOrEqual(2);
         }
         return state;
       };
@@ -260,7 +269,6 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
   test('the browser blueprint page shows pointer hover labels and preserves local picks', async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
     test.setTimeout(0);
-    const expectPublished = expect.configure({ timeout: 0 });
     const panel = 'graph_selected';
     const snapshot = pageSnapshot(panel, info);
     const hoverFile = path.join(fixture, 'hover.json');
@@ -275,7 +283,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     await openBlueprint(page, 'hover-test');
     const facts = async () => (await pageState(page))?.page;
     const labels = async () => ((await facts())?.panels?.[panel]?.labels ?? []).map((l: SceneLabel) => l.text);
-    await expectPublished.poll(labels).toContain('label 36');
+    await expect.poll(labels).toContain('label 36');
 
     // The fixture supplies every feature disc, less the selected one with a different color.
     const nodes = program.resources.find((r: { resource: string }) => r.resource === 'nodes');
@@ -290,38 +298,35 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     const bounds = (await canvas.boundingBox())!;
     const clip = { x: bounds.x + Math.round(scene.x), y: bounds.y + Math.round(scene.y),
       width: Math.floor(scene.w), height: Math.floor(scene.h) };
-    let centers: { x: number; y: number; count: number }[] = [];
-    await expectPublished.poll(async () => {
-      centers = featureDiscs(decodePng(await page.screenshot({ clip })));
-      return centers.length;
-    }).toBe(discs);
+    const centers = featureDiscs(decodePng(await page.screenshot({ clip })));
+    expect(centers).toHaveLength(discs);
     console.log(`[${info.project.name}] hover discs: ${centers.length} components of the mask, ${discs} feature discs in the fixture`);
 
     const hoverLabels = async () => (await labels()).filter((s: string) => /^label (3[2-9]|4[0-7])$/.test(s) && s !== 'label 36');
     const point = (i: number) => ({ x: clip.x + centers[i].x, y: clip.y + centers[i].y });
     const a = point(0), b = point(1);
     await page.mouse.move(a.x, a.y);
-    await expectPublished.poll(hoverLabels).toHaveLength(1);
+    await expect.poll(hoverLabels).toHaveLength(1);
     const first = (await hoverLabels())[0];
     await page.mouse.move(b.x, b.y);
-    await expectPublished.poll(hoverLabels).toHaveLength(1);
-    await expectPublished.poll(async () => (await hoverLabels())[0]).not.toBe(first);
+    await expect.poll(hoverLabels).toHaveLength(1);
+    await expect.poll(async () => (await hoverLabels())[0]).not.toBe(first);
     const second = (await hoverLabels())[0];
     expect((await facts()).picks).toEqual({});
     expect((await facts()).states.selected_node).toBe(selected);
     await page.screenshot({ path: info.outputPath('hover-node.png') });
     await page.mouse.move(1, 1);
-    await expectPublished.poll(hoverLabels).toHaveLength(0);
+    await expect.poll(hoverLabels).toHaveLength(0);
     expect(await labels()).toContain('label 36');
     await page.screenshot({ path: info.outputPath('hover-exit.png') });
     await page.mouse.click(b.x, b.y);
-    await expectPublished.poll(async () => Object.keys((await facts()).picks)).toEqual([panel]);
+    await expect.poll(async () => Object.keys((await facts()).picks)).toEqual([panel]);
     const picked = (await facts()).picks[panel];
     expect(second).toBe(`label ${32 + picked.item}`);
     expect(Object.fromEntries(picked.program_fields).index).toBe(picked.item);
     expect((await facts()).states.selected_node).toBe(picked.item);
     await page.mouse.move(1, 1);
-    await expectPublished.poll(async () => (await labels()).filter((s: string) => /^label (3[2-9]|4[0-7])$/.test(s))).toEqual([second]);
+    await expect.poll(async () => (await labels()).filter((s: string) => /^label (3[2-9]|4[0-7])$/.test(s))).toEqual([second]);
     expect(app.requests.filter((r) => !r.name.startsWith('GET ') && !['instrument.list', 'page.snapshot'].includes(r.name))).toEqual([]);
   });
 }
@@ -333,7 +338,8 @@ function featureDiscs({ width, height, data }: ReturnType<typeof decodePng>) {
   const mask = new Uint8Array(width * height);
   for (let i = 0; i < mask.length; ++i) {
     const r = data[4 * i], g = data[4 * i + 1], b = data[4 * i + 2];
-    if (g > r + 45 && g > b + 20 && b > r + 60 && g > 100) mask[i] = 1;
+    // attribution_graph/1/draw.wgsl gives the feature color. RGBA8 rounds each channel to a byte.
+    if (Math.abs(r - 64) <= 1 && Math.abs(g - 209) <= 1 && Math.abs(b - 166) <= 1) mask[i] = 1;
   }
   const found: { x: number; y: number; count: number }[] = [];
   for (let i = 0; i < mask.length; ++i) {

@@ -15,7 +15,7 @@
 
 #include "core/session/tests/helpers.h"
 #include "protocol/caliper_codes.gen.h"
-#include "support/program_link.h"
+#include "../support/program_link.h"
 
 using namespace caliper_builder;
 using namespace session_test;

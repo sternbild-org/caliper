@@ -922,6 +922,28 @@ bool same_graph(const FrameGraph& a, const FrameGraph& b) {
 
 }  // namespace
 
+// The evaluations that the sources of one page name.
+std::shared_ptr<const EvaluationFrame> Session::Impl::evaluations_of(const PageRead& page) {
+    if (!page.blueprint) return nullptr;
+    std::shared_ptr<EvaluationFrame> next;
+    for (const auto& source : page.blueprint->resolved.sources) {
+        const auto& id = source.evaluation_catalog;
+        if (source.evaluation_role.empty() || id.empty()) continue;
+        if (!next) next = std::make_shared<EvaluationFrame>();
+        const auto [it, inserted] = next->lanes.try_emplace(id);
+        if (!inserted) continue;
+        auto& lane = it->second;
+        lane.history = AcceptedEvaluations::snapshot(history, id);
+        if (auto live = sources.get(CatalogKind::live)) lane.served = live->observed_tensor(id);
+        if (id.rfind(kOwnedSingleEvalPrefix, 0) == 0)
+            lane.route = evaluation_route(&sources, id.substr(kOwnedSingleEvalPrefix.size()));
+    }
+    if (!next) return nullptr;
+    next->page = page.frame;
+    next->epoch = history.epoch();
+    return next;
+}
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     end_closed_windows();
     FrameGraph graph;
@@ -976,28 +998,8 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     };
     if (editor.page) record_steps(editor.page->kept_steps);
     else record_steps(history.kept_steps());
-    if (read.blueprint) {
-        std::shared_ptr<EvaluationFrame> observations;
-        for (const auto& source : read.blueprint->resolved.sources) {
-            const auto& id = source.evaluation_catalog;
-            if (source.evaluation_role.empty() || id.empty()) continue;
-            if (!observations) observations = std::make_shared<EvaluationFrame>();
-            const auto [it, inserted] = observations->lanes.try_emplace(id);
-            if (!inserted) continue;
-            auto& lane = it->second;
-            lane.history = AcceptedEvaluations::snapshot(history, id);
-            if (auto live = sources.get(CatalogKind::live)) lane.served = live->observed_tensor(id);
-            if (id.rfind(kOwnedSingleEvalPrefix, 0) == 0)
-                lane.route = evaluation_route(&sources, id.substr(kOwnedSingleEvalPrefix.size()));
-        }
-        if (observations) {
-            observations->page = read.frame;
-            observations->epoch = graph.epoch;
-            for (const auto& [key, version] : window->values.version_snapshot())
-                if (key.kind == InputKey::Kind::state) observations->state_versions.emplace(key.id, version);
-            graph.evaluations = std::move(observations);
-        }
-    }
+    graph.evaluations = evaluations_of(read);
+    if (shown.doc) editor.evaluations = shown.doc->staged ? evaluations_of({editor.blueprint, editor.page, {}}) : graph.evaluations;
     PageRead local;
     if (auto selected = window_file.lock()) {
         if (!file) {
@@ -1042,16 +1044,19 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
             return a.first == b.first && a.second.blueprint == b.second.blueprint && a.second.frame == b.second.frame;
         });
     };
+    const std::uint64_t completed = queue->completed();
     if (published && same_pages() && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
+        !published->editor.evaluations && !editor.evaluations &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
-        published->journal_seq == journal_seq && same_graph(*published->graph, graph))
+        published->journal_seq == journal_seq && published->completed == completed && same_graph(*published->graph, graph))
         return published;
     auto next = std::make_shared<FrameSnapshot>();
     next->sequence = published ? published->sequence + 1 : 1;
     next->journal_seq = journal_seq;
+    next->completed = completed;
     next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
     next->editor = std::move(editor);
     next->file = std::move(local);
@@ -1068,7 +1073,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->frame_version = std::move(read.frame_version);
     const bool pages_changed = !published || published->page != next->page || !same_pages();
     next->pages = std::move(pages);
-    if (pages_changed)
+    if (pages_changed || published->completed != completed)
         if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
@@ -1079,12 +1084,14 @@ namespace {
 struct PageRequest {
     std::string workspace, wanted, known_blueprint, known_frame;
     PageAudience audience;
+    std::optional<std::uint64_t> known_completed;
     // `shown`: a window shows the instrument, thus the answer has its values, its steps and the run.
-    CommandOutput answer(const PageRead& read, bool shown) const;
+    CommandOutput answer(const PageRead& read, bool shown, std::uint64_t completed) const;
 };
 
-CommandOutput PageRequest::answer(const PageRead& read, bool shown) const {
+CommandOutput PageRequest::answer(const PageRead& read, bool shown, std::uint64_t completed) const {
     PageSnapshot snap;
+    snap.completed = completed;
     snap.instrument = wanted;
     if (!read.blueprint) return CommandOutput::ok(page_snapshot_json(snap));
     snap.displayed = shown;
@@ -1110,6 +1117,8 @@ CommandOutput PageRequest::answer(const PageRead& read, bool shown) const {
 // Pin the first publication in queue order. If the client already has that version,
 // wait for another frame of its instrument. Resource visibility and kept tensors affect the wire version
 // only after the encoder checks the pinned programs and reads the tensor bytes.
+// A client that states its known_completed also gets an answer after each later command, with no
+// frame part when the page is equal. Thus a command that changes nothing also ends the wait of its window.
 class PageFollow final : public DeferredResult {
 public:
     PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first,
@@ -1135,7 +1144,9 @@ public:
     }
 
     std::optional<json> try_write(Error& error) const override {
+        std::shared_ptr<const FrameSnapshot> frame;
         PageRead read;
+        bool same = false;
         {
             std::lock_guard<std::mutex> lock(updates_->mutex);
             if (!available()) return std::nullopt;
@@ -1143,11 +1154,25 @@ public:
                 error = Error(caliper_codes::kCommandShutdown, "The session or connection closed before the frame changed.");
                 return json();
             }
-            read = (first_ ? std::exchange(first_, nullptr) : updates_->latest)->page_of(request_.wanted);
+            frame = first_ ? std::exchange(first_, nullptr) : updates_->latest;
+            read = frame->page_of(request_.wanted);
+            same = seen_ && read.frame == seen_;
         }
-        auto answer = request_.answer(read, true);
+        const bool later = later_command(*frame);
+        if (same) {
+            if (!later) return std::nullopt;
+            PageSnapshot snap;
+            snap.instrument = read.blueprint->instrument;
+            snap.displayed = true;
+            snap.blueprint_version = read.blueprint->version;
+            snap.frame_version = request_.known_frame;
+            snap.completed = frame->completed;
+            answered_ = true;
+            return page_snapshot_json(snap);
+        }
+        auto answer = request_.answer(read, true, frame->completed);
         json value = answer.deferred ? answer.deferred->write(error) : std::move(answer.result);
-        if (error || value.at("frame_version") != request_.known_frame) {
+        if (error || later || value.at("frame_version") != request_.known_frame) {
             answered_ = true;
             return value;
         }
@@ -1166,13 +1191,17 @@ public:
 
 private:
     bool available() const {
-        return cancelled_ || !updates_->latest || first_ || updates_->latest->page_of(request_.wanted).frame != seen_;
+        return cancelled_ || !updates_->latest || first_ || updates_->latest->page_of(request_.wanted).frame != seen_ ||
+               later_command(*updates_->latest);
+    }
+    bool later_command(const FrameSnapshot& frame) const {
+        return request_.known_completed && frame.completed > *request_.known_completed;
     }
 
     const PageRequest request_;
     const std::shared_ptr<PageUpdates> updates_;
     mutable std::shared_ptr<const FrameSnapshot> first_;
-    mutable std::shared_ptr<const PageFrame> seen_;
+    mutable std::shared_ptr<const PageFrame> seen_;   // The client has this page.
     const std::shared_ptr<std::atomic<bool>> closed_;
     mutable bool cancelled_ = false;
     mutable std::atomic<bool> answered_{false};
@@ -1185,7 +1214,8 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const std::string wanted = str_arg(args, "instrument");
     const bool person = ctx.invocation.origin == CommandOrigin::ui;
     const auto audience = person ? PageAudience::person : PageAudience::viewer;
-    const PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience};
+    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience, {}};
+    if (const auto known = args.find("known_completed"); known != args.end()) request.known_completed = known->get<std::uint64_t>();
     const auto closed = std::make_shared<std::atomic<bool>>(false);
 
     // Only the browser session has windows. A shown instrument runs its programs in the script, thus a
@@ -1210,21 +1240,21 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     }
     const ShownDocument shown = shown_page(wanted);
     if (!shown.blueprint) {
-        if (wanted.empty()) return request.answer({}, false);
+        if (wanted.empty()) return request.answer({}, false, queue->completed());
         if (Error e = load_saved(wanted, &saved_doc)) return CommandOutput::fail(e);
         if (!saved_pages) saved_pages = std::make_shared<PageSnapshotCache>();
         const ShownDocument saved{saved_doc, &saved_doc->blueprint, wanted};
-        return request.answer(read_page(*saved_pages, saved, page, saved_inputs), false);
+        return request.answer(read_page(*saved_pages, saved, page, saved_inputs), false, queue->completed());
     }
     if (page.own) {
         // A page with its own cursor shows another frame than a window of the person.
         auto& own = shown.state->own_pages;
         if (!own) own = std::make_shared<PageSnapshotCache>();
-        return request.answer(read_page(*own, shown, page, shown.state->inputs), true);
+        return request.answer(read_page(*own, shown, page, shown.state->inputs), true, queue->completed());
     }
     // The snapshot that the window draws, brought up to this place in the queue order.
     const std::shared_ptr<const FrameSnapshot> snapshot = publish_frame();
-    if (!args.value("follow", false) || request.known_frame.empty()) return request.answer(snapshot->page_of(wanted), true);
+    if (!args.value("follow", false) || request.known_frame.empty()) return request.answer(snapshot->page_of(wanted), true, snapshot->completed);
     auto updates = page_updates.lock();
     if (!updates) {
         updates = std::make_shared<PageUpdates>();

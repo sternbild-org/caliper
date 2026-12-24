@@ -60,7 +60,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         add_test(NAME caliper_alive_hub_restart
                  COMMAND caliper_alive_tests "--test-case=${_alive_hub_case}")
         set_tests_properties(caliper_alive_hub_restart PROPERTIES LABELS "builder;live_session"
-            TIMEOUT 0 RESOURCE_LOCK gpu
+            TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
             ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_hub_restart")
     endif()
     add_test(NAME caliper_alive COMMAND caliper_alive_tests ${_alive_test_args})
@@ -76,7 +76,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         add_test(NAME caliper_launch_stages_py
             COMMAND "${_alive_python}" -m pytest "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_load_stages.py" -q
                 -o "cache_dir=${CMAKE_CURRENT_BINARY_DIR}/pytest-cache-launch-stages")
-        set_tests_properties(caliper_launch_stages_py PROPERTIES LABELS "builder" TIMEOUT 0
+        # The conftest.py of these tests asks Torch for Metal, which opens the device.
+        set_tests_properties(caliper_launch_stages_py PROPERTIES LABELS "builder" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_AGENT_OFFLINE=1")
     endif()
 endif()

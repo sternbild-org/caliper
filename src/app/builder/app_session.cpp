@@ -1345,8 +1345,13 @@ public:
         return inner_ ? inner_->envelope() : shutdown_envelope(inv_.id);
     }
 
+    std::uint64_t completed() const override {
+        std::lock_guard<std::mutex> lock(m_);
+        return inner_ ? inner_->completed() : 0;
+    }
+
 private:
-    std::mutex m_;
+    mutable std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;

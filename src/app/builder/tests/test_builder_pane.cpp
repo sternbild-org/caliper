@@ -1126,7 +1126,10 @@ TEST_CASE("builder pane: the drain applies a gesture after the command of anothe
     CHECK(queue.drain(1) == 1);
     CHECK(agent.get().error.code == "command.needs_approval");
     CHECK(r.steps() == steps);
-    CHECK(queue.drain() == 1);
+    queue.drain();
+    CHECK(r.steps() == steps + 1);
+    // The new panel starts a read of its data, and the pane starts a list of the pieces. Their replies can
+    // come in each later drain.
     r.s->publish_frame();
     p.update();
     CHECK(r.steps() == steps + 1);
@@ -1134,7 +1137,7 @@ TEST_CASE("builder pane: the drain applies a gesture after the command of anothe
     REQUIRE(p.undo());
     CHECK_FALSE(p.add_primitive(blueprint::Primitive::table));
     CHECK(p.error().code == "command.busy");
-    CHECK(queue.drain() == 1);
+    queue.drain();
     CHECK(r.steps() == steps);
     r.s->publish_frame();
     p.update();

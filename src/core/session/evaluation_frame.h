@@ -23,7 +23,6 @@ struct EvaluationFrame {
     std::map<std::string, Lane> lanes;
     std::shared_ptr<const PageFrame> page;
     std::uint64_t epoch = 0;
-    std::map<std::string, std::uint64_t> state_versions;
 };
 
 }  // namespace caliper_builder

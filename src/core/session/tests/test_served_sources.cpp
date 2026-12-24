@@ -14,7 +14,7 @@
 #include <doctest/doctest.h>
 
 #include "core/session/tests/helpers.h"
-#include "support/builder/panel.h"
+#include "builder/panel.h"
 
 #include <array>
 #include <chrono>

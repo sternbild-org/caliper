@@ -1221,7 +1221,13 @@ struct Server::Impl {
             }
             publish_counts();
         }
-        for (auto& d : done) answer(d.first, 200, "application/json", d.second->envelope());
+        for (auto& d : done) {
+            std::string envelope = d.second->envelope();
+            std::vector<std::pair<std::string, std::string>> headers;
+            if (const auto completed = d.second->completed())
+                headers.emplace_back("X-Caliper-Completed", std::to_string(completed));
+            answer(d.first, 200, "application/json", std::move(envelope), std::move(headers));
+        }
     }
 
     // Only a call that still needs the frame thread can expire here.

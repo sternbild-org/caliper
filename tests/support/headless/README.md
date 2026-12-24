@@ -2,7 +2,7 @@
 
 These tools check browser pages and notebook widgets without ever showing a window. A page with live views is opened in headless Chromium, and a notebook is run either with nbclient or in a real JupyterLab server that headless Chromium drives. Every check that something was drawn works on screenshots.
 
-The harness runs on macOS. It needs nothing from the rest of the repository.
+The harness runs on macOS and Linux. It needs nothing from the rest of the repository.
 
 ## Setup
 
@@ -105,7 +105,9 @@ WebGPU needs a secure context. A page from `http://127.0.0.1` or from a `file://
 | `--enable-unsafe-webgpu --use-angle=swiftshader` | SwiftShader, fallback | correct |
 | `--enable-unsafe-webgpu --use-angle=swiftshader --use-webgpu-adapter=swiftshader` | SwiftShader, fallback | correct |
 
-The harness has three modes. `metal` is the default (`--enable-unsafe-webgpu --use-angle=metal`), and its adapter is the Mac's GPU. `swiftshader` (`--enable-unsafe-webgpu --use-angle=swiftshader --use-webgpu-adapter=swiftshader`) gives a software adapter. `canvas2d` uses no WebGPU flags, so no adapter is available, and it also removes `navigator.gpu` before any page script runs, because no Chromium flag removes it (`--disable-features=WebGPU`, `--disable-blink-features=WebGPU` and `--disable-gpu` all leave it in place). A viewer in `canvas2d` mode therefore takes its Canvas 2D path.
+The harness has three modes on macOS. `metal` is the default (`--enable-unsafe-webgpu --use-angle=metal`), and its adapter is the Mac's GPU. `swiftshader` (`--enable-unsafe-webgpu --use-angle=swiftshader --use-webgpu-adapter=swiftshader`) gives a software adapter. `canvas2d` uses no WebGPU flags, so no adapter is available, and it also removes `navigator.gpu` before any page script runs, because no Chromium flag removes it (`--disable-features=WebGPU`, `--disable-blink-features=WebGPU` and `--disable-gpu` all leave it in place). A viewer in `canvas2d` mode therefore takes its Canvas 2D path.
+
+On Linux, use `swiftshader` for WebGPU or `canvas2d` for Canvas 2D. The Linux `swiftshader` mode uses `--enable-unsafe-webgpu --use-angle=swiftshader --enable-features=Vulkan,WebGPU`. Chromium needs Vulkan to display the WebGPU canvas in the notebook. Without Vulkan, the module reports new frames but the canvas stays white.
 
 The Chromium headless shell is enough for WebGPU, so the harness does not use the new headless mode of the full Chromium build. The headless shell has no app bundle; macOS registers it as a `UIElement` process, which has no Dock icon, menu bar or window.
 

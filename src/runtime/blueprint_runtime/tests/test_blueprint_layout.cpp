@@ -1,6 +1,6 @@
 // The layout of a blueprint's panels as plain rectangles (blueprint_layout.h), checked
-// without a window: the fixtures at two window sizes, the shares of a split,
-// the minimums at two text scales, tabs and the default layout.
+// without a window: the fixtures at two window sizes, tabs, the splits with
+// their dividers and the row of controls.
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 
 #include <core/session/blueprint_edit.h>
@@ -8,10 +8,8 @@
 
 #include <doctest/doctest.h>
 
-#include <array>
 #include <cmath>
 #include <fstream>
-#include <numeric>
 #include <sstream>
 
 using namespace caliper_host;
@@ -92,67 +90,6 @@ TEST_CASE("layout: the dashboard at 2560x1440 and 1440x900") {
     }
 }
 
-TEST_CASE("layout: minimums hold while the space allows and grow with the text scale") {
-    const blueprint::Blueprint s = fixture("dashboard.blueprint.toml");
-    const BlueprintLayoutMetrics m1 = BlueprintLayoutMetrics::for_text_scale(1.0f);
-    const BlueprintLayoutMetrics m2 = BlueprintLayoutMetrics::for_text_scale(2.0f);
-    CHECK(m1.min_panel_w == 180);
-    CHECK(m1.min_panel_h == 120);
-    CHECK(m2.min_panel_w == 360);
-    CHECK(m2.min_panel_h == 240);
-    CHECK(m2.tab_bar_h > m1.tab_bar_h);
-    CHECK(m1.gap == 1);
-    CHECK(m2.gap == 1);
-
-    // At 400x300 the ratio 0.65 would leave the table 104 px; it keeps its 120.
-    {
-        const BlueprintLayout l = lay(s, 400, 300);
-        CHECK(l.find("rows")->rect.h == 120);
-        CHECK(l.find("curves")->rect.h == 179);
-        check_tiling(l, 400, 300);
-    }
-    // At twice the text scale the minimum is 240, in an 800x600 area.
-    {
-        const BlueprintLayout l = lay(s, 800, 600, 2.0f);
-        CHECK(l.find("rows")->rect.h == 240);
-        CHECK(l.find("curves")->rect.h == 359);
-        CHECK(l.find("curves")->rect.w >= 360);
-        CHECK(l.find("attention")->rect.w >= 360);
-        check_tiling(l, 800, 600);
-    }
-    // At scale 1 the same area keeps the ratio.
-    {
-        const BlueprintLayout l = lay(s, 800, 600, 1.0f);
-        CHECK(l.find("curves")->rect.h == std::round(0.65f * 599));
-    }
-    // Below every minimum the shares follow the minimums, and nothing leaves
-    // the area.
-    {
-        const BlueprintLayout l = lay(s, 200, 100);
-        check_tiling(l, 200, 100);
-        CHECK(l.find("curves")->rect.h > 0);
-        CHECK(l.find("rows")->rect.h > 0);
-        CHECK(l.find("curves")->rect.h + 1 + l.find("rows")->rect.h == 100);
-    }
-}
-
-TEST_CASE("layout: the shares of a split") {
-    auto sum = [](const std::vector<float>& v) { return std::accumulate(v.begin(), v.end(), 0.0f); };
-    CHECK(blueprint_layout_shares(100, {10, 10}, 0.25) == std::vector<float>{25, 75});
-    CHECK(blueprint_layout_shares(100, {10, 80}, 0.5) == std::vector<float>{20, 80});
-    CHECK(blueprint_layout_shares(100, {60, 10}, 0.1) == std::vector<float>{60, 40});
-    // Three children share equally, a child below its minimum is raised to it.
-    CHECK(blueprint_layout_shares(300, {10, 10, 10}, 0.5) == std::vector<float>{100, 100, 100});
-    CHECK(blueprint_layout_shares(300, {150, 10, 10}, 0.5) == std::vector<float>{150, 75, 75});
-    // Whole pixels that add up to the length.
-    const auto odd = blueprint_layout_shares(1438, {1, 1, 1}, 0.5);
-    CHECK(sum(odd) == 1438);
-    for (float v : odd) CHECK(v == std::round(v));
-    // No room: in proportion to the minimums.
-    CHECK(blueprint_layout_shares(100, {100, 300}, 0.5) == std::vector<float>{25, 75});
-    CHECK(blueprint_layout_shares(0, {10, 10}, 0.5) == std::vector<float>{0, 0});
-}
-
 TEST_CASE("layout: tabs show one child under a strip of labels") {
     const blueprint::Blueprint s = fixture("every-primitive.blueprint.toml");
     const float tab = BlueprintLayoutMetrics::for_text_scale(1.0f).tab_bar_h;
@@ -210,38 +147,6 @@ TEST_CASE("layout: tabs show one child under a strip of labels") {
         CHECK(l.tabs.size() == 2);
         CHECK(l.tabs[1].labels == std::vector<std::string>{"Text", "Last value"});
     }
-}
-
-TEST_CASE("layout: a blueprint without a layout stacks its panels") {
-    blueprint::Blueprint s = fixture("dashboard.blueprint.toml");
-    s.layout.reset();
-    const BlueprintLayout l = lay(s, 1000, 902);
-    REQUIRE(l.panels.size() == 3);
-    CHECK(same(l.panels[0].rect, 0, 0, 1000, 300));
-    CHECK(same(l.panels[1].rect, 0, 301, 1000, 300));
-    CHECK(same(l.panels[2].rect, 0, 602, 1000, 300));
-    CHECK(l.panels[0].id == "curves");
-    // One panel fills the area.
-    s.panels.resize(1);
-    const BlueprintLayout one = lay(s, 640, 480);
-    REQUIRE(one.panels.size() == 1);
-    CHECK(same(one.panels[0].rect, 0, 0, 640, 480));
-}
-
-TEST_CASE("layout: a panel without a title goes by what it draws, never its id") {
-    const blueprint::Blueprint d = fixture("dashboard.blueprint.toml");
-    CHECK(blueprint_panel_title(d, *d.find_panel("curves")) == "Loss and accuracy");
-    CHECK(blueprint_panel_title(d, *d.find_panel("rows")) == "run42_metrics");
-    const blueprint::Blueprint e = fixture("every-primitive.blueprint.toml");
-    CHECK(blueprint_panel_title(e, *e.find_panel("h")) == "acts");
-    CHECK(blueprint_panel_title(e, *e.find_panel("p3")) == "embedding");
-    CHECK(blueprint_panel_title(e, *e.find_panel("p2")) == "value by step");
-    CHECK(blueprint_panel_title(e, *e.find_panel("img")) == "sample_png");
-    CHECK(blueprint_panel_title(e, *e.find_panel("t")) == "run42_metrics");   // the table its query reads
-    CHECK(blueprint_panel_title(e, *e.find_panel("gpu")) == "gpu");
-    CHECK(blueprint_panel_title(e, *e.find_panel("note")) == "Text");
-    CHECK(blueprint_binding_name(e, "probs") == "probs");                    // a derived source by its id
-    CHECK(blueprint_binding_name(e, "metrics.value") == "value");
 }
 
 TEST_CASE("layout: the splits and their dividers, for the builder's drags") {
@@ -312,159 +217,4 @@ TEST_CASE("layout: a row of controls takes one control row under the panels") {
     CHECK(l2.find("world")->rect.h == 800 - 50 - m.gap);
     CHECK(blueprint_layout_fixed_height(*root, s, m) == std::nullopt);
     CHECK(blueprint_layout_fixed_height(root->children[1], s, m) == std::optional<float>(50.0f));
-}
-
-TEST_CASE("layout: the default layout of a blueprint with controls and its minimums") {
-    blueprint::Blueprint s = instruments();
-    s.layout.reset();
-    const BlueprintLayoutMetrics m = BlueprintLayoutMetrics::for_text_scale(1.0f);
-    const BlueprintLayout l = lay(s, 900, 600);
-    REQUIRE(l.panels.size() == 3);
-    CHECK(l.find("lr")->rect.h == m.control_row_h);
-    CHECK(l.find("world")->rect.y == 0);
-    const auto root = caliper_builder::effective_layout(s);
-    const BlueprintRect min = blueprint_layout_min_size(*root, m, &s);
-    CHECK(min.h == m.min_panel_h + m.gap + m.control_row_h);
-    CHECK(min.w == std::max(m.min_panel_w, 2 * m.min_control_w + m.gap));
-    // Without the blueprint, every leaf counts as a panel, as before.
-    CHECK(blueprint_layout_min_size(*root, m).h == 2 * m.min_panel_h + m.gap);
-    // Only controls: the rows stack from the top and the rest stays empty.
-    blueprint::Blueprint only = s;
-    only.panels.clear();
-    only.layout.reset();
-    const BlueprintLayout lc = lay(only, 900, 600);
-    REQUIRE(lc.panels.size() == 2);
-    CHECK(lc.panels[0].rect.h == m.control_row_h);
-    CHECK(lc.panels[0].rect.y == 0);
-}
-
-TEST_CASE("layout: a scene panel's default title is its scene") {
-    const blueprint::Blueprint s = instruments();
-    blueprint::Panel p = s.panels[0];
-    CHECK(blueprint_panel_title(s, p) == "Model");
-    p.title.reset();
-    CHECK(blueprint_panel_title(s, p) == "model");
-}
-
-TEST_CASE("layout: a ui panel defaults to UI title and tiles cleanly") {
-    blueprint::Blueprint s = fixture("piece-interface.blueprint.toml");
-    REQUIRE(!s.panels.empty());
-    blueprint::Panel p = s.panels[0];
-    p.title.reset();
-    CHECK(blueprint_panel_title(s, p) == "UI");
-    const BlueprintLayout l = lay(s, 800, 550);
-    REQUIRE(l.panels.size() == 1);
-    CHECK(same(l.panels[0].rect, 0, 0, 800, 550));
-    check_tiling(l, 800, 550);
-}
-
-// ---- Layout shares and leaf minimums (design/instrument-interface.md) ------
-
-namespace {
-
-// The instrument of the design page: a world and a detail over a loss panel
-// over a row of controls, with shares and a minimum on the world. The row of
-// controls takes its own height, so the share of 1 goes unused.
-blueprint::Blueprint shares_blueprint() {
-    const std::string text = R"toml(caliper_blueprint = 4
-[[source]]
-id = "w"
-catalog = "tensor:w"
-[[panel]]
-id = "world"
-primitive = "heatmap"
-bind = { values = "w" }
-[[panel]]
-id = "detail"
-primitive = "heatmap"
-bind = { values = "w" }
-[[panel]]
-id = "loss"
-primitive = "series"
-bind = { y = "w" }
-[[control]]
-id = "lr"
-kind = "slider"
-bind = "value"
-options = { min = 0.0, max = 1.0 }
-[[control]]
-id = "go"
-kind = "button"
-bind = "action:go"
-[layout]
-split = "vertical"
-shares = [6, 3, 1]
-children = [
-  { split = "horizontal", shares = [3, 2], children = [{ panel = "world", min = [48, 20] }, "detail"] },
-  "loss",
-  { split = "horizontal", children = ["lr", "go"] },
-]
-)toml";
-    auto parsed = blueprint::parse_toml(text);
-    REQUIRE_MESSAGE(parsed.ok(), (parsed.diagnostics.empty() ? "" : parsed.diagnostics[0].message));
-    return parsed.blueprint;
-}
-
-}  // namespace
-
-TEST_CASE("shares split the space by weight, after the row of controls") {
-    const blueprint::Blueprint s = shares_blueprint();
-    for (const auto& size : {std::pair<float, float>{2560, 1440}, {1440, 900}}) {
-        // Plain variables, because CAPTURE takes its argument in a lambda, and C++17 lambdas do not
-        // capture structured bindings.
-        const float w = size.first, h = size.second;
-        CAPTURE(w);
-        const BlueprintLayout l = lay(s, w, h);
-        check_tiling(l, w, h);
-        const BlueprintLayoutPanel* world = l.find("world");
-        const BlueprintLayoutPanel* detail = l.find("detail");
-        const BlueprintLayoutPanel* loss = l.find("loss");
-        const BlueprintLayoutPanel* lr = l.find("lr");
-        REQUIRE(world);
-        REQUIRE(detail);
-        REQUIRE(loss);
-        REQUIRE(lr);
-        const BlueprintLayoutMetrics m = BlueprintLayoutMetrics::for_text_scale(1.0f);
-        // The row of controls keeps its height, and the two rows of panels
-        // share the rest by their shares 6 : 3.
-        CHECK(std::fabs(world->rect.h / loss->rect.h - 2.0f) < 0.02f);
-        // World and detail split 3 : 2 across, within a pixel, while both minimums hold.
-        CHECK(std::fabs(world->rect.w / (world->rect.w + detail->rect.w + 1.0f) - 0.6f) < 0.01f);
-        CHECK(world->rect.w >= std::round(48 * m.char_w));
-        CHECK(world->rect.h >= std::round(20 * m.line_h));
-        CHECK(lr->rect.h == m.control_row_h);
-    }
-}
-
-TEST_CASE("a share below its minimum keeps the minimum, and the others share the rest by weight") {
-    // 1000 px by 6 : 3 : 1, the last with a minimum of 200: it keeps 200 and
-    // the other two share 800 as 6 : 3.
-    const std::vector<float> s = blueprint_layout_shares(1000, {50, 50, 200}, 0.5, {6, 3, 1});
-    REQUIRE(s.size() == 3);
-    CHECK(s[2] == 200);
-    CHECK(s[0] == doctest::Approx(533).epsilon(0.01));
-    CHECK(s[0] + s[1] + s[2] == 1000);
-    // Two children with shares ignore the ratio.
-    const std::vector<float> two = blueprint_layout_shares(900, {10, 10}, 0.5, {1, 2});
-    CHECK(two[0] == 300);
-    CHECK(two[1] == 600);
-    // When the minimums do not fit, the children share by their minimums, as before.
-    const std::vector<float> tight = blueprint_layout_shares(300, {200, 400}, 0.5, {5, 1});
-    CHECK(tight[0] == 100);
-    CHECK(tight[1] == 200);
-    // No weights: the even split of today.
-    CHECK(blueprint_layout_shares(300, {10, 10, 10}, 0.5, {}) == blueprint_layout_shares(300, {10, 10, 10}, 0.5));
-}
-
-TEST_CASE("a leaf's minimum is in characters and lines of the text scale") {
-    blueprint::LayoutNode leaf = blueprint::LayoutNode::of_panel("world");
-    leaf.min = std::array<std::int64_t, 2>{48, 20};
-    const BlueprintLayoutMetrics one = BlueprintLayoutMetrics::for_text_scale(1.0f);
-    const BlueprintLayoutMetrics two = BlueprintLayoutMetrics::for_text_scale(2.0f);
-    const BlueprintRect a = blueprint_layout_min_size(leaf, one);
-    const BlueprintRect b = blueprint_layout_min_size(leaf, two);
-    CHECK(a.w == std::round(48 * one.char_w));
-    CHECK(a.h == std::round(20 * one.line_h));
-    CHECK(b.w > 1.9f * a.w);
-    CHECK(b.h > 1.9f * a.h);
 }

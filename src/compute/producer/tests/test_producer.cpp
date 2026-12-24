@@ -1,13 +1,14 @@
 // Tests of the producer runtime's C interface (caliper_producer.h) on every
 // platform: the ABI version and the error handling. The runtime's cases on the
 // Metal device are in test_producer_metal.mm.
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-#include "../../../../tests/support/test_notice.h"
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../../tests/support/gpu_skip.h"
 
 #include "compute/producer/caliper_producer.h"
 
 #include <string>
+
+CALIPER_GPU_TEST_MAIN()
 
 TEST_CASE("the producer interface states its ABI version and frees an empty error") {
     CHECK(caliper_producer_abi_version() == CALIPER_PRODUCER_ABI_VERSION);

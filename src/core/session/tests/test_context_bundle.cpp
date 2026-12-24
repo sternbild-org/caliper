@@ -481,7 +481,9 @@ TEST_CASE("the app and the sidecar derive the same scope for every kind of targe
     acp::SpawnOptions spawn;
     spawn.argv = {python, "-I", "-c", code, builder, python_src};
     spawn.env = {{"PYTHONDONTWRITEBYTECODE", "1"}, {"PYTHONPATH", python_src}};
-    const acp::RunResult run = acp::run_process(spawn, {});
+    acp::RunLimits limits;
+    limits.timeout_ms = -1;
+    const acp::RunResult run = acp::run_process(spawn, limits);
     INFO(run.err);
     REQUIRE(run.error.ok());
     REQUIRE(run.status.success());

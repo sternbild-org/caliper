@@ -8,7 +8,7 @@
 #include <core/session/values.h>
 
 #include "core/session/tests/helpers.h"
-#include "support/builder/panel.h"
+#include "builder/panel.h"
 #include "../../../../tests/support/gfx/example_pieces.h"   // the attention arcs piece and its resources
 
 #include <core/commands/command_table.h>

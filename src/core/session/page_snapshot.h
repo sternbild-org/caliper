@@ -127,12 +127,16 @@ const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel);
 
 // The value of a reference in the published frame, before the reference default.
 nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref);
+// The same reading with `states` in place of the states of the frame: a window reads its own asked values.
+nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref,
+                           const std::map<std::string, nlohmann::json>& states);
 
 struct PageSnapshot {
     std::string instrument;
     bool displayed = false;
     std::string blueprint_version;
     std::string frame_version;
+    std::uint64_t completed = 0;   // FrameSnapshot::completed
     // The blueprint part: present when the page's version differs.
     std::optional<std::string> blueprint_text;   // blueprint::to_snapshot_text()
     std::vector<SnapshotPiece> pieces;

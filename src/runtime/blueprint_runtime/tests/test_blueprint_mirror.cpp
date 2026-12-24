@@ -558,6 +558,9 @@ TEST_CASE("mirror: the app's runtime keeps the refusals behind its notices, whic
     CHECK(refusals.at("p").first == "run.eval");
     CHECK(refusals.at("p").second.code == "run.not_attached");
     CHECK(refusals.at("p").second.message == "No script is attached.");
+    // A value that the piece writes in each draw ends only a refusal of the same command.
+    rt.note_command_result("p", "state.set", cb::CommandResult::success("", json::object()), gen, true);
+    CHECK(rt.command_refusals().count("p") == 1);
     // A request that waits for approval changes nothing; a later success clears the refusal.
     rt.note_command_result("p", "run.eval", cb::CommandResult::failure("", cb::Error("command.needs_approval", "", "")), gen);
     CHECK(rt.command_refusals().count("p") == 1);

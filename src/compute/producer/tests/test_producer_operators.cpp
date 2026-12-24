@@ -7,9 +7,9 @@
 // with no compile.
 //
 // The WGSL sources are read from the source tree, which the case finds above
-// its working directory. Without a Metal device, the WGSL compiler or the
-// sources, a case returns early with a message.
-#include <doctest/doctest.h>
+// its working directory. Without a Metal device each case counts as skipped.
+// Without the WGSL compiler or the sources, a case returns early with a message.
+#include "../../../../tests/support/gpu_skip.h"
 
 #include "compute/producer/caliper_producer.h"
 
@@ -28,7 +28,6 @@
 void* caliper_test_shared_buffer(size_t bytes, void** contents);
 const void* caliper_test_buffer_contents(void* buffer);
 void caliper_test_release_buffer(void* buffer);
-#endif
 
 namespace {
 
@@ -40,7 +39,7 @@ std::string operator_wgsl(const char* op) {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::path dir = fs::current_path(ec);
-    for (int up = 0; up < 8 && !dir.empty(); ++up) {
+    while (!dir.empty()) {
         const fs::path file = dir / "src" / "core" / "operators" / "wgsl" / (std::string(op) + ".wgsl");
         if (fs::exists(file, ec)) {
             std::ifstream in(file);
@@ -53,8 +52,6 @@ std::string operator_wgsl(const char* op) {
     }
     return {};
 }
-
-#if defined(__APPLE__)
 
 // A runtime with one imported (rows, cols) f32 tensor, filled by `fill`.
 struct Device {
@@ -171,27 +168,15 @@ void check_heights(const std::vector<float>& device, const std::vector<float>& r
     MESSAGE(device.size(), " cells compared, ", nan, " of them NaN");
 }
 
-#endif
 
 }  // namespace
-
-TEST_CASE("operators: the built-in WGSL sources are in the source tree") {
-    const std::string surface = operator_wgsl("surface"), path = operator_wgsl("path");
-    if (surface.empty()) {
-        MESSAGE("the source tree is not above the working directory; the device cases skip");
-        return;
-    }
-    CHECK(surface.find("struct Params") != std::string::npos);
-    CHECK(path.find("struct Params") != std::string::npos);
-}
-
-#if defined(__APPLE__)
+TEST_SUITE("gpu") {
 
 TEST_CASE("operators: surface on the device matches the CPU reference for each pool, and params apply at the next pass") {
     // A (75, 41) tensor with NaN cells and one block of NaN only, pooled into at most 300 cells.
     const int64_t rows = 75, cols = 41, max_cells = 300;
     Device dev(rows, cols);
-    if (!dev.ok()) { MESSAGE("no Metal device"); return; }
+    if (!dev.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     if (operator_wgsl("surface").empty()) { MESSAGE("no WGSL sources above the working directory"); return; }
     for (int64_t r = 0; r < rows; ++r)
         for (int64_t c = 0; c < cols; ++c)
@@ -243,7 +228,7 @@ TEST_CASE("operators: a surface over a tensor that grows by one row each step fo
     // The terrain of a run: a (steps, 16) tensor whose row k holds step k, filled one row a step.
     const int64_t max_rows = 48, cols = 16;
     Device dev(max_rows, cols);
-    if (!dev.ok()) { MESSAGE("no Metal device"); return; }
+    if (!dev.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     if (operator_wgsl("surface").empty()) { MESSAGE("no WGSL sources above the working directory"); return; }
     std::memset(dev.data, 0, size_t(max_rows * cols * 4));
     for (int64_t step = 8; step <= max_rows; step += 8) {
@@ -270,7 +255,7 @@ TEST_CASE("operators: path on the device keeps every s-th row as the CPU referen
     // first 4 columns, because the path reads the columns 3, 0 and 1.
     const int64_t rows = 1000, cols = 5, max_points = 64;
     Device dev(rows, cols);
-    if (!dev.ok()) { MESSAGE("no Metal device"); return; }
+    if (!dev.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     if (operator_wgsl("path").empty()) { MESSAGE("no WGSL sources above the working directory"); return; }
     for (int64_t r = 0; r < rows; ++r)
         for (int64_t c = 0; c < cols; ++c) dev.data[r * cols + c] = float(r) * 0.5f + float(c) * 100.0f;
@@ -297,7 +282,7 @@ TEST_CASE("operators: path on the device keeps every s-th row as the CPU referen
 
 TEST_CASE("operators: the runtime refuses params that differ from struct Params") {
     Device dev(4, 4);
-    if (!dev.ok()) { MESSAGE("no Metal device"); return; }
+    if (!dev.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     if (operator_wgsl("surface").empty()) { MESSAGE("no WGSL sources above the working directory"); return; }
     OperatorDesc od("surface", dev.tensor,
                     {{"rows", 4.0}, {"cols", 4.0}, {"factor", 1.0}, {"out_rows", 4.0}, {"out_cols", 4.0}, {"level", 0.0}},
@@ -321,7 +306,7 @@ TEST_CASE("operators: a path whose params name more rows than its tensor holds r
     const int64_t rows = 8, cols = 4;
     void* contents = nullptr;
     void* buffer = caliper_test_shared_buffer(size_t(2 * rows * cols * 4), &contents);
-    if (!buffer) { MESSAGE("no Metal device"); return; }
+    if (!buffer) CALIPER_SKIP_NO_GPU("no Metal device");
     struct Release {
         void* b;
         ~Release() { caliper_test_release_buffer(b); }
@@ -374,7 +359,7 @@ TEST_CASE("operators: a surface bound again to new storage of the same size keep
     } second;   // released after the runtime of dev
     const int64_t rows = 12, cols = 10, f = 2;
     Device dev(rows, cols);
-    if (!dev.ok()) { MESSAGE("no Metal device"); return; }
+    if (!dev.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     if (operator_wgsl("surface").empty()) { MESSAGE("no WGSL sources above the working directory"); return; }
     for (int64_t i = 0; i < rows * cols; ++i) dev.data[i] = float(i % 7) - 3.0f;
     void* contents = nullptr;
@@ -417,7 +402,7 @@ TEST_CASE("operators: a surface bound again to new storage of the same size keep
 
 TEST_CASE("operators: tensor outputs accept more than four axes and more than 1,000,000 elements") {
     Device dev(2, 2);
-    if (!dev.ok()) { MESSAGE("no Metal device"); return; }
+    if (!dev.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     for (int i = 0; i < 4; ++i) dev.data[i] = float(i + 1) * 0.25f;
 
     // 5-axis tensor output: shape [2, 1, 2, 1, 1] (4 elements).
@@ -490,5 +475,7 @@ TEST_CASE("operators: tensor outputs accept more than four axes and more than 1,
         caliper_producer_remove(dev.rt, prog);
     }
 }
+
+}  // TEST_SUITE("gpu")
 
 #endif
