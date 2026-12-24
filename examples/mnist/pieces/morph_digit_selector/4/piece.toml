@@ -1,7 +1,7 @@
 name = "morph_digit_selector"
 version = 4
 description = "Interactive MNIST test digit pair selector with cached bank, class galleries, and boundary summary"
-hash = "sha256:03539bcb42b89c4d26f124718e40743c8f8e3064b80bea515d076007a36d6715"
+hash = "sha256:90ac7770365559406ed2805891e0625e70658eb40e8c6f0c02d0d648f5ed81f7"
 
 [ui]
 frame_ms = 12

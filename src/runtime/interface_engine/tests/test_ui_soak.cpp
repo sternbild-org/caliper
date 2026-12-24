@@ -292,11 +292,13 @@ caliper_ui::UiFrameInput make_exemplar_input(const std::string& name) {
         in.states["flip_prob"] = 0.51;
         in.states["flip_slope"] = 3.2;
         in.states["flip_count"] = 1;
+        in.states["flip_scan"] = {"", "100 1 32 72 linear", "0.5 4 9 0.51 3.2"};
         in.series["acc"] = make_series(40, 0.35, 0.96);
         in.series["loss"] = make_series(40, 1.80, 0.12);
     }
     if (name == "morph_boundary_stage") {
         in.states["flip_run"] = "earlier";   // the stored flips are of an earlier run
+        in.states["flip_scan"][0] = "earlier";
         in.tensors["eval_probs"] = make_probs_tensor(1, 4);
         in.tensors["eval_output"] = make_logits_tensor(1, 4);
         in.tensors["eval_input"] = make_synthetic_tensor({1, 1, 28, 28}, 0.45, 0.5);
