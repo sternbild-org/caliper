@@ -17,9 +17,13 @@ RUN_ENDED = ("exited", "failed")
 AWAITED_KINDS = ("pick", "program", "run", "state")
 
 
+def redacted(text: str) -> str:
+    """The text without the token of a private link, which the output of a process can hold."""
+    return re.sub(r"(token=)[^&\s'\"\\]*", r"\1...", text)
+
+
 def short(value) -> str:
-    # The output of a script can hold the private link of its stream.
-    return re.sub(r"(token=)[^&\s'\"\\]*", r"\1...", json.dumps(value, default=str))[:2000]
+    return redacted(json.dumps(value, default=str))[:2000]
 
 
 def wait(what: str, fact, pace, state):

@@ -104,24 +104,7 @@ def check_ui_panel_ready(s: AgentSession, panel: str) -> dict:
     return data
 
 
-def wait_for_finished_event(s: AgentSession, run: str) -> dict:
-    cursor = s.cursor
-    while True:
-        reply = s.call("events_wait", {"cursor": cursor, "kinds": ["run"]})
-        cursor = reply["cursor"]
-        for event in reply["events"]:
-            if event.get("change") != "runner" or event.get("run") != run:
-                continue
-            if event.get("state") == "finished":
-                return event
-            if event.get("state") in ("failed", "exited", "stopped"):
-                raise Fail(f"Replacement run ended without finishing: {event}")
-        if reply.get("lost") and not reply.get("more") and s.runs().get(run, {}).get("state") == "finished":
-            raise Fail(f"The finished event for {run} left the event ring")
-
-
-def browser_outcome(handoffs, *, block=True):
-    event = handoffs.get(block=block)
+def browser_outcome(event):
     if isinstance(event, Exception):
         raise Fail(str(event)) from event
     if event is None:
@@ -139,7 +122,7 @@ def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None
     while True:
         try:
             while True:
-                event = browser_outcome(handoffs, block=False)
+                event = browser_outcome(handoffs.get(block=False))
                 if isinstance(event, dict):
                     raise Fail("The browser finished before the driver sent the replacement run events")
                 if clicked and event == f"[ui] touch {clicked.name}".encode():
@@ -307,7 +290,7 @@ def drive(args: argparse.Namespace) -> dict:
 
     def browser_reply():
         while True:
-            outcome = browser_outcome(handoffs)
+            outcome = browser_outcome(viewer.handed(handoffs, "the browser evidence"))
             if isinstance(outcome, dict):
                 return outcome
 
@@ -339,7 +322,8 @@ def drive(args: argparse.Namespace) -> dict:
             first = browser_run_events(s, "mnist-1", handoffs)
             (work / "run1_finished").touch()
             url = viewer.open_in_browser(handoffs, browser_gate, browser_link, "class_separation")
-            with viewer.browser_page(url, "webgpu", "run-again", session=True, captures=capture_dir) as browser:
+            with viewer.browser_page(url, "webgpu", "run-again", work / "browser-run-again.log",
+                                     session=True, captures=capture_dir) as browser:
                 viewer.send(browser, "mnist-1")
                 read_browser(browser, "before Run Again")
                 before = browser_reply()
@@ -358,7 +342,8 @@ def drive(args: argparse.Namespace) -> dict:
             viewer.wait_for_marker(handoffs, work / "run2_captured")
             s.call("instrument_open", {"id": "stroke_evidence"})
             viewer_url = json.loads(api_file.read_text())["blueprint_url"] + "&instrument=stroke_evidence"
-            with viewer.browser_page(viewer_url, "webgpu", "read-only", captures=capture_dir) as pinned:
+            with viewer.browser_page(viewer_url, "webgpu", "read-only", work / "browser-read-only.log",
+                                     captures=capture_dir) as pinned:
                 read_browser(pinned, "read-only Stroke Evidence")
                 read_only = browser_reply()
             browser_result = {"before": before, "first_events": first, "after": after,

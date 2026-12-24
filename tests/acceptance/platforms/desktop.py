@@ -4,6 +4,7 @@ The driver owns the app and joins its log reader after shutdown. Only the
 host fallback of the MNIST device resolver can skip a desktop GPU test.
 """
 import importlib
+import json
 import os
 from pathlib import Path
 import re
@@ -76,15 +77,15 @@ class ProcessLog:
         self.reader.start()
 
     def _public(self, line):
-        """Whether the line can go into the file and into the text of a failure."""
-        return True
+        """The text of the line for the file and for a failure, or None for a private line."""
+        return line
 
     def _read(self, stream):
         try:
             with stream, self.path.open("w") as log:
                 for line in stream:
                     with self._news:
-                        if self._public(line):
+                        if line := self._public(line):
                             log.write(line)
                             log.flush()
                             self.lines.append(line.rstrip("\n"))
@@ -113,6 +114,36 @@ class ProcessLog:
             return wait(what, reached, lambda: self._news.wait(NOTICE_S), state)
 
 
+class BrowserLog(ProcessLog):
+    """The output of a browser helper: a line for each step and console message, and each result as JSON."""
+
+    def __init__(self, process, path):
+        self.process = process
+        self.seen = {}        # the last step and the last lines, for the text of a wait
+        self._results = 0
+        super().__init__(process, path)
+
+    def _public(self, line):
+        from app_wait import redacted
+
+        # An error of Node can hold the private link of the page.
+        return redacted(line)
+
+    def next_result(self, fail):
+        """The next result, or None before it arrives. The end of the output raises `fail`."""
+        ended = self._ended   # before the read of the lines, because the last line can be the result
+        lines = list(self.lines)
+        self.seen["last step"] = next((line for line in reversed(lines) if line.startswith("[step] ")), None)
+        self.seen["last lines"] = lines[-5:]
+        results = [line for line in lines if line.startswith("{")]
+        if len(results) > self._results:
+            self._results += 1
+            return json.loads(results[self._results - 1])
+        if ended:
+            raise fail("the browser helper ended without a result")
+        return None
+
+
 class AppLog(ProcessLog):
     """The output of the app."""
 
@@ -125,10 +156,10 @@ class AppLog(ProcessLog):
         # The announcement follows api.json and contains private connection details.
         if line.startswith("[api] Caliper API on "):
             self.api_line = line
-            return False
+            return None
         if line.startswith("[ui] stopped"):
             self.ui_stopped = line.strip()
-        return True
+        return line
 
     def wait_for_line(self, line, fail):
         self.wait_for(line, lambda: line in self.lines, fail)

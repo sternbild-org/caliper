@@ -45,7 +45,7 @@ import sys
 import time
 import zlib
 from pathlib import Path
-from platforms.desktop import AppLog, NoGpu, ProcessLog, check_gpu
+from platforms.desktop import AppLog, BrowserLog, NoGpu, check_gpu
 
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
@@ -53,7 +53,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, histor
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
-from app_wait import AppWaits, short
+from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -1308,23 +1308,12 @@ def run_web_viewer(s: AgentSession, url: str, project: str, shot_path: Path, log
         stderr=subprocess.STDOUT,
         text=True,
     )
-    log = ProcessLog(proc, log_path)
-    seen: dict = {}
-
-    def ended() -> bool:
-        seen["last step"] = next((line for line in reversed(log.lines) if line.startswith("[step] ")), None)
-        seen["last lines"] = log.lines[-5:]
-        return proc.poll() is not None
-
+    log = BrowserLog(proc, log_path)
     try:
-        s.until(f"the browser check ({project}) ends", ended, seen=seen)
+        out = s.until(f"the result of the browser page ({project})", lambda: log.next_result(Fail), seen=log.seen)
     finally:
         end_processes(proc)
         log.reader.join()
-    lines = [ln for ln in log.lines if ln.startswith("{")]
-    if not lines:
-        raise Fail(f"piece_interface_viewer.mjs gave no result (exit {proc.returncode}): {short(seen)}")
-    out = json.loads(lines[-1])
     if out.get("error"):
         raise Fail(f"Caliper Web ({project}) failed: {out['error']}; state={json.dumps(out.get('state'))[:1200]}; console={out.get('console')}")
     return out

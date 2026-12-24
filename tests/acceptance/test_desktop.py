@@ -77,6 +77,20 @@ def test_log_wait_ends_with_the_ui_script_or_the_output(tmp_path, output, line, 
     log.reader.join()
 
 
+def test_browser_log_gives_each_result_and_names_the_last_step(tmp_path, output):
+    process, helper = output
+    log = desktop.BrowserLog(helper, tmp_path / "browser.log")
+    process.write('[step] open the page\n{"run": 1}\n[step] wait for the cover\n'
+                  'Error: http://127.0.0.1/?token=private\n{"run": 2}\n')
+    process.close()
+    log.reader.join()
+    assert [log.next_result(RuntimeError), log.next_result(RuntimeError)] == [{"run": 1}, {"run": 2}]
+    assert log.seen["last step"] == "[step] wait for the cover"
+    assert "private" not in log.path.read_text() + str(log.seen)
+    with pytest.raises(RuntimeError, match="ended without a result"):
+        log.next_result(RuntimeError)
+
+
 @pytest.mark.parametrize("log", ["", "[renderer] unknown"])
 def test_wrong_or_missing_renderer_fails_the_suite(log):
     with pytest.raises(RuntimeError, match="Expected"):

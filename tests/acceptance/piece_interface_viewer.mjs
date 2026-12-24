@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { installPanelPixelProbe, redactCredentials } from './programmable_graphics/viewer_page.mjs';
+import { installPanelPixelProbe, recordConsole, redactCredentials, step } from './programmable_graphics/viewer_page.mjs';
 
 const arg = (k, d = '') => {
   const i = process.argv.indexOf(`--${k}`);
@@ -30,7 +30,6 @@ const flags = {
   swiftshader: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'],
 }[project] ?? ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'];
 
-const step = (text) => console.log(`[step] ${text}`);
 step('start the browser');
 const browser = await chromium.launch({ headless: true, args: flags, timeout: 0 });
 const out = { project, writeCommands: [], console: [] };
@@ -41,12 +40,7 @@ let page = null;
 try {
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   page.setDefaultTimeout(0);
-  const note = (line) => {
-    consoleLines.push(line);
-    console.log(line);
-  };
-  page.on('console', (m) => note(`[${m.type()}] ${redactCredentials(m.text())}`));
-  page.on('pageerror', (e) => note(`[pageerror] ${redactCredentials(e.message)}`));
+  recordConsole(page, consoleLines);
   page.on('request', (req) => {
     const u = req.url();
     if (req.method() === 'POST' && u.includes('/v0/commands/')) {

@@ -17,7 +17,7 @@ Set CALIPER_REQUIRE_GPU=1 to fail when a prerequisite is missing.
 usage: viewer_driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--projects webgpu,swiftshader] [--session]
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import importlib.util
 import json
 import os
@@ -25,33 +25,35 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import BrowserLog, NoGpu, check_gpu, check_renderer
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(d)
 gp, Fail = d.gp, d.Fail
+from app_wait import NOTICE_S, wait
 
 NOT_OPEN = "The app does not have this instrument open. It shows data when the instrument is open in the app."
 
 
-def send(p, message):
+def send(page, message):
     try:
-        p.stdin.write(message + "\n")
-        p.stdin.flush()
+        page.process.stdin.write(message + "\n")
+        page.process.stdin.flush()
     except BrokenPipeError:
         raise Fail("the browser verifier closed its input") from None
 
 
 @contextmanager
-def browser_page(url, project, mode, session=False, captures=None):
+def browser_page(url, project, mode, log, session=False, captures=None):
+    """The BrowserLog of the verifier on `url`. The file `log` keeps its output."""
     cmd = ["node", str(HERE / "viewer_page.mjs"), "--web", str(ROOT / "web"),
            "--project", project, "--mode", mode]
     if session:
@@ -60,10 +62,11 @@ def browser_page(url, project, mode, session=False, captures=None):
         cmd.extend(("--captures", str(captures)))
     # The link goes through the pipe. It must not appear in command lines or logs.
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True) as p:
+                          stderr=subprocess.STDOUT, text=True) as p:
+        page = BrowserLog(p, log)
         try:
-            send(p, url)
-            yield p
+            send(page, url)
+            yield page
         finally:
             if sys.exc_info()[0] is not None and p.poll() is None:
                 p.terminate()
@@ -72,15 +75,18 @@ def browser_page(url, project, mode, session=False, captures=None):
             except BrokenPipeError:
                 pass
             p.wait()
+            page.reader.join()
             if p.returncode != 0 and sys.exc_info()[0] is None:
                 raise Fail(f"the browser verifier failed ({project}/{mode}, exit {p.returncode})")
 
 
-def page_result(p, project, mode):
-    try:
-        result = json.loads(p.stdout.readline())
-    except json.JSONDecodeError:
-        raise Fail(f"the browser verifier gave no result ({project}/{mode}, exit {p.poll()})") from None
+def page_result(page, project, mode, waits=None):
+    """The next result of the page. Without `waits` the caller watches the app and the run itself."""
+    what = f"the result of the browser page ({project}/{mode})"
+    if waits:
+        result = waits.until(what, lambda: page.next_result(Fail), seen=page.seen)
+    else:
+        result = page.wait_for(what, lambda: page.next_result(Fail), Fail)
     if result.get("error"):
         raise Fail(f"{project}/{mode}: {result['error']}; state {result.get('state')}; console {result.get('console')}")
     return result
@@ -114,8 +120,19 @@ def drain_app_log(stderr, log, handoffs, api_outcome, watch_runs=False):
         handoffs.put(None)
 
 
+def handed(handoffs, what):
+    """The next item of `handoffs`. The end of the app log puts None there, thus the end of the app ends the wait."""
+    items = []
+
+    def news():
+        with suppress(Empty):
+            items.append(handoffs.get(timeout=NOTICE_S))
+
+    return wait(what, lambda: items, news, lambda: "app.log has the last step of the UI script")[0]
+
+
 def ui_event(handoffs, action):
-    line = handoffs.get()
+    line = handed(handoffs, action)
     if line is None:
         raise Fail(f"the app closed its log before {action}")
     if line.startswith(b"[ui] stopped") or line == b"[ui] done":
@@ -325,19 +342,20 @@ def run(a):
             keep_open = a.session and i == len(projects) - 1
             if a.session:
                 url = open_in_browser(handoffs, gates[i], link_file, saved_id)
-            with browser_page(url, project, "session" if keep_open else "programs", a.session, work) as page:
-                result[project] = check_programs(project, page_result(page, project, "programs"))
+            with browser_page(url, project, "session" if keep_open else "programs",
+                              work / f"browser-{project}.log", a.session, work) as page:
+                result[project] = check_programs(project, page_result(page, project, "programs", c))
                 if keep_open:
                     r.step("the open browser session follows the replacement instrument")
                     tab_gate.touch()
                     wait_for_marker(handoffs, work / "replacement-selected")
                     send(page, "viewer_replacement")
-                    result["replacement"] = page_result(page, project, "replacement")
+                    result["replacement"] = page_result(page, project, "replacement", c)
         if not a.session:
             r.step("a saved dashboard that the app does not have open says so")
             r.call("blueprint_new", {"title": "Elsewhere"})
-            with browser_page(url, projects[0], "not-open") as page:
-                result["not_open"] = check_not_open(page_result(page, projects[0], "not-open"))
+            with browser_page(url, projects[0], "not-open", work / "browser-not-open.log") as page:
+                result["not_open"] = check_not_open(page_result(page, projects[0], "not-open", c))
         return result
     finally:
         transcript.close()
