@@ -3,7 +3,7 @@
 
 Reads:
   - src/runtime/interface_engine/ui_defs.d.luau
-  - src/runtime/interface_engine/ui_vm.cpp
+  - src/runtime/interface_engine/ui_colormap.cpp
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
   - src/compute/programs/piece_checks.cpp
@@ -34,7 +34,7 @@ SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.d.luau"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
-UI_VM_REL = "src/runtime/interface_engine/ui_vm.cpp"
+UI_VM_REL = "src/runtime/interface_engine/ui_colormap.cpp"
 
 LIMIT_RE = re.compile(
     r"^\s*inline constexpr\s+[A-Za-z0-9_:]+\s+(k[A-Za-z0-9_]+)\s*=\s*([^;]+);(?:\s*//\s*(.*))?$"
