@@ -123,6 +123,12 @@ struct CursorState {
     double speed = 10;          // steps per second of play, 0.1 to 1,000
 };
 nlohmann::json cursor_json(const CursorState& cursor);
+
+struct CursorSteps {
+    CursorState cursor;
+    std::vector<std::int64_t> kept;   // the steps of StepHistory::kept_steps()
+};
+
 // The cursor that the arguments of cursor.set ask for, from `cursor`. A step or play holds the view unless `live`
 // says otherwise, and `live` = true wins over both.
 CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args);
@@ -352,6 +358,9 @@ public:
     // or a new run changes it. Each instrument reads it within the steps that it can
     // serve, and a read changes nothing.
     CursorState cursor() const override;
+    // The cursor and the kept steps of one moment, for a published frame. The network thread adds steps at any time,
+    // thus a cursor() and a kept_steps() after it can differ by a step.
+    CursorSteps cursor_steps() const;
     // Moves the cursor as cursor.set does; a step outside the kept steps
     // goes to the nearest kept step. Returns the cursor it took.
     CursorState set_cursor(const CursorState& wanted) override;
@@ -406,6 +415,7 @@ public:
     std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
     std::vector<std::int64_t> kept_steps() const override;
     CursorState cursor() const override;
+    CursorSteps cursor_steps() const;
     CursorState set_cursor(const CursorState& wanted) override;
     CursorState step_cursor(std::int64_t count) override;
     void tick(double seconds) override { history_.tick(seconds); }

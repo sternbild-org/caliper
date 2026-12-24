@@ -569,8 +569,9 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     if (state) shown_values.emplace(*state, *bp);
     const ValueStore* const values = state ? &shown_values->get() : nullptr;
     const InstrumentHistory* const steps = state ? shown.history : nullptr;
-    const CursorState cursor = steps ? steps->cursor() : CursorState{};
-    std::vector<std::int64_t> kept = steps ? steps->kept_steps() : std::vector<std::int64_t>{};
+    CursorSteps now = steps ? steps->cursor_steps() : CursorSteps{};
+    const CursorState& cursor = now.cursor;
+    std::vector<std::int64_t>& kept = now.kept;
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
@@ -1046,13 +1047,17 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
-    graph.cursor = editor.page ? editor.page->cursor : history.cursor();
-    const auto record_steps = [&](const auto& steps) {
+    const auto record_steps = [&](const CursorState& cursor, const std::vector<std::int64_t>& steps) {
+        graph.cursor = cursor;
         graph.kept_steps = steps.size();
         if (!steps.empty()) graph.last_step = steps.back();
     };
-    if (editor.page) record_steps(editor.page->kept_steps);
-    else record_steps(history.kept_steps());
+    if (editor.page) {
+        record_steps(editor.page->cursor, editor.page->kept_steps);
+    } else {
+        const CursorSteps now = history.cursor_steps();
+        record_steps(now.cursor, now.kept);
+    }
     graph.evaluations = evaluations_of(read);
     if (shown.doc) editor.evaluations = shown.doc->staged ? evaluations_of({editor.blueprint, editor.page, {}}) : graph.evaluations;
     PageRead local;

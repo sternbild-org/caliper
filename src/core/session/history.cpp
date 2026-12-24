@@ -1962,6 +1962,12 @@ CursorState StepHistory::cursor() const {
     return impl_->cursor_of(impl_->parts.front());
 }
 
+CursorSteps StepHistory::cursor_steps() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->refresh_cursor_scope();
+    return {impl_->cursor_of(impl_->parts.front()), impl_->steps_locked(impl_->parts.front())};
+}
+
 CursorState StepHistory::set_cursor(const CursorState& wanted) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
@@ -2095,6 +2101,14 @@ CursorState InstrumentHistory::cursor() const {
     std::lock_guard<std::mutex> lock(h.mutex);
     h.refresh_cursor_scope();
     return h.cursor_of(h.part(key_));
+}
+
+CursorSteps InstrumentHistory::cursor_steps() const {
+    StepHistory::Impl& h = *history_.impl_;
+    std::lock_guard<std::mutex> lock(h.mutex);
+    h.refresh_cursor_scope();
+    const auto& part = h.part(key_);
+    return {h.cursor_of(part), h.steps_locked(part)};
 }
 
 CursorState InstrumentHistory::set_cursor(const CursorState& wanted) {
