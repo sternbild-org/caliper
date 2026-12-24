@@ -133,8 +133,8 @@ public:
     TabMark tab_mark(std::string_view tab_id, bool is_selected) const;
     std::optional<PanelHeaderFreshness> panel_header_freshness(std::string_view panel_id) const;
 
-    void draw_header_items(float right_edge_x, std::map<std::string, ImRect>* items = nullptr);
     void draw_status_items(std::map<std::string, ImRect>* items = nullptr);
+    void draw_agent_status_item(std::map<std::string, ImRect>* items = nullptr);
     void draw_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
     void draw_tab_marks(const ImRect& tab_rect, float label_end_x, std::string_view tab_id, bool is_selected) const;
     void draw_tab_loss_tooltip(std::string_view tab_id, bool is_selected) const;
@@ -197,7 +197,7 @@ private:
 AliveHost& alive_host();
 
 void set_host_build_mode(bool build_mode);
-void draw_host_header_alive_items(float right_edge_x, std::map<std::string, ImRect>* items = nullptr);
+void draw_host_agent_status_item(std::map<std::string, ImRect>* items = nullptr);
 void draw_host_alive_status_items(std::map<std::string, ImRect>* items = nullptr);
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
 TabMark host_tab_activity(std::string_view tab_id, bool is_selected);
@@ -220,7 +220,7 @@ struct TabMark {
 };
 
 inline void set_host_build_mode(bool) {}
-inline void draw_host_header_alive_items(float, std::map<std::string, ImRect>* = nullptr) {}
+inline void draw_host_agent_status_item(std::map<std::string, ImRect>* = nullptr) {}
 inline void draw_host_alive_status_items(std::map<std::string, ImRect>* = nullptr) {}
 inline void draw_host_launch_log_overlay(const ImRect&, std::map<std::string, ImRect>* = nullptr) {}
 inline TabMark host_tab_activity(std::string_view tab_id, bool is_selected) {

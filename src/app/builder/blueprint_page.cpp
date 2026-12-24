@@ -937,7 +937,6 @@ struct BlueprintPage::Impl {
                 ImGui::Separator();
                 builder->page_bar(right - ImGui::GetCursorPosX() - gap);
             }
-            caliper_alive::draw_host_header_alive_items(right, &items);
             if (right > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(right);
 
             const auto draw_actions = [&](bool in_popup) {
@@ -1004,6 +1003,7 @@ struct BlueprintPage::Impl {
         sternbild::status_bar_begin();
         ::draw_host_status_items(renderer_name);
         caliper_alive::draw_host_alive_status_items(&items);
+        caliper_alive::draw_host_agent_status_item(&items);
         {
             char text[96];
             std::snprintf(text, sizeof text, "workspace %s", workspace.c_str());

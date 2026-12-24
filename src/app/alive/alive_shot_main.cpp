@@ -411,7 +411,7 @@ AgentPresenceSnapshot make_agent_idle() {
 }
 
 struct ShellConfig {
-    const AgentPresenceSnapshot* header_presence = nullptr;
+    const AgentPresenceSnapshot* status_presence = nullptr;
     const HeartbeatSnapshot* status_heartbeat = nullptr;
     bool status_has_launch_log = false;
     const ConnectionPillModel* status_pill = nullptr;
@@ -430,7 +430,7 @@ void record_label(std::vector<std::string>* out, std::string_view label) {
 // Draws the Sternbild workstation frame (command bar, control/tab bar, bottom status bar)
 // and returns the remaining tiled workspace rect.
 ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg) {
-    // 1. Top command bar (masthead + name-only controls + optional agent presence).
+    // 1. Top command bar (masthead + name-only controls).
     sternbild::command_bar_begin();
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     sternbild::masthead();
@@ -445,19 +445,6 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
     record_label(cfg.visible_labels, "Run Again");
     record_label(cfg.visible_labels, "Chat");
     record_label(cfg.visible_labels, "Command");
-
-    // The agent presence at the right end.
-    if (cfg.header_presence && cfg.header_presence->kind != AgentActivityKind::none &&
-        !cfg.header_presence->text.empty()) {
-        ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
-        const float width = std::ceil(ImGui::CalcTextSize(cfg.header_presence->text.c_str()).x + 32.0f);
-        ImGui::PopFont();
-        ImGui::SameLine();
-        const float start_x = std::max(ImGui::GetCursorPosX() + 16.0f, ImGui::GetWindowWidth() - 12.0f - width);
-        ImGui::SetCursorPosX(std::floor(start_x));
-        draw_agent_presence(*cfg.header_presence);
-        record_label(cfg.visible_labels, cfg.header_presence->text);
-    }
     sternbild::command_bar_end();
 
     // 2. Control / instrument tab bar.
@@ -475,12 +462,17 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
     }
     sternbild::control_bar_end();
 
-    // 3. Bottom status bar (heartbeat on left, connection pill on right).
+    // 3. Bottom status bar (heartbeat and agent presence on left, connection pill on right).
     sternbild::status_bar_begin();
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     if (cfg.status_heartbeat) {
         draw_status_heartbeat(*cfg.status_heartbeat, nullptr, cfg.status_has_launch_log);
         record_label(cfg.visible_labels, cfg.status_heartbeat->summary_text);
+    }
+    if (cfg.status_presence && cfg.status_presence->kind != AgentActivityKind::none) {
+        ImGui::SameLine(0.0f, sternbild::metric::gap);
+        draw_agent_presence(*cfg.status_presence);
+        record_label(cfg.visible_labels, cfg.status_presence->text);
     }
     if (cfg.status_pill) {
         ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
@@ -520,7 +512,7 @@ void render_heartbeat_live(const ImRect& area, const LossCurve& loss, std::vecto
     const AgentPresenceSnapshot idle = make_agent_idle();
 
     ShellConfig shell;
-    shell.header_presence = &idle;
+    shell.status_presence = &idle;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
     shell.tabs = default_clean_tabs();
@@ -810,7 +802,7 @@ void render_agent_presence(const ImRect& area, std::vector<std::string>* labels)
     const AgentPresenceSnapshot idle = make_agent_idle();
 
     ShellConfig shell;
-    shell.header_presence = &running;
+    shell.status_presence = &running;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
     shell.tabs = default_clean_tabs();

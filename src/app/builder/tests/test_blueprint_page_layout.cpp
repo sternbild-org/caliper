@@ -1,6 +1,7 @@
 // The headless page shares its draw with the script driver and the session
 // queue. A command result can arrive between a draw and the next input.
 #include "blueprint_test_workspace.h"
+#include "app/alive/alive_host.h"
 #include "app/builder/app_session.h"
 #include "app/builder/blueprint_page.h"
 #include "app/builder/blueprint_ui_driver.h"
@@ -461,6 +462,37 @@ TEST_CASE("page bar: it names the page only when no tab does") {
     CHECK(page.item_rect("tab:board", rect));
     CHECK_FALSE(page.item_rect("selected-tab:board", rect));
     CHECK(page.item_rect("page:title", rect));
+}
+
+TEST_CASE("status bar: it shows what the agent does") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("agent-item");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    struct Chat final : ChatReadout {
+        ChatHeader head;
+        std::vector<ChatItem> list;
+        ChatHeader header() const override { return head; }
+        const std::vector<ChatItem>& items() const override { return list; }
+    } chat;
+    caliper_alive::AliveHostFrameInput in;
+    in.side_chat = &chat;
+    const auto draw = [&] {
+        caliper_alive::alive_host().sync(in);
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+    };
+    float rect[4] = {};
+    chat.head.state = "no_agent";
+    draw();
+    CHECK_FALSE(fixture.page.item_rect("alive:agent-presence", rect));
+
+    chat.head.agent = "Agent";
+    chat.head.state = "ready";
+    draw();
+    REQUIRE(fixture.page.item_rect("alive:agent-presence", rect));
+    CHECK(rect[1] >= ImGui::GetIO().DisplaySize.y - sternbild::metric::status_bar);
+    caliper_alive::alive_host().reset();
 }
 
 TEST_CASE("run status: the published frame gives how the run of the runner's list failed") {

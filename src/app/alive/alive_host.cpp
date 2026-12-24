@@ -219,14 +219,6 @@ void draw_status_separator_dot() {
     ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
 }
 
-float estimate_presence_width(const AgentPresenceSnapshot& presence, float scale) {
-    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
-    const float text_w =
-        ImGui::CalcTextSize(presence.text.data(), presence.text.data() + presence.text.size()).x;
-    ImGui::PopFont();
-    return std::ceil(std::round(36.0f * scale) + text_w + std::round(16.0f * scale));
-}
-
 }  // namespace
 
 std::int64_t now_steady_ns() {
@@ -1072,19 +1064,13 @@ std::optional<PanelHeaderFreshness> AliveHost::panel_header_freshness(std::strin
     return out;
 }
 
-void AliveHost::draw_header_items(float right_edge_x, std::map<std::string, ImRect>* items) {
-    if (!has_synced_) return;
-    const float scale = ui_scale();
+void AliveHost::draw_agent_status_item(std::map<std::string, ImRect>* items) {
+    if (!has_synced_ || presence_.kind == AgentActivityKind::none || presence_.text.empty()) return;
 
-    if (presence_.kind != AgentActivityKind::none && !presence_.text.empty()) {
-        const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;
-        if (avail >= estimate_presence_width(presence_, scale)) {
-            ImGui::Separator();
-            const ImRect bb = draw_agent_presence(presence_);
-            if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-                (*items)["alive:agent-presence"] = bb;
-            }
-        }
+    draw_status_separator_dot();
+    const ImRect bb = draw_agent_presence(presence_);
+    if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
+        (*items)["alive:agent-presence"] = bb;
     }
 }
 
@@ -1158,8 +1144,8 @@ void set_host_build_mode(bool build_mode) {
     alive_host().set_build_mode(build_mode);
 }
 
-void draw_host_header_alive_items(float right_edge_x, std::map<std::string, ImRect>* items) {
-    alive_host().draw_header_items(right_edge_x, items);
+void draw_host_agent_status_item(std::map<std::string, ImRect>* items) {
+    alive_host().draw_agent_status_item(items);
 }
 
 void draw_host_alive_status_items(std::map<std::string, ImRect>* items) {
