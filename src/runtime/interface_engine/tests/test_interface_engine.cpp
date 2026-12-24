@@ -9560,6 +9560,7 @@ TEST_CASE("ui_piece: both panels of Decision Boundary show the scan of the windo
     at_step(100);
     const Shown complete = scan({0.3});
     CHECK(text_with(complete, "a* = ") == "0.3000");
+    CHECK(text_with(complete, "Pred ") == "9");
     CHECK(text_with(draw(app_selector).first, "alpha* ") == "0.3000");
 
     // The model changes, and the window stops to draw after the first reply of the next scan.
@@ -9576,6 +9577,7 @@ TEST_CASE("ui_piece: both panels of Decision Boundary show the scan of the windo
         const auto [shown, commands] = draw(page_stage);
         CHECK(commands.empty());
         CHECK(text_with(shown, "a* = ") == "0.3000");
+        CHECK(text_with(shown, "Pred ") == "9");
         CHECK(text_with(draw(page_selector).first, "alpha* ") == "0.3000");
         REQUIRE(shown.alphas.size() == complete.alphas.size());
         for (std::size_t k = 0; k < shown.alphas.size(); ++k) {
@@ -9615,6 +9617,17 @@ TEST_CASE("ui_piece: both panels of Decision Boundary show the scan of the windo
         CHECK(text_with(draw(page_stage).first, "a* = ") == "0.7000");
         draw(page_selector);
     }
+
+    // The digit changes, and a page opens before the next scan ends. The score names its own blend and step.
+    input.states["flip_scan"] = kept;
+    input.states["morph_alpha"] = 0.48;
+    CHECK(text_with(draw(page_stage).first, "alpha 0.4800  step ") == "");
+    input.states["digit_a"] = 33;
+    input.can_evaluate = false;
+    caliper_ui::UiVm next_page;
+    REQUIRE(next_page.load(stage_source));
+    draw(next_page);
+    CHECK(text_with(draw(next_page).first, "alpha 0.4800  step ") == "101");
 }
 
 TEST_CASE("ui_piece: guard, a piece that does not read ctx.run_state is unaffected by it") {

@@ -437,11 +437,12 @@ local function reply_matches(result: TensorData, req: Request): boolean
 	return true
 end
 
-local function score_live(result: TensorData, alpha: number): ()
+-- The probabilities of the ten classes start after `base` in `values`.
+local function score_live(step: number, alpha: number, values: { number }, base: number): ()
 	local top1, p1, top2, p2 = 0, -1.0, 1, -1.0
 	local ent = 0.0
 	for c = 1, 10 do
-		local p = result.values[785 + c]
+		local p = values[base + c]
 		live_probs[c] = p
 		-- For a softmax, log probability differences equal logit differences.
 		live_logits[c] = math.log(math.max(p, 1e-38))
@@ -459,7 +460,7 @@ local function score_live(result: TensorData, alpha: number): ()
 	logit_gap = live_logits[top1 + 1] - live_logits[top2 + 1]
 	entropy = ent
 	scored_alpha = alpha
-	scored_step = result.values[1]
+	scored_step = step
 	scored_matches_active = true
 end
 
@@ -594,7 +595,8 @@ local function publish_flip_states(): ()
 end
 
 -- One state holds the scan on screen, thus each panel of each window shows one curve with its own flips. It is a list
--- of texts: the run, then the step, the number of flips, the two digits and the mode, then each flip and each sample.
+-- of texts: the run, then the step, the number of flips, the two digits and the mode, then each flip and each sample, then
+-- the score of the blend on screen.
 local function store_scan(): ()
 	local record: { string } = {
 		last_run,
@@ -607,6 +609,13 @@ local function store_scan(): ()
 		local words = { string.format("%.9g %.9g %.9g %.9g", s.a, s.fc1_cos_a, s.fc1_cos_b, s.fc1_speed) }
 		for c = 1, 10 do
 			words[c + 1] = string.format("%.9g", s.logits[c])
+		end
+		record[#record + 1] = table.concat(words, " ")
+	end
+	if scored_matches_active then
+		local words = { string.format("%.17g %d", scored_alpha, scored_step) }
+		for c = 1, 10 do
+			words[c + 1] = string.format("%.9g", live_probs[c])
 		end
 		record[#record + 1] = table.concat(words, " ")
 	end
@@ -817,9 +826,13 @@ local function take_stored_scan(): ()
 		stored_flips[i] = { alpha = v[1], from_c = v[2], to_c = v[3], prob = v[4], slope = v[5], lo = v[1], hi = v[1] }
 	end
 	local stored_samples: { MorphSample } = {}
+	local score: { number }? = nil
 	for i = 3 + n_flips, #record do
 		local v = numbers_of(record[i])
-		if #v ~= 14 then
+		if #v == 12 and i == #record then
+			score = v
+			break
+		elseif #v ~= 14 then
 			return
 		end
 		local logits = table.move(v, 5, 14, 1, {})
@@ -850,6 +863,11 @@ local function take_stored_scan(): ()
 	commit_work_curve(true)
 	curve_exact = true
 	shown_slot_a, shown_slot_b, shown_mode = slot_a, slot_b, head[5] or ""
+	-- A single reply after the scan can have a newer score.
+	if score and (score[2] >= scored_step or score[1] ~= scored_alpha) then
+		score_live(score[2], score[1], score, 2)
+		scored_matches_active = slot_a == active_slot_a and slot_b == active_slot_b and shown_mode == active_mode
+	end
 end
 
 local function finish_scan(): ()
@@ -889,7 +907,7 @@ end
 local function accept_reply(result: TensorData, req: Request): boolean
 	if req.rows == 1 then
 		if not recomputing_curve then
-			score_live(result, req.live_alpha)
+			score_live(result.values[1], req.live_alpha, result.values, 785)
 		end
 		return true
 	end
@@ -902,14 +920,14 @@ local function accept_reply(result: TensorData, req: Request): boolean
 	take_work_curve(result, req, ep, eo, ef)
 	advance_scan(req.stage)
 	if not recomputing_curve or scan_stage == 4 then
-		score_live(result, req.live_alpha)
+		score_live(result.values[1], req.live_alpha, result.values, 785)
 		commit_work_curve(false)
 	end
 	return true
 end
 
 -- A stored reply of this input: one row at the live alpha, or a coarse sweep. It is read, never requested. A window that
--- cannot evaluate takes only the score of the live alpha, because the sweep can belong to a scan that did not end.
+-- cannot evaluate takes only the one row, because the sweep can belong to a scan that did not end.
 local function adopt_stored(result: TensorData): boolean
 	local rows = result.shape[1]
 	if result.truncated or #result.shape ~= 2 or result.shape[2] ~= 795 or rows == nil or rows < 1
@@ -938,7 +956,7 @@ local function adopt_stored(result: TensorData): boolean
 	for p = 1, 784 do
 		buffer.writef32(live_row, (p - 1) * 4, row_scratch[p])
 	end
-	local live_ok = row_equals(0, live_row)
+	local live_ok = (evaluates or rows == 1) and row_equals(0, live_row)
 	local curve_ok = evaluates and rows >= COARSE_COUNT + 1
 	if curve_ok then
 		for k = 1, COARSE_COUNT do
@@ -949,7 +967,7 @@ local function adopt_stored(result: TensorData): boolean
 		end
 	end
 	if live_ok then
-		score_live(result, last_cur_alpha)
+		score_live(step, last_cur_alpha, v, 785)
 	end
 	if curve_ok then
 		local ep = sources.tensor("eval_probs")
