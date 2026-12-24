@@ -201,4 +201,75 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
     return request;
 }
 
+PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
+    PageBarRequest out;
+    if (!sternbild::page_bar_begin()) return out;
+    const auto button = [&](const BarAction& a, bool in_popup) {
+        const bool native = a.primary ? sternbild::solid_button(a.label.c_str())
+                                      : sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled,
+                                                              a.note.empty() ? nullptr : a.note.c_str());
+        const bool now = pressed(a.name, native, a.enabled);
+        const ImRect rect = items[a.name] = last_item();
+        if (in.drawn) in.drawn(a.name);
+        if (a.on) ImGui::GetWindowDrawList()->AddRect(rect.Min, rect.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
+        if (!now) return;
+        if (in_popup) ImGui::CloseCurrentPopup();
+        out.action = a.name;
+    };
+    const auto width = [](const BarAction& a) {
+        return a.primary ? sternbild::solid_button_size(a.label.c_str()).x : sternbild::key_button_width(a.label.c_str());
+    };
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    for (const auto& action : in.leading) button(action, false);
+
+    float actions_width = in.actions.empty() ? 0.0f : -gap;
+    for (const auto& action : in.actions) actions_width += width(action) + gap;
+    const float overflow_width = sternbild::key_button_width("Actions");
+    const float group_width = in.group ? in.group->width + 2.0f * gap : 0.0f;
+    const float command_width = in.command_input ? in.command_input->width + gap : 0.0f;
+    const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
+    const float room = end - ImGui::GetCursorPosX();
+    // The actions go into one menu when the bar has no room for them, and then the group too.
+    const bool compact = !in.actions.empty() && room < actions_width + group_width + command_width;
+    const bool merge_group = in.group && compact && room < overflow_width + group_width + command_width;
+    const float right = end - (compact ? overflow_width : actions_width);
+    const float group_space = merge_group ? 0.0f : group_width;
+    const bool title_fits = (in.actions.empty() && !in.group) ||
+        ImGui::GetCursorPosX() + ImGui::CalcTextSize(in.title.c_str()).x + 3.0f * gap < right - group_space;
+    if (!in.title.empty() && !in.command_input && title_fits) {
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
+        ImGui::TextUnformatted(in.title.c_str());
+        items["page:title"] = last_item();
+        ImGui::PopStyleColor();
+    }
+    if (in.command_input) {
+        ImGui::Separator();
+        in.command_input->draw(right - group_space - ImGui::GetCursorPosX() - gap, false);
+    }
+    if (in.group && !merge_group) {
+        ImGui::Separator();
+        in.group->draw(right - ImGui::GetCursorPosX() - gap, false);
+    }
+    if (!in.actions.empty() && right > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(right);
+    if (!compact) {
+        for (const auto& action : in.actions) button(action, false);
+    } else {
+        if (pressed("page:actions", sternbild::key_button("", "Actions"))) ImGui::OpenPopup("Page actions");
+        items["page:actions"] = last_item();
+        if (in.drawn) in.drawn("page:actions");
+        if (ImGui::BeginPopup("Page actions")) {
+            if (merge_group) {
+                in.group->draw(0.0f, true);
+                ImGui::Separator();
+            }
+            for (const auto& action : in.actions) button(action, true);
+            ImGui::EndPopup();
+        }
+        out.group_hidden = merge_group && !ImGui::IsPopupOpen("Page actions");
+    }
+    ImGui::EndMainMenuBar();
+    return out;
+}
+
 }  // namespace caliper_ui

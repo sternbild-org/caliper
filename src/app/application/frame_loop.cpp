@@ -614,7 +614,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             const caliper_host::InstrumentPage::Result page = page_view_.draw(
                 *loader_, active_instrument_, fi, renderer_->name(), chromeless_,
                 &jobs_tray_, page_capture);
-            if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home", page.home_rect);
+            if (blueprint_ui_)
+                for (const auto& [name, rect] : page.items) blueprint_ui_->remember_page_item(name, rect);
             if (page.home) go_back = true;
 
             if (!page.alive) {            // quarantined mid-frame

@@ -1,10 +1,11 @@
 #pragma once
-// The tab row at the top of a window. The app window draws it with this code.
+// The tab row and the page bar at the top of a window. Each window that has them draws them with this code.
 // The input is plain data: each window reads it from its own state or from the frame snapshot. The output is the one
 // request of the draw, and the caller runs it. A caller draws only the actions that it can run.
 
 #include <imgui_internal.h>
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -70,5 +71,39 @@ private:
     bool layout_pending_ = false;
     bool sync_selection_ = true;
 };
+
+struct BarAction {
+    std::string name;      // of the control, as "page:home"
+    std::string label;
+    std::string key;       // the shortcut, which the tooltip shows
+    std::string note;      // what the tooltip adds, such as the reason of a disabled action
+    bool enabled = true;
+    bool primary = false;  // the filled button
+    bool on = false;       // the bronze outline of an open pane or a mode
+};
+
+// Content that its owner draws in the bar, such as the command input. `room` is the width that it has.
+struct BarContent {
+    float width = 0.0f;
+    std::function<void(float room, bool in_popup)> draw;
+};
+
+struct PageBarInput {
+    std::vector<BarAction> leading;            // at the left
+    std::string title;                         // the page, when no tab names it. It goes first when the bar is narrow.
+    std::optional<BarContent> command_input;   // it takes the place of the title
+    std::optional<BarContent> group;           // the builder's buttons
+    std::vector<BarAction> actions;            // at the right. A narrow bar has them in one menu.
+    // Called after the draw of each control, while the control is the last item of ImGui. The hidden input driver reads
+    // the ID and the hover state of the item there.
+    std::function<void(const std::string& name)> drawn = {};
+};
+
+struct PageBarRequest {
+    std::string action;          // the name of the pressed action, empty for none
+    bool group_hidden = false;   // the group is in the closed menu, thus nothing drew it
+};
+
+PageBarRequest draw_page_bar(const PageBarInput& input, BarItems& items);
 
 }  // namespace caliper_ui

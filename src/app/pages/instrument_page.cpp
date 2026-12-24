@@ -95,15 +95,10 @@ InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instru
 void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
                                const char* renderer_name, int running, Result& result) {
     // The page bar shows Home and the instrument's name.
-    if (begin_page_bar()) {
-        result.home = caliper_ui::pressed("page:home", sternbild::key_button("", "Home"));
-        result.home_rect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-        ImGui::Separator();
-        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-        ImGui::TextUnformatted(loader.at(instrument).manifest.name.c_str());
-        ImGui::PopStyleColor();
-        ImGui::EndMainMenuBar();
-    }
+    caliper_ui::PageBarInput bar;
+    bar.leading = {{"page:home", "Home"}};
+    bar.title = loader.at(instrument).manifest.name;
+    result.home = caliper_ui::draw_page_bar(bar, result.items).action == "page:home";
 
     // Status bar (VS Code): the same persistent strip as the landing's, so
     // the machine is always in the same place; facts only, as there (Home is

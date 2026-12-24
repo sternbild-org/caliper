@@ -17,6 +17,7 @@
 #include "runtime/instrument_host/frame_watchdog.h"
 #include "core/jobs/job_system.h"
 #include "runtime/ui/dock_layout.h"
+#include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 
 #include <caliper/abi.h>
@@ -47,7 +48,7 @@ public:
     struct Result {
         bool home = false;    // the page bar's Home was clicked
         bool alive = true;    // false: the instrument faulted this frame and is quarantined
-        ImRect home_rect;
+        caliper_ui::BarItems items;   // the controls of the page bar
     };
 
     // A freshly launched instrument: the watchdog starts again.

@@ -10,6 +10,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -168,4 +169,86 @@ TEST_CASE("tab row: a tab shows its marks and has room for them") {
     const float shown = width("a");
     tabs[0].unread = true;
     CHECK(width("a") == shown);
+}
+
+TEST_CASE("page bar: it draws the actions of its window and gives the pressed one") {
+    BarsUi ui;
+    PageBarInput bar;
+    bar.leading = {{"page:home", "Home"}};
+    bar.title = "Class Separation";
+    const auto draw = [&](const std::string& press = {}) {
+        return ui.frame([&] { return draw_page_bar(bar, ui.items); }, press);
+    };
+    draw();
+    CHECK(ui.items.size() == 2);   // no action, no menu
+    CHECK(ui.items.at("page:home").Max.x < ui.items.at("page:title").Min.x);
+
+    bar.actions = {{"page:run", "Run Again"}, {"page:browser", "Open in browser"}, {"page:command", "Command", "Ctrl K"}};
+    bar.actions[0].primary = true;
+    bar.actions[1].enabled = false;
+    bar.actions[1].note = "save the instrument first";
+    CHECK(draw().action.empty());
+    CHECK(ui.items.at("page:run").Max.x < ui.items.at("page:browser").Min.x);
+    CHECK(ui.items.at("page:browser").Max.x < ui.items.at("page:command").Min.x);
+    CHECK(ui.items.at("page:command").Max.x == doctest::Approx(ImGui::GetIO().DisplaySize.x - sternbild::metric::pad).epsilon(0.02));
+    CHECK_FALSE(ui.drawn("page:actions"));
+    for (const char* name : {"page:home", "page:run", "page:command"}) CHECK(draw(name).action == name);
+    CHECK(draw("page:browser").action.empty());
+    CHECK_FALSE(ui.taken);
+
+    // The command input takes the place of the title.
+    float room = 0.0f;
+    bar.command_input = {200.0f, [&](float width, bool) { room = width; }};
+    draw();
+    CHECK_FALSE(ui.drawn("page:title"));
+    CHECK(room >= 200.0f);
+}
+
+TEST_CASE("page bar: a narrow bar has its actions in one menu, and then the group too") {
+    BarsUi ui;
+    PageBarInput bar;
+    bar.leading = {{"page:home", "Home"}};
+    bar.title = "Class Separation";
+    bar.actions = {{"page:run", "Run"}, {"page:browser", "Open in browser"}, {"page:command", "Command"}};
+    enum { None, Bar, Popup } group = None;
+    bar.group = {120.0f, [&](float room, bool in_popup) {
+        group = in_popup ? Popup : Bar;
+        if (!in_popup) CHECK(room >= 120.0f);
+        ImGui::Button("Group", ImVec2(120.0f, 0.0f));
+    }};
+    PageBarRequest request;
+    const auto draw = [&](const std::string& press = {}) {
+        group = None;
+        return request = ui.frame([&] { return draw_page_bar(bar, ui.items); }, press);
+    };
+    draw();
+    CHECK(ui.drawn("page:run"));
+    CHECK(ui.drawn("page:title"));
+    CHECK(group == Bar);
+
+    ImGui::GetIO().DisplaySize.x = 330.0f;   // room for the group and the menu
+    draw();
+    CHECK(ui.drawn("page:actions"));
+    CHECK_FALSE(ui.drawn("page:run"));
+    CHECK_FALSE(ui.drawn("page:title"));
+    CHECK(group == Bar);
+    CHECK_FALSE(request.group_hidden);
+    draw("page:actions");
+    CHECK(ui.taken);
+    draw();
+    CHECK(ui.drawn("page:run"));
+    CHECK(group == Bar);
+    CHECK(draw("page:browser").action == "page:browser");
+    draw();
+    CHECK_FALSE(ui.drawn("page:run"));   // a press closes the menu
+
+    ImGui::GetIO().DisplaySize.x = 200.0f;
+    draw();
+    CHECK(group == None);
+    CHECK(request.group_hidden);
+    draw("page:actions");
+    draw();
+    CHECK(group == Popup);
+    CHECK_FALSE(request.group_hidden);
+    CHECK(ui.drawn("page:command"));
 }

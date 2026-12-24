@@ -399,6 +399,12 @@ void ChatPane::set_open(bool open) {
     if (open && im.chat) im.chat->focus_input();
 }
 
+caliper_ui::BarAction ChatPane::bar_action() const {
+    caliper_ui::BarAction action{"page:chat", "Chat"};
+    action.on = open();
+    return action;
+}
+
 float ChatPane::toggle_width() {
     return sternbild::key_button_width("Chat");
 }
@@ -561,6 +567,7 @@ void ChatPane::start(Options, Hooks) {}
 void ChatPane::frame(AppSession&) {}
 bool ChatPane::open() const { return false; }
 void ChatPane::set_open(bool) {}
+caliper_ui::BarAction ChatPane::bar_action() const { return {}; }
 bool ChatPane::draw_toggle() { return false; }
 float ChatPane::toggle_width() { return 0.0f; }
 void ChatPane::draw_column() {}
