@@ -1776,7 +1776,7 @@ void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const
         if (!step || step == out.shown_step ||
             (step == drawn_step && gate.complete() && gate.step == out.shown_step)) return;
     }
-    out.held_mark = true;
+    out.held_mark = out.marked_other_step = true;
     // Complete sources of an earlier snapshot still wait for the snapshot of the cursor.
     out.held_stage = input.page_cursor && gate.complete()
         ? caliper::LoadStage{caliper::LoadStageId::sources, "Receiving sources"}

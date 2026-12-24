@@ -12,6 +12,8 @@
 #include "app/pages/page_capture.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
+#include "runtime/catalog_providers/live_catalog.h"
+#include "runtime/interface_engine/ui_clock.h"
 #include "app/builder/workspace_events.h"
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -629,6 +631,76 @@ primitive = "ui"
     // The queue refuses the command of the first draw before it takes the values of the later draws.
     while (draw() < 10) {}
     CHECK(page.stroke_runtime()->panel_notice("main").find("panel.data was refused") == 0);
+}
+
+TEST_CASE("blueprint page: the frame log names a new frame of another step") {
+    namespace blueprint = caliper_builder::blueprint;
+    blueprint::Piece piece;
+    piece.name = "value_reader";
+    piece.version = 1;
+    piece.ui = blueprint::Ui{16.0};
+    piece.files["ui.luau"] = R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        local value = sources.tensor("value")
+        ui.text(if value then tostring(value.values[1]) else "No value")
+    end,
+}
+)luau";
+    piece.hash = caliper_builder::programs::piece_hash(piece);
+    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+[[source]]
+id = "value"
+catalog = "live:value"
+history = 8
+[[panel]]
+id = "main"
+primitive = "ui"
+bind = { value = "value" }
+)");
+    REQUIRE(parsed.ok());
+    auto& board = parsed.blueprint;
+    board.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "p_main";
+    program.panel = "main";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    board.programs.push_back(program);
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-frame-log");
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    REQUIRE(session.data_sources().set(caliper_builder::CatalogKind::live, std::make_shared<LiveCatalog>()));
+    for (const int step : {4, 8})
+        session.history().append_view("live:value", step, blueprint_test::f32("", "", {1}, {float(step)}).tensor);
+    const auto draw = [&](int step) {
+        blueprint_test::ok(session, "cursor.set", {{"step", step}});
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        return nlohmann::json::parse(fixture.page.source_frame_json()).value("main", nlohmann::json::object());
+    };
+    const auto published = [&] {
+        const auto out = fixture.page.stroke_runtime()->ui_panel_output("main");
+        return out && out->published;
+    };
+    // The frame does not wait for the worker, thus the cursor moves on during each draw.
+    caliper_ui::UiLiveWaitClock no_wait;
+    no_wait.on_await = [](auto) { return false; };
+    caliper_ui::UiLiveWaitClock::current() = &no_wait;
+    int step = 8;
+    nlohmann::json shown;
+    do shown = draw(step = 12 - step);
+    while (!published() || shown.at("shown_step") == shown.at("cursor_step"));
+    CHECK(shown.at("marked_other_step") == true);
+    CHECK(shown.at("held") == false);
+    do shown = draw(step);
+    while (shown.at("shown_step") != step);
+    CHECK(shown.at("marked_other_step") == false);
+    caliper_ui::UiLiveWaitClock::current() = nullptr;
 }
 
 // The reply of one evaluation, in the form that the wrapper of the model sends.
