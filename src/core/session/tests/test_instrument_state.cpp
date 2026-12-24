@@ -57,6 +57,31 @@ primitive = "scene"
 bind = { scene = "live:model" }
 )toml";
 
+// A host whose offscreen check finds no fault, thus a staged edit appears.
+class CheckHost : public SessionHost {
+public:
+    CommandOutput app_info() override { return none(); }
+    CommandOutput app_instruments() override { return none(); }
+    CommandOutput app_launch(const std::string&) override { return none(); }
+    CommandOutput render_panel(const blueprint::Blueprint&, const PanelData&, int, int) override { return none(); }
+    CommandOutput capture_frame() override { return none(); }
+    CommandOutput check_blueprint(const blueprint::Blueprint& bp, const std::vector<PanelData>&, int, int,
+                                  const BlueprintCheckOptions&) override {
+        json panels = json::array();
+        for (const auto& panel : bp.panels)
+            panels.push_back({{"id", panel.id}, {"primitive", blueprint::to_string(panel.primitive)}, {"width", 1},
+                              {"height", 1}, {"frame_ms", 0.0}, {"peak_heap_bytes", 0}, {"heap_growth_bytes", 0},
+                              {"guard_usage", json::object()}, {"runtime_error", ""}, {"png_base64", ""},
+                              {"clipped_text", json::array()}, {"overlapping_text", json::array()},
+                              {"missing_sources", json::array()}, {"empty_sources", json::array()},
+                              {"nan_sources", json::array()}});
+        return CommandOutput::ok({{"panels", panels}});
+    }
+
+private:
+    static CommandOutput none() { return CommandOutput::fail(Error("test.none", "Not in this test.")); }
+};
+
 struct Project {
     std::unique_ptr<Session> s;
     explicit Project(const std::string& name) : s(open_session(fresh_dir(name))) {
@@ -69,6 +94,11 @@ struct Project {
         ok(*s, "instrument.save", {{"id", id}});
     }
     void open(const std::string& id) { ok(*s, "instrument.open", {{"id", id}}); }
+    void accept_edit() {
+        s->set_host(std::make_shared<CheckHost>());
+        const json out = ok(*s, "blueprint.check");
+        REQUIRE_MESSAGE(out["revealed"] == true, out.dump());
+    }
     void set(const std::string& id, const json& value) { ok(*s, "state.set", {{"id", id}, {"value", value}}); }
     json level() { return ok(*s, "state.get", {{"ids", {"level"}}})["states"].at(0)["value"]; }
     const PageFrame& page() {
@@ -323,4 +353,20 @@ TEST_CASE("instrument state: the window and a staged draft each read the cursor 
     CHECK(p.s->history().cursor().step == 2);
     CHECK(p.s->open_history().cursor().step == 7);
     CHECK(ok(*p.s, "cursor.step", {{"count", 1}})["cursor"]["step"] == 3);
+}
+
+TEST_CASE("instrument state: the window has the values and the sources of a staged draft that a check shows") {
+    Project p("instrument-state-shown-draft");
+    p.save("shown", with_source(kDash, "act", "live:act"));
+    p.s->history().append_view("live:act", 1, one_value(1));
+    p.s->history().append_view("live:other", 1, one_value(2));
+    p.set("level", 0.75);
+    ok(*p.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    ok(*p.s, "blueprint.set_text", {{"text", with_source(kOther, "act", "live:other")}});
+    p.set("level", 1.0);
+    CHECK(p.page().states.at("level") == 0.75);
+    p.accept_edit();
+    CHECK(p.page().states.at("level") == 1.0);
+    REQUIRE(p.s->history().at("act", 1));
+    CHECK(p.s->history().at("act", 1)->second.element(0) == 2);
 }

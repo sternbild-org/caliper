@@ -663,6 +663,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         }
         now_staged = doc && doc->staged;
     }
+    // A check has no journal entry, thus nothing else selects the state of the window for the blueprint it shows now.
+    if (revealed) reset_instruments();
     if (revealed && options.on_blueprint_revealed) {
         options.on_blueprint_revealed(reveal_origin);
     }
