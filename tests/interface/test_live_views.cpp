@@ -484,6 +484,42 @@ TEST_CASE("live_views/points: categorical labels draw exact palette colours; the
     CHECK(info(c.core, "emb").updates == 3);
 }
 
+TEST_CASE("live_views/points: labels of classes draw the same picture for each label range") {
+    Core c(480, 360);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
+    float pos[8 * 3], lab[8];
+    for (int i = 0; i < 8; ++i) {
+        pos[3 * i + 0] = (float)(i % 4);
+        pos[3 * i + 1] = (float)(i / 4);
+        pos[3 * i + 2] = 0.0f;
+        lab[i] = (float)i;
+    }
+    CaliperTensor tp = tensor(pos, CALIPER_DT_F32, {8, 3}, CALIPER_DEV_CPU);
+    CaliperTensor tl = tensor(lab, CALIPER_DT_F32, {8}, CALIPER_DEV_CPU);
+    // stats[0..1] is the range of the labels. A data view of points with classes sends 0 to 0 there.
+    const float with_range[8] = {0, 7, 0, 3, 0, 1, 0, 0}, without[8] = {0, 0, 0, 3, 0, 1, 0, 0};
+    auto draw = [&](const char* name, int classes, const float* stats) {
+        CaliperLiveSnapshot s = snap(name, CALIPER_LIVE_KIND_POINTS, &tp, 0,
+                                     classes ? 0u : CALIPER_LIVE_APPLY_AUTO_VMIN | CALIPER_LIVE_APPLY_AUTO_VMAX);
+        s.aux = &tl;
+        s.label_count = classes;
+        s.points_dims = 2;
+        s.stats = stats;
+        s.stats_count = 8;
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &s) == 1, c.err());
+        c.frames(3);
+        const CaliperLiveViewInfo vi = info(c.core, name);
+        return readback(c.core, name, vi.width, vi.height);
+    };
+    const std::vector<uint8_t> classes = draw("classes", 8, with_range);
+    REQUIRE(!classes.empty());
+    CHECK(draw("classes", 8, without) == classes);
+    // Labels that are values take their colors from the range, thus the same change shows here.
+    const std::vector<uint8_t> values = draw("values", 0, with_range);
+    REQUIRE(!values.empty());
+    CHECK(draw("values", 0, without) != values);
+}
+
 TEST_CASE("live_views/points: 3-D continuous colormap and CPU-staged payloads draw") {
     Core c(400, 320);
     if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
