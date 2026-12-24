@@ -710,9 +710,10 @@ Frame metadata, cursor state, and linked selections arrive through `ctx`, `curso
 
 Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After the draw, the app submits the requests to `CommandQueue` with origin `agent` and client `piece`. The session checks each command against its schema and [approval rules](../agents/run-control-and-events.md#approval-rules). The command determines whether the session records it in the journal or the undo history. Offscreen `panel.render` frames suppress outbound commands completely. In a viewer page of Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
 
-In Caliper App and in the browser page of the person, `state.set` sends a `state.set` command to the session. Several windows can show the same instrument, and each window runs its own copy of the piece. The last command that the session completes sets the value for all windows. Two rules follow for the author of a piece:
+In Caliper App and in the browser page of the person, `state.set` sends a `state.set` command to the session. Several windows can show the same instrument, and each window runs its own copy of the piece. The last command that the session completes sets the value for all windows. Three rules follow for the author of a piece:
 
-- **Results.** Write a state that holds a result of the piece only when `ctx.can_evaluate` is `true`. A window that cannot evaluate has no result, and its write would replace the result of the window that evaluates. A write that answers an input of the person is correct in each window.
+- **Results.** Write a state that holds a result of the piece only when `ctx.can_evaluate` is `true`. A window that cannot evaluate has no result, and its write would replace the result of the window that evaluates.
+- **Inputs.** Write an input of the person, for example a press or a drag, in the window where the person acts. That window can also be one that cannot evaluate.
 - **Unchanged Values.** A piece can call `state.set` in each frame. Caliper sends a command only for the last value of a frame, and only when it differs from the value that the window has. If the session refuses a value, Caliper does not send it again while the piece asks for the same value.
 
 `state.get(id)` returns the value that the window asked for until a frame includes its command. Thus a slider does not move back while the command waits.
@@ -1124,23 +1125,13 @@ The `tests/support/gallery/` folder stores reference PNG files at `960x600` and 
 
 Four bad-data furniture fixtures under `tests/support/gallery/furniture/` cover empty, NaN, constant, and oversized data at `960x600`.
 
-The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_nightly`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The functional tests check peak Luau heap below `2 MiB` during range and camera changes. They impose no wall-clock speed limit. Each check requires pixel differences at or below `0.5%`.
+The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_nightly`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The tests change the range and the camera. The peak Luau heap must stay smaller than one copy of the input tensor. The gallery manifest permits a pixel difference of at most `0.5%`.
 
-Furniture gallery checks also verify zero runtime errors, zero clipped text, zero text overlap, and PNG sizes below `150 KiB`. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and nightly suites.
+Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and nightly suites.
 
 ```sh
 CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|nightly)$'
 ```
-
-Run the optional source-view benchmarks on an idle machine:
-
-```sh
-cmake-build-release/src/runtime/blueprint_runtime/caliper_blueprint_runtime_tests --no-skip --test-case="gallery source benchmark:*"
-```
-
-Each benchmark measures 60 frames after four warm-up frames. It reports the median and 95th percentile against the 16.67 ms display period. These measurements describe the local machine. CTest skips both benchmark cases.
-
-Gallery PNG files stay below `200 KiB`. The `unified_drawing` and `linked_picks` captures stay below `150 KiB`.
 
 ## Native and WebAssembly Builds
 

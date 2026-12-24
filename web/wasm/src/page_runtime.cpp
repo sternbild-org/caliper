@@ -528,7 +528,7 @@ void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint6
         parsed.error.ok() ? std::move(parsed.result) : cb::CommandResult::failure("", std::move(parsed.error));
     result.completed = completed;
     p->runtime.note_command_answer(sent.control, sent.window_command, &result);
-    p->runtime.note_command_result(sent.control, sent.name, result, sent.generation);
+    p->runtime.note_command_result(sent.control, sent.name, result, sent.generation, sent.window_command > 0);
 }
 
 bool page_runtime_active() { return g_page != nullptr; }

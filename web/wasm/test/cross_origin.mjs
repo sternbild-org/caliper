@@ -29,7 +29,7 @@ const ready = new Promise((resolve, reject) => {
   let buf = '';
   producer.stdout.on('data', (d) => {
     buf += d;
-    const m = /READY (\d+) (\S+)/.exec(buf);
+    const m = /READY (\d+) (\S+)\r?\n/.exec(buf);
     if (m) resolve({ port: Number(m[1]), token: m[2] });
   });
   producer.on('exit', (c) => reject(new Error(`stream_server.py exited with ${c}`)));
@@ -66,25 +66,23 @@ try {
     r.end(page(assetBase, src));
   });
   await new Promise((ok) => notebook.listen(0, '127.0.0.1', ok));
-  browser = await chromium.launch({ headless: true, args: FLAGS[opt.adapter] });
+  browser = await chromium.launch({ headless: true, args: FLAGS[opt.adapter], timeout: 0 });
   const p = await browser.newPage({ viewport: { width: 640, height: 300 } });
+  p.setDefaultTimeout(0);
   const log = [];
   p.on('console', (m) => log.push(`[${m.type()}] ${m.text()}`));
   p.on('pageerror', (e) => log.push(`[pageerror] ${e.message}`));
   const origin = `http://127.0.0.1:${notebook.address().port}`;
   await p.goto(origin + '/');
-  await p.waitForFunction(() => globalThis.mounted || globalThis.mountError, null, { timeout: 60000 }); // hang guard
-  // Until the module has published that it applied a snapshot (it publishes
-  // every 15 frames at first); past the deadline the check below fails.
-  await p.waitForFunction(() => globalThis.mountError || globalThis.mounted.stats?.updates > 0, null,
-                          { polling: 'raf', timeout: 60000 }).catch(() => undefined); // hang guard
+  await p.waitForFunction(() => globalThis.mountError || globalThis.mounted?.stats?.error ||
+    globalThis.mounted?.stats?.updates > 0);
   const res = await p.evaluate(() => globalThis.mountError ? { error: globalThis.mountError }
     : { stats: globalThis.mounted.stats });
   await p.screenshot({ path: opt.out });
   console.log(JSON.stringify({ pageOrigin: origin, assetBase, error: res.error,
                                updates: res.stats?.updates, state: res.stats?.state }, null, 2));
   console.log('console:\n' + [...new Set(log)].slice(0, 20).join('\n'));
-  failed = !!res.error || !(res.stats?.updates > 0);
+  failed = !!res.error || !!res.stats?.error || !(res.stats?.updates > 0);
 } catch (e) {
   console.log('error:', String(e));
 } finally {

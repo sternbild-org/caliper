@@ -934,6 +934,28 @@ bool same_graph(const FrameGraph& a, const FrameGraph& b) {
 
 }  // namespace
 
+// The evaluations that the sources of one page name.
+std::shared_ptr<const EvaluationFrame> Session::Impl::evaluations_of(const PageRead& page) {
+    if (!page.blueprint) return nullptr;
+    std::shared_ptr<EvaluationFrame> next;
+    for (const auto& source : page.blueprint->resolved.sources) {
+        const auto& id = source.evaluation_catalog;
+        if (source.evaluation_role.empty() || id.empty()) continue;
+        if (!next) next = std::make_shared<EvaluationFrame>();
+        const auto [it, inserted] = next->lanes.try_emplace(id);
+        if (!inserted) continue;
+        auto& lane = it->second;
+        lane.history = AcceptedEvaluations::snapshot(history, id);
+        if (auto live = sources.get(CatalogKind::live)) lane.served = live->observed_tensor(id);
+        if (id.rfind(kOwnedSingleEvalPrefix, 0) == 0)
+            lane.route = evaluation_route(&sources, id.substr(kOwnedSingleEvalPrefix.size()));
+    }
+    if (!next) return nullptr;
+    next->page = page.frame;
+    next->epoch = history.epoch();
+    return next;
+}
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     FrameGraph graph;
     graph.epoch = history.epoch();
@@ -982,28 +1004,8 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     };
     if (editor.page) record_steps(editor.page->kept_steps);
     else record_steps(history.kept_steps());
-    if (read.blueprint) {
-        std::shared_ptr<EvaluationFrame> observations;
-        for (const auto& source : read.blueprint->resolved.sources) {
-            const auto& id = source.evaluation_catalog;
-            if (source.evaluation_role.empty() || id.empty()) continue;
-            if (!observations) observations = std::make_shared<EvaluationFrame>();
-            const auto [it, inserted] = observations->lanes.try_emplace(id);
-            if (!inserted) continue;
-            auto& lane = it->second;
-            lane.history = AcceptedEvaluations::snapshot(history, id);
-            if (auto live = sources.get(CatalogKind::live)) lane.served = live->observed_tensor(id);
-            if (id.rfind(kOwnedSingleEvalPrefix, 0) == 0)
-                lane.route = evaluation_route(&sources, id.substr(kOwnedSingleEvalPrefix.size()));
-        }
-        if (observations) {
-            observations->page = read.frame;
-            observations->epoch = graph.epoch;
-            for (const auto& [key, version] : values.version_snapshot())
-                if (key.kind == InputKey::Kind::state) observations->state_versions.emplace(key.id, version);
-            graph.evaluations = std::move(observations);
-        }
-    }
+    graph.evaluations = evaluations_of(read);
+    if (shown.doc) editor.evaluations = shown.doc->staged ? evaluations_of({editor.blueprint, editor.page, {}}) : graph.evaluations;
     PageRead file;
     if (auto selected = window_file.lock()) {
         if (!file_pages) file_pages = std::make_shared<PageSnapshotCache>();
@@ -1042,6 +1044,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     if (published && published->file.frame == file.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
+        !published->editor.evaluations && !editor.evaluations &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
         published->journal_seq == journal_seq && published->completed == completed && same_graph(*published->graph, graph))

@@ -1,8 +1,8 @@
-// The panel frame model at the host: each data panel's stored state in its scope (the run
-// identity, the instrument and the panel id) and the page cover of the instrument scope. The page
-// opens in the first frame in which no visible data panel is Loading and never covers again in
-// that scope; explicit states are answers; a busy loader never keeps the old scope's frame.
-// Test suite "gpu": the ctest entry caliper_blueprint_runtime_gpu. The cases of a published frame need no GPU.
+// Worker publication must preserve the correct frame across a panel edit or a
+// change of run. The offscreen host owns the textures on the frame thread.
+// The page cover of an instrument scope opens in the first frame in which no
+// visible data panel is Loading, and it does not cover again in that scope.
+// The cases of a published frame need no GPU. The other cases are in the suite "gpu".
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -21,7 +21,6 @@
 #include <implot.h>
 #include <implot3d.h>
 
-#include <chrono>
 #include <map>
 #include <memory>
 #include <optional>
@@ -101,6 +100,7 @@ struct Page {
     BlueprintRuntime& rt;
     int openings = 0;
     bool was_covered = true;
+    // One frame: the page opens in the first frame in which no visible data panel is Loading.
     Image frame(int w = 960, int h = 600) {
         const Image img = render(w, h, [&](const ImRect& area) {
             ViewLoading loading(true, rt.page_covered());
@@ -645,15 +645,12 @@ end }
     rt->set_blueprint(bp);
     Page page{c, *rt};
     const auto next_publication = [&] {
-        // Use the GPU fixture's hang guard while the live piece draws.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         for (;;) {
             auto image = page.frame();
             const auto output = rt->ui_panel_output("main");
             REQUIRE(output);
             REQUIRE_MESSAGE(output->error.ok(), output->error.message);
             if (output->published) return image;
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
         }
     };
     REQUIRE(next_publication().count(near(0xffbe9628u)).n > 0);

@@ -65,7 +65,7 @@ async function openProgramPage(
   await expect.poll(async () => {
     await facts(page, true);
     return canvas.count();
-  }, { timeout: 0, message: 'the instrument page mounts one canvas' }).toBe(1);
+  }, { message: 'the instrument page mounts one canvas' }).toBe(1);
   return app;
 }
 
@@ -104,7 +104,7 @@ async function readyPrograms(page: Page, ids: string[], panels: string[] = []): 
         return ui?.state === 'ready' && ui.frames >= 2;
       }),
     };
-  }, { timeout: 0 }).toEqual({
+  }).toEqual({
     programs: ids.map(() => true), ui: panels.map(() => true),
   });
 }
@@ -242,7 +242,6 @@ async function pixels(page: Page, panel: string, scene?: string, requireProgram 
 }
 
 test.describe(() => {
-  test.describe.configure({ timeout: 0 });
   test('a digit pick reports its fields, updates local state and highlights the column with zero HTTP writes', verifyDigitPick);
 });
 
@@ -252,8 +251,8 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
   // The programs' text tables give their labels: the ring's digits and the grid's predictions, drawn over each scene.
   const labels = async (panel: string) => ((await facts(page, true)).panels?.[panel]?.labels ?? [])
     .map((label: Json) => label.text);
-  await expect.poll(async () => (await labels('digits')).length, { timeout: 0 }).toBeGreaterThan(0);
-  await expect.poll(async () => (await labels('samples')).length, { timeout: 0 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await labels('digits')).length).toBeGreaterThan(0);
+  await expect.poll(async () => (await labels('samples')).length).toBeGreaterThan(0);
   expect(await labels('digits')).toContain('Digit 0');
 
   // Wait for column pixels as well as the program state, then keep that image as the baseline.
@@ -291,7 +290,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
       } finally {
         if (!keep) await image.dispose();
       }
-    }, { timeout: 0, message: 'the digits canvas contains its rendered columns' }).toBeGreaterThan(0);
+    }, { message: 'the digits canvas contains its rendered columns' }).toBeGreaterThan(0);
     if (!before) throw new Error('no baseline capture of the rendered columns');
     const baseline = before;
     const { left, top, scaleX, scaleY } = await baseline.evaluate(({ left, top, scaleX, scaleY }) => ({
@@ -306,7 +305,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
       const gesture = state.panels?.digits?.sceneGesture;
       if (!gesture || gesture.down !== down || gesture.pickPending) return null;
       return { pick: state.picks?.digits ?? null };
-    }, down, { timeout: 0 });
+    }, down);
 
     for (const [x, y] of chosen) {
       await page.mouse.move(left + (x + 0.5) / scaleX, top + (y + 0.5) / scaleY);
@@ -332,7 +331,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
     await expect.poll(async () => {
       const grid = (await facts(page, true)).programs.find((program: Json) => program.id === 'probe_grid');
       return grid?.params;
-    }, { timeout: 0 }).toMatchObject({ page: fields.digit, only_errors: fields.has_errors });
+    }).toMatchObject({ page: fields.digit, only_errors: fields.has_errors });
 
     // The picked column draws highlighted: the selection reaches the ring's program, and only the highlight changes
     // its picture (its data and params stay), in the warm gold colour of the piece's selected columns.
@@ -357,7 +356,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
       } finally {
         await after.dispose();
       }
-    }, { timeout: 0, message: 'the picked column is drawn in its highlight colour' }).toBeGreaterThan(20);
+    }, { message: 'the picked column is drawn in its highlight colour' }).toBeGreaterThan(20);
     console.log(`pick: item ${pick.item} digit ${fields.digit} errors ${fields.errors}; ` +
       `highlight: ${changed} pixels changed, ${warm} in the highlight colour`);
 
@@ -369,15 +368,15 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
 }
 
 test('a panel view_camera starts the scene camera with its angles, target and distance, as in the app', async ({ page }) => {
-  test.setTimeout(120_000);
   await openRecorded(page, (blueprint) => {
     const digits = blueprint.panel.find((p: Json) => p.id === 'digits');
     digits.options.view_camera = { azimuth: 40, elevation: 25, target: [0.5, 1, -0.5], distance: 7 };
   });
   const deg = Math.PI / 180;
-  await expect.poll(async () => (await facts(page)).panels?.digits?.sceneOrbit, { timeout: 10_000 })
+  await expect.poll(async () => (await facts(page)).panels?.digits?.sceneOrbit)
     .toEqual([0.5, 1, -0.5, 7, expect.any(Number), expect.any(Number)]);
   const orbit = (await facts(page)).panels.digits.sceneOrbit as number[];
+  // blueprint_entities.cpp turns the degrees into radians in double precision, thus nine decimal places agree.
   expect(orbit[4]).toBeCloseTo(40 * deg, 9);
   expect(orbit[5]).toBeCloseTo(25 * deg, 9);
 });
@@ -450,7 +449,7 @@ test('a resource replacement at the same step changes the dashboard pixels', asy
       } finally {
         await after.dispose();
       }
-    }, { timeout: 10_000 }).toBeGreaterThan(100);
+    }).toBeGreaterThan(100);
   } finally {
     await before.dispose();
   }
@@ -563,7 +562,6 @@ function probeReply(instrument: string, blueprint: Json, states: Json, history: 
 }
 
 test('a finished workspace with a busy panel keeps the accepted programs until its instrument draws', async ({ page }) => {
-  test.setTimeout(0);
   const makeBlueprint = (program: string) => {
     const blueprint: Json = {
       caliper_blueprint: 4,
@@ -601,7 +599,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
       return app?.page.frameVersion === `${wanted}:follow` && !app.page.covered &&
         app.page.programs.some((program: Json) => program.draw?.state === 'running') &&
         !(document.querySelector('#drawing') as HTMLElement).inert;
-    }, version, { timeout: 0 });
+    }, version);
   };
   await active('accepted');
   await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
@@ -629,7 +627,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     };
   });
   const staged = async () => {
-    const observed = await page.waitForFunction(() => (window as any).stagedDraw, null, { timeout: 0 });
+    const observed = await page.waitForFunction(() => (window as any).stagedDraw, null);
     const state = await observed.jsonValue();
     await observed.dispose();
     expect(state.page.workspaceGeneration).toBe('a');
@@ -646,7 +644,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
       pending.result.frame.panels.pop();
       return pending;
     };
-    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.covered, null, { timeout: 0 });
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.covered, null);
     await watchStagedDraw();
     answer = (args) => reply('b', 'busy', true, args);
     await staged();
@@ -728,7 +726,6 @@ async function expectCursor(
 }
 
 test('page-local UI state.set updates WGSL numeric and boolean params on the next frame with zero HTTP writes', async ({ page }) => {
-  test.setTimeout(120_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -771,7 +768,7 @@ return { draw = draw }
   await readyPrograms(page, ['probe'], ['ctrl']);
 
   // Initial: red * 0.5 => (~128, 0, 0).
-  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5), { timeout: 10_000 })
+  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5))
     .toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
   const rgb0 = await sampleSceneRgb(page, 'view', 0.25, 0.5);
   expect(rgb0[0]).toBeGreaterThan(100);
@@ -784,7 +781,7 @@ return { draw = draw }
   await expect.poll(async () => {
     const state = await facts(page);
     return [state.states?.gain, state.programs?.find((program: Json) => program.id === 'probe')?.params?.gain];
-  }, { timeout: 10_000 }).toEqual([1, 1]);
+  }).toEqual([1, 1]);
 
   const rgbGain = await sampleSceneRgb(page, 'view', 0.25, 0.5);
   expect(rgbGain[0]).toBeGreaterThan(235);
@@ -796,7 +793,7 @@ return { draw = draw }
   await expect.poll(async () => {
     const state = await facts(page);
     return [state.states?.invert, state.programs?.find((program: Json) => program.id === 'probe')?.params?.invert];
-  }, { timeout: 10_000 }).toEqual([true, 1]);
+  }).toEqual([true, 1]);
 
   const rgbInv = await sampleSceneRgb(page, 'view', 0.25, 0.5);
   expect(rgbInv[0]).toBeLessThan(15);
@@ -810,7 +807,6 @@ return { draw = draw }
 
 test('page-local UI cursor.set, cursor.step, and cursor.follow scrub retained shader resources with zero HTTP writes', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the cursor wait.
-  test.setTimeout(0);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -930,7 +926,6 @@ return { draw = draw }
 
 test('page-local cursor.set({ playing = true }), live resume after cursor.follow(), and run restart update UI and WGSL { state: cursor }', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
-  test.setTimeout(0);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -1086,7 +1081,6 @@ return { draw = draw }
 // ---- Embedded GPU scene views inside UI panels (scene.* and [draw] programs on ui panels) ----
 
 test('embedded scene.points, scene.lines, scene.draw_* overlay, and GPU click inp.pick work inside a UI panel', async ({ page }) => {
-  test.setTimeout(120_000);
   // Keep GPU readback pending across frames, as on a busy software adapter.
   await page.addInitScript(() => {
     const buffer = (globalThis as any).GPUBuffer;
@@ -1167,25 +1161,25 @@ return { draw = draw }
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 0.5, 0.5, 'tour', false);
     return r > 180 && g < 90 && b < 90;
-  }, { timeout: 15_000, message: 'red GPU points@1 disc at viewport center' }).toBe(true);
+  }, { message: 'red GPU points@1 disc at viewport center' }).toBe(true);
 
   // 2. Right side (world 0.65, 0 -> fracX = (0.65 / (4/3) + 1) / 2 = 0.74375): green GPU lines@1 segment.
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 0.74375, 0.5, 'tour', false);
     return g > 160 && r < 100 && b < 110;
-  }, { timeout: 10_000, message: 'green GPU lines@1 segment at world (0.65, 0)' }).toBe(true);
+  }, { message: 'green GPU lines@1 segment at world (0.65, 0)' }).toBe(true);
 
   // 3. Left side (world -0.5, 0 -> fracX = (-0.5 / (4/3) + 1) / 2 = 0.3125): blue scene.draw_circle_filled overlay.
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 0.3125, 0.5, 'tour', false);
     return b > 180 && r < 90 && g > 70 && g < 170;
-  }, { timeout: 10_000, message: 'blue scene.draw_circle_filled overlay at world (-0.5, 0)' }).toBe(true);
+  }, { message: 'blue scene.draw_circle_filled overlay at world (-0.5, 0)' }).toBe(true);
 
   // 3b. Top-left viewport-local border (x=52/320=0.1625, y=12/240=0.05): yellow scene.draw_rect border pixels.
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 52 / 320, 12 / 240, 'tour', false);
     return r > 200 && g > 170 && b < 80;
-  }, { timeout: 10_000, message: 'yellow scene.draw_rect border pixels at viewport-local (52, 12)' }).toBe(true);
+  }, { message: 'yellow scene.draw_rect border pixels at viewport-local (52, 12)' }).toBe(true);
 
   // 4. Click viewport center -> WebGPU FramePick resolves inp.pick (index == 0, entity == "pts").
   await clickUiWidget(page, 'viewer', 'tour', 'scene');
@@ -1195,7 +1189,7 @@ return { draw = draw }
       values: state.states,
       widget: state.uiPieces?.viewer?.widgets?.find((item: Json) => item.label === 'Pick pts:0')?.label,
     };
-  }, { timeout: 15_000 }).toMatchObject({ values: { picked_idx: 0, picked_ent: 'pts' }, widget: 'Pick pts:0' });
+  }).toMatchObject({ values: { picked_idx: 0, picked_ent: 'pts' }, widget: 'Pick pts:0' });
 
   const finalUi = (await facts(page)).uiPieces.viewer;
   expect(finalUi.errorCard).toBe(false);
@@ -1213,7 +1207,6 @@ function uiPanelBlueprint(id: string, title: string, script: string): Json {
 
 test('embedded [draw] program targeting a UI panel responds immediately to local state.set and cursor.set', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the cursor wait.
-  test.setTimeout(0);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -1273,19 +1266,19 @@ return { draw = draw }
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'combo', 0.25, 0.5, 'shader_vp');
     return r > 100 && r < 160 && g < 15 && b < 15;
-  }, { timeout: 10_000, message: 'initial embedded shader renders red * 0.5' }).toBe(true);
+  }, { message: 'initial embedded shader renders red * 0.5' }).toBe(true);
 
   // 1. Click "Max Gain" -> state.set("gain", 1.0) updates embedded WebGPU shader pixels to full red (~255, 0, 0).
   await clickUiWidget(page, 'combo', 'Max Gain');
   await expect.poll(async () => {
     const state = await facts(page);
     return [state.states?.gain, state.programs?.find((program: Json) => program.id === 'probe')?.params?.gain];
-  }, { timeout: 10_000 }).toEqual([1, 1]);
+  }).toEqual([1, 1]);
 
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'combo', 0.25, 0.5, 'shader_vp');
     return r > 235 && g < 15 && b < 15;
-  }, { timeout: 10_000, message: 'state.set(gain, 1.0) updates embedded shader pixels to full red' }).toBe(true);
+  }, { message: 'state.set(gain, 1.0) updates embedded shader pixels to full red' }).toBe(true);
 
   // 2. Click "Step 10" -> same-WASM-instance cursor.set(10) scrubs embedded shader immediately to green (~0, 255, 0).
   // Take the count before input. The embedded probe must show the resource at the requested step.
@@ -1296,7 +1289,7 @@ return { draw = draw }
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'combo', 0.25, 0.5, 'shader_vp');
     return r < 15 && g > 235 && b < 15;
-  }, { timeout: 10_000, message: 'cursor.set(10) scrubs embedded shader pixels to green' }).toBe(true);
+  }, { message: 'cursor.set(10) scrubs embedded shader pixels to green' }).toBe(true);
 
   // Observe the module's own facts on every animation frame across each scrub.
   const observer = await page.evaluateHandle(() => {
@@ -1323,7 +1316,7 @@ return { draw = draw }
       await clickUiWidget(page, 'combo', action);
       const complete = await page.waitForFunction(({ observed, requested, afterFrame }) => observed.frames.find((entry) =>
         entry.frame > afterFrame && entry.cursor === requested && entry.state === 'ready' && entry.shown === requested)?.frame,
-      { observed: observer, requested, afterFrame }, { timeout: 10_000 });
+      { observed: observer, requested, afterFrame });
       const throughFrame = await complete.jsonValue() as number;
       await complete.dispose();
       const frames = await observer.evaluate(({ frames }, { afterFrame, throughFrame }) =>

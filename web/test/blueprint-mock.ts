@@ -242,7 +242,7 @@ export async function settled(page: Page, panels: number): Promise<PageState> {
       const phase = state.page.panels[id]?.phase;
       return phase === 1 || phase === 2;
     });
-  }, panels, { timeout: 15_000 });
+  }, panels);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return pageState(page);
 }

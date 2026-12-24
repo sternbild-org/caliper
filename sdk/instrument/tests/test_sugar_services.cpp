@@ -212,7 +212,7 @@ TEST_CASE("sugar: Jobs wrapper routes through the service table") {
     REQUIRE(static_cast<bool>(jobs));
     CHECK(jobs.submit("train", nullptr, nullptr) == 7);
     CHECK(jobs.is_running(7));
-    CHECK(jobs.progress_of(7) == doctest::Approx(0.25f));
+    CHECK(jobs.progress_of(7) == 0.25f);
 }
 
 TEST_CASE("sugar: Jobs wrapper is falsy without the service") {
@@ -325,7 +325,7 @@ TEST_CASE("sugar: Metrics wrapper routes writers through the service table") {
     CHECK(g_metrics.last_scalar_run == 1);
     CHECK(g_metrics.last_scalar_tag == "loss");
     CHECK(g_metrics.last_scalar_step == 3);
-    CHECK(g_metrics.last_scalar_value == doctest::Approx(0.5));
+    CHECK(g_metrics.last_scalar_value == 0.5);
 
     metrics.hparams_json(run, "{\"lr\":0.01}");
     CHECK(g_metrics.last_hparams_run == 1);
@@ -362,8 +362,8 @@ TEST_CASE("sugar: Bridge wrapper routes through the service table") {
     CHECK(bridge.texture_from_tensor_mapped(nullptr, CALIPER_CMAP_MAGMA,
                                             -1.0f, 2.0f) == 200);
     CHECK(g_bridge.last_colormap == CALIPER_CMAP_MAGMA);
-    CHECK(g_bridge.last_vmin == doctest::Approx(-1.0f));
-    CHECK(g_bridge.last_vmax == doctest::Approx(2.0f));
+    CHECK(g_bridge.last_vmin == -1.0f);
+    CHECK(g_bridge.last_vmax == 2.0f);
 
     CHECK(bridge.update_texture(100, nullptr));
     CHECK(g_bridge.update_calls == 1);

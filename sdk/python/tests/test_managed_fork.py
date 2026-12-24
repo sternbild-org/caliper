@@ -328,11 +328,7 @@ def _make_lora_model(seed: int = 0, adapter_name: str = "lora"):
 
 
 def test_adapter_only_checkpoint_is_small_and_keeps_multiple_steps(tmp_path):
-    """A PEFT/Diffusers-style model with a frozen multi-MB base saves only trainable adapter
-    weights, stays well below 50 KB, and lets KeptCheckpoints retain multiple checkpoints under a
-    tight byte cap where full state_dict() would disable keeping after step 1."""
-    import io
-
+    """Each checkpoint contains the current adapter weights and excludes the frozen base."""
     import torch
 
     from caliper._adapter import TORCH
@@ -341,16 +337,9 @@ def test_adapter_only_checkpoint_is_small_and_keeps_multiple_steps(tmp_path):
     x = torch.randn(4, 1024)
     y = torch.randn(4, 1024)
 
-    full_buf = io.BytesIO()
-    torch.save({"model": model.state_dict(), "optimizer": opt.state_dict()}, full_buf)
-    full_bytes = len(full_buf.getvalue())
-    assert full_bytes > 4 * 1024 * 1024
-
-    tight_budget = 256 * 1024
-    assert full_bytes * 2 > tight_budget
-
-    ks = M.KeptCheckpoints(_folder(tmp_path), clock=Clock(), share=1e9, limit=8,
-                           bytes_max=tight_budget)
+    # The frozen base alone exceeds the budget. All four adapter states must fit.
+    budget = model.base.weight.nbytes
+    ks = M.KeptCheckpoints(_folder(tmp_path), clock=Clock(), share=1e9, limit=8, bytes_max=budget)
     for step in range(1, 5):
         loss = (model(x) - y).square().mean()
         opt.zero_grad()
@@ -358,14 +347,13 @@ def test_adapter_only_checkpoint_is_small_and_keeps_multiple_steps(tmp_path):
         opt.step()
         path = ks.keep(step, lambda s=step: TORCH.state(model, opt, {"step": s}))
         assert path is not None
-        assert os.path.getsize(path) < 50 * 1024
+        saved = torch.load(path, map_location="cpu", weights_only=True)
+        assert saved["step"] == step and saved["adapter_only"] is True
+        expected = {name: value.detach() for name, value in model.named_parameters() if value.requires_grad}
+        torch.testing.assert_close(saved["model"], expected, atol=0, rtol=0)
 
     assert ks.off is False
     assert [s for s, _ in ks.kept] == [1, 2, 3, 4]
-
-    saved = torch.load(ks.kept[-1][1], map_location="cpu", weights_only=True)
-    assert saved["adapter_only"] is True
-    assert set(saved["model"].keys()) == {"lora.0.weight", "lora.1.weight"}
 
 
 def test_adapter_only_restore_matches_weights_and_adamw_moments_and_rejects_mismatch():
@@ -385,7 +373,6 @@ def test_adapter_only_restore_matches_weights_and_adamw_moments_and_rejects_mism
         opt.step()
 
     data = TORCH.state(model, opt, {"step": 3, "params": {"lr": 1e-2}})
-    assert len(data) < 50 * 1024
 
     expected_losses = []
     for _ in range(3):

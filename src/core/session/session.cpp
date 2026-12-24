@@ -818,19 +818,22 @@ void Session::set_page_run_transition(PageRunTransition transition) {
     impl_->page_run_transition.store(transition);
 }
 
-void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error) {
+void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error,
+                                bool piece_write) {
     impl_->queue->check_sequence();
     const auto& frame = impl_->published;
     if (!frame || !frame->page || error.code == caliper_codes::kCommandNeedsApproval) return;
-    impl_->queue->post_reply([im = impl_.get(), panel, command, error, document = frame->blueprint->document,
+    impl_->queue->post_reply([im = impl_.get(), panel, command, error, piece_write, document = frame->blueprint->document,
                               run = frame->page->run, attachment = frame->page->run_attachment] {
         if (im->notice_document != document || im->notice_run != run || im->notice_attachment != attachment)
             im->page_notices.clear();
         im->notice_document = document;
         im->notice_run = run;
         im->notice_attachment = attachment;
-        if (error) im->page_notices[panel] = {command, error};
-        else im->page_notices.erase(panel);
+        auto& notices = im->page_notices;
+        const auto it = notices.find(panel);
+        if (error) notices[panel] = {command, error};
+        else if (it != notices.end() && (!piece_write || it->second.command == command)) notices.erase(it);
     });
 }
 

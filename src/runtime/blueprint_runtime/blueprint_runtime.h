@@ -586,9 +586,11 @@ public:
     // The result of a command that a piece or a control of `panel_id` sent, on the frame thread: a refusal
     // shows as the panel's notice, or as the tooltip in which a disabled control gives its reason, until a
     // later command of that panel succeeds, the blueprint closes or the run changes;
-    // command.needs_approval changes nothing.
+    // command.needs_approval changes nothing. A piece can write a value in each draw, thus a successful
+    // `piece_write` (a command that has a window_command) ends only a refusal of the same command.
     void note_command_result(const std::string& panel_id, const std::string& command,
-                             const caliper_builder::CommandResult& result, std::uint64_t generation);
+                             const caliper_builder::CommandResult& result, std::uint64_t generation,
+                             bool piece_write = false);
     // The command and error behind each panel's command notice, including linked watch problems.
     // page.snapshot carries these refusals from the frame thread to Caliper Web.
     std::map<std::string, std::pair<std::string, caliper_builder::Error>> command_refusals() const;
