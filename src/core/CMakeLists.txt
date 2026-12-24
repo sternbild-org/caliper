@@ -249,7 +249,7 @@ if(BUILD_TESTS)
     endif()
     # The fixture uses POSIX signals and file descriptors.
     if(NOT WIN32)
-        caliper_builder_add_tests(subprocess SOURCES platform/tests/test_subprocess.cpp LIBS caliper_subprocess)
+        caliper_builder_add_tests(subprocess KEEP_MAC SOURCES platform/tests/test_subprocess.cpp LIBS caliper_subprocess)
         add_dependencies(caliper_builder_subprocess_tests caliper_acp_test_child)
         target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
             CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
