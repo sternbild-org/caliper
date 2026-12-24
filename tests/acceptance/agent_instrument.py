@@ -314,6 +314,12 @@ class Session(AppWaits):
         summary = {"total": int(s_el[0]), "errors": int(s_el[1]), "shown": int(s_el[2]), "page": int(s_el[3])}
         return int(s_body["step"]), summary, list(t_body["elements"])
 
+    def hold(self, run_id: str) -> int:
+        """Pause a run that trains and return the step that it holds."""
+        self.call("run_pause", {"op": "pause", "run": run_id})
+        self.until(f"the pause of {run_id}", lambda: self.runs()[run_id]["state"] == "paused", trains=True)
+        return self.run_step(run_id)
+
     def step_n(self, run_id: str, count: int) -> int:
         """Advance a paused run by ``count`` steps and wait until it pauses again."""
         prev = self.run_step(run_id)

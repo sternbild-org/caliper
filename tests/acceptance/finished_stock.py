@@ -869,16 +869,12 @@ def main(args) -> dict:
             (captures / "results.json").write_text(json.dumps(results, indent=2))
             return results
         s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, trains=True)
+        # The stock run does not wait for this driver, thus the driver holds it before it opens an instrument.
+        left_step = s.hold(rid)
         s.call("instrument_open", {"id": "stroke_evidence"})
         s.call("state_set", {"id": "stamp_digit", "value": 7})
         s.call("instrument_open", {"id": "class_separation"})
-        left_step = s.run_step(rid)
-        s.until("training after Class Separation closed", lambda: s.run_step(rid) >= left_step + 12, trains=True)
-        if s.runs()[rid]["state"] != "running":
-            raise Fail("stock run finished before the instrument-switch pause")
-        s.call("run_pause", {"op": "pause", "run": rid})
-        s.until("early stock pause", lambda: s.runs()[rid]["state"] == "paused", trains=True)
-        history_step = s.run_step(rid)
+        history_step = s.step_n(rid, 12)
         early_values = {}
         for instrument in ("class_separation", "stroke_evidence", "decision_boundary", "digit_occlusion", "spatial_robustness"):
             s.call("instrument_open", {"id": instrument})
