@@ -1816,6 +1816,23 @@ def test_a_cuda_program_reads_the_weight_its_gradient_and_a_layer_output_of_the_
 
 @pytest.mark.gpu
 @CUDA_ONLY
+def test_the_driver_copies_nothing_for_an_input_of_a_cuda_program(native_run):
+    from torch.profiler import ProfilerActivity, profile
+
+    model, shown = native_run
+    with profile(activities=[ProfilerActivity.CUDA]) as record:
+        program = _install_copy()
+        P.at_step(0, capture=True)
+        values = shown[-1].cpu()                                   # the one copy of the record, by the test itself
+    assert program.state == "running", program.error
+    assert torch.equal(values, model.payload.cpu())
+    names = [event.name for event in record.events()]
+    assert names.count("caliper_main") == 1
+    assert len([name for name in names if name.startswith("Memcpy")]) == 1, names
+
+
+@pytest.mark.gpu
+@CUDA_ONLY
 def test_training_gives_the_same_weights_and_keeps_its_cuda_state_with_a_program_in_each_step(cuda_training):
     import ctypes
 
