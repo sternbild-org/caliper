@@ -81,7 +81,6 @@ __all__ = [
 import asyncio
 import base64
 import json
-import logging
 import posixpath
 import re
 from dataclasses import dataclass, field, replace
@@ -113,7 +112,8 @@ from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 from .keyguard import scrub
 from .openai_compat import refusal_kind
 from ._provider_errors import backoff, classify, error_message
-from .provider import AgentError, Provider, Settings, TurnUsage
+from .provider import AgentError, Provider, Settings
+from ._turn_usage import TurnUsage
 from ._turn_history import close_tool_calls, unrun_commands, without_unfinished_reply
 from .schema import drop_null_optionals, validate
 from .tools import PREVIEW_ARG, ToolSpec, acp_tool_kind
@@ -121,8 +121,6 @@ from .toolset import CaliperToolset, invalid_json
 from .udiff import apply_unified_diff
 from .inline_chat import (HANDOFF_KINDS, MAX_HANDOFF_REASON, WIDGET_MAX_REQUESTS, WIDGET_MAX_TOKENS,
                      WIDGET_MAX_TOOL_CALLS, WidgetSpec)
-
-log = logging.getLogger("caliper.agent.loop")
 
 MAX_REQUESTS_PER_TURN = 50
 MAX_PANE_TEXT = 4096
@@ -343,18 +341,6 @@ def _diff_path(cwd: str, relative: str) -> str:
     rel = PurePosixPath(relative.replace("\\", "/"))
     parts = [p for p in rel.parts if p not in ("", ".", "..", "/")]
     return posixpath.join(cwd, *parts) if parts else posixpath.join(cwd, "open.blueprint.toml")
-
-
-def usage_counts(response: ModelResponse) -> dict:
-    """A reply's token counts in the Claude API's names, from Pydantic AI's usage."""
-    usage = response.usage
-    details = usage.details or {}
-    return {
-        "input_tokens": int(details.get("input_tokens", usage.input_tokens) or 0),
-        "output_tokens": int(details.get("output_tokens", usage.output_tokens) or 0),
-        "cache_creation_input_tokens": int(details.get("cache_creation_input_tokens", usage.cache_write_tokens) or 0),
-        "cache_read_input_tokens": int(details.get("cache_read_input_tokens", usage.cache_read_tokens) or 0),
-    }
 
 
 # ---- the turn ------------------------------------------------------------------------------------
@@ -609,11 +595,10 @@ class TurnRunner:
 
     def _on_reply(self, response: ModelResponse, model_id: str) -> str | None:
         """Accounts for a finished reply and says whether the turn stops before its tools."""
-        counts = usage_counts(response)
-        self._add_usage(counts, response.model_name or model_id)
-        if counts["input_tokens"] > 0 and self.session.pending_request is not None:
+        input_tokens = self.usage.record(response, model_id, self._usage_log, self.session.id, self.session.turns)
+        if input_tokens > 0 and self.session.pending_request is not None:
             # What the server counted for the request this reply answers.
-            self.session.last_prompt = (counts["input_tokens"], self.session.pending_request)
+            self.session.last_prompt = (input_tokens, self.session.pending_request)
         details = response.provider_details or {}
         if response.finish_reason == "content_filter":
             self._sink.fail_open_calls("Not run: the model declined the request.")
@@ -627,18 +612,6 @@ class TurnRunner:
             self._sink.fail_open_calls("Not run: the reply was cut off at the output limit.")
             return "max_tokens"
         return None
-
-    def _add_usage(self, counts: dict, model: str) -> None:
-        self.usage.add(counts, model)
-        if self._usage_log:
-            # Token counts only, for the manual check of prompt caching; no content.
-            line = json.dumps({"session": self.session.id, "turn": self.session.turns, "model": model, **counts},
-                              sort_keys=True)
-            try:
-                with open(self._usage_log, "a", encoding="utf-8") as f:
-                    f.write(line + "\n")
-            except OSError:
-                log.warning("the usage log cannot be written")
 
     def _on_tool_event(self, event: Any) -> None:
         if isinstance(event, FunctionToolResultEvent):

@@ -1,6 +1,6 @@
 """Check the totals and the order of the replies in a turn."""
 
-from caliper.agent.provider import TurnUsage
+from caliper.agent._turn_usage import TurnUsage
 
 
 def test_usage_keeps_each_reply_and_sums_all_token_kinds():
