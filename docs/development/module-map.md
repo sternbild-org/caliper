@@ -99,6 +99,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_draft.cpp` keeps the blueprint text, validation errors and the line that the text strip must show.
 
+`builder_bindings.cpp` lists the rows and choices of each panel slot and computes the value of a binding edit.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
