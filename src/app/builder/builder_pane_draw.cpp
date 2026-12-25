@@ -890,7 +890,7 @@ void BuilderPane::draw_graph(const BlueprintRect& rect) {
     cb.trigger_live_control = [this](const std::string& control_id) {
         return graph_trigger_live_control(control_id);
     };
-    for (const auto& r : rows_) {
+    for (const auto& r : sources()) {
         if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty()) {
             cb.catalog_ids.push_back(r.catalog);
         }
@@ -934,7 +934,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImRect head(v2(rect.x, rect.y), v2(rect.right(), rect.y + d.m.header));
         int count = 0;
-        for (const auto& r : rows_)
+        for (const auto& r : sources())
             if (r.group != PaneSource::Group::blueprint) ++count;
         header_strip(L, dl, head, "Sources", std::to_string(count));
         // Add: the selection as a panel of its default primitive.
@@ -961,7 +961,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
         // The filter: a ruled line.
         const float pad = d.m.pad;
         const ImRect fr(v2(rect.x + pad, head.Max.y + std::round(2.0f * s)), v2(rect.right() - pad, head.Max.y + d.m.row + std::round(2.0f * s)));
-        const Field f = text_field(d.bufs, L, d.item("filter", fr), "##sources.filter", fr, filter_, "Filter", false);
+        const Field f = text_field(d.bufs, L, d.item("filter", fr), "##sources.filter", fr, filter(), "Filter", false);
         if (f.changed) set_filter(f.value);
         // The rows, scrolling.
         const float list_y = fr.Max.y + std::round(4.0f * s);
@@ -1207,7 +1207,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
             if (items.empty()) {
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 put(ldl, L.ui, L.ui_size, v2(p.x + pad, p.y + std::round(6.0f * s)), L.faint,
-                     filter_.empty() ? "No sources" : "No match");
+                     filter().empty() ? "No sources" : "No match");
                 ImGui::Dummy(v2(w, row));
             }
             // ⏎ with the list under the pointer adds the selection.

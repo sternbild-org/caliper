@@ -68,6 +68,7 @@
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
 #include "app/builder/builder_port.h"
+#include "app/builder/builder_sources.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -106,55 +107,6 @@ struct NodeEditPlan;
 struct NodeEditorState;
 
 // ---- what the pane shows ----------------------------------------------------------------
-
-// One row of the Sources palette: a catalog source, a source of the open
-// blueprint (the group "Blueprint"), which carries its transforms, or a piece (the
-// group "Pieces"), whose key is "piece:<from>/<name>@<version>".
-struct PaneSource {
-    enum class Group { blueprint, table, tensor, live, feed, piece, metric };
-    Group group = Group::table;
-    std::string key;          // the catalog id ("table:run42_metrics"), or "blueprint:<id>"
-    std::string name;         // the catalog name, or the blueprint source's id
-    std::string catalog;      // the catalog id it reads; "" for a blueprint source over SQL or another source
-    PaneShape shape;          // after its transforms, for a blueprint source
-    std::string shape_text;   // pane_shape_text(shape)
-    std::string blueprint_id;      // the blueprint source's id; for a catalog row, the blueprint source that reads it unchanged
-    int transforms = 0;       // a blueprint source's transforms
-    // A metric's run and tag, from its catalog origin; run -1 for other rows.
-    std::int64_t run = -1;
-    std::string run_name, experiment, tag;
-    // A piece's pin without its hash ({name, version, from}), which its
-    // program takes and the session completes with the hash; null for other
-    // rows. Its inputs' names, which a program binds, and whether it draws.
-    nlohmann::json piece;
-    std::vector<std::string> inputs;
-    bool draws = false;
-};
-// "Blueprint", "Tables", "Tensors", "Live", "Feeds", "Pieces", "Metrics"
-const char* pane_group_label(PaneSource::Group g);
-// The rows of the group Pieces from a piece.list result, in its order (the
-// library, then the workspace and the inline pieces, by name and version):
-// the name <name>@<version>, the shape text "<from> · <description>". An
-// entry without a name is left out; nothing throws on a malformed result.
-std::vector<PaneSource> pane_piece_rows(const nlohmann::json& piece_list_result);
-
-// One line of the Sources list as it is drawn. Metrics are grouped by run:
-// a run's line, newest run (highest id) first, opens to its metrics; only
-// the newest kPaneRunsShown runs are listed until "Show all", and a filter
-// searches every run. Every other row is a source line, as are a run's
-// metrics, which are nested under it.
-struct PaneListItem {
-    enum class Kind { source, run, more };
-    Kind kind = Kind::source;
-    const PaneSource* source = nullptr;   // source: the row
-    bool nested = false;                  // source: a metric under its run
-    std::int64_t run = -1;                // run
-    std::string name;                     // run: its name, or "Run <id>"; more: the label
-    std::string experiment;               // run
-    int metrics = 0;                      // run: its metrics; more: the runs in all
-    bool open = false;                    // run: its metrics are shown
-};
-constexpr size_t kPaneRunsShown = 5;
 
 // What is dragged.
 struct DragPayload {
@@ -257,26 +209,17 @@ public:
     const std::optional<caliper_builder::OpenBlueprint>& open_blueprint() const { return open_; }
 
     // ---- Sources
-    const std::vector<PaneSource>& sources() const { return rows_; }
-    // The list as drawn (PaneListItem), made again only when the rows, the
-    // filter, an expansion or Show all changed, never every frame.
-    const std::vector<PaneListItem>& list_items() const;
-    std::vector<const PaneSource*> visible_sources() const;   // the source lines of list_items()
-    const PaneSource* find_source(const std::string& key) const;
-    const std::string& filter() const { return filter_; }
-    void set_filter(std::string text) {
-        if (text != filter_) items_dirty_ = true;
-        filter_ = std::move(text);
-    }
-    // A row's columns, or a run's metrics ("run:<id>").
-    bool expanded(const std::string& key) const { return expanded_.count(key) != 0; }
-    void toggle_expanded(const std::string& key);
-    // Every run listed, not only the newest kPaneRunsShown.
-    bool show_all_runs() const { return show_all_runs_; }
-    void set_show_all_runs(bool on) {
-        if (on != show_all_runs_) items_dirty_ = true;
-        show_all_runs_ = on;
-    }
+    const std::vector<PaneSource>& sources() const { return sources_.rows(); }
+    const std::vector<PaneListItem>& list_items() const { return sources_.list_items(); }
+    std::vector<const PaneSource*> visible_sources() const { return sources_.visible_sources(); }
+    const PaneSource* find_source(const std::string& key) const { return sources_.find_source(key); }
+    const std::string& filter() const { return sources_.filter(); }
+    void set_filter(std::string text) { sources_.set_filter(std::move(text)); }
+    bool expanded(const std::string& key) const { return sources_.expanded(key); }
+    void toggle_expanded(const std::string& key) { sources_.toggle_expanded(key); }
+    bool show_all_runs() const { return sources_.show_all_runs(); }
+    void set_show_all_runs(bool on) { sources_.set_show_all_runs(on); }
+
     // The selection: one row, or one column of a tabular row. Selecting a
     // row focuses it in Properties; a piece row keeps the focus, so that Add
     // puts the piece into the focused scene panel.
@@ -572,12 +515,7 @@ private:
     std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_reply_;
     nlohmann::json pieces_;                              // Last successful piece.list result.
     std::uint64_t pieces_revision_ = 0;
-    std::vector<PaneSource> rows_;
-    std::string filter_;
-    std::set<std::string> expanded_;
-    bool show_all_runs_ = false;
-    mutable std::vector<PaneListItem> items_;
-    mutable bool items_dirty_ = true;
+    BuilderSources sources_;
     std::string selected_, selected_column_;
     std::vector<std::string> fresh_;
     std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made

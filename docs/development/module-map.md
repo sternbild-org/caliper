@@ -73,6 +73,8 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 In `src/app/builder/`, `builder_port.h` defines how the pane reads the document and submits commands.
 `session_builder_port.cpp` reads the session frame and passes edits to the queue.
 
+`builder_sources.cpp` builds the palette from the blueprint, catalog and piece list. It keeps the filter and the expanded rows.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.

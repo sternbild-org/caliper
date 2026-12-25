@@ -31,7 +31,7 @@ bool BuilderPane::graph_connect(const std::string& from_node, const std::string&
     const NodeGraphModel model =
         build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
     std::vector<std::string> cat_ids;
-    for (const auto& r : rows_)
+    for (const auto& r : sources())
         if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty())
             cat_ids.push_back(r.catalog);
     NodeEditPlanner planner(
@@ -68,7 +68,7 @@ bool BuilderPane::graph_add_node(const NodeAddRequest& req) {
     const NodeGraphModel model =
         build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
     std::vector<std::string> cat_ids;
-    for (const auto& r : rows_)
+    for (const auto& r : sources())
         if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty())
             cat_ids.push_back(r.catalog);
     NodeEditPlanner planner(
