@@ -114,6 +114,22 @@ namespace caliper_host {
 
 class BuilderGraphView;
 
+class BuilderPaneView {
+public:
+    class Frame;
+    using LayoutRule = std::function<BuilderPaneLayout(const BuilderPaneLayoutInput& in, float text_scale)>;
+    void set_layout_rule(LayoutRule rule) { layout_rule_ = std::move(rule); }
+    void set_chat(bool open, std::function<void(const BlueprintRect&)> draw);
+    BuilderPaneLayout layout(BuilderPaneLayoutInput in, float text_scale) const;
+    bool has_chat_draw() const { return bool(chat_draw_); }
+    void draw_chat(const BlueprintRect& rect) const { chat_draw_(rect); }
+
+private:
+    bool chat_open_ = false;
+    std::function<void(const BlueprintRect&)> chat_draw_;
+    LayoutRule layout_rule_;
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -368,8 +384,8 @@ public:
     // compute_builder_pane_layout() unless the page gives its own
     // (layout_blueprint_page(), which sizes the columns as the side chat does).
     BuilderPaneLayout layout(const ImRect& area, float text_scale) const;
-    using LayoutRule = std::function<BuilderPaneLayout(const BuilderPaneLayoutInput& in, float text_scale)>;
-    void set_layout_rule(LayoutRule rule) { layout_rule_ = std::move(rule); }
+    using LayoutRule = BuilderPaneView::LayoutRule;
+    void set_layout_rule(LayoutRule rule) { view_.set_layout_rule(std::move(rule)); }
     // In build mode, inside a window over the work area: lays the regions
     // out, draws the runtime on the canvas, then the columns, the strip and
     // the canvas's overlays, and turns the mouse into gestures. Outside build
@@ -428,9 +444,7 @@ private:
     bool build_ = false;
     bool text_open_ = false;
     bool graph_mode_ = false;
-    bool chat_open_ = false;
-    std::function<void(const BlueprintRect&)> chat_draw_;
-    LayoutRule layout_rule_;
+    BuilderPaneView view_;
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);

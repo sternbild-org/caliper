@@ -57,20 +57,30 @@ using builder_option::parse_int;
 
 // ---- the ImGui side's state ---------------------------------------------------------------
 
+class BuilderPaneView::Frame {
+public:
+    void begin(const BlueprintLook& look) {
+        look_ = look;
+        metrics_ = BuilderPaneMetrics::for_text_scale(look.text_scale);
+    }
+    const BlueprintLook& look() const { return look_; }
+    const BuilderPaneMetrics& metrics() const { return metrics_; }
+    float mono_h() const { return extent(look_.mono, look_.mono_size, "Ag").y; }
+
+private:
+    BlueprintLook look_;
+    BuilderPaneMetrics metrics_;
+};
+
 struct BuilderPane::Draw {
-    BlueprintLook look;
-    BuilderPaneMetrics m;
+    BuilderPaneView::Frame frame;
     BuilderItems items;
     BuilderFields fields;
-    float strip_px = 0.0f;
     BuilderGraphView graph;
 
     const std::string& item(const std::string& name, const ImRect& r) {
         return items.put(name, sr(r));
     }
-    float ui_h() const { return extent(look.ui, look.ui_size, "Ag").y; }
-    float mono_h() const { return extent(look.mono, look.mono_size, "Ag").y; }
-    float small_h() const { return extent(look.ui, look.small_size, "Ag").y; }
 };
 
 BuilderPane::BuilderPane(std::unique_ptr<BuilderPort> port, Options options)
@@ -116,19 +126,23 @@ std::vector<std::string> BuilderPane::item_names() const {
     return draw_ ? draw_->items.names() : std::vector<std::string>{};
 }
 
-BuilderPaneLayout BuilderPane::layout(const ImRect& area, float text_scale) const {
-    BuilderPaneLayoutInput in;
-    in.area = sr(area);
-    in.build = build_;
-    in.text_open = text_open_;
+BuilderPaneLayout BuilderPaneView::layout(BuilderPaneLayoutInput in, float text_scale) const {
     in.chat = chat_open_ && chat_draw_;
     if (layout_rule_) return layout_rule_(in, text_scale);
     return compute_builder_pane_layout(in, BuilderPaneMetrics::for_text_scale(text_scale));
 }
 
-void BuilderPane::set_chat(bool open, std::function<void(const BlueprintRect&)> draw) {
+void BuilderPaneView::set_chat(bool open, std::function<void(const BlueprintRect&)> draw) {
     chat_open_ = open;
     chat_draw_ = std::move(draw);
+}
+
+BuilderPaneLayout BuilderPane::layout(const ImRect& area, float text_scale) const {
+    return view_.layout({sr(area), build_, text_open_}, text_scale);
+}
+
+void BuilderPane::set_chat(bool open, std::function<void(const BlueprintRect&)> draw) {
+    view_.set_chat(open, std::move(draw));
 }
 
 // ---- the page bar and the keys ------------------------------------------------------------
@@ -307,8 +321,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
                             PageCapture* capture) {
     if (!draw_) draw_ = std::make_unique<Draw>();
     Draw& d = *draw_;
-    d.look = look;
-    d.m = BuilderPaneMetrics::for_text_scale(look.text_scale);
+    d.frame.begin(look);
     d.items.clear_body();
     update();
     if (open_) drop_.refresh(open_->text);
@@ -366,7 +379,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
 
     // ---- the canvas's input: focus, a strip's drag, a divider's drag.
     const auto [grip, header] = canvas_input_.update(
-        lay, canvas, d.m, mouse.x, mouse.y, strip, look.text_scale, layout_locked(),
+        lay, canvas, d.frame.metrics(), mouse.x, mouse.y, strip, look.text_scale, layout_locked(),
         {[this](const std::string& id) { focus_panel(id); },
          [this](const std::string& key) { begin_gesture(key); },
          [this] { end_gesture(); },
@@ -431,7 +444,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
                 const BlueprintLayoutPanel* hp = lay.find(drop_hit().panel);
                 const std::vector<PaneSlot> slots = drop_slots(drop_hit().panel);
                 if (hp) {
-                    const std::vector<BlueprintRect> rows = drop_slot_rows(hp->rect, hp->tab ? 0.0f : strip, (int)slots.size(), d.m);
+                    const std::vector<BlueprintRect> rows = drop_slot_rows(hp->rect, hp->tab ? 0.0f : strip, (int)slots.size(), d.frame.metrics());
                     for (size_t i = 0; i < rows.size(); ++i) {
                         DropHit sh = drop_hit();
                         sh.zone = DropZone::slot;
@@ -443,7 +456,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
                         ol->AddRectFilled(r.Min, r.Max, on && fits ? look.plate_hover : look.deep);
                         ol->AddRect(r.Min, r.Max, on ? (fits ? look.accent : look.secondary) : look.rule, 0.0f, 0, 1.0f);
                         const float pad = std::round(10.0f * s);
-                        const float ty = r.Min.y + (r.GetHeight() - d.mono_h()) * 0.5f;
+                        const float ty = r.Min.y + (r.GetHeight() - d.frame.mono_h()) * 0.5f;
                         put(ol, look.mono, look.mono_size, v2(r.Min.x + pad, ty), fits ? look.text : look.faint, slots[i].name);
                         if (slots[i].required) {
                             const float w = extent(look.mono, look.mono_size, slots[i].name).x;
@@ -455,7 +468,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             BlueprintRect land;
             if (drop_hit().zone == DropZone::slot) {
                 // The slot row is the target; nothing moves.
-            } else if (landing_rect(plan, canvas, d.m, look.text_scale, &land)) {
+            } else if (landing_rect(plan, canvas, d.frame.metrics(), look.text_scale, &land)) {
                 const ImRect r = rr(land);
                 if (!plan.refusal) ol->AddRectFilled(r.Min, r.Max, sternbild::with_alpha(look.accent, 34));
                 ol->AddRect(v2(r.Min.x + 1.0f, r.Min.y + 1.0f), v2(r.Max.x - 1.0f, r.Max.y - 1.0f),
@@ -496,18 +509,18 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             [this] { open_file_prompt(); },
             [this](const std::string& key, float x, float w) { inspector_.widget_under(key, x, w); }};
         const BuilderPalette palette{*this, inspector_.hooks(), pieces_, piece_commands_, canvas_input_,
-                                     d.look, d.m, d.items, d.fields, actions};
+                                     d.frame.look(), d.frame.metrics(), d.items, d.fields, actions};
         palette.draw_sources(L.sources, piece_list_.has_value());
         palette.draw_primitives(L.primitives);
     }
     if (L.right)
-        inspector_.draw(L.properties, *this, runtime, d.look, d.m, d.items, d.fields, blueprint_shapes_);
-    if (L.chat && chat_draw_) {
+        inspector_.draw(L.properties, *this, runtime, d.frame.look(), d.frame.metrics(), d.items, d.fields, blueprint_shapes_);
+    if (L.chat && view_.has_chat_draw()) {
         d.item("chat", rr(L.chat_rect));
-        chat_draw_(L.chat_rect);
+        view_.draw_chat(L.chat_rect);
     }
     if (L.strip) {
-        const BuilderTextStrip strip_view{draft_, open_, d.look, d.m, d.items, d.fields};
+        const BuilderTextStrip strip_view{draft_, open_, d.frame.look(), d.frame.metrics(), d.items, d.fields};
         strip_view.draw(L.strip_rect, {
             [this](bool on) { set_editing(on); },
             [this] { begin_gesture("text"); },
@@ -558,7 +571,7 @@ void BuilderPane::draw_graph(const BlueprintRect& rect) {
             cb.catalog_ids.push_back(r.catalog);
         }
     }
-    d.graph.draw(rect, d.look, open_ ? &*open_ : nullptr, pieces_, pieces_revision_, selection_, cb, d.items);
+    d.graph.draw(rect, d.frame.look(), open_ ? &*open_ : nullptr, pieces_, pieces_revision_, selection_, cb, d.items);
 }
 
 BuilderGraphView* BuilderPane::graph_view() {
