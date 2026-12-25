@@ -1,5 +1,7 @@
 // The demo command installs, updates and removes local demos.
 #include "cli/cli_demo.h"
+
+#include <optional>
 #include "cli/demo_requirements.h"
 
 #include "protocol/base/app_paths.h"
@@ -105,9 +107,16 @@ std::string shell_single_quote(const std::string& s) {
 }
 
 struct DemoReceipt {
+    enum class Use { Install, Launch };
+
+    static DemoReceipt decode(const std::string& raw, Use use);
+    static DemoReceipt read(const fs::path& demo_dir);
+    static bool write(const fs::path& demo_dir, const DemoSpec& demo, const std::string& installed_commit,
+                      const std::vector<std::string>& accepted_licenses, bool models_downloaded, std::string* error);
+
     bool present = false;
     std::string id;
-    std::string installed_commit;
+    std::optional<std::string> installed_commit;
     std::string pinned_commit;
     std::vector<std::string> accepted_licenses;
     bool models_downloaded = false;
@@ -115,19 +124,28 @@ struct DemoReceipt {
     std::string torch_home;
 };
 
-DemoReceipt read_demo_receipt(const fs::path& demo_dir) {
-    DemoReceipt r;
-    const fs::path p = demo_dir / "demo.json";
+DemoReceipt DemoReceipt::read(const fs::path& demo_dir) {
     std::string raw;
-    if (!read_demo_file(p, &raw, nullptr)) return r;
+    if (!read_demo_file(demo_dir / "demo.json", &raw, nullptr)) return {};
+    return decode(raw, Use::Install);
+}
+
+DemoReceipt DemoReceipt::decode(const std::string& raw, Use use) {
+    DemoReceipt r;
     caliper_net::Json j;
     std::string err;
     if (!caliper_net::Json::parse(raw.data(), raw.size(), &j, &err) || !j.is_object()) return r;
     r.present = true;
     parse_demo_string_opt(j, "id", &r.id, nullptr);
-    parse_demo_string_opt(j, "installed_commit", &r.installed_commit, nullptr);
+    if (const auto* revision = j.find("installed_commit")) r.installed_commit = revision->as_string();
     parse_demo_string_opt(j, "pinned_commit", &r.pinned_commit, nullptr);
-    parse_demo_string_array_opt(j, "accepted_licenses", &r.accepted_licenses, nullptr);
+    // The installer stops at the first non-string. The app checks every string in the array.
+    if (const auto* accepted = j.find("accepted_licenses"); accepted && accepted->is_array()) {
+        for (const auto& license : accepted->items()) {
+            if (license.is_string()) r.accepted_licenses.push_back(license.as_string());
+            else if (use == Use::Install) break;
+        }
+    }
     if (const caliper_net::Json* md = j.find("models_downloaded"); md && md->is_bool()) {
         r.models_downloaded = md->as_bool();
     }
@@ -136,12 +154,8 @@ DemoReceipt read_demo_receipt(const fs::path& demo_dir) {
     return r;
 }
 
-bool write_demo_env_and_receipt(const fs::path& demo_dir,
-                                const DemoSpec& demo,
-                                const std::string& installed_commit,
-                                const std::vector<std::string>& accepted_licenses,
-                                bool models_downloaded,
-                                std::string* error) {
+bool DemoReceipt::write(const fs::path& demo_dir, const DemoSpec& demo, const std::string& installed_commit,
+                        const std::vector<std::string>& accepted_licenses, bool models_downloaded, std::string* error) {
     const fs::path hf_home = demo_dir / "models" / "hf";
     const fs::path torch_home = demo_dir / "models" / "torch";
     const fs::path venv_dir = demo_dir / "venv";
@@ -434,7 +448,7 @@ bool update_single_demo(const DemoStatus& st,
     const fs::path venv_dir = demo_dir / "venv";
     const fs::path demo_python = venv_dir / "bin" / "python";
 
-    const DemoReceipt prev = read_demo_receipt(demo_dir);
+    const DemoReceipt prev = DemoReceipt::read(demo_dir);
     const std::vector<std::string> combined_licenses = compute_combined_licenses(demo);
     std::set<std::string> prev_lics(prev.accepted_licenses.begin(), prev.accepted_licenses.end());
     std::vector<std::string> unaccepted;
@@ -620,7 +634,7 @@ bool update_single_demo(const DemoStatus& st,
         (!opts.no_models && all_downloads_eager(demo)) ? true : prev.models_downloaded;
 
     std::string write_err;
-    if (!write_demo_env_and_receipt(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
+    if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
         err << "caliper: " << write_err << "\n";
         return false;
     }
@@ -790,7 +804,7 @@ DemoCatalogState probe_demos(const std::string& override_runtime_dir,
             if (!fs::exists(demo_dir, ec)) {
                 st.status = DemoInstallStatus::NotInstalled;
             } else {
-                const DemoReceipt receipt = read_demo_receipt(demo_dir);
+                const DemoReceipt receipt = DemoReceipt::read(demo_dir);
                 st.models_downloaded = receipt.models_downloaded;
                 if (tool_runner()) {
                     const fs::path repo_dir = demo_dir / "repo";
@@ -1029,7 +1043,7 @@ int install_demo(const std::string& id_or_example_id,
     const bool models_downloaded = !opts.no_models && all_downloads_eager(demo);
 
     std::string write_err;
-    if (!write_demo_env_and_receipt(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
+    if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
         err << "caliper: " << write_err << "\n";
         return 1;
     }
