@@ -6,7 +6,6 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path, PurePosixPath
 import re
-import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -97,16 +96,6 @@ def reads(name):
     )
 
 
-def find_ruff():
-    found = shutil.which("ruff")
-    if found:
-        return found
-    sibling = Path(sys.executable).resolve().parent / "ruff"
-    if sibling.is_file():
-        return str(sibling)
-    return "ruff"
-
-
 def python_sleeps(files):
     # Ruff resolves imports and their aliases independently for each module.
     apis = ("time.sleep", "asyncio.sleep")
@@ -123,7 +112,9 @@ def python_sleeps(files):
             return
         result = subprocess.run(
             [
-                find_ruff(),
+                sys.executable,
+                "-m",
+                "ruff",
                 "check",
                 "--isolated",
                 "--no-cache",
@@ -273,12 +264,6 @@ DEADLINE = re.compile(r"\bnow\s*\(\s*\)\s*\+\s*(" + DURATION + r")")
 CPP_STRING = re.compile(r'R"(\w*)\((.*?)\)\1"|' + STRING_LITERAL.pattern, re.DOTALL)
 CHAR_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])*'")
 
-FUNC_DEF_AFTER = re.compile(
-    r"\s*(?:(?:const|volatile|noexcept(?:\s*\([^)]*\))?|override|final|&|&&)\s*)*(?:->\s*[^{;]+)?\{"
-)
-FUNC_DECL_BEFORE = re.compile(r"(?:^|[\s;{}])(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*(?:<[^>]+>)?[*&\s]+)+$")
-CONTROL_WORDS = {"return", "co_return", "co_await", "co_yield", "throw", "else", "do", "case"}
-
 # Fixed-count C++ frame loops and frame-pump helpers. A loop that calls step or
 # poll trains a model, sends steps or empties a queue, thus it waits for no frame.
 PUMP_FRAMES = re.compile(r"\b((?:pump|step|run|draw|render|advance|tick)_frames)\s*\(")
@@ -329,22 +314,6 @@ def split_top_level(text, sep):
             start = pos + 1
     parts.append(text[start:])
     return parts
-
-
-def is_cpp_func_header(code, match_start, close_paren):
-    after = code[close_paren + 1 :]
-    if FUNC_DEF_AFTER.match(after):
-        return True
-    if not re.match(r"\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:=\s*0\s*)?;", after):
-        return False
-    line_start = code.rfind("\n", 0, match_start) + 1
-    prefix = code[line_start:match_start]
-    if prefix.rstrip().endswith((".", "->", "::")):
-        return False
-    tokens = re.findall(r"[A-Za-z_]\w*", prefix)
-    if not tokens or tokens[-1] in CONTROL_WORDS:
-        return False
-    return bool(FUNC_DECL_BEFORE.search(prefix))
 
 
 def extract_stmt_body(code, pos):
@@ -409,10 +378,8 @@ def mask_nested_lambdas(body):
 
 
 def cpp_fixed_frame_loops(code):
-    for match in PUMP_FRAMES.finditer(code):
-        close_paren = balanced_end(code, match.end() - 1, "(", ")")
-        if close_paren is not None and not is_cpp_func_header(code, match.start(), close_paren):
-            yield "raw-read", match.group(1)
+    for helper in PUMP_FRAMES.findall(code):
+        yield "raw-read", helper
     for match in re.finditer(r"\bfor\s*\(", code):
         close_paren = balanced_end(code, match.end() - 1, "(", ")")
         if close_paren is None:
@@ -470,7 +437,7 @@ def native_cases(source):
         yield "time", call
     for match in WAIT_CALL.finditer(code):
         close_paren = balanced_end(code, match.end() - 1, "(", ")")
-        if close_paren is None or is_cpp_func_header(code, match.start(), close_paren):
+        if close_paren is None:
             continue
         call = match.group(1)
         args = split_top_level(code[match.end() : close_paren], ",")

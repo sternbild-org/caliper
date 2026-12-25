@@ -176,7 +176,7 @@ def run():
             {scan.SKIP_MESSAGE: {"tests/commands/test_s.py": 1, "tests/commands/test_s.cpp": 1}},
         )
 
-    def test_page_spec_raw_reads_and_deduplication(self):
+    def test_page_spec_raw_reads(self):
         spec = """
 import { expect, test } from '@playwright/test';
 
@@ -198,7 +198,8 @@ test('raw reads', async ({ page }) => {
         self.assertEqual(cases["raw-read"]["waitForFunction"][path], 1)
         self.assertEqual(cases["raw-read"]["expect.poll"][path], 1)
         self.assertEqual(cases["raw-read"]["prefer-web-first-assertions"][path], 1)
-        self.assertEqual(cases["raw-read"]["expect(await ...)"][path], 1)
+        # The lint rule of Playwright knows the locator methods. The form with await holds every other read.
+        self.assertEqual(cases["raw-read"]["expect(await ...)"][path], 2)
         # Support files are excluded from raw-read.
         for files in cases["raw-read"].values():
             self.assertNotIn("tests/support/browser/helper.spec.ts", files)

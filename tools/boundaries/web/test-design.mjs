@@ -46,15 +46,6 @@ const containsAwait = (node) => {
   return false;
 };
 
-const pointInLoc = (line, column, loc) => {
-  const startCol = loc.start.column + 1;
-  const endCol = loc.end.column + 1;
-  if (line < loc.start.line || line > loc.end.line) return false;
-  if (line === loc.start.line && column < startCol) return false;
-  if (line === loc.end.line && column > endCol) return false;
-  return true;
-};
-
 const results = [];
 const linter = new Linter();
 const [drivers, sources] = JSON.parse(readFileSync(0, 'utf8'));
@@ -62,7 +53,6 @@ for (const [file, source] of Object.entries(sources)) {
   const record = (check, detail) => results.push([file, check, detail]);
   const isConfig = isPlaywrightConfig(file);
   const isSpec = isPageSpec(file);
-  const pendingExpectAwaits = [];
 
   const recordTimeout = (name, value, requireZero) => {
     if (!TIMEOUT_NAMES.has(name) || !value) return;
@@ -123,12 +113,10 @@ for (const [file, source] of Object.entries(sources)) {
             } else if (prop === 'poll'
                 && (callee.object?.name === 'expect' || callee.object?.property?.name === 'expect')) {
               record('raw-read', 'expect.poll');
-            } else if (prop === 'expect' && args.length > 0 && containsAwait(args[0])) {
-              pendingExpectAwaits.push(node.loc);
             }
-          } else if (callee.type === 'Identifier' && callee.name === 'expect'
-              && args.length > 0 && containsAwait(args[0])) {
-            pendingExpectAwaits.push(node.loc);
+          }
+          if (method === 'expect' && args.length > 0 && containsAwait(args[0])) {
+            record('raw-read', 'expect(await ...)');
           }
         },
         Identifier(node) {
@@ -160,20 +148,13 @@ for (const [file, source] of Object.entries(sources)) {
     rules,
   }, { allowInlineConfig: false });
 
-  const webFirstPoints = [];
   for (const diagnostic of messages) {
     if (diagnostic.ruleId === 'playwright/no-wait-for-timeout') {
       record('time', 'waitForTimeout');
     } else if (diagnostic.ruleId === 'playwright/prefer-web-first-assertions') {
-      webFirstPoints.push([diagnostic.line, diagnostic.column]);
       record('raw-read', 'prefer-web-first-assertions');
     } else {
       throw new Error(file + ': ' + diagnostic.message);
-    }
-  }
-  for (const loc of pendingExpectAwaits) {
-    if (!webFirstPoints.some(([line, column]) => pointInLoc(line, column, loc))) {
-      record('raw-read', 'expect(await ...)');
     }
   }
 }
