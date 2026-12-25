@@ -34,7 +34,7 @@ The Caliper C++ view part packages the runtime core (`libcaliper`) as one shared
 
 An embedding program owns the process event loop and native window handle (`NSView*` or `HWND`), and it drives one frame per tick. The view part owns the instrument canvas, ImGui context, crash guard, and host services (metrics, jobs, data, and artifacts). One process holds at most one live `CaliperCore` at a time, and one core holds one attached canvas.
 
-The `caliper` executable of Caliper App is the first embedder of `libcaliper`. Caliper Py links `libcaliper` inside its torch-free `caliper._native` extension on macOS, while `caliper._live` links `caliper_live_posix` without `libcaliper`. As a result, Python loads its own PyTorch runtime beside the core.
+The `caliper` executable of Caliper App is the first embedder of `libcaliper`. On macOS, Caliper Py links `libcaliper` inside `caliper._native`, while `caliper._live` links `caliper_live_posix` without `libcaliper`. Because `libcaliper` and these extensions do not link LibTorch, Python can load its own PyTorch runtime beside the core.
 
 ## Concepts
 
