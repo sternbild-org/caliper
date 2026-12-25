@@ -176,3 +176,41 @@ test('A command without an answer gives an empty answer, and a stopped page send
   assert.deepEqual(await after, { envelope: '', completed: 0 });
   assert.equal(server.requests.length, 1);
 });
+
+test('Points of a pen gesture join the waiting ones, and each command gets the answer of the one that carried it', async () => {
+  const server = new HeldServer();
+  const reads = new AbortController();
+  const connection = new SessionConnection(base, credentials, () => reads.signal, server.fetch);
+  const sent: Promise<CommandAnswer>[] = [];
+  const send = (args: object) => sent.push(connection.submit('stroke.input', JSON.stringify(
+    { window: 'page-a', panel: 'draw_pad', ...args }), { source_panel: 'draw_pad' }));
+  const ink = (gesture: number, point: [number, number], radius = 1.95) =>
+    send({ gesture, action: 'ink', erase: false, radius, points: [point] });
+  ink(1, [1, 2]);
+  await server.arrived(1);
+  ink(1, [2, 2]);
+  ink(1, [3, 2.5]);
+  ink(1, [4, 2]);
+  send({ gesture: 1, action: 'release' });
+  ink(2, [5, 5]);
+  ink(2, [6, 5], 2.5);
+  ink(3, [7, 5], 2.5);
+  send({ gesture: 4, action: 'clear' });
+  send({ gesture: 5, action: 'clear' });
+  const expected = [
+    [1, 'ink', [[1, 2]]], [1, 'ink', [[2, 2], [3, 2.5], [4, 2]]], [1, 'release', undefined], [2, 'ink', [[5, 5]]],
+    [2, 'ink', [[6, 5]]], [3, 'ink', [[7, 5]]], [4, 'clear', undefined], [5, 'clear', undefined],
+  ];
+  const answered = Promise.all(sent);
+  for (let i = 0; ; i++) {
+    await Promise.race([server.arrived(i + 1), answered]);
+    if (server.requests.length === i) break;
+    server.requests[i].answer(200, `{"id":"api-${i}","ok":true,"result":{}}`);
+  }
+  assert.deepEqual(server.requests.map(({ body }) => {
+    const args = JSON.parse(body) as { gesture: number; action: string; points?: number[][] };
+    return [args.gesture, args.action, args.points];
+  }), expected);
+  const ids = (await answered).map((answer) => (JSON.parse(answer.envelope) as { id: string }).id);
+  assert.deepEqual(ids.slice(0, 5), ['api-0', 'api-1', 'api-1', 'api-1', 'api-2']);
+});

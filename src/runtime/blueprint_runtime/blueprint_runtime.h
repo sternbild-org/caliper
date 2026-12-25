@@ -78,6 +78,7 @@ class WorkspacePieces;
 namespace caliper_host {
 
 namespace stroke { class Controller; }
+class PagePen;   // page_pen.h
 
 class BlueprintScene;   // blueprint_entities.h
 
@@ -555,6 +556,8 @@ public:
     const stroke::Controller* stroke_controller() const;
     const caliper_ui::UiFrameInput* stroke_frame(const std::string& panel_id) const;
 #endif
+    // The pen of a browser page, whose ink belongs to the app window. The caller keeps it while the runtime draws.
+    void set_page_pen(PagePen* pen) { page_pen_ = pen; }
     // Post-GC live allocations for offscreen replay telemetry.
     std::size_t collect_ui_panel_garbage(const std::string& panel_id);
 
@@ -675,6 +678,7 @@ private:
     uint64_t revision_ = 0;
     std::shared_ptr<const caliper_builder::PageBlueprint> page_blueprint_;
     std::shared_ptr<const caliper_builder::PageFrame> page_frame_;
+    PagePen* page_pen_ = nullptr;
     // Whether blueprint_ is the blueprint of page_blueprint_, compared when one of the two changes.
     bool page_matches_ = false;
     bool local_input_ = false;

@@ -6,6 +6,7 @@
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
 #include "runtime/blueprint_runtime/asked_values.h"
+#include "runtime/blueprint_runtime/page_pen.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #endif
@@ -4740,6 +4741,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         if (pen && pen->bindings.programs.count(panel_id) && pen->bindings.programs.at(panel_id) == prog.id)
             pen->prepare(input, false, values_);
 #endif
+        if (page_pen_ && page_pen_->on(panel_id)) page_pen_->prepare(input);
         return input;
     };
     // Piece output describes the input frame. The next drain applies its edits in order.
@@ -4981,8 +4983,13 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             }
         }
         // A scan can request evaluation before it publishes its completed frame.
-        if (!input.viewer_only && out.error.ok()) {
+        if (out.error.ok()) {
             for (const auto& cmd : out.commands) {
+                if (cmd.name == PagePen::kCommand) {
+                    if (page_pen_ && page_pen_->on(panel_id))
+                        for (auto& args : page_pen_->intake(cmd.args)) submit(panel_id, "stroke.input", std::move(args));
+                    continue;
+                }
 #if CALIPER_WITH_BUILDER
                 if (cmd.name == "run.eval" && pen && pen->bindings.combined && pen->bindings.programs.count(panel_id))
                     continue;
