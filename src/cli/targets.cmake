@@ -5,6 +5,7 @@ add_library(caliper_cli_setup STATIC
     src/cli/demo_catalog.cpp
     src/cli/demo_requirements.cpp
     src/cli/demo_receipt.cpp
+    src/cli/demo_checkout.cpp
     src/cli/platform/tools.cpp
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
@@ -62,6 +63,7 @@ if(BUILD_TESTS)
         src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         src/cli/tests/test_demo_requirements.cpp
         src/cli/tests/test_demo_receipt.cpp
+        src/cli/tests/test_demo_checkout.cpp
         LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
     target_include_directories(caliper_cli_tests PRIVATE tests)
     if(TARGET caliper_builder_mcp)
