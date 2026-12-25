@@ -2,6 +2,7 @@
 // blueprint_offscreen.cpp: a blueprint or one panel drawn into an offscreen canvas
 // (blueprint_offscreen.h).
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "runtime/blueprint_runtime/blueprint_replay_source.h"
 #include "runtime/blueprint_runtime/blueprint_probe_data.h"
 #include "runtime/blueprint_runtime/blueprint_link_deps.h"
 #include "runtime/blueprint_runtime/blueprint_source_diagnosis.h"
@@ -464,84 +465,6 @@ bool rect_pixels_changed(const std::vector<uint8_t>& a, const std::vector<uint8_
     }
     return false;
 }
-
-class ReplayPanelSource final : public BlueprintPanelSource {
-public:
-    ReplayPanelSource(const std::map<std::string, const caliper_builder::PanelData*>& fallback,
-                      const caliper_builder::BlueprintCheckOptions& opts,
-                      caliper_builder::ValueStore* rv,
-                      caliper_builder::StepHistorySource* rh,
-                      caliper_builder::DataSources* sources)
-        : fallback_(fallback), opts_(opts), rv_(rv), rh_(rh), sources_(sources) {}
-
-    caliper_builder::DataSources* frame_sources() override { return sources_; }
-
-    caliper_builder::PanelData resolve(const blueprint::Blueprint& bp, std::string_view panel_id) override {
-        if (opts_.resolve_panel) {
-            caliper_builder::ChainContext cc;
-            cc.values = rv_;
-            cc.history = rh_;
-            if (rh_) {
-                const caliper_builder::CursorState cur = rh_->cursor();
-                cc.cursor_step = cur.step;
-                cc.cursor_live = cur.live;
-            }
-            return opts_.resolve_panel(bp, panel_id, cc);
-        }
-        const auto it = fallback_.find(std::string(panel_id));
-        if (it != fallback_.end() && it->second) return *it->second;
-        caliper_builder::PanelData empty;
-        empty.panel = std::string(panel_id);
-        if (const blueprint::Panel* p = bp.find_panel(panel_id)) empty.primitive = p->primitive;
-        return empty;
-    }
-
-    uint64_t generation(const blueprint::Blueprint& bp, std::string_view panel_id) override {
-        if (opts_.panel_generation) {
-            caliper_builder::ChainContext cc;
-            cc.values = rv_;
-            cc.history = rh_;
-            if (rh_) {
-                const caliper_builder::CursorState cur = rh_->cursor();
-                cc.cursor_step = cur.step;
-                cc.cursor_live = cur.live;
-            }
-            return opts_.panel_generation(bp, panel_id, cc);
-        }
-        if (opts_.resolve_panel) {
-            std::uint64_t h = 14695981039346656037ull;
-            auto mix = [&](std::uint64_t v) {
-                h ^= v;
-                h *= 1099511628211ull;
-            };
-            if (rv_) {
-                for (const auto& [k, v] : rv_->version_snapshot()) {
-                    mix(static_cast<std::uint64_t>(k.kind));
-                    mix(v);
-                }
-            }
-            if (rh_) {
-                const caliper_builder::CursorState c = rh_->cursor();
-                mix(static_cast<std::uint64_t>(c.step));
-                mix(static_cast<std::uint64_t>(c.live ? 1 : 0));
-            }
-            return h == 0 ? 1ull : h;
-        }
-        return 0;
-    }
-
-private:
-    const std::map<std::string, const caliper_builder::PanelData*>& fallback_;
-    const caliper_builder::BlueprintCheckOptions& opts_;
-    caliper_builder::ValueStore* rv_ = nullptr;
-    caliper_builder::StepHistorySource* rh_ = nullptr;
-    caliper_builder::DataSources* sources_ = nullptr;
-};
-
-}  // namespace
-
-
-namespace {
 
 void merge_guards(std::map<std::string, caliper_ui::UiGuardEntry>& dst,
                   const std::map<std::string, caliper_ui::UiGuardEntry>& src) {
