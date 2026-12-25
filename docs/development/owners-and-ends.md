@@ -58,7 +58,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Parent watch of an instrument process | `ParentWatch` | The kernel reports parent exit. A normal return from the child closes the watch and joins the thread. | None |
 | Instrument service lanes | `Server` (`src/runtime/instrument_process/service_server.cpp`) | A cancel and a disconnect of each lane, then a join in the destructor | A failed read ends a lane. A store call ends after 10,000 ms. |
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
-| Feed provider thread | `src/core/platform/feed_provider_mac.mm` | A stop flag, then a join | The thread sleeps in slices of 20 ms. |
+| Feed provider thread | `Provider` on macOS and Windows | An explicit stop or the destructor sets the stop flag and joins the thread while `FeedStore` still exists. | The thread checks the stop flag between samples and during each pause. |
 | URL reaper | The app process | The worker collects the exit status with `waitpid`. The app joins the worker at exit. | None. |
 | Renderer trace writes | `MetalRenderer`, as a dispatch group | None | `shutdown` waits for the group with no bound. |
 

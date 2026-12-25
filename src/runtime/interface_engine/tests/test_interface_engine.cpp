@@ -30,8 +30,10 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <set>
 #include <sstream>
 #include <string>
@@ -1561,6 +1563,13 @@ return {
         REQUIRE_MESSAGE(res.ok(), res.error.code << ": " << res.error.message);
         CHECK(res.commands.empty());
         CHECK(res.commands_queued == 0);
+        // The host of a page can take one command itself.
+        input.page_command = "run.set_param";
+        const caliper_ui::UiFrameResult taken = vm.frame(input, backend);
+        REQUIRE_MESSAGE(taken.ok(), taken.error.code << ": " << taken.error.message);
+        REQUIRE(taken.commands.size() == 1);
+        CHECK(taken.commands[0].name == "run.set_param");
+        CHECK(taken.commands_queued == 1);
     }
 
     SUBCASE("exceeding kCommandsPerFrameMax commands in one frame trips program.ui_over_limits") {
@@ -7245,9 +7254,49 @@ TEST_CASE("ui_piece: the published pen takes both buttons before a private frame
     CHECK_FALSE(UiPieceInput::pen_cancelled(host));
 }
 
+namespace {
+
+// What stroke::Controller gives the pad of the app window, with the changes of one test.
+nlohmann::json pen_props(const nlohmann::json& changes) {
+    nlohmann::json pen = {{"epoch", 1}, {"revision", 0}, {"gesture", 0}, {"square", 3}, {"submitted", 0},
+                          {"pixels", std::vector<float>(784)}, {"request_full", false}, {"connected", true},
+                          {"updating", false}, {"missing", false}, {"serial", 0}, {"rasters", nlohmann::json::array()},
+                          {"strokes", nlohmann::json::array()}, {"input", nlohmann::json::array()}};
+    pen.update(changes);
+    return pen;
+}
+
+// The rasters of a stroke.edit: the ink, and the ink without each group of open strokes.
+std::vector<std::vector<float>> edit_rasters(const caliper_ui::UiCommandCall& edit) {
+    const auto& bytes = *edit.buffers.at("raw");
+    REQUIRE(bytes.size() == (std::size_t(1) << edit.args.at("strokes").size()) * 784 * sizeof(float));
+    std::vector<std::vector<float>> rasters(bytes.size() / (784 * sizeof(float)), std::vector<float>(784));
+    for (std::size_t i = 0; i < rasters.size(); ++i)
+        std::memcpy(rasters[i].data(), bytes.data() + i * 784 * sizeof(float), 784 * sizeof(float));
+    return rasters;
+}
+
+// Takes the edit as the controller does.
+void accept_edit(nlohmann::json& pen, const caliper_ui::UiCommandCall& edit) {
+    auto rasters = edit_rasters(edit);
+    pen["pixels"] = rasters.front();
+    rasters.erase(rasters.begin());
+    pen["rasters"] = rasters;
+    pen["strokes"] = nlohmann::json::array();
+    pen["gesture"] = 0;
+    for (const auto& stroke : edit.args.at("strokes")) {
+        pen["strokes"].push_back(stroke);
+        if (stroke.at("window") == "") pen["gesture"] = stroke.at("gesture");
+    }
+    pen["serial"] = edit.args.at("serial");
+    pen["revision"] = edit.args.at("revision");
+}
+
+}  // namespace
+
 TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped release endpoint") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct Pad final : RecordingBackend {
@@ -7275,8 +7324,7 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
     input.height = 620;
     input.cursor.live = true;
     auto& pen = input.props["stroke"];
-    pen = {{"epoch", 1}, {"revision", 0}, {"gesture", 0}, {"square", 3}, {"submitted", 0},
-           {"pixels", std::vector<float>(784)}, {"request_full", false}, {"updating", false}, {"missing", false}};
+    pen = pen_props(nlohmann::json::object());
     auto frame = [&]() {
         ++input.frame;
         auto out = vm.frame(input, pad);
@@ -7290,7 +7338,10 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
     REQUIRE(first.commands.size() == 2);
     const auto& edit = first.commands.front();
     REQUIRE(edit.name == "stroke.edit");
-    REQUIRE(edit.buffers.size() == 2);
+    REQUIRE(edit.buffers.size() == 1);
+    REQUIRE(edit.args.at("strokes").size() == 1);
+    CHECK(edit.args.at("replaced") == false);
+    CHECK(edit_rasters(edit).back() == std::vector<float>(784));
     const auto& request = first.commands.back();
     REQUIRE(request.name == "run.eval");
     CHECK(request.args.at("reply") == "full");
@@ -7303,17 +7354,8 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
     REQUIRE_FALSE(retry.commands.empty());
     CHECK(retry.commands.front().args == edit.args);
     CHECK(*retry.commands.front().buffers.at("raw") == *edit.buffers.at("raw"));
-    auto pixels = [&](const auto& command) {
-        std::vector<float> data(784);
-        const auto& bytes = *command.buffers.at("raw");
-        REQUIRE(bytes.size() == data.size() * sizeof(float));
-        std::memcpy(data.data(), bytes.data(), bytes.size());
-        return data;
-    };
-    pen["pixels"] = pixels(edit);
-    pen["revision"] = edit.args.at("revision");
-    pen["gesture"] = edit.args.at("gesture");
-    pen["backup"] = std::vector<float>(784);
+    const auto pixels = [](const auto& command) { return edit_rasters(command).front(); };
+    accept_edit(pen, edit);
     CHECK(frame().commands.empty());
     SUBCASE("Release beyond the right edge") {
         pad.pointer.hovered = pad.pointer.active = pad.pointer.down.left = false;
@@ -7321,7 +7363,8 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
         pad.pointer.x = 800;
         auto last = frame();
         REQUIRE(last.commands.size() == 2);
-        CHECK(last.commands.front().args.at("action") == "release");
+        CHECK(last.commands.front().args.at("strokes").empty());
+        CHECK(last.commands.front().args.at("replaced") == false);
         const auto data = pixels(last.commands.front());
         bool right_edge = false;
         for (int y = 0; y < 28; ++y) right_edge |= data[28 * y + 27] > 0;
@@ -7332,29 +7375,298 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
         input.cursor.live = false;
         pen["epoch"] = 2;
         pen["gesture"] = 0;
-        pen.erase("backup");
+        pen["strokes"] = pen["rasters"] = nlohmann::json::array();
         pad.pointer.x = 135;
         pad.pointer.pressed.left = true;
         const auto held = frame();
         REQUIRE(held.commands.size() == 1);
         CHECK(held.commands.front().name == "stroke.edit");
-        CHECK(held.commands.front().args.at("action") == "ink");
-        CHECK(*held.commands.front().buffers.at("backup") == *edit.buffers.at("raw"));
+        CHECK(held.commands.front().args.at("strokes").size() == 1);
+        CHECK(edit_rasters(held.commands.front()).back() == pixels(edit));
         REQUIRE(held.cursor_writes.size() == 1);
         CHECK(held.cursor_writes.front().live == true);
     }
-    SUBCASE("Escape restores a blank backup without a command to the model") {
+    SUBCASE("Escape restores the blank ink without a command to the model") {
         pad.escape = true;
         const auto cancelled = frame();
         REQUIRE(cancelled.commands.size() == 1);
-        CHECK(cancelled.commands.front().args.at("action") == "cancel");
+        CHECK(cancelled.commands.front().args.at("replaced") == true);
+        CHECK(cancelled.commands.front().args.at("strokes").empty());
         CHECK(pixels(cancelled.commands.front()) == std::vector<float>(784));
+    }
+}
+
+namespace {
+
+// One window with the pad: a pointer, the buttons, and the cells that it draws.
+struct PadWindow final : RecordingBackend {
+    explicit PadWindow(const nlohmann::json& changes) {
+        const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+        input.width = 480;
+        input.height = 620;
+        input.cursor.live = true;
+        input.props["stroke"] = pen_props(changes);
+    }
+    std::pair<float, float> avail_size() override { return {480, 620}; }
+    caliper_ui::UiCanvasInput canvas_begin(std::string_view name, float w, float) override {
+        on_pad = name == "digit_pad";
+        if (on_pad) size = w;
+        return canvas_input();
+    }
+    caliper_ui::UiCanvasInput canvas_input() const override { return on_pad ? pointer : caliper_ui::UiCanvasInput{}; }
+    caliper_ui::UiCanvasLocalPointer canvas_local_pointer() const override {
+        caliper_ui::UiCanvasLocalPointer p;
+        p.x = pointer.x;
+        p.y = pointer.y;
+        p.hovered = pointer.hovered;
+        p.active = pointer.active;
+        return p;
+    }
+    bool escape_pressed() const override { return escape; }
+    bool button(std::string_view label, float, float) override { return label == press; }
+    bool small_button(std::string_view label) override { return label == press; }
+    void canvas_rect_filled(float x, float y, float w, float, std::uint32_t color) override {
+        if (on_pad && w < size) cells[{x, y}] = color;
+    }
+    caliper_ui::UiFrameResult draw() {
+        cells.clear();
+        ++input.frame;
+        auto out = vm.frame(input, *this);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        return out;
+    }
+    // The pointer at a cell, with the edges of the left button.
+    void point(double x, double y, bool pressed, bool down, bool released) {
+        pointer.hovered = pointer.active = true;
+        pointer.x = static_cast<float>(x * size / 28);
+        pointer.y = static_cast<float>(y * size / 28);
+        pointer.pressed.left = pressed;
+        pointer.down.left = down;
+        pointer.released.left = released;
+    }
+    // The cell of the pointer, as the pad gives it: in 1/100.
+    std::array<double, 2> cell() const {
+        const auto rounded = [&](float v) { return std::floor(v * (28.0 / size) * 100 + 0.5) / 100; };
+        return {rounded(pointer.x), rounded(pointer.y)};
+    }
+    nlohmann::json& pen() { return input.props["stroke"]; }
+    caliper_ui::UiVm vm;
+    caliper_ui::UiFrameInput input;
+    caliper_ui::UiCanvasInput pointer;
+    std::map<std::pair<float, float>, std::uint32_t> cells;
+    std::string press;
+    float size = 324;
+    bool on_pad = false, escape = false;
+};
+
+nlohmann::json pen_input(const char* window, int gesture, const char* action) {
+    return {{"serial", 0}, {"window", window}, {"gesture", gesture}, {"action", action}, {"begins", false},
+            {"erase", false}, {"radius", 1.95}, {"digit", 0}, {"points", nlohmann::json::array()}};
+}
+
+}  // namespace
+
+TEST_CASE("ui_piece: the ink of two windows is that of their strokes in order, without the canceled ones") {
+    // The app window has its own pointer, and a page sends pen.input. Each seed gives another order of their strokes and
+    // buttons. A second pad paints the same order again without each canceled stroke, and its ink is the reference.
+    using nlohmann::json;
+    for (const unsigned seed : {1u, 2u, 3u, 5u, 8u, 13u, 21u, 34u}) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);   // the same numbers on each platform, unlike the distributions
+        const auto below = [&](unsigned n) { return random() % n; };
+        const auto somewhere = [&] { return below(2801) / 100.0; };
+        PadWindow app(json::object());
+        app.input.can_evaluate = true;
+        json log = json::array(), waiting = json::array();
+        std::set<std::pair<std::string, int>> canceled;
+        int own = 0, remote = 0, serial = 0;
+        bool own_down = false, remote_down = false;
+        double radius = 0;
+        bool erase = false;
+        int checks = 0, together = 0;
+        const auto reference = [&] {
+            json order = json::array();
+            for (auto item : log) {
+                if (canceled.count({item.at("window").get<std::string>(), item.at("gesture").get<int>()})) continue;
+                item["serial"] = order.size() + 1;
+                order.push_back(std::move(item));
+            }
+            PadWindow again({{"input", order}});
+            again.input.can_evaluate = true;
+            const auto out = again.draw();
+            if (order.empty()) return std::vector<float>(784);
+            REQUIRE_FALSE(out.commands.empty());
+            return edit_rasters(out.commands.front()).front();
+        };
+        for (int step = 0; step < 70; ++step) {
+            CAPTURE(step);
+            const bool last = step == 69;
+            const std::size_t canceled_before = canceled.size();
+            // The app window first, as the pad paints it.
+            app.press.clear();
+            app.escape = false;
+            app.pointer = {};
+            if (!own_down && !last && below(3) == 0) {
+                own_down = true;
+                ++own;
+                app.point(somewhere(), somewhere(), true, true, false);
+            } else if (own_down && (last || below(6) == 0)) {
+                own_down = false;
+                app.point(somewhere(), somewhere(), false, false, true);
+            } else if (own_down && below(8) == 0) {
+                own_down = false;
+                app.point(somewhere(), somewhere(), false, true, false);
+                app.escape = true;
+            } else if (own_down) {
+                app.point(somewhere(), somewhere(), false, true, false);
+            } else if (!last && below(8) == 0) {
+                app.press = std::array{"Clear", "Center", "7"}[below(3)];
+            }
+            if (app.escape) {
+                log.push_back(pen_input("app", own, "cancel"));
+                canceled.insert({"app", own});
+            } else if (app.pointer.active) {
+                const auto at = app.cell();
+                auto ink = pen_input("app", own, "ink");
+                ink["begins"] = app.pointer.pressed.left;
+                ink["points"] = at;
+                log.push_back(std::move(ink));
+                if (app.pointer.released.left) log.push_back(pen_input("app", own, "release"));
+            } else if (!app.press.empty()) {
+                log.push_back(pen_input("app", ++own, app.press == "Clear" ? "clear" : app.press == "Center" ? "center" : "stamp"));
+                log.back()["digit"] = 7;
+            }
+            // Then what arrived from the page.
+            const auto send = [&](json item) {
+                item["serial"] = ++serial;
+                waiting.push_back(item);
+                log.push_back(std::move(item));
+            };
+            for (unsigned n = last ? 1 : below(3); n; --n) {
+                if (!remote_down && !last && below(2) == 0) {
+                    remote_down = true;
+                    ++remote;
+                    radius = 1.1 + below(210) / 100.0;
+                    erase = below(4) == 0;
+                } else if (remote_down && (last || below(5) == 0)) {
+                    remote_down = false;
+                    const bool cancel = below(2) == 0;
+                    if (cancel) canceled.insert({"page", remote});
+                    send(pen_input("page", remote, cancel ? "cancel" : "release"));
+                    continue;
+                } else if (!remote_down) {
+                    if (!last && below(4) == 0) {
+                        send(pen_input("page", ++remote, std::array{"clear", "center", "stamp"}[below(3)]));
+                        waiting.back()["digit"] = log.back()["digit"] = 3;
+                    }
+                    continue;
+                }
+                auto ink = pen_input("page", remote, "ink");
+                ink["begins"] = log.empty() || std::none_of(log.begin(), log.end(), [&](const json& item) {
+                    return item.at("window") == "page" && item.at("gesture") == remote;
+                });
+                ink["radius"] = radius;
+                ink["erase"] = erase;
+                for (unsigned points = 1 + below(3); points; --points) {
+                    ink["points"].push_back(somewhere());
+                    ink["points"].push_back(somewhere());
+                }
+                send(std::move(ink));
+            }
+            app.pen()["input"] = waiting;
+            const auto out = app.draw();
+            // The host can take the edit some frames later. The pad then keeps its strokes and paints on.
+            if (!last && canceled.size() == canceled_before && below(4) == 0) continue;
+            const auto edit = std::find_if(out.commands.begin(), out.commands.end(),
+                                           [](const auto& command) { return command.name == "stroke.edit"; });
+            if (edit == out.commands.end()) continue;
+            together += edit->args.at("strokes").size() == 2;
+            accept_edit(app.pen(), *edit);
+            waiting = json::array();
+            if (canceled.size() == canceled_before && !last) continue;
+            ++checks;
+            CHECK(edit_rasters(*edit).front() == reference());
+        }
+        CHECK(app.pen().at("strokes").empty());
+        CHECK(app.pen().at("serial") == serial);
+        CHECK(checks > 1);
+        CHECK(together > 0);
+    }
+}
+
+TEST_CASE("ui_piece: the pad of a browser page sends its input and shows it over the ink of the app window") {
+    using nlohmann::json;
+    // A page gets no evaluation of its own. Its host gives the ink and the input that the ink does not have.
+    PadWindow page({{"remote", true}, {"writable", true}, {"window", "page-1"}, {"last_gesture", 4}});
+    page.input.viewer_only = true;
+    page.input.page_command = "stroke.edit";
+    page.input.app_evaluates = true;
+    page.point(10, 12, true, true, false);
+    auto out = page.draw();
+    REQUIRE(out.commands.size() == 1);
+    CHECK(out.cursor_writes.empty());
+    const auto edit = out.commands.front();
+    CHECK(edit.name == "stroke.edit");
+    CHECK(edit.buffers.empty());
+    REQUIRE(edit.args.at("input").size() == 1);
+    auto ink = edit.args.at("input").front();
+    CHECK(ink.at("window") == "page-1");
+    CHECK(ink.at("gesture") == 5);
+    CHECK(ink.at("action") == "ink");
+    CHECK(ink.at("begins") == true);
+    CHECK(ink.at("points") == json(page.cell()));
+    const auto shown = page.cells;
+    CHECK_FALSE(shown.empty());
+
+    // The input waits: the page paints it over the ink that does not have it.
+    page.pointer = {};
+    ink["serial"] = 1;
+    page.pen().update({{"revision", 1}, {"gesture", 5}, {"input", json::array({ink})}});
+    page.point(10, 12, false, true, false);
+    CHECK(page.draw().commands.empty());
+    CHECK(page.cells == shown);
+
+    // The app window paints the same input, and the page shows the same cells with the ink alone.
+    PadWindow app({{"input", json::array({ink})}});
+    app.input.can_evaluate = true;
+    const auto taken = app.draw();
+    REQUIRE_FALSE(taken.commands.empty());
+    accept_edit(app.pen(), taken.commands.front());
+    CHECK(app.pen().at("strokes").front().at("window") == "page-1");
+    page.pen().update({{"input", json::array()}, {"pixels", app.pen().at("pixels")}, {"strokes", app.pen().at("strokes")}});
+    CHECK(page.draw().commands.empty());
+    CHECK(page.cells == shown);
+
+    SUBCASE("A stamp goes to the app window and not to a state") {
+        page.pointer = {};
+        page.press = "7";
+        out = page.draw();
+        CHECK(out.state_writes.empty());
+        REQUIRE(out.commands.size() == 1);
+        CHECK(out.commands.front().args.at("input").front().at("action") == "stamp");
+        CHECK(out.commands.front().args.at("input").front().at("digit") == 7);
+    }
+    SUBCASE("The drag ends when the app window closed its gesture") {
+        page.pen().update({{"epoch", 2}, {"gesture", 0}, {"last_gesture", 5}, {"strokes", json::array()}});
+        page.point(20, 20, false, true, false);
+        CHECK(page.draw().commands.empty());
+        page.point(20, 20, true, true, false);
+        out = page.draw();
+        REQUIRE(out.commands.size() == 1);
+        CHECK(out.commands.front().args.at("input").front().at("gesture") == 6);
+    }
+    SUBCASE("A pad that takes no ink sends nothing") {
+        page.pen()["writable"] = false;
+        page.press = "Clear";
+        page.point(20, 20, true, true, false);
+        CHECK(page.draw().commands.empty());
     }
 }
 
 TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the accepted live ink") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7381,8 +7693,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
     input.height = 620;
     input.cursor.live = false;
     input.states["stamp_digit"] = 3;
-    input.props = {{"stroke", {{"epoch", 1}, {"revision", 4}, {"gesture", 0}, {"square", 3}, {"submitted", 0},
-                               {"pixels", std::vector<float>(784, 0.0f)}, {"updating", true}, {"missing", true}}}};
+    input.props = {{"stroke", pen_props({{"revision", 4}, {"updating", true}, {"missing", true}})}};
     auto& pen = input.props["stroke"];
     std::vector<double> full(795, -0.1307 / 0.3081);
     full[0] = 10;
@@ -7407,8 +7718,8 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
     const auto held = frame();
     REQUIRE(held.commands.size() == 1);
     CHECK(held.commands.front().name == "stroke.edit");
-    CHECK(held.commands.front().args.at("action") == "stamp");
-    CHECK(held.commands.front().args.at("gesture") == 0);
+    CHECK(held.commands.front().args.at("replaced") == true);
+    CHECK(held.commands.front().args.at("strokes").empty());
     CHECK(held.commands.front().args.at("revision") == 5);
     REQUIRE(held.cursor_writes.size() == 1);
     CHECK(held.cursor_writes.front().live == std::optional<bool>{true});
@@ -7445,7 +7756,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
     const auto clear = frame();
     REQUIRE(clear.commands.size() == 1);
     CHECK(clear.commands.front().name == "stroke.edit");
-    CHECK(clear.commands.front().args.at("action") == "clear");
+    CHECK(edit_rasters(clear.commands.front()).front() == std::vector<float>(784));
     CHECK(backend.ink_rects == 1);
     CHECK(shows("75.0%"));
 
@@ -7460,7 +7771,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
     pen["pixels"] = edge;
     const auto center = frame();
     REQUIRE(center.commands.size() == 2);
-    CHECK(center.commands[0].args.at("action") == "center");
+    CHECK(center.commands[0].name == "stroke.edit");
     CHECK(center.commands[1].name == "run.eval");
     const auto& center_raw = *center.commands[0].buffers.at("raw");
     const auto& center_input = *center.commands[1].buffers.at("values");
@@ -7475,7 +7786,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
 
 TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7496,9 +7807,8 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     input.can_evaluate = true;
     input.cursor.live = true;
     auto draw = [&](float ink, bool connected) {
-        input.props["stroke"] = {{"epoch", 1}, {"revision", ink > 0 ? 1 : 0}, {"gesture", 0}, {"square", 6},
-                                 {"submitted", 34}, {"pixels", std::vector<float>(784, ink)}, {"request_full", false},
-                                 {"connected", connected}, {"updating", false}, {"missing", false}};
+        input.props["stroke"] = pen_props({{"revision", ink > 0 ? 1 : 0}, {"square", 6}, {"submitted", 34},
+                                           {"pixels", std::vector<float>(784, ink)}, {"connected", connected}});
         backend.labels.clear();
         backend.marks = 0;
         ++input.frame;
@@ -7549,7 +7859,7 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
         CHECK(probabilities() == (width < 188 ? "Probabilities|Step 12" : "Probabilities+Step 12"));
     }
 
-    // A browser page has no pen, and it shows the same line.
+    // A viewer has no ink, and it shows the same line.
     input.can_evaluate = false;
     input.props.erase("stroke");
     backend.calls.clear();
@@ -7560,7 +7870,7 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
 
 TEST_CASE("ui_piece: Digit Canvas keeps the size of the prediction in a narrow card") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct CardBackend final : RecordingBackend {
@@ -7597,9 +7907,8 @@ TEST_CASE("ui_piece: Digit Canvas keeps the size of the prediction in a narrow c
         for (const float width : {120.0f, 144.0f, 153.0f, 200.0f, 230.0f, 260.0f, 320.0f}) {
             CAPTURE(updating);
             CAPTURE(width);
-            input.props["stroke"] = {{"epoch", 1}, {"revision", 1}, {"gesture", 0}, {"square", 6}, {"submitted", 1},
-                                     {"pixels", std::vector<float>(784, 1.0f)}, {"request_full", false},
-                                     {"connected", true}, {"updating", updating}, {"missing", false}};
+            input.props["stroke"] = pen_props({{"revision", 1}, {"square", 6}, {"submitted", 1},
+                                               {"pixels", std::vector<float>(784, 1.0f)}, {"updating", updating}});
             backend.width = width;
             backend.texts.clear();
             ++input.frame;
@@ -7763,9 +8072,9 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     const auto pin = pad["piece"];
     REQUIRE(pin["from"].value_or<std::string>("") == "workspace");
     REQUIRE(pin["name"].value_or<std::string>("") == "digit_draw_pad");
-    REQUIRE(pin["version"].value_or(0) == 8);
+    REQUIRE(pin["version"].value_or(0) == 9);
 
-    const auto piece = mnist / "pieces/digit_draw_pad/8";
+    const auto piece = mnist / "pieces/digit_draw_pad/9";
     const auto source = read_text_file(piece / "ui.luau");
     std::string manifest_hash;
     const auto hash = compute_ui_piece_hash(read_text_file(piece / "piece.toml"), source,
@@ -7780,9 +8089,7 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     input.width = 480;
     input.height = 620;
     input.can_evaluate = false;
-    input.props["stroke"] = {{"epoch", 1}, {"revision", 0}, {"gesture", 0}, {"square", 3}, {"submitted", 0},
-                             {"pixels", std::vector<float>(784)}, {"request_full", false}, {"updating", false},
-                             {"missing", false}};
+    input.props["stroke"] = pen_props(nlohmann::json::object());
 
     SUBCASE("without a saved evaluation") {}
     SUBCASE("with a saved evaluation") {
@@ -7822,7 +8129,7 @@ TEST_CASE("ui_piece: the read-only notice of a narrow Digit Canvas ends above th
     } backend;
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/8/ui.luau")), vm.diagnostic().message);
+        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau")), vm.diagnostic().message);
     caliper_ui::UiFrameInput input;
     input.height = 620;
     input.can_evaluate = false;
@@ -7853,7 +8160,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // The pad.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/8/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/9/ui.luau")), vm.diagnostic().message);
         struct PadBackend final : RecordingBackend {
             std::vector<std::string> labels;
             bool click_clear = false;
@@ -10171,9 +10478,11 @@ TEST_CASE("ui_piece: the page of the app window has the controls that write a st
             REQUIRE_MESSAGE(out.ok(), out.error.message);
             CHECK(out.commands.empty());
             if (!remote) continue;
-            // The controls of the ink wait for the pen of the page.
+            // The controls of the ink wait for the ink of the app window.
             const bool pad = std::string_view(piece) == "digit_draw_pad";
-            CHECK(page.dead == (pad ? std::set<std::string>{"Center", "Clear"} : std::set<std::string>{}));
+            std::set<std::string> waiting;
+            if (pad) waiting = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Center", "Clear"};
+            CHECK(page.dead == waiting);
             CHECK(std::none_of(page.calls.begin(), page.calls.end(),
                                [](const auto& call) { return call.label.find("Read-only") != std::string::npos; }));
         }
@@ -10190,7 +10499,6 @@ TEST_CASE("ui_piece: the page of the app window has the controls that write a st
         for (const auto& write : vm.frame(input, page).state_writes) written[write.id] = write.value;
         return written;
     };
-    CHECK(press("digit_draw_pad", "5").at("stamp_digit") == 5);
     CHECK(press("mnist_transform_probe", "Rescan").at("rescan_seq") == 1);
     CHECK(press("mnist_probe_scores", "Rescan").at("rescan_seq") == 1);
     CHECK(press("spatial_robustness", ">").at("probe_digit") == 1);

@@ -510,6 +510,9 @@ public:
     // What the bars of the app window say about the project. The frame loop of the app gives it before each publication,
     // and the snapshot gives it to each window of the person.
     void set_page_project(PageProject project);
+    // The ink of the pad that the app window shows, none while it shows no pad. The app gives it after each draw, and the
+    // snapshot gives it to each window of the person. The session drops the pen input that this ink has.
+    void set_page_ink(std::optional<PageInk> ink);
     // The final reply of a piece command sets or clears its panel notice. A piece can write a value in each
     // draw, thus a successful `piece_write` clears only a refusal of the same command.
     void note_page_command(const std::string& panel, const std::string& command, const Error& error,
