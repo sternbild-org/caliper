@@ -17,6 +17,7 @@ if(BUILD_TESTS)
             net/tests/test_ws_handshake.cpp
             net/tests/test_ws_frame.cpp
             net/tests/test_ws_poll.cpp
+            net/tests/test_ws_output.cpp
         LIBS caliper_net)
     # The socket fixtures use POSIX file descriptors and loopback sockets.
     if(NOT WIN32)

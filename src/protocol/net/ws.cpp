@@ -2,6 +2,7 @@
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_output.h"
 #include "protocol/net/ws_poll.h"
 #include "protocol/net/ws_frame.h"
 #include "protocol/net/ws_handshake.h"
@@ -10,8 +11,6 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
-#include <deque>
-#include <random>
 
 #include "caliper_net_sockets.h"
 
@@ -40,14 +39,6 @@ void tune_socket(sock_t fd) {
 bool resolve_ipv4(const std::string& host, in_addr* out) {
     const std::string h = host == "localhost" ? "127.0.0.1" : host;
     return ::inet_pton(AF_INET, h.c_str(), out) == 1;
-}
-
-std::mt19937_64& rng() {
-    static thread_local std::mt19937_64 g{[] {
-        std::random_device rd;
-        return ((uint64_t)rd() << 32) ^ rd();
-    }()};
-    return g;
 }
 
 }  // namespace
@@ -159,210 +150,6 @@ bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err) {
     *out = u;
     return true;
 }
-
-class WsOutput {
-public:
-    WsOutput(bool client, const Options& options) : client_(client), opt_(options) {}
-
-    bool empty() const { return out_.empty(); }
-    size_t unsent_bytes() const { return discarded_ + out_bytes_; }
-    size_t queued_bytes() const { return out_bytes_; }
-    size_t queued_messages() const { return out_msgs_; }
-
-    bool send_message(SharedBytes msg, bool binary, const std::shared_ptr<SendReceipt>& receipt = {}) {
-        if (!msg) return false;
-        const size_t n = msg->size();
-        if (out_bytes_ + n + 14 > opt_.max_queued_bytes) return false;
-        const uint8_t op = binary ? 2 : 1;
-        const size_t frag = opt_.send_fragment_bytes ? opt_.send_fragment_bytes : n;
-        size_t off = 0;
-        bool first = true;
-        do {
-            const size_t len = std::min(frag ? frag : n, n - off);
-            const bool fin = off + len == n;
-            queue_frame(first ? op : 0, fin, msg, off, len, /*data=*/true, /*priority=*/false);
-            off += len;
-            first = false;
-        } while (off < n);
-        out_.back().receipt = receipt;
-        ++out_msgs_;
-        return true;
-    }
-
-    // One binary message: `prefix`, then body[off, off + len). On the server
-    // side (unmasked, unfragmented) the prefix rides in the frame head and the
-    // body is shared; otherwise the message is joined first.
-    bool send_prefixed(Bytes prefix, SharedBytes body, size_t off, size_t len) {
-        if (!body || off > body->size() || len > body->size() - off) return false;
-        const size_t n = prefix.size() + len;
-        if (out_bytes_ + n + 14 > opt_.max_queued_bytes) return false;
-        if (client_ || opt_.send_fragment_bytes) {
-            auto whole = std::make_shared<Bytes>(std::move(prefix));
-            whole->insert(whole->end(), body->begin() + (std::ptrdiff_t)off,
-                          body->begin() + (std::ptrdiff_t)(off + len));
-            return send_message(std::move(whole), true);
-        }
-        Out o;
-        ws_frame::append_header(o.head, 0x2, true, false, n);
-        o.head.insert(o.head.end(), prefix.begin(), prefix.end());
-        o.body = std::move(body);
-        o.begin = off;
-        o.end = off + len;
-        o.data = true;
-        o.ends_message = true;
-        out_bytes_ += o.head.size() + len;
-        out_.push_back(std::move(o));
-        ++out_msgs_;
-        return true;
-    }
-
-    bool send_control(uint8_t op, const std::string& payload, bool priority) {
-        auto b = std::make_shared<Bytes>(payload.begin(), payload.end());
-        queue_frame(op, true, b, 0, b->size(), false, priority);
-        return true;
-    }
-
-    void queue_goodbye(const SharedBytes& bye) {
-        queue_frame(2, true, bye, 0, bye->size(), true, false);
-        out_.back().goodbye = true;
-        ++out_msgs_;
-    }
-
-    void queue_raw(const std::string& s, bool upgrade = false) {
-        Out o;
-        o.upgrade = upgrade;
-        o.head.assign(s.begin(), s.end());
-        out_bytes_ += o.head.size();
-        out_.push_back(std::move(o));
-    }
-
-    // The pong still waiting in the queue, if any: control frames queue ahead
-    // of unsent data, behind at most one partly written frame.
-    void drop_unsent_pong() {
-        for (auto it = out_.begin(); it != out_.end(); ++it) {
-            if (it->sent > 0) continue;
-            if (it->data) return;
-            if (it->body && !it->head.empty() && it->head[0] == (0x80 | 0xA)) {   // a frame, not raw HTTP
-                out_bytes_ -= it->head.size() + (it->end - it->begin);
-                out_.erase(it);
-                return;
-            }
-        }
-    }
-
-    // A failing close: unsent data frames go (nothing may follow a close).
-    void drop_unsent_data() {
-        for (auto it = out_.begin(); it != out_.end();) {
-            if (it->data && it->sent == 0) {
-                discarded_ += it->head.size() + (it->end - it->begin);
-                out_bytes_ -= it->head.size() + (it->end - it->begin);
-                if (it->ends_message) --out_msgs_;
-                it = out_.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
-
-    // RFC 6455 section 7.1.7 permits a disconnect. A BYE cannot replace
-    // the tail of a frame or follow an unfinished fragmented message.
-    bool prepare_abort() {
-        if (fragment_open_ || (!out_.empty() && out_.front().sent)) return false;
-        // A pending HTTP upgrade must precede all WebSocket frames.
-        auto it = out_.begin();
-        while (it != out_.end() && !it->goodbye && !it->close_frame) {
-            if (it->upgrade) {
-                ++it;
-                continue;
-            }
-            const size_t bytes = it->head.size() + it->end - it->begin;
-            discarded_ += bytes;
-            out_bytes_ -= bytes;
-            if (it->ends_message) --out_msgs_;
-            it = out_.erase(it);
-        }
-        return true;
-    }
-
-    std::pair<const uint8_t*, size_t> next_bytes() const {
-        const Out& o = out_.front();
-        if (o.sent < o.head.size()) return {o.head.data() + o.sent, o.head.size() - o.sent};
-        const size_t b = o.begin + (o.sent - o.head.size());
-        if (b == o.end) return {nullptr, 0};
-        return {o.body->data() + b, o.end - b};
-    }
-
-    void consume(size_t n) {
-        out_.front().sent += n;
-        out_bytes_ -= n;
-    }
-
-    bool finish_frame() {
-        const Out& o = out_.front();
-        if (o.receipt) o.receipt->sent_at = std::chrono::steady_clock::now();
-        if (o.data) fragment_open_ = !o.ends_message;
-        if (o.ends_message) --out_msgs_;
-        return o.close_frame;
-    }
-
-    void pop_frame() { out_.pop_front(); }
-
-private:
-    struct Out {
-        Bytes head;            // the frame header (or raw bytes when body is null)
-        SharedBytes body;      // shared payload (server) or a masked copy (client)
-        size_t begin = 0, end = 0;
-        size_t sent = 0;       // over head + [begin, end)
-        bool data = false;     // a data frame (dropped by a failing close)
-        bool ends_message = false;
-        bool close_frame = false;
-        bool goodbye = false;
-        bool upgrade = false;
-        std::shared_ptr<SendReceipt> receipt;
-    };
-
-    void queue_frame(uint8_t op, bool fin, const SharedBytes& body, size_t off, size_t len, bool data,
-                     bool priority) {
-        Out o;
-        ws_frame::append_header(o.head, op, fin, client_, len);
-        if (client_) {
-            uint8_t key[4];
-            const uint64_t r = rng()();
-            std::memcpy(key, &r, 4);
-            o.head.insert(o.head.end(), key, key + 4);
-            auto masked = std::make_shared<Bytes>(body->begin() + (std::ptrdiff_t)off,
-                                                  body->begin() + (std::ptrdiff_t)(off + len));
-            ws_frame::apply_mask(masked->data(), masked->size(), key, 0);
-            o.body = std::move(masked);
-            o.begin = 0;
-            o.end = len;
-        } else {
-            o.body = body;
-            o.begin = off;
-            o.end = off + len;
-        }
-        o.data = data;
-        o.ends_message = data && fin;
-        o.close_frame = op == 0x8;
-        out_bytes_ += o.head.size() + len;
-        if (priority) {
-            // After a partly written frame (frames never interleave), before the rest.
-            auto at = out_.begin();
-            if (at != out_.end() && at->sent > 0) ++at;
-            out_.insert(at, std::move(o));
-        } else {
-            out_.push_back(std::move(o));
-        }
-    }
-
-    bool client_;
-    const Options& opt_;
-    std::deque<Out> out_;
-    size_t out_bytes_ = 0;
-    size_t out_msgs_ = 0;
-    bool fragment_open_ = false;
-    size_t discarded_ = 0;
-};
 
 // ---- one connection ---------------------------------------------------------------
 
