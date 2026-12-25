@@ -430,6 +430,31 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint(
     return out;
 }
 
+class BlueprintCheck {
+public:
+    struct PlacedRect {
+        BlueprintRect rect;
+        bool is_tab = false;
+    };
+
+    BlueprintCheck(const caliper_builder::blueprint::Blueprint& blueprint, int width, int height,
+                   const BlueprintLook& look);
+    PlacedRect panel_rect(const std::string& id) const;
+    BlueprintCheckResult run(BlueprintOffscreen& canvas, BlueprintLiveHost& live_host,
+                             const std::vector<caliper_builder::PanelData>& panel_data,
+                             const caliper_builder::BlueprintCheckOptions& options,
+                             const BlueprintRuntime::SceneLayer& open_scene_layer,
+                             const std::string& workspace, const PrepareLimits& limits, std::string& why);
+
+private:
+    const caliper_builder::blueprint::Blueprint& s;
+    int target_w;
+    int target_h;
+    std::map<std::string, PlacedRect> placed;
+    std::map<std::string, BlueprintRect> placed_controls;
+    std::map<std::string, double> panel_slow_frame_ms;
+};
+
 BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     const blueprint::Blueprint& s,
     const std::vector<caliper_builder::PanelData>& panel_data,
@@ -450,16 +475,19 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     }
     const auto open_scene_layer = canvas_->scene_layer();
 
-    // Compute exact panel and control layout rectangles inside target_w x target_h.
-    struct PlacedRect {
-        BlueprintRect rect;
-        bool is_tab = false;
-    };
-    std::map<std::string, PlacedRect> placed;
-    std::map<std::string, BlueprintRect> placed_controls;
+    BlueprintCheck check(s, target_w, target_h, canvas_->look());
+    BlueprintLiveHost live_host;
+    live_host.values = values_;
+    live_host.history = history_;
+    live_host.blueprint = &s;
+    live_host.sources = sources_;
+    return check.run(*canvas_, live_host, panel_data, options, open_scene_layer, workspace_, limits_, why);
+}
+
+BlueprintCheck::BlueprintCheck(const blueprint::Blueprint& blueprint, int width, int height, const BlueprintLook& look)
+    : s(blueprint), target_w(width), target_h(height) {
     if (const std::optional<blueprint::LayoutNode> root = caliper_builder::effective_layout(s)) {
-        BlueprintLayoutMetrics metrics = BlueprintLayoutMetrics::for_text_scale(canvas_->look().text_scale);
-        const BlueprintLook& look = canvas_->look();
+        BlueprintLayoutMetrics metrics = BlueprintLayoutMetrics::for_text_scale(look.text_scale);
         metrics.control_height = [&look](const blueprint::Control& c) { return blueprint_control_height(c, look); };
         const BlueprintRect full{0.0f, 0.0f, static_cast<float>(target_w), static_cast<float>(target_h)};
         const BlueprintLayout base_layout = compute_blueprint_layout(*root, s, full, metrics);
@@ -488,30 +516,31 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
             }
         }
     }
+}
 
+BlueprintCheck::PlacedRect BlueprintCheck::panel_rect(const std::string& id) const {
+    if (const auto it = placed.find(id); it != placed.end()) return it->second;
+    return {{0.0f, 0.0f, static_cast<float>(target_w), static_cast<float>(target_h)}, false};
+}
+
+BlueprintCheckResult BlueprintCheck::run(BlueprintOffscreen& canvas, BlueprintLiveHost& live_host,
+                                         const std::vector<caliper_builder::PanelData>& panel_data,
+                                         const caliper_builder::BlueprintCheckOptions& options,
+                                         const BlueprintRuntime::SceneLayer& open_scene_layer,
+                                         const std::string& workspace, const PrepareLimits& limits, std::string& why) {
+    BlueprintCheckResult out;
     std::map<std::string, const caliper_builder::PanelData*> data_by_panel;
     for (const auto& pd : panel_data) data_by_panel[pd.panel] = &pd;
 
     BlueprintColorKey key;
     key.reset(s);
-    BlueprintLiveHost live_host;
-    live_host.values = values_;
-    live_host.history = history_;
-    live_host.blueprint = &s;
-    live_host.sources = sources_;
 
-    std::map<std::string, double> panel_slow_frame_ms;
     for (const blueprint::Panel& panel : s.panels) {
         PanelCheckResult pr;
         pr.id = panel.id;
         pr.primitive = blueprint::to_string(panel.primitive);
 
-        BlueprintRect rect{0.0f, 0.0f, static_cast<float>(target_w), static_cast<float>(target_h)};
-        bool is_tab = false;
-        if (const auto it = placed.find(panel.id); it != placed.end()) {
-            rect = it->second.rect;
-            is_tab = it->second.is_tab;
-        }
+        const auto [rect, is_tab] = panel_rect(panel.id);
         pr.width = std::clamp(static_cast<int>(std::lround(rect.w)), 64, 4096);
         pr.height = std::clamp(static_cast<int>(std::lround(rect.h)), 64, 4096);
 
@@ -630,14 +659,14 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         }
 
         if (!handled_entities) {
-            if (!canvas_->resize(pr.width, pr.height)) {
+            if (!canvas.resize(pr.width, pr.height)) {
                 out.fail("The panel '" + panel.id + "' size " + std::to_string(pr.width) + "x" +
                             std::to_string(pr.height) + " cannot be drawn.");
                 return out;
             }
 
             BlueprintPanelView view;
-            view.data = prepare_panel(s, panel, pd, limits_);
+            view.data = prepare_panel(s, panel, pd, limits);
             view.source_gate = caliper::source_gate(pd.sources);
             view.key = &key;
             view.show_title = !is_tab;
@@ -647,7 +676,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
             std::unique_ptr<OffscreenUiSession> ui_session;
             if (panel.primitive == blueprint::Primitive::ui) {
                 ui_session = std::make_unique<OffscreenUiSession>(
-                    s, panel.id, view.data.ui, values_, history_, open_scene_layer, workspace_);
+                    s, panel.id, view.data.ui, live_host.values, live_host.history, open_scene_layer, workspace);
                 view.ui = [&ui_session](const ImRect& content, const BlueprintLook& look) {
                     return ui_session->draw(content, look);
                 };
@@ -668,14 +697,14 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
                 }
             };
             std::optional<caliper_ui::UiPanelDrawOutput> comp_out;
-            const bool drawn = canvas_->render(
+            const bool drawn = canvas.render(
                 caliper_ui::limits::kLintHeapSampleFrames * caliper_ui::limits::kLintHeapSamples,
                 [&](const ImRect& area) {
                     clear_last_drawn_component_output();
                     const auto t0 = caliper_ui::UiClock::now();
-                    last_frame = draw_blueprint_panel(view, area, canvas_->look(), canvas_->textures());
+                    last_frame = draw_blueprint_panel(view, area, canvas.look(), canvas.textures());
                     if (view.source_gate.complete())
-                        draw_panel_overlays(panel, last_frame.content, canvas_->look(), live_host);
+                        draw_panel_overlays(panel, last_frame.content, canvas.look(), live_host);
                     const auto t1 = caliper_ui::UiClock::now();
                     last_draw_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
                     if (ui_session && ui_session->has_program()) {
@@ -739,10 +768,10 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
                 }
             }
 
-            canvas_->with_context([&] {
+            canvas.with_context([&] {
                 view.ui = nullptr;
                 ui_session.reset();
-                canvas_->textures().release(view.texture);
+                canvas.textures().release(view.texture);
             });
 
             if (!drawn) {
@@ -848,7 +877,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     }
 
     caliper_builder::ValueStore local_values;
-    if (!values_ && !s.controls.empty()) local_values.reset(s);
+    if (!live_host.values && !s.controls.empty()) local_values.reset(s);
     BlueprintLiveHost control_host = live_host;
     if (!control_host.values) control_host.values = &local_values;
 
@@ -859,7 +888,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         const LibraryUiComponent* comp = find_library_ui_component(control_component_name(control.kind));
         cr.frame_ms_cap = comp ? comp->frame_ms : 4.0;
 
-        const float default_h = blueprint_control_height(control, canvas_->look());
+        const float default_h = blueprint_control_height(control, canvas.look());
         BlueprintRect rect{0.0f, 0.0f, static_cast<float>(target_w), default_h};
         if (const auto it = placed_controls.find(control.id); it != placed_controls.end()) {
             rect = it->second;
@@ -867,7 +896,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         cr.width = std::clamp(static_cast<int>(std::lround(rect.w)), 64, 4096);
         cr.height = std::clamp(static_cast<int>(std::lround(rect.h)), 16, 4096);
 
-        if (!canvas_->resize(cr.width, cr.height)) {
+        if (!canvas.resize(cr.width, cr.height)) {
             out.fail("The control '" + control.id + "' size " + std::to_string(cr.width) + "x" +
                         std::to_string(cr.height) + " cannot be drawn.");
             return out;
@@ -879,12 +908,12 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         std::uint64_t control_peak_heap = 0;
         double last_draw_ms = 0.0;
         std::optional<caliper_ui::UiPanelDrawOutput> comp_out;
-        const bool drawn = canvas_->render(
+        const bool drawn = canvas.render(
             3,
             [&](const ImRect& area) {
                 clear_last_drawn_component_output();
                 const auto t0 = caliper_ui::UiClock::now();
-                draw_blueprint_control(control, area, canvas_->look(), control_host);
+                draw_blueprint_control(control, area, canvas.look(), control_host);
                 const auto t1 = caliper_ui::UiClock::now();
                 last_draw_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
                 comp_out = last_drawn_component_output();
@@ -935,7 +964,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     }
 
     if (!options.gestures.empty()) {
-        if (!canvas_->resize(target_w, target_h)) {
+        if (!canvas.resize(target_w, target_h)) {
             out.fail("The replay size " + std::to_string(target_w) + "x" + std::to_string(target_h) +
                         " cannot be drawn.");
             return out;
@@ -949,7 +978,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
                 out.record_slow_frame(id, worst_ms, cap);
             }
         };
-        replay.run(*canvas_, target_w, target_h, data_by_panel, workspace_, open_scene_layer, observe_frame, out, why);
+        replay.run(canvas, target_w, target_h, data_by_panel, workspace, open_scene_layer, observe_frame, out, why);
     }
 
     return out;
