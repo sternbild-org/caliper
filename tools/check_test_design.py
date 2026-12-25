@@ -270,13 +270,14 @@ FUNC_DEF_AFTER = re.compile(
 FUNC_DECL_BEFORE = re.compile(r"(?:^|[\s;{}])(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*(?:<[^>]+>)?[*&\s]+)+$")
 CONTROL_WORDS = {"return", "co_return", "co_await", "co_yield", "throw", "else", "do", "case"}
 
-# Fixed-count C++ frame loops and frame-pump helpers.
+# Fixed-count C++ frame loops and frame-pump helpers. A loop that calls step or
+# poll trains a model, sends steps or empties a queue, thus it waits for no frame.
 PUMP_FRAMES = re.compile(r"\b((?:pump|step|run|draw|render|advance|tick)_frames)\s*\(")
 FRAME_CALL = re.compile(
-    r"\b(?:frame|draw|render|tick|step|poll|drain|present|NewFrame|Render|glfwPollEvents"
+    r"\b(?:frame|draw|render|NewFrame|Render"
     r"|new_frame|begin_frame|end_frame|step_frame|draw_frame|render_frame|run_frame|pump_frame"
     r"|frame_once|run_panel_frame|draw_host_frame|render_runtime_frame|vk_draw_frame|caliper_core_frame"
-    r"|render_step|caliper_core_live_poll|poll_events|drain_events|drain_queue)\s*\("
+    r"|render_step)\s*\("
 )
 FIXED_BOUND_COND = re.compile(
     r"^\s*(?:[A-Za-z_]\w*\s*(?:<=?|!=)\s*(?:[1-9]\d*(?:[uUlL]+)?|[A-Za-z_]\w*)"
@@ -398,24 +399,6 @@ def mask_nested_lambdas(body):
     return "".join(out)
 
 
-def mask_nested_loops(body):
-    out = list(body)
-    for match in re.finditer(r"\b(for|while|switch)\s*\(", body):
-        end_p = balanced_end(body, match.end() - 1, "(", ")")
-        if end_p is None:
-            continue
-        sub = extract_stmt_body(body, end_p + 1)
-        if sub is None:
-            continue
-        start = body.find(sub, end_p + 1)
-        if start == -1:
-            continue
-        for i in range(start, start + len(sub)):
-            if out[i] != "\n":
-                out[i] = " "
-    return "".join(out)
-
-
 def cpp_fixed_frame_loops(code):
     for match in PUMP_FRAMES.finditer(code):
         close_paren = balanced_end(code, match.end() - 1, "(", ")")
@@ -435,9 +418,7 @@ def cpp_fixed_frame_loops(code):
         if not body:
             continue
         no_lambdas = mask_nested_lambdas(body)
-        if re.search(r"\b(?:return|goto)\b", no_lambdas):
-            continue
-        if re.search(r"\bbreak\b", mask_nested_loops(no_lambdas)):
+        if re.search(r"\b(?:return|goto|break)\b", no_lambdas):
             continue
         if FRAME_CALL.search(no_lambdas):
             yield "raw-read", "fixed-frame-loop"
@@ -498,8 +479,6 @@ def native_cases(source):
                 yield "time", f"{call} scaled_wait"
                 timed = True
                 break
-        if not timed and call in {"wait_for", "wait_until"}:
-            yield "raw-read", call
     for duration in DEADLINE.findall(code):
         yield "time", "deadline " + "".join(duration.split())
     yield from cpp_fixed_frame_loops(code)

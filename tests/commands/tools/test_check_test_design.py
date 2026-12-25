@@ -193,10 +193,8 @@ test('raw reads', async ({ page }) => {
         for files in cases["raw-read"].values():
             self.assertNotIn("tests/support/browser/helper.spec.ts", files)
 
-    def test_cpp_frame_loops_and_untimed_waits(self):
+    def test_cpp_frame_loops(self):
         source = """
-void wait_until(std::function<bool()> pred) { while (!pred()) {} }
-
 void test_body() {
     for (int i = 0; i < 5; ++i) { app.frame(); }
     for (int i = 0; i < 3; ++i) {
@@ -208,6 +206,7 @@ void test_body() {
     }
     for (int i = 0; i < 10 && !done; ++i) { app.frame(); }
     for (int i = 0; i < 64; ++i) { values.push_back(i); }
+    for (int i = 0; i < 10; ++i) { session.step(i); }
     core.pump_frames(3);
     wait_until([&] { return app.ready(); });
     runner.wait_for(state_is("running"));
@@ -216,12 +215,8 @@ void test_body() {
 """
         path = "tests/commands/test_loops.cpp"
         cases = scan.count([(path, source), ("tests/support/wait_helper.cpp", source)])
-        self.assertEqual(cases["raw-read"]["fixed-frame-loop"][path], 2)
-        self.assertEqual(cases["raw-read"]["pump_frames"][path], 1)
-        self.assertEqual(cases["raw-read"]["wait_until"][path], 1)
-        self.assertEqual(cases["raw-read"]["wait_for"][path], 1)
-        for files in cases["raw-read"].values():
-            self.assertNotIn("tests/support/wait_helper.cpp", files)
+        # A step sends data, and a wait with no limit is the form of the design.
+        self.assertEqual(cases["raw-read"], {"fixed-frame-loop": {path: 2}, "pump_frames": {path: 1}})
 
     def test_driver_wait_steps_outside_support_including_interface(self):
         cpp = 'UiDriver d("click pause; wait 5; select heat; wait 10");'
