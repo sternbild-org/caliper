@@ -1,6 +1,7 @@
 // CUDA storage and stream completion. The reader thread owns its current
 // context. A failed drain must retain the claim because work can still read it.
 #include "compute/device/device_adapter.h"
+#include "compute/device/cuda/cuda_context.h"
 #include "compute/device/cuda/cuda_driver.h"
 #include "compute/device/cuda/cuda_kernels.h"
 #include "compute/device/cuda/cuda_storage.h"
@@ -114,15 +115,18 @@ public:
 
     std::unique_ptr<Context> activate(int index, std::string& error) override {
         const auto& driver = cu::host_api();
-        auto primary = std::make_shared<Primary>();
-        cu::CUuuid uuid{};
-        if (!driver.ok || driver.cuDeviceGet(&primary->device, index) ||
-            driver.cuDeviceGetUuid(&uuid, primary->device) ||
-            driver.cuDevicePrimaryCtxRetain(&primary->context, primary->device) ||
-            driver.cuCtxPushCurrent(primary->context)) {
-            error = "CUDA could not activate the primary context.";
+        if (!driver.ok) {
+            error = "The CUDA driver does not provide the required context functions.";
             return {};
         }
+        auto primary = std::make_shared<Primary>();
+        cu::CUuuid uuid{};
+        if (!cu::cuda_ok(driver, driver.cuDeviceGet(&primary->device, index), "cuDeviceGet", &error) ||
+            !cu::cuda_ok(driver, driver.cuDeviceGetUuid(&uuid, primary->device), "cuDeviceGetUuid", &error) ||
+            !cu::cuda_ok(driver, driver.cuDevicePrimaryCtxRetain(&primary->context, primary->device),
+                         "cuDevicePrimaryCtxRetain", &error) ||
+            !cu::cuda_ok(driver, driver.cuCtxPushCurrent(primary->context), "cuCtxPushCurrent", &error))
+            return {};
         primary->pushed = true;
         auto ctx = std::make_unique<Context>();
         ctx->index = index;

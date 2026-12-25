@@ -3211,6 +3211,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             impl_->shown_input.reset();
             impl_->shown_scene_sources.reset();
             impl_->shown_step.reset();
+            out.shown_step.reset();
             impl_->input.release();
         }
         out.widgets.clear();
@@ -3365,25 +3366,10 @@ UiPanelDrawOutput UiPanelHost::draw(
         if (adjusted_input->height <= 0.0f) adjusted_input->height = size.y;
         const UiFrameInput* source_input = &input;
         if (!out.source_gate.complete()) {
-            // Controls use the complete displayed snapshot while newer sources wait.
             waiting_gate = out.source_gate;
             source_input = impl_->shown_input.get();
-            adjusted_input->series = source_input->series;
-            adjusted_input->tensors = source_input->tensors;
-            adjusted_input->tables = source_input->tables;
-            adjusted_input->resources = source_input->resources;
-            adjusted_input->raw_sources = source_input->raw_sources;
-            adjusted_input->source_resolver = {};
-            adjusted_input->step = source_input->step;
-            adjusted_input->source_revision = source_input->source_revision;
-            adjusted_input->bound_sources = source_input->bound_sources;
+            keep_shown_sources(*adjusted_input, *source_input);
             bound_sources = adjusted_input->bound_sources;
-            if (!input.cursor.live) {
-                // The script reads the step of the displayed snapshot, and the sliders keep the step of the person.
-                if (!adjusted_input->page_cursor) adjusted_input->page_cursor = input.cursor;
-                adjusted_input->cursor.step = source_input->cursor.step;
-                adjusted_input->cursor.live = source_input->cursor.live;
-            }
             out.source_gate = check_sources();
         }
         if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(*adjusted_input)) ||

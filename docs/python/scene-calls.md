@@ -66,19 +66,27 @@ a batch over the limits (4,194,304 points, vertices, edges or triangles,
 entities and 2,048 batches in a scene), and a part the entity cannot hold: a
 primitive at an entity that holds a camera, 3-D data under a camera, whose
 children live in its 2-D pixel space, and in a 3-D scene an image that is not
-under a camera logged before it. The checks run on each call. They can examine host values and copy CUDA inputs to the CPU. An argument of the wrong type raises
+under a camera logged before it. The checks run on each call. They read no value of a device tensor. An argument of the wrong type raises
 `TypeError`. For delivery, Caliper converts strip lengths to 32-bit integers. The network thread checks the converted lengths in CPU memory. If their sum differs from V or any length is below 1, it warns and drops the batch. The call can return `True` before this check. `items=`, `blend=` and the instance arrays of
 a mesh are not supported and raise `NotImplementedError`, for example
 `items= is not supported (picking and linked selection)`.
 
 ### Call Cost
 
-Without a viewer, a dynamic call skips the snapshot. Input conversion can still copy data to the CPU. With a viewer attached and the batch due, the snapshot is built once
-on the CPU or MPS: the casts, colors as RGBA, 2-D box corners turned
+Without a viewer, a dynamic call skips the snapshot and copies no device tensor. With a viewer attached and the batch due, the snapshot is built once
+on the device of its arrays: the casts, colors as RGBA, 2-D box corners turned
 into centers, the per-axis bounds, and the value range (sent as `stats`, where a
 depth image's range leaves out zeros and non-finite depths), and the budget
 of the default data view, which samples more than 100,000 points or segments
-by stride. For MPS, the producer copies arrays into pinned host memory and records one `torch.mps.Event`. The network thread reads the copies after the event. CPU arrays use ordinary host memory. The training thread can wait for a CUDA input copy. Each resource above 8 MiB travels in RESOURCE parts, up to 128 MiB per buffer resource and 256 MiB per texture resource. A batch above 512 MiB or a single resource above its limit raises `ValueError`.
+by stride. CPU arrays use ordinary host memory. Each resource above 8 MiB travels in RESOURCE parts, up to 128 MiB per buffer resource and 256 MiB per texture resource. A batch above 512 MiB or a single resource above its limit raises `ValueError`.
+
+A scene call does not wait for the operations of an MPS or CUDA device. The producer queues the copies of device arrays into pinned host memory and records one event for each device. The network thread reads the copies after these events. A call can mix device arrays with CPU arrays. The call can wait only in these cases:
+
+- The CUDA driver loads a kernel at its first launch in a process, and this load can wait for the device.
+- A list or tuple holds device tensors in place of numbers. Python reads each number, and each read waits. Pass one tensor to avoid this.
+- Caliper Py has no adapter for the device of a tensor. The call then copies the tensor to the CPU and waits for that copy.
+
+On CUDA, the copies run on the current stream of the calling thread. If a script writes a tensor on another stream, it must order the two streams, as for each PyTorch operation.
 
 ### Piece Form
 
@@ -111,7 +119,7 @@ The arguments of `camera`, `transform`, `classes` and `clear` are in the [`Scene
 A camera sits at an entity of its own, posed by that entity's transform. The
 entity holds no primitive, the root holds no camera, and a camera is never
 under another. Its children live in its pixel space, where images, 2-D points,
-lines, arrows, and boxes sit. The producer can compose an MPS transform on the device and copy it without a wait. For CUDA inputs it uses the CPU. A numeric transform
+lines, arrows, and boxes sit. If a value of a transform is an MPS or CUDA tensor, the producer composes the matrix on that device and copies it without a wait. A numeric transform
 runs on the CPU. A clear removes the entity's primitives, camera, and
 transform, and its subtree's with `recursive`. Static parts stay unless the
 clear is static too, and `clear("", recursive=True)` empties the scene's live

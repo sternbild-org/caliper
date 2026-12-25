@@ -142,6 +142,23 @@ def buffer_probe():
     return None
 
 
+def queues_copies(device):
+    """Whether an event of the framework can mark the end of a copy from the device."""
+    requested = of(device)
+    return not requested.host and (requested.capabilities.object_buffer or requested.capabilities.stream_ordered)
+
+
+def mark(device):
+    """Record an event behind the work that this thread queued on the device."""
+    framework = backend(device)
+    event = framework.Event()
+    if uses_stream(device):
+        event.record(framework.current_stream(device))
+    else:
+        event.record()
+    return event
+
+
 def slot(device):
     requested = of(device)
     if requested.host or requested.capabilities.object_buffer:

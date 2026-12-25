@@ -18,6 +18,11 @@ from pathlib import Path
 
 from ctest_summary import read_results
 
+# The jobs of the Build workflow that run tests, each with its platform. The job ID names the inventory file.
+JOBS = {"macos-release": "macos", "macos-long": "macos", "windows": "windows", "linux": "linux"}
+# This job has the native Python modules and the browser packages. Thus it collects the suites outside CTest.
+COLLECTOR = "macos-release"
+
 
 def tracked(*patterns):
     return subprocess.check_output(["git", "ls-files", "--", *patterns], text=True).splitlines()
@@ -75,33 +80,30 @@ def browser_cases(workspace, args):
 
 
 def browser_suites(steps):
-    """Apply the workspace and lane selectors without running workflow commands."""
+    """Apply the workspace and tag selectors without running workflow commands."""
     roots = {"web": "web/test/", "sdk/js": "sdk/js/tests/"}
     covered = defaultdict(set)
     for workspace, root in roots.items():
         for case in browser_cases(workspace, []):
             covered[root + case]
 
-    # The browser workflow selects both packages on a merge and only web at night.
-    # The native jobs run Playwright directly in web with their own fixtures.
-    choice = re.compile(r"\$\{\{ inputs\.nightly && '([^']+)' \|\| '([^']+)' \}\}")
+    # The browser workflow selects both packages. The native jobs run Playwright directly in web with their own
+    # fixtures.
     for job, script in steps:
         for line in script.splitlines():
             if "npm run test:browser " not in line and "npx playwright test " not in line:
                 continue
-            for branch in (1, 2) if choice.search(line) else (1,):
-                command = choice.sub(lambda match: match[branch], line).split("|")[0]
-                if "npm run test:browser " in command:
-                    flags, args = command.split("npm run test:browser ", 1)[1].split(" -- ", 1)
-                    packages = list(roots) if flags == "--workspaces" else [flags.removeprefix("--workspace ")]
-                else:
-                    packages = ["web"]
-                    args = command.split("npx playwright test ", 1)[1]
-                selection = [arg for arg in shlex.split(args) if not arg.startswith(("--reporter=", "--output=", "--trace="))]
-                lane = "nightly" if "--grep" in selection else "merge"
-                for workspace in packages:
-                    for case in browser_cases(workspace, selection):
-                        covered[roots[workspace] + case].add(f"{job} ({lane})")
+            command = line.split("|")[0]
+            if "npm run test:browser " in command:
+                flags, args = command.split("npm run test:browser ", 1)[1].split(" -- ", 1)
+                packages = list(roots) if flags == "--workspaces" else [flags.removeprefix("--workspace ")]
+            else:
+                packages = ["web"]
+                args = command.split("npx playwright test ", 1)[1]
+            selection = [arg for arg in shlex.split(args) if not arg.startswith(("--reporter=", "--output=", "--trace="))]
+            for workspace in packages:
+                for case in browser_cases(workspace, selection):
+                    covered[roots[workspace] + case].add(job)
 
     # A spec can import a suite from outside testDir. Its cases carry the
     # locations of their definitions. Ask Playwright which ones the spec owns.
@@ -176,7 +178,7 @@ def other_suites(sidecar):
                 covered[args[args.index("--manifest-path") + 1]].add(job)
     for root, name in sidecar.items():
         for case in python_cases([root]):
-            covered[case].add(f"Build / macos ({name})")
+            covered[case].add(f"Build / {COLLECTOR} ({name})")
     # Collect the full suite independently of workflow filters. Only marked
     # device, notebook, timing and display cases have a local Python gate.
     for root in sorted(roots_seen):
@@ -246,10 +248,8 @@ def record(build):
         if state == "not run" and not re.search(r"GPU|Metal|MPS|Vulkan|renderer", reason, re.I):
             raise SystemExit(f"{name} skipped without a hardware reason: {reason}")
     data = dict(tests=registered, scripts=scripts, native=native, results={n: r[0] for n, r in results.items()})
-    if job == "macos":
+    if job == COLLECTOR:
         data["suites"] = other_suites(sidecar)
-        data["nightly"] = [job for job, script in workflows()
-                           if re.search(r"(?m)^\s*ctest .* -L '\^nightly\$'", script)]
     (temp / f"{job}.json").write_text(json.dumps(data))
 
 
@@ -257,31 +257,27 @@ def report(folder):
     rows = defaultdict(set)
     scripts = defaultdict(set)
     sources = defaultdict(set)
-    nightly = []
-    for job in ("macos", "windows", "linux"):
+    for job, platform in JOBS.items():
         data = json.loads((folder / f"{job}.json").read_text())
-        nightly.extend(data.get("nightly", []))
         for script, names in data["scripts"].items():
             scripts[script].update(names)
         for name, labels in data["tests"].items():
             checks = rows[name]
-            if "acceptance" in labels and job == "macos":
+            if "acceptance" in labels and platform == "macos":
                 checks.add("Local real model (Mac)")
-            if "device" in labels and job == "linux":
+            if "device" in labels and platform == "linux":
                 checks.add("DGX Spark")
-            if "nightly" in labels and f"Build / {job}" in nightly:
-                checks.add(f"Build / {job} (nightly)")
         for name, status in data["results"].items():
             if status == "passed":
                 rows[name].add(f"Build / {job}")
             elif status == "not run":
-                rows[name].add(f"Local GPU ({job})")
+                rows[name].add(f"Local GPU ({platform})")
         for path, names in data["native"].items():
             # A suite can compile different sources on each platform. A Mac
             # pass for a mixed suite cannot cover its Windows source files.
             for test in names:
                 for gate in rows[test]:
-                    if f" / {job}" in gate or f"({job})" in gate:
+                    if f" / {job}" in gate or f"({platform})" in gate:
                         sources[path].add(gate)
         for name, checks in data.get("suites", {}).items():
             rows[name].update(checks)

@@ -82,8 +82,8 @@ if(BUILD_TESTS)
     caliper_module_tests(jobs SOURCES src/core/jobs/tests/test_jobs.cpp
         src/core/jobs/tests/test_progress_watchdog.cpp LIBS caliper_jobs)
     target_include_directories(caliper_jobs_tests PRIVATE tests)
-    # The cancellation cases measure elapsed time and belong in the nightly lane.
-    caliper_nightly_cases(caliper_jobs_tests)
+    # The cancellation cases measure elapsed time, thus they belong in the long entry.
+    caliper_long_cases(caliper_jobs_tests)
     caliper_module_tests(platform KEEP_MAC SOURCES src/core/platform/tests/test_device.cpp
         LIBS caliper_platform caliper_stores)
     caliper_module_gpu_cases(caliper_platform_tests)

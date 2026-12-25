@@ -118,8 +118,9 @@
 // THREADS. The hub's thread answers every request and never waits for the
 // app. A request that reads or changes the app's state is a Call that the
 // frame thread takes at the start of a frame (take()) and answers with
-// reply(), or with reply_capture() at the end of that frame for a capture. A
-// call not answered within frame_timeout_ms gets 504, and at most max_pending
+// reply(), or with reply_capture() for a capture when its pixels are ready. A
+// call not answered within frame_timeout_ms gets 504, but a capture that a
+// frame has or drew ends with its pixels or its failure. At most max_pending
 // calls wait at once (503 beyond). A capture's PNG is encoded on a worker
 // thread, so neither the frame loop nor the stream waits for the encoder.
 // A command request waits for the frame thread the same way: take() hands it
@@ -444,6 +445,9 @@ public:
     // Answers a Capture call with the frame: w x h tightly packed RGBA8, which
     // the encoder thread turns into the PNG.
     void reply_capture(uint64_t ticket, uint32_t w, uint32_t h, std::vector<uint8_t> rgba);
+    // Gives back a Capture call that the frame did not draw. The call waits for the next frame, and its
+    // deadline still counts from the request.
+    void return_capture(uint64_t ticket);
     // Answers an Audio call with raw little-endian float32 PCM and metadata headers.
     void reply_audio(uint64_t ticket, AudioClip clip);
     // Installs or replaces a direct audio clip lookup handler (thread-safe).

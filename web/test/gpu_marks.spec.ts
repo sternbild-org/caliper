@@ -6,7 +6,7 @@ import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snaps
 import { REPO } from '../../tests/support/browser/util.js';
 
 const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
-test('GPU lasso updates both views and its versioned browser copy converges @nightly', async ({ page }, info) => {
+test('GPU lasso updates both views and its versioned browser copy converges @long', async ({ page }, info) => {
   test.skip(info.project.name === 'canvas2d', 'GPU selection needs WebGPU');
   test.skip(!VIEWS_FILES.every(f => fs.existsSync(path.join(WASM, f))), 'needs the WebAssembly build');
   // SwiftShader input can delay the final copy poll.

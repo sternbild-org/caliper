@@ -287,10 +287,12 @@ public:
                 return;
             }
             g_reaping.fetch_add(1);
-            [marker addCompletedHandler:^(id<MTLCommandBuffer>) {
+            [marker addCompletedHandler:^(id<MTLCommandBuffer> done) {
+                metal_tsan_acquire((__bridge void*)done);
                 kept->inflight.clear();
                 g_reaping.fetch_sub(1);
             }];
+            metal_tsan_release((__bridge void*)marker);
             [marker commit];
         }
     }
@@ -832,6 +834,7 @@ protected:
     void track(Serial s, id<MTLCommandBuffer> cb) {
         std::shared_ptr<CompletionSink> sink = completion_sink();
         [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+            metal_tsan_acquire((__bridge void*)done);
             if (done.status == MTLCommandBufferStatusCompleted) {
                 sink->complete(s, (done.GPUEndTime - done.GPUStartTime) * 1000.0);
                 return;
@@ -852,6 +855,7 @@ protected:
                               (e.code == MTLCommandBufferErrorAccessRevoked || e.code == 11);
             sink->ended(s, std::move(why), lost);
         }];
+        metal_tsan_release((__bridge void*)cb);
         prune_inflight();
         inflight_.push_back({s, cb});
     }

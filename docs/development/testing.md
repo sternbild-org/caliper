@@ -83,13 +83,13 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
+Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos-release` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
 
 ### Old Tests
 
 An old test can fail by its own check with no relation to a change. Such a failure does not stop that change, because a pull request has one result. The contributor records the test and its failure line and runs the job again one time. The fault then gets its own pull request directly after the change. That pull request fixes the cause in the product, or it rewrites the test under this design. No person or agent runs a job again and again until it passes. A sanitizer report is different, and the rule in [Test Rules](#test-rules) holds for it.
 
-Older tests carry time limits. The Playwright configuration stops a test after 60 seconds, and some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
+Older tests carry time limits. Some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
 
 ## Test Rules
 
@@ -132,28 +132,30 @@ Both suites use the fixtures in `tests/support/browser/`.
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
 
-## Test Lanes
+## Merge Run
 
-The merge lane runs deterministic behavior tests on macOS and Windows. It keeps wire golden tests, crash and data-loss tests, and acceptance suites. SDK install checks, Windows builds, the macOS minimum version check, registry checks, and documentation links also remain in this lane. The packaged install check runs nightly.
+A pull request, a merge group and a push to `main` run the same tests. This set of tests is the merge run. The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
 
-The nightly lane sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. The merge lane supplies the app path to `builder_mcp_app`. The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
+The CTest label `long` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
 
-Run either native lane with these commands:
+A mixed doctest binary has a separate CTest entry, which selects the cases in the `long` test suite. The other behavior cases remain in the original entry. Mock clock tests and tests of product resource limits do not have the label, because they check deterministic behavior. The `macos-release` job supplies the app path to `builder_mcp_app`.
+
+Run either selection with these commands:
 
 ```sh
-ctest --test-dir cmake-build-release -LE '^(nightly|manual)$' --output-on-failure
-ctest --test-dir cmake-build-release -L '^nightly$' --output-on-failure --no-tests=error
+ctest --test-dir cmake-build-release -LE '^(long|manual)$' --output-on-failure
+ctest --test-dir cmake-build-release -L '^long$' --output-on-failure --no-tests=error
 ```
 
-Playwright uses the `@nightly` tag for the same separation. Add `--grep-invert @nightly` for the merge lane or `--grep @nightly` for the nightly lane. Both lanes use headless Chromium on macOS with the `swiftshader` and `canvas2d` projects.
+Playwright uses the `@long` tag for the same separation. The `views` job of the web workflow runs the cases without the tag (`--grep-invert @long`) in headless Chromium with the `swiftshader` and `canvas2d` projects. The `macos-long` job runs each case with the tag (`--grep @long`).
 
-In both lanes, the macOS build job supplies native interpretation fixtures and WebAssembly views. Layout, hover, and selection checks run in the merge lane. The web workflow runs `session_page_startup.spec.ts` on SwiftShader in that lane. This test starts the page 40 times at device scale 2.
+The jobs `macos-release` and `macos-long` each write the native interpretation fixtures and supply the WebAssembly views. The layout, hover, and selection checks run in `macos-release`. The web workflow runs `session_page_startup.spec.ts` on SwiftShader. This test starts the page 40 times at device scale 2.
 
-The nightly macOS job compares native captures with browser output on SwiftShader. Two CTest entries draw the dashboard and UI fixtures on Metal and write the `page.snapshot` answers beside the captures. The browser draws those answers with the app's runtime in the module. The app uses Metal for these comparisons, and an exit code of 77 fails them. The job sets `CALIPER_REQUIRE_PARITY_APP=1`, and missing fixtures or Metal fail the comparison.
+The `macos-long` job compares native captures with browser output on SwiftShader. Two CTest entries draw the dashboard and UI fixtures on Metal and write the `page.snapshot` answers beside the captures. The browser draws those answers with the app's runtime in the module. The app uses Metal for these comparisons, and an exit code of 77 fails them. The job sets `CALIPER_REQUIRE_PARITY_APP=1`, and missing fixtures or Metal fail the comparison.
 
-The nightly lane also runs the browser memory soak on the machine's GPU. The other nightly browser job uses SwiftShader and Canvas 2D.
+The `macos-long` job also runs the browser memory soak on the GPU of the machine. The fixed heatmaps draw there and on SwiftShader. The GPU lasso draws on SwiftShader.
 
-The merge lane checks host names and theme colors. Docs checks the coverage of the public reference.
+The merge run checks host names and theme colors. Docs checks the coverage of the public reference.
 
 The network, CLI, app session and API suites use `RUN_SERIAL` for tests that need exclusive access to ports or timers.
 
@@ -165,7 +167,7 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The merge lane excludes the nightly, manual, acceptance, slow and soak labels.
+The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The sanitizer jobs exclude the `long`, `manual`, `acceptance`, `slow` and `soak` labels.
 
 On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
 
@@ -178,11 +180,11 @@ CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
 tools/sanitize.sh "$PWD" asan test-cpu
 ```
 
-The `Sanitizers` workflow runs `asan-all` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow runs parallel shards for each sanitizer on macOS. The `main` shard runs the CPU suites and the general GPU suites, while the `blueprint` shard runs the serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 
-On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
+On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. ThreadSanitizer does not see that a Metal completion block runs after the commit of its command buffer. The Metal code of Caliper states this order with `metal_tsan_release` and `metal_tsan_acquire` from `src/compute/gfx/metal_backend.h`, and a new completion block needs the same two calls. Only the completion block of Dear ImGui has an entry. The `race_top` entries of `tsan.txt` classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
 
-ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The merge lane runs each test once. The nightly `tsan-stress` job repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitize.sh`.
+ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The other shards run each test once. The `stress` shard repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitize.sh`.
 
 Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
 
@@ -300,7 +302,7 @@ The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub sc
 
 The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
 
-Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE nightly` to exclude the nightly cases. Use `-R` with a suite name to select one module.
+Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE '^long$'` to exclude the long cases. Use `-R` with a suite name to select one module.
 
 The device cases have separate entries. The CPU entries exclude the doctest suite `gpu`. The entries `caliper_platform_tests_gpu` and `caliper_audio_wire_tests_gpu` hold the GPU lock. The audio case requires the POSIX live client.
 
@@ -416,7 +418,7 @@ The Playwright tests of Caliper JS run in three projects of headless Chromium: `
 - `sdk/js/tests/points3d.spec.ts` checks the 3-D box, default camera, depth cues and rotate toggle in WebAssembly and Canvas 2D. Four WebGPU cases also compare the initial and replaced payload draws through `points@1`.
 - `sdk/js/tests/renderer.spec.ts` and `sdk/js/tests/fallback.spec.ts` check which renderer draws a view, with a stub of the loader of the WebAssembly views and without the loader.
 
-Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the nightly lasso test calls `test.slow` on the `swiftshader` project to extend its deadline. This deadline belongs to the Playwright limit that [Old Tests](#old-tests) names. In `sdk/js/tests/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
+Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the lasso test draws 10,000 points on the `swiftshader` project and 1,000,000 points on hardware WebGPU. In `sdk/js/tests/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
 
 ### Hidden Windows
 
@@ -549,7 +551,7 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 | `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
 | `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
 
-The `macos` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
+The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
 
 ## Hosted Runs Acceptance
 
@@ -561,9 +563,11 @@ The test waits for events and published state. It uses the `hosted_runs` and `ac
 
 The ctest entry `caliper_gpu_programs_acceptance` (`tests/acceptance/gpu_programs/driver.py`) is the GPU programs acceptance test. It starts the hidden app with no script and `caliper-mcp` as a child, and it runs `sdk/python/caliper/examples/mnist.py` as a managed run. The WGSL sources of the programs are the files `grid.wgsl`, `heat.wgsl`, `writer.wgsl` and `slow.wgsl` in `tests/acceptance/gpu_programs/`. The piece `grid_material` that the agent writes is the manifest `material_piece.json` with the files `material_derive.wgsl` and `material_draw.wgsl`. The file `tests/acceptance/gpu_programs/transcript.jsonl` sends the steps through Caliper MCP tools.
 
-The agent adds a geometry program over the weight `fc1.weight` and a pixels program over `fc2.weight`. Then it writes the piece `grid_material`, whose derive half places a point for each of the first 512 values of `fc1.weight` where the geometry program places it, and whose draw half colors each point from orange to yellow by its value. Its first version has a typo in its draw half: `piece.update` must refuse it with `program.compile_failed` and a message that names `draw.wgsl`. The corrected version goes into the workspace, and `program.create` places it in the scene panel with `fc1.weight` bound. Both halves must compile, the derive half must run in the script and the draw half must draw a resource version. Both must stay inside their budgets: the instance must still run, with a cadence `every` of at least 1 and the memory of each half within its limit. The driver takes a capture of the empty scene, one with the geometry, one with the image panel and one with the piece, and it compares them by counts of pixels, not by eye. The geometry must change at least 300 pixels of the empty scene. The piece must give at least 50 yellow pixels in the lower left quarter of the frame, and at least ten times the count of the capture before it. A program that declares the model tensor writable must fail with `program.writes_input` and must not appear in `program.status`. A program over its `time_ms` must give a `program` event of change `warned` with the code `program.slow_pass`. It must continue to run and draw with an `every` above its `every_min`, while the step of the run keeps growing. Later, an image panel shows the view of the program `slow`, and the capture `slow-badge` shows the Slow badge with the median pass time of the program on that panel. `program.status` must report a cadence `every` of at least 1, a last pass time and the memory in use. Then the test waits up to 90 seconds until the measured `overhead_share` of the geometry program reaches its target of 0.04, the budget of the cadence. A share above 0.04 after the wait gives a warning, and a share above 0.08 fails. The test does not assert a value of N.
+The agent adds a geometry program over the weight `fc1.weight` and a pixels program over `fc2.weight`. Then it writes the piece `grid_material`, whose derive half places a point for each of the first 512 values of `fc1.weight` where the geometry program places it, and whose draw half colors each point from orange to yellow by its value. Its first version has a typo in its draw half: `piece.update` must refuse it with `program.compile_failed` and a message that names `draw.wgsl`. The corrected version goes into the workspace, and `program.create` places it in the scene panel with `fc1.weight` bound. Both halves must compile, the derive half must run in the script and the draw half must draw a resource version. Both must stay inside their budgets: the instance must still run, with a cadence `every` of at least 1 and the memory of each half within its limit. The driver takes a capture of the empty scene, one with the geometry, one with the image panel and one with the piece, and it compares them by counts of pixels, not by eye. The geometry must change at least 300 pixels of the empty scene. The piece must give at least 50 yellow pixels in the lower left quarter of the frame, and at least ten times the count of the capture before it. A program that declares the model tensor writable must fail with `program.writes_input` and must not appear in `program.status`. A program over its `time_ms` must give a `program` event of change `warned` with the code `program.slow_pass`. It must continue to run and draw with an `every` above its `every_min`, while the step of the run keeps growing. Later, an image panel shows the view of the program `slow`, and the capture `slow-badge` shows the Slow badge with the median pass time of the program on that panel. `program.status` must report a cadence `every` of at least 1, a last pass time and the memory in use. Then the test waits until the geometry program has a new measurement of its `overhead_share` from the passes after this step. A share above its target of 0.04, the budget of the cadence, gives a warning. A share that is missing or invalid fails. The test does not assert a value of N.
 
 A toggle bound to `intervene:fc1` is clicked through `CALIPER_TEST_BLUEPRINT_UI`, which waits for files that the driver writes. The mean of five losses while the toggle is on must be above three times the mean before it, and the mean after its release must be below half of the mean while it was on. The driver takes the SHA-256 of the app, of `caliper-mcp`, and of each file of Caliper Py before and after, and the lists must be equal. Last, no process that the driver started may be alive, by its pid. The test waits on events and published state, never for a fixed time.
+
+The driver stops the run with `run_stop`, and the length of the run must not decide the result. Thus the driver computes this length from the steps of the transcript. It counts each pass that a step waits for as the largest `every` of a program (`limit.program_every_max` in `registry/limits.toml`), and it adds the training steps of the other waits. When a new kind of step waits for a pass or for training steps, add it to `steps_of_waits` in the driver. The driver and the CTest entry have no time limit. A wait that never gets its fact writes a notice with its state. If the wait needs a further training step, it fails at the end of the run with a text that names the finished run.
 
 The entry has the labels `gpu_programs` and `acceptance`. It needs NumPy, the native sender, `caliper._producer` and the WGSL compiler library. Set `CALIPER_BUILD_PYTHON=ON` to build the producer module. Set `CALIPER_WGSL_FROM_SOURCE=ON` to build the compiler library with Rust.
 
@@ -636,7 +640,7 @@ A third case compares the scene fixtures that `caliper_scene_parity_app` draws w
 
 Each test records its figures in the file `parity-metrics-<test>-<project>.json`, in the shots folder and in `CALIPER_DRAW_PARITY_CAPTURES` when it is set. The test also attaches the figures as `parity-metrics` and prints them in one line that starts with `metrics`. The file holds the counts that the test checks and the values that it only reports. These values are the shares of edge pixels, the ID cover gap, the gap of a picked position and a histogram of ΔE*ab. In CI, the job summary shows the `metrics` lines, and the artifact `macos-parity-metrics` holds the files.
 
-The test runs in the nightly macOS lane with the browser on SwiftShader. It waits on a written frame and never on a fixed time.
+The test runs in the `macos-long` job with the browser on SwiftShader. It waits on a written frame and never on a fixed time.
 
 ### Instrument Page Parity
 
@@ -646,7 +650,7 @@ The browser applies each snapshot to the WebAssembly module. For the active dash
 
 `web/test/session_ui_parity.spec.ts` compares captured UI pieces with `caliper_ui_parity_app`. It replays the recorded clicks, wheel input, and drag on the browser canvas. It compares healthy, interaction and vector panels before and after input. It also compares the error card and its reported error. The comparisons check the widget bounds and local states from the native report.
 
-Both comparisons apply the same color and alpha rule to interior pixels in each region. Both hosts draw text with ImGui, and the tests include text pixels. The tests report edge differences and the share of identical pixels. The nightly job keeps these metrics and the failure captures.
+Both comparisons apply the same color and alpha rule to interior pixels in each region. Both hosts draw text with ImGui, and the tests include text pixels. The tests report edge differences and the share of identical pixels. The `macos-long` job keeps these metrics and the failure captures.
 
 ### Dashboard Viewer Acceptance
 
@@ -728,7 +732,7 @@ The runner subprocess suite `src/core/runner/tests/test_inference_entry.py` chec
 
 ## Device Adapter Conformance
 
-Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. Registered storage must accept a tensor only while the device maps its memory. An adapter without registered storage must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
+Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. Registered storage must accept a tensor only while the device maps its memory. An adapter without registered storage must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. On Linux, `caliper_device_refusal_tests` replaces the CUDA driver with a stand-in that refuses the primary context. It checks that the reason names the driver call and its result, and it needs no device. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
 
 A separate build adds one adapter folder and one registry row for a private device kind. The production generator supplies its enum, device table and folder list. Both builds use the same lookup and conformance code. A request without a device kind must fail when two adapters match. The same checks prove that the `host` adapter retains an alias and the test adapter keeps a copy.
 

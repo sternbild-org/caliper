@@ -1300,7 +1300,7 @@ public:
             PageSnapshot snap = request_.head(*frame);
             snap.instrument = read.blueprint->instrument;
             snap.displayed = true;
-            snap.blueprint_version = read.blueprint->version;
+            snap.blueprint_version = seen_blueprint_;
             snap.frame_version = request_.known_frame;
             answered_ = true;
             return page_snapshot_json(snap);
@@ -1313,6 +1313,7 @@ public:
         }
         std::lock_guard<std::mutex> lock(updates_->mutex);
         seen_ = std::move(read.frame);
+        seen_blueprint_ = value.at("blueprint_version").get<std::string>();
         return std::nullopt;
     }
 
@@ -1341,6 +1342,7 @@ private:
     const std::shared_ptr<PageUpdates> updates_;
     mutable std::shared_ptr<const FrameSnapshot> first_;
     mutable std::shared_ptr<const PageFrame> seen_;   // The client has this page.
+    mutable std::string seen_blueprint_;   // The version of its blueprint. The writer adds the workspace pieces to it.
     const std::shared_ptr<std::atomic<bool>> closed_;
     mutable bool cancelled_ = false;
     mutable std::atomic<bool> answered_{false};

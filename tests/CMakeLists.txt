@@ -1,11 +1,11 @@
-# Reference suites also keep their refusal and format checks in the merge lane.
+# Reference suites have a separate entry for their refusal and format checks, without the label long.
 function(caliper_match_behavior name)
     add_test(NAME ${name}_behavior COMMAND ${name}_tests --test-suite=behavior)
     foreach(prop LABELS ENVIRONMENT SKIP_RETURN_CODE RESOURCE_LOCK TIMEOUT)
         get_test_property(${name} ${prop} value)
         if(NOT value STREQUAL "NOTFOUND")
             if(prop STREQUAL "LABELS")
-                list(REMOVE_ITEM value nightly)
+                list(REMOVE_ITEM value long)
             endif()
             set_tests_properties(${name}_behavior PROPERTIES ${prop} "${value}")
         endif()
@@ -95,7 +95,7 @@ if(NOT WIN32)
     target_compile_definitions(caliper_api_tests PRIVATE CALIPER_TEST_THROWING_LIBRARY="$<TARGET_FILE_NAME:rebuilt_throwing_instrument>")
     add_dependencies(caliper_api_tests rebuilt_throwing_instrument)
     set_tests_properties(caliper_api_tests caliper_hub_tests PROPERTIES RUN_SERIAL TRUE)
-    caliper_nightly_cases(caliper_hub_tests)
+    caliper_long_cases(caliper_hub_tests)
     # The process tests start the app with the example instruments.
     caliper_instrument_fixture(caliper_api_tests hello_world)
     if(CALIPER_WITH_TORCH)
@@ -249,11 +249,18 @@ target_link_libraries(caliper_ui_tests PRIVATE caliper_ui_imgui caliper_sternbil
     tomlplusplus::tomlplusplus)
 set_target_properties(caliper_ui_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 sternbild_tokens_copy_assets(caliper_ui_tests FONTS_DIR "$<TARGET_FILE_DIR:caliper_ui_tests>/assets/fonts")
-add_test(NAME caliper_ui_tests COMMAND caliper_ui_tests --test-suite-exclude=nightly)
+add_test(NAME caliper_ui_tests COMMAND caliper_ui_tests --test-suite-exclude=long)
 set_tests_properties(caliper_ui_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0 RUN_SERIAL TRUE)
 add_test(NAME test_ui_audio COMMAND caliper_ui_tests --test-suite=ui_audio)
 set_tests_properties(test_ui_audio PROPERTIES LABELS "ui;audio" TIMEOUT 0 RUN_SERIAL TRUE)
 caliper_headless_test(caliper_ui_tests TESTS caliper_ui_tests test_ui_audio)
+
+# The browser draws a panel in slices on the display thread. This program links that worker selection
+# and its own frame clock, thus a case can suspend a script at a selected frame.
+caliper_module_tests(ui_sliced SOURCES
+    ../src/runtime/interface_engine/platform/worker_web.cpp
+    ../src/runtime/interface_engine/tests/test_ui_sliced.cpp
+    LIBS caliper_ui_imgui)
 
 # 2,000-frame soak test across all MNIST exemplar UI pieces: verifies zero refusals
 # and flat post-GC Luau VM heap after warmup.
@@ -261,7 +268,7 @@ add_executable(caliper_ui_soak_tests support/test_main.cpp ../src/runtime/interf
 target_link_libraries(caliper_ui_soak_tests PRIVATE caliper_ui_imgui caliper_sternbild_ui caliper_test_support)
 target_compile_definitions(caliper_ui_soak_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 set_target_properties(caliper_ui_soak_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-add_test(NAME caliper_ui_soak_tests COMMAND caliper_ui_soak_tests --test-suite-exclude=nightly)
+add_test(NAME caliper_ui_soak_tests COMMAND caliper_ui_soak_tests --test-suite-exclude=long)
 set_tests_properties(caliper_ui_soak_tests PROPERTIES LABELS "ui;soak" TIMEOUT 0)
 
 # Standalone C++17 2-D vector surface core tests (src/runtime/interface_engine/ui_vector.*):
@@ -280,7 +287,7 @@ add_executable(caliper_login_shell_tests support/test_main.cpp
 target_include_directories(caliper_login_shell_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_login_shell_tests PRIVATE caliper_test_support caliper_test_run_marker)
 set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=nightly)
+add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
 # The Linux stack test redirects the output of the process-wide signal handler.
@@ -333,7 +340,7 @@ target_include_directories(caliper_colormap_exhaustive PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_colormaps caliper_test_load Threads::Threads)
 set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
-    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow;long" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 # The generated colormap_texture on Metal, through the layer as it compiles it, against the
 # reference for all 2^32 inputs on the same ranges, also under the label slow (Apple only).
@@ -346,7 +353,7 @@ if(APPLE)
     set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
-    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;long" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE RESOURCE_LOCK gpu)
 endif()
 
@@ -709,7 +716,7 @@ if(WIN32)
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp)
 endif()
 
-add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=nightly)
+add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=long)
 set_tests_properties(caliper_gfx_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 24 RESOURCE_LOCK gpu
     ENVIRONMENT "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
 
@@ -727,7 +734,7 @@ if(APPLE)
     set_target_properties(caliper_gfx_texture_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     set_source_files_properties(interface/gfx/gfx_texture_path.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     add_test(NAME caliper_gfx_texture_tests COMMAND caliper_gfx_texture_tests)
-    set_tests_properties(caliper_gfx_texture_tests PROPERTIES LABELS "gfx;nightly" TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_gfx_texture_tests PROPERTIES LABELS "gfx;long" TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_texture_tests")
 endif()
 
@@ -914,8 +921,8 @@ add_test(NAME caliper_live_tests COMMAND caliper_live_tests)
 set_tests_properties(caliper_live_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_live_tests")
 set_tests_properties(caliper_live_tests PROPERTIES TIMEOUT 0 COST 20 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
-# The label selects this suite (the network receiver and the shared-memory session) for the nightly TSan
-# stress job (tools/sanitize.sh, STRESS_LABELS). No lane filters on it, thus the merge lane does not change.
+# The label selects this suite (the network receiver and the shared-memory session) for the stress shard of
+# tsan-all (tools/sanitize.sh, STRESS_LABELS). No other selection reads it.
 set_tests_properties(caliper_live_tests PROPERTIES LABELS "live_session")
 
 # caliper_live_views_tests — the typed live views (caliper/live_views.h): apply
@@ -951,7 +958,7 @@ target_compile_definitions(caliper_gfx_views_tests PRIVATE CALIPER_TEST_SOURCE_R
     CALIPER_MATCH_SUITE="points_view")
 set_target_properties(caliper_gfx_views_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 set_source_files_properties(interface/gfx/gfx_points_view.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-add_test(NAME caliper_gfx_views_tests COMMAND caliper_gfx_views_tests --test-suite-exclude=nightly)
+add_test(NAME caliper_gfx_views_tests COMMAND caliper_gfx_views_tests --test-suite-exclude=long)
 set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 25 RESOURCE_LOCK gpu ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_views_tests;CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
 endif()
@@ -1286,12 +1293,12 @@ unset(_cpp_probe_with_embed)
 unset(_cpp_probe_extra)
 
 foreach(_mixed_test caliper_ui_tests caliper_ui_soak_tests)
-    caliper_nightly_cases(${_mixed_test})
+    caliper_long_cases(${_mixed_test})
 endforeach()
-# Each nightly case of the two graphics programs draws with the library pieces.
+# Each long case of the two graphics programs draws with the library pieces.
 if(APPLE AND CALIPER_WITH_BUILDER)
-    caliper_nightly_cases(caliper_gfx_tests)
-    caliper_nightly_cases(caliper_gfx_views_tests)
+    caliper_long_cases(caliper_gfx_tests)
+    caliper_long_cases(caliper_gfx_views_tests)
 endif()
 
 if(NOT CALIPER_WITH_BUILDER AND (APPLE OR WIN32))

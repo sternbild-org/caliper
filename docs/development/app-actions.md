@@ -20,6 +20,7 @@ The table names the operation that needs a command in that case.
 | Launch through the instrument route | `src/app/api/api_server.cpp`, `Route::Launch` | `app.launch`. The app opens a session first if none is open. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
 | Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
+| Press a tab or answer the question about unsaved changes in the browser page | `blueprint_page.cpp`, `open_tab`, and `save_prompt.cpp`, `answer`, in `src/app/builder/` | `app.open_tab` and `app.decide_save` | Browser session |
 | Show the open document again | `instruments.cpp`, `open_blueprint_page` | `window.show` without a file read | Window |
 | Open a blueprint outside the workspace | `instruments.cpp`, `launch_blueprint_instrument` calls `enter_file` | Direct page selection through the launch handler | Same callers as `app.launch` |
 | New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |

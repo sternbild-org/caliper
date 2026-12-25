@@ -82,7 +82,7 @@ Every call takes one mutex, so any thread may use a registry. `ExportablePool` o
 
 The class has the same public surface on every platform, and three implementations behind it:
 
-- **CUDA** (not macOS, with the c10 and CUDA runtime headers present). The pool uses a `CUDAPluggableAllocator` with `at::cuda::MemPool` when the ATen pool header is available. Otherwise it uses `c10::cuda::MemPool`. It creates each block with a shareable handle type and registers the block in the `AllocRegistry`. It needs no CUDA toolkit link, and torch owns the CUDA context.
+- **CUDA** (not macOS, with the c10 and CUDA runtime headers present). The pool uses a `CUDAPluggableAllocator` with `at::cuda::MemPool` from PyTorch 2.11. With an earlier version it uses `c10::cuda::MemPool`. It creates each block with a shareable handle type and registers the block in the `AllocRegistry`. It needs no CUDA toolkit link, and torch owns the CUDA context.
 - **MPS** (macOS). Unified memory means that the storage of every MPS tensor already is an `id<MTLBuffer>`, so `use()` does nothing and `to_bridge` imports the storage buffer of the tensor. A tensor passed to `to_bridge` must stay alive until the pool is destroyed or the import is released. Otherwise the MPS caching allocator can hand the same buffer to an unrelated tensor while Caliper App still renders from it. The `storage_offset` of a tensor travels in the returned `offset`.
 - **Neither.** Instrument code still compiles, but `ok()` is `false`, `use()` does nothing and `to_bridge` declines.
 
@@ -96,6 +96,18 @@ The members an instrument uses:
 | `registry()` | The pool's `AllocRegistry`. |
 
 The returned `BridgeRef` goes to the `*_from_alloc` calls of [`caliper.tensor_bridge.v1_2`](services/caliper-tensor-bridge-v1.md). Release and import calls belong to the frame thread, and the destructor of the pool releases the imports it made. Torch may free a block from any thread. Thus the pool queues the release of the import of that block and drains the queue on the frame thread, in `to_bridge` and in the destructor.
+
+With PyTorch 2.11 or later, a tensor can live longer than its pool. The end of the pool releases the imports, and the block of the tensor stays mapped. PyTorch releases the block when it empties its cache after the last tensor on the block is gone. The release has this order:
+
+1. PyTorch waits for each other stream that the program recorded for the tensor with `record_stream`.
+2. The pool waits for the stream that allocated the block, because `cuMemUnmap` does not wait for the operations on it.
+3. The pool unmaps the block, frees its address range and closes its shareable handle.
+
+The last release can come from any thread. It needs the CUDA driver and the primary context of the device, and the pool makes that context current for its wait. The pool and PyTorch share the block table and the driver functions, thus both stay valid until the last release. If the wait fails, the device reported an error. The block then stays mapped, the pool reports nothing, and PyTorch reports the error at its next call.
+
+At the end of the process, CUDA can shut down before the last tensor ends. PyTorch then makes no CUDA call for the blocks that it still holds, and the pool makes none either. The driver returns the memory with the process.
+
+Before PyTorch 2.11, a tensor must not live longer than its pool. PyTorch 2.11 is the first version that owns the free function of a pool and calls it for each block. LibTorch 2.5.1 never calls it. Thus the destructor waits for all work of the device and then unmaps all blocks. This rule for 2.5.1 comes from the source of PyTorch, and no test runs it.
 
 [MNIST Example](mnist-example.md#live-views) passes CPU mosaics to `caliper::adapters::to_tensor` for texture updates. Other instruments can use `ExportablePool` to share GPU allocations. The platform differences are in [Torch per Platform](torch-per-platform.md).
 

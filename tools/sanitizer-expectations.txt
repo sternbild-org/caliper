@@ -9,8 +9,8 @@
 # test or the code removes its line.
 #
 # The list does not apply to the TSan jobs. They fail on a sanitizer report, a crash, an abort, a
-# timeout, or an exception. A plain failure there is a warning annotation. The macos job and the
-# ASan jobs run the same assertions, and an unlisted failure fails them.
+# timeout, or an exception. A plain failure there is a warning annotation. The macos-release
+# job and the ASan jobs run the same assertions, and an unlisted failure fails them.
 #
 # Four pipe-delimited fields:
 #   ctest_test | test_case | diagnostic | reason

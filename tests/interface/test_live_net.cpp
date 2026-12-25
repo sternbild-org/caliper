@@ -959,6 +959,7 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
     REQUIRE_MESSAGE(attachment.attach_url(offscreen.renderer.get(), producer.url(), &err), err);
     second_hello.get();
     connection = 2;
+    REQUIRE(producer.fence(connection));   // the subscriptions precede the PONG, and the kept data follows them
     CHECK(check_step(96) == 96);
 
     // The next report is newer than the data.

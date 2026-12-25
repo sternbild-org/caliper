@@ -244,7 +244,7 @@ return {
     CHECK(an.reads_picks == false);
 }
 
-TEST_CASE("source views: large 1024x1024 and 1,000,000-point raw tensors bypass Luau heap" * doctest::test_suite("nightly")) {
+TEST_CASE("source views: large 1024x1024 and 1,000,000-point raw tensors bypass Luau heap" * doctest::test_suite("long")) {
     std::vector<float> act_map(1024u * 1024u, 0.5f);
     act_map[0] = 0.0f;
     act_map.back() = 1.0f;
@@ -1155,8 +1155,8 @@ TEST_CASE("source views: native series lines preserve capacity and expose finite
     check_native_series_lines();
 }
 
-TEST_CASE("source views: native series lines keep the Luau heap bounded" * doctest::test_suite("nightly")) {
-    // Preserve the existing 2 MiB estimate for this 64-line fixture in the nightly lane.
+TEST_CASE("source views: native series lines keep the Luau heap bounded" * doctest::test_suite("long")) {
+    // Preserve the existing 2 MiB estimate for this 64-line fixture.
     CHECK(check_native_series_lines() < 2u * 1024u * 1024u);
 }
 

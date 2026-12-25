@@ -29,6 +29,8 @@ std::optional<SaveAnswer> draw_content(const SaveQuestion& question, BarItems* i
         ImGui::TextUnformatted(text.c_str());
         ImGui::Dummy(ImVec2(std::max(kWidth, ImGui::CalcTextSize(text.c_str()).x), sternbild::metric::pad));
     };
+    // Dear ImGui measures a new modal in a hidden frame, before it has its size and its place.
+    if (ImGui::GetCurrentWindow()->Hidden) items = nullptr;
     const auto placed = [&](const char* name, bool pressed) {
         if (items) (*items)[name] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         return pressed;
@@ -36,7 +38,7 @@ std::optional<SaveAnswer> draw_content(const SaveQuestion& question, BarItems* i
     const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     std::optional<SaveAnswer> answer;
     if (question.state == SaveQuestion::State::waiting) {
-        // The app cannot read the open instrument while a command runs. Cancel drops the action that asks.
+        // The app cannot read the open instrument before the workspace is open. Cancel drops the action that asks.
         line("Waiting for the workspace to open");
         if (placed("save:cancel", sternbild::key_button("Esc", "Cancel")) || pressed(ImGuiKey_Escape)) answer = SaveAnswer::cancel;
         return answer;

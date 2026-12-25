@@ -123,6 +123,24 @@ inline std::optional<std::int64_t> ui_page_step(const UiFrameInput& input) {
     return cursor.live ? std::nullopt : std::optional<std::int64_t>(cursor.step);
 }
 
+// Gives a draw the complete data of the shown frame, while newer sources wait. The script reads the step of
+// this data, because its sources are after a cursor that moved back. The sliders keep the step of the person.
+inline void keep_shown_sources(UiFrameInput& next, const UiFrameInput& shown) {
+    next.bound_sources = shown.bound_sources;
+    next.series = shown.series;
+    next.tensors = shown.tensors;
+    next.tables = shown.tables;
+    next.resources = shown.resources;
+    next.raw_sources = shown.raw_sources;
+    next.source_resolver = {};
+    next.step = shown.step;
+    next.source_revision = shown.source_revision;
+    if (next.cursor.live) return;
+    if (!next.page_cursor) next.page_cursor = next.cursor;
+    next.cursor.step = shown.cursor.step;
+    next.cursor.live = shown.cursor.live;
+}
+
 inline UiDispatchSnapshot make_dispatch_snapshot(const UiFrameInput& input) {
     return {input.states, input.params, input.key_spaces, input.selections, input.run, ui_page_step(input),
             ui_cursor_step(input)};

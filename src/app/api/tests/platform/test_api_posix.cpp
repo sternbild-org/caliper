@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -544,6 +545,84 @@ TEST_CASE("api: a call the frame thread does not answer times out, and waiting c
     const caliper_api::Stats st = app.server->stats();
     CHECK(st.timeouts == 2);
     CHECK(st.busy == 1);
+}
+
+TEST_CASE("api: the frame deadline does not end a capture whose pixels the app already gave") {
+    std::promise<void> encoding, release;
+    caliper_api::Options o;
+    o.frame_timeout_ms = 1000;
+    o.encode_png = [&](const uint8_t*, uint32_t, uint32_t, std::string* out) {
+        encoding.set_value();
+        release.get_future().wait();
+        *out = "PNG held";
+        return true;
+    };
+    FakeApp app(o);
+    const uint16_t port = app.port();
+    const auto send_get = [&](const std::string& path) {
+        const int fd = open_socket(port);
+        const std::string get =
+            "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
+        ::send(fd, get.data(), (int)get.size(), 0);
+        return fd;
+    };
+    // The frame thread answers the capture, and the encoder holds the pixels.
+    const int capture = send_get("/v0/capture.png");
+    auto held = encoding.get_future();
+    while (held.wait_for(std::chrono::milliseconds(2)) != std::future_status::ready && !sock_readable(capture)) {}
+    const bool taken = held.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    if (!taken) release.set_value();
+    REQUIRE_MESSAGE(taken, "the capture ended before the app gave its pixels");
+    // A later call that no frame takes. Its 504 proves that the server checked the deadlines after both passed.
+    app.frames_on.store(false);
+    const int later = send_get("/v0/instruments");
+    const Response unanswered = parse_response(read_all(later));
+    ::close(later);
+    release.set_value();
+    const Response r = parse_response(read_all(capture));
+    ::close(capture);
+    CHECK(unanswered.status == 504);
+    CHECK_MESSAGE(r.status == 200, r.body);
+    CHECK(app.server->stats().timeouts == 1);
+}
+
+TEST_CASE("api: the frame deadline does not end a capture that a frame took") {
+    caliper_api::Options o;
+    o.token = kToken;
+    o.info_json = "{}";
+    o.frame_timeout_ms = 1000;
+    o.encode_png = [](const uint8_t*, uint32_t, uint32_t, std::string* out) {
+        *out = "PNG late";
+        return true;
+    };
+    caliper_api::Server server(std::move(o));
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    const auto send_get = [&](const std::string& path) {
+        const int fd = open_socket(port);
+        const std::string get =
+            "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
+        ::send(fd, get.data(), (int)get.size(), 0);
+        return fd;
+    };
+    // This thread is the frame thread. It takes the capture, and the GPU still draws the pixels.
+    const int capture = send_get("/v0/capture.png");
+    std::vector<caliper_api::Call> taken;
+    while ((taken = server.take()).empty() && !sock_readable(capture))
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    REQUIRE_MESSAGE(taken.size() == 1, "the capture ended before a frame took it");
+    // A later call that no frame takes. Its 504 proves that the server checked the deadlines after both passed.
+    const int later = send_get("/v0/instruments");
+    const Response unanswered = parse_response(read_all(later));
+    ::close(later);
+    server.reply_capture(taken.front().ticket, 2, 2, std::vector<uint8_t>(16, 7));
+    const Response r = parse_response(read_all(capture));
+    ::close(capture);
+    CHECK(unanswered.status == 504);
+    CHECK_MESSAGE(r.status == 200, r.body);
+    CHECK(server.stats().timeouts == 1);
+    server.stop();
 }
 
 TEST_CASE("api: stopping answers the calls still waiting with 503") {
@@ -1678,7 +1757,8 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     caps.add(3, caliper_api::CaptureContent::page);
     caps.before_frame(r, fail, page);
     CHECK(r.requests == 1);
-    caps.after_frame(r, done, fail);   // still copying: nothing answered, nothing waited for
+    // Still copying: nothing answered, nothing waited for. No frame has drawn the page capture yet.
+    CHECK(caps.after_frame(r, done, fail) == std::vector<uint64_t>{3});
     CHECK(answers.empty());
     CHECK_FALSE(r.page_only);
     caps.before_frame(r, fail, page);
@@ -1706,6 +1786,57 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     CHECK(answers[3].second == "501: " + caliper_host::WindowCaptures::unsupported("scripted"));
     CHECK(answers[3].second.find("caliper shot --api") != std::string::npos);
     CHECK(caps.pending() == 0);
+}
+
+TEST_CASE("api: a capture that no frame draws ends at the frame deadline") {
+    caliper_api::Options o;
+    o.token = kToken;
+    o.info_json = "{}";
+    o.frame_timeout_ms = 1000;
+    caliper_api::Server server(std::move(o));
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    const auto send_get = [&](const std::string& path) {
+        const int fd = open_socket(port);
+        const std::string get =
+            "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
+        ::send(fd, get.data(), (int)get.size(), 0);
+        return fd;
+    };
+    // The window gets no drawable, thus the request stays armed on each frame.
+    ScriptedRenderer r;
+    r.next = caliper_host::HostRenderer::WindowCapture::Armed;
+    caliper_host::WindowCaptures caps;
+    const auto frame = [&] {
+        for (const caliper_api::Call& c : server.take())
+            if (c.kind == caliper_api::Call::Kind::Capture) caps.add(c.ticket, caliper_api::capture_content(c.origin));
+        const auto fail = [&](uint64_t t, int status, const std::string& why) {
+            server.reply(t, status, caliper_api::error_json(why));
+        };
+        caps.before_frame(r, fail, [] { return (ImDrawData*)nullptr; });
+        const auto done = [&](uint64_t t, uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
+            server.reply_capture(t, w, h, std::move(rgba));
+        };
+        for (const uint64_t t : caps.after_frame(r, done, fail)) server.return_capture(t);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    };
+    const int capture = send_get("/v0/capture.png");
+    while (caps.pending() == 0 && !sock_readable(capture)) frame();
+    REQUIRE_MESSAGE(caps.pending() == 1, "the capture ended before a frame took it");
+    // The app never answers these calls. After the first 504 the deadline of the capture has passed, and the
+    // second 504 proves that the server checked the deadlines again.
+    for (int i = 0; i < 2; ++i) {
+        const int later = send_get("/v0/instruments");
+        while (!sock_readable(later)) frame();
+        const Response unanswered = parse_response(read_all(later));
+        ::close(later);
+        CHECK(unanswered.status == 504);
+    }
+    server.stop();
+    const Response ended = parse_response(read_all(capture));
+    ::close(capture);
+    CHECK_MESSAGE(ended.status == 504, ended.body);
 }
 
 // ---- caliper shot --api as a process ------------------------------------------------------

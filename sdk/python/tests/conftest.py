@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import torch
 from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_RUN_LINK_FILE, CALIPER_TEST_RUN
+from cuda_hold import cuda_hold  # noqa: F401  (fixture)
 from mps_hold import mps_hold  # noqa: F401  (session fixture)
 
 
@@ -20,9 +21,11 @@ def mps_available() -> bool:
 
 
 requires_mps = pytest.mark.skipif(not mps_available(), reason="no MPS device")
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device")
 # Keep the device in the collection on every host. Its mark selects the
 # local GPU gate even when the hosted Python cannot open an MPS device.
 DEVICES = ["cpu", pytest.param("mps", marks=(pytest.mark.gpu, requires_mps))]
+ACCELERATORS = [DEVICES[1], pytest.param("cuda", marks=(pytest.mark.gpu, requires_cuda))]
 
 # Suites and cases that need hardware or services absent on a GPU-less hosted runner.
 # Applying these markers here keeps sdk/python/tests selectable as a whole in CI without
@@ -72,6 +75,12 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.timing)
         if (filename, base_name) in _SERIAL_CASES:
             item.add_marker(pytest.mark.serial)
+
+
+@pytest.fixture
+def hold(device, request):
+    """Run a call while the queue of ``device`` is held. A call that waits for the device fails."""
+    return request.getfixturevalue(f"{device}_hold")
 
 
 @pytest.fixture(scope="session")

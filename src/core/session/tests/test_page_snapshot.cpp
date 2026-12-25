@@ -49,6 +49,17 @@ primitive = "table"
 bind = { rows = "metrics" }
 )toml";
 
+// kInstrument with an empty scene panel for the programs of a test.
+blueprint::Blueprint instrument_with_scene() {
+    blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
+    REQUIRE(parsed.ok());
+    blueprint::Panel world;
+    world.id = "world";
+    world.primitive = blueprint::Primitive::scene;
+    parsed.blueprint.panels.push_back(std::move(world));
+    return std::move(parsed.blueprint);
+}
+
 // kInstrument with its chart on a source of the run, thus the chart waits for data.
 std::string live_instrument() {
     std::string text = kInstrument;
@@ -74,13 +85,7 @@ struct Fixture {
         ok(*s, "instrument.save", {{"id", "run42"}});
     }
     void add_points_programs(std::initializer_list<const char*> ids) {
-        blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
-        REQUIRE(parsed.ok());
-        blueprint::Panel world;
-        world.id = "world";
-        world.primitive = blueprint::Primitive::scene;
-        parsed.blueprint.panels.push_back(std::move(world));
-
+        blueprint::Blueprint with_points = instrument_with_scene();
         const blueprint::Piece* points = PieceLibrary::builtin().find("points", 1);
         REQUIRE(points);
         for (const char* id : ids) {
@@ -89,9 +94,9 @@ struct Fixture {
             program.panel = "world";
             program.piece = blueprint::PieceRef{points->name, points->version, points->hash, blueprint::PieceFrom::library};
             program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
-            parsed.blueprint.programs.push_back(std::move(program));
+            with_points.programs.push_back(std::move(program));
         }
-        ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
+        ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(with_points)}});
     }
     void finish_reads() {
         while (s->has_command_jobs()) {
@@ -536,6 +541,65 @@ TEST_CASE("page.snapshot with known_completed answers after a command that chang
     REQUIRE(waits.deferred->ready());
     REQUIRE(plain.deferred->ready());
     CHECK(command_result_value(waits)["frame"]["states"]["level"] == 0.5);
+}
+
+TEST_CASE("page.snapshot keeps the blueprint version of a client whose instrument uses a workspace piece") {
+    Fixture f("page_snapshot_piece_version");
+    blueprint::Piece piece = *PieceLibrary::builtin().find("points", 1);
+    piece.name = "own_points";
+    piece.hash = programs::piece_hash(piece);
+    const std::string folder = f.ws + "/pieces/own_points/1";
+    write_text(folder + "/piece.toml", blueprint::piece_to_toml(piece));
+    for (const auto& [name, text] : piece.files) write_text(folder + "/" + name, text);
+    blueprint::Blueprint with_piece = instrument_with_scene();
+    blueprint::Program program;
+    program.id = "scene";
+    program.panel = "world";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::workspace};
+    program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
+    with_piece.programs.push_back(std::move(program));
+    ok(*f.s, "blueprint.set_text", {{"text", blueprint::to_toml(with_piece)}});
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+
+    PageTab tab;
+    tab.id = tab.name = "run42";
+    PageProject project{{tab}, "project", "", "", {}, {}};
+    f.s->set_page_project(project);
+
+    const PageSnapshot first = f.snapshot(json::object());
+    REQUIRE(first.pieces.size() == 1);
+    // The files of the piece are in the version that the client gets, and not in the version of the document.
+    REQUIRE(first.blueprint_version != f.s->frame_snapshot()->blueprint->version);
+    const auto follow = [&](const PageSnapshot& known) {
+        auto held = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                   {"known_blueprint", first.blueprint_version},
+                                                   {"known_completed", known.completed}, {"known_tabs", known.tabs_version}});
+        REQUIRE(held.deferred);
+        Error error;
+        CHECK_FALSE(held.deferred->try_write(error));
+        return held;
+    };
+    const auto answer = [&](const CommandResult& held) {
+        f.s->publish_frame();
+        REQUIRE(held.deferred->ready());
+        PageSnapshotDecode next = page_snapshot_from_json(command_result_value(held));
+        REQUIRE_MESSAGE(next.ok(), next.why);
+        CHECK_FALSE(next.snapshot.frame);
+        CHECK(next.snapshot.frame_version == first.frame_version);
+        CHECK(next.snapshot.blueprint_version == first.blueprint_version);
+        return std::move(next.snapshot);
+    };
+    const auto command = follow(first);
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const PageSnapshot later = answer(command);
+    CHECK(later.completed > first.completed);
+
+    const auto tabs = follow(later);
+    project.tabs[0].unread = true;
+    f.s->set_page_project(project);
+    const auto marked = answer(tabs).project;
+    REQUIRE(marked);
+    CHECK(*marked == project);
 }
 
 TEST_CASE("page.snapshot sends a replacement at the same step for a source used only in bound text") {

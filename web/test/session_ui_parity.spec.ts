@@ -43,7 +43,7 @@ test.beforeEach(({}, info) => {
   if (!fs.existsSync(path.join(APP, 'app', 'report.json'))) appSideMissing(info, `needs report.json of caliper_ui_parity_app in ${APP}`);
 });
 
-test("UI piece panels draw in Caliper Web with the app's own runtime as in the app", { tag: '@nightly' }, ({ page }, info) => withSessionPage(page, async () => {
+test("UI piece panels draw in Caliper Web with the app's own runtime as in the app", { tag: '@long' }, ({ page }, info) => withSessionPage(page, async () => {
   metrics = {};
   const report = JSON.parse(fs.readFileSync(path.join(APP, 'app', 'report.json'), 'utf8')) as Json;
   const W = report.width as number, H = report.height as number;

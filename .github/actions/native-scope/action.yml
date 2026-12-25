@@ -12,7 +12,7 @@ runs:
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       run: |
-        # Manual, push and scheduled runs have no review diff. Their callers select the lane.
+        # Manual and push runs have no review diff. They run each native job.
         case "$GITHUB_EVENT_NAME" in
           pull_request|merge_group)
             # The base defines the exclusions. Isolated Python ignores modules in the checkout.

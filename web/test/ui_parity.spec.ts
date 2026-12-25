@@ -495,7 +495,7 @@ end }`;
     expect(aligned.states.drawn_step).toBe(2);
     sources[1].state = 'unavailable';
     ++panel.generation;
-    const empty = await waitGate('empty', 2, 2);
+    const empty = await waitGate('empty', 2, null);
     expect(empty.keptLastGoodFrame).toBe(false);
     expect(empty.partialFrame).toBe(false);
 
@@ -937,17 +937,21 @@ end }
         edit: boolean;
         first: UiStats | null;
       };
-      await page.addInitScript(({ id, label, editedProbeX }) => {
+      await page.addInitScript(({ id, label }) => {
         const w = window as any;
         const observed: DrawObservation = { held: false, premature: null, edit: false, first: null };
         w.__boundDrawObservation = observed;
+        let received: number | undefined;
         const observe = () => {
-          const facts = w.caliperBlueprint?.debugState().page;
+          const app = w.caliperBlueprint?.debugState();
+          const facts = app?.page;
           const stats: UiStats | undefined = facts?.uiPieces?.[id];
           if (stats?.partialFrame) observed.premature = stats;
           if (stats?.state === 'held' && stats.heldMark) {
             observed.held = true;
-            observed.edit ||= facts.states.probe_x === editedProbeX;
+            // The reply with the edit waits for this Held state.
+            received ??= app.snapshots;
+            observed.edit ||= app.snapshots > received!;
             if (stats.frames !== 0 || stats.shownStep !== null || facts.states.bound_draw_probe_x !== -1 ||
                 facts.states.bound_draw_value !== -1 || facts.states.bound_draw_total !== -1 ||
                 stats.widgets.some((widget) => widget.label === label)) {
@@ -958,7 +962,7 @@ end }
           else requestAnimationFrame(observe);
         };
         requestAnimationFrame(observe);
-      }, { id: panel, label, editedProbeX });
+      }, { id: panel, label });
 
       const fixture = uiFixture(instrument, panel, 'Sliced Luau', source, {
         probe_x: initialProbeX, bound_draw_probe_x: -1, bound_draw_value: -1, bound_draw_total: -1,
@@ -979,7 +983,7 @@ end }
       await match.dispose();
       expect(held, 'Held before the first bound frame').toBe(true);
       expect(premature).toBeNull();
-      expect(edit, 'The new snapshot moved the page state during Held').toBe(true);
+      expect(edit, 'The new snapshot came during Held').toBe(true);
       expect(first).toMatchObject({
         state: 'ready', sourcesBound: 1, sourcesReady: 1, shownStep: step, partialFrame: false, errorCard: false,
         states: { probe_x: editedProbeX, bound_draw_value: value, bound_draw_total: finiteTotal, bound_draw_probe_x: initialProbeX },

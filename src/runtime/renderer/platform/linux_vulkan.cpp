@@ -611,7 +611,7 @@ public:
         if (capture_ == WindowCapture::None) return WindowCapture::None;
         if (capture_ == WindowCapture::Failed) return std::exchange(capture_, WindowCapture::None);
         auto& read = r_->readback;
-        if (!read.serial) return WindowCapture::Pending;
+        if (!read.serial) return WindowCapture::Armed;
         try {
             if (read.serial > r_->completed &&
                 !r_->retire(r_->frames[(read.serial - 1) % r_->frames.size()], false))

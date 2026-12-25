@@ -5,6 +5,8 @@ static bool cuda_ok() {
 #define CALIPER_SKIP_NO_CUDA() CALIPER_SKIP_NO_GPU("no CUDA device")
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAStream.h>
+#include <memory>
+#include <vector>
 TEST_CASE("stream_to_tensor: cuda tensor carries the producer stream when honored; drains when not") {
     if (!cuda_ok()) CALIPER_SKIP_NO_CUDA();
     torch::Tensor t = torch::ones({4, 4},
@@ -124,3 +126,107 @@ TEST_CASE("stream_to_tensor: cuda handoff survives a concurrently-training threa
     worker.join();
     torch::cuda::synchronize();                  // leave the device quiet for other cases
 }
+
+#if CALIPER_EXPORTABLE_POOL_ATEN
+namespace {
+// Records the state of the stream at each unmap of the pool. Then it waits for the stream,
+// thus no operation can write to an unmapped block when the pool itself does not wait.
+struct UnmapRecord {
+    using Api = caliper::adapters::detail::CuVmmApi;
+    static UnmapRecord* active;
+    Api& api = const_cast<Api&>(*caliper::adapters::detail::load_cu_vmm());
+    const Api real = api;
+    const cudaStream_t stream = c10::cuda::getCurrentCUDAStream(0).stream();
+    std::vector<int> states;
+
+    UnmapRecord() {
+        active = this;
+        api.cuMemUnmap = [](unsigned long long address, size_t size) {
+            active->states.push_back(cudaStreamQuery(active->stream));
+            cudaStreamSynchronize(active->stream);
+            return active->real.cuMemUnmap(address, size);
+        };
+    }
+    ~UnmapRecord() { api = real; }
+};
+UnmapRecord* UnmapRecord::active = nullptr;
+
+at::Tensor pool_tensor(caliper::adapters::ExportablePool& pool) {
+    auto scope = pool.use();
+    return torch::ones({4096, 4096}, torch::TensorOptions().device(torch::Device(torch::kCUDA, 0)));
+}
+}  // namespace
+
+TEST_CASE("exportable pool: the release waits for the operations on its blocks") {
+    if (!cuda_ok()) CALIPER_SKIP_NO_CUDA();
+    bool tensor_lives = false, new_thread = false;
+    SUBCASE("the tensor is released before the pool") {}
+    SUBCASE("the tensor lives longer than the pool") { tensor_lives = true; }
+    SUBCASE("the release is on a thread that never used CUDA") { new_thread = true; }
+
+    auto pool = std::make_unique<caliper::adapters::ExportablePool>(0);
+    REQUIRE(pool->ok());
+    at::Tensor out = pool_tensor(*pool);
+    const at::Tensor a = torch::rand({4096, 4096}, out.options()), b = torch::rand({4096, 4096}, out.options());
+    torch::mm(a, b);
+    torch::cuda::synchronize();
+    namespace allocator = c10::cuda::CUDACachingAllocator;
+    const auto segments = allocator::snapshot().segments;
+    const auto segment = std::find_if(segments.begin(), segments.end(), [&](const auto& entry) {
+        return entry.address == reinterpret_cast<uintptr_t>(out.data_ptr());
+    });
+    REQUIRE(segment != segments.end());
+    UnmapRecord record;
+
+    // The stream waits for this flag, thus all operations are in its queue when the first one starts.
+    std::atomic<bool> start{false};
+    REQUIRE(cudaLaunchHostFunc(record.stream,
+                               [](void* flag) { static_cast<std::atomic<bool>*>(flag)->wait(false); },
+                               &start) == cudaSuccess);
+    for (int i = 0; i < 50; ++i) torch::mm_out(out, a, b);
+    const cudaError_t queued = cudaStreamQuery(record.stream);
+    start = true;
+    start.notify_one();
+    REQUIRE(queued == cudaErrorNotReady);
+
+    const auto release = [&] {
+        if (!tensor_lives) out.reset();
+        pool.reset();
+        out.reset();
+        // Only the blocks of this pool. For its other blocks Torch calls cudaFree, which waits for the device.
+        allocator::emptyCache(segment->owner_private_pool_id);
+    };
+    if (new_thread) std::thread(release).join(); else release();
+    REQUIRE(record.states.size() == 1);
+    CHECK(record.states[0] == cudaSuccess);
+}
+
+TEST_CASE("exportable pool: a tensor lives longer than its pool") {
+    if (!cuda_ok()) CALIPER_SKIP_NO_CUDA();
+    auto pool = std::make_unique<caliper::adapters::ExportablePool>(0);
+    REQUIRE(pool->ok());
+    at::Tensor out = pool_tensor(*pool);
+    torch::cuda::synchronize();
+
+    UnmapRecord record;
+    pool.reset();
+    REQUIRE(record.states.empty());
+    CHECK(out.sum().item<float>() == 4096 * 4096);
+    out.reset();
+    c10::cuda::CUDACachingAllocator::emptyCache();
+    CHECK(record.states.size() == 1);
+}
+
+TEST_CASE("exportable pool: a block stays mapped after a failed wait") {
+    if (!cuda_ok()) CALIPER_SKIP_NO_CUDA();
+    auto pool = std::make_unique<caliper::adapters::ExportablePool>(0);
+    REQUIRE(pool->ok());
+    pool_tensor(*pool);
+    torch::cuda::synchronize();
+
+    UnmapRecord record;
+    record.api.cuStreamSynchronize = [](cudaStream_t) { return static_cast<int>(cudaErrorIllegalAddress); };
+    pool.reset();
+    CHECK(record.states.empty());
+}
+#endif

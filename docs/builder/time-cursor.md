@@ -78,7 +78,7 @@ The step `window` stacks the kept steps of another source. It is the first step 
 | `start`, `stop` | Integer step numbers or references | The first and the last step, both included |
 | `steps` | Integer from 1 to 65,536, or a reference | The last N kept steps up to the cursor |
 
-`steps` excludes `start` and `stop`, and a window with both is `blueprint.bad_transform`. Without a key, the window holds every kept step. A window never holds a step after the cursor. While the cursor follows the run, a window ends at the newest step that its source shows. A window over a tensor source gives a tensor with shape (W, ...) in step order. A window binds as the columns `step` and `value`, such as `x = "loss_window.step"`.
+`steps` excludes `start` and `stop`, and a window with both is `blueprint.bad_transform`. Without a key, the window holds every kept step. A window never holds a step after the cursor. While the cursor follows the run, a window ends at the newest step that its source shows. Before the source has its first data, the window waits with it. A window over a tensor source gives a tensor with shape (W, ...) in step order. A window binds as the columns `step` and `value`, such as `x = "loss_window.step"`.
 
 ## Cursor
 

@@ -16,7 +16,7 @@ Before a first change, read the first four pages below, then the Plan and the Gl
 
 1. [System Architecture](system-architecture.md) states the properties of a clean codebase, the layers, the command path, the rules for new work and the migration state.
 2. [Code Conventions](code-conventions.md) states naming, file placement, threads, errors, limits, generated files, documentation, commits and pull requests.
-3. [Testing](testing.md) states the test suite design, the test rules, the suites, the test lanes and the local real-model gate.
+3. [Testing](testing.md) states the test suite design, the test rules, the suites, the merge run and the local real-model gate.
 4. [Development Practices](development-practices.md) states the practices of the work, the scope of a change, the method for parallel work and the response to a returned fault.
 5. [UI Principles](ui-principles.md) states the structure rules for the text, layout and behavior of the interface.
 

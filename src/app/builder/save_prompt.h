@@ -139,10 +139,10 @@ public:
     std::uint64_t document_id() const { return document_id_; }
 
     // The answer, as a press on its button. False when no question is open, a save runs, or the question has an answer.
-    // While the question waits for the workspace, only Cancel is an answer.
+    // Before the question can ask, only Cancel is an answer.
     bool answer(caliper_builder::SaveAnswer a) {
-        const bool takes = state_ == State::asking || ((state_ == State::checking || waiting_for_worker()) && a == Answer::cancel);
-        if (!takes || pending_) return false;
+        const bool waits = state_ == State::checking || waiting_for_worker();
+        if (pending_ || !(state_ == State::asking || (waits && a == Answer::cancel))) return false;
         pending_ = a;
         return true;
     }

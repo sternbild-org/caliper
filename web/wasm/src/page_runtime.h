@@ -35,7 +35,8 @@ void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint6
 bool page_runtime_submitted();
 // The page has the tabs of the project, which stay above the cover of an instrument that loads.
 bool page_runtime_has_tabs();
-// The page's facts for Module.caliperStats.page, as JSON.
+// The page's facts for Module.caliperStats.page, as JSON. They are the facts of the last submitted draw, also when a
+// newer snapshot waits for the next one.
 std::string page_runtime_stats();
 void page_runtime_stop();
 

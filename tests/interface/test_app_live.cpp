@@ -161,13 +161,13 @@ Env test_env() {
 // A producer: its hub's stream link (with its token) once it listens.
 // `stream_dir`, when not empty, is where it writes its stream file.
 std::string start_producer(Proc& p, const Env& env, const std::string& stream_dir = {},
-                           std::vector<std::string> args = {}) {
+                           std::vector<std::string> args = {}, const std::optional<std::string>& input = {}) {
     // Use the producer's default tensor dimensions, also checked in the live catalog.
     if (!stream_dir.empty()) {
         args.push_back("--stream-file");
         args.push_back(stream_dir);
     }
-    REQUIRE(p.start(env.producer, args, {}));
+    REQUIRE(p.start(env.producer, args, {}, input));
     REQUIRE_MESSAGE(p.read_until("[producer] hub "), p.text);
     REQUIRE(p.read_until("\n"));
     const size_t at = p.text.find("[producer] hub ") + std::string("[producer] hub ").size();
@@ -433,8 +433,9 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
         return entry != live.end() && entry->second["origin"].value("session", std::string()) == first_session;
     });
     REQUIRE_MESSAGE(first_session_ready, app.text);
-    // The first Home visit starts instrument.list. Hold that scan until the
-    // app cancels the queued URL on Detach.
+    // The app reads the list of instruments when the project opens. A new blueprint makes that list old, and the
+    // visit of Home then reads it again. Hold that scan until the app cancels the queued URL on Detach.
+    ok(port, token, "blueprint.new", {{"title", "Entropy"}});
     {
         std::error_code ec;
         caliper_workspace::WorkspaceLock edit(t.str("ws"), ec);
@@ -554,16 +555,17 @@ TEST_CASE("app live: a second session of the same hub is a run of its own, and i
     constexpr std::int64_t second_start = 1'000'000;
     Proc first, second;
     const std::string hub = start_producer(first, env, {}, {"--first-step", "1"});
-    const std::string link = start_producer(second, env, {}, {"--hub", hub, "--first-step", std::to_string(second_start)});
+    const std::string link =
+        start_producer(second, env, {}, {"--hub", "-", "--first-step", std::to_string(second_start)}, hub + "\n");
     const auto session = [](const Proc& p) { return "attention-" + std::to_string(p.pid); };
     // The person enters the link of the second session on the page of the sessions.
     const std::string script = "patience event;wait-file " + t.str("ready") +
                                ";press page:home;page landing;key f4;press session:link;type " + link + ";key enter";
     Proc app;
     REQUIRE(app.start(env.exe,
-                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url",
-                                                      hub + "&session=" + session(first), "--workspace", t.str("ws")}),
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), hub + "&session=" + session(first) + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();

@@ -109,7 +109,7 @@ Before a piece draws, the runtime opens a clipped, scrollable Dear ImGui child r
 
 ### Complete Frames
 
-Each live UI piece draws in a private context. Widget calls return results to the script in the same draw. The display replays complete frames, with the textures and visible overlays that belong to each frame. While the next frame is incomplete, the panel keeps the last complete frame. When data of a newer step arrives during a draw, the panel shows the complete result of that draw first, and then it draws the newer step. A change of the run discards the result. The runtime publishes linked state, hover, selection, and cursor updates when it accepts the complete result. A companion panel can read those updates on its next eligible draw.
+Each live UI piece draws in a private context. Widget calls return results to the script in the same draw. The display replays complete frames, with the textures and visible overlays that belong to each frame. While the next frame is incomplete, the panel keeps the last complete frame. When data of a newer step arrives during a draw, the panel shows the complete result of that draw first, and then it draws the newer step. This order is the same during a scrub and during a live run, thus a slow panel can show an earlier step than the scene beside it. A change of the run discards the result. The runtime publishes linked state, hover, selection, and cursor updates when it accepts the complete result. A companion panel can read those updates on its next eligible draw.
 
 ### Panel Controls
 
@@ -1142,12 +1142,12 @@ The `tests/support/gallery/` folder stores reference PNG files at `960x600` and 
 
 Four bad-data furniture fixtures under `tests/support/gallery/furniture/` cover empty, NaN, constant, and oversized data at `960x600`.
 
-The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_nightly`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The tests change the range and the camera. The peak Luau heap must stay smaller than one copy of the input tensor. The gallery manifest permits a pixel difference of at most `0.5%`.
+The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_long`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The tests change the range and the camera. The peak Luau heap must stay smaller than one copy of the input tensor. The gallery manifest permits a pixel difference of at most `0.5%`.
 
-Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and nightly suites.
+Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and long suites.
 
 ```sh
-CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|nightly)$'
+CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|long)$'
 ```
 
 ## Native and WebAssembly Builds

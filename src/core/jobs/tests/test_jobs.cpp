@@ -123,7 +123,7 @@ TEST_CASE("jobs: runs to completion, progress reported") {
     CHECK(js.progress_of(id) == doctest::Approx(1.0f));
 }
 
-TEST_CASE("jobs: worker observes cancel before completion" * doctest::test_suite("nightly")) {
+TEST_CASE("jobs: worker observes cancel before completion" * doctest::test_suite("long")) {
     struct State {
         Event ready, release;
         // The controller reads these results after the worker exits. Publish

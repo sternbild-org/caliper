@@ -16,11 +16,11 @@ runs:
         count=$(find "$RUNNER_TEMP/sccache" -type f | wc -l)
         size=$(du -sk "$RUNNER_TEMP/sccache" | cut -f1)
         echo "This job uses $((count)) objects with $((size / 1024)) MiB."
-    # Other refs can read main. Only a push or schedule there may supply objects.
+    # Other refs can read main. Only a push there may supply objects.
     # Match the restore action's v6 archive format. A test failure does not invalidate compilation.
     - if: >-
         ${{ !cancelled() && inputs.key != '' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'push' || github.event_name == 'schedule') }}
+            github.event_name == 'push' }}
       uses: actions/cache/save@v6
       with:
         path: ${{ runner.temp }}/sccache

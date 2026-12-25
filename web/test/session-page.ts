@@ -86,7 +86,8 @@ export async function pageStats(page: Page): Promise<Json> {
  */
 export async function sizeArea(page: Page, w: number, h: number): Promise<void> {
   await page.waitForFunction(() => {
-    const s = JSON.parse((globalThis as any).M.caliperStats?.page ?? '{}');
+    const stats = (globalThis as any).M.caliperStats;
+    const s = JSON.parse(stats?.page ?? '{}');
     return s.framesApplied > 0 && s.area?.[3] > 0;
   });
   const { unit, area } = await pageStats(page);
@@ -103,7 +104,7 @@ export async function sizeArea(page: Page, w: number, h: number): Promise<void> 
 
 type Draws = Record<string, { step: number; draws: number; instances: number }>;
 
-/** Read the pixels and diagnostics from the same published draw, the next one that has the target. */
+/** Read the pixels and diagnostics from the same published draw. */
 export async function capturePageFrame(
   page: Page, target: { draws: Draws } | { panel: string } | { covered: boolean }, width: number, height: number,
 ) {

@@ -32,7 +32,7 @@ import {
   CALIPER_TEST_OPEN_URL,
   CALIPER_WINDOW_SIZE,
 } from '../../sdk/js/env.gen.js';
-import { PAGE_CANVAS, pageState, settled, shownPanels, type Json } from './blueprint-mock.js';
+import { PAGE_CANVAS, pageState, readStateFromStart, saveQuestion, settled, shownPanels, type Json } from './blueprint-mock.js';
 import { inUnits } from './page-units.js';
 import { REPO, WEB } from '../../tests/support/browser/util.js';
 
@@ -92,7 +92,8 @@ function untilFiles<T>(proc: ChildProcess, log: string[], folders: string[], rea
   }).finally(() => cleanup());
 }
 
-async function startApp(root: string, env: Record<string, string> = {}, commands: Json[] = []): Promise<App> {
+/** Starts the app, and with `open` its window shows the saved instrument. */
+async function startApp(root: string, env: Record<string, string> = {}, open = false): Promise<App> {
   const data = DATA || path.join(root, 'data');
   if (!DATA) writeData(data);
   const ws = path.join(root, 'workspace');
@@ -104,7 +105,7 @@ async function startApp(root: string, env: Record<string, string> = {}, commands
     { name: 'blueprint.new', args: {} },
     { name: 'blueprint.set_text', args: { text: fixture } },
     { name: 'instrument.save', args: { id: 'run42-dashboard', overwrite: true } },
-    ...commands,
+    ...(open ? [{ name: 'instrument.open', args: { id: 'run42-dashboard' } }] : []),
   ].map((l) => JSON.stringify(l)).join('\n') + '\n';
   fs.writeFileSync(path.join(root, 'build.jsonl'), script);
   const results = path.join(root, 'results.jsonl');
@@ -138,7 +139,7 @@ async function startApp(root: string, env: Record<string, string> = {}, commands
       if (!(error instanceof SyntaxError)) throw error;
     }
   });
-  expect(blueprintUrl, log.join('')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v0\/blueprint\?token=[A-Za-z0-9_-]{22,}$/);
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/v0\/blueprint\?token=[A-Za-z0-9_-]{22,}$/.test(blueprintUrl)).toBe(true);
   const lines = fs.readFileSync(results, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   expect(lines.at(-1), JSON.stringify(lines)).toMatchObject({ done: true, failed: 0 });
   return { proc, blueprintUrl, root, log };
@@ -166,6 +167,7 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize({ width: 1440, height: 900 });
+    await readStateFromStart(page);
     await page.goto(`${app.blueprintUrl}&instrument=run42-dashboard`);
     const s = await settled(page, 3);
     expect(s.status).toBe('connected');
@@ -243,7 +245,7 @@ test('a reload of the page of Open in browser says that the access ended and how
     [CALIPER_TEST_BLUEPRINT_UI]: 'patience event; page blueprint; tab ready run42-dashboard; press page:browser',
     [CALIPER_TEST_OPEN_URL]: linkFile,
     [CALIPER_WINDOW_SIZE]: '1440x900',   // the full page bar shows Open in browser outside the Actions menu
-  }, [{ name: 'instrument.open', args: { id: 'run42-dashboard' } }]);
+  }, true);
   try {
     written();
     // No link comes after the app ends or its script stops.
@@ -289,13 +291,10 @@ test('the page saves a new instrument, and the app window asks for its name', as
     [CALIPER_TEST_OPEN_URL]: at('link'),
     [CALIPER_TEST_BLUEPRINT_UI]: ['patience event', 'setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
       ...dialog(1, 'key cmd+a', 'type Named', 'key enter'), ...dialog(2, 'key escape')].join(';'),
-  });
+  }, true);
   const file = (name: string) => untilFiles(app.proc, app.log, [root], () => fs.existsSync(at(name)) || undefined);
-  const shows = (title: string, question?: 'asking' | 'naming') => page.waitForFunction(([title, question]) => {
-    const { title: shown, page } = (window as any).caliperBlueprint.debugState();
-    return shown === title && Boolean(page.saveQuestion) === Boolean(question) &&
-      (!question || (question === 'naming' ? page.saveQuestion.naming : page.bars['save:save']));
-  }, [title, question] as const, { timeout: 0 });
+  const shows = (title: string) => page.waitForFunction((title) =>
+    (window as any).caliperBlueprint.debugState().title === title, title, { timeout: 0 });
   const press = async (item: string) => {
     const { x, y, w, h } = (await pageState(page)).page.bars[item];
     await page.mouse.click(x + w / 2, y + h / 2);
@@ -303,11 +302,12 @@ test('the page saves a new instrument, and the app window asks for its name', as
   const saveInPage = async (n: number) => {
     go(`new-${n}`);
     await shows('Untitled');
+    await saveQuestion(page);
     await press('tab:run42-dashboard');
-    await shows('Untitled', 'asking');
+    await saveQuestion(page, 'asking');
     await press('save:save');
     await file(`asks-${n}`);
-    await shows('Untitled', 'naming');
+    await saveQuestion(page, 'naming');
     expect((await pageState(page)).page.bars['save:save']).toBeUndefined();
   };
   try {
@@ -317,6 +317,7 @@ test('the page saves a new instrument, and the app window asks for its name', as
       return text.endsWith('\n') ? text.trim() : undefined;
     });
     await page.setViewportSize({ width: 1440, height: 900 });
+    await readStateFromStart(page);
     await page.goto(link);
     await settled(page, 3);
 
@@ -329,7 +330,8 @@ test('the page saves a new instrument, and the app window asks for its name', as
     // Without a name nothing is saved, and the new instrument stays open in both windows.
     await saveInPage(2);
     go('answer-2');
-    await shows('Untitled');
+    await saveQuestion(page);
+    expect((await pageState(page)).title).toBe('Untitled');
     expect((await pageState(page)).page.bars['tab:named']).toBeDefined();
   } finally {
     await stopApp(app);

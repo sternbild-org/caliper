@@ -219,11 +219,17 @@ _UPLOADS: list = []        # (private host copy, event) until the device has rea
 
 
 def _upload(t, device):
-    """Copy host tensor ``t`` to ``device`` without waiting. A blocking copy to
+    """Copy ``t`` to ``device`` without waiting. A blocking copy to
     a shared buffer waits for the whole queue (measured 408 ms behind a busy one), and a
     non-blocking one reads the host memory when the device runs it, not when
     it is queued; so the copy is made from a private host copy that is kept
-    until an event says the device has run it."""
+    until an event says the device has run it. For a stream, torch itself keeps
+    a pinned copy until the stream has read it."""
+    if _device.uses_stream(device):
+        if _device.of(t.device).host:
+            import torch
+            t = torch.empty(t.shape, dtype=t.dtype, device=_device.HOST, pin_memory=True).copy_(t)
+        return t.to(device, non_blocking=True)
     if not _device.uses_buffer(device):
         return t.to(device)
     _UPLOADS[:] = [u for u in _UPLOADS if not u[1].query()]

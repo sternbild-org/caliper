@@ -1083,7 +1083,7 @@ The reply supplies the result directly.
 | `$.panels[*].loading` | Optional | boolean | The panel awaits sources or GPU uploads. |
 | `$.panels[*].empty_state` | Optional | boolean | A required source cannot arrive. |
 | `$.panels[*].partial_frame` | Optional | boolean | Caliper refused a candidate that it could not retain safely. |
-| `$.panels[*].shown_step` | Optional | integer or null | The complete step on display, or null for static data. |
+| `$.panels[*].shown_step` | Optional | integer or null | The complete step on display, or null for static data and for a panel without a frame. |
 | `$.panels[*].missing_sources` | Required | list of string | Missing or unresolved source names encountered by this panel. |
 | `$.panels[*].empty_sources` | Required | list of string | Empty or unprimed source names encountered by this panel. |
 | `$.panels[*].nan_sources` | Required | list of string | Sources or draw calls in this panel containing NaN or infinite values. |

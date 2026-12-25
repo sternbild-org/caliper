@@ -12,15 +12,6 @@ on:
     # ready starts them on the same revision.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
-    inputs:
-      stress:
-        description: Run only the nightly TSan stress job
-        type: boolean
-  # nightly.yml calls this workflow with stress: true.
-  workflow_call:
-    inputs:
-      stress:
-        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -48,19 +39,26 @@ jobs:
       - id: decide
         uses: ./.github/actions/native-scope
 
-  # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
-  # cases from other TSan tests to reduce the longer of the two runs.
-  # The ID of a Mac job is its sanitizer and its shard, as in the name of its artifact.
+  # Each sanitizer runs on more than one Mac. The main shard has the CPU suites and the general GPU suites, and
+  # the blueprint shard has the serial blueprint_runtime suites. Run 51638784840 had both ASan parts in one job:
+  # 20 minutes of build, 15 of CPU suites and 12 of GPU suites. TSan has a third shard for the stress suites.
+  # The shards of one sanitizer build the same objects. Thus one job ID covers them, and they read the same
+  # archives of the compiler cache and of the dependency sources.
   asan-all:
     needs: scope
-    # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
-    if: &shard-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    # Report failed scope, but leave superseded runs cancelled.
+    if: &shard-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    strategy:
+      fail-fast: false  # A finding in one shard must not hide the findings of the other shard.
+      matrix:
+        shard: [main, blueprint]
     runs-on: macos-15  # Apple Silicon LibTorch and the Metal device of run 50759850291.
     env:
       SANITIZER: asan
-      SHARD: all
-      GPU_STEP: test-gpu
-      GPU_PART: all
+      SHARD: ${{ matrix.shard }}
+      # The stress shard of TSan does not run the GPU suites step. The report summary reads its step name.
+      GPU_STEP: &gpu-step ${{ matrix.shard == 'main' && 'test-gpu-other' || matrix.shard == 'blueprint' && 'test-gpu-blueprint' || 'test-stress' }}
+      GPU_PART: &gpu-part ${{ matrix.shard == 'main' && 'other' || matrix.shard }}
     steps: &sanitizer-steps
       - if: needs.scope.result != 'success'
         run: exit 1
@@ -75,6 +73,8 @@ jobs:
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: ${{ env.ARCHIVE }}  # Empty for ASan: the archive has the name of the job.
       - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
@@ -96,14 +96,16 @@ jobs:
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
-      # Save after compilation because later test failures leave valid objects.
-      - uses: ./.github/actions/save-compiler-cache
+      # Save after compilation because later test failures leave valid objects. The shards build the same
+      # objects under one key, thus one shard saves them.
+      - if: env.SHARD == 'main'
+        uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # sanitize.sh exits with the status of ctest, which is non-zero when a test fails. The check after it
       # verifies the exit status, JUnit results, and sanitizer report directory, and decides the result.
       - name: CPU suites
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (env.SHARD == 'all' || env.SHARD == 'main') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'main' }}
         run: |
           set +e
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu
@@ -115,7 +117,7 @@ jobs:
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-cpu" \
             --ctest-exit-code "$rc"
       # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). The blueprint shard
-      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan-all runs both.
+      # runs the suites with the blueprint_runtime label, and the main shard runs the other GPU suites.
       # --require-gpu fails the step if a core GPU suite of the shard skips or lacks native Metal evidence.
       - name: GPU suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD != 'stress' }}
@@ -130,7 +132,7 @@ jobs:
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-$GPU_STEP" \
             --require-gpu "$GPU_PART" \
             --ctest-exit-code "$rc"
-      # The nightly stress job repeats the suites of the threaded modules (tools/sanitize.sh, STRESS_LABELS).
+      # The stress shard repeats the suites of the threaded modules (tools/sanitize.sh, STRESS_LABELS).
       # Stop on a failed pass or report. Even a plain assertion needs review here
       # because a single ASan or macOS pass can miss failures under repetition.
       - name: Stress suites
@@ -154,7 +156,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           suites="$GPU_STEP"
-          if [ "$SHARD" = all ] || [ "$SHARD" = main ]; then suites="test-cpu $suites"; fi
+          if [ "$SHARD" = main ]; then suites="test-cpu $suites"; fi
           for suite in $suites; do
             dir="cmake-build-$SANITIZER/sanitizer-reports-$suite"
             if [ ! -d "$dir" ]; then
@@ -205,7 +207,7 @@ jobs:
   linux-asan:
     needs: scope
     # Linux runners are a separate pool, so a draft runs both Linux jobs, as in Build.
-    if: &linux-check ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
+    if: &linux-check ${{ !cancelled() && needs.scope.outputs.native != 'false' }}
     runs-on: ubuntu-24.04-arm
     env:
       SANITIZER: asan
@@ -289,39 +291,20 @@ jobs:
       SANITIZER: tsan
     steps: *linux-steps
 
-  tsan-main:
+  tsan-all:
     needs: scope
     if: *shard-check
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [main, blueprint, stress]
     runs-on: macos-15
     env:
       SANITIZER: tsan
-      SHARD: main
-      GPU_STEP: test-gpu-other
-      GPU_PART: other
-    steps: *sanitizer-steps
-
-  tsan-blueprint:
-    needs: scope
-    if: *shard-check
-    runs-on: macos-15
-    env:
-      SANITIZER: tsan
-      SHARD: blueprint
-      GPU_STEP: test-gpu-blueprint
-      GPU_PART: blueprint
-    steps: *sanitizer-steps
-
-  # The nightly lane (nightly.yml, or a manual run with stress) runs only this native job. It is not a
-  # required check.
-  tsan-stress:
-    needs: scope
-    if: inputs.stress
-    runs-on: macos-15
-    env:
-      SANITIZER: tsan
-      SHARD: stress
-      # The step name for the report summary. The GPU suites step does not run in this job.
-      GPU_STEP: test-stress
+      ARCHIVE: tsan-main  # The archives on main have this name. A new name has no objects for the first builds.
+      SHARD: ${{ matrix.shard }}
+      GPU_STEP: *gpu-step
+      GPU_PART: *gpu-part
     steps: *sanitizer-steps
 
   # The ruleset of main requires the checks asan and tsan. Each of these two jobs joins the Mac and
@@ -334,16 +317,16 @@ jobs:
     # revision end.
     name: ${{ github.event.pull_request.draft && 'asan-draft' || 'asan' }}
     needs: [scope, asan-all, linux-asan]
-    if: &required-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
+    if: &required-check ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
-      - name: Require the ASan jobs of both systems
+      - name: Require both ASan shards and the Linux job
         env:
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
-          MAC: ${{ needs.asan-all.result }}
+          MAC: ${{ needs.asan-all.result }}  # The joint result of both shards.
           LINUX: ${{ needs.linux-asan.result }}
-        # Only a positive docs-only result skips both jobs.
+        # Only a positive docs-only result skips these jobs.
         run: |
           case "$SCOPE/$NATIVE/$MAC/$LINUX" in
             success/true/success/success|success/false/skipped/skipped) ;;
@@ -352,20 +335,19 @@ jobs:
 
   tsan:
     name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
-    needs: [scope, tsan-main, tsan-blueprint, linux-tsan]
+    needs: [scope, tsan-all, linux-tsan]
     if: *required-check
     runs-on: ubuntu-latest
     steps:
-      - name: Require both TSan shards and the Linux job
+      - name: Require the TSan shards and the Linux job
         env:
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
-          MAIN: ${{ needs.tsan-main.result }}
-          BLUEPRINT: ${{ needs.tsan-blueprint.result }}
+          MAC: ${{ needs.tsan-all.result }}  # The joint result of the three shards.
           LINUX: ${{ needs.linux-tsan.result }}
-        # Only a positive docs-only result skips the three jobs.
+        # Only a positive docs-only result skips these jobs.
         run: |
-          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT/$LINUX" in
-            success/true/success/success/success|success/false/skipped/skipped/skipped) ;;
+          case "$SCOPE/$NATIVE/$MAC/$LINUX" in
+            success/true/success/success|success/false/skipped/skipped) ;;
             *) exit 1 ;;
           esac

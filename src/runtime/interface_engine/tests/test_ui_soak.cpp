@@ -584,6 +584,43 @@ end
     return source;
 }
 
+// The panel source that also reports the values of the drawn digit, bars and plot cursor, and the places of its controls.
+std::string drawn_morph_source() {
+    std::string source = probed_morph_source();
+    auto replace_once = [&](const std::string& from, const std::string& to) {
+        const auto at = source.find(from);
+        REQUIRE_MESSAGE(at != std::string::npos, from);
+        source.replace(at, from.size(), to);
+    };
+    replace_once("live_s - 4, live_s - 4, td_cur,", "live_s - 4, live_s - 4, observe_digit(td_cur),");
+    replace_once("class_bars.draw(x, y, w, h, values, opts)\n",
+                 "class_bars.draw(x, y, w, h, values, opts)\n    state.set(\"drawn_bars\", values)\n");
+    replace_once("\t\tlocal lp = canvas.local_pointer()\n",
+                 "\t\tlocal lp = canvas.local_pointer()\n"
+                 "\t\tlocal rail_sx, rail_sy = canvas.to_screen(rail_x0, rail_y + rail_h / 2)\n"
+                 "\t\tstate.set(\"rail_x0\", rail_sx)\n"
+                 "\t\tstate.set(\"rail_x1\", (canvas.to_screen(rail_x0 + rail_w, 0)))\n"
+                 "\t\tstate.set(\"rail_y\", rail_sy)\n");
+    replace_once("plot.drag_line_x(1, cur_alpha,", "observe_cursor(1, cur_alpha,");
+    source.insert(source.find("\n") + 1, R"(
+local function observe_digit(image: TensorData): TensorData
+    state.set("drawn_digit", image.values)
+    return image
+end
+local function observe_cursor(id: number, x: number, opts: any): (number, boolean)
+    local next_x, dragged = plot.drag_line_x(id, x, opts)
+    -- Without `delayed`, a drag moves the drawn line in the same frame.
+    state.set("drawn_cursor", if opts.delayed then x else next_x)
+    local x0, y = plot.plot_to_pixels(0, 0.25)
+    state.set("plot_x0", x0)
+    state.set("plot_x1", (plot.plot_to_pixels(1, 0.25)))
+    state.set("plot_y", y)
+    return next_x, dragged
+end
+)");
+    return source;
+}
+
 struct MorphRun {
     HeadlessImGui ui;
     caliper_ui::UiPanelHost host;
@@ -933,6 +970,77 @@ TEST_CASE("Morph keeps the last scored block and bars while a new alpha waits, a
     run.reply(second_request, 100, -1);
     run.frame();
     CHECK(run.in.states.value("test_scored_alpha", -1.0) == doctest::Approx(0.31));
+}
+
+TEST_CASE("Morph draws the blend of its cursor in the first frame of a new alpha or digit and keeps the old bars") {
+    MorphRun run(drawn_morph_source());
+    ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+    run.settle(100);
+
+    // The largest difference between the drawn digit and the blend of the two bank digits at one alpha.
+    const auto digit_error = [&](double alpha) {
+        const auto& bank = run.in.tensors.at("bank").values;
+        const auto drawn = run.in.states.at("drawn_digit").get<std::vector<double>>();
+        REQUIRE(drawn.size() == 784);
+        const int slot_a = run.in.states.at("digit_a").get<int>(), slot_b = run.in.states.at("digit_b").get<int>();
+        const auto bank_pixel = [&](int slot, int y, int x) {
+            return bank[static_cast<std::size_t>((slot / 8 * 28 + y) * 224 + slot % 8 * 28 + x)];
+        };
+        double error = 0.0;
+        for (int y = 0; y < 28; ++y)
+            for (int x = 0; x < 28; ++x) {
+                const double blend = (1.0 - alpha) * bank_pixel(slot_a, y, x) + alpha * bank_pixel(slot_b, y, x);
+                error = std::max(error, std::fabs(drawn[static_cast<std::size_t>(y * 28 + x)] - blend));
+            }
+        return error;
+    };
+    const auto cursor = [&] { return run.in.states.at("drawn_cursor").get<double>(); };
+    const auto scored = run.in.states.at("drawn_bars");
+    // No request gets a reply here, thus each frame must keep the bars of the last score.
+    const auto frame = [&](const char* step) {
+        INFO("step: ", std::string(step));
+        run.frame();
+        CAPTURE(cursor());
+        CAPTURE(run.in.states.at("morph_alpha").get<double>());
+        CHECK(digit_error(cursor()) < 1e-6);
+        CHECK(run.in.states.at("drawn_bars") == scored);
+    };
+
+    CHECK(digit_error(0.48) < 1e-6);
+    run.in.states["morph_alpha"] = 0.30;
+    frame("new alpha");
+    CHECK(cursor() == doctest::Approx(0.30));
+    CHECK(digit_error(0.48) > 0.01);
+
+    auto& io = ImGui::GetIO();
+    const auto move_to = [&](const std::string& control, double alpha) {
+        const float x0 = run.in.states.at(control + "_x0").get<float>(), x1 = run.in.states.at(control + "_x1").get<float>();
+        io.AddMousePosEvent(x0 + static_cast<float>(alpha) * (x1 - x0), run.in.states.at(control + "_y").get<float>());
+    };
+    // The rail, a click in the plot and a drag of the plot cursor each give a new alpha.
+    const auto gesture = [&](const std::string& control, double from, double to) {
+        CAPTURE(control);
+        CAPTURE(from);
+        move_to(control, from);
+        frame("pointer");
+        io.AddMouseButtonEvent(0, true);
+        frame("press");
+        for (int i = 1; i <= 4; ++i) {
+            move_to(control, from + (to - from) * i / 4);
+            frame("move");
+        }
+        io.AddMouseButtonEvent(0, false);
+        frame("release");
+        frame("next");
+        CHECK(cursor() == doctest::Approx(to).epsilon(0.01));
+    };
+    gesture("rail", 0.40, 0.78);
+    gesture("plot", 0.20, 0.20);
+    gesture("plot", 0.20, 0.60);
+
+    run.in.states["digit_b"] = 73;
+    frame("new digit");
+    frame("after the new digit");
 }
 
 TEST_CASE("Morph refuses a reply whose echoed input differs by less than the old tolerance") {
@@ -1289,54 +1397,6 @@ TEST_CASE("Morph keeps identical layout rectangles before and after scan with no
     }
 }
 
-TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the window that evaluates") {
-    HeadlessImGui ui;
-    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
-    for (const std::string name : {"digit_occlusion", "mnist_probe_scores", "spatial_robustness", "morph_boundary_stage"}) {
-        CAPTURE(name);
-        const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" /
-                            (name == "digit_occlusion" ? "mnist_transform_probe" : name);
-        const auto version = std::filesystem::directory_iterator(folder)->path();
-        const std::string src = read_file_text(version / "ui.luau");
-        caliper_ui::UiFrameInput in = make_exemplar_input(name);
-        const auto draw = [&](caliper_ui::UiPanelHost& host) {
-            ++in.frame;
-            ui.new_frame();
-            ImGui::SetNextWindowSize(ImVec2(800.0f, 640.0f));
-            ImGui::Begin("Results");
-            auto out = host.draw(ImVec2(8.0f, 8.0f), ImVec2(768.0f, 608.0f), in, look);
-            ImGui::End();
-            ui.end_frame();
-            REQUIRE_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
-            return out;
-        };
-        caliper_ui::UiPanelHost app, page;
-        app.set_piece("app_" + name, "sha256:app_" + name, src);
-        page.set_piece("page_" + name, "sha256:page_" + name, src);
-        // The app window completes its scan. The page then starts with the states of the session.
-        const auto complete = [&] {
-            if (name == "digit_occlusion") return in.states.contains("completed") && in.states["completed"] == 23 * 23;
-            if (name == "mnist_probe_scores") return in.states.contains("sr_scan_digits") && in.states["sr_scan_digits"] == 512;
-            if (name == "spatial_robustness") return in.states.contains("sr_land_done") && in.states["sr_land_done"] == 13;
-            return in.frame == 200;
-        };
-        while (!complete()) {
-            REQUIRE(in.frame < 2000);
-            service_synthetic_eval(draw(app), in);
-        }
-        in.can_evaluate = false;
-        for (int i = 0; i < 5; ++i) {
-            const auto out = draw(page);
-            CHECK(out.commands.empty());
-            for (const auto& write : out.state_writes) {
-                CAPTURE(write.id);
-                REQUIRE(in.states.contains(write.id));
-                CHECK(in.states.at(write.id) == write.value);
-            }
-        }
-    }
-}
-
 TEST_CASE("ui_piece: a stored result goes when another run is on screen, and a new attachment to its own run keeps it") {
     struct Piece {
         std::string name, folder;
@@ -1444,7 +1504,55 @@ TEST_CASE("ui_piece: a stored result goes when another run is on screen, and a n
     }
 }
 
-TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusals and flat post-GC heap" * doctest::test_suite("nightly")) {
+TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the window that evaluates") {
+    HeadlessImGui ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    for (const std::string name : {"digit_occlusion", "mnist_probe_scores", "spatial_robustness", "morph_boundary_stage"}) {
+        CAPTURE(name);
+        const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" /
+                            (name == "digit_occlusion" ? "mnist_transform_probe" : name);
+        const auto version = std::filesystem::directory_iterator(folder)->path();
+        const std::string src = read_file_text(version / "ui.luau");
+        caliper_ui::UiFrameInput in = make_exemplar_input(name);
+        const auto draw = [&](caliper_ui::UiPanelHost& host) {
+            ++in.frame;
+            ui.new_frame();
+            ImGui::SetNextWindowSize(ImVec2(800.0f, 640.0f));
+            ImGui::Begin("Results");
+            auto out = host.draw(ImVec2(8.0f, 8.0f), ImVec2(768.0f, 608.0f), in, look);
+            ImGui::End();
+            ui.end_frame();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
+            return out;
+        };
+        caliper_ui::UiPanelHost app, page;
+        app.set_piece("app_" + name, "sha256:app_" + name, src);
+        page.set_piece("page_" + name, "sha256:page_" + name, src);
+        // The app window completes its scan. The page then starts with the states of the session.
+        const auto complete = [&] {
+            if (name == "digit_occlusion") return in.states.contains("completed") && in.states["completed"] == 23 * 23;
+            if (name == "mnist_probe_scores") return in.states.contains("sr_scan_digits") && in.states["sr_scan_digits"] == 512;
+            if (name == "spatial_robustness") return in.states.contains("sr_land_done") && in.states["sr_land_done"] == 13;
+            return in.frame == 200;
+        };
+        while (!complete()) {
+            REQUIRE(in.frame < 2000);
+            service_synthetic_eval(draw(app), in);
+        }
+        in.can_evaluate = false;
+        for (int i = 0; i < 5; ++i) {
+            const auto out = draw(page);
+            CHECK(out.commands.empty());
+            for (const auto& write : out.state_writes) {
+                CAPTURE(write.id);
+                REQUIRE(in.states.contains(write.id));
+                CHECK(in.states.at(write.id) == write.value);
+            }
+        }
+    }
+}
+
+TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusals and flat post-GC heap" * doctest::test_suite("long")) {
     const std::filesystem::path root(CALIPER_TEST_SOURCE_ROOT);
     const std::vector<std::string> exemplars = {
         "conv_layer_maps",

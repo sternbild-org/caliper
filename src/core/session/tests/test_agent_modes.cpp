@@ -28,6 +28,63 @@ TEST_CASE("Accept edits: an edit applies at once, journaled with its mode, and t
     CHECK(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.needs_approval");
 }
 
+// The steps of the person and of the agent stay in the order of their arrival. A command without a step, which a window
+// or a piece can send at any time, stands between nothing.
+TEST_CASE("the undo step of an agent turn ends at a step of the person, an undo or a redo, and at no other command") {
+    Fixture f("modes-turn-step");
+    ok(*f.s, "state.create", {{"id", "result"}, {"type", "text"}});
+    REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, AgentMode::accept_edits).ok());
+    const auto open = std::make_shared<std::atomic<bool>>(true);
+    const auto edit = [&](const std::string& title) {
+        CommandInvocation inv;
+        inv.name = "panel.patch";
+        inv.args = retitle(title);
+        inv.origin = CommandOrigin::mcp;
+        inv.agent_turn = "connection/turn";
+        inv.turn_open = open;
+        return f.s->follow_job(f.s->invoke(std::move(inv)));
+    };
+    const auto steps = [&] {
+        const json undo = ok(*f.s, "history.list").at("undo");
+        json list = json::array();
+        for (const json& step : undo) list.push_back({step["origin"], step["count"]});
+        return list;
+    };
+    const auto before = steps();
+    REQUIRE(edit("First").ok);
+    json added = json::array({{"mcp", 2}});  // newest first
+
+    SUBCASE("a state that a piece writes") { ok(*f.s, "state.set", {{"id", "result"}, {"value", "a scan"}}); }
+    SUBCASE("a read of the window") { ok(*f.s, "piece.list"); }
+    SUBCASE("an edit of the person that the session refuses") {
+        err(*f.s, "panel.patch", {{"id", "gone"}, {"patch", {{"title", "Mine"}}}});
+    }
+    SUBCASE("an edit of the person") {
+        ok(*f.s, "panel.patch", {{"id", "loss"}, {"patch", {{"title", "Mine"}}}});
+        added = json::array({{"mcp", 1}, {"ui", 1}, {"mcp", 1}});
+    }
+    SUBCASE("an undo") {
+        ok(*f.s, "history.undo");
+        added = json::array({{"mcp", 1}});
+    }
+    SUBCASE("a redo") {
+        ok(*f.s, "history.undo");
+        ok(*f.s, "history.redo");
+        added = json::array({{"mcp", 1}, {"mcp", 1}});
+    }
+    SUBCASE("the answer of the person to the card of the next edit") {
+        REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, AgentMode::ask).ok());
+        const CommandResult asked = edit("Second");
+        REQUIRE(asked.error.code == "command.needs_approval");
+        ok(*f.s, "approval.decide", {{"approval", asked.approval}, {"decision", "approve"}});
+        f.s->queue().drain();
+    }
+    if (f.title() != "Second") REQUIRE(edit("Second").ok);
+    CHECK(f.title() == "Second");
+    added.insert(added.end(), before.begin(), before.end());
+    CHECK(steps() == added);
+}
+
 TEST_CASE("Read only: reads and proposals run, every change is refused with a plain message") {
     Fixture f("modes-read-only");
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::read_only).ok());

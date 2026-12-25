@@ -1320,7 +1320,7 @@ result = '''
           "loading": {"type": "boolean", "description": "The panel awaits sources or GPU uploads."},
           "empty_state": {"type": "boolean", "description": "A required source cannot arrive."},
           "partial_frame": {"type": "boolean", "description": "Caliper refused a candidate that it could not retain safely."},
-          "shown_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The complete step on display, or null for static data."},
+          "shown_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The complete step on display, or null for static data and for a panel without a frame."},
           "missing_sources": {"type": "array", "items": {"type": "string"}, "description": "Missing or unresolved source names encountered by this panel."},
           "empty_sources": {"type": "array", "items": {"type": "string"}, "description": "Empty or unprimed source names encountered by this panel."},
           "nan_sources": {"type": "array", "items": {"type": "string"}, "description": "Sources or draw calls in this panel containing NaN or infinite values."},

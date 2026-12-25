@@ -1163,8 +1163,7 @@ TEST_CASE("blueprint page: a tab press of the browser asks as the app window doe
         inv.client = "browser";
         inv.connection = "browser-session";
         auto reply = session.queue().submit(std::move(inv));
-        app.frame();
-        return reply.get();
+        return fixture.answer(reply);
     };
     const auto press = [&](const char* id) { return send("app.open_tab", {{"id", id}}); };
     const auto decide = [&](const std::string& question, const char* decision) {

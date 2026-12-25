@@ -70,7 +70,7 @@ async function waitForDashboardDraws(page: Page, ids: { id: string; step: number
   }, { ids, uncovered });
 }
 
-test("the MNIST dashboard draws in Caliper Web with the app's own runtime as in the app", { tag: '@nightly' }, ({ page }, info) => withSessionPage(page, async () => {
+test("the MNIST dashboard draws in Caliper Web with the app's own runtime as in the app", { tag: '@long' }, ({ page }, info) => withSessionPage(page, async () => {
   metrics = {};
   const report = JSON.parse(fs.readFileSync(path.join(APP, 'app', 'report.json'), 'utf8')) as Json;
   const appPx = new Uint8Array(fs.readFileSync(path.join(APP, 'app', 'dashboard.rgba')));
@@ -149,7 +149,7 @@ test("the MNIST dashboard draws in Caliper Web with the app's own runtime as in 
   expect(s.failed, 'every region within its rule').toEqual([]);
 }));
 
-test("the MNIST dashboard shows a paused run in Caliper Web as in the app", { tag: '@nightly' }, ({ page }, info) => withSessionPage(page, async () => {
+test("the MNIST dashboard shows a paused run in Caliper Web as in the app", { tag: '@long' }, ({ page }, info) => withSessionPage(page, async () => {
   metrics = {};
   metricsName = 'session-page-paused';
   const report = JSON.parse(fs.readFileSync(path.join(APP, 'app', 'report.json'), 'utf8')) as Json;

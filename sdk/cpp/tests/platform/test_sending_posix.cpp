@@ -1515,7 +1515,7 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
     so.port = 0;
     sess.serve(so);
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
 
     const std::array<float, 4> pixels{1, 2, 3, 4};
     caliper::ShowOptions picture;

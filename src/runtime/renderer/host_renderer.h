@@ -206,7 +206,8 @@ public:
     // the provider after ImGui::Render, on the frame that it copies. A null
     // result selects the full window.
     using PageDraw = std::function<ImDrawData*()>;
-    enum class WindowCapture { None, Pending, Ready, Failed };
+    // Armed: no frame has drawn the request yet. Pending: a frame drew it, and the GPU still copies it.
+    enum class WindowCapture { None, Armed, Pending, Ready, Failed };
     virtual bool window_capture_supported() const { return false; }
     virtual bool window_capture_request(PageDraw = {}) { return false; }
     virtual WindowCapture window_capture_poll(std::vector<uint8_t>* /*rgba*/, int* /*w*/,

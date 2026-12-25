@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include "runtime/ui/control_press.h"
+#include "runtime/ui/save_question.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/window_bars.h"
@@ -388,4 +389,24 @@ TEST_CASE("status bar: each item shows whole or not at all, and the items go in 
         CHECK(end <= width);
     }
     CHECK(gone == order.size());
+}
+
+TEST_CASE("save question: a button gets its place when the modal shows, and it keeps that place") {
+    BarsUi ui;
+    caliper_builder::SaveQuestion question;
+    question.id = "1";
+    question.name = "Class Separation";
+    question.state = caliper_builder::SaveQuestion::State::asking;
+    const auto draw = [&] { return draw_save_question(question, &ui.items); };
+    // Dear ImGui measures a new modal in a hidden frame, and it centers the modal after that.
+    ui.frame(draw);
+    CHECK(ui.items.empty());
+    ui.frame(draw);
+    REQUIRE(ui.drawn("save:save"));
+    CHECK(ui.drawn("save:cancel"));
+    CHECK(ui.drawn("save:dont-save"));
+    const ImRect first = ui.items.at("save:save");
+    ui.frame(draw);
+    CHECK(ui.items.at("save:save").Min.x == first.Min.x);
+    CHECK(ui.items.at("save:save").Min.y == first.Min.y);
 }

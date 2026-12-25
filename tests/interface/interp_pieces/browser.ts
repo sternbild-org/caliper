@@ -53,7 +53,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
   // Playwright uses zero for a wait that ends on publication.
   expect = expect.configure({ timeout: 0 });
   for (const variant of ['', 'density', 'density_narrow', 'narrow_cells', 'connected_cells', 'exposure', 'sparse_graph']) test(
-    `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@nightly' }, async ({ page }, info) => {
+    `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@long' }, async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
     const fixture = path.join(process.env.CALIPER_INTERP_PIECES_OUT ?? path.join(REPO, 'cmake-build-release/tests/interp_pieces/out'), variant);
     const wasm = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk/python/caliper/_web');

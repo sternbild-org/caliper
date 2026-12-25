@@ -110,6 +110,9 @@ public:
     void reply_capture(uint64_t ticket, uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
         if (server_) server_->reply_capture(ticket, w, h, std::move(rgba));
     }
+    void return_capture(uint64_t ticket) {
+        if (server_) server_->return_capture(ticket);
+    }
     void reply_audio(uint64_t ticket, caliper_api::AudioClip clip) {
         if (server_) server_->reply_audio(ticket, std::move(clip));
     }

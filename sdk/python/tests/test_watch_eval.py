@@ -1555,26 +1555,26 @@ def test_a_training_loop_answers_a_scores_request_before_its_next_update(eval_en
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
     turns = queue.SimpleQueue()                             # one item lets the loop make one update, None ends it
     updated = queue.SimpleQueue()                           # the step of each complete update
-    expected = {}                                           # step -> the scores of the weights before its update
+    expected = {}                                           # step -> the scores of the weights after this number of updates
     x, target = torch.rand(1, 4), torch.tensor([2])
 
     def loop():
         step = 0
         while turns.get():
-            step += 1
             with torch.no_grad():
                 expected[step] = torch.log_softmax(model.head(x), 1)
             optimizer.zero_grad(set_to_none=True)
             F.cross_entropy(model(x), target).backward()
             optimizer.step()
+            step += 1
             updated.put(step)
 
     async def go():
         async with Viewer(caliper._server, EVAL_CAPS) as v:
             turns.put(True)
             await v.state(lambda m: m.run["state"] == "running")
-            for tag, step in ((1, 2), (2, 3)):
-                assert await asyncio.to_thread(updated.get) == step - 1
+            for tag, step in ((1, 1), (2, 2)):
+                assert await asyncio.to_thread(updated.get) == step
                 request = _scores_request(x, reply="scores", tag=tag)
                 await v.send(w.Control(40 + tag, "interpret", interpretation=request))
                 # The run has the request before it begins the next step.
@@ -1591,7 +1591,7 @@ def test_a_training_loop_answers_a_scores_request_before_its_next_update(eval_en
     thread.start()
     try:
         run(go())
-        assert not torch.allclose(expected[2], expected[3], atol=1e-3)
+        assert not torch.allclose(expected[1], expected[2], atol=1e-3)
     finally:
         turns.put(None)
         thread.join()

@@ -1078,6 +1078,8 @@ def test_a_producer_module_of_another_abi_is_refused_with_both_versions(monkeypa
 
 def _held(monkeypatch, step):
     """The programs of a run that holds at ``step``, with a framework that is done."""
+    from types import SimpleNamespace
+
     adapter = SimpleNamespace(framework_fence=lambda: None, recording=lambda: False)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     monkeypatch.setattr(P, "_publish_output", lambda p, outs: None)

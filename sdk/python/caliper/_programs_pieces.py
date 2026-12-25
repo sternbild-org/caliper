@@ -476,9 +476,12 @@ def _relay_frame(p: _Program, op: str = "set") -> bytes:
 
 
 def _backlog(ctl, ln) -> int:
-    """The bytes of the control frames queued for viewer ``ln`` and of the frames posted for it that
-    the server's thread has not queued yet."""
-    return getattr(ln, "backlog", lambda: 0)() + getattr(ctl, "unsent", lambda _ln: 0)(ln)
+    """The bytes of the frames posted for viewer ``ln`` that the server's thread has not queued yet, and
+    of the control frames queued for it. The posts are read first: a frame only moves from the posts to
+    the queue, so one that moves between the two reads counts twice, and the next part waits. In the
+    other order it counts in neither, and the next part would go out early and overflow the queue."""
+    posted = getattr(ctl, "unsent", lambda _ln: 0)(ln)
+    return posted + getattr(ln, "backlog", lambda: 0)()
 
 
 def _relay_to(p: _Program, ctl, links) -> None:

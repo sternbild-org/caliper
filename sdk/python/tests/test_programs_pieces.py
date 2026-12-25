@@ -970,7 +970,8 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
 
 class _Reader(threading.Thread):
     """A viewer with ``resources`` on a thread of its own: it keeps the program and step of each
-    RESOURCE and the close code of a connection that the server closed."""
+    RESOURCE and how its connection ended. The code alone does not name the cause, because the
+    sender uses one code for more than one cause, thus the text also has the reason of the sender."""
 
     def __init__(self, url):
         super().__init__(daemon=True)
@@ -1001,7 +1002,7 @@ class _Reader(threading.Thread):
     def wait_for(self, condition):
         with self.progress:
             self.progress.wait_for(lambda: self.done or condition())
-            assert not self.done, f"resource stream ended with {self.closed}"
+            assert not self.done, f"resource stream ended: {self.closed}"
 
     async def _read(self):
         from websockets.asyncio.client import connect
@@ -1028,7 +1029,7 @@ class _Reader(threading.Thread):
                     with self.progress:
                         self.progress.notify_all()
         except ConnectionClosed as e:
-            self.closed = e.rcvd.code if e.rcvd is not None else -1
+            self.closed = str(e)
 
 
 def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watching, monkeypatch):
@@ -1052,6 +1053,56 @@ def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watchin
         assert reader.wholes[1][3] == hashlib.sha256(data).hexdigest()
         assert len(reader.got) == 10 and reader.parts.dropped == reader.parts.discarded == 0
     finally:
+        reader.stop()
+
+
+def test_a_part_that_moves_into_the_queue_during_the_backlog_read_holds_the_next_part(server, watching, monkeypatch):
+    """The sender's thread moves a posted part into the viewer's queue between the two reads of the
+    backlog. The part still counts, thus the next part waits. Two parts at once can pass the byte limit
+    of the queue, and the sender then closes the viewer."""
+    reader = _Reader(server.stream_url)
+    reader.start()
+    move, moved = threading.Event(), threading.Event()
+    try:
+        reader.wait_for(lambda: reader.ready)
+        ctl, = [c for c in P._controls_ports() if c.server is server]
+        link, = P._resource_links(ctl)
+        parts = [_resource_frame("points", bytes(64 << 10), "moving", 32, step) for step in (1, 2)]
+        monkeypatch.setattr(P, "_OUTBOX", {})
+        # Room for one part and a half: the state frames of the attachment fit beside a part, a second part does not.
+        monkeypatch.setattr(P, "RESOURCE_BACKLOG_BYTES", len(parts[0]) * 3 // 2)
+        send, count = ctl._send, ctl._count
+
+        def held_send(ln, frame):
+            if frame is parts[0]:
+                move.wait()
+            return send(ln, frame)
+
+        def seen_count(ln, cap, n):
+            count(ln, cap, n)
+            if ln is link and n == -len(parts[0]):
+                moved.set()
+        monkeypatch.setattr(ctl, "_send", held_send)
+        monkeypatch.setattr(ctl, "_count", seen_count)
+        p = _piece_program("moving", ["points"], monkeypatch)
+        assert P._offer(p, ctl, link, parts)             # the first part is posted, the second waits
+
+        def then_move(read):
+            def first_read(*a):
+                value = read(*a)
+                move.set()
+                moved.wait()
+                return value
+            return first_read
+        with monkeypatch.context() as reads:
+            reads.setattr(link, "backlog", then_move(link.backlog))
+            reads.setattr(ctl, "unsent", then_move(ctl.unsent))
+            P._pump()
+        assert id(link) in P._OUTBOX
+        reader.wait_for(lambda: P._pump() is None and len(reader.got) == 2)
+        assert reader.got == [("moving", 1), ("moving", 2)]
+    finally:
+        move.set()
         reader.stop()
 
 

@@ -1,7 +1,8 @@
 // The bars of the page, against the facts of the app window that the snapshot gives.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  ORIGIN, TOKEN, blueprintPanel, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, type Json, type MockApp,
+  ORIGIN, TOKEN, blueprintPanel, f64, mockApp, openBlueprint, pageState, panelData, saveQuestion, snapshot, tensorSlot,
+  type Json, type MockApp,
 } from './blueprint-mock.js';
 import { shotPath } from '../../tests/support/browser/util.js';
 
@@ -33,6 +34,30 @@ async function drawn(page: Page, version: string) {
   return pageState(page);
 }
 
+/** Stops the draws of the page. Returns the function that starts them again. */
+async function holdDraws(page: Page) {
+  await page.evaluate(() => {
+    const draw = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (next) => held.push(next);
+    Object.assign(window, { heldDraws: () => held.length, drawAgain: () => {
+      window.requestAnimationFrame = draw;
+      for (const next of held) draw(next);
+    } });
+  });
+  // The draw that the browser already had runs first, and it asks for the next one.
+  await expect.poll(() => page.evaluate(() => (window as any).heldDraws())).toBe(1);
+  return () => page.evaluate(() => (window as any).drawAgain());
+}
+
+/** The state of the page after the snapshot of the read on its way arrived, while the draws are stopped. */
+async function undrawnState(page: Page, answer: () => void) {
+  const { snapshots } = await pageState(page);
+  answer();
+  await expect.poll(async () => (await pageState(page)).snapshots).toBe(snapshots! + 1);
+  return pageState(page);
+}
+
 test.describe('Page Bars', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
 
@@ -55,6 +80,8 @@ test.describe('Page Bars', () => {
     expect(bars['tab:' + instrument].y).toBeLessThan(bars['tab:' + instrument].h);
     await page.screenshot({ path: shotPath(info, 'bars-person') });
 
+    // The software renderer can leave a second page without an adapter while the first page draws, thus one page is open.
+    await page.close();
     const pinned = await context.newPage();
     await mockApp(pinned, { snapshots: { [instrument]: snapshot(instrument, blueprint, { frame: running }) }, requests: [] });
     await openBlueprint(pinned, instrument);
@@ -312,13 +339,11 @@ test.describe('Page Bars', () => {
       const { x, y, w, h } = (await bars())[name];
       await page.mouse.click(x + w / 2, y + h / 2);
     };
-    const shown = (name: string, there = true) => page.waitForFunction(([item, wanted]) =>
-      Boolean((window as any).caliperBlueprint.debugState().page.bars[item as string]) === wanted, [name, there] as const, { timeout: 0 });
     const open = ['app.open_tab', { id: other }];
     const decide = (decision: string) => ['app.decide_save', { question: '7', decision }];
 
     await click(`tab:${other}`);
-    await shown('save:save');
+    await saveQuestion(page, 'asking');
     await page.screenshot({ path: shotPath(info, 'save-question') });
 
     // The buttons are dim while the answer is on its way, thus a second press sends nothing.
@@ -329,27 +354,126 @@ test.describe('Page Bars', () => {
     await click('save:dont-save');
     await page.keyboard.press('Enter');
     release();
-    await shown('save:cancel', false);
+    await saveQuestion(page);
     expect(presses()).toEqual([open, decide('cancel')]);
 
     // Escape cancels and Enter saves, as in the app window.
     await click(`tab:${other}`);
-    await shown('save:save');
+    await saveQuestion(page, 'asking');
     await page.keyboard.press('Escape');
-    await shown('save:save', false);
+    await saveQuestion(page);
     await click(`tab:${other}`);
-    await shown('save:save');
+    await saveQuestion(page, 'asking');
     await page.keyboard.press('Enter');
     await expect.poll(presses).toEqual([open, decide('cancel'), open, decide('cancel'), open, decide('save')]);
 
     // The app window asks for the name, thus the page has no button until the question ends.
-    await shown('save:save', false);
+    await saveQuestion(page, 'naming');
+    expect((await bars())['save:save']).toBeUndefined();
     await page.screenshot({ path: shotPath(info, 'save-question-name') });
     await click(`tab:${other}`);
     ask();
-    await expect.poll(async () => (await pageState(page)).page.saveQuestion).toBe(null);
+    await saveQuestion(page);
     expect(presses().length).toBe(6);
     await click(`tab:${other}`);
     await expect.poll(() => presses().length).toBe(7);
+  });
+
+  test('the question takes an answer when its snapshot comes before the answer of the tab press', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let completed = 0;
+    let release = () => {};
+    const hold = new Promise<void>((next) => { release = next; });
+    // The app publishes nothing after the question, thus the page gets no other snapshot.
+    const quiet = new Promise<void>(() => {});
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': async (args) => {
+      if (args.known_completed === 1) await quiet;
+      const answer = snapshot(instrument, blueprint, { ...project, tabs, tabs_version: `t${completed}`, frame: running,
+        ...(completed && { save: { id: '7', name: 'Class Separation', state: 'asking' }, tabs_busy: true }) });
+      answer.result.completed = completed;
+      return answer;
+    } }, command: async (name) => {
+      if (name === 'app.open_tab') {
+        ++completed;
+        await hold;
+      }
+      return { body: { id: 'api-2', ok: true, result: {} }, headers: { 'X-Caliper-Completed': String(completed) } };
+    } };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    const click = async (name: string) => {
+      const { x, y, w, h } = (await pageState(page)).page.bars[name];
+      await page.mouse.click(x + w / 2, y + h / 2);
+    };
+
+    await drawn(page, 'f1');
+    await click(`tab:${other}`);
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.saveQuestion);
+    expect((await pageState(page)).page.saveQuestion.asking).toBe(false);
+    release();
+    await saveQuestion(page, 'asking');
+    const decided = page.waitForRequest((request) => request.url().endsWith('/app.decide_save'));
+    await click('save:cancel');
+    expect((await decided).postDataJSON()).toEqual({ question: '7', decision: 'cancel' });
+  });
+
+  test('the page state has the question and the buttons of the same draw', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let completed = 0;
+    let state = 'asking';
+    let answer = () => {};
+    const named = new Promise<void>((next) => { answer = next; });
+    const quiet = new Promise<void>(() => {});
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': async (args) => {
+      if (args.known_completed === 1) await named;
+      if (args.known_completed === 2) await quiet;
+      const shown = snapshot(instrument, blueprint, { ...project, tabs, tabs_version: `t${completed}`, frame: running,
+        ...(completed && { save: { id: '7', name: 'Class Separation', state }, tabs_busy: true }) });
+      shown.result.completed = completed;
+      return shown;
+    } }, command: async () => ({ body: { id: 'api-2', ok: true, result: {} }, headers: { 'X-Caliper-Completed': String(++completed) } }) };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    const tab = (await drawn(page, 'f1')).page.bars[`tab:${other}`];
+    await page.mouse.click(tab.x + tab.w / 2, tab.y + tab.h / 2);
+    await saveQuestion(page, 'asking');
+
+    await expect.poll(() => mock.requests.some((r) => r.name === 'page.snapshot' && r.args.known_completed === 1)).toBe(true);
+    const draw = await holdDraws(page);
+    [completed, state] = [2, 'naming'];
+    const before = await undrawnState(page, answer);
+    expect(before.page.saveQuestion).toMatchObject({ asking: true, naming: false });
+    expect(before.page.bars['save:save']).toBeDefined();
+
+    await draw();
+    await saveQuestion(page, 'naming');
+    expect((await pageState(page)).page.bars['save:save']).toBeUndefined();
+  });
+
+  test('the page state has the instrument of the last draw until the next draw', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let shown = instrument;
+    let answer = () => {};
+    const opened = new Promise<void>((next) => { answer = next; });
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': async (args) => {
+      if (args.known_frame) await opened;
+      return snapshot(shown, blueprint, { ...project, tabs, frame: running });
+    } } };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    await drawn(page, 'f1');
+    await expect.poll(() => mock.requests.some((r) => r.name === 'page.snapshot' && r.args.known_frame)).toBe(true);
+
+    const draw = await holdDraws(page);
+    shown = other;
+    const before = await undrawnState(page, answer);
+    expect(before.instrument).toBe(other);
+    expect(before.page).toMatchObject({ instrument, covered: false });
+
+    await draw();
+    await expect.poll(async () => (await pageState(page)).page).toMatchObject({ instrument: other, covered: false });
   });
 });

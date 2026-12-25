@@ -7,6 +7,10 @@
 #include <memory>
 #include <string>
 
+#if defined(__has_feature) && __has_feature(thread_sanitizer)
+#include <sanitizer/tsan_interface.h>
+#endif
+
 namespace caliper_gfx {
 
 // The layer on an existing id<MTLDevice> and id<MTLCommandQueue>, passed as bridged
@@ -47,5 +51,18 @@ void* metal_buffer_contents(void* buffer);
 // records them (MTLCommandBufferErrorOptionEncoderExecutionStatus). It reads only that buffer,
 // thus a completion handler can call it on Metal's thread.
 std::string metal_command_buffer_failure(void* mtl_command_buffer);
+
+// The order of an id<MTLCommandBuffer> (a bridged pointer) for ThreadSanitizer. Metal has no
+// instrumentation, thus the runtime does not see that a completion block runs after the commit, and
+// reports a race on the values that the block captured. Call metal_tsan_release on the submitting
+// thread after addCompletedHandler, and metal_tsan_acquire first in the block. Both do nothing in
+// another build.
+#if defined(__has_feature) && __has_feature(thread_sanitizer)
+inline void metal_tsan_release(void* mtl_command_buffer) { __tsan_release(mtl_command_buffer); }
+inline void metal_tsan_acquire(void* mtl_command_buffer) { __tsan_acquire(mtl_command_buffer); }
+#else
+inline void metal_tsan_release(void*) {}
+inline void metal_tsan_acquire(void*) {}
+#endif
 
 }  // namespace caliper_gfx

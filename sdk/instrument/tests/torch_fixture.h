@@ -1,11 +1,13 @@
 #pragma once
-#include <doctest/doctest.h>
-#include "../../../tests/support/gpu_skip.h"
-
 #include <caliper/adapters/torch.hpp>
 #include <caliper/adapters/exportable_pool.hpp>
 
 #include <torch/torch.h>
+
+// The logging header of LibTorch defines CHECK as a macro that ends the program.
+#undef CHECK
+#include <doctest/doctest.h>
+#include "../../../tests/support/gpu_skip.h"
 
 #include <algorithm>
 #include <atomic>

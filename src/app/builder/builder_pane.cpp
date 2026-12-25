@@ -343,9 +343,7 @@ void BuilderPane::update_piece_list() {
     }
     if (!piece_list_ && pieces_dirty_) {
         pieces_dirty_ = false;
-        auto query = invocation("piece.list", json::object());
-        query.view_refresh = true;
-        piece_list_ = port_->submit(std::move(query));
+        piece_list_ = port_->submit(invocation("piece.list", json::object()));
     }
     if (!piece_list_ || piece_list_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     auto reply = piece_list_->get();

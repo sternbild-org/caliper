@@ -3953,7 +3953,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The complete step on display, or null for static data."
+                  "description": "The complete step on display, or null for static data and for a panel without a frame."
                 },
                 "sources_bound": {
                   "description": "Sources required by the panel.",

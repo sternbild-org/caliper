@@ -735,8 +735,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         if (!hidden_) pointer_.after_frame(*ImGui::GetCurrentContext());
 
         // The captures: a read-back that has finished on the GPU answers
-        // its calls; one still copying is picked up by a later frame.
-        captures_.after_frame(
+        // its calls; one still copying is picked up by a later frame. A
+        // call that no frame has drawn waits again.
+        const auto undrawn = captures_.after_frame(
             *renderer_,
             [this](uint64_t t, uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
                 if (t == caliper_host::AppSession::kCaptureTicket) session_->capture_ready(w, h, std::move(rgba));
@@ -744,6 +745,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 else api_.reply_capture(t, w, h, std::move(rgba));
             },
             [this](uint64_t t, int status, const std::string& why) { capture_error(t, status, why); });
+        for (const uint64_t t : undrawn) api_.return_capture(t);
 
         // The next input pass must see this draw before a deferred action
         // or the next drain can change the page or its session.

@@ -1,7 +1,7 @@
 """caliper.scene on the network route (caliper/_scene.py, _net_scene.py): the
 scenes subset of wire protocol 3.2 (draft), over a real loopback connection
 with a websockets viewer, on both senders (the native one when
-caliper._netio is built) and on the CPU and, where there is one, MPS:
+caliper._netio is built) and on the CPU and, where there is one, MPS or CUDA:
 
 * scene.mesh, scene.lines and scene.points reach a viewer with the right
   arrays, cast and bounded on the device;
@@ -15,7 +15,8 @@ caliper._netio is built) and on the CPU and, where there is one, MPS:
   NotImplementedError;
 * a viewer without the capability "scenes" sees no scene;
 * the calls of demo 0 (the loss landscape) run in their order;
-* a call with nothing attached takes no snapshot."""
+* a call with nothing attached takes no snapshot;
+* no call waits for the device."""
 from __future__ import annotations
 
 import asyncio
@@ -30,14 +31,14 @@ import pytest
 import torch
 
 import caliper
-from conftest import DEVICES
+from conftest import ACCELERATORS, requires_cuda
 from caliper import _controls, _net_scene, _scene, _wire as w
 from net_helpers import RawViewer, close_viewer, confirm_attachment, views_entry
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
-MPS = torch.backends.mps.is_available()
+DEVICES = ["cpu", *ACCELERATORS]
 try:
     from caliper import _netio  # noqa: F401
     NATIVE = True
@@ -864,6 +865,138 @@ def test_a_call_with_nothing_attached_is_cheap(server, device, monkeypatch):
     assert route.counters["queued"] == queued
 
 
+@pytest.mark.parametrize("device", ACCELERATORS)
+def test_no_scene_call_waits_for_the_device(server, device, hold, monkeypatch):
+    """Each call returns while the queue of the device is held: without a viewer, for each part, over
+    the rate limit and for a transform, and also with host arrays beside the device arrays. The
+    viewer gets the values that the device writes after the hold."""
+    monkeypatch.setattr(_scene, "time", Clock())
+    sc = caliper.scene("held")
+    counters = _scene.SCENES["held"].counters
+    x = torch.arange(18, dtype=torch.float32, device=device).reshape(6, 3)
+    ids = torch.tensor([0, 1, 1, 0, 2, 2], device=device)
+    grid = torch.rand(4, 4, 3, device=device)
+    host = np.linspace(0.0, 1.0, 18, dtype=np.float32).reshape(6, 3)
+    many = torch.zeros(w.DEFAULT_MAX_POINTS + 1, 3, device=device)        # sampled by stride
+    want = x.cpu().numpy() + 1
+
+    def unwatched():
+        return sc.points("points", x + 1), sc.transform("early", translation=x[1] + 1)
+
+    def watched(sc, static=False):
+        y = x + 1                                    # its values exist only after the hold
+        return (
+            sc.points("points", y, colors=host, class_ids=ids, static=static),
+            sc.points("many", many, static=static),
+            sc.lines("strips", y, strip_lengths=ids[1:3] * 3, values=y[:, 0], static=static),
+            sc.lines("edges", y, indices=ids.reshape(3, 2), color_per="edge", values=host[:3, 0], static=static),
+            sc.arrows("arrows", y, host, static=static),
+            sc.arrows("reverse", host, y, static=static),
+            sc.boxes("boxes", y, host, rotations=torch.ones(6, 4, device=device), static=static),
+            sc.mesh("mesh", y, uvs=y[:, :2], texture=grid, static=static),
+            sc.image("cam/color", grid, static=static),
+            sc.depth("cam/depth", grid[..., 0], static=static),
+            sc.segmentation("cam/ids", ids.reshape(2, 3), static=static),
+            sc.transform("mixed", translation=y[1], rotation=(0.0, 0.0, 0.0, 1.0), scale=host[3, 2:]),
+            sc.transform("matrix", matrix=torch.eye(4, device=device) * y[1, 0]),
+        )
+
+    # The CUDA driver loads a kernel at its first launch, and that load can wait for the device.
+    first = caliper.scene("first")
+    first.camera("cam", width=4, height=4, fov=90.0)
+    assert all(watched(first, static=True))
+    assert hold(unwatched) == (False, True)
+    assert counters["unwatched"] == 1
+
+    async def body():
+        async with Viewer(server) as v:
+            await v.subscribe(1, "held")
+            await v.state(1, 0)
+            sc.camera("cam", width=4, height=4, fov=90.0)
+            taken = hold(lambda: (*watched(sc), not sc.points("points", x)))
+            assert all(taken) and counters["rate_limited"] == 1
+            for path in ("points", "strips", "edges", "mesh"):
+                np.testing.assert_array_equal(arr(await v.update(path), "positions"), want)
+            assert arr(await v.update("many"), "positions").shape == (w.DEFAULT_MAX_POINTS, 3)
+            for path, origins, vectors in (("arrows", want, host), ("reverse", host, want)):
+                m = await v.update(path)
+                np.testing.assert_array_equal(arr(m, "origins"), origins)
+                np.testing.assert_array_equal(arr(m, "vectors"), vectors)
+                ends = np.concatenate([origins, origins + vectors])
+                assert m.params["stats"][2:] == np.stack([ends.min(0), ends.max(0)], 1).ravel().tolist()
+            m = await v.update("boxes")
+            np.testing.assert_array_equal(arr(m, "centers"), want)
+            np.testing.assert_array_equal(arr(m, "half_sizes"), host)
+            assert np.isfinite(m.params["stats"]).all()
+            np.testing.assert_array_equal(arr(await v.update("cam/ids"), "pixels"), ids.reshape(2, 3).cpu())
+            got = {}
+            while got.keys() != {"early", "mixed", "matrix"}:
+                t = await v.expect(w.SceneTransforms)
+                got.update(zip(t.paths, t.matrices.array().reshape(-1, 4, 4).transpose(0, 2, 1)))
+            np.testing.assert_array_equal(got["early"][:3, 3], want[1])
+            np.testing.assert_array_equal(got["mixed"][:3, 3], want[1])
+            np.testing.assert_array_equal(np.diag(got["mixed"])[:3], host[3, 2:].repeat(3))
+            np.testing.assert_array_equal(got["matrix"], np.eye(4) * want[1, 0])
+    run(body())
+
+
+@pytest.mark.parametrize("device", ACCELERATORS)
+def test_numbers_stay_in_host_memory_under_a_default_device(device, hold):
+    """A default device of torch moves no list of numbers to that device, and the copies of a call
+    stay in host memory."""
+    sc = caliper.scene("default")
+    x = torch.ones(2, 3, device=device)
+
+    def log():
+        with torch.device(device):
+            sc.points("numbers", [[1.0, 2.0, 3.0]], colors=[[255, 0, 0]], static=True)
+            sc.lines("tensor", x, strip_lengths=[2], static=True)
+            sc.transform("frame", matrix=np.eye(4).tolist())
+
+    log()                                            # the driver loads the kernels before the hold
+    hold(log)
+    st = _scene.SCENES["default"]
+    batches = {path: b for (path, _), b in st.static.items()}
+    assert all(b.ready() and _net_scene.finish(b) for b in batches.values())
+    assert batches["numbers"].arrays["positions"].tolist() == [[1.0, 2.0, 3.0]]
+    assert batches["tensor"].arrays["positions"].tolist() == [[1.0] * 3] * 2
+    assert _net_scene.finish(st.transforms["frame"])
+    assert st.transforms["frame"].values.tolist() == np.eye(4).ravel().tolist()
+
+
+@pytest.mark.gpu
+@requires_cuda
+def test_a_cuda_tensor_of_another_stream_keeps_its_memory_until_the_copy_ends(cuda_hold):
+    """The copy of a call runs on the current stream. A script can release a tensor of another stream
+    after the call. Torch gives its memory to no other tensor before the event of the copy, and to
+    the next tensor of that size after the event."""
+    sc = caliper.scene("streams")
+    torch.cuda.empty_cache()                         # no other free block has the size of the tensor
+    shape = (w.DEFAULT_MAX_POINTS, 3)
+    given = [torch.full(shape, 7.0, device="cuda")]
+    memory = given[0].data_ptr()
+    first = given[0] - 1
+    sc.points("first", first, static=True)           # the driver loads the kernels before the hold
+    other = torch.cuda.default_stream()
+
+    def log():
+        sc.points("cloud", given[0], static=True)
+        batch = _scene.SCENES["streams"].static["cloud", w.PART_POINTS]
+        assert not batch.ready()
+        given.clear()
+        with torch.cuda.stream(other):
+            given.append(torch.full(shape, 9.0, device="cuda"))
+        while not other.query():                     # the other stream is not held
+            pass
+        return batch, given[0].data_ptr()
+
+    batch, during = cuda_hold(log)
+    assert during != memory
+    assert batch.ready()                             # the event ended with the stream
+    assert (batch.tensors["positions"] == 7.0).all()
+    assert torch.full(shape, 9.0, device="cuda").data_ptr() == memory
+
+
 def test_a_viewer_without_scenes_gets_unknown_view_whatever_its_data_view(server):
     """The capability goes before the data view: a 3.1 viewer that names a scene with a data
     view the scene refuses still gets unknown_view, so nothing tells it that the view exists."""
@@ -911,7 +1044,7 @@ def test_strip_lengths_that_do_not_add_up_drop_the_batch_when_finished(monkeypat
     """Strip lengths in a device tensor are checked on the network thread once their copy is
     done (_net_scene.finish): lengths that do not add up to the vertices, or a length below 1,
     drop the batch with a warning instead of sending a frame that every receiver refuses. The
-    batches here are made from CPU tensors past the call's own check, as an MPS call makes them."""
+    batches here are made from CPU tensors past the call's own check, as a call with a device tensor makes them."""
     monkeypatch.setenv("CALIPER_SESSION", "0")
     sc = caliper.scene("strips")
     pos = torch.zeros(5, 3)
@@ -934,11 +1067,10 @@ def test_strip_lengths_that_do_not_add_up_drop_the_batch_when_finished(monkeypat
     assert list(b.arrays["strip_lengths"]) == [2, 3]
 
 
-@pytest.mark.gpu
-@pytest.mark.skipif(not MPS, reason="no MPS device")
-def test_device_strip_lengths_that_do_not_add_up_never_reach_a_viewer(server):
+@pytest.mark.parametrize("device", ACCELERATORS)
+def test_device_strip_lengths_that_do_not_add_up_never_reach_a_viewer(server, device):
     sc = caliper.scene("strips", up="+z")
-    pos = torch.zeros(5, 3, device="mps")
+    pos = torch.zeros(5, 3, device=device)
 
     async def body():
         async with Viewer(server) as v:
@@ -946,8 +1078,8 @@ def test_device_strip_lengths_that_do_not_add_up_never_reach_a_viewer(server):
             await v.state(1, 0)
             with warnings.catch_warnings(record=True) as rec:
                 warnings.simplefilter("always")
-                assert sc.lines("bad", pos, strip_lengths=torch.tensor([2, 2], device="mps")) is True
-                assert sc.lines("good", pos, strip_lengths=torch.tensor([2, 3], device="mps")) is True
+                assert sc.lines("bad", pos, strip_lengths=torch.tensor([2, 2], device=device)) is True
+                assert sc.lines("good", pos, strip_lengths=torch.tensor([2, 3], device=device)) is True
                 m = await v.update("good")
             assert list(arr(m, "strip_lengths")) == [2, 3]
             assert not [x for x in v.inbox if isinstance(x, w.SceneUpdate) and x.path == "bad"]

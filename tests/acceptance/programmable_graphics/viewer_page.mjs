@@ -39,6 +39,12 @@ export function installPanelPixelProbe({ rectKey, tolerance, submittedDraws = fa
   let submittedCanvas;
   let readSubmission;
 
+  // The page keeps the state of its last draw from the first read on. This read comes before any step of a test.
+  const readState = () => {
+    if (window.caliperBlueprint?.debugState().page.covered === undefined) raf(readState);
+  };
+  readState();
+
   if (submittedDraws && typeof GPUCanvasContext !== 'undefined') {
     // Follow the canvas attachment through the command buffer. The scene
     // programs can submit offscreen work even when the page draw skips.
@@ -258,7 +264,6 @@ async function pressTab(page, id) {
   await page.mouse.click(canvas.x + tab.x + tab.w / 2, canvas.y + tab.y + tab.h / 2);
 }
 
-// Presses Stop of the page when the app started `run`, and waits until the page has no run to stop.
 // Run Again of the page asks with a card. The person approves it there, and the app shows the new run.
 async function pressRun(page, run, verify, captures) {
   const press = async (name) => {
@@ -288,6 +293,7 @@ async function pressRun(page, run, verify, captures) {
   return card;
 }
 
+// Presses Stop of the page when the app started `run`, and waits until the page has no run to stop.
 async function pressStop(page, run, verify, captures) {
   const control = await verify(page.waitForFunction((id) => {
     const { page: shown } = window.caliperBlueprint.debugState();
@@ -641,7 +647,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     step('wait for the next snapshot request');
     const request = await verify(boundary.armed);
     const baseline = await page.evaluate(() => {
-      const version = window.caliperBlueprint.debugState().page.snapshots;
+      const version = window.caliperBlueprint.debugState().snapshots;
       window.caliperRunAgainTrace.baseline = version;
       return version;
     });
@@ -669,7 +675,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const first = await verify(Promise.race([
       traceResult('first'),
       boundary.next.then(async () => {
-        if (await page.evaluate(() => window.caliperBlueprint.debugState().page.snapshots) <= baseline)
+        if (await page.evaluate(() => window.caliperBlueprint.debugState().snapshots) <= baseline)
           throw new Error('The browser did not apply the first post-action snapshot');
         return traceResult('first');
       }),
@@ -761,8 +767,8 @@ async function readOnlyPad(page, instrument, captures, writes, verify) {
   if (before.mode !== 'relu' || !before.choice) throw new Error('The read-only view omitted the choice of the activation');
   const canvas = await page.locator('#canvas').boundingBox();
   if (!canvas) throw new Error('The read-only view has no visible canvas');
-  step('press Signed in the choice of the activation');
   // The right half of the choice is Signed. A viewer changes the states of its own page and sends no command.
+  step('press the choice of the activation');
   const [x, y, w, h] = before.choice;
   await page.mouse.click(canvas.x + x + 3 * w / 4, canvas.y + y + h / 2, { delay: 40 });
   const after = await verify(page.evaluate(readPad, { before }));
@@ -905,6 +911,7 @@ async function main() {
         if (!replacement) return;
         step('press the tab of the replacement instrument');
         await pressTab(page, replacement);
+        step('wait for the replacement instrument');
         await verify(page.waitForFunction((id) => {
           const s = window.caliperBlueprint?.debugState();
           return s?.page.instrument === id && s.answer === 'ok' && !s.page.covered &&

@@ -168,6 +168,7 @@ struct Page {
     // What the bars of the last draw have: the place of each control, and the text of each status item.
     caliper_ui::BarItems bar_items;
     std::vector<std::string> status_items;
+    std::optional<cb::SaveQuestion> question;   // about unsaved changes, in the last draw
     // Facts for Module.caliperStats.page.
     std::uint64_t snapshots = 0, frames_applied = 0, blueprints = 0, refused = 0;
     std::uint64_t completed = 0;   // the last command that the shown frame includes (FrameSnapshot::completed)
@@ -198,8 +199,13 @@ struct Approvals {
 };
 std::unique_ptr<Approvals> g_approvals;
 double seconds_now() { return emscripten_get_now() / 1000.0; }
+std::uint64_t g_completed = 0;   // the last command that a snapshot of the app includes
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
+// The state of the last submitted draw, while a snapshot, an answer or the connection waits for the next draw. Only a test
+// reads the state between two draws, thus the page keeps nothing before the first such read.
+bool g_state_read = false;
+std::optional<std::string> g_drawn_state;
 
 Page& drawing_page() { return g_replacement ? *g_replacement : *g_page; }
 
@@ -283,8 +289,9 @@ void answer_press(int ticket, const SentCommand& sent, const cb::CommandResult* 
     // The start waits for the person on a card, which the snapshot of this place has.
     const bool parked = answer && answer->error.code == caliper_codes::kCommandNeedsApproval;
     if (g_press && g_press->ticket == ticket) {
-        // A refused command, or one that did not reach the app, has no effect to wait for.
-        if (completed && answer && (answer->ok || parked)) g_press->completed = completed;
+        // A refused command, or one that did not reach the app, has no effect to wait for. The snapshot with the effect
+        // can come before the answer, and an app that does nothing more sends no other one.
+        if (completed > g_completed && answer && (answer->ok || parked)) g_press->completed = completed;
         else g_press.reset();
     }
     if (sent.subject.empty() || (answer && (answer->ok || parked))) return;
@@ -324,7 +331,7 @@ json page_info(Page& p) {
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
             {"loadReason", p.starting ? "" : p.mirror.load_reason()}, {"readout", readout_info(p)},
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
-            {"terminalCover", g_submitted_terminal}, {"unit", input_unit_size().x}};
+            {"terminalCover", g_submitted_terminal}, {"unit", input_unit_size().x}, {"snapshots", p.snapshots}};
     if (caliper_audio::enabled()) {
         const auto cur = p.runtime.asked_cursor().value_or(p.mirror.history().cursor());
         info["snapshotPending"] = snapshot_pending(p);
@@ -553,6 +560,9 @@ caliper_ui::StatusItem run_item(Page& p) {
     return item;
 }
 
+// Dim tabs: a press of this page has no effect yet, or the app window takes none.
+bool tabs_busy() { return g_press || (g_project && g_project->tabs_busy); }
+
 // The bars of the app window, for the controls and the facts that this page has.
 BarPress draw_bars(Page& p) {
     using caliper_ui::StatusFact;
@@ -587,7 +597,7 @@ BarPress draw_bars(Page& p) {
     pressed.run = action == "page:run";
     if (action == "page:stop") pressed.stop = g_project->stop.run;
     if (page_runtime_has_tabs())
-        pressed.tab = p.tab_row.draw({g_project->tabs, p.instrument, g_press || g_project->tabs_busy}, items).open;
+        pressed.tab = p.tab_row.draw({g_project->tabs, p.instrument, tabs_busy()}, items).open;
 
     std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
     if (g_project && !g_project->device.empty()) status.push_back({StatusFact::device, g_project->device});
@@ -631,12 +641,6 @@ json approvals_info() {
     return cards;
 }
 
-json save_question_info() {
-    if (!g_project || !g_project->save) return nullptr;
-    const auto& question = *g_project->save;
-    return {{"id", question.id}, {"name", question.name}, {"naming", question.state == cb::SaveQuestion::State::naming}};
-}
-
 // The question about unsaved changes that the app window asks. Its buttons are dim while an answer is on its way.
 std::optional<cb::SaveQuestion> shown_question() {
     std::optional<cb::SaveQuestion> question;
@@ -646,14 +650,31 @@ std::optional<cb::SaveQuestion> shown_question() {
     return question;
 }
 
+// The question of the last draw, as the places of its buttons are. The buttons take a press only while it is asking.
+json save_question_info(const Page& p) {
+    using State = cb::SaveQuestion::State;
+    if (!p.question) return nullptr;
+    return {{"id", p.question->id}, {"name", p.question->name}, {"asking", p.question->state == State::asking && !g_press},
+            {"naming", p.question->state == State::naming}};
+}
+
+std::string page_state();
+
+// Before each change of the page from outside its draw.
+void keep_drawn_state() {
+    if (g_state_read && !g_drawn_state) g_drawn_state = page_state();
+}
+
 }  // namespace
 
 void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person) {
     caliper_alive::set_panel_header_freshness_fn(&data_panel_step);
     g_submitted_cover = true;
     g_submitted_terminal = false;
+    g_drawn_state.reset();
     g_sent.clear();
     g_press.reset();
+    g_completed = 0;
     g_project.reset();
     g_project_version.clear();
     g_had_run_control = false;
@@ -664,6 +685,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
 void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint64_t completed) {
     const auto it = g_sent.find(ticket);
     if (it == g_sent.end()) return;
+    keep_drawn_state();
     const SentCommand sent = std::move(it->second);
     g_sent.erase(it);
     std::optional<cb::CommandResult> result;
@@ -725,6 +747,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         *why = "the page has not started";
         return false;
     }
+    keep_drawn_state();
     Page& accepted = *g_page;
     const double t0 = emscripten_get_now();
     accepted.answer = "invalid";
@@ -750,7 +773,8 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         return false;
     }
     const auto& snapshot = decoded.snapshot;
-    if (g_press && g_press->completed && snapshot.completed >= g_press->completed) g_press.reset();
+    g_completed = snapshot.completed;
+    if (g_press && g_press->completed && g_completed >= g_press->completed) g_press.reset();
     if (snapshot.project) {
         g_project = snapshot.project;
         g_project_version = snapshot.tabs_version;
@@ -856,9 +880,9 @@ void page_runtime_draw() {
     g_approvals->cards.frame(seconds_now());
     g_approvals->strip.frame(seconds_now());
     const BarPress pressed = draw_bars(p);
-    const std::optional<cb::SaveQuestion> question = shown_question();
+    p.question = shown_question();
     // Escape answers the question and does nothing in the instrument below it.
-    if (question) caliper_ui::UiPieceInput::reserve_escape(*ImGui::GetCurrentContext());
+    if (p.question) caliper_ui::UiPieceInput::reserve_escape(*ImGui::GetCurrentContext());
 
     // The instrument over the work area that the bars leave, as the app's blueprint page draws it.
     const ImRect area = caliper_host::work_area();
@@ -937,7 +961,7 @@ void page_runtime_draw() {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
     if (p.person) {
-        auto answer = caliper_ui::draw_save_question(question, &p.bar_items);
+        auto answer = caliper_ui::draw_save_question(p.question, &p.bar_items);
         if (g_press) answer.reset();   // The question of the wait keeps its Cancel, and one press is enough.
         send_commands(p, pressed, answer);
     } else {
@@ -953,8 +977,9 @@ void page_runtime_draw() {
     ++p.frames;
 }
 
-std::string page_runtime_stats() {
-    if (!g_page) return "{}";
+namespace {
+
+std::string page_state() {
     Page& p = *g_page;
     json stats = page_info(p);
     json panels = json::object(), controls = json::object(), ui_pieces = json::object();
@@ -1058,21 +1083,26 @@ std::string page_runtime_stats() {
                   {"cursor", std::move(cursor)}, {"programs", program_stats(p, drawn_programs)},
                   {"layout", std::move(layout)}, {"tabs", std::move(tabs)},
                   {"blueprintVersion", p.mirror.blueprint_version()}, {"frameVersion", p.mirror.frame_version()},
-                  {"snapshots", p.snapshots}, {"framesApplied", p.frames_applied}, {"blueprints", p.blueprints},
+                  {"framesApplied", p.frames_applied}, {"blueprints", p.blueprints},
                   {"snapshotPending", snapshot_pending(p)},
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
                   {"covered", g_submitted_cover}, {"area", css_rect(p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight())},
-                  {"bars", std::move(bars)}, {"status", p.status_items}, {"saveQuestion", save_question_info()},
-                  {"approvals", approvals_info()},
+                  {"bars", std::move(bars)}, {"status", p.status_items}, {"saveQuestion", save_question_info(p)},
+                  {"tabsBusy", tabs_busy()}, {"approvals", approvals_info()},
                   {"panels", std::move(panels)}, {"controls", std::move(controls)}, {"uiPieces", std::move(ui_pieces)}});
     return stats.dump();
 }
+
+}  // namespace
+
+std::string page_runtime_stats() { return !g_page ? "{}" : g_drawn_state ? *g_drawn_state : page_state(); }
 
 // The pieces of the last snapshot, for the runtime's workspace pieces below; null before the start.
 const caliper_builder::MemoryWorkspacePieces* page_pieces() { return g_page ? &drawing_page().mirror.pieces() : nullptr; }
 
 bool page_runtime_submitted() {
+    g_drawn_state.reset();
     Page& drawn = drawing_page();
     g_submitted_cover = drawn.covered;
     g_submitted_terminal = drawn.covered && drawn.terminal_cover;
@@ -1095,6 +1125,7 @@ std::string page_runtime_info() { return g_page ? page_info(*g_page).dump() : "{
 
 void page_runtime_connection(int state) {
     if (g_page && state >= static_cast<int>(Connection::connecting) && state <= static_cast<int>(Connection::offline)) {
+        keep_drawn_state();
         g_page->connection = static_cast<Connection>(state);
         drawing_page().connection = g_page->connection;
         if (g_replacement && g_page->connection == Connection::offline) g_replacement->waiting = true;
@@ -1161,6 +1192,7 @@ EMSCRIPTEN_KEEPALIVE char* caliper_views_page_info() {
 }
 
 EMSCRIPTEN_KEEPALIVE char* caliper_views_page_stats() {
+    caliper_web::g_state_read = true;
     return copy_to_js(caliper_web::page_runtime_stats());
 }
 

@@ -734,7 +734,7 @@ TEST_CASE("net/hub: a slow viewer does not slow a fast one or the producer") {
     CHECK(slow->snapshots(1).size() < (size_t)N / 2);
 }
 
-TEST_CASE("net/hub: retained memory stays bounded over a long run" * doctest::test_suite("nightly")) {
+TEST_CASE("net/hub: retained memory stays bounded over a long run" * doctest::test_suite("long")) {
     HubOptions o;
     o.max_retained_bytes = size_t(3) << 19;   // 1.5 MiB: idle snapshots must be evicted
     o.series_retain = 50000;
