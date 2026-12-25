@@ -4963,12 +4963,12 @@ copies = [
 
 [limit.live_view_hover_budget]
 summary = "Maximum points tested directly per frame during live view hover hit-testing."
-source = "262,144-point scan budget in src/runtime/live/live_views_draw.cpp before strided sampling."
+source = "262,144-point scan budget in src/runtime/live/live_point_pick.cpp before strided sampling."
 status = "active"
 class = "tuning"
 value = 262144
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
+    { file = "src/runtime/live/live_point_pick.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
 ]
 
 [limit.live_view_click_slop_px]

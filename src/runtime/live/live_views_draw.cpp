@@ -49,6 +49,7 @@
 #include "runtime/live/camera_input.h"
 
 #include "runtime/live/live_points.h"
+#include "runtime/live/live_point_pick.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/live_views_scene.h"
 #include "core/platform/mouse_latency.h"
@@ -82,7 +83,6 @@ namespace {
 
 constexpr int      kHysteresisPx = 8;
 constexpr int      kMaxTarget = 8192;
-constexpr uint64_t kHoverBudget = 1u << 18;
 constexpr size_t   kSeriesRawMax = 8192;
 
 std::string window_label(const View& v) { return v.name + "###caliper.view." + v.name; }
@@ -555,78 +555,13 @@ void telemetry(char* buf, size_t cap, const CaliperLiveViewsState* S, const View
 }
 
 // ---- points --------------------------------------------------------------
-struct Pick {
-    int64_t idx = -1;
-    float sx = 0.0f, sy = 0.0f;
-};
-
-// Nearest point to the cursor among those projected inside the image: a point
-// whose drawn square covers the cursor wins (front-most first), else the one
-// nearest in screen distance within `radius` px. Sampled above kHoverBudget.
-Pick pick_point(const View& v, const float mvp[16], ImVec2 p0, ImVec2 sz, ImVec2 m,
-                float half_px, float att_ref, float radius, uint64_t* stride_out) {
-    Pick best;
-    const float* P = (const float*)v.cur.pos_cpu;
-    const uint64_t n = v.cur.n;
-    const uint64_t stride = n > kHoverBudget ? (n + kHoverBudget - 1) / kHoverBudget : 1;
-    *stride_out = stride;
-    int bucket = 2;                 // 0 covering, 1 near
-    float key = 0.0f;
-    for (uint64_t i = 0; i < n; i += stride) {
-        const float x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
-        const float cw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
-        if (!(cw > 1e-9f)) continue;
-        const float cx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
-        const float cy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
-        const float cz = mvp[2] * x + mvp[6] * y + mvp[10] * z + mvp[14];
-        const float nz = cz / cw;
-        if (!(nz >= 0.0f && nz <= 1.0f)) continue;
-        const float sx = p0.x + (cx / cw * 0.5f + 0.5f) * sz.x;
-        const float sy = p0.y + (0.5f - cy / cw * 0.5f) * sz.y;
-        const float dx = sx - m.x, dy = sy - m.y;
-        // With the depth cues a point is drawn larger or smaller by its distance.
-        const float half = att_ref > 0.0f
-            ? (half_px - 1.0f) * std::clamp(att_ref / cw, caliper_scene::kPointAttenMin, caliper_scene::kPointAttenMax) + 1.0f
-            : half_px;
-        if (std::fabs(dx) <= half && std::fabs(dy) <= half) {
-            if (bucket > 0 || nz < key) { bucket = 0; key = nz; best = {(int64_t)i, sx, sy}; }
-            continue;
-        }
-        if (bucket == 0) continue;
-        const float d2 = dx * dx + dy * dy;
-        if (d2 <= radius * radius && (bucket == 2 || d2 < key)) {
-            bucket = 1;
-            key = d2;
-            best = {(int64_t)i, sx, sy};
-        }
-    }
-    return best;
-}
-
-// Screen positions of the current sample under `mvp` (NaN: behind the camera
-// or outside the depth range), as pick_point projects them.
-void project_points(const View& v, const float mvp[16], ImVec2 p0, ImVec2 sz, std::vector<float>* out) {
-    const float* P = (const float*)v.cur.pos_cpu;
-    const uint64_t n = v.cur.n;
-    out->assign(2 * n, NAN);
-    for (uint64_t i = 0; i < n; ++i) {
-        const float x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
-        const float cw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
-        if (!(cw > 1e-9f)) continue;
-        const float nz = (mvp[2] * x + mvp[6] * y + mvp[10] * z + mvp[14]) / cw;
-        if (!(nz >= 0.0f && nz <= 1.0f)) continue;
-        (*out)[2 * i] = p0.x + ((mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / cw * 0.5f + 0.5f) * sz.x;
-        (*out)[2 * i + 1] = p0.y + (0.5f - (mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / cw * 0.5f) * sz.y;
-    }
-}
-
 // The browser element's selection of points (sdk/js/views/points.ts): the
 // points whose screen position is inside the polygon (even-odd rule), reported
 // as indices into the sample and their source rows, at most 32,768 of each.
 void select_polygon(CaliperLiveViewsState* S, View& v, const float mvp[16], ImVec2 p0, ImVec2 sz,
                     const std::vector<float>& poly) {
     std::vector<float> pr;
-    project_points(v, mvp, p0, sz, &pr);
+    project_points(v.cur, mvp, p0, sz, &pr);
     const size_t m = poly.size() / 2;
     float xmin = INFINITY, xmax = -INFINITY, ymin = INFINITY, ymax = -INFINITY;
     for (size_t k = 0; k < m; ++k) {
@@ -1142,7 +1077,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (!g.moved) {   // the point under the press, with the camera of the press
                 uint64_t stride = 1;
                 const ImVec2 origin = g.selecting ? ImVec2(g.x0, g.y0) : ImVec2(g.press.x0, g.press.y0);
-                const Pick pk = pick_point(v, mvp, p0, avail, origin, half_px, att_ref, 8.0f, &stride);
+                const Pick pk = pick_point(v.cur, mvp, p0, avail, origin, half_px, att_ref, 8.0f, &stride);
                 if (pk.idx >= 0) emit(S, v, "pick", point_detail(v, pk.idx));
             }
         }
@@ -1280,7 +1215,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         } else {
             const ImVec2 m = io.MousePos;
             if (v.hover_dirty || m.x != v.hover_mx || m.y != v.hover_my) {
-                const Pick pk = pick_point(v, mvp, p0, avail, m, half_px, att_ref, 8.0f, &v.hover_stride);
+                const Pick pk = pick_point(v.cur, mvp, p0, avail, m, half_px, att_ref, 8.0f, &v.hover_stride);
                 v.hover_idx = pk.idx;
                 v.hover_sx = pk.sx;
                 v.hover_sy = pk.sy;

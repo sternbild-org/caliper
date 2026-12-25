@@ -50,6 +50,12 @@ if(TARGET caliper_builder_session)
     set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
 endif()
 
+if(TARGET caliper_blueprint_runtime)
+    caliper_module_tests(live_components SOURCES
+        src/runtime/live/tests/test_live_point_pick.cpp
+        LIBS caliper_blueprint_runtime)
+endif()
+
 # ProgramSync is inline. The wire fixtures need the header and the codec,
 # but no graphics backend or session.
 caliper_module_tests(live_wire KEEP_MAC SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)
