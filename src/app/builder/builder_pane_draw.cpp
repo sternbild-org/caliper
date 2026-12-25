@@ -5,6 +5,7 @@
 // and the keys turned into the pane's gestures.
 #include "app/pages/page_capture.h"
 #include "app/builder/builder_controls.h"
+#include "app/builder/builder_fields.h"
 #include "app/builder/builder_option_value.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/builder_port.h"
@@ -52,26 +53,13 @@ using builder_controls::v2;
 using builder_option::fmt_number;
 using builder_option::parse_int;
 
-namespace {
-
-int grow(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* s = static_cast<std::string*>(data->UserData);
-        s->resize((size_t)data->BufTextLen);
-        data->Buf = s->data();
-    }
-    return 0;
-}
-
-}  // namespace
-
 // ---- the ImGui side's state ---------------------------------------------------------------
 
 struct BuilderPane::Draw {
     BlueprintLook look;
     BuilderPaneMetrics m;
     std::map<std::string, BlueprintRect> items;
-    std::map<std::string, std::string> bufs;   // text fields' buffers while they are edited
+    BuilderFields fields;
     // A press in a palette or on a panel's strip, which becomes a drag once
     // the pointer moves.
     DragPayload pressed;
@@ -175,76 +163,6 @@ void BuilderPane::set_chat(bool open, std::function<void(const BlueprintRect&)> 
     chat_open_ = open;
     chat_draw_ = std::move(draw);
 }
-
-// ---- small widgets in the house style -----------------------------------------------------
-
-namespace {
-
-// A ruled text field: no box, a 1 px rule under the text, parchment while
-// it is edited. Its buffer follows `current` while it is not edited.
-struct Field {
-    bool changed = false, activated = false, deactivated = false, entered = false, active = false;
-    std::string value;
-};
-
-Field text_field(std::map<std::string, std::string>& bufs, const BlueprintLook& L, const std::string& name,
-                 const std::string& id, const ImRect& r,
-                 const std::string& current, const std::string& hint, bool mono, bool multiline = false,
-                 ImGuiInputTextFlags extra = 0) {
-    Field out;
-    ImFont* font = mono ? L.mono : L.ui;
-    const float size = mono ? L.mono_size : L.ui_size;
-    const ImGuiID gid = ImGui::GetID(id.c_str());
-    std::string& buf = bufs[id];
-    const bool was_active = ImGui::GetActiveID() == gid;
-    if (!was_active) buf = current;
-    if (buf.capacity() < 32) buf.reserve(32);
-    const float th = extent(font, size, "Ag").y;
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, 0);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, 0);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, 0);
-    ImGui::PushStyleColor(ImGuiCol_Text, L.text);
-    // A placeholder (an unset value, or the data's extent for an unset
-    // range) is dimmer than any value, so it never reads as one.
-    ImGui::PushStyleColor(ImGuiCol_TextDisabled, sternbild::with_alpha(L.faint, 110));
-    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, sternbild::with_alpha(L.accent, 90));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, v2(0.0f, 1.0f));
-    ImGui::PushFont(font, size);
-    bool changed = false;
-    if (multiline) {
-        ImGui::SetCursorScreenPos(r.Min);
-        changed = caliper_ui::ControlPress::item(name, id.c_str(), [&](auto label) {
-            return ImGui::InputTextMultiline(label, buf.data(), buf.capacity() + 1, r.GetSize(),
-                                              ImGuiInputTextFlags_CallbackResize | extra, grow, &buf);
-        });
-    } else {
-        ImGui::SetCursorScreenPos(v2(r.Min.x, std::round(r.Min.y + (r.GetHeight() - th) * 0.5f) - 1.0f));
-        ImGui::PushItemWidth(std::max(1.0f, r.GetWidth()));
-        changed = caliper_ui::ControlPress::item(name, id.c_str(), [&](auto label) {
-            return ImGui::InputTextWithHint(label, hint.c_str(), buf.data(), buf.capacity() + 1,
-                                            ImGuiInputTextFlags_CallbackResize | extra, grow, &buf);
-        });
-        ImGui::PopItemWidth();
-    }
-    out.activated = ImGui::IsItemActivated();
-    out.deactivated = ImGui::IsItemDeactivated();
-    out.active = ImGui::IsItemActive();
-    out.entered = out.deactivated && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
-    ImGui::PopFont();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(6);
-    if (!multiline) {
-        const float y = std::floor(r.Max.y) - 1.0f;
-        sternbild::rule_h(ImGui::GetWindowDrawList(), std::floor(r.Min.x), std::floor(r.Max.x), y,
-                          out.active ? L.text : L.rule);
-    }
-    out.changed = changed;
-    out.value = buf;
-    return out;
-}
-
-}  // namespace
 
 // ---- the page bar and the keys ------------------------------------------------------------
 
@@ -845,7 +763,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
         // The filter: a ruled line.
         const float pad = d.m.pad;
         const ImRect fr(v2(rect.x + pad, head.Max.y + std::round(2.0f * s)), v2(rect.right() - pad, head.Max.y + d.m.row + std::round(2.0f * s)));
-        const Field f = text_field(d.bufs, L, d.item("filter", fr), "##sources.filter", fr, filter(), "Filter", false);
+        const Field f = d.fields.text_field(L, d.item("filter", fr), "##sources.filter", fr, filter(), "Filter", false);
         if (f.changed) set_filter(f.value);
         // The rows, scrolling.
         const float list_y = fr.Max.y + std::round(4.0f * s);
@@ -1307,7 +1225,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
     {   // Id: a rename on Enter or when the field is left.
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Id");
-        const Field f = text_field(d.bufs, L, d.item("prop:id", v),
+        const Field f = d.fields.text_field(L, d.item("prop:id", v),
                 "##prop.id." + pid, v, pid, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
         if ((f.entered || f.deactivated) && f.value != pid && !f.value.empty()) set_panel_id(f.value);
     }
@@ -1346,7 +1264,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Title");
         const std::string shown = p.title.value_or("");
-        const Field f = text_field(d.bufs, L, d.item("prop:title", v),
+        const Field f = d.fields.text_field(L, d.item("prop:title", v),
                 "##prop.title." + pid, v, shown, blueprint_panel_title(open_->blueprint, p), false);
         if (f.activated) begin_gesture("title." + pid);
         if (f.changed) set_title(f.value);
@@ -1450,7 +1368,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
             case PaneOptionKind::text: {
                 const ImRect r = rows.next();
                 const ImRect v = rows.label(r, o.label);
-                const Field f = text_field(d.bufs, L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, v,
+                const Field f = d.fields.text_field(L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, v,
                                            current.is_string() ? current.get<std::string>() : std::string(), "", false);
                 if (f.activated) begin_gesture("option." + oname + "." + pid);
                 if (f.changed) set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
@@ -1463,7 +1381,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 rows.dl->AddRectFilled(v.Min, v.Max, L.deep);
                 rows.dl->AddRect(v.Min, v.Max, L.rule, 0.0f, 0, 1.0f);
                 const ImRect in(v2(v.Min.x + 4.0f * s, v.Min.y + 2.0f * s), v2(v.Max.x - 4.0f * s, v.Max.y - 2.0f * s));
-                const Field f = text_field(d.bufs, L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, in,
+                const Field f = d.fields.text_field(L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, in,
                                            current.is_string() ? current.get<std::string>() : std::string(), "", false, true);
                 if (f.activated) begin_gesture("option." + oname + "." + pid);
                 if (f.changed) set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
@@ -1523,7 +1441,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const float gap = std::round(10.0f * s);
                 const float half = std::floor((v.GetWidth() - gap) * 0.5f);
                 const ImRect ra(v.Min, v2(v.Min.x + half, v.Max.y)), rb(v2(v.Min.x + half + gap, v.Min.y), v.Max);
-                const Field fa = text_field(d.bufs, L, d.item("option:" + oname + ":min", ra),
+                const Field fa = d.fields.text_field(L, d.item("option:" + oname + ":min", ra),
                         "##opt." + oname + ".min." + pid, ra, set ? fmt_number(a) : std::string(),
                                             data_known ? fmt_number(lo) : "min", true, false, ImGuiInputTextFlags_AutoSelectAll);
                 if (fa.activated) begin_gesture("option." + oname + "." + pid);
@@ -1531,7 +1449,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     if (auto next = builder_option::minimum(fa.value, set, b)) set_option(oname, *next);
                 }
                 if (fa.deactivated) end_gesture();
-                const Field fb = text_field(d.bufs, L, d.item("option:" + oname + ":max", rb),
+                const Field fb = d.fields.text_field(L, d.item("option:" + oname + ":max", rb),
                         "##opt." + oname + ".max." + pid, rb, set ? fmt_number(b) : std::string(),
                                             data_known ? fmt_number(hi) : "max", true, false, ImGuiInputTextFlags_AutoSelectAll);
                 if (fb.activated) begin_gesture("option." + oname + "." + pid);
@@ -1544,7 +1462,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
             case PaneOptionKind::bins: {
                 const ImRect r = rows.next();
                 const ImRect v = rows.label(r, o.label);
-                const Field f = text_field(d.bufs, L, d.item("option:bins", v), "##opt.bins." + pid, v,
+                const Field f = d.fields.text_field(L, d.item("option:bins", v), "##opt.bins." + pid, v,
                                            current.is_number() ? fmt_number(current.get<double>()) : std::string(), "64", true, false,
                                            ImGuiInputTextFlags_AutoSelectAll);
                 if (f.activated) begin_gesture("option.bins." + pid);
@@ -1604,7 +1522,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Id");
         const std::string id = source_id();
-        const Field f = text_field(d.bufs, L, d.item("prop:source.id", v),
+        const Field f = d.fields.text_field(L, d.item("prop:source.id", v),
                 "##src.id." + focus_source_, v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
         if ((f.entered || f.deactivated) && f.value != id && !f.value.empty()) set_source_id(f.value);
     }
@@ -1687,7 +1605,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
                     marked ? L.accent : L.faint, shown);
                 fv = ImRect(v.Min, v2(std::max(v.Min.x + 8.0f, v.Max.x - rw - std::round(10.0f * s)), v.Max.y));
             }
-            const Field f = text_field(d.bufs, L, d.item(base + ":" + key, v), id, fv, value ? std::to_string(*value) : std::string(), required ? "" : "none", true,
+            const Field f = d.fields.text_field(L, d.item(base + ":" + key, v), id, fv, value ? std::to_string(*value) : std::string(), required ? "" : "none", true,
                                        false, ImGuiInputTextFlags_AutoSelectAll);
             if (f.activated) begin_gesture(base + "." + src->id);
             if (f.deactivated) end_gesture();
@@ -1894,7 +1812,7 @@ void BuilderPane::draw_blueprint_properties(Rows& rows) {
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Title");
-        const Field f = text_field(d.bufs, L, d.item("prop:blueprint.title", v),
+        const Field f = d.fields.text_field(L, d.item("prop:blueprint.title", v),
                 "##blueprint.title", v, s.instrument.title.value_or(""), open_id.value_or("Untitled"), false);
         if (f.activated) begin_gesture("blueprint.title");
         if (f.changed) set_blueprint_title(f.value);
@@ -1906,7 +1824,7 @@ void BuilderPane::draw_blueprint_properties(Rows& rows) {
         rows.dl->AddRectFilled(v.Min, v.Max, L.deep);
         rows.dl->AddRect(v.Min, v.Max, L.rule, 0.0f, 0, 1.0f);
         const float in = std::round(4.0f * L.text_scale);
-        const Field f = text_field(d.bufs, L, d.item("prop:blueprint.description", v),
+        const Field f = d.fields.text_field(L, d.item("prop:blueprint.description", v),
                 "##blueprint.description", ImRect(v2(v.Min.x + in, v.Min.y + 2.0f), v2(v.Max.x - in, v.Max.y - 2.0f)),
                                    s.instrument.description.value_or(""), "", false, true);
         if (f.activated) begin_gesture("blueprint.description");
@@ -1981,7 +1899,7 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
             const ImRect ed(v2(body.Min.x + gutter, body.Min.y + top_pad), v2(body.Max.x - std::round(4.0f * s), body.Max.y));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, v2(0.0f, 0.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, v2(0.0f, 2.0f * s));
-            const Field f = text_field(d.bufs, L, "text:body", "##text.draft", ed, draft_, "", true, true);
+            const Field f = d.fields.text_field(L, "text:body", "##text.draft", ed, draft_, "", true, true);
             ImGui::PopStyleVar(2);
             if (f.activated) begin_gesture("text");
             if (f.changed) set_draft(f.value);
