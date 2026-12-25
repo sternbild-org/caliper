@@ -123,13 +123,13 @@ std::string BuilderPane::fresh_loader(const std::string& catalog) const {
 }
 
 bool BuilderPane::open_file_prompt() {
-    if (!widget_.open_file || !selection_.column().empty()) return false;
+    if (!inspector_.hooks().open_file || !selection_.column().empty()) return false;
     const std::string loader = fresh_loader(selection_.row());
     if (loader.empty()) return false;
     std::vector<std::string> catalog;
     for (const auto& [c, l] : fresh_loaders_)
         if (l == loader) catalog.push_back(c);
-    widget_.open_file(loader, catalog, "source:" + selection_.row());
+    inspector_.hooks().open_file(loader, catalog, "source:" + selection_.row());
     return true;
 }
 

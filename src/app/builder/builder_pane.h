@@ -113,6 +113,36 @@ namespace caliper_host {
 
 class BuilderGraphView;
 
+class BuilderPane;
+class BuilderItems;
+class BuilderFields;
+class BlueprintRuntime;
+struct BlueprintLook;
+
+class BuilderInspector {
+public:
+    struct WidgetHooks {
+        std::function<void(const std::string& loader, const std::vector<std::string>& catalog,
+                           const std::string& anchor)> open_file;
+        // A property of a panel (`panel` set) or of a blueprint source (`source` set).
+        std::function<void(const std::string& panel, const std::string& source, const std::string& path)> open_property;
+        std::function<float(const std::string& anchor, float width)> height;   // 0: not open there
+        std::function<void(const std::string& anchor, const BlueprintRect& rect)> draw;
+    };
+
+    void set_hooks(WidgetHooks hooks) { widget_ = std::move(hooks); }
+    const WidgetHooks& hooks() const { return widget_; }
+    void widget_under(const std::string& anchor, float x, float w) const;
+    void draw(const BlueprintRect& rect, BuilderPane& pane, BlueprintRuntime& runtime, const BlueprintLook& look,
+              const BuilderPaneMetrics& metrics, BuilderItems& items, BuilderFields& fields,
+              const std::map<std::string, PaneShape>& shapes);
+
+private:
+    struct View;
+    WidgetHooks widget_;
+    std::string popup_;   // The binding row whose choices are open.
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -208,15 +238,8 @@ public:
     // title and options, and beside the focused blueprint source's catalog, from
     // or SQL and its transforms (the prompt for that one property), and draws
     // the surface under the row it is open on ("source:<key>", "prop:<path>").
-    struct WidgetHooks {
-        std::function<void(const std::string& loader, const std::vector<std::string>& catalog,
-                           const std::string& anchor)> open_file;
-        // A property of a panel (`panel` set) or of a blueprint source (`source` set).
-        std::function<void(const std::string& panel, const std::string& source, const std::string& path)> open_property;
-        std::function<float(const std::string& anchor, float width)> height;   // 0: not open there
-        std::function<void(const std::string& anchor, const BlueprintRect& rect)> draw;
-    };
-    void set_widget_hooks(WidgetHooks hooks) { widget_ = std::move(hooks); }
+    using WidgetHooks = BuilderInspector::WidgetHooks;
+    void set_widget_hooks(WidgetHooks hooks) { inspector_.set_hooks(std::move(hooks)); }
     // ⌘K on the selected row of a file just dropped, as its ⌘K control does;
     // false when the selection is not such a row.
     bool open_file_prompt();
@@ -227,6 +250,8 @@ public:
     void focus_panel(const std::string& id);
     void focus_source(const std::string& key);
     void clear_focus();
+    const caliper_builder::blueprint::Panel* panel() const;          // the focused panel
+    const caliper_builder::blueprint::Source* blueprint_source() const;   // the focused blueprint source
 
     // ---- gestures: each sends one command or a group of commands from the
     // builder origin, one undo step, and returns false with error() when it
@@ -398,7 +423,6 @@ public:
     const DropHit& drop_hit() const { return canvas_input_.hit(); }
 
     struct Draw;   // the ImGui side's state
-    struct Rows;   // Properties' rows
 
 private:
     friend struct Draw;
@@ -410,17 +434,7 @@ private:
     void draw_piece_actions();
     bool run_piece_command(const char* name, nlohmann::json args);
     BuilderPieceDialog piece_dialog_;
-    void draw_properties(const BlueprintRect& rect, BlueprintRuntime& runtime);
-    void draw_panel_properties(Rows& rows, const caliper_builder::blueprint::Panel& panel, BlueprintRuntime& runtime);
-    void draw_source_properties(Rows& rows);
-    void draw_blueprint_properties(Rows& rows);
     void draw_text_strip(const BlueprintRect& rect);
-    // Under a row: the surface's space when it is open on `anchor`.
-    void widget_under(const std::string& anchor, float x, float w);
-    // The ⌘K control in `r`; true when clicked.
-    // A property row's ⌘K, and the prompt under the row when it is open there.
-    void property_key(Rows& rows, const ImRect& r, const std::string& panel, const std::string& path,
-                      const std::string& source = {});
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
     void finish_plan(const PanePlan& plan);
@@ -437,8 +451,6 @@ private:
     std::string next_group();
     DropPlanner drop_planner() const;
     BuilderProperties properties() const;
-    const caliper_builder::blueprint::Panel* panel() const;          // the focused panel
-    const caliper_builder::blueprint::Source* blueprint_source() const;   // the focused blueprint source
     std::string panel_title_text() const;
 
     std::unique_ptr<BuilderPort> port_;
@@ -463,7 +475,7 @@ private:
     BuilderSelection selection_;
     std::vector<std::string> fresh_;
     std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
-    WidgetHooks widget_;
+    BuilderInspector inspector_;
     bool move_history(const char* name);
     bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
     bool finish_inputs();

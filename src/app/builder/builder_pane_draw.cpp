@@ -61,7 +61,6 @@ struct BuilderPane::Draw {
     BuilderPaneMetrics m;
     BuilderItems items;
     BuilderFields fields;
-    std::string popup;   // the binding row whose choices are open
     float strip_px = 0.0f;
     BuilderGraphView graph;
 
@@ -494,13 +493,14 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             [this](const json& pin) { piece_dialog_.select(pin); },
             [this] { draw_piece_actions(); },
             [this] { open_file_prompt(); },
-            [this](const std::string& key, float x, float w) { widget_under(key, x, w); }};
-        const BuilderPalette palette{*this, widget_, pieces_, piece_commands_, canvas_input_,
+            [this](const std::string& key, float x, float w) { inspector_.widget_under(key, x, w); }};
+        const BuilderPalette palette{*this, inspector_.hooks(), pieces_, piece_commands_, canvas_input_,
                                      d.look, d.m, d.items, d.fields, actions};
         palette.draw_sources(L.sources, piece_list_.has_value());
         palette.draw_primitives(L.primitives);
     }
-    if (L.right) draw_properties(L.properties, runtime);
+    if (L.right)
+        inspector_.draw(L.properties, *this, runtime, d.look, d.m, d.items, d.fields, blueprint_shapes_);
     if (L.chat && chat_draw_) {
         d.item("chat", rr(L.chat_rect));
         chat_draw_(L.chat_rect);
@@ -555,10 +555,40 @@ BuilderGraphView* BuilderPane::graph_view() {
     return draw_ ? &draw_->graph : nullptr;
 }
 
+struct BuilderInspector::View {
+    BuilderInspector& inspector;
+    BuilderPane& pane;
+    const BlueprintLook& look;
+    const BuilderPaneMetrics& m;
+    BuilderItems& items;
+    BuilderFields& fields;
+    const std::map<std::string, PaneShape>& shapes;
+
+    const std::string& item(const std::string& name, const ImRect& r) {
+        return items.put(name, sr(r));
+    }
+    float ui_h() const { return extent(look.ui, look.ui_size, "Ag").y; }
+    float mono_h() const { return extent(look.mono, look.mono_size, "Ag").y; }
+
+    struct Rows;
+    void draw_properties(const BlueprintRect& rect, BlueprintRuntime& runtime);
+    void draw_panel_properties(Rows& rows, const caliper_builder::blueprint::Panel& panel, BlueprintRuntime& runtime);
+    void draw_source_properties(Rows& rows);
+    void draw_blueprint_properties(Rows& rows);
+    void property_key(Rows& rows, const ImRect& r, const std::string& panel, const std::string& path,
+                      const std::string& source = {});
+};
+
+void BuilderInspector::draw(const BlueprintRect& rect, BuilderPane& pane, BlueprintRuntime& runtime,
+                            const BlueprintLook& look, const BuilderPaneMetrics& metrics, BuilderItems& items,
+                            BuilderFields& fields, const std::map<std::string, PaneShape>& shapes) {
+    View{*this, pane, look, metrics, items, fields, shapes}.draw_properties(rect, runtime);
+}
+
 // ---- Properties ---------------------------------------------------------------------------
 
 // Properties' rows: a label column and a value column.
-struct BuilderPane::Rows {
+struct BuilderInspector::View::Rows {
     const BlueprintLook& L;
     BuilderPaneMetrics m;
     float x0, x1, label_w;
@@ -590,7 +620,7 @@ struct BuilderPane::Rows {
 
 // ---- Inline prompts -----------------------------------------------------------------------
 
-void BuilderPane::widget_under(const std::string& anchor, float x, float w) {
+void BuilderInspector::widget_under(const std::string& anchor, float x, float w) const {
     if (!widget_.height || !widget_.draw) return;
     const float h = widget_.height(anchor, w);
     if (h <= 0.0f) return;
@@ -604,17 +634,17 @@ void BuilderPane::widget_under(const std::string& anchor, float x, float w) {
 // Command appears at the end of a property label while the pointer is over
 // the row or its prompt is open. The prompt opens below the row. The
 // property is the panel's, or with `source` given the blueprint source's.
-void BuilderPane::property_key(Rows& rows, const ImRect& r, const std::string& panel, const std::string& path,
+void BuilderInspector::View::property_key(Rows& rows, const ImRect& r, const std::string& panel, const std::string& path,
                                const std::string& source) {
-    if (!widget_.open_property) return;
+    if (!inspector.widget_.open_property) return;
     const std::string anchor = "prop:" + path;
-    const BlueprintLook& L = draw_->look;
+    const BlueprintLook& L = look;
     const float kw = button_width(L, kCommandLabel);
-    const float rh = std::min(r.GetHeight(), draw_->m.row);
+    const float rh = std::min(r.GetHeight(), m.row);
     const ImRect kr(v2(r.Min.x + rows.label_w - kw - std::round(4.0f * L.text_scale), r.Min.y + std::round(2.0f * L.text_scale)),
                     v2(r.Min.x + rows.label_w - std::round(4.0f * L.text_scale), r.Min.y + rh - std::round(2.0f * L.text_scale)));
-    const auto& name = draw_->item("cmdk:" + anchor, kr);
-    const bool open = widget_.height && widget_.height(anchor, r.GetWidth()) > 0.0f;
+    const auto& name = item("cmdk:" + anchor, kr);
+    const bool open = inspector.widget_.height && inspector.widget_.height(anchor, r.GetWidth()) > 0.0f;
     const bool shown = open || ImGui::IsMouseHoveringRect(r.Min, r.Max, false) || caliper_ui::ControlPress::requested(name);
     const ImVec2 back = ImGui::GetCursorScreenPos();
     ImGui::PushID(anchor.c_str());
@@ -622,15 +652,15 @@ void BuilderPane::property_key(Rows& rows, const ImRect& r, const std::string& p
         rows.dl->AddRectFilled(v2(kr.Min.x - 2.0f, r.Min.y), v2(kr.Max.x + 2.0f, r.Min.y + rh), L.ground);
         if (caliper_ui::pressed(name, button_at(L, "##cmdk.prop", kr, kCommandLabel, true, false, nullptr,
                                                 "Open the prompt for this property")))
-            widget_.open_property(panel, source, path);
+            inspector.widget_.open_property(panel, source, path);
     }
     ImGui::PopID();
     ImGui::SetCursorScreenPos(back);
-    widget_under(anchor, r.Min.x, r.GetWidth());
+    inspector.widget_under(anchor, r.Min.x, r.GetWidth());
 }
 
-void BuilderPane::draw_properties(const BlueprintRect& rect, BlueprintRuntime& runtime) {
-    Draw& d = *draw_;
+void BuilderInspector::View::draw_properties(const BlueprintRect& rect, BlueprintRuntime& runtime) {
+    auto& d = *this;
     const BlueprintLook& L = d.look;
     const float s = L.text_scale;
     ImGui::SetCursorScreenPos(v2(rect.x, rect.y));
@@ -654,9 +684,9 @@ void BuilderPane::draw_properties(const BlueprintRect& rect, BlueprintRuntime& r
             dl->AddRectFilled(t.Min, v2(t.Max.x, t.Min.y + 1.0f), L.accent);
             dl->AddRectFilled(v2(t.Max.x, t.Min.y), v2(t.Max.x + 1.0f, t.Max.y), L.rule);
             put(dl, L.ui, L.ui_size, v2(t.Min.x + pad, t.Min.y + (bar.GetHeight() - ts.y) * 0.5f), L.text, tab);
-            std::string what = !selection_.panel().empty() ? selection_.panel()
-                               : !selection_.source().empty() ? source_id()
-                               : open_ ? open_->id.value_or(open_->blueprint.instrument.title.value_or("blueprint"))
+            std::string what = !pane.focused_panel().empty() ? pane.focused_panel()
+                               : !pane.focused_source().empty() ? pane.source_id()
+                               : pane.open_blueprint() ? pane.open_blueprint()->id.value_or(pane.open_blueprint()->blueprint.instrument.title.value_or("blueprint"))
                                        : "";
             const float right = bar.Max.x - std::round(8.0f * s);
             const std::string w = fit(L.mono, L.mono_size, what, right - t.Max.x - pad);
@@ -668,8 +698,8 @@ void BuilderPane::draw_properties(const BlueprintRect& rect, BlueprintRuntime& r
                               ImGuiWindowFlags_NoBackground)) {
             Rows rows{L, d.m, rect.x, rect.right() - (ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f),
                       std::round(std::min(rect.w * 0.36f, 8.0f * d.m.line)), ImGui::GetWindowDrawList()};
-            if (const blueprint::Panel* p = panel()) draw_panel_properties(rows, *p, runtime);
-            else if (!selection_.source().empty()) draw_source_properties(rows);
+            if (const blueprint::Panel* p = pane.panel()) draw_panel_properties(rows, *p, runtime);
+            else if (!pane.focused_source().empty()) draw_source_properties(rows);
             else draw_blueprint_properties(rows);
             ImGui::Dummy(v2(1.0f, d.m.pad));
         }
@@ -680,8 +710,8 @@ void BuilderPane::draw_properties(const BlueprintRect& rect, BlueprintRuntime& r
     ImGui::PopStyleVar(2);
 }
 
-void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& panel_in, BlueprintRuntime& runtime) {
-    Draw& d = *draw_;
+void BuilderInspector::View::draw_panel_properties(Rows& rows, const blueprint::Panel& panel_in, BlueprintRuntime& runtime) {
+    auto& d = *this;
     // A copy: a gesture below reads the open blueprint again, which frees the
     // panel it was drawn from.
     const blueprint::Panel p = panel_in;
@@ -694,7 +724,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         const ImRect v = rows.label(r, "Id");
         const Field f = d.fields.text_field(L, d.item("prop:id", v),
                 "##prop.id." + pid, v, pid, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
-        if ((f.entered || f.deactivated) && f.value != pid && !f.value.empty()) set_panel_id(f.value);
+        if ((f.entered || f.deactivated) && f.value != pid && !f.value.empty()) pane.set_panel_id(f.value);
     }
     {   // Primitive: a choice among the seven.
         const ImRect r = rows.next();
@@ -719,7 +749,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 put(ImGui::GetWindowDrawList(), L.ui, L.ui_size, v2(at.x + d.m.pad, at.y + (d.m.row - d.ui_h()) * 0.5f),
                      q == p.primitive ? L.accent : L.text, pane_primitive_noun(q));
                 if (click) {
-                    set_primitive(q);
+                    pane.set_primitive(q);
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::PopID();
@@ -732,10 +762,10 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         const ImRect v = rows.label(r, "Title");
         const std::string shown = p.title.value_or("");
         const Field f = d.fields.text_field(L, d.item("prop:title", v),
-                "##prop.title." + pid, v, shown, blueprint_panel_title(open_->blueprint, p), false);
-        if (f.activated) begin_gesture("title." + pid);
-        if (f.changed) set_title(f.value);
-        if (f.deactivated) end_gesture();
+                "##prop.title." + pid, v, shown, blueprint_panel_title(pane.open_blueprint()->blueprint, p), false);
+        if (f.activated) pane.begin_gesture("title." + pid);
+        if (f.changed) pane.set_title(f.value);
+        if (f.deactivated) pane.end_gesture();
         property_key(rows, r, pid, "title");
     }
     {   // Closable: whether the panel can be closed or removed (default true).
@@ -743,12 +773,12 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         const ImRect v = rows.label(r, "Closable");
         const bool on = p.closable.value_or(true);
         if (caliper_ui::pressed(d.item("prop:closable", ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
-                flag_box(L, ("##prop.closable." + pid).c_str(), v, on))) set_closable(!on);
+                flag_box(L, ("##prop.closable." + pid).c_str(), v, on))) pane.set_closable(!on);
     }
 
     // ---- bindings: one row per slot, required slots marked.
     rows.section("Bindings");
-    for (const PaneBindingRow& b : binding_rows()) {
+    for (const PaneBindingRow& b : pane.binding_rows()) {
         const std::string name = b.slot + ":" + std::to_string(b.index);
         const ImRect r = rows.next();
         const bool first = !b.list || b.index == 0;
@@ -768,7 +798,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                           hovered ? L.secondary : L.rule);
         if (open_it) {
             ImGui::OpenPopup("##bind.popup");
-            d.popup = name;
+            inspector.popup_ = name;
         }
         if (removable) {
             const ImRect xr(v2(v.Max.x - xw, v.Min.y), v.Max);
@@ -776,7 +806,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
             const bool rm = caliper_ui::pressed(d.item("bind.remove:" + name, xr),
                     ImGui::InvisibleButton("##bind.x", xr.GetSize()));
             const bool xh = ImGui::IsItemHovered();
-            const std::vector<PaneBindingChoice> choices = binding_choices(b.slot, b.index);
+            const std::vector<PaneBindingChoice> choices = pane.binding_choices(b.slot, b.index);
             bool can = false;
             std::string why;
             for (const auto& c : choices)
@@ -790,10 +820,10 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
             rows.dl->AddLine(v2(c.x - a, c.y - a), v2(c.x + a, c.y + a), ink, 1.0f);
             rows.dl->AddLine(v2(c.x - a, c.y + a), v2(c.x + a, c.y - a), ink, 1.0f);
             if (xh && !can && !why.empty()) ImGui::SetTooltip("%s", why.c_str());
-            if (rm && can) remove_binding(b.slot, b.index);
+            if (rm && can) pane.remove_binding(b.slot, b.index);
         }
         if (ImGui::BeginPopup("##bind.popup")) {
-            const std::vector<PaneBindingChoice> choices = binding_choices(b.slot, b.index);
+            const std::vector<PaneBindingChoice> choices = pane.binding_choices(b.slot, b.index);
             const float w = std::max(field.GetWidth(), std::round(220.0f * s));
             std::string last_source;
             for (const auto& c : choices) {
@@ -812,7 +842,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 put(pdl, L.mono, L.mono_size, v2(at.x + d.m.pad + indent, at.y + (d.m.row - d.mono_h()) * 0.5f), ink, label);
                 if (ch && !c.fits && !c.message.empty()) ImGui::SetTooltip("%s", c.message.c_str());
                 if (click && c.fits) {
-                    set_binding(b.slot, b.index, c.binding);
+                    pane.set_binding(b.slot, b.index, c.binding);
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::PopID();
@@ -837,9 +867,9 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const ImRect v = rows.label(r, o.label);
                 const Field f = d.fields.text_field(L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, v,
                                            current.is_string() ? current.get<std::string>() : std::string(), "", false);
-                if (f.activated) begin_gesture("option." + oname + "." + pid);
-                if (f.changed) set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
-                if (f.deactivated) end_gesture();
+                if (f.activated) pane.begin_gesture("option." + oname + "." + pid);
+                if (f.changed) pane.set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
+                if (f.deactivated) pane.end_gesture();
                 break;
             }
             case PaneOptionKind::longtext: {
@@ -850,9 +880,9 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const ImRect in(v2(v.Min.x + 4.0f * s, v.Min.y + 2.0f * s), v2(v.Max.x - 4.0f * s, v.Max.y - 2.0f * s));
                 const Field f = d.fields.text_field(L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, in,
                                            current.is_string() ? current.get<std::string>() : std::string(), "", false, true);
-                if (f.activated) begin_gesture("option." + oname + "." + pid);
-                if (f.changed) set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
-                if (f.deactivated) end_gesture();
+                if (f.activated) pane.begin_gesture("option." + oname + "." + pid);
+                if (f.changed) pane.set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
+                if (f.deactivated) pane.end_gesture();
                 break;
             }
             case PaneOptionKind::flag: {
@@ -860,7 +890,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const ImRect v = rows.label(r, o.label);
                 const bool on = current.is_boolean() && current.get<bool>();
                 if (caliper_ui::pressed(d.item("option:" + oname, ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
-                        flag_box(L, ("##opt." + oname).c_str(), v, on))) set_option(oname, on ? json(nullptr) : json(true));
+                        flag_box(L, ("##opt." + oname).c_str(), v, on))) pane.set_option(oname, on ? json(nullptr) : json(true));
                 break;
             }
             case PaneOptionKind::colormap: {
@@ -896,7 +926,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     const ImVec2 ts = extent(L.mono, L.mono_size, label);
                     put(rows.dl, L.mono, L.mono_size, v2(c.Min.x + (c.GetWidth() - ts.x) * 0.5f, c.Min.y + (c.GetHeight() - ramp_h - ts.y) * 0.5f),
                          on ? L.text : L.secondary, label);
-                    if (click) set_option(oname, on ? json(nullptr) : json(name));
+                    if (click) pane.set_option(oname, on ? json(nullptr) : json(name));
                     x += w + gap;
                 }
                 break;
@@ -911,19 +941,19 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const Field fa = d.fields.text_field(L, d.item("option:" + oname + ":min", ra),
                         "##opt." + oname + ".min." + pid, ra, set ? fmt_number(a) : std::string(),
                                             data_known ? fmt_number(lo) : "min", true, false, ImGuiInputTextFlags_AutoSelectAll);
-                if (fa.activated) begin_gesture("option." + oname + "." + pid);
+                if (fa.activated) pane.begin_gesture("option." + oname + "." + pid);
                 if (fa.changed) {
-                    if (auto next = builder_option::minimum(fa.value, set, b)) set_option(oname, *next);
+                    if (auto next = builder_option::minimum(fa.value, set, b)) pane.set_option(oname, *next);
                 }
-                if (fa.deactivated) end_gesture();
+                if (fa.deactivated) pane.end_gesture();
                 const Field fb = d.fields.text_field(L, d.item("option:" + oname + ":max", rb),
                         "##opt." + oname + ".max." + pid, rb, set ? fmt_number(b) : std::string(),
                                             data_known ? fmt_number(hi) : "max", true, false, ImGuiInputTextFlags_AutoSelectAll);
-                if (fb.activated) begin_gesture("option." + oname + "." + pid);
+                if (fb.activated) pane.begin_gesture("option." + oname + "." + pid);
                 if (fb.changed) {
-                    if (auto next = builder_option::maximum(fb.value, set, a)) set_option(oname, *next);
+                    if (auto next = builder_option::maximum(fb.value, set, a)) pane.set_option(oname, *next);
                 }
-                if (fb.deactivated) end_gesture();
+                if (fb.deactivated) pane.end_gesture();
                 break;
             }
             case PaneOptionKind::bins: {
@@ -932,15 +962,15 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const Field f = d.fields.text_field(L, d.item("option:bins", v), "##opt.bins." + pid, v,
                                            current.is_number() ? fmt_number(current.get<double>()) : std::string(), "64", true, false,
                                            ImGuiInputTextFlags_AutoSelectAll);
-                if (f.activated) begin_gesture("option.bins." + pid);
+                if (f.activated) pane.begin_gesture("option.bins." + pid);
                 if (f.changed) {
-                    if (auto next = builder_option::bins(f.value)) set_option(oname, *next);
+                    if (auto next = builder_option::bins(f.value)) pane.set_option(oname, *next);
                 }
-                if (f.deactivated) end_gesture();
+                if (f.deactivated) pane.end_gesture();
                 break;
             }
             case PaneOptionKind::columns: {
-                const auto columns = builder_option::columns(p, blueprint_shapes_, current);
+                const auto columns = builder_option::columns(p, shapes, current);
                 const auto& all = columns.all;
                 for (size_t i = 0; i < all.size(); ++i) {
                     const ImRect r = rows.next();
@@ -948,7 +978,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     const bool on = columns.visible(all[i]);
                     if (caliper_ui::pressed(d.item("option:columns:" + all[i], ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
                             flag_box(L, ("##col." + all[i]).c_str(), v, on))) {
-                        if (auto next = columns.toggle(all[i], on)) set_option(oname, *next);
+                        if (auto next = columns.toggle(all[i], on)) pane.set_option(oname, *next);
                     }
                     put(rows.dl, L.mono, L.mono_size, v2(v.Min.x + std::round(22.0f * s), v.Min.y + (v.GetHeight() - d.mono_h()) * 0.5f),
                          on ? L.text : L.faint, all[i]);
@@ -967,31 +997,31 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
     const char* label = "Remove";
     const ImRect b(v2(r.Min.x + d.m.pad, r.Min.y + std::round(2.0f * s)),
                    v2(r.Min.x + d.m.pad + button_width(L, label), r.Max.y - std::round(2.0f * s)));
-    const bool removable = !layout_locked() && p.closable.value_or(true);
-    const char* detail = removable ? nullptr : layout_locked() ? "Layout is locked" : "Panel is not closable";
+    const bool removable = !pane.layout_locked() && p.closable.value_or(true);
+    const char* detail = removable ? nullptr : pane.layout_locked() ? "Layout is locked" : "Panel is not closable";
     if (caliper_ui::pressed(d.item("prop:remove", b),
-            button_at(L, "##panel.remove", b, label, removable, false, "Delete or Backspace", detail), removable)) remove_focused();
+            button_at(L, "##panel.remove", b, label, removable, false, "Delete or Backspace", detail), removable)) pane.remove_focused();
 }
 
-void BuilderPane::draw_source_properties(Rows& rows) {
-    Draw& d = *draw_;
+void BuilderInspector::View::draw_source_properties(Rows& rows) {
+    auto& d = *this;
     const BlueprintLook& L = d.look;
     const float s = L.text_scale;
     // Copies: a gesture below reads the open blueprint and the rows again.
     std::optional<blueprint::Source> src_copy;
-    if (const blueprint::Source* x = blueprint_source()) src_copy = *x;
+    if (const blueprint::Source* x = pane.blueprint_source()) src_copy = *x;
     const blueprint::Source* src = src_copy ? &*src_copy : nullptr;
     std::optional<PaneSource> row_copy;
-    if (const PaneSource* x = find_source(selection_.source())) row_copy = *x;
+    if (const PaneSource* x = pane.find_source(pane.focused_source())) row_copy = *x;
     const PaneSource* row = row_copy ? &*row_copy : nullptr;
     rows.section("Source");
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Id");
-        const std::string id = source_id();
+        const std::string id = pane.source_id();
         const Field f = d.fields.text_field(L, d.item("prop:source.id", v),
-                "##src.id." + selection_.source(), v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
-        if ((f.entered || f.deactivated) && f.value != id && !f.value.empty()) set_source_id(f.value);
+                "##src.id." + pane.focused_source(), v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
+        if ((f.entered || f.deactivated) && f.value != id && !f.value.empty()) pane.set_source_id(f.value);
     }
     const std::string reads = src ? (src->catalog ? *src->catalog : src->from ? "from " + *src->from : std::string("sql"))
                                   : row ? row->catalog : std::string();
@@ -1003,7 +1033,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         // ⌘K beside what a blueprint source reads: its catalog, from or SQL.
         if (src) property_key(rows, r, "", src->catalog ? "catalog" : src->from ? "from" : "sql", src->id);
     }
-    const std::vector<PaneShape> shapes = transform_shapes();
+    const std::vector<PaneShape> shapes = pane.transform_shapes();
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Shape");
@@ -1052,7 +1082,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
             const float a = std::round(3.5f * s);
             rows.dl->AddLine(v2(c.x - a, c.y - a), v2(c.x + a, c.y + a), xh ? L.text : L.faint, 1.0f);
             rows.dl->AddLine(v2(c.x - a, c.y + a), v2(c.x + a, c.y - a), xh ? L.text : L.faint, 1.0f);
-            if (rm) remove_transform(i);
+            if (rm) pane.remove_transform(i);
         }
         // Its fields.
         json tj = {{"op", blueprint::to_string(t.op)}};
@@ -1074,13 +1104,13 @@ void BuilderPane::draw_source_properties(Rows& rows) {
             }
             const Field f = d.fields.text_field(L, d.item(base + ":" + key, v), id, fv, value ? std::to_string(*value) : std::string(), required ? "" : "none", true,
                                        false, ImGuiInputTextFlags_AutoSelectAll);
-            if (f.activated) begin_gesture(base + "." + src->id);
-            if (f.deactivated) end_gesture();
+            if (f.activated) pane.begin_gesture(base + "." + src->id);
+            if (f.deactivated) pane.end_gesture();
             if (!f.changed) return;
             int64_t x = 0;
-            // A slice's index stays within its axis's range (set_slice_index()).
+            // A slice's index stays within its axis's range (pane.set_slice_index()).
             if (t.op == blueprint::TransformOp::slice && std::string(key) == "index" && parse_int(f.value, &x)) {
-                set_slice_index(i, x);
+                pane.set_slice_index(i, x);
                 return;
             }
             json next = json::parse(blueprint::to_json(*src)["transform"][i].dump());
@@ -1093,7 +1123,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
             }
             if (t.op == blueprint::TransformOp::slice && std::string(key) != "index" && std::string(key) != "axis" && next.contains(key))
                 next.erase("index");
-            set_transform(i, next);
+            pane.set_transform(i, next);
         };
         auto field_choice = [&](const char* key, const std::vector<std::string>& options, const std::string& now) {
             // The choices as words, on as many lines as they need.
@@ -1136,7 +1166,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
                 if (click && !on) {
                     json next = blueprint::to_json(*src)["transform"][i];
                     next[key] = o;
-                    set_transform(i, next);
+                    pane.set_transform(i, next);
                 }
                 x += w + gap;
             }
@@ -1145,14 +1175,14 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         // its index range and its name where the source carries one, one
         // choice each; the number alone when the input's shape is not known.
         auto field_axis = [&](const std::optional<int64_t>& now) {
-            const std::vector<std::string> axes = transform_axes(i);
+            const std::vector<std::string> axes = pane.transform_axes(i);
             if (axes.empty()) {
                 field_int("axis", now, true);
                 return;
             }
             const int64_t rank = (int64_t)axes.size();
             // Every axis the step uses is highlighted: a reduce's whole list.
-            const std::vector<int64_t> chosen = transform_axes_chosen(i);
+            const std::vector<int64_t> chosen = pane.transform_axes_chosen(i);
             const float gap = std::round(2.0f * s), pad_w = std::round(10.0f * s);
             const float avail = rows.x1 - rows.m.pad - (rows.x0 + rows.label_w);
             int lines = 1;
@@ -1192,7 +1222,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
                 put(rows.dl, L.mono, L.mono_size, v2(c.Min.x + std::round(5.0f * s), c.Min.y + (c.GetHeight() - d.mono_h()) * 0.5f),
                     on ? L.text : L.secondary, fit(L.mono, L.mono_size, o, c.GetWidth() - std::round(5.0f * s)));
                 // A click on a reduce's chosen axis takes it out of the list.
-                if (click && (!on || t.op == blueprint::TransformOp::reduce)) set_transform_axis(i, k);
+                if (click && (!on || t.op == blueprint::TransformOp::reduce)) pane.set_transform_axis(i, k);
                 x += w + gap;
             }
         };
@@ -1200,9 +1230,9 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         switch (t.op) {
             case blueprint::TransformOp::slice: {
                 field_axis(axis);
-                const bool noted = !transform_note().empty() && transform_note_step() == i;
+                const bool noted = !pane.transform_note().empty() && pane.transform_note_step() == i;
                 if (t.index || !(t.start || t.stop || t.step))
-                    field_int("index", t.index, false, noted ? transform_note() : transform_index_range(i), noted);
+                    field_int("index", t.index, false, noted ? pane.transform_note() : pane.transform_index_range(i), noted);
                 if (!t.index) {
                     field_int("start", t.start, false);
                     field_int("stop", t.stop, false);
@@ -1249,7 +1279,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
             const ImRect b(v2(x, r.Min.y + std::round(3.0f * s)), v2(x + w, r.Max.y - std::round(3.0f * s)));
             if (caliper_ui::pressed(d.item(std::string("transform:add:") + blueprint::to_string(o.op), b),
                     button_at(L, (std::string("##add.") + o.label).c_str(), b, o.label, true, false)))
-                add_transform(o.op);
+                pane.add_transform(o.op);
             x += w + std::round(6.0f * s);
         }
     }
@@ -1264,26 +1294,26 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         const ImRect b(v2(r.Min.x + d.m.pad, r.Min.y + std::round(2.0f * s)),
                        v2(r.Min.x + d.m.pad + button_width(L, label), r.Max.y - std::round(2.0f * s)));
         if (caliper_ui::pressed(d.item("prop:source.remove", b),
-                button_at(L, "##source.remove", b, label, true, false))) remove_focused();
+                button_at(L, "##source.remove", b, label, true, false))) pane.remove_focused();
     }
 }
 
-void BuilderPane::draw_blueprint_properties(Rows& rows) {
-    Draw& d = *draw_;
+void BuilderInspector::View::draw_blueprint_properties(Rows& rows) {
+    auto& d = *this;
     const BlueprintLook& L = d.look;
-    if (!open_) return;
-    const blueprint::Blueprint s = open_->blueprint;   // a copy: the fields below change the open blueprint
-    const std::optional<std::string> path = open_->path;
-    const std::optional<std::string> open_id = open_->id;
+    if (!pane.open_blueprint()) return;
+    const blueprint::Blueprint s = pane.open_blueprint()->blueprint;   // a copy: the fields below change the open blueprint
+    const std::optional<std::string> path = pane.open_blueprint()->path;
+    const std::optional<std::string> open_id = pane.open_blueprint()->id;
     rows.section("Blueprint");
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Title");
         const Field f = d.fields.text_field(L, d.item("prop:blueprint.title", v),
                 "##blueprint.title", v, s.instrument.title.value_or(""), open_id.value_or("Untitled"), false);
-        if (f.activated) begin_gesture("blueprint.title");
-        if (f.changed) set_blueprint_title(f.value);
-        if (f.deactivated) end_gesture();
+        if (f.activated) pane.begin_gesture("blueprint.title");
+        if (f.changed) pane.set_blueprint_title(f.value);
+        if (f.deactivated) pane.end_gesture();
     }
     {
         const ImRect r = rows.next(std::round(4.0f * d.m.row));
@@ -1294,16 +1324,16 @@ void BuilderPane::draw_blueprint_properties(Rows& rows) {
         const Field f = d.fields.text_field(L, d.item("prop:blueprint.description", v),
                 "##blueprint.description", ImRect(v2(v.Min.x + in, v.Min.y + 2.0f), v2(v.Max.x - in, v.Max.y - 2.0f)),
                                    s.instrument.description.value_or(""), "", false, true);
-        if (f.activated) begin_gesture("blueprint.description");
-        if (f.changed) set_blueprint_description(f.value);
-        if (f.deactivated) end_gesture();
+        if (f.activated) pane.begin_gesture("blueprint.description");
+        if (f.changed) pane.set_blueprint_description(f.value);
+        if (f.deactivated) pane.end_gesture();
     }
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Lock layout");
         const bool on = s.instrument.layout_locked.value_or(false);
         if (caliper_ui::pressed(d.item("prop:blueprint.layout_locked", ImRect(v.Min, v2(v.Min.x + std::round(17.0f * L.text_scale), v.Max.y))),
-                flag_box(L, "##blueprint.layout_locked", v, on))) set_layout_locked(!on);
+                flag_box(L, "##blueprint.layout_locked", v, on))) pane.set_layout_locked(!on);
     }
     {
         const ImRect r = rows.next();
