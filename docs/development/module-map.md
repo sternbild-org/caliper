@@ -89,6 +89,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_selection.cpp` tracks the selected row, column and focus. It maps proposed names to blueprint sources after an edit.
 
+`builder_pane_pieces.cpp` submits piece commands and reports a source or a workspace change to the dialog.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.

@@ -72,6 +72,7 @@
 #include "app/builder/builder_plan.h"
 #include "app/builder/builder_gesture.h"
 #include "app/builder/builder_selection.h"
+#include "app/builder/builder_pane_pieces.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -99,21 +100,6 @@
 struct ImRect;
 
 namespace caliper_host {
-
-class BuilderPieceCommands {
-public:
-    void submit(BuilderPort& port, caliper_builder::CommandInvocation command);
-    bool pending() const { return reply_.has_value(); }
-    std::optional<caliper_builder::CommandResult> finish();
-    bool take_source();
-    bool reading() const { return reading_; }
-    bool changed() const { return changed_; }
-    void clear_change() { changed_ = false; }
-
-private:
-    bool reading_ = false, source_ready_ = false, changed_ = false;
-    std::optional<std::future<caliper_builder::CommandResult>> reply_;
-};
 
 class PageCapture;
 
