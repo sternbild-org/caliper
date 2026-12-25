@@ -161,9 +161,9 @@ Codes under `blueprint.*` originate from `src/core/blueprint/validate.cpp`.
 | `blueprint.history_not_allowed` | `src/core/blueprint/validate_history.cpp` | A blueprint source declares `history` even though the root source is not a live tensor. |
 | `blueprint.internal` | `src/core/blueprint/validate.cpp` | The blueprint parser, patcher, or validator catches an unexpected internal exception. |
 | `blueprint.invalid_id` | `src/core/session/session_blueprint.cpp` | The target workspace instrument ID fails blueprint identifier validation rules. |
-| `blueprint.lint_partial_frame` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | A view cannot retain a complete frame behind its source gate. |
+| `blueprint.lint_partial_frame` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | A view cannot retain a complete frame behind its source gate. |
 | `blueprint.lint_broken_link` | `src/runtime/blueprint_runtime/blueprint_check_result.cpp` | A replayed gesture changed linked state, pick, or cursor data, but no linked sibling panel updated its pixels in that frame. |
-| `blueprint.lint_empty_render` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Offscreen panel rendering produced a blank panel content area with no visible primitives or pixel contrast. |
+| `blueprint.lint_empty_render` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | Offscreen panel rendering produced a blank panel content area with no visible primitives or pixel contrast. |
 | `blueprint.lint_no_continuous_link` | `src/core/session/ui_lint.cpp` | A blueprint has panels without any continuous control or gesture driving a linked geometric view on the same frame. |
 | `blueprint.missing_key` | `src/core/blueprint/validate.cpp` | A blueprint table, transform, annotation, or piece pin omits a required key. |
 | `blueprint.missing_slot` | `src/core/blueprint/validate.cpp` | A panel or scene entity omits a required data slot. |
@@ -644,7 +644,7 @@ Codes under `piece.*` originate from `src/compute/programs/pieces.h`.
 | `piece.ui_lint_button_panel` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script forms a discrete run-control button deck, a fader bank without a view, or a looped button grid without geometry. |
 | `piece.ui_lint_discrete_filter_table` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script pairs a table with discrete selection without any canvas, scene, or plot geometric view. |
 | `piece.ui_lint_empty_panel` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script renders no widgets, plots, canvas primitives, or scene geometry. |
-| `piece.ui_lint_slow_frame` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws. |
+| `piece.ui_lint_slow_frame` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws. |
 | `piece.ui_lint_stock_chart_stack` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script stacks more than 2 simultaneous stock ImPlot charts without custom canvas, scene, or plot drag geometry. |
 | `piece.ui_lint_text_clipped` | `src/runtime/blueprint_runtime/blueprint_check_result.cpp` | Rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance. |
 | `piece.ui_lint_text_overlap` | `src/runtime/blueprint_runtime/blueprint_check_result.cpp` | Two distinct rendered text items in a UI panel collide with overlapping bounding boxes. |
@@ -655,7 +655,7 @@ Codes under `piece.*` originate from `src/compute/programs/pieces.h`.
 | `piece.ui_lint_raw_color` | `src/runtime/interface_engine/ui_lint.cpp` | A UI piece uses a constant color instead of a theme token. |
 | `piece.ui_lint_raw_spacing` | `src/runtime/interface_engine/ui_lint.cpp` | A UI piece uses a pixel constant instead of a spacing token. |
 | `piece.ui_lint_manual_drag` | `src/runtime/interface_engine/ui_lint.cpp` | A UI piece keeps handle or region capture state instead of a host gesture. |
-| `piece.ui_lint_heap_growth` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Post-GC heap increases at each steady-state sample beyond the live-heap allowance. |
+| `piece.ui_lint_heap_growth` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | Post-GC heap increases at each steady-state sample beyond the live-heap allowance. |
 
 ### Blueprint Edit Previews
 

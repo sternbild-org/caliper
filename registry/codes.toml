@@ -941,10 +941,10 @@ copies = [
 
 [entries."blueprint.lint_partial_frame"]
 summary = "A view cannot retain a complete frame behind its source gate."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kBlueprintLintPartialFrame\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kBlueprintLintPartialFrame\b' },
 ]
 
 [entries."blueprint.lint_broken_link"]
@@ -957,10 +957,10 @@ copies = [
 
 [entries."blueprint.lint_empty_render"]
 summary = "Offscreen panel rendering produced a blank panel content area with no visible primitives or pixel contrast."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kBlueprintLintEmptyRender\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kBlueprintLintEmptyRender\b' },
 ]
 
 [entries."blueprint.lint_no_continuous_link"]
@@ -3378,10 +3378,10 @@ copies = [
 
 [entries."piece.ui_lint_slow_frame"]
 summary = "A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
     { file = "src/core/session/session_blueprint.cpp", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
 ]
@@ -4863,9 +4863,9 @@ copies = [
 
 [entries."piece.ui_lint_heap_growth"]
 summary = "Post-GC heap increases at each steady-state sample beyond the live-heap allowance."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintHeapGrowth\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kPieceUiLintHeapGrowth\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintHeapGrowth\b' },
 ]
