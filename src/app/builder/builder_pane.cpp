@@ -339,18 +339,130 @@ bool BuilderPane::drop(const DragPayload& payload, const DropHit& hit) {
 
 // ---- the focused panel ------------------------------------------------------------------
 
-PanePlan BuilderPane::plan_blueprint_text(const blueprint::Blueprint& s) const {
+PanePlan BuilderProperties::simulate(std::vector<CommandInvocation> commands) const {
+    return builder_plan::simulate(std::move(commands), &open_, port_);
+}
+
+PanePlan BuilderProperties::plan_blueprint_text(const blueprint::Blueprint& s) const {
     return simulate({builder_plan::set_text(s)});
 }
+
+PanePlan BuilderProperties::rename_panel(const std::string& before, const std::string& id) const {
+    PanePlan plan = plan_blueprint_text(pane_rename_panel(open_, before, id));
+    plan.focus_panel = id;
+    return plan;
+}
+
+PanePlan BuilderProperties::rename_source(const std::string& before, const std::string& id) const {
+    PanePlan plan = plan_blueprint_text(pane_rename_source(open_, before, id));
+    plan.focus_source = "blueprint:" + id;
+    return plan;
+}
+
+PanePlan BuilderProperties::panel_patch(const std::string& id, json patch) const {
+    return simulate({invocation("panel.patch", {{"id", id}, {"patch", std::move(patch)}})});
+}
+
+PanePlan BuilderProperties::primitive(const blueprint::Panel& panel, Primitive prim,
+                                      const std::map<std::string, PaneShape>& shapes) const {
+    json patch = {{"primitive", blueprint::to_string(prim)}};
+    // The slots and options the new primitive does not take are dropped;
+    // with its required slots unbound, the panel's first source is bound by
+    // the pane's rules.
+    json bind = json::object();
+    std::set<std::string> keep;
+    for (const auto& s : pane_slots(prim)) keep.insert(s.name);
+    std::string first_source;
+    for (const auto& [slot, v] : panel.bind) {
+        if (first_source.empty() && !v.bindings.empty()) {
+            const std::string& b = v.bindings.front();
+            first_source = b.substr(0, b.find('.'));
+        }
+        if (!keep.count(slot)) bind[slot] = nullptr;
+    }
+    {
+        PanePlan trial = simulate({invocation("panel.patch", {{"id", panel.id}, {"patch", {{"primitive", blueprint::to_string(prim)},
+                                                                                    {"bind", bind}}}})});
+        if (trial.refusal && !first_source.empty()) {
+            const auto it = shapes.find(first_source);
+            if (it != shapes.end()) {
+                const auto auto_bind = pane_auto_bind(prim, first_source, it->second);
+                if (auto_bind)
+                    for (const auto& [slot, v] : *auto_bind) bind[slot] = v.list || v.bindings.size() != 1
+                                                                        ? json(v.bindings)
+                                                                        : json(v.bindings.front());
+            }
+        }
+    }
+    json options = json::object();
+    std::set<std::string> takes;
+    for (const auto& o : pane_options(prim)) takes.insert(o.name);
+    for (const auto& name : panel.options.set_names())
+        if (!takes.count(name)) options[name] = nullptr;
+    if (!bind.empty()) patch["bind"] = bind;
+    if (!options.empty()) patch["options"] = options;
+    return panel_patch(panel.id, std::move(patch));
+}
+
+PanePlan BuilderProperties::title(const std::string& title) const {
+    blueprint::Blueprint s = open_;
+    if (title.empty()) s.instrument.title.reset();
+    else s.instrument.title = title;
+    return plan_blueprint_text(s);
+}
+
+PanePlan BuilderProperties::description(const std::string& description) const {
+    blueprint::Blueprint s = open_;
+    if (description.empty()) s.instrument.description.reset();
+    else s.instrument.description = description;
+    return plan_blueprint_text(s);
+}
+
+PanePlan BuilderProperties::remove_panel(const std::string& id) const {
+    return simulate({invocation("panel.remove", {{"id", id}})});
+}
+
+PanePlan BuilderProperties::remove_source(const blueprint::Source& source) const {
+    for (const auto& pp : open_.panels)
+        for (const auto& [slot, v] : pp.bind)
+            for (const auto& b : v.bindings)
+                if (b.substr(0, b.find('.')) == source.id) {
+                    PanePlan plan;
+                    plan.refusal = Error(caliper_codes::kSourceInUse,
+                                         "The panel " + pp.id + " binds the source " + source.id +
+                                             "; change or remove that panel first.",
+                                         "bind." + slot);
+                    return plan;
+                }
+    return simulate({invocation("source.remove", {{"id", source.id}})});
+}
+
+PanePlan BuilderProperties::lock(bool locked) const {
+    return simulate({invocation("layout.lock", {{"locked", locked}})});
+}
+
+std::optional<PanePlan> BuilderProperties::ratio(const std::string& path, double ratio) const {
+    const auto root = cb::effective_layout(open_);
+    const auto* node = root ? pane_layout_node(*root, path) : nullptr;
+    if (!node || node->kind != blueprint::LayoutNode::Kind::split || node->children.size() != 2) {
+        PanePlan plan;
+        plan.refusal = root ? Error(caliper_codes::kLayoutInvalid, "No split of two panels there.", path)
+                            : Error(caliper_codes::kLayoutInvalid, "The blueprint has no layout.", "");
+        return plan;
+    }
+    const auto next = pane_with_ratio(*root, path, pane_snap_ratio(ratio));
+    if (open_.layout && next == *open_.layout) return std::nullopt;
+    return simulate({invocation("layout.set", {{"layout", cb::layout_to_flat(next, open_)}})});
+}
+
+BuilderProperties BuilderPane::properties() const { return {open_->blueprint, *port_}; }
 
 bool BuilderPane::set_panel_id(const std::string& id) {
     if (blocked()) return false;
     const blueprint::Panel* p = panel();
     if (!p) return refuse(Error(caliper_codes::kPanelNotFound, "No panel is focused.", ""));
     if (id == p->id) return true;
-    PanePlan plan = plan_blueprint_text(pane_rename_panel(open_->blueprint, p->id, id));
-    plan.focus_panel = id;
-    return run_plan(std::move(plan));
+    return run_plan(properties().rename_panel(p->id, id));
 }
 
 bool BuilderPane::set_title(const std::string& title) {
@@ -358,7 +470,7 @@ bool BuilderPane::set_title(const std::string& title) {
     const blueprint::Panel* p = panel();
     if (!p) return refuse(Error(caliper_codes::kPanelNotFound, "No panel is focused.", ""));
     const json value = title.empty() ? json(nullptr) : json(title);
-    return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"title", value}}}})}), "title");
+    return run_plan(properties().panel_patch(p->id, {{"title", value}}), "title");
 }
 
 bool BuilderPane::set_closable(bool closable) {
@@ -367,7 +479,7 @@ bool BuilderPane::set_closable(bool closable) {
     if (!p) return refuse(Error(caliper_codes::kPanelNotFound, "No panel is focused.", ""));
     if (p->closable.value_or(true) == closable) return true;
     const json value = closable ? json(nullptr) : json(false);
-    return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"closable", value}}}})}));
+    return run_plan(properties().panel_patch(p->id, {{"closable", value}}));
 }
 
 bool BuilderPane::layout_locked() const {
@@ -381,7 +493,7 @@ bool BuilderPane::set_layout_locked(bool locked) {
     if (!build_) end_gesture();
     const cb::CommandOrigin before = origin_;
     origin_ = build_ ? CommandOrigin::builder : CommandOrigin::ui;
-    const bool ok = run_plan(simulate({invocation("layout.lock", {{"locked", locked}})}));
+    const bool ok = run_plan(properties().lock(locked));
     origin_ = before;
     return ok;
 }
@@ -391,43 +503,7 @@ bool BuilderPane::set_primitive(Primitive prim) {
     const blueprint::Panel* p = panel();
     if (!p) return refuse(Error(caliper_codes::kPanelNotFound, "No panel is focused.", ""));
     if (p->primitive == prim) return true;
-    json patch = {{"primitive", blueprint::to_string(prim)}};
-    // The slots and options the new primitive does not take are dropped;
-    // with its required slots unbound, the panel's first source is bound by
-    // the pane's rules.
-    json bind = json::object();
-    std::set<std::string> keep;
-    for (const auto& s : pane_slots(prim)) keep.insert(s.name);
-    std::string first_source;
-    for (const auto& [slot, v] : p->bind) {
-        if (first_source.empty() && !v.bindings.empty()) {
-            const std::string& b = v.bindings.front();
-            first_source = b.substr(0, b.find('.'));
-        }
-        if (!keep.count(slot)) bind[slot] = nullptr;
-    }
-    {
-        PanePlan trial = simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"primitive", blueprint::to_string(prim)},
-                                                                                    {"bind", bind}}}})});
-        if (trial.refusal && !first_source.empty()) {
-            const auto it = blueprint_shapes_.find(first_source);
-            if (it != blueprint_shapes_.end()) {
-                const auto auto_bind = pane_auto_bind(prim, first_source, it->second);
-                if (auto_bind)
-                    for (const auto& [slot, v] : *auto_bind) bind[slot] = v.list || v.bindings.size() != 1
-                                                                        ? json(v.bindings)
-                                                                        : json(v.bindings.front());
-            }
-        }
-    }
-    json options = json::object();
-    std::set<std::string> takes;
-    for (const auto& o : pane_options(prim)) takes.insert(o.name);
-    for (const auto& name : p->options.set_names())
-        if (!takes.count(name)) options[name] = nullptr;
-    if (!bind.empty()) patch["bind"] = bind;
-    if (!options.empty()) patch["options"] = options;
-    return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", patch}})}));
+    return run_plan(properties().primitive(*p, prim, blueprint_shapes_));
 }
 
 std::vector<PaneBindingRow> BuilderPane::binding_rows() const {
@@ -449,7 +525,7 @@ bool BuilderPane::set_binding(const std::string& slot, size_t index, const std::
         break;
     }
     const auto value = BuilderBindings::value(*p, slot, index, binding);
-    return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"bind", {{slot, value}}}}}})}));
+    return run_plan(properties().panel_patch(p->id, {{"bind", {{slot, value}}}}));
 }
 
 bool BuilderPane::remove_binding(const std::string& slot, size_t index) { return set_binding(slot, index, ""); }
@@ -458,8 +534,7 @@ bool BuilderPane::set_option(const std::string& name, const json& value) {
     if (blocked()) return false;
     const blueprint::Panel* p = panel();
     if (!p) return refuse(Error(caliper_codes::kPanelNotFound, "No panel is focused.", ""));
-    return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"options", {{name, value}}}}}})}),
-                    "option." + name);
+    return run_plan(properties().panel_patch(p->id, {{"options", {{name, value}}}}), "option." + name);
 }
 
 // ---- the focused source -----------------------------------------------------------------
@@ -476,8 +551,7 @@ bool BuilderPane::set_source_id(const std::string& id) {
     if (const blueprint::Source* s = blueprint_source()) {
         if (blocked()) return false;
         if (s->id == id) return true;
-        PanePlan plan = plan_blueprint_text(pane_rename_source(open_->blueprint, s->id, id));
-        plan.focus_source = "blueprint:" + id;
+        PanePlan plan = properties().rename_source(s->id, id);
         const std::string old = "blueprint:" + s->id;
         const bool ok = run_plan(std::move(plan));
         if (ok) selection_.renamed(old, id);
@@ -608,18 +682,12 @@ bool BuilderPane::remove_transform(size_t index) {
 
 bool BuilderPane::set_blueprint_title(const std::string& title) {
     if (blocked()) return false;
-    blueprint::Blueprint s = open_->blueprint;
-    if (title.empty()) s.instrument.title.reset();
-    else s.instrument.title = title;
-    return run_plan(plan_blueprint_text(s), "blueprint.title");
+    return run_plan(properties().title(title), "blueprint.title");
 }
 
 bool BuilderPane::set_blueprint_description(const std::string& description) {
     if (blocked()) return false;
-    blueprint::Blueprint s = open_->blueprint;
-    if (description.empty()) s.instrument.description.reset();
-    else s.instrument.description = description;
-    return run_plan(plan_blueprint_text(s), "blueprint.description");
+    return run_plan(properties().description(description), "blueprint.description");
 }
 
 bool BuilderPane::remove_panel(const std::string& id) {
@@ -630,7 +698,7 @@ bool BuilderPane::remove_panel(const std::string& id) {
     if (!build_) end_gesture();
     const cb::CommandOrigin before = origin_;
     origin_ = build_ ? CommandOrigin::builder : CommandOrigin::ui;
-    const bool ok = run_plan(simulate({invocation("panel.remove", {{"id", id}})}));
+    const bool ok = run_plan(properties().remove_panel(id));
     origin_ = before;
     if (ok && selection_.panel() == id) selection_.focus_panel({});
     return ok;
@@ -638,20 +706,10 @@ bool BuilderPane::remove_panel(const std::string& id) {
 
 bool BuilderPane::remove_focused() {
     if (blocked()) return false;
-    if (const blueprint::Panel* p = panel())
-        return run_plan(simulate({invocation("panel.remove", {{"id", p->id}})}));
+    if (const blueprint::Panel* p = panel()) return run_plan(properties().remove_panel(p->id));
     if (const blueprint::Source* s = blueprint_source()) {
-        // source.remove's own rule (source.in_use) is the session's; it is
-        // checked here the same way.
-        for (const auto& pp : open_->blueprint.panels)
-            for (const auto& [slot, v] : pp.bind)
-                for (const auto& b : v.bindings)
-                    if (b.substr(0, b.find('.')) == s->id)
-                        return refuse(Error(caliper_codes::kSourceInUse,
-                                            "The panel " + pp.id + " binds the source " + s->id +
-                                                "; change or remove that panel first.",
-                                            "bind." + slot));
-        PanePlan plan = simulate({invocation("source.remove", {{"id", s->id}})});
+        PanePlan plan = properties().remove_source(*s);
+        if (plan.refusal) return refuse(plan.refusal);
         const bool ok = run_plan(std::move(plan));
         if (ok) clear_focus();
         return ok;
@@ -661,15 +719,10 @@ bool BuilderPane::remove_focused() {
 
 bool BuilderPane::set_ratio(const std::string& path, double ratio) {
     if (blocked()) return false;
-    const std::optional<blueprint::LayoutNode> root = cb::effective_layout(open_->blueprint);
-    if (!root) return refuse(Error(caliper_codes::kLayoutInvalid, "The blueprint has no layout.", ""));
-    const blueprint::LayoutNode* n = pane_layout_node(*root, path);
-    if (!n || n->kind != blueprint::LayoutNode::Kind::split || n->children.size() != 2)
-        return refuse(Error(caliper_codes::kLayoutInvalid, "No split of two panels there.", path));
-    const blueprint::LayoutNode next = pane_with_ratio(*root, path, pane_snap_ratio(ratio));
-    if (open_->blueprint.layout && next == *open_->blueprint.layout) return true;
-    return run_plan(simulate({invocation("layout.set", {{"layout", cb::layout_to_flat(next, open_->blueprint)}})}),
-                    "ratio." + path);
+    auto plan = properties().ratio(path, ratio);
+    if (!plan) return true;
+    if (plan->refusal) return refuse(plan->refusal);
+    return run_plan(std::move(*plan), "ratio." + path);
 }
 
 // ---- the blueprint text ----------------------------------------------------------------------
