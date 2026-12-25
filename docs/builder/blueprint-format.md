@@ -106,7 +106,7 @@ A slider bound to a parameter takes the range and the scale of the parameter whe
 
 ## Programs
 
-The array `program` holds at most 16 GPU programs. A program is WGSL source with a declaration of its inputs, its output and its limits. The keys are `id` (at most 55 characters), `title`, `wgsl` (at most 64 KiB), `entry`, `inputs` (at most 8, each `{var, source}` with a source `live:<name>`), `output`, `limits` (`time_ms`, `memory_mb` and `every`) and `workgroups`. The output `kind` is `geometry`, `pixels` or `tensor`. A geometry output names a scene `panel`, and optionally an `entity`, a `part` of `points` or `lines`, `max_count`, the `arrays` and a `style`. A pixels output has `width`, `height` and `format`. The validator checks the sandbox limits. For a geometry output, an unknown panel gives `blueprint.unknown_panel`. A known panel of the wrong kind gives `program.bad_target`. [GPU Programs](../agents/gpu-programs.md) describes the keys, the limits and what the script does with a program. A program that holds the key `piece` has another form, which the next section describes.
+The array `program` holds at most 16 GPU programs. The script takes 16 programs for all instruments that the windows show, and a [shared program](../agents/gpu-programs.md#program-ids-in-the-script) counts one time. A program is WGSL source with a declaration of its inputs, its output and its limits. The keys are `id` (at most 55 characters), `title`, `wgsl` (at most 64 KiB), `entry`, `inputs` (at most 8, each `{var, source}` with a source `live:<name>`), `output`, `limits` (`time_ms`, `memory_mb` and `every`) and `workgroups`. The output `kind` is `geometry`, `pixels` or `tensor`. A geometry output names a scene `panel`, and optionally an `entity`, a `part` of `points` or `lines`, `max_count`, the `arrays` and a `style`. A pixels output has `width`, `height` and `format`. The validator checks the sandbox limits. For a geometry output, an unknown panel gives `blueprint.unknown_panel`. A known panel of the wrong kind gives `program.bad_target`. [GPU Programs](../agents/gpu-programs.md) describes the keys, the limits and what the script does with a program. A program that holds the key `piece` has another form, which the next section describes.
 
 ## Pieces
 
@@ -158,7 +158,7 @@ closable = false
 bind = { scene = "live:mnist" }
 ```
 
-When `closable` is `false`, the app and Caliper Web hide the close button and ignore the Delete key. The command `panel.remove` fails with `panel.not_closable`, and `control.remove` fails with `control.not_closable`. Set `closable` to `true` or `null` with `panel.patch` or `control.patch` before you remove the component.
+When `closable` is `false`, the app hides the close button and ignores the Delete key. The browser page has no close button. The command `panel.remove` fails with `panel.not_closable`, and `control.remove` fails with `control.not_closable`. Set `closable` to `true` or `null` with `panel.patch` or `control.patch` before you remove the component.
 
 ## Layout Lock
 
@@ -170,7 +170,7 @@ title = "MNIST Probe"
 layout_locked = true
 ```
 
-When `layout_locked` is `true`, every panel and control becomes non-closable and the layout stays fixed. The app hides panel close buttons, disables title strip drags and disables divider drags. The browser page hides panel close buttons and shows `layout locked` in the status bar. The commands `panel.create`, `panel.remove`, `control.create`, `control.remove`, `layout.place` and `layout.set` fail with `layout.locked` (with `where` set to `"instrument.layout_locked"`). Use `layout.lock` with `locked = false`, or click Lock Layout in the page bar, to unlock the instrument.
+When `layout_locked` is `true`, every panel and control becomes non-closable and the layout stays fixed. The app hides panel close buttons, disables title strip drags and disables divider drags. The browser page also shows `layout locked` in its status bar. The commands `panel.create`, `panel.remove`, `control.create`, `control.remove`, `layout.place` and `layout.set` fail with `layout.locked` (with `where` set to `"instrument.layout_locked"`). Use `layout.lock` with `locked = false`, or click Lock Layout in the page bar, to unlock the instrument.
 
 ## Control Commands
 

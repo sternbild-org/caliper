@@ -18,9 +18,11 @@ Because network threads enqueue requests without mutating model state, the train
 
 ## Checkpoint Semantics
 
-`caliper.step()` defines the single synchronization boundary on the training thread. Call it once per training step between optimizer updates. When a script passes an optimizer to `caliper.watch(model, optimizer)`, Caliper attaches an optimizer step pre-hook that calls `caliper.step()` automatically before weights update. Such a script must not call `caliper.step()` a second time.
+`caliper.step()` defines the single synchronization boundary on the training thread. Call it once per training step between optimizer updates. When a script passes an optimizer to `caliper.watch(model, optimizer)`, Caliper runs the same checkpoint in a step pre-hook of the optimizer, before the weights update. Such a script must not call `caliper.step()` itself.
 
-When no control request waits, `caliper.step()` increments its step counter, checks one `busy` flag, and returns in tens of nanoseconds ([Platform and Memory](../development/platform-and-memory.md#python-calls)). When pending work exists, the checkpoint runs in a deterministic order:
+The checkpoint belongs to the step whose data the script sent before it. The count goes up only when the script goes on, which is at the end of `caliper.step()` or after the update of a watched optimizer. Thus a run that waits at a checkpoint has the step of its newest data. An evaluation at that time has the same step, which is the number of updates in the weights. A run is at step 0 before its first update.
+
+When no control request waits, `caliper.step()` checks one `busy` flag, increments its step counter, and returns in tens of nanoseconds ([Platform and Memory](../development/platform-and-memory.md#python-calls)). When pending work exists, the checkpoint runs in a deterministic order:
 
 1. Apply every pending parameter update and increment each parameter version.
 2. Apply pending intervention changes (install, update, or remove forward hooks).
@@ -31,7 +33,7 @@ When no control request waits, `caliper.step()` increments its step counter, che
 
 While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. In the initial state (`RUN_NONE`), parameter changes take effect immediately and actions enter the queue. The script refuses remote pause and step requests in that state. A local pause can change the state before the first checkpoint.
 
-A finished managed run holds the weights from its last update. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
+A finished managed run holds the weights from its last update, and its step is the number of its updates. No batch measured the final model, thus the newest value of `loss` has a step that is one lower. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
 
 When a run finishes, a viewer gets the data of the final step before the finished state. When a run pauses, the programs of the held step run before the run announces the paused state, so a viewer that sees the paused state reads their output for that step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from a step before the last step, and the view shows the step of that frame.
 

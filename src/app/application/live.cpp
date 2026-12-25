@@ -3,7 +3,6 @@
 #include "app/application/application.h"
 #include "app/alive/alive_host.h"
 #include "app/builder/chat_pane.h"
-#include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/page_capture.h"
 #include "app/platform/desktop.h"
@@ -17,8 +16,8 @@
 #include "runtime/live/live_net_source.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/ui/sternbild_fonts.h"
-#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -150,7 +149,7 @@ void CaliperApp::restore_previous(const Previous& p) {
     std::string err;
     std::function<bool()> producer_runs;
 #if CALIPER_WITH_BUILDER
-    providers_.connect(*session_, live_, program_host_, p.run);
+    providers_.connect(*session_, live_, program_host_, p.run, p.managed_run.empty() ? p.url : std::string());
     if (runner_ && !p.managed_run.empty()) producer_runs = runner_->process_check(p.managed_run);
 #endif
     const bool ok = p.url.empty() ? live_.attach(renderer_.get(), p.session, &err)
@@ -288,7 +287,8 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
     std::function<bool()> producer_runs;   // the app sees the end of a managed run, and of no other script
 #if CALIPER_WITH_BUILDER
     const auto managed = runner_ ? runner_->run_for_stream(link) : std::string();
-    providers_.connect(*session_, live_, program_host_, managed.empty() ? shown : managed);
+    providers_.connect(*session_, live_, program_host_, managed.empty() ? caliper_live::stream_run(link, {}) : managed,
+                       managed.empty() ? link : std::string());
     if (!managed.empty()) producer_runs = runner_->process_check(managed);
 #endif
     if (!live_.attach_url(renderer_.get(), link, &err, std::move(producer_runs))) {
@@ -375,7 +375,7 @@ void CaliperApp::set_live_title() {
 // instead of drawing at the display's rate (120 Hz on ProMotion), the loop
 // waits out the rest of each 1/60 s for events, so attaching costs the
 // training script's GPU no more than the standalone viewer does. A hidden
-// window waits the same way on every page.
+// or occluded window waits the same way on every page.
 void CaliperApp::wait_for_frame_tick() {
     constexpr double kFrame = 1.0 / 60.0;
     const double next = frame_tick_t_ + kFrame;
@@ -406,63 +406,24 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
         if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
     }
 
-    // Page bar: Home, Detach, then the script, which names this page.
-    if (caliper_host::begin_page_bar()) {
-        if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) go_back = true;
-        if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home");
-        if (caliper_ui::pressed("page:detach", sternbild::key_button("", "Detach"))) detach = true;
-        if (blueprint_ui_) blueprint_ui_->remember_page_item("page:detach");
-
-        const bool show_chat = caliper_host::ChatPane::built();
+    // The page bar has the name of the script as its title.
+    caliper_ui::PageBarInput bar;
+    bar.leading = {{"page:home", "Home"}, {"page:detach", "Detach"}};
+    bar.title = live_script_;
 #if CALIPER_WITH_BUILDER
-        const bool show_demo = can_open_live_mnist();
-#else
-        const bool show_demo = false;
+    if (can_open_live_mnist()) bar.actions.push_back({"live:mnist", "Open MNIST Demo"});
 #endif
-        const float gap = ImGui::GetStyle().ItemSpacing.x;
-        const float chat_width = show_chat ? caliper_host::ChatPane::toggle_width() + gap : 0.0f;
-        const float demo_width = show_demo ? sternbild::key_button_width("Open MNIST Demo") + gap : 0.0f;
-        const float script_width = ImGui::CalcTextSize(live_script_.c_str()).x + 3.0f * gap;
-        const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
-        const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + script_width > end;
-
-        const auto draw_actions = [&](bool in_popup) {
+    if (caliper_host::ChatPane::built()) bar.actions.push_back(chat_->bar_action());
+    if (blueprint_ui_) bar.drawn = [this](const std::string& name) { blueprint_ui_->remember_page_item(name); };
+    caliper_ui::BarItems items;
+    const std::string action = caliper_ui::draw_page_bar(bar, items).action;
+    if (action == "page:home") go_back = true;
+    if (action == "page:detach") detach = true;
+    if (action == "page:chat") chat_->toggle();
 #if CALIPER_WITH_BUILDER
-            if (show_demo) {
-                if (!compact) ImGui::Separator();
-                if (caliper_ui::pressed("live:mnist", sternbild::word_button("Open MNIST Demo"))) {
-                    if (in_popup) ImGui::CloseCurrentPopup();
-                    save_prompt_.ask("open MNIST", [this, session = st.session] {
-                        pending_mnist_session_ = session;
-                    });
-                }
-                if (blueprint_ui_) blueprint_ui_->remember_page_item("live:mnist");
-            }
+    if (action == "live:mnist")
+        save_prompt_.ask("open MNIST", [this, session = st.session] { pending_mnist_session_ = session; });
 #endif
-            if (show_chat) {
-                if (!compact && end - chat_width > ImGui::GetCursorPosX())
-                    ImGui::SetCursorPosX(end - chat_width);
-                if (chat_->draw_toggle() && in_popup) ImGui::CloseCurrentPopup();
-                if (blueprint_ui_) blueprint_ui_->remember_page_item("page:chat");
-            }
-        };
-        if (compact && ImGui::GetCursorPosX() + chat_width + demo_width > end) {
-            if (caliper_ui::pressed("page:actions", sternbild::key_button("", "Actions"))) ImGui::OpenPopup("Live actions");
-            if (blueprint_ui_) blueprint_ui_->remember_page_item("page:actions");
-            if (ImGui::BeginPopup("Live actions")) {
-                draw_actions(true);
-                ImGui::EndPopup();
-            }
-        } else if (compact) {
-            draw_actions(false);
-        }
-        ImGui::Separator();
-        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-        ImGui::TextUnformatted(live_script_.c_str());
-        ImGui::PopStyleColor();
-        if (!compact) draw_actions(false);
-        ImGui::EndMainMenuBar();
-    }
 
     // The run bar (wire protocol 3.1) under the page bar, for a stream:
     // the run state, pause, resume and step, the script's parameters and
@@ -477,16 +438,20 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
     }
 
     // Status bar: the machine, then the session's facts.
-    sternbild::status_bar_begin();
-    draw_host_status_items(renderer_->name());
-    caliper_alive::draw_host_alive_status_items();
-    {
-        // The state of the session. The live diamond is filled and breathes while the script runs and is outlined once
-        // it has gone (SPEC §6.5). SESSION ENDED is in capitals, in parchment, as the jobs tray writes FAILED (bronze
-        // stays for focus and selection).
-        sternbild::status_item("");   // the dot between two items
-        ImGui::SameLine(0.0f, 0.0f);
-        ImGui::Dummy(ImVec2(8.0f, ImGui::GetFrameHeight()));
+    using caliper_ui::StatusFact;
+    std::vector<caliper_ui::StatusItem> status = host_status_items(renderer_->name());
+    for (auto& item : caliper_alive::host_alive_status_items(false)) status.push_back(std::move(item));
+    // The state of the session. The live diamond is filled and breathes while the script runs and is outlined once
+    // it has gone (SPEC §6.5). SESSION ENDED is in capitals, in parchment, as the jobs tray writes FAILED (bronze
+    // stays for focus and selection).
+    const char* const state = !st.alive ? "SESSION ENDED" : st.pending ? "waiting for the session to start" : "live";
+    constexpr float kStateMark = 8.0f;
+    const float state_gap = sternbild::metric::gap * 0.5f;
+    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
+    const float state_width = kStateMark + state_gap + ImGui::CalcTextSize(state).x;
+    ImGui::PopFont();
+    status.push_back({StatusFact::run, {}, {}, {}, sternbild::col::secondary, state_width, [&] {
+        ImGui::Dummy(ImVec2(kStateMark, ImGui::GetFrameHeight()));
         const bool running = st.alive && !st.pending;
         const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
         const float phase = (float)std::fmod(ImGui::GetTime(), 2.4) / 2.4f;
@@ -494,30 +459,26 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
         sternbild::diamond(ImGui::GetWindowDrawList(),
                            ImVec2(std::floor((mn.x + mx.x) * 0.5f), std::floor((mn.y + mx.y) * 0.5f)), 4.0f,
                            sternbild::with_alpha(sternbild::col::parchment, (int)(255.0f * alpha)), running);
-        ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
+        ImGui::SameLine(0.0f, state_gap);
         ImGui::PushStyleColor(ImGuiCol_Text, st.alive ? sternbild::col::secondary : sternbild::col::parchment);
-        ImGui::TextUnformatted(!st.alive ? "SESSION ENDED" : st.pending ? "waiting for the session to start" : "live");
+        ImGui::TextUnformatted(state);
         ImGui::PopStyleColor();
         if (blueprint_ui_) blueprint_ui_->remember_page_item("live:state");
-        if (!st.alive) sternbild::status_item("the script has exited; its last frames stay");
-
+        return ImRect(mn, ImGui::GetItemRectMax());
+    }});
+    const auto fact = [&](StatusFact kind, const char* format, auto value) {
         char text[64];
-        std::snprintf(text, sizeof text, "pid %d", live_pid_);
-        sternbild::status_item(text);
-        std::snprintf(text, sizeof text, st.views == 1 ? "%d view" : "%d views", st.views);
-        sternbild::status_item(text);
-        if (st.fps > 0.0) {
-            std::snprintf(text, sizeof text, "%.0f fps", st.fps);
-            sternbild::status_item(text);
-        }
-        if (st.rtt_ms) {
-            std::snprintf(text, sizeof text, "%.2f ms RTT", *st.rtt_ms);
-            sternbild::status_item(text);
-        } else if (st.latency_ms > 0.0) {
-            std::snprintf(text, sizeof text, "%.0f ms to screen", st.latency_ms);
-            sternbild::status_item(text);
-        }
-    }
+        std::snprintf(text, sizeof text, format, value);
+        status.push_back({kind, text});
+    };
+    if (!st.alive) status.push_back({StatusFact::measurement, "the script has exited; its last frames stay"});
+    fact(StatusFact::workspace, "pid %d", live_pid_);
+    fact(StatusFact::sources, st.views == 1 ? "%d view" : "%d views", st.views);
+    if (st.fps > 0.0) fact(StatusFact::measurement, "%.0f fps", st.fps);
+    if (st.rtt_ms) fact(StatusFact::measurement, "%.2f ms RTT", *st.rtt_ms);
+    else if (st.latency_ms > 0.0) fact(StatusFact::measurement, "%.0f ms to screen", st.latency_ms);
+    sternbild::status_bar_begin();
+    caliper_ui::draw_status_items(status, items);
     sternbild::status_bar_end();
     jobs_tray_.draw();   // above the status bar while it is open
     chat_->draw_column();   // the side chat's column at the right, while open

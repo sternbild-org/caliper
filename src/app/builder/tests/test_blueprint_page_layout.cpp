@@ -7,6 +7,7 @@
 #include "app/builder/blueprint_page.h"
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/demo_open.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -44,8 +45,8 @@
 #include <thread>
 #include <vector>
 
-// BlueprintPage::draw_bars() writes the host status bar via draw_host_status_items() (normally in landing_screen.cpp).
-void draw_host_status_items(const char*) {}
+// BlueprintPage::draw_bars() asks for the items that every page shares (normally from landing_screen.cpp).
+std::vector<caliper_ui::StatusItem> host_status_items(const char*) { return {}; }
 
 // The headless target does not draw Landing. The Live script uses its page items.
 bool LandingScreen::item_rect(const std::string&, float[4]) const {
@@ -353,6 +354,15 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
         failed.last_line = last_line;
         runner.runs = {failed};
         LoadingRun run(session.run_control(), attachment, true, false, "failed", cb::run_failure(failed).app);
+        // The run bar of the browser page has no text that only the app window may show.
+        session.set_page_run_transition(cb::Session::PageRunTransition::failed, cb::run_failure(failed).shared,
+                                        *LoadingRun::readout());
+        CHECK(LoadingRun::failure().find(last_line) != std::string::npos);
+        const auto published = session.publish_frame();
+        REQUIRE(published->page->readout);
+        CHECK(published->page->readout->state == "failed");
+        CHECK(cb::page_snapshot_json({}, published->page.get(), cb::PageAudience::person).dump().find(last_line) ==
+              std::string::npos);
         Picture picture;
         // The first draw of a text can grow the glyph atlas.
         for (int i = 0; i < 2; ++i) {
@@ -604,8 +614,9 @@ TEST_CASE("status bar: it shows what the agent does") {
     } chat;
     caliper_alive::AliveHostFrameInput in;
     in.side_chat = &chat;
+    caliper_alive::alive_host().sync(in);
     const auto draw = [&] {
-        caliper_alive::alive_host().sync(in);
+        caliper_alive::alive_host().show(in);
         ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
     };
     float rect[4] = {};
@@ -643,6 +654,44 @@ TEST_CASE("status bar: it shows the code of a refused builder change in build mo
     CHECK_FALSE(page.item_rect("status:builder-error", rect));
 }
 
+TEST_CASE("status bar: a note of the app shows its title, and the tooltip holds the text") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("status-note");
+    write_text_panel(ws, "note");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    float rect[4] = {};
+    const auto draw = [&] { ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); }); };
+    draw();
+    CHECK_FALSE(fixture.page.item_rect("status:note", rect));
+
+    const std::string title = "Demo Script Changed", note = kDemoScriptChangedNotice;
+    fixture.page.set_status_note(note, title);
+    draw();
+    REQUIRE(fixture.page.item_rect("status:note", rect));
+    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
+    CHECK(rect[2] == doctest::Approx(ImGui::CalcTextSize(title.c_str()).x));
+    ImGui::PopFont();
+
+    ImGui::GetIO().AddMousePosEvent(rect[0] + 0.5f * rect[2], rect[1] + 0.5f * rect[3]);
+    // ImGui opens a tooltip after the pointer rests for its own delay, which counts the time of the frames.
+    const auto tooltip = [] {
+        const ImGuiWindow* window = ImGui::FindWindowByName("##Tooltip_00");
+        return window && window->Active ? window : nullptr;
+    };
+    const float delay = ImGui::GetStyle().HoverStationaryDelay + ImGui::GetStyle().HoverDelayShort;
+    for (float t = 0.0f; t <= delay; t += ImGui::GetIO().DeltaTime) draw();
+    draw();
+    REQUIRE(tooltip());
+    // The text has more than one line, thus it wraps in the tooltip and the window shows all of it.
+    CHECK(tooltip()->Size.x < ImGui::CalcTextSize(note.c_str()).x);
+    CHECK(tooltip()->Size.y > 2.0f * ImGui::GetTextLineHeight());
+
+    fixture.page.set_status_note({}, {});
+    draw();
+    CHECK_FALSE(fixture.page.item_rect("status:note", rect));
+}
+
 TEST_CASE("run status: the published frame gives how the run of the runner's list failed") {
     const std::filesystem::path ws = blueprint_test::fresh_dir("run-failure");
     write_instrument(ws, "board", "Board");
@@ -671,18 +720,70 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
     CHECK(load.run_failed());
 }
 
+// A run whose script sent these values last.
+struct AttachedRun final : caliper_builder::RunControl {
+    caliper_builder::RunState sent;
+    explicit AttachedRun(const std::string& state) { sent.attached = true; sent.state = state; }
+    caliper_builder::RunState state() override { return sent; }
+    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+    caliper_builder::Error run_action(const std::string&) override { return {}; }
+    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+};
+
+TEST_CASE("run status: a loading card states the step of the run bar") {
+    // The data of steps 56 to 64 arrived after the last control report (#445).
+    AttachedRun run("running");
+    run.sent.step = 55;
+    caliper_builder::RunReadout readout;
+    readout.state = "running";
+    readout.step = 64;
+    const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
+    std::optional<caliper_builder::RunReadout> published;
+    const auto detail = [&] {
+        LoadingRun frame(&run, {}, readout);
+        frame.show_step_of(published);
+        CHECK(LoadingRun::readout()->step == LoadingRun::step());
+        ProjectLoading load;
+        return load.report(waiting, {/*session=*/true}).detail;
+    };
+    CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
+    // More data came before the frame was published.
+    published = readout;
+    published->step = 65;
+    CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
+    published.reset();
+    run.sent.state = "stepping";
+    run.sent.steps_left = 15;
+    CHECK(detail() == "Waiting for step 70, now at step 64");
+}
+
+TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") {
+    using namespace std::chrono_literals;
+    StepRate rate;
+    // 0 stands for no value, because each rate of a run that steps is larger.
+    const auto at = [&](std::chrono::milliseconds time, std::optional<std::int64_t> step, bool stepping = true) {
+        return rate.update(stepping, step, StepRate::Clock::time_point(time)).value_or(0.0);
+    };
+    CHECK(at(0ms, 100) == 0.0);
+    CHECK(at(50ms, 102) == doctest::Approx(40.0));
+    CHECK(at(1s, 102) == doctest::Approx(40.0));   // a frame without a new step
+    // The time of a pause is no part of the rate, and the step at the pause is no arrival after it.
+    CHECK(at(2s, 103, false) == 0.0);
+    CHECK(at(60s, 103) == 0.0);
+    CHECK(at(61s, 104) == 0.0);
+    CHECK(at(62s, 106) == doctest::Approx(2.0));
+    // Another run starts again, and so does a new attachment.
+    CHECK(at(63s, 1) == 0.0);
+    CHECK(at(64s, 6) == doctest::Approx(5.0));
+    CHECK(at(65s, std::nullopt, false) == 0.0);
+    CHECK(at(66s, 7) == 0.0);
+    // A run that changes its rate shows the new one after the old arrivals are gone.
+    for (int i = 1; i <= 40; ++i) at(66s + i * 100ms, 7 + i);
+    CHECK(at(66s + 41 * 100ms, 48) == doctest::Approx(10.0));
+}
+
 TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    struct AttachedRun final : caliper_builder::RunControl {
-        caliper_builder::RunState state() override {
-            caliper_builder::RunState st;
-            st.attached = true;
-            st.state = "running";   // the last state that the script sent
-            return st;
-        }
-        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-        caliper_builder::Error run_action(const std::string&) override { return {}; }
-        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-    } run;
+    AttachedRun run("running");
     const caliper_live::Attachment attachment;
     {
         LoadingRun frame(&run, attachment, true, false);
@@ -690,6 +791,11 @@ TEST_CASE("run status: a panel without data waits for no run after the frame say
     }
     LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
     CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
+    // The browser page reads the same end from the readout of the snapshot.
+    const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
+    LoadingRun page(&run, {}, published);
+    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
+    CHECK(LoadingRun::failure().empty());
 }
 
 TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {
@@ -965,6 +1071,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     bool home = false;
     const auto draw = [&] {
         ui.frame(app, [&] {
+            prompt.instruments.mark_tabs(app, true, {});
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             if (!home) page.finish_tab_input(app, prompt);
         });
@@ -1007,6 +1114,297 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     draw();
     CHECK(page.instrument_id() == "meter_copy");
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("blueprint page: a tab press of the browser asks as the app window does, and only its own question takes the answer") {
+    namespace fs = std::filesystem;
+    namespace cb = caliper_builder;
+    using cb::SaveAnswer;
+    using Shown = cb::SaveQuestion::State;
+    const fs::path ws = blueprint_test::fresh_dir("blueprint-page-tab-browser");
+    write_instrument(ws, "meter", "Meter");
+    write_instrument(ws, "meter-copy", "Meter Copy");
+
+    HeadlessPageUi ui;
+    SavePrompt prompt;
+    BlueprintPage* shown_page = nullptr;
+    AppSession* shown_app = nullptr;
+    AppSession::Hooks hooks;
+    hooks.open_tab = [&](const std::string& id) { return shown_page->open_tab(*shown_app, prompt, id); };
+    hooks.decide_save = [&](const std::string& question, SaveAnswer answer) { return prompt.answer(question, answer); };
+    PageSession fixture(ws, {}, hooks);
+    auto& app = fixture.app;
+    auto& page = fixture.page;
+    shown_page = &page;
+    shown_app = &app;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((fs::path(app.workspace()) / "instruments").string());
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("meter-copy");
+    auto& session = *app.session();
+    const auto draw = [&] {
+        ui.frame(app, [&] {
+            cb::PageProject project;
+            project.tabs_busy = page.tabs_busy(prompt);
+            project.save = prompt.question();
+            prompt.instruments.mark_tabs(app, true, std::move(project));
+            page.draw(app, "headless", nullptr, false, &prompt);
+        });
+    };
+    draw();
+    fixture.finish_jobs();
+    draw();
+    const auto send = [&](const char* name, nlohmann::json args, cb::CommandOrigin origin = cb::CommandOrigin::ui) {
+        cb::CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        inv.origin = origin;
+        inv.client = "browser";
+        inv.connection = "browser-session";
+        auto reply = session.queue().submit(std::move(inv));
+        return fixture.answer(reply);
+    };
+    const auto press = [&](const char* id) { return send("app.open_tab", {{"id", id}}); };
+    const auto decide = [&](const std::string& question, const char* decision) {
+        return send("app.decide_save", {{"question", question}, {"decision", decision}});
+    };
+    const auto project = [&] {
+        draw();
+        session.publish_frame();
+        const auto request = send("page.snapshot", nlohmann::json::object());
+        const auto snapshot = cb::page_snapshot_from_json(cb::command_result_value(request));
+        REQUIRE_MESSAGE(snapshot.ok(), snapshot.why);
+        REQUIRE(snapshot.snapshot.project);
+        return *snapshot.snapshot.project;
+    };
+    // The question waits for the list of the saved instruments, which a job reads.
+    const auto wait_for_question = [&] {
+        while (!prompt.is_open()) {
+            prompt.frame(app);
+            app.frame();
+            fixture.finish_jobs();
+        }
+    };
+    CHECK_FALSE(project().tabs_busy);
+    CHECK(press("nothing").error.code == "instrument.not_found");
+
+    cb::CommandInvocation edit;
+    edit.name = "blueprint.set_text";
+    edit.args = {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Meter Copy'\ndescription = 'Unsaved'\n"}};
+    REQUIRE(session.invoke(std::move(edit)).ok);
+
+    // The tab of the open instrument keeps its changes and asks nothing.
+    const auto kept = press("meter-copy");
+    REQUIRE_MESSAGE(kept.ok, kept.error.message);
+    prompt.frame(app);
+    CHECK_FALSE(prompt.waiting());
+    CHECK(SavePrompt::state(app) == SavePrompt::Unsaved::yes);
+
+    // No agent presses a tab, and none decides about the changes of the person.
+    REQUIRE(press("meter").ok);
+    wait_for_question();
+    const auto asked = project();
+    CHECK(asked.tabs_busy);
+    REQUIRE(asked.save);
+    CHECK(asked.save->state == Shown::asking);
+    CHECK(asked.save->name == "Meter Copy");
+    for (const auto origin : {cb::CommandOrigin::agent, cb::CommandOrigin::mcp, cb::CommandOrigin::api, cb::CommandOrigin::viewer}) {
+        CHECK(send("app.open_tab", {{"id", "meter"}}, origin).error.code == "command.not_allowed");
+        CHECK(send("app.decide_save", {{"question", asked.save->id}, {"decision", "dont_save"}}, origin).error.code == "command.not_allowed");
+    }
+    CHECK(press("meter").error.code == "command.busy");
+    CHECK(decide("another", "dont_save").error.code == "command.not_available");
+    prompt.frame(app);
+    REQUIRE(project().save);
+    CHECK(project().save->id == asked.save->id);
+
+    REQUIRE(decide(asked.save->id, "cancel").ok);
+    prompt.frame(app);
+    CHECK_FALSE(project().save);
+    CHECK_FALSE(project().tabs_busy);
+    CHECK(page.instrument_id() == "meter-copy");
+    CHECK(SavePrompt::state(app) == SavePrompt::Unsaved::yes);
+
+    // An answer to the question before changes nothing, and Save saves before the next instrument opens.
+    REQUIRE(press("meter").ok);
+    wait_for_question();
+    const auto again = project();
+    REQUIRE(again.save);
+    CHECK(again.save->id != asked.save->id);
+    CHECK(decide(asked.save->id, "dont_save").error.code == "command.not_available");
+    REQUIRE(decide(again.save->id, "save").ok);
+    CHECK(decide(again.save->id, "dont_save").error.code == "command.not_available");
+    while (prompt.waiting()) {
+        prompt.frame(app);
+        app.frame();
+    }
+    fixture.finish_jobs();
+    std::string error;
+    while (!page.request_answered(&error)) app.frame();
+    CHECK(error.empty());
+    REQUIRE(page.take_open(app));
+    CHECK_FALSE(project().save);
+    CHECK(page.instrument_id() == "meter");
+    std::ifstream saved(ws / "instruments" / "meter-copy" / "meter-copy.blueprint.toml");
+    CHECK(std::string(std::istreambuf_iterator<char>(saved), {}).find("Unsaved") != std::string::npos);
+}
+
+TEST_CASE("tab row: a dot marks the data that the app window did not show") {
+    namespace fs = std::filesystem;
+    const fs::path ws = blueprint_test::fresh_dir("tab-dot-arrival");
+    write_live_panel(ws, "loss");
+    write_instrument(ws, "meter", "Meter");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((fs::path(app.workspace()) / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    prompt.instruments.mark_tabs(app, true, {});
+    fixture.finish_jobs();
+
+    caliper_alive::AliveHostFrameInput in;
+    in.workspace_dir = app.workspace();
+    in.tabs = {{"board", (ws / "instruments/board/board.blueprint.toml").string()},
+               {"meter", (ws / "instruments/meter/meter.blueprint.toml").string()}};
+    in.attached = in.producer_alive = true;
+    in.live_session = "run";
+    // One frame of the app: the providers copied `updates` arrivals of the source of the board, and the window draws them.
+    bool page_drawn = true;
+    const auto frame = [&](std::uint64_t updates) {
+        in.live_views = {{"loss", updates, static_cast<std::int64_t>(updates)}};
+        caliper_alive::alive_host().sync(in);
+        prompt.instruments.mark_tabs(app, page_drawn, {});
+        app.session()->publish_frame();
+        caliper_alive::alive_host().show(in);
+        ui.frame([&] { fixture.page.draw(app, "headless", nullptr, false, &prompt); });
+    };
+    // The width of a tab has the room of its marks. ImGui measures a name in one draw and lays it out in the next.
+    const auto width = [&](std::uint64_t updates) {
+        for (int i = 0; i < 3; ++i) frame(updates);
+        float rect[4] = {};
+        REQUIRE(fixture.page.item_rect("tab:board", rect));
+        return rect[2];
+    };
+    // Whether the list for each window of the person says that the board has newer data.
+    const auto unread = [&] {
+        const auto& tabs = prompt.instruments.tabs.list();
+        return std::find_if(tabs.begin(), tabs.end(), [](const auto& tab) { return tab.id == "board"; })->unread;
+    };
+    const float plain = width(1);
+    CHECK(width(2) == plain);   // the board is open
+
+    // The last data arrives, and the person leaves the tab in the next frame.
+    frame(3);
+    fixture.open("meter");
+    CHECK(width(3) == plain);
+    CHECK_FALSE(unread());
+    CHECK(width(4) > plain);   // data that the window did not draw
+    CHECK(unread());
+
+    // The dot goes when the window shows the board, and only later data brings it back. Home shows no instrument.
+    fixture.open("board");
+    CHECK(width(4) == plain);
+    CHECK_FALSE(unread());
+    page_drawn = false;
+    frame(5);
+    CHECK(unread());
+    page_drawn = true;
+    frame(5);
+    CHECK_FALSE(unread());
+
+    // A new run counts from the start.
+    fixture.open("meter");
+    frame(6);
+    CHECK(unread());
+    in.live_session = "run-2";
+    frame(1);
+    CHECK_FALSE(unread());
+    frame(2);
+    CHECK(unread());
+    caliper_alive::alive_host().reset();
+}
+
+TEST_CASE("tab row: the marks in an answer to a browser page belong to the data that it holds") {
+    namespace fs = std::filesystem;
+    const fs::path ws = blueprint_test::fresh_dir("tab-dot-answer");
+    write_live_panel(ws, "loss");
+    write_instrument(ws, "meter", "Meter");
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    auto& session = *app.session();
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((fs::path(app.workspace()) / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    prompt.instruments.mark_tabs(app, true, {});
+    fixture.finish_jobs();
+    const auto live = std::make_shared<LiveCatalog>();
+    REQUIRE(session.data_sources().set(caliper_builder::CatalogKind::live, live));
+
+    caliper_alive::AliveHostFrameInput in;
+    in.workspace_dir = app.workspace();
+    in.tabs = {{"board", (ws / "instruments/board/board.blueprint.toml").string()},
+               {"meter", (ws / "instruments/meter/meter.blueprint.toml").string()}};
+    in.attached = in.producer_alive = true;
+    in.live_session = "run";
+    // The poll of a frame claims the data. The providers copy it later in the frame, and the marks follow the copies.
+    const auto poll = [&](std::uint64_t updates) {
+        in.live_views = {{"loss", updates, static_cast<std::int64_t>(4 * updates)}};
+    };
+    const auto rest_of_frame = [&] {
+        const auto& view = in.live_views.front();
+        const float value = static_cast<float>(view.step);
+        LiveCatalog::ViewFrame data;
+        data.name = view.name;
+        data.kind = CALIPER_LIVE_KIND_HEATMAP;
+        data.updates = view.updates;
+        data.has_payload = true;
+        data.dtype = caliper_builder::DType::f32;
+        data.shape = {1};
+        data.data = reinterpret_cast<const std::uint8_t*>(&value);
+        data.payload_bytes = sizeof value;
+        data.step = view.step;
+        live->apply(true, "run", {data});
+        caliper_alive::alive_host().sync(in);
+        prompt.instruments.mark_tabs(app, true, {});
+        session.publish_frame();
+        caliper_alive::alive_host().show(in);
+    };
+    struct Answer {
+        std::int64_t step;
+        bool unread;
+        bool operator==(const Answer& o) const { return step == o.step && unread == o.unread; }
+    };
+    const auto answer = [&] {
+        caliper_builder::CommandInvocation request;
+        request.name = "page.snapshot";
+        request.args = {{"instrument", "board"}, {"window", "w"}};
+        request.origin = caliper_builder::CommandOrigin::ui;
+        request.client = request.connection = "browser";
+        const auto result = session.invoke(std::move(request));
+        REQUIRE_MESSAGE(result.ok, result.error.message);
+        const auto page = nlohmann::json::parse(caliper_builder::command_result_value(result).dump());
+        return Answer{page.at("frame").at("panels").at(0).at("slots").at(0).at("snapshot_step").get<std::int64_t>(),
+                      page.at("tabs").at(0).value("unread", false)};
+    };
+    poll(1);
+    rest_of_frame();
+    CHECK(answer() == Answer{4, false});
+    fixture.open("meter");   // a browser window keeps the board
+    rest_of_frame();
+
+    poll(2);
+    CHECK(answer() == Answer{4, false});   // the request comes between the poll and the copies
+    rest_of_frame();
+    CHECK(answer() == Answer{8, true});
+    caliper_alive::alive_host().reset();
 }
 
 // A workspace with the instrument "board", which has one ui panel "main" with this script. `data` has its sources and

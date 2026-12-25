@@ -47,7 +47,7 @@ runs:
     # A populated download cache survives a later test failure. Exact keys are immutable.
     - if: >-
         ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'push' || github.event_name == 'schedule') }}
+            github.event_name == 'push' }}
       uses: actions/cache/save@v6
       with:
         path: ~/.cache/uv

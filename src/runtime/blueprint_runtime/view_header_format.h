@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -86,6 +87,13 @@ struct PanelHeaderFreshness {
     std::string age_text;
     bool is_behind = false;
 };
+
+// The step in the title of a panel, and for a late source the age of its data. Each window makes this text here.
+inline PanelHeaderFreshness panel_step_title(std::int64_t step, std::optional<std::int64_t> late_seconds = {}) {
+    PanelHeaderFreshness out{"step " + std::to_string(step), {}, late_seconds.has_value()};
+    if (late_seconds) out.age_text = "updated " + std::to_string(*late_seconds) + " s ago";
+    return out;
+}
 
 using PanelHeaderFreshnessFn = std::optional<PanelHeaderFreshness> (*)(std::string_view panel_id);
 

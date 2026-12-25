@@ -16,6 +16,7 @@
 #include "app_fixture.h"
 #include "runtime/live/live_controls.h"
 #include "core/workspace/workspace_files.h"
+#include "../support/program_link.h"
 #include <imgui.h>
 #include <condition_variable>
 #include <tuple>
@@ -164,31 +165,6 @@ cb::CommandResult call(cb::Session& s, cb::CommandInvocation i) {
 
 namespace {
 
-// A ProgramLink that records each PROGRAM and hands back the answers a case queues.
-struct RecordingProgramLink final : caliper_live::ProgramLink {
-    std::vector<caliper_net::wire::Program> sent;
-    std::vector<caliper_live::ProgramAnswer> answers;
-    uint32_t next = 1;
-    bool ready() override { return true; }
-    uint64_t epoch() override { return 1; }
-    uint32_t send(caliper_net::wire::Program m) override {
-        m.request_id = next++;
-        sent.push_back(std::move(m));
-        return sent.back().request_id;
-    }
-    std::vector<caliper_live::ProgramAnswer> take() override {
-        std::vector<caliper_live::ProgramAnswer> out;
-        out.swap(answers);
-        return out;
-    }
-    std::vector<caliper_net::wire::Program> of(const std::string& op, const std::string& id) const {
-        std::vector<caliper_net::wire::Program> out;
-        for (const auto& m : sent)
-            if (m.op == op && m.id == id) out.push_back(m);
-        return out;
-    }
-};
-
 const char* kProgramBlueprint = R"(caliper_blueprint = 4
 [[source]]
 id = "w"
@@ -223,7 +199,7 @@ TEST_CASE("app session: the program host sends an operator's program once the ca
     REQUIRE(parsed.ok());
     caliper_live::AppProgramHost host;
     RecordingProgramLink link;
-    host.reconcile(parsed.blueprint);
+    show_instrument(host, parsed.blueprint);
     host.pump(link, static_cast<cb::EventSink*>(nullptr));
 
     // The program goes out with its params at their defaults; the operator waits for a shape.

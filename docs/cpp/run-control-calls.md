@@ -18,11 +18,11 @@ int64_t current_step();
 void Session::set_release_grace_ms(int ms);
 ```
 
-- `step()` updates the step counter (explicit `step_number` or `+1`), applies queued parameter edits, and runs queued actions in FIFO order. It then honors pause or step requests and executes due GPU derive programs.
+- `step()` applies queued parameter edits and runs queued actions in FIFO order. It then honors pause or step requests and executes due GPU derive programs. All of this has the step of the data that you sent before the call. At its end, `step()` begins the next step (explicit `step_number` or `+1`).
 - `pause()` returns `false` when no network transport exists. When a transport exists, it schedules a pause at the next `step()` and returns `true`.
 - `resume()` clears a scheduled or active pause and wakes a thread blocked inside `step()`.
 - `paused()` returns `true` in both the `RUN_PAUSING` and `RUN_PAUSED` states.
-- `current_step()` returns the last recorded step counter (`0` before the first `step()`).
+- `current_step()` returns the step of the run, which the data that you send now gets (`0` before the first `step()` returns).
 - `Session::set_release_grace_ms(ms)` sets an explicit grace in milliseconds for controller absence. Negative values become zero. The producer resumes when that interval expires. Without this call, a route holds a pause until resume or route removal.
 
 ## `param` and `ParamHandle<T>`

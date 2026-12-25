@@ -113,6 +113,7 @@ struct Ink {
     std::vector<float> pixels;
     int square = 6;
     std::string result;   // the accepted evaluation of these pixels at this square, or empty
+    bool earlier = false; // the drawing waits for its result and shows the one of an earlier edit
 };
 
 class Controller {
@@ -231,7 +232,7 @@ private:
     std::optional<int> local_target_;
     std::int64_t scored_latest_ = -1;
     std::optional<std::int64_t> run_step_;
-    std::optional<std::string> restored_;   // Ink::result of the drawing that the first draw restores
+    std::optional<Ink> restored_;   // the drawing of the controller before, until the first draw reads its result
     bool connected_ = true;
     bool writable_ = false, missing_ = false, pad_stopped_ = false, evidence_stopped_ = false;
     bool need_full_ = false, has_ink_ = false, previous_ = false;

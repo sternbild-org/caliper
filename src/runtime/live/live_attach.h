@@ -42,6 +42,11 @@ namespace caliper_live {
 
 class RunControls;
 
+// The name of the run that a stream link shows: the link without its query, which holds the access token, and the
+// session that answers there. One address can serve one session after another, and a hub serves several at a time, thus
+// the address alone does not name a run. An empty session gives the name before the server has named the session.
+std::string stream_run(const std::string& link, const std::string& session);
+
 // The attached script's run as the builder session's run control reads and
 // drives it (src/app/builder/app_session.h, design/instruments.md, Run
 // Control in App): in the app, the attachment and its RunControls

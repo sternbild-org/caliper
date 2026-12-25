@@ -31,7 +31,6 @@
 #include <atomic>
 #include <cctype>
 #include <condition_variable>
-#include <filesystem>
 #include <limits>
 #include <fstream>
 #include <future>
@@ -42,6 +41,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <mutex>
 #include <system_error>
@@ -569,6 +569,16 @@ struct AppSession::Impl {
                 return failed(cb::kRunNotAttached, "The requested script is no longer attached.");
             im->run_ctl.feed(im->session->events(), true);
             return cb::CommandOutput::ok({{"detached", true}, {"end", "normal"}});
+        }
+        cb::CommandOutput app_open_tab(const std::string& id) override {
+            if (!im->hooks.open_tab) return SessionHost::app_open_tab(id);
+            if (auto why = im->hooks.open_tab(id)) return cb::CommandOutput::fail(std::move(why));
+            return cb::CommandOutput::ok({{"id", id}});
+        }
+        cb::CommandOutput app_decide_save(const std::string& question, cb::SaveAnswer answer) override {
+            if (!im->hooks.decide_save || !im->hooks.decide_save(question, answer))
+                return failed(caliper_codes::kCommandNotAvailable, "This question is no longer open.", "args.question");
+            return cb::CommandOutput::ok({{"question", question}});
         }
         cb::CommandOutput app_stop_instrument(const std::string& id) override {
             if (!im->hooks.stop_instrument || !im->hooks.stop_instrument(id))
@@ -1565,16 +1575,16 @@ bool AppSession::restored_document() const {
     return impl_->state == Impl::State::ready && impl_->restored;
 }
 
-bool AppSession::activate_restored_document(const cb::blueprint::Blueprint& blueprint) {
-    cb::ProgramHost* host;
+bool AppSession::activate_restored_document() {
+    cb::Session* opened;
     {
         std::lock_guard<std::mutex> lock(impl_->m);
         if (!impl_->restored || !impl_->session) return false;
         impl_->restored = false;
-        host = impl_->program_host.load();
-        impl_->session->set_program_host(host);
+        opened = impl_->session.get();
+        opened->set_program_host(impl_->program_host.load());
     }
-    if (host) host->reconcile(blueprint);
+    opened->reconcile_hosts();
     return true;
 }
 
@@ -1912,6 +1922,13 @@ void AppSession::request_page(caliper_builder::AppPage page, std::function<void(
     (void)page;
 #endif
     show();
+}
+
+std::string AppSession::workspace_name() const {
+    std::filesystem::path folder(workspace());
+    if (!folder.has_filename()) folder = folder.parent_path();
+    const std::string name = folder.filename().string();
+    return name.empty() ? workspace() : name;
 }
 
 void gate_command_script(AppSession::Options* o, bool scripts_allowed, std::string* refused) {

@@ -163,8 +163,8 @@ try {
   step('wait for the gallery of the accuracy bar');
   const barPick = await waitForGallery('class_accuracy', false);
 
-  // 2. Click a diagonal cell in "Probe Confusion Matrix (512)" (around cell (4, 4) near fx=0.55, fy=0.47).
-  const cmPt = await widgetPt('mnist_ctrl', 'Probe Confusion Matrix (512)', 0.55, 0.47);
+  // 2. Click a diagonal cell in "Probe Confusion Matrix (512)" (the middle of cell (4, 4) is at fx=0.555, fy=0.435).
+  const cmPt = await widgetPt('mnist_ctrl', 'Probe Confusion Matrix (512)', 0.555, 0.435);
   if (!cmPt) throw new Error('Probe Confusion Matrix (512) plot not found in mnist_ctrl widgets');
   await clickWidget(cmPt, 'the matrix cell');
 

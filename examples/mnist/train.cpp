@@ -577,10 +577,9 @@ void linger_session(double linger_s, int64_t final_step) {
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<double>(linger_s));
-    const int64_t linger_step = final_step + 1;
     while (std::chrono::steady_clock::now() < deadline) {
         if (!caliper::paused()) {
-            caliper::step(linger_step);
+            caliper::step(final_step);  // Requests and pauses go on. No step runs, thus the count stays.
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }

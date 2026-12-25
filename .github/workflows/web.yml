@@ -20,10 +20,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: *web-inputs
   workflow_dispatch:
-  workflow_call:
-    inputs:
-      nightly:
-        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -101,7 +97,6 @@ jobs:
       - run: python tools/build_wasm.py
       # The module on its own, in Playwright's Chromium headless shell on SwiftShader.
       - name: Check the module
-        if: ${{ !inputs.nightly }}
         working-directory: web/wasm/test
         run: |
           npm ci
@@ -182,17 +177,16 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/swiftshader
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          # The nightly parity cases use the app. The merge lane also checks the elements.
-          npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
-      # Each @nightly case needs WebGPU or the GPU of the machine, thus the nightly lane has no case for Canvas 2D.
+          # The job macos-long of the Build workflow runs the cases with the tag @long.
+          npm run test:browser --workspaces -- --grep-invert @long --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
       - name: Test the web package on Canvas 2D
-        if: ${{ !cancelled() && !inputs.nightly && steps.web-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/canvas2d
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          npm run test:browser --workspaces -- --grep-invert @nightly --project=canvas2d --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/canvas2d
+          npm run test:browser --workspaces -- --grep-invert @long --project=canvas2d --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/canvas2d
       # A test failure does not affect the bundle inputs. !cancelled() allows the comparison
       # after a failure but respects cancellation. --no-install requires a successful npm ci at the root.
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}
@@ -232,7 +226,7 @@ jobs:
   # pull request.
   wheel:
     needs: views
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.nightly
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7

@@ -1232,7 +1232,8 @@ if(TARGET caliper_builder_session)
         # live sources built and opened through Caliper API. macOS only, as
         # the app's network source is.
         if(APPLE AND TARGET caliper_net)
-            add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp)
+            add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp
+                src/runtime/live/stream_url.cpp)
             target_link_libraries(caliper-attention-producer PRIVATE caliper_net)
             target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

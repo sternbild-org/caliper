@@ -10,10 +10,11 @@
 //                   then wait for the next one);
 //   after_frame()   after render(): a finished read-back answers every call it
 //                   serves, with the frame's pixels at the framebuffer's size.
+//                   It returns the calls that no frame has drawn yet.
 //
 // The frame loop never waits. The copy completes on the GPU and a later frame
-// picks it up; the API's own deadline (504 after frame_timeout_ms) bounds how
-// long a call can wait, for example while the window draws no frames. A
+// picks it up. The API's own deadline (504 after frame_timeout_ms) ends only a
+// call that no frame draws, for example while the window has no drawable. A
 // renderer that cannot read its window back answers 501. Header-only.
 // ============================================================================
 #include "app/api/command_gateway.h"
@@ -75,12 +76,18 @@ public:
         }
     }
 
-    void after_frame(HostRenderer& r, const Done& done, const Fail& fail) {
-        if (serving_.empty()) return;
+    std::vector<uint64_t> after_frame(HostRenderer& r, const Done& done, const Fail& fail) {
+        std::vector<uint64_t> undrawn;
+        for (const auto& t : waiting_) undrawn.push_back(t.id);
+        if (serving_.empty()) return undrawn;
         std::vector<uint8_t> px;
         int w = 0, h = 0;
         const HostRenderer::WindowCapture got = r.window_capture_poll(&px, &w, &h);
-        if (got == HostRenderer::WindowCapture::Pending) return;
+        if (got == HostRenderer::WindowCapture::Pending) return undrawn;
+        if (got == HostRenderer::WindowCapture::Armed) {
+            undrawn.insert(undrawn.end(), serving_.begin(), serving_.end());
+            return undrawn;
+        }
         std::vector<uint64_t> served;
         served.swap(serving_);
         if (got != HostRenderer::WindowCapture::Ready || w <= 0 || h <= 0 ||
@@ -93,10 +100,11 @@ public:
             for (uint64_t t : served)
                 fail(t, 500, std::string("could not read the window's frame back from the ") + r.name() +
                                  " renderer" + (why.empty() ? std::string() : ": " + why));
-            return;
+            return undrawn;
         }
         for (size_t i = 0; i < served.size(); ++i)
             done(served[i], (uint32_t)w, (uint32_t)h, i + 1 == served.size() ? std::move(px) : px);
+        return undrawn;
     }
 
 private:

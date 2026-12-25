@@ -43,10 +43,14 @@ struct PageBlueprint {
     std::vector<std::string> text_sources;             // the sources whose kept value a bound text reads
 };
 
+struct EvaluationFrame;
+
 struct PageRead {
     std::shared_ptr<const PageBlueprint> blueprint;
     std::shared_ptr<const PageFrame> frame;
     std::string frame_version;
+    // Only for a page of FrameSnapshot::pages, for the freshness rule of the app. The app window has its own in the graph.
+    std::shared_ptr<const EvaluationFrame> evaluations = {};
 };
 
 struct FrameCatalog {
@@ -57,7 +61,6 @@ struct FrameCatalog {
 };
 
 struct OpenBlueprint;
-struct EvaluationFrame;
 struct FramePermissions;
 struct FrameApprovals;
 struct FrameGraph;
@@ -105,6 +108,14 @@ struct FrameSnapshot {
     std::shared_ptr<const PageFrame> page;
     // The version of `page` as page.snapshot gives it, before the parts that only its writer adds.
     std::string frame_version;
+    // The page of each other instrument that a browser window shows, by instrument ID.
+    std::map<std::string, PageRead> pages;
+    // What the bars say about the project (Session::set_page_project), null in a session without the app. The same content
+    // is the same object, and the version is of the content.
+    std::shared_ptr<const PageProject> project;
+    std::string tabs_version;
+    // The page of `instrument`, or of the app window for an empty ID. Empty when no window shows it.
+    PageRead page_of(const std::string& instrument) const;
 };
 
 }  // namespace caliper_builder

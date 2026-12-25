@@ -18,7 +18,7 @@ Because the pump thread only queues viewer requests, your loop reads consistent 
 
 ## Step Checkpoints
 
-Call `session.step()` once per iteration at a safe boundary, such as right before an optimizer update. Pass an explicit step number or omit it to increment the counter by `1`.
+Call `session.step()` once per iteration at a safe boundary, such as right before an optimizer update. The checkpoint belongs to the step whose data you sent before the call, and the next step begins when the call returns. Thus a paused run has the step of its newest data. An explicit number names the step that begins, and without one the counter goes up by `1`.
 
 When `step()` runs, it executes three phases in deterministic order:
 

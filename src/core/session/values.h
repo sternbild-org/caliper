@@ -3,11 +3,11 @@
 // read (design/instrument-interface.md, sections Binding References,
 // Re-Evaluation and Shared State).
 //
-// One ValueStore per session holds, for the open blueprint, the value of each
-// control bound to `value` or to a state, each state variable, the last pick
-// of each panel and the cursor. A change of an input bumps its version and
-// marks its readers in the DependencyIndex; each marked reader evaluates
-// again at the next frame, at most once. The blueprint never saves these values.
+// One ValueStore holds, for one instrument, the value of each control bound to
+// `value` or to a state, each state variable, the last pick of each panel and
+// the cursor. The session keeps one for each instrument that it opened. A
+// change of an input bumps its version, and a reader compares the versions of
+// its inputs. The blueprint never saves these values.
 //
 // Threads: a ValueStore is shared by the command thread and the frame
 // thread, and every member function takes its own lock.
@@ -92,6 +92,9 @@ public:
     // of an input that the new blueprint still has with the same type stays
     // when doc_id matches the previous reset.
     void reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_id = 0);
+    // Whether the store has a value for each state variable and each control of
+    // `blueprint`, with the same declaration. A reset() to it then keeps them all.
+    bool fits(const blueprint::Blueprint& blueprint) const;
 
     // The value that `ref` reads now: the input's value or field, else its
     // default, else null.

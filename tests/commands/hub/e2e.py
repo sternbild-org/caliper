@@ -365,17 +365,18 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
         # A pause through the hub: the script sends the paused step's data before its
         # run state, and the viewer ends up with exactly that step's loss values.
         o = asyncio.run(viewer.pause_order(url2, sid, seconds=60.0))
-        check(o["step"] is not None and o["later"] == o["step"] and not o["errors"],
+        # The script numbers its steps from 0, thus the newest of n loss values has the step n - 1.
+        check(o["step"] is not None and o["later"] == o["step"] + 1 and not o["errors"],
               f"a pause through the hub stops the run at step {o['step']}, and the viewer holds "
               f"that step's loss values: {o['later']} ({o['errors']})")
         # THE HUB'S ORDER, switched on with --hub-pause-order: the hub delivers the run
         # state after the data it received before it.
         if hub_pause_order:
-            check(o["before"] == o["step"],
+            check(o["before"] == o["step"] + 1,
                   f"the hub delivered the paused state after those values: {o['before']} of "
-                  f"{o['step']} had arrived before it")
+                  f"{o['step'] + 1} had arrived before it")
         else:
-            print(f"info  through the hub, {o['before']} of {o['step']} loss values arrived before "
+            print(f"info  through the hub, {o['before']} of {o['step'] + 1} loss values arrived before "
                   "the paused state (checked with --hub-pause-order)", flush=True)
     stop(pc, stop_c)
     with open(os.path.join(work, "producer-ctl.log")) as f:

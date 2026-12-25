@@ -5,11 +5,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  f64, mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
+  blueprintPanel, columnSlot, f64, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
   type Json, type MockApp,
 } from './blueprint-mock.js';
+import { onePixelPerUnit, sliderPlace } from './page-units.js';
 import { attachUiPiece, bindUiFixtureSlots } from './ui-snapshot.js';
-import { REPO } from '../../tests/support/browser/util.js';
+import { REPO, shotPath } from '../../tests/support/browser/util.js';
 
 const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
 const INSTRUMENT_ID = 'mnist_parity';
@@ -522,6 +523,8 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
 }
 `;
 
+const SCENE_PANEL = { id: 'view', primitive: 'scene', title: 'Scene' };
+
 function attachDrawProbe(blueprint: Json, panel: string, params: Json, manifest: Json = CHANNEL_PROBE_MANIFEST,
   draw = CHANNEL_PROBE_DRAW_WGSL): void {
   const body = `caliper-piece/1\n${JSON.stringify(manifest)}\n--- draw.wgsl ${Buffer.byteLength(draw)}\n${draw}`;
@@ -603,7 +606,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     }, version);
   };
   await active('accepted');
-  await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
   const canvas = await page.locator('#canvas').elementHandle();
 
   // Observe a canvas submission after the busy replacement reaches the renderer.
@@ -615,7 +617,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     let staged = false;
     GPUCanvasContext.prototype.getCurrentTexture = function () {
       const texture = acquire.call(this);
-      staged = this.canvas === document.querySelector('#canvas') && browser.caliperBlueprint.debugState().page.replacing;
+      staged = this.canvas === document.querySelector('#canvas') && browser.caliperBlueprint.debugState().replacing;
       return texture;
     };
     GPUQueue.prototype.submit = function (commands) {
@@ -634,7 +636,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     expect(state.page.workspaceGeneration).toBe('a');
     expect(state.page.covered).toBe(true);
     expect(state.page.terminalCover).toBe(false);
-    expect(state.layoutLocked).toBe(true);
     expect(state.page.programs.map((program: Json) => program.id)).toEqual(['probe']);
   };
   const stageBusyWorkspace = async () => {
@@ -655,7 +656,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
   answer = (args) => reply('a', 'accepted', false, args);
   await active('accepted');
   const recovered = await facts(page, true);
-  expect(recovered.layoutLocked).toBe(true);
   expect(recovered.programs.map((program: Json) => [program.id, program.draw.resource_step])).toEqual([['probe', 10]]);
 
   await stageBusyWorkspace();
@@ -663,7 +663,6 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
   await active('ready');
   const ready = await facts(page, true);
   expect(ready.workspaceGeneration).toBe('b');
-  expect(ready.layoutLocked).toBe(false);
   expect(ready.programs.map((program: Json) => program.id)).toEqual(['replacement_probe']);
   expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
 });
@@ -712,16 +711,16 @@ async function expectCursor(
   // Only Play starts playback. Only the embedded panel draws a resource with a shown step.
   { after, playing = false, shownStep = null }: { after?: number; playing?: boolean; shownStep?: number | null } = {},
 ): Promise<Json> {
-  // The scene can advance while a suspended piece exposes only Stop. All panels must publish together.
-  const label = cursorLabel(step, live, playing);
-  const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, label, after });
+  // The scene can advance while a script is suspended, and the result of that script comes first.
+  // All panels must then publish the new cursor together.
+  const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, after });
   // The probe draws the resource at the cursor. Each script labels that same cursor.
   expect(state.cursor).toMatchObject({ step, live, playing });
   expect(state.programs.find((program: Json) => program.id === 'probe')?.draw?.resource_step).toBe(step);
   for (const id of panels) {
     expect(state.uiPieces[id]).toMatchObject({ shownStep, errorCard: false });
     expect(state.uiPieces[id].widgets).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label }),
+      expect.objectContaining({ label: cursorLabel(step, live, playing) }),
     ]));
   }
   return state;
@@ -758,7 +757,7 @@ return { draw = draw }
     ],
     panel: [
       { id: 'ctrl', primitive: 'ui', title: 'Controls' },
-      { id: 'view', primitive: 'scene', title: 'Scene' },
+      SCENE_PANEL,
     ],
     layout: { split: 'horizontal', ratio: 0.4, children: ['ctrl', 'view'] },
   };
@@ -848,7 +847,7 @@ return { draw = draw }
     panel: [
       { id: 'scrubber', primitive: 'ui', title: 'Scrubber' },
       { id: 'mirror', primitive: 'ui', title: 'Mirror' },
-      { id: 'view', primitive: 'scene', title: 'Scene' },
+      SCENE_PANEL,
     ],
     layout: {
       split: 'horizontal', ratio: 0.45,
@@ -927,6 +926,99 @@ return { draw = draw }
   expect(pageErrors).toEqual([]);
 });
 
+test('each panel title shows the step of its data', async ({ page }, info) => {
+  // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
+  test.setTimeout(0);
+  const instrument = 'title_steps';
+  const blueprint: Json = {
+    caliper_blueprint: 4,
+    instrument: { title: 'Title Steps' },
+    source: [{ id: 'scores', catalog: 'live:scores' }, { id: 'loss', catalog: 'live:loss' }],
+    panel: [
+      blueprintPanel('curve', 'series', 'Loss', { bind: { x: 'loss.step', y: 'loss.value' } }),
+      blueprintPanel('evidence', 'ui', 'Evidence', { bind: { values: 'scores' } }),
+      blueprintPanel('legend', 'ui', 'Evidence'),
+    ],
+    layout: { split: 'vertical', children: ['curve', 'evidence', 'legend'] },
+  };
+  // The pieces draw the same pixels at each step, thus only a title can change.
+  const piece = "--!strict\nreturn { draw = function(_ctx: UiContext): () ui.text('Scores') end }\n";
+  attachUiPiece(blueprint, 'evidence', piece);
+  attachUiPiece(blueprint, 'legend', piece);
+  const source = (id: string, slot: string, step?: number) =>
+    ({ source: `live:${id}`, slot, state: 'ready', on_demand: false, ...(step === undefined ? {} : { step }) });
+  const at = (version: string, step?: number, live = true) => (args: Json) => unchangedParts(snapshot(instrument, blueprint, {
+    frame_version: version,
+    frame: {
+      run: 'run-1', run_state: { state: 'running', attached: true, control: false, params: [], actions: [] },
+      cursor: { step: step ?? 0, first: 0, latest: live ? step ?? 0 : 20, live, playing: false, speed: 1 },
+      panels: [
+        // New data has a new generation. The page keeps the prepared panel of an equal one.
+        panelData('curve', 'series', [columnSlot('x', 'loss.step', 'BIGINT', [1, 2]), columnSlot('y', 'loss.value', 'DOUBLE', [2, 1])],
+          { generation: step ?? 1, sources: [source('loss', 'y', step)] }),
+        panelData('evidence', 'ui', [], { generation: step ?? 1, sources: [source('scores', 'values', step)] }),
+        panelData('legend', 'ui'),
+      ],
+    },
+  }), args);
+  let reply = at('no-step');
+  await openProgramPage(page, instrument, (args) => reply(args), 600, 480);
+  // Equal texts have equal pixels only when each title starts at a whole pixel.
+  const unit = await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page?.unit, undefined, { timeout: 0 });
+  await onePixelPerUnit(page, await unit.jsonValue());
+  const drawn = async (version: string, step: number | null) => {
+    // A suspended piece can still publish its frame of the previous data.
+    await page.waitForFunction((step) => (window as any).caliperBlueprint.debugState().page.uiPieces?.evidence?.shownStep === step,
+      step, { timeout: 0 });
+    await waitForBlueprintDraw(page, { versions: { blueprint: 'b1', frame: version } });
+    // The title of a held draw shows its time and Stop in place of the step, and each draw can be held on a slow computer.
+    // Thus the pixels of each title come from the canvas in an animation frame in which the script of its panel is complete.
+    const titles = await page.evaluate((step) => new Promise<Record<string, string>>((resolve) => {
+      const debugState = () => (window as any).caliperBlueprint.debugState().page;
+      const before = debugState().frames;
+      const titles: Record<string, string> = {};
+      requestAnimationFrame(function sample() {
+        const { frames, panels, uiPieces } = debugState();
+        const canvas = document.querySelector('canvas')!;
+        const scale = canvas.width / canvas.getBoundingClientRect().width;
+        for (const id of ['curve', 'evidence', 'legend']) {
+          const ui = uiPieces[id];
+          if (frames === before || titles[id] || (ui && (ui.state !== 'ready' || ui.shownStep !== (id === 'evidence' ? step : null)))) continue;
+          const { x, y, w } = panels[id].rect;
+          const copy = document.createElement('canvas');
+          copy.width = Math.round(w * scale);
+          copy.height = Math.round((panels[id].contentRect.y - y) * scale);
+          copy.getContext('2d')!.drawImage(canvas, -Math.round(x * scale), -Math.round(y * scale));
+          titles[id] = copy.toDataURL();
+        }
+        if (Object.keys(titles).length === 3) resolve(titles);
+        else requestAnimationFrame(sample);
+      });
+    }), step);
+    await page.screenshot({ path: shotPath(info, `title-steps-${version}`), timeout: 0 });
+    return titles;
+  };
+
+  // Data without a step states none, as the panel without data.
+  const none = await drawn('no-step', null);
+  expect(none.evidence).toBe(none.legend);
+  reply = at('first', 12);
+  const first = await drawn('first', 12);
+  expect(first.evidence).not.toBe(none.evidence);
+  expect(first.curve).not.toBe(none.curve);
+  expect(first.legend).toBe(none.legend);
+  reply = at('second', 13);
+  const second = await drawn('second', 13);
+  expect(second.evidence).not.toBe(first.evidence);
+  expect(second.curve).not.toBe(first.curve);
+  expect(second.legend).toBe(none.legend);
+  // The cursor of the app window is held at the same step, and the run goes on.
+  reply = at('held', 13, false);
+  const held = await drawn('held', 13);
+  expect(held.evidence).toBe(second.evidence);
+  expect(held.legend).toBe(none.legend);
+});
+
 test('page-local cursor.set({ playing = true }), live resume after cursor.follow(), and run restart update UI and WGSL { state: cursor }', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
   const pageErrors: string[] = [];
@@ -990,7 +1082,7 @@ return { draw = draw }
     panel: [
       { id: 'scrubber', primitive: 'ui', title: 'Scrubber' },
       { id: 'mirror', primitive: 'ui', title: 'Mirror' },
-      { id: 'view', primitive: 'scene', title: 'Scene' },
+      SCENE_PANEL,
     ],
     program: [{ id: 'mirror_prog', panel: 'mirror', params: { p_step: { state: 'cursor' } } }],
     layout: {
@@ -1482,9 +1574,8 @@ return { draw = draw }
       .find((widget: Json) => widget.label === '##step').rect;
     return { x, y: y + h / 2, w };
   });
-  // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
-  const grab = Math.max((slider.w - 4) / retainedSteps.length, 8);
-  const at = (step: number) => slider.x + 2 + grab / 2 + (slider.w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+  const { unit } = (await pageState(page)).page;
+  const at = sliderPlace(slider, unit, retainedSteps.length);
   // The page reads a press and the next move in two script frames, and a frame that started before them can end after them.
   const moveTo = async (step: number, title: string) => {
     const before = await observer.evaluate(({ frames }) => frames.length);
@@ -1493,7 +1584,7 @@ return { draw = draw }
     letGo();
     const seen = await page.waitForFunction(({ observed: { frames }, before, x }) =>
       frames.slice(before).find(({ drawn }) => Math.abs(drawn[5] - x) < 2),
-    { observed: observer, before, x: at(step) - slider.x }, { timeout: 0 });
+    { observed: observer, before, x: (at(step) - slider.x) / unit }, { timeout: 0 });
     expect((await seen.jsonValue() as { drawn: number[] }).drawn[4], `${title}: handle after the move to step ${step}`).toBe(step);
   };
 
@@ -1576,10 +1667,47 @@ return { draw = draw }
   else onlyReads(app);
 });
 
+// This loop needs more than one display frame.
+const SLOW_LUAU = `local total = 0
+    for _i = 1, 2000000 do
+        total += 1
+    end`;
+
+test('a slow panel shows a new live step after the draw that the step met', async ({ page }) => {
+  const instId = 'ui_slow_live_step';
+  const blueprint = uiPanelBlueprint('slow', 'Slow Live Step', `--!strict
+return { draw = function(_ctx: UiContext)
+    local cur = cursor.get()
+    ${SLOW_LUAU}
+    ui.small_button(string.format("Cursor %d live=%s playing=%s", cur.step, tostring(cur.live), tostring(cur.playing)))
+end }
+`);
+  blueprint.panel.push(SCENE_PANEL);
+  blueprint.layout = { split: 'horizontal', ratio: 0.5, children: ['slow', 'view'] };
+  attachDrawProbe(blueprint, 'view', { gain: 1, invert: 0 });
+  const history: ProbeHistory = {
+    version: 'live-30', run: 'slow-run', step: 30, live: true, resources: [swatchResource(30, [0, 0, 1, 1])],
+  };
+  let advance = false;
+  const app = await openProgramPage(page, instId, async (args) => {
+    if (advance) {
+      // The new step arrives while the script still draws step 30.
+      await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.uiPieces.slow.state === 'held');
+      Object.assign(history, { version: 'live-40', step: 40, resources: [...history.resources, swatchResource(40, [1, 1, 0, 1])] });
+      advance = false;
+    }
+    return probeReply(instId, blueprint, {}, history, args);
+  }, 960, 540);
+  const first = await expectCursor(page, 30, true, ['slow']);
+  advance = true;
+  await expectCursor(page, 40, true, ['slow'], { after: first.framesApplied });
+  onlyReads(app);
+});
+
 test('a drag of the step slider shows each complete result of a script that needs several display frames', async ({ page }) => {
   test.setTimeout(0);
   const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
-  // The loop needs more than one display frame. The number of the draw shows a complete result that never came to the page.
+  // The number of the draw shows a complete result that never came to the page.
   const uiScript = `--!strict
 local draws = 0
 local function draw(_ctx: UiContext): ()
@@ -1588,10 +1716,7 @@ local function draw(_ctx: UiContext): ()
     ui.set_next_width(500)
     local step, changed = ui.slider_int("##step", cursor.get().step, 1, 51)
     if changed then cursor.set(step) end
-    local total = 0
-    for _i = 1, 2000000 do
-        total += 1
-    end
+    ${SLOW_LUAU}
     draws += 1
     ui.small_button(string.format("Draw %d Data %d Handle %d", draws, data, step))
 end
@@ -1645,9 +1770,7 @@ return { draw = draw }
   });
   try {
     const [x, y, w, h] = await (await page.waitForFunction(({ seen }) => seen.slider.length && seen.slider, observer, { timeout: 0 })).jsonValue() as number[];
-    // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
-    const grab = Math.max((w - 4) / retainedSteps.length, 8);
-    const at = (step: number) => x + 2 + grab / 2 + (w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+    const at = sliderPlace({ x, w }, (await pageState(page)).page.unit, retainedSteps.length);
     await page.mouse.move(at(40), y + h / 2);
     await page.mouse.down();
     pressed = true;
@@ -1666,8 +1789,10 @@ return { draw = draw }
     const { results, met } = await observer.evaluate(({ results, seen }) => ({ results, met: seen.met }));
     expect(met, 'replies that arrived during a draw').toBeGreaterThan(0);
     expect(results.map(({ draw }) => draw), 'complete draws on the page').toEqual(results.map((_, i) => results[0].draw + i));
-    // The panel shows the replies in the order of their requests.
-    expect([...new Set(results.map(({ data }) => data))]).toEqual([...new Set(replied)]);
+    // The panel shows the replies in their order. Each draw starts with the newest reply, thus a reply that
+    // arrives before the next draw replaces the step of the reply before it.
+    const shown = results.map(({ data }) => data).filter((step, i, all) => step !== all[i - 1]);
+    expect(shown).toEqual([...new Set(replied)].filter((step) => shown.includes(step)));
   } finally {
     await observer.evaluate(({ stop }) => stop());
     await observer.dispose();

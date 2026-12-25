@@ -872,18 +872,7 @@ bool LiveWorker::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const U
     if (retained && !(shown_.sources && (!external || shown_.scene))) return false;
     auto next = input;
     next.bound_sources = std::move(bindings);
-    if (retained) {
-        const auto& prior = *shown_.sources;
-        next.bound_sources = prior.bound_sources;
-        next.series = prior.series;
-        next.tensors = prior.tensors;
-        next.tables = prior.tables;
-        next.resources = prior.resources;
-        next.raw_sources = prior.raw_sources;
-        next.source_resolver = {};
-        next.step = prior.step;
-        next.source_revision = prior.source_revision;
-    }
+    if (retained) keep_shown_sources(next, *shown_.sources);
     dispatch(parent, viewport, clip, min, max, look, std::move(next), retained);
     return worker_ && worker_->phase.load() != Generation::Idle;
 }
@@ -951,18 +940,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         auto next = input;
         if (keep_bindings) next.bound_sources = bindings;
         else next.bound_sources = std::move(bindings);
-        if (retained) {
-            const auto& prior = *shown_.sources;
-            next.bound_sources = prior.bound_sources;
-            next.series = prior.series;
-            next.tensors = prior.tensors;
-            next.tables = prior.tables;
-            next.resources = prior.resources;
-            next.raw_sources = prior.raw_sources;
-            next.source_resolver = {};
-            next.step = prior.step;
-            next.source_revision = prior.source_revision;
-        }
+        if (retained) keep_shown_sources(next, *shown_.sources);
         if (placement) {
             drawing_action_ = action_waits();
             if ((drawing_action_ || placement->draw_previous) && placement->controls) {
@@ -1081,7 +1059,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
             });
         // A draw of an earlier step is shown in its order, before the next one starts. A linked pair is of one revision.
         const bool stale = !candidate_.pixels.belongs_to(&display) || out.source_gate.unavailable || input.run != source.run ||
-            (placement && (stale_selection || cursor_step(input) != cursor_step(source) ||
+            (placement && (stale_selection ||
+                           // A draw of the shown pair keeps the cursor of its data.
+                           (source.source_revision != placement->current && cursor_step(input) != cursor_step(source)) ||
                            source.width != max.x - min.x || source.height != max.y - min.y ||
                            (source.source_revision != input.source_revision &&
                             source.source_revision != placement->current)));
@@ -1117,6 +1097,12 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
             out.commands_queued = out.commands.size();
         }
     }
+    if (out.source_gate.unavailable && !out.partial_frame && !stopped) {
+        // A panel without its data shows the waiting state alone. A draw that the panel cannot keep leaves the frame.
+        shown_ = {};
+        scan_.clear();
+        input_.release();
+    }
     if (!diagnostic.ok()) {
         out.error = diagnostic;
         out.error_card = true;
@@ -1125,7 +1111,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         out.widgets = shown_.output.widgets;
         out.shown_step = shown_.output.shown_step;
         out.loading = !stopped && (!shown_.pixels.valid() || !out.source_gate.complete() || out.held_mark);
-        out.empty_state = !stopped && out.source_gate.unavailable;
+        out.empty_state = !stopped && out.source_gate.unavailable && !shown_.pixels.valid();
         out.stopped = stopped;
         out.running = busy() && display.FrameCount > start_frame_;
         if (out.running) out.elapsed_ms = std::chrono::duration<double, std::milli>(UiClock::now() - start_).count();

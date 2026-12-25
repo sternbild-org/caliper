@@ -514,6 +514,7 @@ CommandOutput interpretation_command(const CommandContext& context, RunControl* 
                 it->get_ref<const std::string&>().size() <= 256) {
                 summary["source"] = *it;
             }
+            if (auto it = raw_args.find("instrument"); it != raw_args.end()) summary["instrument"] = *it;
             if (auto it = raw_args.find("shape"); it != raw_args.end() && it->is_array()) {
                 bool small_int_shape = it->size() <= kEvalInputRankMax;
                 if (small_int_shape) {
@@ -566,6 +567,10 @@ CommandOutput interpretation_command(const CommandContext& context, RunControl* 
     params.erase("request_id");
     if (request && (!params.empty() || !context.invocation.buffers.empty()))
         return fail_with_recorded(fail(caliper_codes::kCommandInvalidArgs, "A reply query accepts only request_id."));
+    // `source_ctx` belongs to it, and the script does not know it.
+    const auto instrument = params.find("instrument");
+    const json source_owner = instrument == params.end() ? json::object() : json{{"instrument", *instrument}};
+    params.erase("instrument");
     if (!request && (name == "feature.show" || name == "feature.examples")) {
         const bool node = params.contains("node"), layer = params.contains("layer"), feature = params.contains("feature");
         if (!((node && !layer && !feature) || (!node && layer && feature)))
@@ -720,6 +725,7 @@ CommandOutput interpretation_command(const CommandContext& context, RunControl* 
             recorded_args = json{{"buffer_bytes", input_buffer->size()}};
         } else if (!source_slot.empty()) {
             recorded_args = json{{"source", source_slot}};
+            recorded_args.update(source_owner);
             if (!source_ctx) {
                 return fail_with_recorded(
                     fail(caliper_codes::kResolveUnavailable,

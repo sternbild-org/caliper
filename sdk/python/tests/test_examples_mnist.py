@@ -338,22 +338,22 @@ def test_managed_cuda_mnist_refreshes_importable_probes(managed_cuda_mnist):
                 frame = await viewer.expect(w.Snapshot, lambda msg: msg.sub == sub and msg.stamp.array()[0] == step)
                 return torch.from_numpy(frame.data.array().copy())[0]
 
-            # A watch checkpoint precedes the optimizer update. Step 1 reads the untrained model.
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 1)
+            # A watch checkpoint precedes the optimizer update, thus the first pause is at step 0, with the untrained model.
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 0)
             await install(1, "live")
-            initial = await read(1, 1)
+            initial = await read(1, 0)
             assert (await viewer.control("step", count=1)).status == "ok"
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 2)
-            updated = await read(1, 2)
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 1)
+            updated = await read(1, 1)
             await subscribe(2, mnist._CLASS_PROBE_LOGITS_VIEW)
             # Keep the last update on hold until the late subscriber has the original offer.
             assert (await viewer.control("step", count=1)).status == "ok"
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 3)
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 2)
             torch.testing.assert_close(initial[4:], await read(2, 0))
             assert (await viewer.control("resume")).status == "ok"
             await viewer.state(lambda m: m.run["state"] == "finished" and m.run["step"] == 3)
 
-            # A new program must import the final update even at the same checkpoint number.
+            # A new program must import the final update. No checkpoint follows this update.
             await install(3, "late")
             final = await read(3, 3)
             torch.testing.assert_close(final[4:], await read(2, 3))

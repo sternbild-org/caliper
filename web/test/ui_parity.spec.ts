@@ -236,7 +236,9 @@ function assertReadOnly(app: MockApp): void {
 async function canvasOrigin(page: Page) {
   const box = await page.locator(PAGE_CANVAS).boundingBox();
   if (!box) throw new Error('Missing session canvas');
-  return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
+  // A script has its places in units of the draw, and one of them is `unit` CSS pixels.
+  const { unit } = (await pageState(page)).page;
+  return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height, unit: unit as number };
 }
 
 async function clipPanel(page: Page, panel: string) {
@@ -322,13 +324,13 @@ test.describe('Session UI Pieces', () => {
   });
   const probeCases = [
     {
-      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/9',
+      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/10',
       states: { probe_method: 'occlusion', probe_digit: 511 } as Record<string, unknown>,
       extra: {} as Json,
       expectStates: { probe_count: 512, probe_digit: 511 } as Record<string, unknown>, widget: 'Probe Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'landscape', piece: 'spatial_robustness/3',
+      name: 'spatial_robustness', panel: 'landscape', piece: 'spatial_robustness/4',
       // A page cannot evaluate, thus it keeps the results that another window wrote.
       states: { probe_digit: 511, sr_land_done: 7 } as Record<string, unknown>,
       extra: {
@@ -338,7 +340,7 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_land_done: 7 } as Record<string, unknown>, widget: 'Test Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/5',
+      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/6',
       states: { probe_digit: 511, sr_digit: 511, sr_true: 1, sr_wrong: 0, sr_scan_digits: 7,
         ...Object.fromEntries(Array.from({ length: 10 }, (_, c) => [`sr_score_${c}`, c === 1 ? 0.91 : 0.01])),
       } as Record<string, unknown>,
@@ -348,7 +350,7 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_digit: 511, sr_scan_digits: 7 } as Record<string, unknown>, widget: '', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/1',
+      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/2',
       states: { sr_acc_natural: -1, sr_acc_random: -1, sr_acc_worst: -1, sr_acc_grid: -1, sr_acc_step: -1 } as Record<string, unknown>,
       extra: {} as Json,
       // The chart draws a plot of the served series, with the step cursor.
@@ -493,7 +495,7 @@ end }`;
     expect(aligned.states.drawn_step).toBe(2);
     sources[1].state = 'unavailable';
     ++panel.generation;
-    const empty = await waitGate('empty', 2, 2);
+    const empty = await waitGate('empty', 2, null);
     expect(empty.keptLastGoodFrame).toBe(false);
     expect(empty.partialFrame).toBe(false);
 
@@ -935,17 +937,21 @@ end }
         edit: boolean;
         first: UiStats | null;
       };
-      await page.addInitScript(({ id, label, editedProbeX }) => {
+      await page.addInitScript(({ id, label }) => {
         const w = window as any;
         const observed: DrawObservation = { held: false, premature: null, edit: false, first: null };
         w.__boundDrawObservation = observed;
+        let received: number | undefined;
         const observe = () => {
-          const facts = w.caliperBlueprint?.debugState().page;
+          const app = w.caliperBlueprint?.debugState();
+          const facts = app?.page;
           const stats: UiStats | undefined = facts?.uiPieces?.[id];
           if (stats?.partialFrame) observed.premature = stats;
           if (stats?.state === 'held' && stats.heldMark) {
             observed.held = true;
-            observed.edit ||= facts.states.probe_x === editedProbeX;
+            // The reply with the edit waits for this Held state.
+            received ??= app.snapshots;
+            observed.edit ||= app.snapshots > received!;
             if (stats.frames !== 0 || stats.shownStep !== null || facts.states.bound_draw_probe_x !== -1 ||
                 facts.states.bound_draw_value !== -1 || facts.states.bound_draw_total !== -1 ||
                 stats.widgets.some((widget) => widget.label === label)) {
@@ -956,7 +962,7 @@ end }
           else requestAnimationFrame(observe);
         };
         requestAnimationFrame(observe);
-      }, { id: panel, label, editedProbeX });
+      }, { id: panel, label });
 
       const fixture = uiFixture(instrument, panel, 'Sliced Luau', source, {
         probe_x: initialProbeX, bound_draw_probe_x: -1, bound_draw_value: -1, bound_draw_total: -1,
@@ -977,7 +983,7 @@ end }
       await match.dispose();
       expect(held, 'Held before the first bound frame').toBe(true);
       expect(premature).toBeNull();
-      expect(edit, 'The new snapshot moved the page state during Held').toBe(true);
+      expect(edit, 'The new snapshot came during Held').toBe(true);
       expect(first).toMatchObject({
         state: 'ready', sourcesBound: 1, sourcesReady: 1, shownStep: step, partialFrame: false, errorCard: false,
         states: { probe_x: editedProbeX, bound_draw_value: value, bound_draw_total: finiteTotal, bound_draw_probe_x: initialProbeX },
@@ -1032,20 +1038,7 @@ end }
       expect(held.states.unfinished_write).toBe(false);
       expect(await swatch()).toEqual(completeColor);
 
-      const state = await pageState(page);
-      expect(state.layoutLocked).toBe(false);
-      const close: Rect = state.page.panels[panel].closeButton;
-      const stop = held.widgets.find(w => w.kind === 'button' && w.label === 'Stop')!;
-      expect(close).toBeDefined();
-      expect(stop.rect[0] + stop.rect[2], 'Stop ends before Close').toBeLessThanOrEqual(close.x);
-      const lock: Rect = state.page.layoutLockButton;
-      const origin = await canvasOrigin(page);
-      await page.mouse.click(origin.left + lock.x + lock.w / 2, origin.top + lock.y + lock.h / 2, { delay: 40 });
-      await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);
-      const stillHeld = await waitState('held');
-      expect(stillHeld.frames).toBe(held.frames);
-
-      await clickControl(page, stillHeld, 'Stop');
+      await clickControl(page, held, 'Stop');
       const stopped = await waitState('stopped');
       expect(stopped.frames).toBe(held.frames);
       expect(stopped.states.slice_marker).toBe(1);
@@ -1598,8 +1591,9 @@ return { draw = draw }
     expect(afterOutsideDrag.states.pad_clicks).toBe(0);
 
     // 2. Shift-click inside pad canvas.
-    const padClickX = canvasBox.left + padW!.rect[0] + 150;
-    const padClickY = canvasBox.top + padW!.rect[1] + 60;
+    const { unit } = canvasBox;
+    const padClickX = canvasBox.left + padW!.rect[0] + 150 * unit;
+    const padClickY = canvasBox.top + padW!.rect[1] + 60 * unit;
     await page.keyboard.down('Shift');
     await page.mouse.click(padClickX, padClickY);
     const afterShiftClick = await waitUiStats(page, 'interact', {
@@ -1620,8 +1614,8 @@ return { draw = draw }
     expect(padTopAfterWheel).toBe(padTopBeforeWheel);
 
     // 4. Click 28x28 ui.image at center of texel (14, 10) -> selected_tex = 10 * 28 + 14 = 294.
-    const digClickX = canvasBox.left + digitW!.rect[0] + 43;
-    const digClickY = canvasBox.top + digitW!.rect[1] + 31;
+    const digClickX = canvasBox.left + digitW!.rect[0] + 43 * unit;
+    const digClickY = canvasBox.top + digitW!.rect[1] + 31 * unit;
     await page.mouse.click(digClickX, digClickY);
     const afterDigit = await waitUiStats(page, 'interact', {
       expectErrorCard: false,
@@ -1632,8 +1626,8 @@ return { draw = draw }
     expect(afterDigit.widgets.find(w => w.kind === 'canvas' && w.label === 'pad')!.rect[1]).toBe(padTopBeforeWheel);
 
     // 5. Click cell (row = 1, col = 2) in Confusion plot -> picked_cell = 6.
-    const cellPx = Number(initial.states.cell_px);
-    const cellPy = Number(initial.states.cell_py);
+    const cellPx = Number(initial.states.cell_px) * unit;
+    const cellPy = Number(initial.states.cell_py) * unit;
     await page.mouse.click(canvasBox.left + cellPx, canvasBox.top + cellPy);
     const afterPlotClick = await waitUiStats(page, 'interact', {
       expectErrorCard: false,
@@ -1642,17 +1636,19 @@ return { draw = draw }
     expect(afterPlotClick.states.picked_cell).toBe(6);
 
     // 6. Drag plot.drag_line_x("thresh") from x = 1.5 toward x = 2.8.
-    const threshPx = Number(initial.states.thresh_px);
-    const threshPy = Number(initial.states.thresh_py);
-    const threshTargetPx = Number(initial.states.thresh_target_px);
+    const threshPx = Number(initial.states.thresh_px) * unit;
+    const threshPy = Number(initial.states.thresh_py) * unit;
+    const threshTargetPx = Number(initial.states.thresh_target_px) * unit;
     await page.mouse.move(canvasBox.left + threshPx, canvasBox.top + threshPy);
     const waitPlot = (expectStates: States) =>
       waitUiStats(page, 'interact', { expectErrorCard: false, expectStates }, consoleLines);
-    await waitPlot({ plot_x: threshPx });
+    // Dear ImGui floors the mouse to whole pixels, and the script reads it in units of the draw.
+    const plotX = (px: number) => Math.floor((Math.floor(canvasBox.left + px) - canvasBox.left) / unit + 0.5);
+    await waitPlot({ plot_x: plotX(threshPx) });
     await page.mouse.down();
-    await waitPlot({ plot_press_x: threshPx });
+    await waitPlot({ plot_press_x: plotX(threshPx) });
     await page.mouse.move(canvasBox.left + threshTargetPx, canvasBox.top + threshPy, { steps: 6 });
-    await waitPlot({ plot_x: threshTargetPx });
+    await waitPlot({ plot_x: plotX(threshTargetPx) });
     await page.mouse.up();
 
     // The drag goes from x = 1.5 to x = 2.8. A value above 2.2 shows that the line moved more than half of that path.
@@ -1815,10 +1811,11 @@ return { draw = draw }
     const vecW = init.widgets.find((w) => w.kind === 'canvas' && w.label === 'vec_box');
     expect(vecW, 'vec_box canvas widget reported').toBeDefined();
 
-    const cbox = await canvasOrigin(page);
+    const { left, top, unit } = await canvasOrigin(page);
+    const at = (x: number, y: number) => [left + vecW!.rect[0] + x * unit, top + vecW!.rect[1] + y * unit] as const;
 
     // 1. Click center of evenodd hole (70, 70): misses donut_ring and hits back_plate underneath.
-    await page.mouse.click(cbox.left + vecW!.rect[0] + 70, cbox.top + vecW!.rect[1] + 70);
+    await page.mouse.click(...at(70, 70));
     const afterHole = await waitUiStats(page, 'vec', {
       expectErrorCard: false,
       expectStates: { picked_shape: 'back_plate' },
@@ -1826,24 +1823,19 @@ return { draw = draw }
     expect(afterHole.states.picked_shape).toBe('back_plate');
 
     // 2. Click on filled rim of donut_ring (30, 30): hits donut_ring.
-    await page.mouse.click(cbox.left + vecW!.rect[0] + 30, cbox.top + vecW!.rect[1] + 30);
+    await page.mouse.click(...at(30, 30));
     const afterRim = await waitUiStats(page, 'vec', {
       expectErrorCard: false,
       expectStates: { picked_shape: 'donut_ring' },
     }, consoleLines);
     expect(afterRim.states.picked_shape).toBe('donut_ring');
 
-    // 3. Drag knob inside translate(140, 20) + scale(2.0): canvas (260, 100) -> (310, 130) (+50, +30 px = +25, +15 local).
-    const startX = cbox.left + vecW!.rect[0] + 260;
-    const startY = cbox.top + vecW!.rect[1] + 100;
-    const endX = cbox.left + vecW!.rect[0] + 310;
-    const endY = cbox.top + vecW!.rect[1] + 130;
-
-    await page.mouse.move(startX, startY);
+    // 3. Drag knob inside translate(140, 20) + scale(2.0): canvas (260, 100) -> (310, 130) (+50, +30 units = +25, +15 local).
+    await page.mouse.move(...at(260, 100));
     await waitUiStats(page, 'vec', { expectErrorCard: false, expectStates: { over_knob: true } }, consoleLines);
     await page.mouse.down();
     await waitUiStats(page, 'vec', { expectErrorCard: false, expectStates: { dragging_knob: true } }, consoleLines);
-    await page.mouse.move(endX, endY, { steps: 5 });
+    await page.mouse.move(...at(310, 130), { steps: 5 });
     await waitUiStats(page, 'vec', {
       expectErrorCard: false,
       expectStates: { knob_x: 85, knob_y: 55 },

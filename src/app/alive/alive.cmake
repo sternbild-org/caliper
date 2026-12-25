@@ -1,5 +1,5 @@
 # Live interface layer and launch log (src/app/alive/):
-#   caliper_alive         the seven behavioral live-interface and launch-log modules
+#   caliper_alive         the six behavioral live-interface and launch-log modules
 #                         plus Sternbild Dear ImGui chrome widgets
 #   caliper-alive-shot    offscreen screenshot tool rendering all eight scenarios
 #                         as PNGs without opening any visible window
@@ -13,7 +13,6 @@ endif()
 
 set(_alive_dir ${CMAKE_SOURCE_DIR}/src/app/alive)
 add_library(caliper_alive STATIC
-    ${_alive_dir}/heartbeat.cpp
     ${_alive_dir}/freshness.cpp
     ${_alive_dir}/tab_activity.cpp
     ${_alive_dir}/agent_presence.cpp
@@ -29,7 +28,8 @@ else()
 endif()
 target_include_directories(caliper_alive PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(caliper_alive PUBLIC CALIPER_WITH_ALIVE=1)
-target_link_libraries(caliper_alive PUBLIC caliper_blueprint_runtime caliper_builder_acp caliper_builder_session)
+target_link_libraries(caliper_alive PUBLIC caliper_blueprint_runtime caliper_builder_acp caliper_builder_session
+    caliper_catalog_providers)
 set_target_properties(caliper_alive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
     target_compile_options(caliper_alive PRIVATE -Wall -Wextra)
@@ -59,17 +59,21 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set_target_properties(caliper_alive_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     set(_alive_test_args)
     if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
-        set(_alive_hub_case "live/net: an orderly hub restart waits for a new producer")
-        target_sources(caliper_alive_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/interface/test_live_net.cpp)
+        target_sources(caliper_alive_tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/tests/interface/test_live_net.cpp
+            ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp)
         target_compile_definitions(caliper_alive_tests PRIVATE CALIPER_TEST_ALIVE_NETWORK=1)
         target_link_libraries(caliper_alive_tests PRIVATE libcaliper caliper_net)
         # Keep the normal Alive suite headless without a renderer requirement.
-        set(_alive_test_args "--test-case-exclude=${_alive_hub_case}")
-        add_test(NAME caliper_alive_hub_restart
-                 COMMAND caliper_alive_tests "--test-case=${_alive_hub_case}")
-        set_tests_properties(caliper_alive_hub_restart PROPERTIES LABELS "builder;live_session"
-            TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
-            ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_hub_restart")
+        set(_alive_test_args "--test-case-exclude=live/net:*")
+        set(_alive_hub_restart_case "live/net: an orderly hub restart waits for a new producer")
+        set(_alive_run_step_case "live/net: the run bar and the status bar show the newest step of the run")
+        foreach(_name hub_restart run_step)
+            add_test(NAME caliper_alive_${_name} COMMAND caliper_alive_tests "--test-case=${_alive_${_name}_case}")
+            set_tests_properties(caliper_alive_${_name} PROPERTIES LABELS "builder;live_session"
+                TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
+                ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_${_name}")
+        endforeach()
     endif()
     add_test(NAME caliper_alive COMMAND caliper_alive_tests ${_alive_test_args})
     set_tests_properties(caliper_alive PROPERTIES LABELS "builder" TIMEOUT 0
