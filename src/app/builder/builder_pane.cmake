@@ -125,6 +125,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_palette.cpp
         ${_pane_dir}/tests/test_builder_inspector.cpp
         ${_pane_dir}/tests/test_builder_text_strip.cpp
+        ${_pane_dir}/tests/test_builder_pane_draw.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)

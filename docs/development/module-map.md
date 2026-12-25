@@ -123,6 +123,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_text_strip.cpp` draws the blueprint text and its diagnostics. The pane handles edit gestures and clears the scroll request after the strip uses it.
 
+`builder_pane_draw.cpp` owns the layout rule, chat callback and appearance of each frame. It draws the canvas, columns, text strip and overlays in order.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.

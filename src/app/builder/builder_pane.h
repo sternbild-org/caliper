@@ -84,6 +84,7 @@
 #include "app/builder/builder_graph_live.h"
 #include "app/builder/builder_canvas_input.h"
 #include "app/builder/builder_inspector.h"
+#include "app/builder/builder_pane_draw.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -113,22 +114,6 @@ struct ImRect;
 namespace caliper_host {
 
 class BuilderGraphView;
-
-class BuilderPaneView {
-public:
-    class Frame;
-    using LayoutRule = std::function<BuilderPaneLayout(const BuilderPaneLayoutInput& in, float text_scale)>;
-    void set_layout_rule(LayoutRule rule) { layout_rule_ = std::move(rule); }
-    void set_chat(bool open, std::function<void(const BlueprintRect&)> draw);
-    BuilderPaneLayout layout(BuilderPaneLayoutInput in, float text_scale) const;
-    bool has_chat_draw() const { return bool(chat_draw_); }
-    void draw_chat(const BlueprintRect& rect) const { chat_draw_(rect); }
-
-private:
-    bool chat_open_ = false;
-    std::function<void(const BlueprintRect&)> chat_draw_;
-    LayoutRule layout_rule_;
-};
 
 class PageCapture;
 

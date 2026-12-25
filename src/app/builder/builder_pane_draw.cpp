@@ -1,12 +1,10 @@
+// The frame thread draws the canvas, columns, strip and overlays in that order.
+#include "app/builder/builder_pane_draw.h"
+
 #include "app/platform/shortcuts.h"
-// builder_pane_draw.cpp: the builder pane's ImGui side (builder_pane.h), on
-// the frame thread in the house style: the Sources and Primitives palettes,
-// Properties, the blueprint text strip and the canvas's overlays, with the mouse
-// and the keys turned into the pane's gestures.
 #include "app/pages/page_capture.h"
 #include "app/builder/builder_controls.h"
 #include "app/builder/builder_fields.h"
-#include "app/builder/builder_option_value.h"
 #include "app/builder/builder_items.h"
 #include "app/builder/builder_palette.h"
 #include "app/builder/builder_pane.h"
@@ -23,7 +21,6 @@
 #include <core/session/blueprint_edit.h>
 
 #include "runtime/interface_engine/ui_imgui.h"
-#include "runtime/interface_engine/ui_input.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -32,7 +29,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
+#include <utility>
 
 namespace caliper_host {
 
@@ -40,20 +37,11 @@ namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
 using nlohmann::json;
 using blueprint::Primitive;
-using builder_controls::button_at;
-using builder_controls::button_width;
-using builder_controls::caps;
 using builder_controls::extent;
-using builder_controls::fit;
-using builder_controls::flag_box;
-using builder_controls::header_strip;
-using builder_controls::kCommandLabel;
 using builder_controls::put;
 using builder_controls::rr;
 using builder_controls::sr;
 using builder_controls::v2;
-using builder_option::fmt_number;
-using builder_option::parse_int;
 
 // ---- the ImGui side's state ---------------------------------------------------------------
 
