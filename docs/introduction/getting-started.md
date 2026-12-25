@@ -4,7 +4,7 @@ kind: procedure
 
 # Getting Started
 
-This guide walks a developer from a fresh install through a live Python run, a first custom instrument, and the full documentation map. Caliper App can read tensors directly from GPU memory. Caliper Web receives snapshots over a network connection. A Python or C++ script calls view functions during training. A copy from CUDA to host memory can delay a view call.
+This guide walks a developer from a fresh install through a live Python run, a first custom instrument, and the full documentation map. Caliper App can read tensors directly from GPU memory. Caliper Web receives snapshots over a network connection. A Python or C++ script calls view functions during training. A view call does not wait for the device, apart from the cases in [Non-Blocking Training](../python/network-streaming.md#non-blocking-training).
 
 ## Installation
 

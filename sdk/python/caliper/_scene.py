@@ -53,7 +53,7 @@ from typing import Any
 
 from . import _wire
 from ._colors_gen import CATEGORICAL_PALETTE, LIVE_COLORMAPS
-from ._convert import _upload, check_range, cmap_index
+from ._convert import _keep, _upload, check_range, cmap_index
 
 __all__ = ["scene", "Scene", "SceneState", "Batch", "Transform", "Classes", "Clear", "SCENES",
            "forget"]
@@ -1574,13 +1574,6 @@ def _admit(st: SceneState, path: str, part: str) -> None:
         st.entities.add(path)
         st.batches.add(key)
     st.kinds.setdefault(path, set()).add(part)
-
-
-def _keep(t):
-    """Reserve the memory of a caller's tensor until the current stream has read it. The caller can
-    release a tensor of another stream after the call."""
-    if isinstance(t, (_TORCH or _torch()).Tensor) and _device.uses_stream(t.device):
-        t.record_stream(_device.backend(t.device).current_stream(t.device))
 
 
 def _together(a, b):

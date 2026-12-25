@@ -23,10 +23,11 @@ ONE set of calls, routed by context (training code never changes):
 * Every active transport receives each call; with none attached a call is a
   near no-op.
 
-A snapshot is a few queued torch ops into a slot on the tensor's own device
-(rate limited per view, default 60 Hz): Shared buffers are never read back to the
-host, nothing synchronizes, the training loop never waits for the GPU or the
-viewer.
+A snapshot is a few torch ops queued on the tensor's own device (rate limited per
+view, default 60 Hz). They write into a slot of shared memory or, for the network
+route, into pinned host memory. The call does not wait for these ops or for a viewer.
+The page docs/python/network-streaming.md lists the only cases in which a view call
+can wait for the device (Non-Blocking Training).
 
 Importing this package does not touch GLFW, AppKit, graphics drivers or torch; the native
 extension loads on first use.
@@ -51,7 +52,7 @@ if os.environ.get(_env_gen.CALIPER_RUN_APP_PID):
     from . import _managed
     _managed.watch_parent()
 
-from ._convert import (CMAPS, SERIES_CAPACITY, check_range, cmap_index, plan_histogram,
+from ._convert import (CMAPS, SERIES_CAPACITY, _given_on, check_range, cmap_index, plan_histogram,
                        plan_points, plan_series, plan_show)
 from . import _dataview
 from ._dataview import DataViewError
@@ -404,8 +405,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
     """Show or update view `name` with tensor `t` as a heatmap or an RGBA image.
 
     A [local session](zero-copy-tensors.md#linux-cuda-session) can write a snapshot
-    directly into a shared slot on the source device.
-    A route that needs a host copy can delay the call. With `dims` or `data_view`,
+    directly into a shared slot on the source device. The call does not wait for the device
+    ([Non-Blocking Training](network-streaming.md#non-blocking-training)). With `dims` or `data_view`,
     the view shows a data view of `t` instead of the layouts below
     ([Data Views](data-view-calls.md#data-views)).
 
@@ -472,8 +473,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
     return _dispatch(name, rate, *args, named=named)
 
 
-def _points_plan(z, labels, classes, cm, rng, *, stream=False):
-    return plan_points(z, labels, classes, cm, rng[0], rng[1], stream=stream)
+def _points_plan(z, labels, classes, cm, rng):
+    return plan_points(z, labels, classes, cm, rng[0], rng[1])
 
 
 def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", vmin=None,
@@ -483,7 +484,8 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
     `z` is `(N, 2)` (pan and zoom) or `(N, 3)` (orbit). N must be at least 1.
     The snapshot plan casts the data to float32 and computes the bounding box for auto-fit.
     A [local session](zero-copy-tensors.md#linux-cuda-session) keeps the points on the
-    device when it can write shared slots. Other routes can require a host copy.
+    device when it can write shared slots. The call does not wait for the device
+    ([Non-Blocking Training](network-streaming.md#non-blocking-training)).
     With `dims` or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
     the point budget, points and labels are sampled with a stride. See
     [Data Views](data-view-calls.md#data-views).
@@ -494,7 +496,7 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
         labels (torch.Tensor | None): Per-point labels or values, shape `(N,)`, on the device of `z`
             or on the host, also with `dims` or `data_view`. An asynchronous upload uses a
             private copy of host labels. The caller can reuse the original tensor immediately.
-            Labels on the same device follow the points. `None` draws one flat color.
+            `None` draws one flat color.
         name (str): View id. The same name updates the view in place.
         classes (int | None): K categorical labels 0..K-1, drawn with a fixed 16-color palette
             (label L gets color L mod 16). Needs `labels`.
@@ -536,8 +538,8 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
     return _dispatch(name, rate, *args, named=named)
 
 
-def _hist_plan(t, bins, _c, _d, _e, *, stream=False):
-    return plan_histogram(t, bins, stream=stream)
+def _hist_plan(t, bins, _c, _d, _e):
+    return plan_histogram(t, bins)
 
 
 def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=None,
@@ -992,8 +994,8 @@ def _dv_options(kind, options):
     return o
 
 
-def _dv_call_plan(call, *, stream=False):
-    return _dataview.REGISTRY.default_plan(call, stream=stream)
+def _dv_call_plan(call):
+    return _dataview.REGISTRY.default_plan(call)
 
 
 def _dv_show_call(t, cm, vmin, vmax, extra):
@@ -1003,20 +1005,11 @@ def _dv_show_call(t, cm, vmin, vmax, extra):
 
 
 def _dv_points_call(z, labels, classes, cm, extra):
-    import numpy as np
-    import torch
-
     vmin, vmax, name, dims, dv = extra
     e, x = _dataview.REGISTRY.for_call(name, "points", dims, dv, z)
-    source_device = None
-    if labels is not None:
-        if isinstance(z, torch.Tensor):
-            source_device = z.device
-        elif isinstance(z, np.ndarray):
-            source_device = x.device
     return _dataview.DataCall(e, name, x, {"labels": labels, "classes": classes,
                                          "cmap": cm, "vmin": vmin, "vmax": vmax,
-                                         "source_device": source_device})
+                                         "source_device": _given_on(z)})
 
 
 def _dv_points_plan(z, labels, classes, cm, extra):
@@ -1723,10 +1716,9 @@ def serve(port: int = 0, *, control: bool = True):
 
     The server is one more route. Every view call is offered to it. A view takes a snapshot for
     it only while a viewer subscribes to that view, once for each data view that its
-    subscriptions ask for. For shared buffers, the route computes the snapshot on the device and
-    queues a non-blocking copy into pinned host memory. For other device pointers, the Python snapshot
-    plan copies the tensor to the CPU before it prepares the snapshot. This copy can delay the
-    view call.
+    subscriptions ask for. The route computes the snapshot on the device of the tensor and queues a
+    non-blocking copy into pinned host memory. The call does not wait for the device
+    ([Non-Blocking Training](network-streaming.md#non-blocking-training)).
 
     Args:
         port (int): TCP port on 127.0.0.1. 0 lets the system choose a free port.

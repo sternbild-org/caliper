@@ -19,7 +19,9 @@ QUEUES device work:
   tick at the session's rate (60 Hz): the first call after the tick is due
   opens it, every due subscription group and watched series called in the same
   step joins it, and ONE event recorded when it closes covers all of their
-  copies, which go to the network thread in one batch. A tick closes as soon as
+  copies, which go to the network thread in one batch. (Two calls can run on two
+  CUDA streams, and a CUDA event commits nothing. Thus each CUDA snapshot and each
+  CUDA chunk has its own event on the stream of its copy.) A tick closes as soon as
   every due group that was called in the last second has its snapshot (right
   after the step's last view call, so the last step of a run is not held back),
   when a group already served in it is called again (the next step began), at
@@ -785,8 +787,10 @@ class NetRing:
             stage.stats[:red.stats_count].copy_(red.stats[:red.stats_count], non_blocking=nb)
         stage.busy = True
         v.seq += 1
+        # The current stream can be another one when the tick closes, so its event is recorded here.
+        event = _device.mark(data.device) if source.capabilities.stream_ordered else None
         return Pending(g, v.name, v.id, v.seq, stamp, stage, red, v.kind,
-                       v.source_epoch(g.resolved.get("source")), None,
+                       v.source_epoch(g.resolved.get("source")), event,
                        source.capabilities.object_buffer, steps,
                        self.cadence if self.gate_open and self.cadence else None,
                        retain=getattr(self._immediate, "retain", True))

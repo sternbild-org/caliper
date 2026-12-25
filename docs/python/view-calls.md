@@ -85,8 +85,7 @@ With an optimizer, `watch` sets up checkpoints and disables automatic session cr
 
 A snapshot is a few torch operations queued on the stream of the tensor. They write into a slot that the route allocated as CPU-readable shared memory and handed to torch through DLPack. The session uses a shared-memory segment, and the window uses a Caliper-made shared `MTLBuffer`.
 
-The snapshot code calls no `.item()`, `.cpu()`, `.numpy()`, `.tolist()` and no `synchronize()`. It detects completion by polling a `torch.mps.Event`. `synchronize()` appears only in `flush()` and `close()`.
+The snapshot code calls no `.item()`, `.cpu()`, `.numpy()`, `.tolist()` and no `synchronize()`. It detects completion by polling a `torch.mps.Event` or a `torch.cuda.Event`. `synchronize()` appears only in `flush()` and `close()`.
 
-Caliper copies a CPU tensor into the slot once. Without a zero-copy path, Caliper first copies the tensor to the CPU.
-For `points`, labels from the same device follow the points to the CPU. Caliper also accepts CPU labels for points on a device.
-It refuses labels from a different accelerator.
+Caliper copies a CPU tensor into the slot once. If Caliper Py has no adapter for the device of a tensor, it first copies the tensor to the CPU.
+For `points`, labels can be on the device of the points or on the CPU. Caliper refuses labels from a different accelerator.

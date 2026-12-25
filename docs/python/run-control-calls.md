@@ -107,7 +107,7 @@ The size of a box shows the parameter count of its module, and its color shows t
 
 Without a scheduler, the new rates stay in `optimizer.param_groups`. Under a torch learning rate scheduler, a new `lr` scales the schedule from the step where it applies. The hook multiplies the scheduled rates by a factor before each step and takes it off after the step. The scheduler thus neither undoes the change nor compounds it. `param_groups` and `get_last_lr()` show the scheduled rates, and the series `lr` shows the rate that the step used. `WatchHandle.remove()` also removes `lr` and the loss tap, and it leaves the series and the scene.
 
-On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter edits, checkpoints, and `run.eval` over the network session. Attach Caliper App on macOS or Caliper Web to that loopback stream over SSH port forwarding ([Network Streaming](network-streaming.md#remote-cuda-streams)). Views and `run.eval` copy CUDA tensors to the CPU as needed for network encoding.
+On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter edits, checkpoints, and `run.eval` over the network session. Attach Caliper App on macOS or Caliper Web to that loopback stream over SSH port forwarding ([Network Streaming](network-streaming.md#remote-cuda-streams)). Views and `run.eval` copy their CUDA results to host memory for network encoding.
 
 ## Programs in the Script
 
