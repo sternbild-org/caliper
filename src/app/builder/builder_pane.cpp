@@ -36,8 +36,7 @@ using builder_plan::invocation;
 void BuilderPane::set_build_mode(bool on) {
     build_ = on;
     if (!on) {
-        drag_ = {};
-        hit_ = {};
+        canvas_input_.clear_drag();
         end_gesture();
     }
 }

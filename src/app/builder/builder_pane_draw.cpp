@@ -60,17 +60,8 @@ struct BuilderPane::Draw {
     BuilderPaneMetrics m;
     BuilderItems items;
     BuilderFields fields;
-    // A press in a palette or on a panel's strip, which becomes a drag once
-    // the pointer moves.
-    DragPayload pressed;
-    ImVec2 press_at{0, 0};
-    // A divider being dragged: its split's path ("" is the root).
-    bool dividing = false;
-    std::string divider;
-    double divider_ratio = -1.0;
     std::string popup;   // the binding row whose choices are open
     float strip_px = 0.0f;
-    bool canvas_hovered = false;
     NodeEditorState graph;
     NodeEditorLiveSnapshot live_snapshot;
 
@@ -105,14 +96,7 @@ void BuilderPane::set_graph_mode(bool on) {
     }
     if (!node_editor_enabled()) return;
     graph_mode_ = true;
-    drag_ = {};
-    hit_ = {};
-    if (draw_) {
-        draw_->dividing = false;
-        draw_->divider.clear();
-        draw_->divider_ratio = -1.0;
-        draw_->pressed = {};
-    }
+    canvas_input_.enter_graph();
     end_gesture();
 }
 
@@ -267,12 +251,7 @@ bool BuilderPane::keys(bool escape) {
         (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)))
         graph_delete_selection();
     if (!escape) return false;
-    if (drag_.kind != DragPayload::Kind::none || (draw_ && draw_->pressed.kind != DragPayload::Kind::none)) {
-        drag_ = {};
-        hit_ = {};
-        if (draw_) draw_->pressed = {};
-        return true;
-    }
+    if (canvas_input_.cancel()) return true;
     if (editing()) {
         set_editing(false);
         return true;
@@ -319,6 +298,138 @@ std::string payload_label(const BuilderPane& pane, const DragPayload& d) {
 }
 
 }  // namespace
+
+void BuilderCanvasInput::press(DragPayload payload, float x, float y) {
+    pressed_ = std::move(payload);
+    press_x_ = x;
+    press_y_ = y;
+}
+
+void BuilderCanvasInput::move_press(bool down, float x, float y, float scale) {
+    if (drag_.kind != DragPayload::Kind::none) return;
+    if (!down) {
+        pressed_ = {};
+        return;
+    }
+    const float dx = x - press_x_, dy = y - press_y_;
+    const float threshold = std::round(6.0f * scale);
+    if (dx * dx + dy * dy > threshold * threshold) drag_ = pressed_;
+}
+
+bool BuilderCanvasInput::tap(float x, float y, float scale) const {
+    const float dx = x - press_x_, dy = y - press_y_;
+    return dx * dx + dy * dy < 36.0f * scale * scale;
+}
+
+void BuilderCanvasInput::clear_drag() {
+    drag_ = {};
+    hit_ = {};
+}
+
+bool BuilderCanvasInput::cancel() {
+    if (drag_.kind == DragPayload::Kind::none && pressed_.kind == DragPayload::Kind::none) return false;
+    clear_drag();
+    pressed_ = {};
+    return true;
+}
+
+void BuilderCanvasInput::enter_graph() {
+    clear_drag();
+    dividing_ = false;
+    divider_.clear();
+    ratio_ = -1.0;
+    pressed_ = {};
+}
+
+BuilderCanvasInput::Hover BuilderCanvasInput::update(const BlueprintLayout& lay, const BlueprintRect& canvas,
+                                                     const BuilderPaneMetrics& m, float x, float y, float strip,
+                                                     float scale, bool locked, const Actions& actions) {
+    const ImVec2 mouse(x, y);
+    const ImGuiIO& io = ImGui::GetIO();
+    if (locked) {
+        if (dividing_) {
+            dividing_ = false;
+            divider_.clear();
+            actions.end_gesture();
+        }
+        if (drag_.kind == DragPayload::Kind::panel) {
+            drag_ = {};
+            hit_ = {};
+        }
+        if (pressed_.kind == DragPayload::Kind::panel) pressed_ = {};
+    }
+    const bool over_canvas = blueprint_rect_contains(canvas, mouse.x, mouse.y) &&
+                             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                             !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+    const BlueprintLayoutSplit* grip = !locked && over_canvas && !dividing_ && drag_.kind == DragPayload::Kind::none
+                                      ? hit_divider(lay, mouse.x, mouse.y, m)
+                                      : nullptr;
+    bool claimed = false;
+    for (const auto& c : claims_) claimed |= blueprint_rect_contains(c, mouse.x, mouse.y);
+    const std::string header =
+        !locked && over_canvas && !grip && !claimed ? hit_header(lay, mouse.x, mouse.y, strip) : std::string();
+    if (grip) ImGui::SetMouseCursor(grip->horizontal ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+    else if (!header.empty() && drag_.kind == DragPayload::Kind::none) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    const bool clicked_body = !clicked && io.MouseClicked[ImGuiMouseButton_Left] &&
+        caliper_ui::UiPieceInput::owns_body_button_in(
+            *ImGui::GetCurrentContext(), ImGuiMouseButton_Left, *ImGui::GetCurrentWindowRead());
+    if (over_canvas && !claimed && (clicked || clicked_body)) {
+        if (clicked && grip) {
+            dividing_ = true;
+            divider_ = grip->path;
+            ratio_ = grip->ratio;
+            actions.begin_gesture("ratio." + grip->path);
+        } else {
+            const std::string p = hit_panel(lay, mouse.x, mouse.y);
+            actions.focus_panel(p);
+            if (clicked && !header.empty()) {
+                pressed_ = {};
+                pressed_.kind = DragPayload::Kind::panel;
+                pressed_.panel = header;
+                press_x_ = mouse.x;
+                press_y_ = mouse.y;
+            }
+        }
+    }
+    if (dividing_) {
+        const BlueprintLayoutSplit* s = nullptr;
+        for (const auto& x : lay.splits)
+            if (x.path == divider_) s = &x;
+        if (!s || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            dividing_ = false;
+            divider_.clear();
+            actions.end_gesture();
+        } else {
+            ImGui::SetMouseCursor(s->horizontal ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+            const double r = divider_ratio(*s, mouse.x, mouse.y);
+            if (std::fabs(r - ratio_) > 1e-9) {
+                ratio_ = r;
+                actions.set_ratio(divider_, r);
+            }
+        }
+    }
+
+    if (pressed_.kind != DragPayload::Kind::none)
+        move_press(ImGui::IsMouseDown(ImGuiMouseButton_Left), mouse.x, mouse.y, scale);
+    if (drag_.kind != DragPayload::Kind::none) {
+        const bool source = drag_.kind == DragPayload::Kind::source || drag_.kind == DragPayload::Kind::column;
+        const DropHit probe = hit_drop(lay, canvas, mouse.x, mouse.y, 0, strip, m);
+        const int slots = source && (probe.zone == DropZone::centre || probe.zone == DropZone::edge || probe.zone == DropZone::slot)
+                              ? actions.slot_count(probe.panel)
+                              : 0;
+        hit_ = hit_drop(lay, canvas, mouse.x, mouse.y, slots, strip, m);
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            const DragPayload payload = drag_;
+            const DropHit hit = hit_;
+            drag_ = {};
+            hit_ = {};
+            pressed_ = {};
+            if (hit.zone != DropZone::none) actions.drop(payload, hit);
+        }
+    }
+    return {grip, header};
+}
 
 void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus,
                        PageCapture* capture) {
@@ -384,14 +495,14 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     const ImVec2 mouse = io.MousePos;
 
     if (graph_mode()) {
-        claims_.clear();
+        canvas_input_.clear_claims();
         d.item("canvas", rr(canvas));
         PageCapture::Scope content(capture);
         draw_graph(canvas);
     } else {
     // ---- the canvas: the runtime's own drawing; the page's controls over
     // its panels claim their rectangles while it draws (claim_canvas()).
-    claims_.clear();
+    canvas_input_.clear_claims();
     {
         PageCapture::Scope content(capture);
         runtime.draw(rr(canvas), look);
@@ -410,96 +521,14 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     }
 
     // ---- the canvas's input: focus, a strip's drag, a divider's drag.
-    const bool locked = layout_locked();
-    if (locked) {
-        if (d.dividing) {
-            d.dividing = false;
-            d.divider.clear();
-            end_gesture();
-        }
-        if (drag_.kind == DragPayload::Kind::panel) {
-            drag_ = {};
-            hit_ = {};
-        }
-        if (d.pressed.kind == DragPayload::Kind::panel) d.pressed = {};
-    }
-    const bool over_canvas = blueprint_rect_contains(canvas, mouse.x, mouse.y) &&
-                             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
-                             !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
-    const BlueprintLayoutSplit* grip = !locked && over_canvas && !d.dividing && drag_.kind == DragPayload::Kind::none
-                                      ? hit_divider(lay, mouse.x, mouse.y, d.m)
-                                      : nullptr;
-    bool claimed = false;
-    for (const auto& c : claims_) claimed |= blueprint_rect_contains(c, mouse.x, mouse.y);
-    const std::string header =
-        !locked && over_canvas && !grip && !claimed ? hit_header(lay, mouse.x, mouse.y, strip) : std::string();
-    if (grip) ImGui::SetMouseCursor(grip->horizontal ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
-    else if (!header.empty() && drag_.kind == DragPayload::Kind::none) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    const bool clicked_body = !clicked && io.MouseClicked[ImGuiMouseButton_Left] &&
-        caliper_ui::UiPieceInput::owns_body_button_in(
-            *ImGui::GetCurrentContext(), ImGuiMouseButton_Left, *ImGui::GetCurrentWindowRead());
-    if (over_canvas && !claimed && (clicked || clicked_body)) {
-        if (clicked && grip) {
-            d.dividing = true;
-            d.divider = grip->path;
-            d.divider_ratio = grip->ratio;
-            begin_gesture("ratio." + grip->path);
-        } else {
-            const std::string p = hit_panel(lay, mouse.x, mouse.y);
-            focus_panel(p);
-            if (clicked && !header.empty()) {
-                d.pressed = {};
-                d.pressed.kind = DragPayload::Kind::panel;
-                d.pressed.panel = header;
-                d.press_at = mouse;
-            }
-        }
-    }
-    if (d.dividing) {
-        const BlueprintLayoutSplit* s = nullptr;
-        for (const auto& x : lay.splits)
-            if (x.path == d.divider) s = &x;
-        if (!s || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-            d.dividing = false;
-            d.divider.clear();
-            end_gesture();
-        } else {
-            ImGui::SetMouseCursor(s->horizontal ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
-            const double r = divider_ratio(*s, mouse.x, mouse.y);
-            if (std::fabs(r - d.divider_ratio) > 1e-9) {
-                d.divider_ratio = r;
-                set_ratio(d.divider, r);
-            }
-        }
-    }
-
-    // ---- a press becomes a drag once the pointer moves.
-    if (d.pressed.kind != DragPayload::Kind::none) {
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && drag_.kind == DragPayload::Kind::none) {
-            d.pressed = {};
-        } else if (drag_.kind == DragPayload::Kind::none) {
-            const float dx = mouse.x - d.press_at.x, dy = mouse.y - d.press_at.y;
-            const float threshold = std::round(6.0f * look.text_scale);
-            if (dx * dx + dy * dy > threshold * threshold) drag_ = d.pressed;
-        }
-    }
-    if (drag_.kind != DragPayload::Kind::none) {
-        const bool source = drag_.kind == DragPayload::Kind::source || drag_.kind == DragPayload::Kind::column;
-        const DropHit probe = hit_drop(lay, canvas, mouse.x, mouse.y, 0, strip, d.m);
-        const int slots = source && (probe.zone == DropZone::centre || probe.zone == DropZone::edge || probe.zone == DropZone::slot)
-                              ? (int)drop_slots(probe.panel).size()
-                              : 0;
-        hit_ = hit_drop(lay, canvas, mouse.x, mouse.y, slots, strip, d.m);
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-            const DragPayload payload = drag_;
-            const DropHit hit = hit_;
-            drag_ = {};
-            hit_ = {};
-            d.pressed = {};
-            if (hit.zone != DropZone::none) drop(payload, hit);
-        }
-    }
+    const auto [grip, header] = canvas_input_.update(
+        lay, canvas, d.m, mouse.x, mouse.y, strip, look.text_scale, layout_locked(),
+        {[this](const std::string& id) { focus_panel(id); },
+         [this](const std::string& key) { begin_gesture(key); },
+         [this] { end_gesture(); },
+         [this](const std::string& path, double ratio) { set_ratio(path, ratio); },
+         [this](const std::string& id) { return (int)drop_slots(id).size(); },
+         [this](const DragPayload& payload, const DropHit& hit) { drop(payload, hit); }});
 
     // ---- the canvas's overlays, above the panels: the strip under the
     // pointer, the divider, where a drop lands.
@@ -514,16 +543,16 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         if (const BlueprintLayoutPanel* fp = selection_.panel().empty() ? nullptr : lay.find(selection_.panel()))
             ol->AddRect(v2(fp->rect.x, fp->rect.y), v2(fp->rect.right(), fp->rect.bottom()), look.accent, 0.0f, 0, 1.0f);
         // A strip that can be dragged, under the pointer.
-        if (!header.empty() && drag_.kind == DragPayload::Kind::none && !d.dividing) {
+        if (!header.empty() && dragging().kind == DragPayload::Kind::none && !canvas_input_.dividing()) {
             if (const BlueprintLayoutPanel* hp = lay.find(header))
                 ol->AddRectFilled(v2(hp->rect.x, hp->rect.y + strip - 1.0f), v2(hp->rect.right(), hp->rect.y + strip),
                                   look.secondary);
         }
         // The divider under the pointer or being dragged, with its ratio.
         const BlueprintLayoutSplit* shown = grip;
-        if (d.dividing)
+        if (canvas_input_.dividing())
             for (const auto& x : lay.splits)
-                if (x.path == d.divider) shown = &x;
+                if (x.path == canvas_input_.divider()) shown = &x;
         if (shown) {
             // The divider, three pixels wide while it is held or under the
             // pointer, and the ratio beside the pointer on the first child's
@@ -533,9 +562,9 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             ol->AddRectFilled(v2(g.x - (shown->horizontal ? grow : 0.0f), g.y - (shown->horizontal ? 0.0f : grow)),
                               v2(g.right() + (shown->horizontal ? grow : 0.0f), g.bottom() + (shown->horizontal ? 0.0f : grow)),
                               look.accent);
-            if (d.dividing) {
+            if (canvas_input_.dividing()) {
                 char buf[16];
-                std::snprintf(buf, sizeof buf, "%.2f", d.divider_ratio);
+                std::snprintf(buf, sizeof buf, "%.2f", canvas_input_.ratio());
                 const ImVec2 ts = extent(look.mono, look.mono_size, buf);
                 const float pad = std::round(5.0f * s);
                 const ImVec2 p = shown->horizontal ? v2(g.x - pad * 3.0f - ts.x, std::round(mouse.y - ts.y * 0.5f))
@@ -548,23 +577,23 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             }
         }
         // Where a drop lands.
-        if (drag_.kind != DragPayload::Kind::none && hit_.zone != DropZone::none) {
-            const bool source = drag_.kind == DragPayload::Kind::source || drag_.kind == DragPayload::Kind::column;
-            const PanePlan& plan = drop_.preview(drop_planner(), drag_, hit_);
+        if (dragging().kind != DragPayload::Kind::none && drop_hit().zone != DropZone::none) {
+            const bool source = dragging().kind == DragPayload::Kind::source || dragging().kind == DragPayload::Kind::column;
+            const PanePlan& plan = drop_.preview(drop_planner(), dragging(), drop_hit());
             // A source over a panel: its slots as rows, the ones it fits in
             // parchment, the hovered one outlined.
-            if (source && !hit_.panel.empty() && (hit_.zone == DropZone::slot || hit_.zone == DropZone::centre ||
-                                                   hit_.zone == DropZone::edge)) {
-                const BlueprintLayoutPanel* hp = lay.find(hit_.panel);
-                const std::vector<PaneSlot> slots = drop_slots(hit_.panel);
+            if (source && !drop_hit().panel.empty() && (drop_hit().zone == DropZone::slot || drop_hit().zone == DropZone::centre ||
+                                                   drop_hit().zone == DropZone::edge)) {
+                const BlueprintLayoutPanel* hp = lay.find(drop_hit().panel);
+                const std::vector<PaneSlot> slots = drop_slots(drop_hit().panel);
                 if (hp) {
                     const std::vector<BlueprintRect> rows = drop_slot_rows(hp->rect, hp->tab ? 0.0f : strip, (int)slots.size(), d.m);
                     for (size_t i = 0; i < rows.size(); ++i) {
-                        DropHit sh = hit_;
+                        DropHit sh = drop_hit();
                         sh.zone = DropZone::slot;
                         sh.slot = (int)i;
-                        const bool fits = !drop_.preview(drop_planner(), drag_, sh).refusal;
-                        const bool on = hit_.zone == DropZone::slot && hit_.slot == (int)i;
+                        const bool fits = !drop_.preview(drop_planner(), dragging(), sh).refusal;
+                        const bool on = drop_hit().zone == DropZone::slot && drop_hit().slot == (int)i;
                         const ImRect r = rr(rows[i]);
                         d.item("slot:" + std::string(slots[i].name), r);
                         ol->AddRectFilled(r.Min, r.Max, on && fits ? look.plate_hover : look.deep);
@@ -580,7 +609,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
                 }
             }
             BlueprintRect land;
-            if (hit_.zone == DropZone::slot) {
+            if (drop_hit().zone == DropZone::slot) {
                 // The slot row is the target; nothing moves.
             } else if (landing_rect(plan, canvas, d.m, look.text_scale, &land)) {
                 const ImRect r = rr(land);
@@ -588,16 +617,16 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
                 ol->AddRect(v2(r.Min.x + 1.0f, r.Min.y + 1.0f), v2(r.Max.x - 1.0f, r.Max.y - 1.0f),
                             plan.refusal ? look.secondary : look.accent, 0.0f, 0, 2.0f);
                 d.item("landing", r);
-            } else if (hit_.zone == DropZone::empty) {
+            } else if (drop_hit().zone == DropZone::empty) {
                 const ImRect r = rr(canvas);
                 ol->AddRect(v2(r.Min.x + 1.0f, r.Min.y + 1.0f), v2(r.Max.x - 1.0f, r.Max.y - 1.0f),
                             plan.refusal ? look.secondary : look.accent, 0.0f, 0, 2.0f);
                 d.item("landing", r);
             }
-            if (plan.refusal && !plan.refusal.message.empty() && hit_.zone != DropZone::slot)
+            if (plan.refusal && !plan.refusal.message.empty() && drop_hit().zone != DropZone::slot)
                 ImGui::SetTooltip("%s", plan.refusal.message.c_str());
-            if (hit_.zone == DropZone::slot) {
-                const auto* slot = drop_.find(drag_, hit_);
+            if (drop_hit().zone == DropZone::slot) {
+                const auto* slot = drop_.find(dragging(), drop_hit());
                 if (slot && slot->refusal) ImGui::SetTooltip("%s", slot->refusal.message.c_str());
             }
         }
@@ -621,9 +650,9 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     if (L.strip) draw_text_strip(L.strip_rect);
 
     // ---- what is dragged, by the pointer.
-    if (drag_.kind != DragPayload::Kind::none) {
+    if (dragging().kind != DragPayload::Kind::none) {
         ImDrawList* fg = ImGui::GetForegroundDrawList();
-        const std::string label = payload_label(*this, drag_);
+        const std::string label = payload_label(*this, dragging());
         const float s = look.text_scale, pad = std::round(6.0f * s);
         const ImVec2 ts = extent(look.mono, look.mono_size, label);
         const ImVec2 p(std::round(mouse.x + 14.0f * s), std::round(mouse.y + 10.0f * s));
@@ -872,10 +901,10 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                 if (disclosure) toggle_expanded(r->key);
                 if (caliper_ui::pressed(d.item("source:" + r->key, rowr), down && !disclosure)) select(r->key);
                 if (down && !disclosure) {
-                    d.pressed = {};
-                    d.pressed.kind = DragPayload::Kind::source;
-                    d.pressed.source = r->key;
-                    d.press_at = io.MousePos;
+                    DragPayload payload;
+                    payload.kind = DragPayload::Kind::source;
+                    payload.source = r->key;
+                    canvas_input_.press(std::move(payload), io.MousePos.x, io.MousePos.y);
                 }
                 if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) want_add = true;
                 ImGui::PopID();
@@ -940,11 +969,11 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                         if (caliper_ui::pressed(d.item("column:" + r->key + "." + c.name, cr), ImGui::IsItemActivated()))
                             select(r->key, c.name);
                         if (ImGui::IsItemActivated()) {
-                            d.pressed = {};
-                            d.pressed.kind = DragPayload::Kind::column;
-                            d.pressed.source = r->key;
-                            d.pressed.column = c.name;
-                            d.press_at = io.MousePos;
+                            DragPayload payload;
+                            payload.kind = DragPayload::Kind::column;
+                            payload.source = r->key;
+                            payload.column = c.name;
+                            canvas_input_.press(std::move(payload), io.MousePos.x, io.MousePos.y);
                         }
                         if (ch && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) want_add = true;
                         ImGui::PopID();
@@ -1015,10 +1044,10 @@ void BuilderPane::draw_primitives(const BlueprintRect& rect) {
             const bool clicked = ImGui::InvisibleButton("##prim", r.GetSize());
             const bool hovered = ImGui::IsItemHovered();
             if (ImGui::IsItemActivated()) {
-                d.pressed = {};
-                d.pressed.kind = DragPayload::Kind::primitive;
-                d.pressed.primitive = p;
-                d.press_at = io.MousePos;
+                DragPayload payload;
+                payload.kind = DragPayload::Kind::primitive;
+                payload.primitive = p;
+                canvas_input_.press(std::move(payload), io.MousePos.x, io.MousePos.y);
             }
             ImGui::PopID();
             const auto& name = d.item(std::string("primitive:") + blueprint::to_string(p), r);
@@ -1027,12 +1056,8 @@ void BuilderPane::draw_primitives(const BlueprintRect& rect) {
             put(dl, L.ui, L.ui_size, v2(r.Min.x + pad + std::round(18.0f * s), r.Min.y + (row - d.ui_h()) * 0.5f),
                  fits ? L.text : L.faint, noun);
             if (hovered && !fits && !plan.refusal.message.empty()) ImGui::SetTooltip("%s", plan.refusal.message.c_str());
-            const bool tap = clicked && drag_.kind == DragPayload::Kind::none;
-            bool added = false;
-            if (tap) {
-                const float dx = io.MousePos.x - d.press_at.x, dy = io.MousePos.y - d.press_at.y;
-                added = dx * dx + dy * dy < 36.0f * s * s;
-            }
+            const bool tap = clicked && dragging().kind == DragPayload::Kind::none;
+            const bool added = tap && canvas_input_.tap(io.MousePos.x, io.MousePos.y, s);
             if (caliper_ui::pressed(name, added, fits)) want = p;
             y += row;
         }

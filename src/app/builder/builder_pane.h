@@ -110,6 +110,48 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderCanvasInput {
+public:
+    struct Actions {
+        std::function<void(const std::string&)> focus_panel;
+        std::function<void(const std::string&)> begin_gesture;
+        std::function<void()> end_gesture;
+        std::function<void(const std::string&, double)> set_ratio;
+        std::function<int(const std::string&)> slot_count;
+        std::function<void(const DragPayload&, const DropHit&)> drop;
+    };
+    struct Hover {
+        const BlueprintLayoutSplit* grip;
+        std::string header;
+    };
+
+    void claim(const BlueprintRect& rect) { claims_.push_back(rect); }
+    void clear_claims() { claims_.clear(); }
+    void press(DragPayload payload, float x, float y);
+    void move_press(bool down, float x, float y, float scale);
+    bool tap(float x, float y, float scale) const;
+    void clear_drag();
+    bool cancel();
+    void enter_graph();
+    Hover update(const BlueprintLayout& layout, const BlueprintRect& canvas, const BuilderPaneMetrics& metrics,
+                 float x, float y, float strip, float scale, bool locked, const Actions& actions);
+
+    const DragPayload& dragging() const { return drag_; }
+    const DropHit& hit() const { return hit_; }
+    bool dividing() const { return dividing_; }
+    const std::string& divider() const { return divider_; }
+    double ratio() const { return ratio_; }
+
+private:
+    std::vector<BlueprintRect> claims_;
+    DragPayload pressed_, drag_;
+    DropHit hit_;
+    float press_x_ = 0, press_y_ = 0;
+    bool dividing_ = false;
+    std::string divider_;
+    double ratio_ = -1.0;
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -299,7 +341,7 @@ public:
     // A rectangle of the canvas that a control of the page drew over a
     // panel this frame (the × on its strip): a press there neither focuses
     // nor drags the panel. Cleared as draw() begins.
-    void claim_canvas(const BlueprintRect& r) { claims_.push_back(r); }
+    void claim_canvas(const BlueprintRect& r) { canvas_input_.claim(r); }
     // The ratio of the split at `path` (BlueprintLayoutSplit::path).
     bool set_ratio(const std::string& path, double ratio);
 
@@ -392,8 +434,8 @@ public:
     bool item_rect(const std::string& name, BlueprintRect* out) const;
     std::vector<std::string> item_names() const;
     // The drag in progress, and where it would land.
-    const DragPayload& dragging() const { return drag_; }
-    const DropHit& drop_hit() const { return hit_; }
+    const DragPayload& dragging() const { return canvas_input_.dragging(); }
+    const DropHit& drop_hit() const { return canvas_input_.hit(); }
 
     struct Draw;   // the ImGui side's state
     struct Rows;   // Properties' rows
@@ -486,7 +528,6 @@ private:
     caliper_builder::Error error_;
     std::vector<caliper_builder::CommandInvocation> sent_;
     caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;
-    std::vector<BlueprintRect> claims_;   // claim_canvas()
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     BuilderDrop drop_;
@@ -494,8 +535,7 @@ private:
     BuilderTransforms transforms_;
     std::map<std::string, PaneShape> blueprint_shapes_;
 
-    DragPayload drag_;
-    DropHit hit_;
+    BuilderCanvasInput canvas_input_;
     std::unique_ptr<Draw> draw_;
 };
 
