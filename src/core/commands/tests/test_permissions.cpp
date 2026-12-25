@@ -86,7 +86,8 @@ TEST_CASE("every command of the table says what it does, and the classes agree w
         CHECK(cmd(name).effect == CommandEffect::edit);
     CHECK_FALSE(cmd("annotation.pick").agents);
     CHECK_FALSE(cmd("selection.input").agents);
-    for (const char* name : {"state.set", "control.set", "annotation.pick", "selection.input", "selection.set", "cursor.set", "cursor.step", "camera.set"})
+    CHECK_FALSE(cmd("stroke.input").agents);
+    for (const char* name : {"state.set", "control.set", "annotation.pick", "selection.input", "stroke.input", "selection.set", "cursor.set", "cursor.step", "camera.set"})
         CHECK(cmd(name).effect == CommandEffect::change);
     for (const char* name : {"state.get", "selection.get", "cursor.get", "camera.get"})
         CHECK(cmd(name).effect == CommandEffect::read);

@@ -34,6 +34,7 @@ add_library(caliper_builder_session STATIC
     panel_data.cpp
     panel_data_viewer.cpp
     session_page_snapshot.cpp
+    stroke_commands.cpp
     program_commands.cpp
     piece_commands.cpp
     piece_usage.cpp

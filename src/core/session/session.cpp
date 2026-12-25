@@ -836,6 +836,7 @@ void Session::Impl::bind_all() {
     for (const char* name : {"state.set", "state.get", "control.set", "annotation.pick", "selection.input", "selection.set",
                              "selection.get", "cursor.get", "cursor.set", "cursor.step"})
         bind(name, &Impl::interactive_cmd);
+    bind("stroke.input", &Impl::stroke_input);
     // The programs and interventions (design/gpu-programs.md).
     bind("program.status", &Impl::program_cmd);
     for (const char* name : {"piece.check", "piece.list", "piece.show", "piece.copy", "piece.update", "piece.remove"})

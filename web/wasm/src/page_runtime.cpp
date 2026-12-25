@@ -10,6 +10,7 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/page_pen.h"
 #include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/blueprint_runtime/view_header_format.h"
 #include "runtime/draw/draw_runtime_impl.h"   // the parameter bytes of the last encoded frame
@@ -46,6 +47,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -135,9 +137,18 @@ struct PageAudio {
 
 std::uint64_t g_page_serial = 0;
 
+std::string pen_window() {
+    std::random_device random;
+    char id[24];
+    std::snprintf(id, sizeof id, "page-%08x%08x", static_cast<unsigned>(random()), static_cast<unsigned>(random()));
+    return id;
+}
+
 struct Page {
     Page(CaliperCore* host, std::string id, bool person_window)
-        : core(host), instrument(std::move(id)), person(person_window), serial(++g_page_serial) {}
+        : core(host), instrument(std::move(id)), person(person_window), serial(++g_page_serial) {
+        if (person) runtime.set_page_pen(&pen);
+    }
     CaliperCore* const core;
     std::string instrument;   // of the link of a viewer; for the person, the one of the app window in the last answer
     const bool person;            // the person's own window: its host takes the run's commands
@@ -145,6 +156,9 @@ struct Page {
     caliper_host::BlueprintTextures textures;
     caliper_host::BlueprintMirror mirror;
     PageAudio audio;
+    // The gestures of a page start at 1, thus each page has its own window ID.
+    caliper_host::PagePen pen{pen_window()};
+    std::string ink_version;
     caliper_host::BlueprintRuntime runtime{textures, true};
     // The loading surfaces of the app's blueprint page, over the mirror's run: the run's status strip, the
     // cover of the whole instrument while it loads, and the stage that the cover reports.
@@ -203,6 +217,7 @@ struct SentCommand {
     std::uint64_t page = 0;
     std::string control, name;
     std::uint64_t generation = 0, window_command = 0;
+    std::uint64_t gesture = 0;   // of a stroke.input
 };
 std::map<int, SentCommand> g_sent;
 int g_last_ticket = 0;
@@ -236,7 +251,8 @@ void send_commands(Page& p, const std::string& pressed_tab, std::optional<cb::Sa
         json context = {{"source_panel", inv.source_panel}, {"parameter_drag", inv.parameter_drag}, {"instrument", instrument}};
         if (inv.control_attachment) context["control_attachment"] = *inv.control_attachment;
         const std::string args = inv.args.dump(), sent_context = context.dump();
-        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation(), inv.window_command};
+        const auto gesture = inv.name == "stroke.input" ? inv.args.at("gesture").get<std::uint64_t>() : 0;
+        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation(), inv.window_command, gesture};
         const int taken = EM_ASM_INT({
             var f = Module["onPageCommand"];
             if (!f) return 0;
@@ -246,6 +262,7 @@ void send_commands(Page& p, const std::string& pressed_tab, std::optional<cb::Sa
         if (taken && &inv >= commands.data() + controls) g_press = Press{ticket};
         if (taken) continue;   // Without a host for commands the control sent nothing.
         g_sent.erase(ticket);
+        if (gesture) p.pen.refused(gesture);
         p.runtime.note_command_answer(inv.source_panel, inv.window_command, nullptr);
     }
 }
@@ -620,6 +637,7 @@ void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint6
                                                                     : nullptr;
     if (!p) return;   // The page is gone.
     if (envelope_json.empty()) {
+        if (sent.gesture) p->pen.refused(sent.gesture);
         p->runtime.note_command_answer(sent.control, sent.window_command, nullptr);
         return;
     }
@@ -627,6 +645,7 @@ void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint6
     cb::CommandResult result =
         parsed.error.ok() ? std::move(parsed.result) : cb::CommandResult::failure("", std::move(parsed.error));
     result.completed = completed;
+    if (sent.gesture && !result.ok) p->pen.refused(sent.gesture);
     p->runtime.note_command_answer(sent.control, sent.window_command, &result);
     p->runtime.note_command_result(sent.control, sent.name, result, sent.generation, sent.window_command > 0);
 }
@@ -659,6 +678,7 @@ std::string page_runtime_request() {
             if (p.person) {
                 args["follow"] = true;
                 args["known_completed"] = p.completed;
+                args["known_ink"] = p.ink_version;
             }
         }
     }
@@ -787,6 +807,8 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
     }
     const auto& publication = p.mirror.frame_snapshot();
     p.runtime.set_frame_snapshot(publication.blueprint, publication.page, !p.person);
+    if (snapshot.ink || snapshot.ink_version.empty()) p.pen.show(snapshot.ink);
+    p.ink_version = snapshot.ink_version;
     p.completed = snapshot.completed;
     p.runtime.frame_includes(p.completed);
     if (applied.frame) ++p.frames_applied;

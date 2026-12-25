@@ -1402,3 +1402,41 @@ TEST_CASE("the published annotation keeps the newest evaluation beside the held 
     for (const auto& field : page.frame->kept_values) displayed[field.source] = field.value.element(0);
     CHECK(displayed == std::map<std::string, double>{{"recorded", 1.0}, {"score", 2.0}});
 }
+
+TEST_CASE("page.snapshot reads the ink that it wrote, and refuses another form of it") {
+    PageSnapshot sent;
+    sent.ink_version = "0123456789abcdef";
+    PageInk ink;
+    ink.panel = "draw_pad";
+    ink.pixels.assign(784, 0.0f);
+    ink.pixels[14 * 28 + 3] = 0.625f;
+    ink.writable = ink.missing = true;
+    ink.taken["w1"] = {4, 17, true};
+    sent.ink = std::make_shared<const PageInk>(ink);
+    const json encoded = json::parse(page_snapshot_json(sent).dump());
+    const auto got = page_snapshot_from_json(encoded);
+    REQUIRE_MESSAGE(got.ok(), got.why);
+    CHECK(got.snapshot.ink_version == sent.ink_version);
+    REQUIRE(got.snapshot.ink);
+    CHECK(got.snapshot.ink->panel == ink.panel);
+    CHECK(got.snapshot.ink->pixels == ink.pixels);
+    CHECK(got.snapshot.ink->writable);
+    CHECK(got.snapshot.ink->missing);
+    CHECK_FALSE(got.snapshot.ink->updating);
+    CHECK_FALSE(got.snapshot.ink->connected);
+    CHECK(got.snapshot.ink->taken == ink.taken);
+
+    const auto refused = [&](const char* field, json value) {
+        json changed = encoded;
+        changed["ink"][field] = std::move(value);
+        return page_snapshot_from_json(changed).why;
+    };
+    CHECK(refused("pixels", tensor_snapshot_json(f32_tensor({2}, {0, 1}))).find("ink.pixels") != std::string::npos);
+    for (const float value : {-0.5f, 1.5f, std::numeric_limits<float>::quiet_NaN()}) {
+        std::vector<float> cells(784, 0.0f);
+        cells.back() = value;
+        CHECK(refused("pixels", tensor_snapshot_json(f32_tensor({28, 28}, cells))).find("ink.pixels") != std::string::npos);
+    }
+    CHECK(refused("taken", {{"w1", 3}}).find("ink.taken.w1") != std::string::npos);
+    CHECK(refused("writable", "yes").find("ink.writable") != std::string::npos);
+}
