@@ -338,3 +338,26 @@ TEST_CASE("save question: a button gets its place when the modal shows, and it k
     CHECK(ui.items.at("save:save").Min.x == first.Min.x);
     CHECK(ui.items.at("save:save").Min.y == first.Min.y);
 }
+
+TEST_CASE("save question: the modal stays after an answer and closes when the question ends") {
+    BarsUi ui;
+    std::optional<caliper_builder::SaveQuestion> question{{"1", "Class Separation", caliper_builder::SaveQuestion::State::asking}};
+    const auto draw = [&] { return draw_save_question(question, &ui.items); };
+    ui.frame(draw);
+    ui.frame(draw);
+    const BarItems shown = ui.items;
+    REQUIRE(shown.size() == 3);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    CHECK(ui.frame(draw) == caliper_builder::SaveAnswer::cancel);
+    // The app did not take the answer yet, thus the question is open and its buttons are dim.
+    question->state = caliper_builder::SaveQuestion::State::saving;
+    CHECK_FALSE(ui.frame(draw));
+    REQUIRE(ui.items.size() == shown.size());
+    for (const auto& [name, rect] : shown) {
+        CHECK(ui.items.at(name).Min.x == rect.Min.x);
+        CHECK(ui.items.at(name).Min.y == rect.Min.y);
+    }
+    question.reset();
+    ui.frame(draw);
+    CHECK_FALSE(ImGui::GetTopMostPopupModal());
+}
