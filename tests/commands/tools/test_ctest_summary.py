@@ -151,6 +151,50 @@ class CtestSummaryTest(unittest.TestCase):
                 out,
             )
 
+    def test_pass_with_explicit_suite_skip_fails_summary(self):
+        xml = """<?xml version="1.0"?>
+<testsuite name="(empty)" tests="4">
+  <testcase name="gpu_suite" status="run">
+    <system-out>gpu_suite skipped: this machine has no Metal device
+</system-out>
+  </testcase>
+  <testcase name="py_suite" status="run">
+    <system-out>-- SKIP: PyTorch MPS is unavailable
+</system-out>
+  </testcase>
+  <testcase name="doctest_suite" status="run">
+    <system-out>[doctest] test cases: 4 | 4 passed | 0 failed | 0 skipped
+[caliper-tests] skipped 4 of 4 test cases: 4 no GPU, 0 not applicable
+</system-out>
+  </testcase>
+  <testcase name="real_pass" status="run">
+    <system-out>-- Check for working CXX compiler - skipped
+[caliper-tests] skipped 1 of 4 test cases: 0 no GPU, 1 not applicable
+</system-out>
+  </testcase>
+</testsuite>
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            junit_dir = Path(tmp) / "junit"
+            junit_dir.mkdir()
+            (junit_dir / "a.xml").write_text(xml, encoding="utf-8")
+            results = ctest_summary.read_results(junit_dir)
+            self.assertEqual(results["gpu_suite"][0], "failed")
+            self.assertIn("CTest reported a pass for a skip", results["gpu_suite"][1])
+            self.assertEqual(results["py_suite"][0], "failed")
+            self.assertEqual(results["doctest_suite"][0], "failed")
+            self.assertEqual(results["real_pass"], ("passed", ""))
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                with redirect_stdout(buf):
+                    rc = ctest_summary.main(["ctest_summary.py", str(junit_dir)])
+            self.assertEqual(rc, 1)
+            out = buf.getvalue()
+            self.assertIn("::error::gpu_suite: CTest reported a pass for a skip:", out)
+            self.assertIn("::error::py_suite: CTest reported a pass for a skip:", out)
+            self.assertIn("::error::doctest_suite: CTest reported a pass for a skip:", out)
+
 
 if __name__ == "__main__":
     unittest.main()
