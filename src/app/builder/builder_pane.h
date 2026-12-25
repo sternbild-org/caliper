@@ -69,6 +69,7 @@
 // ============================================================================
 #include "app/builder/builder_port.h"
 #include "app/builder/builder_sources.h"
+#include "app/builder/builder_plan.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -120,21 +121,6 @@ struct DragPayload {
         return kind == o.kind && source == o.source && column == o.column && primitive == o.primitive &&
                panel == o.panel;
     }
-};
-
-// What a gesture would send, and whether the open blueprint takes it: every
-// command is applied in order to the open blueprint with apply_blueprint_edit() and
-// the session's resolver, as the session will apply it, so a gesture that
-// does not fit is refused before anything is sent, with the validator's (or
-// the command's) message.
-struct PanePlan {
-    std::vector<caliper_builder::CommandInvocation> commands;   // origin, group and merge key are set when sent
-    caliper_builder::Error refusal;                              // empty when it fits
-    std::optional<caliper_builder::blueprint::Blueprint> after;           // the open blueprint it would make
-    std::string placed;                                          // the panel it makes or moves
-    std::string focus_panel;                                     // the focus after it
-    std::string focus_source;
-    bool fits() const { return !refusal && !commands.empty(); }
 };
 
 // A slot's row in Properties: one per slot, and for series.y one per

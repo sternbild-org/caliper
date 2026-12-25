@@ -75,6 +75,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_sources.cpp` builds the palette from the blueprint, catalog and piece list. It keeps the filter and the expanded rows.
 
+`builder_plan.cpp` checks a gesture on a copy of the blueprint before the pane submits its commands.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.

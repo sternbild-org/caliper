@@ -26,16 +26,9 @@ using cb::CommandResult;
 using cb::Error;
 using nlohmann::json;
 using blueprint::Primitive;
+using builder_plan::invocation;
 
 namespace {
-
-CommandInvocation invocation(const std::string& name, json args) {
-    CommandInvocation inv;
-    inv.name = name;
-    inv.args = std::move(args);
-    inv.origin = CommandOrigin::builder;
-    return inv;
-}
 
 // Whether a whole blueprint source is bound by a panel of `s` (directly or
 // through `from`).
@@ -312,25 +305,7 @@ void BuilderPane::record_sent(const CommandInvocation& inv) {
 }
 
 PanePlan BuilderPane::simulate(std::vector<CommandInvocation> commands) const {
-    PanePlan plan;
-    plan.commands = std::move(commands);
-    if (!open_) {
-        plan.refusal = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", "");
-        return plan;
-    }
-    blueprint::Blueprint s = open_->blueprint;
-    const blueprint::SourceResolver resolver = port_->resolver();
-    for (const auto& c : plan.commands) {
-        if (!cb::is_blueprint_edit_command(c.name)) continue;
-        cb::BlueprintEdit e = cb::apply_blueprint_edit(caliper_ui::luau_checks(), s, c.name, c.args, resolver);
-        if (e.error) {
-            plan.refusal = e.error;
-            return plan;
-        }
-        s = std::move(e.blueprint);
-    }
-    plan.after = std::move(s);
-    return plan;
+    return builder_plan::simulate(std::move(commands), open_ ? &open_->blueprint : nullptr, *port_);
 }
 
 bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
@@ -634,7 +609,7 @@ bool BuilderPane::drop(const DragPayload& payload, const DropHit& hit) {
 // ---- the focused panel ------------------------------------------------------------------
 
 PanePlan BuilderPane::plan_blueprint_text(const blueprint::Blueprint& s) const {
-    return simulate({invocation("blueprint.set_text", {{"text", blueprint::to_toml(s)}})});
+    return simulate({builder_plan::set_text(s)});
 }
 
 bool BuilderPane::set_panel_id(const std::string& id) {
