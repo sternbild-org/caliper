@@ -688,6 +688,8 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps. At the end, the test presses **Run Again** in the page and approves the card there. The card must name the Python of the app, and the third run must have the arguments of the second one. Then the test presses **Stop** in the page, and the script must end by itself.
 
+At the end, the test draws a 7 with the mouse on the pad of Stroke Evidence in the page. The app window paints the stroke, and the model evaluates it. The test reads this evaluation from the app window, and the page must show the same evaluation. `web/test/session_page_pen.spec.ts` checks the pad of the page in detail, without an app.
+
 ## Instrument Building Acceptance
 
 The ctest entry `caliper_instrument_building_acceptance` (`tests/acceptance/instrument_building/driver.py`) is the acceptance test of instrument building. It starts the hidden app with no script and `caliper-mcp` as a child, and it runs `sdk/python/caliper/examples/mnist.py` with `--watch-activations` as a managed run started by `run_start`. The driver builds an instrument on that run with Caliper MCP tools only. It approves the cards through `CALIPER_TEST_APPROVALS` and moves the learning rate slider through `CALIPER_TEST_BLUEPRINT_UI`, which waits for files that the driver writes.

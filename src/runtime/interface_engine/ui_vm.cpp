@@ -2032,7 +2032,7 @@ int l_cmd_run(lua_State* state) {
 
     self->consume_command(state);
 
-    if (self->active_input->viewer_only) return 0;
+    if (self->active_input->viewer_only && name != self->active_input->page_command) return 0;
 
     std::string evaluation_id;
     std::string parent_evaluation;

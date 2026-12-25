@@ -14,7 +14,8 @@
 //
 // The answer to a window of the person also has the tabs of the project and the facts of its bars that the app words
 // (PageProject), and the approval cards of the runs that its browser session asked for (PageApprovals), with one version
-// for all of them.
+// for all of them. When the app window shows the pad of Stroke Evidence, that answer also has the ink of the pad
+// (PageInk), again with its own version: it changes many times in a second, and it is small beside a frame.
 //
 //   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
 //    "tabs"?: [{"id", "name", "refusal"?, "original"?, "unsaved"?, "unread"?, "loss"?}], "workspace"?, "allow_all"?,
@@ -22,7 +23,9 @@
 //    "save"?: {"id", "name", "state", "copy"?: true, "error"?}, "run"?: {"script", "args", "again"},
 //    "stop"?: {"run", "stopping"},
 //    "approvals"?: [{"id", "command", "who", "what", "loss"?, "detail"?, "body_lines"?}],
-//    "decided"?: [{"id", "ok", "code"?, "message"?, "approval"?}],
+//    "decided"?: [{"id", "ok", "code"?, "message"?, "approval"?}], "ink_version"?,
+//    "ink"?: {"panel", "pixels", "writable", "updating", "missing", "connected",
+//             "taken": {"<window>": {"gesture", "points", "open"}}},
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -42,6 +45,7 @@
 #include <core/session/approval_card.h>
 #include <core/session/history.h>
 #include <core/session/late_panel.h>
+#include <core/session/page_ink.h>
 #include <core/session/page_tab.h>
 #include <core/session/panel_data.h>
 #include <core/session/program_host.h>
@@ -188,6 +192,10 @@ struct PageSnapshot {
     // Beside the project, null for a browser session that asked for no run.
     std::shared_ptr<const PageApprovals> approvals;
     std::string tabs_version;   // of the project and the cards
+    // The ink of the pad: present when the page's version differs. Both are absent for a viewer, and while the app window
+    // does not show the pad of this instrument.
+    std::shared_ptr<const PageInk> ink;
+    std::string ink_version;
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);

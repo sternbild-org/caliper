@@ -114,6 +114,12 @@ struct FrameSnapshot {
     // is the same object, and the version is of the content.
     std::shared_ptr<const PageProject> project;
     std::string tabs_version;
+    // The ink of the pad in the app window (Session::set_page_ink), null while the window shows no pad. The version is of
+    // the content.
+    std::shared_ptr<const PageInk> ink;
+    std::string ink_version;
+    // The pen input of the pages that the ink does not have yet. The pad of the app window paints it.
+    std::shared_ptr<const StrokeInputs> stroke_inputs;
     // The page of `instrument`, or of the app window for an empty ID. Empty when no window shows it.
     PageRead page_of(const std::string& instrument) const;
 };

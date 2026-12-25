@@ -38,9 +38,10 @@ Usage:
 
 Browser mode has no failed run. It keeps the Open in Browser document through Run Again and waits for
 the replacement run's finished event. Then it opens each instrument from the tabs of the page and from the
-app window. The other window follows, and both must have the same run and the same kept steps. It also captures
-the pinned Stroke Evidence viewer. At the end **Run Again** of the page asks for a third run with a card, the person
-approves it in the page, and **Stop** of the page ends that run.
+app window. The other window follows, and both must have the same run and the same kept steps. Then the page draws a
+stroke on the pad of Stroke Evidence, and it must show the evaluation that the app window has of this ink. It also
+captures the pinned Stroke Evidence viewer. At the end **Run Again** of the page asks for a third run with a card, the
+person approves it in the page, and **Stop** of the page ends that run.
 """
 from __future__ import annotations
 
@@ -75,6 +76,7 @@ from class_separation_instrument import (
 from api_start import api_args
 from finished_stock import stroke_evidence_result
 from process_end import end_processes
+from stroke_evidence_proof import MNIST_MEAN, MNIST_STD
 
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -208,6 +210,26 @@ def check_stopped(run: dict) -> None:
     """The press reached the run as ``run.stop``, which alone sets ``stopping``, and the script ended by itself."""
     if (run["state"], run["stopping"], run["exit_code"]) != ("exited", True, 0):
         raise Fail(f"Stop did not end the run: {run}")
+
+
+def draw_in_the_page(s: AgentSession, browser, read_browser, browser_reply, send) -> dict:
+    """The page draws a 7 on the pad of the app window, the model evaluates the ink, and both show the same result."""
+    s.call("instrument_open", {"id": "stroke_evidence"})
+    for message in ({"id": "stroke_evidence", "by": "app"}, {"draw": True}):
+        read_browser(browser, f"the pen: {message}")
+        send(browser, json.dumps(message))
+        shown = browser_reply()
+    if set(shown["actions"][:-1]) != {"ink"} or shown["actions"][-1] != "release" or shown["points"] < 5:
+        raise Fail(f"the page did not send its stroke: {shown}")
+    # The page answers after the last evaluation, thus the app window has no later one.
+    while (result := stroke_evidence_result(s, DEMO_STEPS)) is None:
+        s.pace()
+    if result.evaluation_id != shown["evaluation"]:
+        raise Fail(f"the page shows the evaluation {shown['evaluation']}, and the app window has {result.evaluation_id}")
+    ink = result.values["eval_input"][1].reshape(28, 28) * MNIST_STD + MNIST_MEAN
+    if min(ink[4:12].max(), ink[18:24].max()) < 0.9:
+        raise Fail(f"the ink has not both ends of the stroke: rows {ink.max(axis=1).round(2).tolist()}")
+    return {**shown, "digit": int(result.values["eval_probs"][1].argmax())}
 
 
 def drive(args: argparse.Namespace) -> dict:
@@ -425,6 +447,7 @@ def drive(args: argparse.Namespace) -> dict:
                         viewer.send(browser, json.dumps({"id": instrument, "by": by}))
                         shown[instrument] = browser_reply()
                         compare_tab(s, instrument, shown[instrument], "mnist-2")
+                pen = draw_in_the_page(s, browser, read_browser, browser_reply, viewer.send)
                 s.call("instrument_open", {"id": "class_separation"})
                 runs = s.runs()
                 if runs["mnist-1"].get("attached") or not runs["mnist-2"].get("attached"):
@@ -450,7 +473,7 @@ def drive(args: argparse.Namespace) -> dict:
                 stopped = browser_reply()
                 viewer.send(browser, "end")
             check_stopped(s.runs()["mnist-3"])
-            browser_result = {"before": before, "first_events": first, "after": after, "tabs": tabs,
+            browser_result = {"before": before, "first_events": first, "after": after, "tabs": tabs, "pen": pen,
                               "finished_event": second["finish"], "viewer": read_only, "started": started, "stopped": stopped}
             (capture_dir / "browser-run-again.json").write_text(json.dumps(browser_result, indent=2) + "\n")
             (work / "end").touch()

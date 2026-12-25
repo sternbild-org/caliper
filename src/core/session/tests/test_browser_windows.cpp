@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <memory>
+#include <set>
 #include <string>
 
 #include <core/session/frame_snapshot.h>
@@ -365,6 +366,135 @@ TEST_CASE("page: the person learns whether the app window evaluates for the page
     b.s->set_app_evaluates(false);   // Home
     b.s->publish_frame();
     CHECK_FALSE(page().contains("app_evaluates"));
+}
+
+TEST_CASE("page: the pen input of a page goes to the pad of the app window, and the ink comes back to each window") {
+    Browser b("browser-page-ink");
+    b.open("loss");
+    // The app window shows the pad. The app gives its ink after each draw.
+    PageInk ink;
+    ink.instrument = "loss";
+    ink.panel = "chart";
+    ink.pixels.assign(784, 0.0f);
+    ink.writable = ink.connected = true;
+    const auto draw = [&](float value, std::uint64_t serial, std::set<std::string> open) {
+        ink.pixels.front() = value;
+        ink.serial = serial;
+        ink.open = std::move(open);
+        b.s->set_page_ink(ink);
+        return b.s->publish_frame();
+    };
+    const auto send = [&](const std::string& window, int gesture, const std::string& action, json more = json::object()) {
+        more.update({{"window", window}, {"panel", "chart"}, {"gesture", gesture}, {"action", action}, {"instrument", "loss"}});
+        return invoke(*b.s, "stroke.input", more);
+    };
+    const auto points = [](std::vector<std::pair<double, double>> list) { return json{{"radius", 1.95}, {"points", list}}; };
+    const auto waiting = [&] { return b.s->publish_frame()->stroke_inputs; };
+
+    // Without a pad there is no ink, and the command is refused.
+    CHECK(b.read({{"window", "w1"}}).ink_version.empty());
+    CHECK(send("w1", 1, "ink", points({{1, 2}})).error.code == caliper_codes::kPanelNotFound);
+
+    draw(0, 0, {});
+    const PageSnapshot first = b.read({{"window", "w1"}});
+    REQUIRE(first.ink);
+    CHECK(first.ink->panel == "chart");
+    CHECK(first.ink->pixels == std::vector<float>(784));
+    CHECK(first.ink->writable);
+    CHECK(first.ink->taken.empty());
+    CHECK_FALSE(b.read({{"window", "w1"}, {"known_ink", first.ink_version}}).ink);
+
+    SUBCASE("A viewer and a window with another instrument get no ink") {
+        CHECK(b.read(json::object(), CommandOrigin::viewer).ink_version.empty());
+        CHECK_FALSE(b.read(json::object(), CommandOrigin::viewer).ink);
+        CHECK(b.read({{"window", "w2"}, {"instrument", "scores"}}).ink_version.empty());
+    }
+    SUBCASE("A page that waits gets each later ink without its frame") {
+        const PageSnapshot at = b.read({{"window", "w1"}});
+        const CommandResult held = b.request({{"window", "w1"}, {"follow", true}, {"known_frame", at.frame_version},
+            {"known_blueprint", at.blueprint_version}, {"known_tabs", at.tabs_version}, {"known_ink", at.ink_version}});
+        REQUIRE(held.deferred);
+        Error error;
+        CHECK_FALSE(held.deferred->try_write(error));
+        draw(0, 0, {});
+        CHECK_FALSE(held.deferred->try_write(error));   // the same ink
+        draw(0.5f, 0, {});
+        REQUIRE(held.deferred->ready());
+        const json answer = command_result_value(held);
+        CHECK(answer.contains("ink"));
+        CHECK_FALSE(answer.contains("frame"));
+    }
+    SUBCASE("The pad gets the inputs in order and says how much of them the ink has") {
+        CHECK(send("w1", 1, "ink", points({{1, 2}})).ok);
+        CHECK(send("w1", 1, "ink", points({{2, 2}, {3, 2}})).ok);
+        const auto inputs = waiting();
+        REQUIRE(inputs);
+        REQUIRE(inputs->size() == 2);
+        CHECK(inputs->front().begins());
+        CHECK_FALSE(inputs->back().begins());
+        CHECK(inputs->back().total == 3);
+        // The pad painted the first input.
+        auto frame = draw(0.5f, inputs->front().serial, {"w1"});
+        CHECK(frame->ink->taken.at("w1") == PageInk::Taken{1, 1, true});
+        REQUIRE(frame->stroke_inputs);
+        CHECK(frame->stroke_inputs->size() == 1);
+        frame = draw(0.75f, inputs->back().serial, {"w1"});
+        CHECK(frame->ink->taken.at("w1") == PageInk::Taken{1, 3, true});
+        CHECK_FALSE(frame->stroke_inputs);
+        const PageSnapshot now = b.read({{"window", "w1"}, {"known_ink", first.ink_version}});
+        REQUIRE(now.ink);
+        CHECK(now.ink->pixels.front() == 0.75f);
+        CHECK(now.ink->taken.at("w1") == PageInk::Taken{1, 3, true});
+        CHECK(send("w1", 1, "release").ok);
+        frame = draw(0.75f, waiting()->back().serial, {});
+        CHECK(frame->ink->taken.at("w1") == PageInk::Taken{1, 3, false});
+    }
+    SUBCASE("The app window closes the gesture, and its later points go nowhere") {
+        send("w1", 1, "ink", points({{1, 2}}));
+        const auto serial = waiting()->back().serial;
+        draw(0.5f, serial, {"w1"});
+        draw(0.5f, serial, {});   // the cursor moved
+        CHECK(b.s->publish_frame()->ink->taken.at("w1") == PageInk::Taken{1, 1, false});
+        CHECK(send("w1", 1, "ink", points({{2, 2}})).ok);
+        CHECK_FALSE(waiting());
+        CHECK(send("w1", 2, "ink", points({{2, 2}})).ok);
+        REQUIRE(waiting());
+        CHECK(waiting()->front().begins());
+    }
+    SUBCASE("A stroke that lost its release closes with the next stroke of any page") {
+        send("w1", 1, "ink", points({{1, 2}}));
+        send("w2", 1, "ink", points({{5, 6}}));
+        const auto inputs = waiting();
+        REQUIRE(inputs->size() == 3);
+        CHECK((*inputs)[1].window == "w1");
+        CHECK((*inputs)[1].action == "release");
+        CHECK((*inputs)[2].window == "w2");
+    }
+    SUBCASE("The end of the browser session closes the strokes of its pages") {
+        b.s->keep_browser_windows("one");
+        send("w1", 1, "ink", points({{1, 2}}));
+        b.s->keep_browser_windows("two");
+        REQUIRE(waiting()->size() == 2);
+        CHECK(waiting()->back().action == "release");
+    }
+    SUBCASE("The pad goes away with the input that it did not paint") {
+        send("w1", 1, "ink", points({{1, 2}}));
+        b.s->set_page_ink(std::nullopt);
+        CHECK_FALSE(waiting());
+        CHECK(b.read({{"window", "w1"}}).ink_version.empty());
+        const auto frame = draw(0, 0, {});
+        CHECK(frame->ink->taken.at("w1") == PageInk::Taken{1, 1, false});
+    }
+    SUBCASE("A command that lacks the values of its action is refused") {
+        CHECK(send("w1", 1, "ink").error.code == caliper_codes::kCommandInvalidArgs);
+        CHECK(send("w1", 1, "stamp").error.code == caliper_codes::kCommandInvalidArgs);
+        CHECK(send("w1", 1, "stamp", {{"digit", 3}}).ok);
+        REQUIRE(waiting()->size() == 1);
+        CHECK(waiting()->front().digit == 3);
+        CHECK(waiting()->front().begins());
+        auto other = json{{"window", "w1"}, {"panel", "other"}, {"gesture", 2}, {"action", "clear"}};
+        CHECK(invoke(*b.s, "stroke.input", other).error.code == caliper_codes::kPanelNotFound);
+    }
 }
 
 TEST_CASE("browser window: two windows with one instrument share its state") {

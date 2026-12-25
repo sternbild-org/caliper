@@ -86,6 +86,7 @@ set(CALIPER_PAGE_SOURCES
     ${_page}/blueprint_entities.cpp
     ${_page}/blueprint_layout.cpp
     ${_page}/blueprint_mirror.cpp
+    ${_page}/page_pen.cpp
     ${_page}/blueprint_prepare.cpp
     ${_page}/blueprint_runtime.cpp
     ${_page}/blueprint_shortcuts.cpp

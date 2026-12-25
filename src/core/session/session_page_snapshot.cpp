@@ -1152,7 +1152,9 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     // An evaluation can change with no change of its page.
     const bool evaluates = std::any_of(pages.begin(), pages.end(), [](const auto& p) { return p.second.evaluations != nullptr; });
     const std::uint64_t completed = queue->completed();
-    if (published && same_pages() && !evaluates && published->project == page_project && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
+    const auto ink = read.blueprint ? ink_of(read.blueprint->instrument) : nullptr;
+    if (published && same_pages() && !evaluates && published->project == page_project && published->ink == ink &&
+        published->stroke_inputs == stroke_inputs && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         !published->editor.evaluations && !editor.evaluations &&
@@ -1182,8 +1184,11 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->pages = std::move(pages);
     next->project = page_project;
     next->tabs_version = page_tabs_version;
+    next->ink = ink;
+    if (ink) next->ink_version = page_ink_version;
+    next->stroke_inputs = stroke_inputs;
     if (pages_changed || published->project != next->project || published->approvals != next->approvals ||
-        published->completed != completed)
+        published->ink != ink || published->completed != completed)
         if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
@@ -1195,7 +1200,7 @@ struct PageRequest {
     std::string workspace, wanted, connection, known_blueprint, known_frame;
     PageAudience audience;
     std::optional<std::uint64_t> known_completed;
-    std::optional<std::string> known_tabs;
+    std::optional<std::string> known_tabs, known_ink;
     // The version of the project and of the cards of this browser session, empty before the app listed the project.
     std::string project_version(const std::string& tabs, const FrameApprovals& approvals) const {
         const auto cards = approvals.page(connection);
@@ -1205,23 +1210,29 @@ struct PageRequest {
         m.str(cards->version);
         return m.hex();
     }
-    // The parts of an answer that do not belong to one instrument. This is the check of the rights to the project: its
+    // The parts of an answer that do not belong to its frame. This is the check of the rights to the project: its
     // instruments, its name and the permissions of its agents are for the person alone, and no part of a viewer link. A
-    // card is for the browser session that asked for its run.
+    // card is for the browser session that asked for its run. The ink is for the person too, because a viewer sees the
+    // drawing that the shown result belongs to.
     PageSnapshot head(std::uint64_t completed, std::shared_ptr<const PageProject> project, const std::string& tabs,
-                      const FrameApprovals& approvals) const {
+                      const FrameApprovals& approvals, std::shared_ptr<const PageInk> ink, const std::string& ink_version) const {
         PageSnapshot out;
         out.completed = completed;
         if (audience == PageAudience::viewer) return out;
         out.tabs_version = project_version(tabs, approvals);
-        if (known_tabs == out.tabs_version) return out;
-        out.project = std::move(project);
-        out.approvals = approvals.page(connection);
+        if (known_tabs != out.tabs_version) {
+            out.project = std::move(project);
+            out.approvals = approvals.page(connection);
+        }
+        if (!shows(ink.get())) return out;
+        out.ink_version = ink_version;
+        if (known_ink != ink_version) out.ink = std::move(ink);
         return out;
     }
     PageSnapshot head(const FrameSnapshot& frame) const {
-        return head(frame.completed, frame.project, frame.tabs_version, *frame.approvals);
+        return head(frame.completed, frame.project, frame.tabs_version, *frame.approvals, frame.ink, frame.ink_version);
     }
+    bool shows(const PageInk* ink) const { return ink && (wanted.empty() || wanted == ink->instrument); }
     // `shown`: a window shows the instrument, thus the answer has its values, its steps and the run.
     CommandOutput answer(const PageRead& read, bool shown, PageSnapshot head) const;
 };
@@ -1254,7 +1265,8 @@ CommandOutput PageRequest::answer(const PageRead& read, bool shown, PageSnapshot
 // only after the encoder checks the pinned programs and reads the tensor bytes.
 // A client that states its known_completed also gets an answer after each later command, with no
 // frame part when the page is equal. Thus a command that changes nothing also ends the wait of its window.
-// In the same way, a window of the person that states its known_tabs gets each later project and each later card.
+// In the same way, a window of the person that states its known_tabs or its known_ink gets each later project, each later
+// card and each later ink.
 class PageFollow final : public DeferredResult {
 public:
     PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first,
@@ -1294,7 +1306,7 @@ public:
             read = frame->page_of(request_.wanted);
             same = seen_ && read.frame == seen_;
         }
-        const bool later = later_command(*frame) || later_tabs(*frame);
+        const bool later = later_command(*frame) || later_tabs(*frame) || later_ink(*frame);
         if (same) {
             if (!later) return std::nullopt;
             PageSnapshot snap = request_.head(*frame);
@@ -1328,7 +1340,7 @@ public:
 private:
     bool available() const {
         return cancelled_ || !updates_->latest || first_ || updates_->latest->page_of(request_.wanted).frame != seen_ ||
-               later_command(*updates_->latest) || later_tabs(*updates_->latest);
+               later_command(*updates_->latest) || later_tabs(*updates_->latest) || later_ink(*updates_->latest);
     }
     bool later_command(const FrameSnapshot& frame) const {
         return request_.known_completed && frame.completed > *request_.known_completed;
@@ -1336,6 +1348,10 @@ private:
     bool later_tabs(const FrameSnapshot& frame) const {
         return request_.audience == PageAudience::person && request_.known_tabs &&
                request_.project_version(frame.tabs_version, *frame.approvals) != *request_.known_tabs;
+    }
+    bool later_ink(const FrameSnapshot& frame) const {
+        return request_.audience == PageAudience::person && request_.known_ink &&
+               (request_.shows(frame.ink.get()) ? frame.ink_version : std::string()) != *request_.known_ink;
     }
 
     const PageRequest request_;
@@ -1356,12 +1372,15 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const bool person = ctx.invocation.origin == CommandOrigin::ui;
     const auto audience = person ? PageAudience::person : PageAudience::viewer;
     PageRequest request{workspace, wanted, ctx.invocation.connection, str_arg(args, "known_blueprint"),
-                        str_arg(args, "known_frame"), audience, {}, {}};
+                        str_arg(args, "known_frame"), audience, {}, {}, {}};
     if (const auto known = args.find("known_completed"); known != args.end()) request.known_completed = known->get<std::uint64_t>();
     if (const auto known = args.find("known_tabs"); known != args.end()) request.known_tabs = known->get<std::string>();
+    if (const auto known = args.find("known_ink"); known != args.end()) request.known_ink = known->get<std::string>();
     const auto closed = std::make_shared<std::atomic<bool>>(false);
     const auto head = [&] {
-        return request.head(queue->completed(), page_project, page_tabs_version, *read_approvals());
+        const auto shown = shown_page({});
+        return request.head(queue->completed(), page_project, page_tabs_version, *read_approvals(),
+                            shown.blueprint ? ink_of(shown.instrument.value_or("")) : nullptr, page_ink_version);
     };
 
     // Only the browser session has windows. A shown instrument runs its programs in the script, thus a
@@ -1422,6 +1441,12 @@ void Session::keep_browser_windows(const std::string& connection) {
         ended = ended || !keep;
     }
     if (ended) impl_->reset_instruments();
+    if (impl_->stroke_connection != connection) {
+        // The pages of the browser session that ended draw no more. Their ink stays.
+        impl_->close_page_strokes();
+        impl_->page_strokes.clear();
+        impl_->stroke_connection = connection;
+    }
 }
 
 bool Session::has_browser_window() const {

@@ -400,6 +400,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());
             s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());
+            // The ink has the pen input that the last frame painted, thus the next snapshot has each input only one time.
+            s->set_page_ink(page_drawn ? blueprint_page_->page_ink() : std::nullopt);
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
             // Play goes on while a window shows an instrument: the app window or one of the browser session.
             s->keep_browser_windows(api_.browser_connection());

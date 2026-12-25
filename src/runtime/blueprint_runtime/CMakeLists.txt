@@ -71,6 +71,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_prepare.cpp
         tests/test_panel_snapshot_prepare.cpp
         tests/test_blueprint_mirror.cpp
+        tests/test_page_pen.cpp
         tests/test_blueprint_scene.cpp
         tests/test_blueprint_generation.cpp
         tests/test_stroke_evidence.cpp

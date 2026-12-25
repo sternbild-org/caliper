@@ -21,7 +21,29 @@ interface Waiting {
   name: string;
   body: string;
   context: ControlContext;
-  answer(answer: CommandAnswer): void;
+  /** The arguments of a pen input with points, which later points can join. They replace the body. */
+  ink: InkInput | null;
+  answers: ((answer: CommandAnswer) => void)[];
+}
+
+/** The arguments of stroke.input with the action ink. */
+interface InkInput {
+  window: string;
+  gesture: number;
+  action: string;
+  erase: boolean;
+  radius: number;
+  points: [number, number][];
+}
+
+function inkInput(name: string, body: string): InkInput | null {
+  if (name !== 'stroke.input') return null;
+  const args = JSON.parse(body) as InkInput;
+  return args.action === 'ink' ? args : null;
+}
+
+function sameGesture(a: InkInput, b: InkInput): boolean {
+  return a.window === b.window && a.gesture === b.gesture && a.erase === b.erase && a.radius === b.radius;
 }
 
 /** The answer of one command of the person. */
@@ -59,6 +81,10 @@ export function refusalEnvelope(status: number, body: string): string {
   return JSON.stringify({ id: '', ok: false, error: { code: `http.${status}`, message, where: '' } });
 }
 
+function reply(command: Waiting, answer: CommandAnswer): void {
+  for (const give of command.answers) give(answer);
+}
+
 export class SessionConnection {
   private readonly waiting: Waiting[] = [];
   private sending = false;
@@ -88,14 +114,22 @@ export class SessionConnection {
    * because two requests on separate connections can reach the app in either order: a drag value that
    * came after the release would stay on the run. A waiting value gives way to a newer one of the same
    * parameter drag, cursor or state, because only the last value counts, and it gets no answer. It stays
-   * when a command that sets no such value came after it, because that command can read it.
+   * when a command that sets no such value came after it, because that command can read it. Each point of a
+   * pen gesture counts, thus new points join the last waiting command of the same gesture, and both get its answer.
    */
   submit(name: string, body: string, context: ControlContext): Promise<CommandAnswer> {
     return new Promise((answer) => {
       const key = valueKey(name, body, context);
       const older = key === null ? -1 : this.waiting.findLastIndex((w) => w.key === key || w.key === null);
-      if (this.waiting[older]?.key === key) this.waiting.splice(older, 1)[0].answer(NO_ANSWER);
-      this.waiting.push({ key, name, body, context, answer });
+      if (this.waiting[older]?.key === key) reply(this.waiting.splice(older, 1)[0], NO_ANSWER);
+      const ink = inkInput(name, body);
+      const last = this.waiting.at(-1);
+      if (ink && last?.ink && sameGesture(last.ink, ink)) {
+        last.ink.points.push(...ink.points);
+        last.answers.push(answer);
+        return;
+      }
+      this.waiting.push({ key, name, body, context, ink, answers: [answer] });
       void this.pump();
     });
   }
@@ -106,10 +140,10 @@ export class SessionConnection {
     try {
       for (let next = this.waiting.shift(); next; next = this.waiting.shift()) {
         if (this.signal().aborted) {
-          next.answer(NO_ANSWER);
+          reply(next, NO_ANSWER);
           continue;
         }
-        next.answer(await this.answer(next));
+        reply(next, await this.answer(next));
       }
     } finally {
       this.sending = false;
@@ -118,7 +152,8 @@ export class SessionConnection {
 
   private async answer(command: Waiting): Promise<CommandAnswer> {
     try {
-      const response = await this.post(command.name, command.body, command.context);
+      const body = command.ink ? JSON.stringify(command.ink) : command.body;
+      const response = await this.post(command.name, body, command.context);
       const text = await response.text();
       return {
         envelope: response.ok ? text : refusalEnvelope(response.status, text),

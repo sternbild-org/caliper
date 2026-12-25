@@ -2478,6 +2478,7 @@ class PageSnapshotArgs(TypedDict):
     follow: NotRequired[bool]
     known_completed: NotRequired[int]
     known_tabs: NotRequired[str]
+    known_ink: NotRequired[str]
     cursor_step: NotRequired[int | None]
 
 
@@ -2534,6 +2535,28 @@ class PageSnapshotResultSave(TypedDict):
     error: NotRequired[str]
 
 
+class PageSnapshotResultInkPixels(TypedDict):
+    dtype: Literal['f32']
+    shape: list[int]
+    base64: str
+
+
+class PageSnapshotResultInkTakenValue(TypedDict):
+    gesture: int
+    points: int
+    open: bool
+
+
+class PageSnapshotResultInk(TypedDict):
+    panel: str
+    pixels: PageSnapshotResultInkPixels
+    writable: bool
+    updating: bool
+    missing: bool
+    connected: bool
+    taken: dict[str, PageSnapshotResultInkTakenValue]
+
+
 class PageSnapshotResultBlueprintPiecesItem(TypedDict):
     name: str
     version: int
@@ -2584,6 +2607,8 @@ class PageSnapshotResult(TypedDict):
     agent: NotRequired[StatusItem]
     tabs_busy: NotRequired[bool]
     save: NotRequired[PageSnapshotResultSave]
+    ink_version: NotRequired[str]
+    ink: NotRequired[PageSnapshotResultInk]
     blueprint: NotRequired[PageSnapshotResultBlueprint]
     frame: NotRequired[PageSnapshotResultFrame]
 
@@ -2628,6 +2653,18 @@ class AppDecideSaveArgs(TypedDict):
 
 class AppDecideSaveResult(TypedDict):
     question: str
+
+
+class StrokeInputArgs(TypedDict):
+    window: str
+    panel: str
+    gesture: int
+    action: Literal['ink', 'release', 'cancel', 'clear', 'center', 'stamp']
+    erase: NotRequired[bool]
+    radius: NotRequired[float]
+    points: NotRequired[list[list[float]]]
+    digit: NotRequired[int]
+    instrument: NotRequired[str]
 
 
 def app_info() -> Request[AppInfoResult]:
@@ -3195,9 +3232,9 @@ def history_list(*, limit: int | None = None) -> Request[HistoryListResult]:
     return Request("history.list", _args({}, {"limit": limit}, {}), "never", False)
 
 
-def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, known_tabs: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
+def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, known_tabs: str | None = None, known_ink: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
     """Reads the instrument snapshot used by Caliper Web."""
-    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed, "known_tabs": known_tabs}, {"cursor_step": cursor_step}), "never", False)
+    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed, "known_tabs": known_tabs, "known_ink": known_ink}, {"cursor_step": cursor_step}), "never", False)
 
 
 def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: str | None = None) -> Request[SessionCloseResult]:
@@ -3223,3 +3260,8 @@ def app_open_tab(*, id: str) -> Request[AppOpenTabResult]:
 def app_decide_save(*, question: str, decision: Literal['save', 'dont_save', 'cancel']) -> Request[AppDecideSaveResult]:
     """Answers the question about unsaved changes."""
     return Request("app.decide_save", _args({"question": question, "decision": decision}, {}, {}), "never", False)
+
+
+def stroke_input(*, window: str, panel: str, gesture: int, action: Literal['ink', 'release', 'cancel', 'clear', 'center', 'stamp'], erase: bool | None = None, radius: float | None = None, points: list[list[float]] | None = None, digit: int | None = None, instrument: str | None = None) -> Request[dict[str, Any]]:
+    """Gives the pen input of a browser page to the pad of the app window."""
+    return Request("stroke.input", _args({"window": window, "panel": panel, "gesture": gesture, "action": action}, {"erase": erase, "radius": radius, "points": points, "digit": digit, "instrument": instrument}, {}), "never", False)

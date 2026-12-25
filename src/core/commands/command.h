@@ -177,7 +177,8 @@ inline bool journals_outside_history(std::string_view name) {
 inline bool takes_instrument(std::string_view name) {
     for (const std::string_view command :
          {"annotation.pick", "blueprint.get", "control.set", "cursor.get", "cursor.set", "cursor.step", "page.snapshot",
-          "panel.data", "run.eval", "selection.get", "selection.input", "selection.set", "state.get", "state.set"})
+          "panel.data", "run.eval", "selection.get", "selection.input", "selection.set", "state.get", "state.set",
+          "stroke.input"})
         if (name == command) return true;
     return false;
 }

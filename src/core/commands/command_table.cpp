@@ -103,7 +103,8 @@ std::vector<std::pair<std::string, std::string>> command_table_open_paths() {
             {"patch.sweep", "result.result"}, {"trace.validate", "result.result"},
             {"run.eval", "result.result"}, {"page.snapshot", "result.frame"},
             {"page.snapshot", "result.blueprint.pieces[].files"},
-            {"page.snapshot", "result.blueprint.pieces[].error"}};
+            {"page.snapshot", "result.blueprint.pieces[].error"},
+            {"page.snapshot", "result.ink.taken"}};
 }
 
 }  // namespace caliper_builder
