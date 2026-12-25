@@ -153,6 +153,85 @@ bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err) {
 
 // ---- one connection ---------------------------------------------------------------
 
+class WsExchange {
+public:
+    enum class Head { Partial, TooLarge, Complete };
+
+    const HttpRequest& request() const { return req_; }
+    int status() const { return http_status_; }
+
+    std::string start(const WsUrl& url, const std::string& origin, const ws_handshake::Headers& extra) {
+        key_ = ws_handshake::client_key();
+        return ws_handshake::upgrade_request(url, origin, extra, key_);
+    }
+
+    Head append_head(const uint8_t* p, size_t n, const Options& opt, std::string& head) {
+        const size_t before = head_.size();
+        head_.append((const char*)p, n);
+        const size_t from = before >= 3 ? before - 3 : 0;
+        const size_t end = head_.find("\r\n\r\n", from);
+        if (end == std::string::npos)
+            return head_.size() > opt.max_header_bytes ? Head::TooLarge : Head::Partial;
+        if (end + 4 > opt.max_header_bytes) return Head::TooLarge;
+        head = head_.substr(0, end);
+        leftover_.assign(head_.begin() + (std::ptrdiff_t)(end + 4), head_.end());
+        head_.clear();
+        head_.shrink_to_fit();
+        return Head::Complete;
+    }
+
+    Bytes take_excess() {
+        Bytes bytes;
+        bytes.swap(leftover_);
+        return bytes;
+    }
+
+    void bad_request() { req_.method = "GET"; }
+
+    bool read_request(const std::string& head, const Options& opt) {
+        HttpRequest r;
+        if (!ws_handshake::parse_request(head, r)) return false;
+        req_ = r;
+        if (const size_t n = ws_handshake::body_size(req_, opt)) {
+            body_need_ = n;
+            body_.clear();
+            body_.reserve(body_need_);
+        }
+        return true;
+    }
+
+    bool needs_body() const { return body_.size() < body_need_; }
+
+    size_t append_body(const uint8_t* p, size_t n) {
+        const size_t take = std::min(n, body_need_ - body_.size());
+        body_.append((const char*)p, take);
+        return take;
+    }
+
+    HttpRequest take_request() {
+        HttpRequest request = req_;
+        request.body = std::move(body_);
+        body_.clear();
+        body_.shrink_to_fit();
+        return request;
+    }
+
+    std::string check_response(const std::string& head) {
+        const auto result = ws_handshake::check_response(head, key_);
+        if (!result.error.empty()) http_status_ = result.refusal_status;
+        return result.error;
+    }
+
+private:
+    std::string head_;
+    Bytes leftover_;
+    HttpRequest req_;           // without the body, which goes to the event
+    std::string body_;          // ReadBody: the body so far
+    size_t body_need_ = 0;      // ReadBody: its Content-Length
+    std::string key_;
+    int http_status_ = 0;
+};
+
 class Conn {
 public:
     enum class Role { Server, Client };
@@ -197,7 +276,7 @@ public:
     }
     size_t queued_bytes() const { return output_.queued_bytes(); }
     size_t queued_messages() const { return output_.queued_messages(); }
-    const HttpRequest& request() const { return req_; }
+    const HttpRequest& request() const { return exchange_.request(); }
     bool dead() const { return phase_ == Phase::Dead; }
     bool reported() const { return reported_; }   // a Request or Open went out
 
@@ -220,8 +299,7 @@ public:
     // ---- client setup -----------------------------------------------------------
     void client_start(const WsUrl& u, const std::string& origin,
                       const std::vector<std::pair<std::string, std::string>>& extra) {
-        key_ = ws_handshake::client_key();
-        output_.queue_raw(ws_handshake::upgrade_request(u, origin, extra, key_));
+        output_.queue_raw(exchange_.start(u, origin, extra));
     }
 
     // ---- events from poll ---------------------------------------------------------
@@ -275,8 +353,8 @@ public:
 
     // ---- server decisions -------------------------------------------------------------
     bool accept(const std::vector<std::pair<std::string, std::string>>& extra, std::vector<Event>& ev) {
-        if (phase_ != Phase::Decide || !req_.websocket) return false;
-        output_.queue_raw(ws_handshake::upgrade_response(req_, extra), true);
+        if (phase_ != Phase::Decide || !request().websocket) return false;
+        output_.queue_raw(ws_handshake::upgrade_response(request(), extra), true);
         phase_ = Phase::Open;
         deadline_ms_ = 0;
         reported_ = true;
@@ -285,9 +363,7 @@ public:
         e.conn = id_;
         ev.push_back(std::move(e));
         // Frames that arrived right behind the request head.
-        if (!leftover_.empty()) {
-            Bytes b;
-            b.swap(leftover_);
+        if (const auto b = exchange_.take_excess(); !b.empty()) {
             feed(b.data(), b.size(), ev);
         }
         return true;
@@ -296,7 +372,7 @@ public:
     bool respond(int status, const std::string& type, const std::string& body,
                  const std::vector<std::pair<std::string, std::string>>& extra, bool hold = false) {
         if (phase_ != Phase::Decide) return false;
-        output_.queue_raw(ws_handshake::http_response(req_, status, type, body, extra, hold));
+        output_.queue_raw(ws_handshake::http_response(request(), status, type, body, extra, hold));
         close_code_ = 0;
         close_reason_ = "HTTP " + std::to_string(status);
         initiated_here_ = true;
@@ -440,7 +516,7 @@ public:
         e.conn = id_;
         e.code = code;
         e.reason = reason;
-        e.http_status = http_status_;
+        e.http_status = exchange_.status();
         e.initiated_here = initiated_here_;
         if (initiated_here_) e.requested = CloseStatus{close_code_, close_reason_};
         e.peer_close = close_received_ ? peer_close_ : CloseStatus{kCloseAbnormal, cause.empty() ? reason : cause};
@@ -523,26 +599,14 @@ private:
     }
 
     void read_head(const uint8_t* p, size_t n, std::vector<Event>& ev) {
-        const size_t before = head_.size();
-        head_.append((const char*)p, n);
-        const size_t from = before >= 3 ? before - 3 : 0;
-        const size_t end = head_.find("\r\n\r\n", from);
-        if (end == std::string::npos) {
-            if (head_.size() > opt_.max_header_bytes) {
-                if (role_ == Role::Server) server_bad_head(431, ev);
-                else die(ev, kCloseAbnormal, "upgrade response head too large");
-            }
-            return;
-        }
-        if (end + 4 > opt_.max_header_bytes) {
+        std::string head;
+        const auto state = exchange_.append_head(p, n, opt_, head);
+        if (state == WsExchange::Head::Partial) return;
+        if (state == WsExchange::Head::TooLarge) {
             if (role_ == Role::Server) server_bad_head(431, ev);
             else die(ev, kCloseAbnormal, "upgrade response head too large");
             return;
         }
-        const std::string head = head_.substr(0, end);
-        leftover_.assign(head_.begin() + (std::ptrdiff_t)(end + 4), head_.end());
-        head_.clear();
-        head_.shrink_to_fit();
         if (role_ == Role::Server) server_head(head, ev);
         else client_head(head, ev);
     }
@@ -550,28 +614,21 @@ private:
     // A request head the server cannot use: answer, then close quietly.
     void server_bad_head(int status, std::vector<Event>& ev) {
         phase_ = Phase::Decide;
-        req_.method = "GET";
+        exchange_.bad_request();
         respond(status, "text/plain; charset=utf-8", std::string(status_text(status)) + "\n", {});
         flush(ev);
     }
 
     void server_head(const std::string& head, std::vector<Event>& ev) {
-        HttpRequest r;
-        if (!ws_handshake::parse_request(head, r)) {
+        if (!exchange_.read_request(head, opt_)) {
             server_bad_head(400, ev);
             return;
         }
-        req_ = r;
-        if (const size_t n = ws_handshake::body_size(req_, opt_)) {
-            body_need_ = (size_t)n;
-            body_.clear();
-            body_.reserve(body_need_);
+        if (exchange_.needs_body()) {
             phase_ = Phase::ReadBody;
             deadline_ms_ = monotonic_ms() + (uint64_t)opt_.body_timeout_ms;
             // Body bytes that arrived right behind the head.
-            if (!leftover_.empty()) {
-                Bytes b;
-                b.swap(leftover_);
+            if (const auto b = exchange_.take_excess(); !b.empty()) {
                 read_body(b.data(), b.size(), ev);
             }
             return;
@@ -580,10 +637,9 @@ private:
     }
 
     void read_body(const uint8_t* p, size_t n, std::vector<Event>& ev) {
-        const size_t take = std::min(n, body_need_ - body_.size());
-        body_.append((const char*)p, take);
+        const size_t take = exchange_.append_body(p, n);
         if (take > 0) deadline_ms_ = monotonic_ms() + (uint64_t)opt_.body_timeout_ms;
-        if (body_.size() < body_need_) return;
+        if (exchange_.needs_body()) return;
         // Bytes beyond the body are dropped: one request per connection.
         report_request(ev);
     }
@@ -597,19 +653,15 @@ private:
         Event e;
         e.type = Event::Type::Request;
         e.conn = id_;
-        e.request = req_;
-        e.request.body = std::move(body_);
-        body_.clear();
-        body_.shrink_to_fit();
+        e.request = exchange_.take_request();
         ev.push_back(std::move(e));
     }
 
     void client_head(const std::string& head, std::vector<Event>& ev) {
         reported_ = true;   // the owner started this connection: it hears how it ends
-        const auto result = ws_handshake::check_response(head, key_);
-        if (!result.error.empty()) {
-            http_status_ = result.refusal_status;
-            die(ev, kCloseAbnormal, result.error);
+        const auto error = exchange_.check_response(head);
+        if (!error.empty()) {
+            die(ev, kCloseAbnormal, error);
             return;
         }
         phase_ = Phase::Open;
@@ -618,9 +670,7 @@ private:
         e.type = Event::Type::Open;
         e.conn = id_;
         ev.push_back(std::move(e));
-        if (!leftover_.empty()) {
-            Bytes b;
-            b.swap(leftover_);
+        if (const auto b = exchange_.take_excess(); !b.empty()) {
             feed(b.data(), b.size(), ev);
         }
     }
@@ -796,14 +846,7 @@ private:
     uint64_t last_input_ms_ = 0;
     bool reported_ = false;
 
-    // handshake
-    std::string head_;
-    Bytes leftover_;
-    HttpRequest req_;           // without the body, which goes to the event
-    std::string body_;          // ReadBody: the body so far
-    size_t body_need_ = 0;      // ReadBody: its Content-Length
-    std::string key_;
-    int http_status_ = 0;
+    WsExchange exchange_;
 
     // frame parser
     uint8_t hdr_[14] = {};
