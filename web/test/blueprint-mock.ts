@@ -152,7 +152,9 @@ export const pageState = (page: Page): Promise<PageState> =>
  * Return the first uncovered canvas submission after this call that meets the request.
  * Use versions for an edit. Set after to the previous framesApplied count to require
  * a new payload, or omit it to allow another draw of the same snapshot.
- * Each named piece must publish on that draw. A label identifies the input that the script read.
+ * Each named UI piece must publish on that draw, from a script that started with the same snapshot.
+ * Compare its output in the caller. The wait goes by the start of the script and not by a label,
+ * thus a wrong label is a failed check and not a wait without an end.
  * For a cover or disconnect check, nextSubmission returns the first submission in any state.
  * Await one request per page at a time because the observer wraps the page's WebGPU calls.
  */
@@ -160,12 +162,11 @@ export function waitForBlueprintDraw(page: Page, request: {
   versions?: { blueprint: string; frame: string };
   after?: number;
   pieces?: string[];
-  label?: string;
   panels?: number;
   allowPending?: boolean;
   nextSubmission?: boolean;
 }): Promise<PageState> {
-  return page.evaluate(async ({ versions, after, pieces = [], label, panels, allowPending, nextSubmission }) => {
+  return page.evaluate(async ({ versions, after, pieces = [], panels, allowPending, nextSubmission }) => {
     const browser = window as unknown as {
       caliperBlueprint: { debugState(): PageState };
       caliperStats: { error?: string };
@@ -199,6 +200,7 @@ export function waitForBlueprintDraw(page: Page, request: {
 
       let submitted = false;
       let previous: Json = {};
+      const started: Record<string, number> = {};
       for (;;) {
         const app = browser.caliperBlueprint.debugState();
         const state = app.page;
@@ -238,8 +240,10 @@ export function waitForBlueprintDraw(page: Page, request: {
           const ui = state.uiPieces?.[id];
           // An error, Stop or an empty panel ends the piece without a publication.
           if (ui?.errorCard || ui?.stopped || ui?.emptyState) throw new Error(`${id}: ${ui.message || ui.state}`);
-          if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames) complete = false;
-          if (label && !ui?.widgets.some((widget: Json) => widget.label === label)) complete = false;
+          // A piece that did not publish on the previous submission still draws the snapshot of its first slice.
+          if ((previous[id] ?? ui)?.published) started[id] = state.framesApplied;
+          if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames ||
+            started[id] !== state.framesApplied) complete = false;
         }
         if (complete) return app;
         previous = state.uiPieces ?? {};
