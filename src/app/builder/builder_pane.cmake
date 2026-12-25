@@ -47,6 +47,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_transforms.cpp
     ${_pane_dir}/builder_drop.cpp
     ${_pane_dir}/builder_properties.cpp
+    ${_pane_dir}/node_editor_selection.cpp
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
     ${_pane_dir}/builder_graph.cpp
@@ -110,6 +111,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_transforms.cpp
         ${_pane_dir}/tests/test_builder_drop.cpp
         ${_pane_dir}/tests/test_builder_properties.cpp
+        ${_pane_dir}/tests/test_node_editor_selection.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)
