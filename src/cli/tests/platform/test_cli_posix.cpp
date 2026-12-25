@@ -296,13 +296,31 @@ TEST_CASE("cli: caliper serve runs as a process without a token file, and its pr
         std::string why;
         REQUIRE(client.c.connect(hub.find("stream_url")->as_string() + link.substr(link.find('?')), &why));
         REQUIRE(client.until([&] { return client.open; }));
-        hello.capabilities = {CALIPER_NET_CAP_CONTROLS};
+        hello.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERPRETATION};
         client.send(hello);
     };
     const auto reply = [](HubClient& client, uint32_t id) -> const wire::ControlReply* {
         for (const auto& m : client.got)
             if (auto* r = std::get_if<wire::ControlReply>(&m); r && r->request_id == id) return r;
         return nullptr;
+    };
+    // Waits until the script has `count` controls, answers the last one with `result` and returns it.
+    const auto answer = [](HubClient& client, size_t count, const caliper_net::Json& result) {
+        std::vector<wire::Control> controls;
+        REQUIRE(client.until([&] {
+            controls.clear();
+            for (const auto& m : client.got)
+                if (auto* c = std::get_if<wire::Control>(&m)) controls.push_back(*c);
+            return controls.size() >= count;
+        }));
+        REQUIRE(controls.size() == count);
+        wire::ControlReply done;
+        done.request_id = controls.back().request_id;
+        done.op = controls.back().op;
+        done.status = CALIPER_NET_STATUS_OK;
+        done.result = result;
+        client.send(done);
+        return controls.back();
     };
     wire::Hello script, viewer;
     script.role = CALIPER_NET_ROLE_PRODUCER;
@@ -332,6 +350,31 @@ TEST_CASE("cli: caliper serve runs as a process without a token file, and its pr
         CHECK(reply(watcher, id)->status == CALIPER_NET_STATUS_ERROR);
         CHECK(reply(watcher, id)->error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
     }
+    // The interpretation requests stay allowed, as on a hub without --allow-control. The script gets these four only.
+    size_t received = 0;
+    for (const std::string request : {R"({"version":1,"method":"feature.show","params":{"layer":0,"feature":2}})",
+                                      R"({"version":1,"method":"trace.read","params":{}})",
+                                      R"({"version":1,"method":"trace.status","params":{}})",
+                                      R"({"version":1,"method":"run.eval","params":{"shape":[1],"data_b64":["AACAPw=="]}})"}) {
+        CAPTURE(request);
+        wire::Control c;
+        c.request_id = ++id;
+        c.op = CALIPER_NET_OP_INTERPRET;
+        REQUIRE(caliper_net::Json::parse(request.data(), request.size(), &c.interpretation, &error));
+        watcher.send(c);
+        // The hub answers this pause itself, thus a refusal of the request arrives before that answer.
+        wire::Control pause;
+        pause.request_id = ++id;
+        pause.op = CALIPER_NET_OP_PAUSE;
+        watcher.send(pause);
+        REQUIRE(watcher.until([&] { return reply(watcher, id) != nullptr; }));
+        REQUIRE(reply(watcher, c.request_id) == nullptr);
+        caliper_net::Json result = caliper_net::Json::object();
+        result.set("seen", 1);
+        CHECK(answer(producer, ++received, result).interpretation.dump() == c.interpretation.dump());
+        REQUIRE(watcher.until([&] { return reply(watcher, c.request_id) != nullptr; }));
+        CHECK(reply(watcher, c.request_id)->status == CALIPER_NET_STATUS_OK);
+    }
     // It opens no session either.
     HubClient refused;
     join(refused, printed, script);
@@ -340,20 +383,14 @@ TEST_CASE("cli: caliper serve runs as a process without a token file, and its pr
     CHECK(refused.find<wire::Error>()->code == CALIPER_NET_ERR_UNSUPPORTED);
     CHECK(refused.code == CALIPER_NET_CLOSE_ROLE_REFUSED);
 
-    // The token of the hub file controls the script. This control is the first one that the script gets.
-    CHECK(owner.find<wire::Welcome>()->control == true);
+    // The token of the hub file controls the script.
+    REQUIRE(owner.find<wire::Welcome>()->control == true);
     wire::Control step;
     step.request_id = 1;
     step.op = CALIPER_NET_OP_STEP;
     step.count = 3;
     owner.send(step);
-    REQUIRE(producer.until([&] { return producer.find<wire::Control>() != nullptr; }));
-    CHECK(producer.find<wire::Control>()->count == 3u);
-    wire::ControlReply done;
-    done.request_id = producer.find<wire::Control>()->request_id;
-    done.op = CALIPER_NET_OP_STEP;
-    done.status = CALIPER_NET_STATUS_OK;
-    producer.send(done);
+    CHECK(answer(producer, ++received, {}).count == 3u);
     REQUIRE(owner.until([&] { return reply(owner, 1) != nullptr; }));
     CHECK(reply(owner, 1)->status == CALIPER_NET_STATUS_OK);
 
