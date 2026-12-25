@@ -15,8 +15,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 // Each row names its original PNG. A subset of the suite cannot use the
 // sequential file numbers that match_reference::picture assigns at run time.
-inline Bytes reference(const std::string& file, int size) {
-    const auto path = std::filesystem::path(match_reference::root()) / CALIPER_MATCH_SUITE / file;
+inline Bytes reference(const std::string& suite, const std::string& file, int size) {
+    const auto path = std::filesystem::path(match_reference::root()) / suite / file;
     int width = 0, height = 0, channels = 0;
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image(
         stbi_load(path.string().c_str(), &width, &height, &channels, 4), stbi_image_free);
@@ -33,13 +33,19 @@ inline int channel_gap(const Bytes& actual, std::size_t i, const Bytes& expected
     return gap;
 }
 
-// As in gfx_scene_view.cpp, compare the same pixel inside one shape. At
-// edges the original renderer can round a silhouette to an adjacent pixel.
-// tests/support/match_references/README.md identifies the source images.
-inline void compare(const std::string& file, int size, const Bytes& pixels,
-                    const std::vector<std::uint64_t>& ids, int interior_gap) {
+// The match suites distinguish a shape boundary from the interior of
+// one item. A flat mesh also has color boundaries within one item. The
+// surface check includes adjacent cells when all neighbors cover the grid.
+enum class Rule { scene, item, flat_mesh, surface, exact };
+
+inline void compare(const std::string& suite, const std::string& file, int size, const Bytes& pixels,
+                    const std::vector<std::uint64_t>& ids, Rule rule, int interior_gap = 0) {
     CAPTURE(file);
-    const Bytes expected = reference(file, size);
+    const Bytes expected = reference(suite, file, size);
+    if (rule == Rule::exact) {
+        CHECK(pixels == expected);
+        return;
+    }
     REQUIRE(pixels.size() == expected.size());
     REQUIRE(ids.size() == std::size_t(size) * size);
     std::size_t failed = 0;
@@ -48,15 +54,21 @@ inline void compare(const std::string& file, int size, const Bytes& pixels,
             const auto i = std::size_t(y) * size + x;
             const int gap = channel_gap(pixels, i, expected, i);
             if (gap == 0) continue;
-            bool interior = ids[i] != 0;
+            bool interior = rule != Rule::scene || ids[i] != 0;
+            bool covered = true;
             int best = gap;
             for (int row = std::max(0, y - 1); row <= std::min(size - 1, y + 1); ++row) {
                 for (int col = std::max(0, x - 1); col <= std::min(size - 1, x + 1); ++col) {
                     const auto j = std::size_t(row) * size + col;
                     interior &= ids[j] == ids[i];
+                    covered &= ids[j] != 0;
+                    if (rule == Rule::flat_mesh) interior &= channel_gap(expected, i, expected, j) == 0;
                     best = std::min(best, channel_gap(pixels, i, expected, j));
                 }
             }
+            // The edge rule of match_rig.h permits one level at a
+            // neighboring pixel of the original renderer's silhouette.
+            if (rule == Rule::surface && covered) interior = true;
             if (interior ? gap > interior_gap : best > 1) {
                 if (failed == 0) MESSAGE("First difference at (", x, ", ", y, "), gap ", gap, ", nearest ", best);
                 ++failed;

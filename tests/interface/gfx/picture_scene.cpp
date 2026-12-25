@@ -24,7 +24,8 @@ void check_picture(gfx::Backend& backend, SceneView& view, const char* file, int
     REQUIRE(backend.wait(backend.last_use(target)));
     REQUIRE(backend.take_readback(read, &ids));
     REQUIRE(ids.size() == std::size_t(size) * size * 8);
-    picture_test::compare(file, size, color, scene_parity::pair_ids(ids, ids.size() / 8), interior_gap);
+    picture_test::compare("scene_view", file, size, color, scene_parity::pair_ids(ids, ids.size() / 8),
+                          picture_test::Rule::scene, interior_gap);
 }
 
 void scenes(gfx::Backend& backend, const gfx::ProgramDesc* programs) {

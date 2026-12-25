@@ -13,3 +13,7 @@ function(caliper_picture_test suite)
 endfunction()
 
 caliper_picture_test(scene_view tests/interface/gfx/picture_scene.cpp ${CALIPER_SCENE_VIEW_SOURCES})
+
+caliper_picture_test(library tests/interface/gfx/picture_pieces.cpp)
+target_compile_definitions(caliper_library_pictures PRIVATE
+    CALIPER_PICTURE_INPUTS="${PROJECT_SOURCE_DIR}/tests/support/fixtures/pictures")
