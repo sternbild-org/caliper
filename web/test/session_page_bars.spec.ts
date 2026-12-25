@@ -80,6 +80,8 @@ test.describe('Page Bars', () => {
     expect(bars['tab:' + instrument].y).toBeLessThan(bars['tab:' + instrument].h);
     await page.screenshot({ path: shotPath(info, 'bars-person') });
 
+    // The software renderer can leave a second page without an adapter while the first page draws, thus one page is open.
+    await page.close();
     const pinned = await context.newPage();
     await mockApp(pinned, { snapshots: { [instrument]: snapshot(instrument, blueprint, { frame: running }) }, requests: [] });
     await openBlueprint(pinned, instrument);
