@@ -1,3 +1,12 @@
+# Keep the download helper in the executable for both the CLI and the app.
+set(_download_script "${CMAKE_SOURCE_DIR}/src/cli/demo_download.py")
+set(_download_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/demo_download.cpp")
+add_custom_command(OUTPUT "${_download_cpp}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${_download_cpp}" -DHEADERS=cli/demo_downloads.h -DNAMESPACE=caliper_host
+            "-DTEXTS=kDemoDownloadCode=${_download_script}" -P "${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake"
+    DEPENDS "${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake" "${_download_script}"
+    VERBATIM)
+
 # Managed Python runtime discovery, optional feature catalog, and Demo Manager
 # (src/cli/cli_setup.h, src/cli/cli_demo.h), shared by `caliper setup`,
 # `caliper demo`, the unit tests, and the app settings surface.
@@ -7,6 +16,8 @@ add_library(caliper_cli_setup STATIC
     src/cli/demo_receipt.cpp
     src/cli/demo_checkout.cpp
     src/cli/demo_environment.cpp
+    src/cli/demo_downloads.cpp
+    "${_download_cpp}"
     src/cli/platform/tools.cpp
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
@@ -66,6 +77,7 @@ if(BUILD_TESTS)
         src/cli/tests/test_demo_receipt.cpp
         src/cli/tests/test_demo_checkout.cpp
         src/cli/tests/test_demo_environment.cpp
+        src/cli/tests/test_demo_downloads.cpp
         LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
     target_include_directories(caliper_cli_tests PRIVATE tests)
     if(TARGET caliper_builder_mcp)
