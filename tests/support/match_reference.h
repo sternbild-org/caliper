@@ -1,5 +1,5 @@
 #pragma once
-// The match tests compare library pieces with saved images from the removed renderer.
+// The match tests compare library pieces with saved images from the base or a device profile.
 // PNG channels preserve RGBA8 colors or the bits of Depth32Float values.
 // Each suite runs as a whole because image numbers follow its fixture order.
 // The adjacent metadata stores camera matrices and picks from the same original draw.
@@ -76,14 +76,10 @@ inline const char* profile(const char* adapter, const std::string& build) {
     return "";
 }
 
-inline std::vector<std::uint8_t> picture(const char* kind, std::uint32_t width, std::uint32_t height,
-                                         const std::vector<std::uint8_t>* drawn, const char* adapter = "") {
-    REQUIRE_MESSAGE(drawn == nullptr, "reference images are read-only");
-    const std::string name = next_name(kind);
-    names()[kind] = name;
+inline std::vector<std::uint8_t> load_picture(const std::string& name, std::uint32_t width, std::uint32_t height,
+                                              const char* selected) {
     std::filesystem::path file = std::filesystem::path(root()) / name;
     // Select the captured environment before decoding pixels. Unlisted cases retain their base image.
-    const char* selected = profile(adapter, os_build());
     if (*selected) {
         const auto directory = std::filesystem::path(root()) / "profiles" / selected;
         std::ifstream manifest(directory / "provenance.json");
@@ -104,6 +100,14 @@ inline std::vector<std::uint8_t> picture(const char* kind, std::uint32_t width, 
     std::vector<std::uint8_t> out(px, px + std::size_t(w) * h * 4);
     stbi_image_free(px);
     return out;
+}
+
+inline std::vector<std::uint8_t> picture(const char* kind, std::uint32_t width, std::uint32_t height,
+                                         const std::vector<std::uint8_t>* drawn, const char* adapter = "") {
+    REQUIRE_MESSAGE(drawn == nullptr, "reference images are read-only");
+    const std::string name = next_name(kind);
+    names()[kind] = name;
+    return load_picture(name, width, height, profile(adapter, os_build()));
 }
 
 }  // namespace match_reference

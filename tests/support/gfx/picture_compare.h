@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,17 +12,10 @@ namespace picture_test {
 
 using Bytes = std::vector<std::uint8_t>;
 
-// Each row names its original PNG. A subset of the suite cannot use the
-// sequential file numbers that match_reference::picture assigns at run time.
-inline Bytes reference(const std::string& suite, const std::string& file, int size) {
-    const auto path = std::filesystem::path(match_reference::root()) / suite / file;
-    int width = 0, height = 0, channels = 0;
-    std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image(
-        stbi_load(path.string().c_str(), &width, &height, &channels, 4), stbi_image_free);
-    REQUIRE_MESSAGE(image, path.string());
-    REQUIRE(width == size);
-    REQUIRE(height == size);
-    return {image.get(), image.get() + std::size_t(size) * size * 4};
+// A replay names the original PNG explicitly. The match suites assign
+// sequential numbers to each kind of picture in fixture order.
+inline Bytes reference(const char* profile, const std::string& suite, const std::string& file, int size) {
+    return match_reference::load_picture(suite + "/" + file, size, size, profile);
 }
 
 inline int channel_gap(const Bytes& actual, std::size_t i, const Bytes& expected, std::size_t j) {
@@ -38,10 +30,10 @@ inline int channel_gap(const Bytes& actual, std::size_t i, const Bytes& expected
 // surface check includes adjacent cells when all neighbors cover the grid.
 enum class Rule { scene, item, flat_mesh, surface, exact };
 
-inline void compare(const std::string& suite, const std::string& file, int size, const Bytes& pixels,
-                    const std::vector<std::uint64_t>& ids, Rule rule, int interior_gap = 0) {
+inline void compare(const char* profile, const std::string& suite, const std::string& file, int size,
+                    const Bytes& pixels, const std::vector<std::uint64_t>& ids, Rule rule, int interior_gap = 0) {
     CAPTURE(file);
-    const Bytes expected = reference(suite, file, size);
+    const Bytes expected = reference(profile, suite, file, size);
     if (rule == Rule::exact) {
         CHECK(pixels == expected);
         return;

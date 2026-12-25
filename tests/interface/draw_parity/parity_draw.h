@@ -192,7 +192,7 @@ struct Target {
     caliper_draw::HostTarget host;
     bool ok = false;
 
-    Target(caliper_gfx::Backend& backend, std::uint32_t size) : g(backend) {
+    Target(caliper_gfx::Backend& backend, std::uint32_t size, bool read_depth = false) : g(backend) {
         caliper_gfx::TextureDesc d;
         d.width = size;
         d.height = size;
@@ -206,6 +206,7 @@ struct Target {
         host.id = g.create_texture(d);
         d.format = caliper_gfx::Format::Depth32Float;
         d.usage = caliper_gfx::kRenderTarget;
+        if (read_depth) d.usage |= caliper_gfx::kCopySrcTex;
         d.label = "parity depth";
         host.depth = g.create_texture(d);
         host.width = size;

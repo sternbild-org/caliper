@@ -2,7 +2,7 @@
 // suite on Metal (tests/interface/gfx/gfx_scene_view.cpp) and the browser module's self-test on WebGPU
 // (web/wasm/src/scene_selftest.cpp). A row encodes each message of its fixture with the C++ codec,
 // decodes it again and applies it to a scene view, as a source hands decoded messages over, draws
-// the view at 256 x 256. The caller reads the target for comparison. It needs no test framework.
+// the view at 256 x 256 by default. The caller reads the target for comparison. It needs no test framework.
 #pragma once
 
 #include "runtime/live/live_scene.h"
@@ -26,7 +26,8 @@ struct Row {
 
     // Applies the fixture to the view and draws it. False with `error` when a message did not encode,
     // decode or apply, or the view did not draw.
-    bool draw(caliper_live_views::SceneView& view) {
+    bool draw(caliper_live_views::SceneView& view, uint32_t size = primitive_fixtures::kSize,
+              uint32_t clear = primitive_fixtures::kClear) {
         view.describe(fixture.info);
         for (const wire::Message& m : fixture.messages) {
             auto bytes = std::make_shared<std::vector<uint8_t>>();
@@ -56,8 +57,7 @@ struct Row {
             if (!view.look_through(fixture.look_through, &why)) return fail("look through: " + why);
         }
         std::string why;
-        if (!view.render(primitive_fixtures::kSize, primitive_fixtures::kSize, 1.0f, primitive_fixtures::kClear, &why))
-            return fail("render: " + why);
+        if (!view.render(size, size, 1.0f, clear, &why)) return fail("render: " + why);
         return true;
     }
 
