@@ -68,6 +68,10 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 | Caliper Py | `sdk/python/` | `sdk/python/caliper/` and the native sources in `sdk/python/src/` | `_native`, `_live`, `_netio`, `_producer` |
 | Caliper JS | `sdk/js/` | `sdk/js/index.ts` and the custom elements | Browser bundles |
 
+### Builder Pane
+
+In `src/app/builder/`, `builder_port.h` defines how the pane reads the document and submits commands.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.

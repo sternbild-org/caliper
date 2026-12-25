@@ -5,6 +5,7 @@
 // and the keys turned into the pane's gestures.
 #include "app/pages/page_capture.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/builder_port.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
 

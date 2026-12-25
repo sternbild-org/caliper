@@ -29,8 +29,6 @@ using blueprint::Primitive;
 
 // ---- ports ------------------------------------------------------------------------------
 
-uint64_t BuilderPort::version() const { return ++calls_; }
-
 SessionBuilderPort::SessionBuilderPort(cb::Session& session, std::function<bool()> busy,
                                        std::function<uint64_t()> version)
     : session_(session), busy_(std::move(busy)), version_(std::move(version)) {}
