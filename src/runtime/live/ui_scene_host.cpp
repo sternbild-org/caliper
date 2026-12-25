@@ -10,11 +10,11 @@
 #include "runtime/live/camera_input.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/live_views_scene.h"
+#include "runtime/live/scene_digest.h"
 #include "runtime/live/scene_overlays.h"
 #include "runtime/live/scene_source_columns.h"
 #include "protocol/net/wire.h"
 #include "runtime/scene/camera.h"
-#include "runtime/scene/path.h"
 #include "runtime/scene/pick.h"
 #include "runtime/scene/scene_palette.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -61,51 +61,11 @@ constexpr std::size_t kMaxCachedSourceTextures = 2048;
 // Source texture residency uses the existing 64 MiB UI memory guard.
 constexpr std::size_t kSourceTextureCacheBytes = 67108864;
 
-std::uint32_t float_bits(float v) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &v, sizeof(bits));
-    return bits;
-}
-
 std::uint8_t to_u8_channel(double v, bool is_float_dtype) {
     if (!std::isfinite(v))
         return 0u;
     const double scaled = is_float_dtype ? (v * 255.0) : v;
     return static_cast<std::uint8_t>(std::clamp(std::lround(scaled), 0l, 255l));
-}
-
-std::uint64_t fnv1a_init() {
-    return 14695981039346656037ull;
-}
-
-void fnv1a_mix_bytes(std::uint64_t& h, const void* data, std::size_t n) {
-    const auto* p = static_cast<const std::uint8_t*>(data);
-    for (std::size_t i = 0; i < n; ++i) {
-        h ^= static_cast<std::uint64_t>(p[i]);
-        h *= 1099511628211ull;
-    }
-}
-
-template <class T>
-void fnv1a_mix(std::uint64_t& h, const T& v) {
-    fnv1a_mix_bytes(h, &v, sizeof(T));
-}
-
-std::string hex_u64(std::uint64_t v) {
-    char buf[17];
-    std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(v));
-    return std::string(buf);
-}
-
-// SceneTree entity paths forbid leading '/' and restrict segments to [A-Za-z0-9_.-]{1,63}.
-std::string luau_part_entity_path(std::string_view part_id) {
-    std::string candidate = "luau/";
-    candidate.append(part_id.data(), part_id.size());
-    if (part_id.find('/') == std::string_view::npos && caliper_scene::valid_path(candidate))
-        return candidate;
-    std::uint64_t h = fnv1a_init();
-    fnv1a_mix_bytes(h, part_id.data(), part_id.size());
-    return "luau/id_" + hex_u64(h);
 }
 
 caliper_net::Json unpack_color_json(std::uint32_t c) {
