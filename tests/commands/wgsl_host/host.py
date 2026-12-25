@@ -69,10 +69,10 @@ def check_tokens(name, body):
         raise ValueError(f"{name} accesses raw local storage")
 
 
-def translate(library):
+def translate(library, sources=None):
     subprocess.run([CXX, "-std=c++17", "-I", CRATE / "include", TESTS / "translate.cpp",
                     library, "-ldl", "-pthread", "-o", "translate"], check=True)
-    for name, source in programs():
+    for name, source in programs() if sources is None else sources:
         output = subprocess.check_output(["./translate", name], input=source, text=True)
         if not output.strip():
             raise ValueError(f"{name} has no compute entry")
