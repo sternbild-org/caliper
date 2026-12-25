@@ -210,7 +210,7 @@ status = "active"
 copies = [
     { file = "src/core/session/resolve.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
-    { file = "src/app/builder/builder_pane_draw.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
+    { file = "src/app/builder/builder_palette.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
 ]
 
 [prefixes.mcp]
