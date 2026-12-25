@@ -5,6 +5,7 @@
 
 #include <core/commands/journal.h>
 #include <doctest/doctest.h>
+#include "../../../../tests/support/api_start.h"
 #include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/scripted_app.h"
 
@@ -56,7 +57,7 @@ bool run_widget(const std::string& root, const std::string& script, bool termina
     const auto turns = root + "/script.json";
     std::ofstream(turns) << json{{"steps", linear_steps()}, {"record", root + "/requests.jsonl"}, {"backoff_scale", 0}}.dump();
     Proc app;
-    REQUIRE(app.start(exe, {"--hidden", "--api", "--api-port", "0", "--workspace", ws},
+    REQUIRE(app.start(exe, caliper_test::with_api(root, {"--hidden", "--workspace", ws}),
                       {"CALIPER_DATA_DIR=" + root + "/data", "CALIPER_USER_INSTRUMENTS_DIR=" + root + "/apps",
                        "CALIPER_AUTOLAUNCH=local.run42-dashboard", "CALIPER_AGENT_OFFLINE=1",
                        "CALIPER_AGENT_PYTHON=" CALIPER_BUILDER_TEST_PYTHON, "CALIPER_AGENT_TEST_SCRIPT=" + turns,

@@ -155,6 +155,14 @@ bool Session::Impl::is_python(const Loader& l) {
 // (design/hosted-runs.md, Review Card).
 bool Session::Impl::starts_run(const std::string& name) { return name == "run.start" || name == "run.fork"; }
 
+// The library file whose native code an app.launch starts now, as the app
+// answers it (SessionHost::started_library()). None for each other command.
+std::optional<std::string> Session::Impl::started_library(const CommandInvocation& inv) const {
+    if (inv.name != "app.launch") return std::nullopt;
+    const auto h = current_host();
+    return h ? h->started_library(str_arg(inv.args, "id")) : std::nullopt;
+}
+
 // Whether an invocation runs a Python loader's script: loader.run of one,
 // or loader.create or loader.update of one with run set.
 bool Session::Impl::runs_python(const CommandInvocation& inv) {
@@ -205,6 +213,12 @@ AgentMode Session::Impl::mode_of(AgentPrincipal who) const {
     if (who == AgentPrincipal::chat) return perms.chat;
     if (who == AgentPrincipal::mcp) return perms.mcp;
     return AgentMode::ask;
+}
+
+std::tuple<AgentMode, AgentMode, std::vector<AgentRule>, std::set<std::string>, std::set<std::string>>
+Session::Impl::permissions_in_force() const {
+    std::lock_guard<std::mutex> lock(perm_mutex);
+    return {perms.chat, perms.mcp, perms.rules, chat_session_rules, mcp_session_rules};
 }
 
 Session::Impl::FileStamp Session::Impl::file_stamp() const {
@@ -406,10 +420,12 @@ ApprovalDecision Session::Impl::policy(const CommandDescriptor& d, const Command
     const std::string key = invocation_key(inv);
     PermissionContext c;
     // A data-loss card (bound to content) asks in every mode. A start or
-    // a fork of a managed run runs Python code, as a Python loader does:
-    // no rule covers it, and only its card or Allow all lets it run.
+    // a fork of a managed run, a Python loader and the launch of an
+    // instrument library start code on the computer: no rule covers them,
+    // and only their card or Allow all lets them run.
     c.bound = base == ApprovalDecision::ask && is_bound(key);
-    c.python = base == ApprovalDecision::ask && (starts_run(inv.name) || python_pending(key));
+    c.runs_code = base == ApprovalDecision::ask &&
+                  (starts_run(inv.name) || inv.name == "app.launch" || python_pending(key));
     std::lock_guard<std::mutex> lock(perm_mutex);
     // The first governed command after an edit of the file on disk decides
     // by the new file.
@@ -418,8 +434,8 @@ ApprovalDecision Session::Impl::policy(const CommandDescriptor& d, const Command
     const std::string rule = permission_rule_key(inv);
     c.session_rule = (who == AgentPrincipal::chat ? chat_session_rules : mcp_session_rules).count(rule) > 0;
     const std::string agent = rule_agent(who);
-    // A rule that the file holds for a command that can run Python code
-    // never applies (rule_runs_code()), whatever the loader's reader is.
+    // A rule that the file holds for a command that can start code never
+    // applies (rule_runs_code()), whatever the loader's reader is.
     c.saved_rule = !agent.empty() && !rule_runs_code(rule) &&
                    std::find(perms.rules.begin(), perms.rules.end(), AgentRule{agent, rule}) != perms.rules.end();
     const PermissionVerdict v = decide_agent_permission(d, inv, base, c);
@@ -448,6 +464,11 @@ ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const Co
         if (runner_precheck(inv, model_runner.load(), workspace)) return ApprovalDecision::allow;
         return ApprovalDecision::ask;
     }
+    // The launch of an instrument library starts native code, thus it waits
+    // for a card as run.start does. The click of the person on an instrument
+    // is the person's own decision, so only an origin that is not the app's
+    // UI asks. A blueprint starts no code: its instrument.open asks.
+    if (!user_origin(inv.origin) && started_library(inv)) return ApprovalDecision::ask;
     if (!user_origin(inv.origin) && runs_python(inv)) {
         // Running a script runs the user's code, so every such invocation
         // asks, whatever the command's flags say.
@@ -563,7 +584,7 @@ bool Session::approval_offers_rules(const CommandInvocation& parked) const {
 bool Session::Impl::offers_rules(const CommandInvocation& parked) {
     const AgentPrincipal who = agent_principal(parked);
     // rule_command_allowed() refuses the commands whose card is bound to
-    // content and those that can run Python code (rule_runs_code()), the
+    // content and those that can start code (rule_runs_code()), the
     // loader commands included; the check of a Python loader at decision time
     // below stays as a second guard.
     if (who == AgentPrincipal::none || !rule_command_allowed(permission_rule_key(parked))) return false;
@@ -616,18 +637,18 @@ std::vector<AgentRule> Session::saved_agent_rules() const {
     return impl_->perms.rules;
 }
 
-bool Session::revoke_agent_rule(const AgentRule& rule) {
+Error Session::revoke_agent_rule(const AgentRule& rule) {
     impl_->queue->check_sequence();
     Impl& im = *impl_;
     std::lock_guard<std::mutex> lock(im.perm_mutex);
     const auto it = std::find(im.perms.rules.begin(), im.perms.rules.end(), rule);
-    if (it == im.perms.rules.end()) return false;
+    if (it == im.perms.rules.end())
+        return Error(caliper_codes::kPermissionsChanged, "The permissions no longer hold this rule.", rule.command);
     im.perms.rules.erase(it);
     im.pending_added.erase(std::remove(im.pending_added.begin(), im.pending_added.end(), rule), im.pending_added.end());
     if (std::find(im.pending_revoked.begin(), im.pending_revoked.end(), rule) == im.pending_revoked.end())
         im.pending_revoked.push_back(rule);
-    im.save_perms();
-    return true;
+    return im.save_perms();
 }
 
 std::vector<std::string> Session::permission_problems() const {

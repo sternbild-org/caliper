@@ -70,7 +70,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         server = caliper.serve(port=0, control=True)
         worker.start()
         log = cleanup.enter_context((tmp_path / "host.log").open("w"))
-        host_process = subprocess.Popen([host, server.stream_url, str(tmp_path / "workspace"), str(tmp_path / "api")],
+        host_process = subprocess.Popen([host, server._control_stream_url, str(tmp_path / "workspace"), str(tmp_path / "api")],
                                         stdout=subprocess.PIPE, stderr=log, text=True)
         cleanup.callback(stop_process, host_process)
 

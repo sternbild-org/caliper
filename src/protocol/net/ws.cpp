@@ -221,11 +221,11 @@ bool url_decode(const std::string& in, std::string* out) {
     return true;
 }
 
-std::string url_encode(const std::string& in) {
+std::string file_name_encode(const std::string& in) {
     static const char* hex = "0123456789ABCDEF";
     std::string out;
     for (unsigned char c : in) {
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+        if (std::islower(c) || std::isdigit(c) || c == '-' || c == '_' || c == '.' || c == '~') {
             out.push_back((char)c);
         } else {
             out.push_back('%');

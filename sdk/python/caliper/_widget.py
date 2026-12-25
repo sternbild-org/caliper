@@ -2,7 +2,7 @@
 
 The widget is an anywidget whose browser module is the packaged
 ``caliper-widget.js``. It draws from the stream socket directly: the ``src``
-trait is the ``ws://`` URL of the running server with the session token, and
+trait is the ``ws://`` URL of the running server with the watch token, and
 the browser opens that socket itself. Jupyter's message channel carries only
 the traits:
 
@@ -14,8 +14,9 @@ the traits:
 ``caliper.controls()`` is a second widget, the panel of the script's run
 controls, parameters and actions (wire protocol 3.1). Its browser module is
 the packaged ``caliper-controls-widget.js``, loaded when the first panel is
-made; its traits are ``src`` and ``height``, and everything else travels on
-the stream.
+made; its traits are ``src`` and ``height``. The kernel gives the panel the
+control token in a custom message (caliper._net_controls), and everything else
+travels on the stream.
 
 Needs the notebook extra: ``pip install 'caliper[notebook]'``.
 """
@@ -44,7 +45,7 @@ KINDS = ("series", "heatmap", "image", "points", "histogram", "scene")   # scene
 # caliper.serve() keeps its running server in the package attribute
 # ``caliper._server`` (None or absent while no server runs). The widget reads
 # the stream URL from that object, which has either
-#     stream_url: str          the ws:// stream URL with the session token, or
+#     stream_url: str          the ws:// stream URL with the watch token, or
 #     port: int, token: str    (the URL is then ws://127.0.0.1:<port>/v3/stream?token=<token>)
 # and may have ``closed: bool`` (a closed server counts as none).
 # ---------------------------------------------------------------------------
@@ -225,4 +226,7 @@ def controls(*, height: int = 160):
     except _assets.AssetMissing as e:
         warnings.warn(f"caliper.controls(): {e}", RuntimeWarning, stacklevel=3)
         esm = _CONTROLS_MISSING
-    return _controls_class(esm)(src=_stream_url(), height=int(height))
+    src = _stream_url()                              # starts the server when none runs
+    panel = _controls_class(esm)(src=src, height=int(height))
+    sys.modules[__package__]._server.producer.controls.add_panel(panel)
+    return panel

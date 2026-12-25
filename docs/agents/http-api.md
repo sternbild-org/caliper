@@ -2,13 +2,13 @@
 
 Caliper API is the HTTP interface to Caliper App. It lists instruments, launches an instrument, accepts data streams over the [Caliper Net](../reference/wire-protocol.md), and returns captures of the frame the app draws. It also runs command layer operations for blueprints, loaders, and sources with undo, journaling, and approvals, and it serves Caliper Web for blueprint-based instruments. The HTTP interface listens on `127.0.0.1` only, and tokens protect every request. It stays off unless the app starts with `--api` or the [side chat or Open in browser starts it](#app-startup).
 
-Frame capture works in Metal and Linux Vulkan app windows and in windowless mode, `caliper shot --api`. Command endpoints exist in the app, `caliper dev`, and `caliper shot` when built with `CALIPER_WITH_BUILDER`. A build without the builder answers 404 on them, and `caliper-mcp` reads that as an app without a command layer. The Windows build refuses `--api`, as [Caliper CLI](../reference/cli.md#windows-limits) describes.
+Frame capture works in Metal and Linux Vulkan app windows and in windowless mode, `caliper shot --api`. Command endpoints exist in the app, `caliper dev`, and `caliper shot` when built with `CALIPER_WITH_BUILDER`. A build without the builder answers 404 on them, and `caliper-mcp` reads that as an app without a command layer. That build also answers 404 on the [launch endpoint](#post-v0instrumentsidlaunch), because the launch is a command and that build shows no card. The Windows build refuses `--api`, as [Caliper CLI](../reference/cli.md#windows-limits) describes.
 
 | Method and Path | Function |
 |---|---|
 | `GET /v0/info` | Host version, Instrument ABI epoch, services, and Caliper SDK version |
 | `GET /v0/instruments` | Instruments that the app lists, matching `caliper list` |
-| `POST /v0/instruments/{id}/launch` | Opens that instrument page |
+| `POST /v0/instruments/{id}/launch` | Runs the command `app.launch` for that instrument |
 | `GET /v0/capture.png` | Frame that the app draws, as a PNG |
 | `GET /v3/stream` | WebSocket for the Caliper Net wire protocol, with the app as hub, at the protocol path |
 | `GET /v0/stream` | Same WebSocket under the HTTP interface prefix |
@@ -65,19 +65,20 @@ Without `--api-token-file`, the app makes a new session token for each run and p
 caliper --api --api-token-file api-token
 ```
 
-A relative `<file>` starts from the working folder of the command. The app reads the token at startup and never prints it. The start line names the file by its absolute path instead:
+A relative `<file>` starts from the working folder of the command. The app reads the token at startup and never prints it. With this option, no token goes to standard output. The first line names the file by its absolute path, and the second line names the connection file, which holds the link:
 
 ```text
 [api] Caliper API on http://127.0.0.1:7341/v0 with the session token from <file> (agents read <API file>, whose commands are reviewed)
+[api] Instruments in a browser: the link is blueprint_url in <API file>
 ```
 
-The option requires `--api`. If the file is missing, holds no valid token, or other users can read it, the app starts without the HTTP interface. It then writes the reason to standard error and to Activity, as for a busy port, and `caliper shot` exits with 1. The app still makes a new viewer token for the second line in each run.
+The option requires `--api`. If the file is missing, holds no valid token, or other users can read it, the app starts without the HTTP interface. It then writes the reason to standard error and to Activity, as for a busy port, and `caliper shot` exits with 1. The app still makes a new viewer token for `blueprint_url` in each run.
 
-Do not give the same file to `--api-token-file` and to `caliper serve --token-file`. `caliper serve` prints its token on its `viewers` line and writes it to `hub.json`, which producers read.
+Do not give the same file to `--api-token-file` and to `caliper serve --token-file`. `caliper serve` writes its token to `hub.json`, which producers read.
 
 ### App Startup
 
-Two features in the app start Caliper API when the app started without `--api`. The first is the [Side Chat](side-chat.md). The second is **Open in browser** on the blueprint page ([Builder Pane](../builder/builder-pane.md#browser-preview)), which opens a saved instrument in Caliper Web. In both cases, the HTTP interface follows `--api` rules on a free port, and no setting changes its address or port. The app reports startup in Activity and on standard error. On standard output, it prints the start line of `--api`. An HTTP interface started with `--api` stays untouched, and neither feature starts a second server or stops it.
+Two features in the app start Caliper API when the app started without `--api`. The first is the [Side Chat](side-chat.md). The second is **Open in browser** on the blueprint page ([Builder Pane](../builder/builder-pane.md#browser-preview)), which opens a saved instrument in Caliper Web. In both cases, the HTTP interface follows `--api` rules on a free port, and no setting changes its address or port. The app reports startup in Activity and on standard error. On standard output, it prints the address and the name of the connection file, and no token. An HTTP interface started with `--api` stays untouched, and neither feature starts a second server or stops it.
 
 **Side chat startup.** The side chat starts the HTTP interface on your first message. The chat agent does not read `api.json`. Each agent session receives its own connection file, `api-agent-<pid>-<n>.json` in the app-data folder, with mode 0600. Its token runs commands as origin `agent`, thus in Ask mode blueprint edits wait for your review. The app revokes that token and removes the file when the session ends. The Caliper AI sidecar receives its own connection file in the same way. When the chat agent ends, the side chat stops the HTTP interface it started and removes the connection file. If Open in browser issued a link from that instance, the HTTP interface stays active until the app quits.
 
@@ -112,7 +113,7 @@ Every request passes the same checks as the stream ([Upgrade Request](../referen
 
 A request sends its token in an `Authorization: Bearer <token>` header. A `GET` request may pass it as the query parameter `token` instead, which WebSocket clients and browser links use. A `POST` request accepts only the header, thus state-changing requests never place a token in the URL. The server compares the token in constant time against every active token. It refuses a missing, wrong, or revoked token with 401 and `WWW-Authenticate: Bearer`. On the stream it answers 403 as the wire protocol specifies, and the viewer token never opens the stream.
 
-The HTTP interface serves no arbitrary file named by a request. It serves the built-in blueprint page and the three fixed view files, and it runs no arbitrary code. Command layer operations edit blueprints, loaders, and sources as data. A command that deletes or overwrites saved data, or runs a Python loader, waits for approval in the app unless a [mode or a rule](#command-origin) permits it. You decide an approval in the app. A [browser session](#browser-session) token can call `approval.decide` for an eligible run start. The instrument page does not send that command. Every other token is refused `approval.decide`, and `run.fork` refuses every call.
+The HTTP interface serves no arbitrary file named by a request. It serves the built-in blueprint page and the three fixed view files, and it runs no arbitrary code. Command layer operations edit blueprints, loaders, and sources as data. A command that deletes or overwrites saved data waits for approval in the app unless a [mode or a rule](#command-origin) permits it. A command that starts code, such as a Python loader, a run or the library of an instrument, waits unless the mode of its agent is Allow all. You decide an approval in the app. A [browser session](#browser-session) token can call `approval.decide` for an eligible run start. The instrument page does not send that command. Every other token is refused `approval.decide`, and `run.fork` refuses every call.
 
 Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the headers in the [command request](#post-v0commandsname). No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
 
@@ -133,7 +134,7 @@ Every other route and command is refused with 403, and the stream refuses all th
 - The page unloads for good, a reload included, and sends `DELETE /v0/session`. A page that the browser keeps in its back-forward cache keeps the session.
 - The code of its link comes to `POST /v0/session` a second time within the code's 60 seconds. After that time, the code is only refused, thus an old link in a browser history ends no session.
 
-A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. A reloaded page shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
+A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. After a reload, the address of the page holds no token. The page then shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
 
 The browser session token runs the commands that match what the app's own UI writes or reads. [Command Callers](../reference/mcp-commands.md#command-callers) lists them from the command table.
 
@@ -154,8 +155,8 @@ The origin of a command decides what the app reviews. The server derives origin 
 
 | Token | Location | Origin | Review | Stream Access |
 |---|---|---|---|---|
-| Your session token | Start line, or your [token file](#token-file) | `api` | None for blueprint edits. A run start, a run of a Python loader and a command that deletes or overwrites saved data answer `command.needs_approval` at once | Watches, streams runs in, and controls runs when allowed |
-| Token in `api.json` | `api.json` | `mcp` | In Ask mode, blueprint edits, changes to a run, runs of a Python loader and commands that delete or overwrite saved data need review | Watches only |
+| Your session token | Start line, or your [token file](#token-file) | `api` | None for blueprint edits. A run start, a run of a Python loader, the start of an instrument library and a command that deletes or overwrites saved data answer `command.needs_approval` at once | Watches, streams runs in, and controls runs when allowed |
+| Token in `api.json` | `api.json` | `mcp` | In Ask mode, blueprint edits, changes to a run, commands that start code and commands that delete or overwrite saved data need review | Watches only |
 | Agent session token | `api-agent-<pid>-<n>.json` | `agent` | Same as `mcp` | Watches only |
 | Viewer token | Blueprint page link | `viewer` | Reads only | Refused |
 | Browser session token | Memory of the browser page | `ui` | None, as for the app's own UI. A run start waits for a card, and `run.fork` refuses | Refused |
@@ -169,7 +170,7 @@ The HTTP interface ignores `X-Caliper-Origin` for every token except the viewer 
 - Read only permits reads, dry runs of blueprint edits, preview edits and withdrawal of your own approval request. Other changes return `command.denied` with an explanation.
 - Allow all: commands that would wait for an approval card run at once. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The app saves the mode until you choose another.
 
-Modes do not govern Caliper AI in its widget role, your session token, or the viewer token. No endpoint and no command sets a mode or rule, and no command that is open to agents reads one. No saved rule lets a Python loader run.
+Modes do not govern Caliper AI in its widget role, your session token, or the viewer token. No endpoint and no command sets a mode or rule, and no command that is open to agents reads one. No saved rule lets a Python loader, a managed run or the library of an instrument start. No mode and no rule enables `run.fork`, because Caliper [cannot fork a run](managed-runs.md#fork).
 
 ## Endpoints
 
@@ -195,7 +196,24 @@ Returns what `caliper list` prints for discovered instruments in the same order:
 
 ### `POST /v0/instruments/{id}/launch`
 
-Opens the page for the instrument with that manifest id, matching a click on its landing screen row. The app tears down any open instrument first while keeping an attached live session intact. If the new instrument fails to launch, the app stays on the landing screen and reports the reason in Activity.
+Opens the page for the instrument with that manifest ID. The route runs the command `app.launch` from the origin of the token, and it has no rule of its own. The journal records the launch without a document undo step. The `app` event reports the page after the frame applies the change. If no workspace is open, the app opens the default workspace first.
+
+The library of an instrument is native code that runs with your rights on this computer. As a result, a launch that starts a library waits for your card in the modes Ask and Accept edits. No rule of a session and no saved rule removes this card. The mode Allow all runs the launch without a card. The mode Read only refuses it with `command.denied`. A launch from the origin `api` or from Caliper AI in its widget role also waits for your card.
+
+The card names the instrument and the library file. Your approval holds for that file as it is at that time. If the file changes before you decide, the launch needs a new card. A launch of the instrument that the page already shows starts no code and needs no card.
+
+`caliper shot` has no window, thus nobody can decide a card there. Name the first instrument with `--launch`. To let a client of `api.json` launch another library there, set the mode Allow all for `mcp` in the [permissions file](side-chat.md#permissions-file).
+
+A launch that waits returns HTTP `409` at once with the approval ID:
+
+```json
+{"approval":"ap-3","code":"command.needs_approval","error":"app.launch needs the person's approval. Read the approval event with events.wait for the decision."}
+```
+
+Follow the decision with `events.wait`, and read the response with `approval.result`, as for [each other command](#post-v0commandsname).
+
+The app releases the previous instrument first and keeps the run attached.
+If the launch fails, the app stays on the start screen and reports the reason in Activity.
 
 For an [instrument written as a blueprint](../instruments/manifest.md#blueprint-based-instruments), the page is the blueprint page ([Caliper CLI](../reference/cli.md)). The response arrives after blueprint validation, and the page opens a frame or two later via `instrument.open` from the token origin. If the open blueprint has unsaved changes, a launch from `mcp` or `agent` waits on an approval card in the app. That response returns at once with `status` `PENDING_APPROVAL` instead of `ACTIVE` and a `note` that explains the wait. A denial leaves the open blueprint unchanged.
 
@@ -209,14 +227,14 @@ The app can check for unsaved changes while a command job runs. On macOS, a libr
 {"already_open":false,"id":"com.example.my-viewer","status":"ACTIVE","version":"0.1.0"}
 ```
 
-If a library launch returns HTTP `409` with `{"error":"The previous instrument process is still closing."}`, wait for cleanup and retry. The app keeps the current page open for this response.
+If a library launch returns HTTP `409` with the error `The previous instrument process is still closing.`, wait for cleanup and retry. The app keeps the current page open for this response.
 
 | Status | Condition |
 |---|---|
 | 200 | The app accepted the launch. `ACTIVE` means the page is open. On macOS, `PENDING` means the library host has not supplied its first complete frame. `already_open` is true when the page was already open. |
 | 400 | The id is not 1 to 128 characters of lowercase `a-z`, `0-9`, and `-` in non-empty dot-separated segments. |
 | 404 | No folder in the search order holds an instrument with that id (`app.instrument_not_found`). |
-| 409 | The previous process is still closing. Other launch refusals include the `caliper list` status and reason. Launch failures include the loader reason. |
+| 409 | The launch waits for your card (`command.needs_approval`), or the mode Read only refuses it (`command.denied`). The previous process is still closing. Other launch refusals include the `caliper list` status and reason. Launch failures include the loader reason. The field `code` gives the code of the command. |
 
 ### `GET /v0/capture.png`
 
@@ -368,6 +386,8 @@ A code that is used, older than 60 seconds or replaced by a newer link answers 4
 
 Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
 
+A request with a missing, wrong, used or expired token gets the same page with the status 401. The page is a file of the build and holds no data of the app. The app refuses its reads too, and the page shows Access refused.
+
 The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot` and uses a local mirror of the session. On a viewer link, a pick and a control value stay in the page. In a browser session, the controls of the instrument send their commands to the app session. The page has no control that changes the layout. The [Page Snapshot](#page-snapshot) section describes the response.
 
 The app serves three module files beside the page. Their requests use the viewer token or the browser session asset token in the query. Your session token can also read them.
@@ -481,7 +501,7 @@ The [nginx HTTP core documentation](https://nginx.org/en/docs/http/ngx_http_core
 
 ## Errors
 
-The HTTP interface answers errors with a JSON object `{"error": "<what went wrong>"}`.
+The HTTP interface answers errors with a JSON object `{"error": "<what went wrong>"}`. A refused launch also gives the `code` of the command, and `approval` while the launch waits for your card. Only a refused token for `GET /v0/blueprint` gets the [page](#get-v0blueprint) instead.
 
 | Status | Condition |
 |---|---|
@@ -491,7 +511,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 | 404 | Unknown endpoint or instrument (`app.instrument_not_found`), or a command endpoint in an app without a command layer. |
 | 405 | Endpoint expects another method, named in `Allow`. |
 | 408 | The complete request head or the command body read exceeded its limit. |
-| 409 | The instrument cannot launch, or the workspace changed before command dispatch. |
+| 409 | The instrument cannot launch, the launch waits for your card, or the workspace changed before command dispatch. |
 | 411 | Command request lacked `Content-Length`. |
 | 413 | Non-command request carried a body, or command body exceeded 1 MiB. |
 | 415 | Command body did not use `application/json`. |
@@ -502,7 +522,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 
 ## Worked Examples
 
-These calls use your session token in `CALIPER_API_TOKEN` and run without review. With a [token file](#token-file), read the token from that file, for example `export CALIPER_API_TOKEN="$(head -n 1 api-token)"`.
+These calls use your session token in `CALIPER_API_TOKEN`. The launch of a library waits for your card in the app. With a [token file](#token-file), read the token from that file, for example `export CALIPER_API_TOKEN="$(head -n 1 api-token)"`.
 
 ```sh
 export CALIPER_API_TOKEN=<the session token from the start line>

@@ -30,7 +30,7 @@ import caliper
 server = caliper.serve()
 ```
 
-The server binds to `127.0.0.1` on an available port (or a specific `port=`), generates a random session token, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. Pass `control=False` to serve views read-only. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
+The server binds to `127.0.0.1` on an available port (or a specific `port=`), makes two random tokens, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. This link gives the [right to watch](#rights-of-a-link). It prints nothing when [`CALIPER_RUN_LINK_FILE`](#rights-of-a-link) names a file for the link, or in a [managed run](../agents/managed-runs.md#logs-and-files). Pass `control=False` to refuse control to every viewer. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
 
 An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait. If a GPU program compiles at that time, the script ends after the compile, also after a second stop.
 
@@ -38,9 +38,24 @@ After a close, `server.stats()["last_close"]` gives the end of the last connecti
 
 The field `delivery` gives `sent` when the socket took all output through the close frame, and otherwise `lost`. The field `unsent_bytes` counts bytes left in the queue. [Owners and Ends](../development/owners-and-ends.md#connections) lists the causes, and [Close Codes](../reference/wire-protocol.md#close-codes) lists the codes.
 
+### Rights of a Link
+
+The token of a link decides what a viewer may do.
+
+- **Right to watch:** the printed link, `server.url`, `server.stream_url` and `server.token` give this right. The viewer receives the views and the state of the run, and it can select. Its run controls are disabled.
+- **Right to control:** the viewer can also pause the run, change parameters, run actions and install GPU programs. Caliper writes this link only into private files.
+
+Each viewer reads the script name, the view names and the parameters, thus do not put a link or token into a name or value.
+
+An agent can read the output of a script, thus no public name of the server gives the control token. Select the script in **Sessions** of Caliper App to control a run on this computer. The app reads the control link from the stream file. A page or a program of your own can read the same link from the key `stream_url` of that file. Keep this link out of each log and each shared file.
+
+To give the link a file of your own, set `CALIPER_RUN_LINK_FILE` to a path in an existing folder before you start the script. `caliper.serve()` then writes the link with the right to control into this file with mode `0600`, and it prints nothing. Use this form when the output of the script goes into a log.
+
+The file mode protects this link from other users of the computer. It does not protect the link from an agent that has its own file access and runs as you.
+
 ### Stream Listing
 
-The server writes one JSON file with mode `0600` in `streams/` under the [Caliper data directory](../reference/folders-and-environment.md). Only the owner can access this folder (mode `0700`). On Linux, the file name includes the session ID. Other platforms use `<pid>.json`. The server removes the file on close.
+The server writes one JSON file with mode `0600` in `streams/` under the [Caliper data directory](../reference/folders-and-environment.md). Its key `stream_url` holds the link with the right to control. Only the owner can access this folder (mode `0700`). On Linux, the file name includes the session ID. Other platforms use `<pid>.json`. The server removes the file on close.
 
 The **Sessions** list in Caliper App reads `streams/` and displays each active stream with state `stream`. Caliper Viewer (`caliper-viewer`) does not list stream files. The app accepts a stream file only when all four checks pass:
 
@@ -53,7 +68,7 @@ The app removes stale files when it lists streams. Linux readers skip version 1 
 
 ### Link Forms
 
-Attach to a stream from another data directory or a hub with the printed link. Caliper App and Caliper Viewer accept both forms, and `localhost` can replace `127.0.0.1`:
+Attach to a stream from another data directory or a hub with the printed link. The link of `caliper.serve()` then gives the right to watch. Caliper App and Caliper Viewer accept both forms, and `localhost` can replace `127.0.0.1`:
 
 - **Caliper Web link:** `http://127.0.0.1:<port>/?token=<token>`
 - **WebSocket stream link:** `ws://127.0.0.1:<port>/v3/stream?token=<token>`
@@ -63,19 +78,21 @@ When a hub holds multiple sessions, append `&session=<session id>` to select one
 ### Stream Attachment
 
 1. In Caliper App, click **Attach Session**, select a listed stream row, and press Enter. Or paste a link below the session list and click `Attach link`.
-2. To open Caliper App directly on a stream, pass `--url`:
+2. To open Caliper App directly on a stream, put the link into a private file and pass `--url -`. The app reads the link from standard input:
 
 ```sh
-caliper --url "ws://127.0.0.1:8765/v3/stream?token=$TOKEN"
+caliper --url - < "$LINK_FILE"
 ```
 
-3. To attach Caliper Viewer (`caliper-viewer`) or run a headless CI check, pass `--url`:
+3. To attach Caliper Viewer (`caliper-viewer`) or run a headless CI check, pass `--url -` in the same way:
 
 ```sh
-caliper-viewer --headless --url "ws://127.0.0.1:8765/v3/stream?token=$TOKEN" --exit-after 5 --stats
+caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
 
-On macOS, use a private pipe with `--url -` to keep the app's link out of process arguments. See [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment) for the command.
+The file of `CALIPER_RUN_LINK_FILE` is such a file. To type the link at a prompt instead, see [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment).
+
+Both programs also take the link as an argument, `--url <link>`. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
 
 The viewer subscribes to every view with its default data view. If the script stops or the connection drops, views keep their last rendered pixels and display a session-ended status.
 
@@ -98,7 +115,7 @@ In a private terminal on the Spark, start the producer with the desktop demo set
 )
 ```
 
-Keep the producer terminal open. Find the port in the private HTTP link after `or open`. On the Mac, replace both instances of `8765` with that port. Replace `ssh.example.invalid` with your SSH host. Keep the tunnel open.
+Keep the producer terminal open. The producer writes its private HTTP link, with the right to control, to `link.txt` in the run directory and prints no link. In a second private terminal on the Spark, show this file with `cat`, and find the port in the link. On the Mac, replace both instances of `8765` with that port. Replace `ssh.example.invalid` with your SSH host. Keep the tunnel open.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid
@@ -221,7 +238,8 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | The Event Log says refused, nothing listens | No server binds that port | Verify the port in the printed link |
 | The Event Log says refused, HTTP 403 | The token, host or origin failed a check | Check the current link and the allowed host and origin |
 | `caliper-viewer` exits with status 2 | Connection or session attach failed | Verify URL, token, and `&session=` value |
+| The run controls are disabled | The link gives the right to watch | Attach from **Sessions**, or use the link in the [stream file](#rights-of-a-link) |
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
 | `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |
 
-Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires the session token on WebSocket upgrades. Treat links carrying `--allow-control` tokens as private secrets. Any local client with that token can pause connected scripts, change registered parameters, and trigger registered actions.
+Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the link of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.

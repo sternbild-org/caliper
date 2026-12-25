@@ -1543,13 +1543,11 @@ bool BuilderPane::save_current() {
 
 // ---- files ------------------------------------------------------------------------------
 
-bool BuilderPane::drop_files(const std::vector<std::string>& paths, CommandOrigin origin) {
+bool BuilderPane::drop_files(const std::vector<std::string>& paths) {
     if (paths.empty()) return refuse(Error(caliper_codes::kBuilderNothing, "No files.", ""));
     if (import_) return refuse(Error(caliper_codes::kBuilderBusy, "An import is running.", ""));
-    json list = json::array();
-    for (const auto& p : paths) list.push_back(p);
-    CommandInvocation inv = invocation("data.import", {{"paths", list}, {"run", true}});
-    inv.origin = origin;
+    CommandInvocation inv = invocation("data.import", {{"paths", paths}, {"run", true}});
+    inv.origin = CommandOrigin::ui;  // The person chose the files in the window.
     inv.group = next_group();
     refused_.clear();
     record_sent(inv);

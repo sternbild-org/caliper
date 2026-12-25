@@ -791,6 +791,8 @@ TEST_CASE("loader: launch refuses a faulted host until child reap and service co
     previous.waiting_for_frame = false;
     previous.services_closed = false;
 
+    // The faulted instrument starts its library again, whatever the page shows.
+    for (bool on_page : {false, true}) CHECK(started_library(faulted, on_page) == faulted.dylib_path);
     int open_page_calls = 0;
     const auto open_page = [&] {
         ++open_page_calls;
@@ -861,6 +863,7 @@ TEST_CASE("loader: relaunch waits for service cleanup after a clean child exit")
     previous->exited = true;
     loader.poll_processes();
     CHECK(entry.status == InstrumentStatus::Closing);
+    CHECK_FALSE(started_library(entry, true));   // launch_library() refuses this status
 
     int open_page_calls = 0;
     const auto open_page = [&] {
@@ -881,10 +884,13 @@ TEST_CASE("loader: relaunch waits for service cleanup after a clean child exit")
     CHECK(entry.status_text.empty());
     CHECK_FALSE(entry.process);
     CHECK_FALSE(entry.process_fault);
+    CHECK_FALSE(entry.dylib_path.empty());
+    CHECK(started_library(entry, false) == entry.dylib_path);
 
     const auto launched = launch_library(loader, index, false, open_page);
     REQUIRE_MESSAGE(launched.status == 200, launched.body);
     CHECK(entry.status == InstrumentStatus::Active);
     CHECK(open_page_calls == 1);
     CHECK(hosts_started == 2);
+    CHECK_FALSE(started_library(entry, true));    // the page shows it already
 }

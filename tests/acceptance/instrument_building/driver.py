@@ -37,6 +37,7 @@ from approval import command_answer
 from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
@@ -986,7 +987,7 @@ def run(a):
         # when the test writes its file (src/app/builder/blueprint_ui_driver.h).
         ui = (f"patience event; wait-file {work}/lr_drag; drag panel:lr 0.62 0.5 to panel:lr 0.25 0.5; "
               f"wait-file {work}/script_done")
-        app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"],
+        app = subprocess.Popen([a.app, "--hidden", *api_args(work / "api-token")],
                                env=dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_BLUEPRINT_UI=ui),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs["app"] = app

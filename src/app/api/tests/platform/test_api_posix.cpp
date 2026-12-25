@@ -15,7 +15,9 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "../../../../../tests/support/api_start.h"
 #include "../../../../../tests/support/app_renderer.h"
+#include "../../../../../tests/support/mcp_connection.h"
 #include "../../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../../tests/support/test_temp.h"
 
@@ -205,6 +207,7 @@ bool viewer_handshake(const std::string& url, std::string* role, std::string* wh
 struct TinyProducer {
     caliper_net::Client c;
     bool open = false, welcomed = false, closed = false;
+    std::string script = "tiny.py", view = "heat";
     int subscribes = 0;
     std::map<uint32_t, Json> subs;   // sub -> resolved data view
     uint64_t seq = 0;
@@ -226,7 +229,7 @@ struct TinyProducer {
                 open = true;
                 wire::Hello h;
                 h.role = CALIPER_NET_ROLE_PRODUCER;
-                h.session = wire::Identity{"tiny-producer", "tiny.py", 7, 1}.to_json();
+                h.session = wire::Identity{"tiny-producer", script, 7, 1}.to_json();
                 send(h);
             }
             if (e.type == T::Closed) closed = true;
@@ -248,7 +251,7 @@ struct TinyProducer {
                 Json sources = Json::array();
                 sources.push(src);
                 heat.set("id", 1);
-                heat.set("name", "heat");
+                heat.set("name", view);
                 heat.set("kind", (int)CALIPER_NET_KIND_HEATMAP);
                 heat.set("sources", sources);
                 views.push(heat);
@@ -279,7 +282,7 @@ struct TinyProducer {
         for (const auto& kv : subs) {
             wire::Snapshot s;
             s.sub = kv.first;
-            s.view = "heat";
+            s.view = view;
             s.seq = seq;
             s.kind = CALIPER_NET_KIND_HEATMAP;
             s.data_view = kv.second;
@@ -297,7 +300,6 @@ struct FakeApp {
     std::thread frame;
     std::atomic<bool> stop{false};
     std::atomic<bool> frames_on{true};   // false: the frame thread takes nothing
-    std::atomic<int> launches{0};
 
     explicit FakeApp(caliper_api::Options o = caliper_api::Options()) {
         o.port = 0;
@@ -318,12 +320,6 @@ struct FakeApp {
                         using K = caliper_api::Call::Kind;
                         if (c.kind == K::Instruments) {
                             server->reply(c.ticket, 200, "{\"instruments\":[]}");
-                        } else if (c.kind == K::Launch) {
-                            ++launches;
-                            if (c.instrument_id == "ai.caliperapp.hello-world")
-                                server->reply(c.ticket, 200, "{\"id\":\"ai.caliperapp.hello-world\"}");
-                            else
-                                server->reply(c.ticket, 404, caliper_api::error_json("no instrument " + c.instrument_id));
                         } else {
                             server->reply_capture(c.ticket, 2, 2, std::vector<uint8_t>(16, 7));
                         }
@@ -457,12 +453,6 @@ TEST_CASE("api: the server answers every endpoint, through the frame thread wher
     CHECK(instruments.status == 200);
     CHECK(instruments.body == "{\"instruments\":[]}");
 
-    Response launch = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer());
-    CHECK(launch.status == 200);
-    CHECK(launch.body == "{\"id\":\"ai.caliperapp.hello-world\"}");
-    CHECK(http(port, "POST", "/v0/instruments/no.such/launch", bearer()).status == 404);
-    CHECK(app.launches.load() == 2);
-
     Response capture = http(port, "GET", "/v0/capture.png?token=" + kToken);
     CHECK(capture.status == 200);
     CHECK(capture.headers["content-type"] == "image/png");
@@ -482,10 +472,9 @@ TEST_CASE("api: the server answers every endpoint, through the frame thread wher
     CHECK(http(port, "GET", "/index.html", bearer()).status == 404);
     CHECK(http(port, "GET", "/v3/info?token=" + kToken).status == 404);
     CHECK(http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer() + "Content-Length: 2\r\n").status == 413);
-    CHECK(app.launches.load() == 2);   // refused requests never reached the app
 
     const caliper_api::Stats st = app.server->stats();
-    CHECK(st.answered == 5);
+    CHECK(st.answered == 4);
     CHECK(st.pending == 0);
 }
 
@@ -500,7 +489,6 @@ TEST_CASE("api: Host and Origin are refused on every path, the stream included")
         CHECK(http(port, "GET", target, bearer() + "Origin: https://evil.example\r\n").status == 403);
     }
     CHECK(http(port, "GET", "/v0/info", bearer(), "localhost:" + std::to_string(port)).status == 200);
-    CHECK(app.launches.load() == 0);
 }
 
 TEST_CASE("api: /v3/stream, and /v0/stream as its alias, is wire protocol v3 with the app as the hub") {
@@ -702,6 +690,7 @@ struct FakeGateway final : caliper_api::CommandGateway {
     std::vector<std::string> lookups;
     std::vector<std::thread::id> threads;   // where submit() and approval_json() ran
     std::shared_ptr<std::atomic<bool>> release = std::make_shared<std::atomic<bool>>(true);
+    std::string envelope;   // answers each command in place of its fields
 
     std::string table_json() const override { return "{\"commands\":[],\"version\":0}"; }
     std::unique_ptr<caliper_api::PendingCommand> submit(caliper_api::CommandRequest r) override {
@@ -716,7 +705,7 @@ struct FakeGateway final : caliper_api::CommandGateway {
         env.set("id", r.id);
         env.set("ok", true);
         env.set("result", result);
-        p->text = env.dump();
+        p->text = envelope.empty() ? env.dump() : envelope;
         std::lock_guard<std::mutex> g(mu);
         p->number = r.name == "events.wait" ? 0 : requests.size() + 1;
         requests.push_back(std::move(r));
@@ -764,6 +753,53 @@ bool wait_until(const std::function<bool()>& done, const std::function<bool()>& 
 }
 
 }  // namespace
+
+TEST_CASE("api: the launch route submits app.launch from the origin of its token and answers the result alone") {
+    caliper_api::Options o;
+    o.mcp_token = "api_test_mcp-token-0123456789abcd";
+    FakeApp app(o);
+    const uint16_t port = app.port();
+    const std::string path = "/v0/instruments/ai.caliperapp.hello-world/launch";
+    // An app without a command layer cannot ask the person, so it launches nothing.
+    CHECK(http(port, "POST", path, bearer()).status == 404);
+
+    auto gw = std::make_shared<FakeGateway>();
+    app.server->set_command_gateway(gw);
+    const caliper_test::McpConnection mcp(port, o.mcp_token);
+    const Response sent = http(port, "POST", path, bearer(mcp.token()) + "X-Caliper-Group: turn-7\r\n");
+    CHECK(sent.status == 200);
+    const Json result = parse_json(sent.body);
+    CHECK(result.find("name")->as_string() == "app.launch");
+    CHECK(result.find("origin")->as_string() == "mcp");
+    CHECK(result.find("group")->as_string() == "turn-7");
+    CHECK(result.find("args")->as_string() == "{\"id\":\"ai.caliperapp.hello-world\"}");
+    REQUIRE(gw->submitted() == 1);
+    CHECK_FALSE(gw->requests[0].connection.empty());   // only this client reads the approval's answer
+    CHECK(http(port, "POST", path, bearer()).status == 200);
+    REQUIRE(gw->submitted() == 2);
+    CHECK(gw->requests[1].origin == "api");
+
+    // A refusal keeps its code, and a held launch its approval ID.
+    gw->envelope = "{\"id\":\"api-3\",\"ok\":false,\"error\":{\"code\":\"command.needs_approval\",\"message\":\"Waits.\","
+                   "\"where\":\"\",\"approval\":\"ap-1\"}}";
+    const Response held = http(port, "POST", path, bearer());
+    CHECK(held.status == 409);
+    CHECK(parse_json(held.body).find("error")->as_string() == "Waits.");
+    CHECK(parse_json(held.body).find("code")->as_string() == "command.needs_approval");
+    CHECK(parse_json(held.body).find("approval")->as_string() == "ap-1");
+    gw->envelope = "{\"id\":\"api-4\",\"ok\":false,\"error\":{\"code\":\"app.instrument_not_found\",\"message\":\"None.\","
+                   "\"where\":\"args.id\"}}";
+    const Response none = http(port, "POST", path, bearer());
+    CHECK(none.status == 404);
+    CHECK_FALSE(parse_json(none.body).has("approval"));
+
+    // Refused requests never reach the command layer.
+    const size_t before = gw->submitted();
+    CHECK(http(port, "POST", path + "?token=" + kToken).status == 401);
+    CHECK(http(port, "POST", path, bearer() + "Content-Length: 2\r\n").status == 413);
+    CHECK(http(port, "POST", "/v0/instruments/a%2Fb/launch", bearer()).status == 400);
+    CHECK(gw->submitted() == before);
+}
 
 TEST_CASE("api: the command layer's routes and the methods they take") {
     const auto table = caliper_api::route("GET", "/v0/commands");
@@ -1184,7 +1220,7 @@ TEST_CASE("api: the page exchanges its launch code once, and a second exchange e
     CHECK(first.token != first.asset_token);
     CHECK(app.server->session_open());
     CHECK(page_with(port, first.token) == 200);
-    // A page that replays the link is refused, and leaves the session alone.
+    // A read of the page with the used code is refused, and it leaves the session alone.
     CHECK(http(port, "GET", "/v0/blueprint?token=" + code).status == 401);
     CHECK(page_with(port, first.token) == 200);
     // A second exchange is refused, and it ends the session that the code
@@ -1195,6 +1231,34 @@ TEST_CASE("api: the page exchanges its launch code once, and a second exchange e
     CHECK(http(port, "GET", "/v0/blueprint/caliper-views.js?token=" + first.asset_token).status == 401);
     // Once it ended, the code is only a wrong token.
     CHECK(exchange_code(port, code).status == 401);
+}
+
+// After a reload, the address of a browser session's page holds no token. The page itself says then how to open it again.
+TEST_CASE("api: a refused request for the page gets the page with the status 401 and no data") {
+    FakeApp app(page_options());
+    const uint16_t port = app.port();
+    const std::string code = app.server->issue_launch_code();
+    const Exchanged session = exchange_code(port, code);
+    REQUIRE(session.status == 200);
+    const std::string page = "/v0/blueprint";
+    for (const std::string& target : {page, page + "?instrument=dash", page + "?token=" + code, page + "?token=nope"}) {
+        CAPTURE(target);
+        const Response r = http(port, "GET", target);
+        CHECK(r.status == 401);
+        CHECK(r.headers.at("content-type") == "text/html; charset=utf-8");
+        CHECK(r.headers.at("content-security-policy").find("default-src 'none'") != std::string::npos);
+        CHECK(r.headers.at("referrer-policy") == "no-referrer");
+        CHECK(r.headers.at("www-authenticate").rfind("Bearer", 0) == 0);
+        CHECK(r.body == page_options().blueprint_page_html);   // the file of the build, for each request
+    }
+    CHECK(app.server->session_open());
+    // The other routes, and a build without the page, keep the JSON error.
+    CHECK(http(port, "GET", "/v0/info").headers.at("content-type") == "application/json");
+    CHECK(http(port, "GET", page + "/" + caliper_api::kBlueprintAssets[0]).headers.at("content-type") == "application/json");
+    FakeApp without;
+    const Response none = http(without.port(), "GET", page);
+    CHECK(none.status == 401);
+    CHECK(none.headers.at("content-type") == "application/json");
 }
 
 TEST_CASE("api: an exchange with a wrong Host or another page's Origin is refused and leaves the code unused") {
@@ -1781,6 +1845,23 @@ TEST_CASE("api: a capture that no frame draws ends at the frame deadline") {
 // instruments folder) as `caliper shot --api`: no window, the page drawn into the
 // offscreen canvas. Without a GPU, shot cannot draw and the run is reported
 // as skipped, as the shot tests do. POSIX only (it sends a signal).
+// The launches of these process tests use the token of api.json. No person can
+// decide a card there, so the app data holds the mode Allow all for MCP clients.
+void allow_mcp_launches(const std::string& data) {
+    const fs::path file = fs::path(data) / "agent-permissions.json";
+    fs::create_directories(data);
+    std::ofstream(file) << "{\"version\": 1, \"modes\": {\"mcp\": \"allow_all\"}, \"rules\": []}";
+    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+}
+
+#ifdef CALIPER_TESTS_NO_BUILDER
+// The launch route runs the command app.launch, thus an app without a command layer refuses it.
+static void check_launch_without_commands(const Response& r) {
+    CHECK(r.status == 404);
+    CHECK_MESSAGE(r.body.find("this app has no command layer") != std::string::npos, r.body);
+}
+#endif
+
 TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops on SIGTERM") {
     const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
     const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
@@ -1790,17 +1871,14 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     }
     TempDir t("process");
     const std::string data = t.str("data");
+    allow_mcp_launches(data);
     const std::string out_png = t.str("shot.png");
     // The person's session token comes from a file only its owner can read
     // (--api-token-file), and the process never prints it.
-    const std::string token_file = t.str("api-token");
-    const std::string person = caliper_net::random_token();
-    std::ofstream(token_file) << person << "\n";
-    fs::permissions(token_file, fs::perms::owner_read | fs::perms::owner_write);
     Proc p;
     REQUIRE(p.start(exe,
-                    {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world", "--size", "640x400",
-                     "--frames", "36000", "--out", out_png, "--api", "--api-port", "0", "--api-token-file", token_file},
+                    caliper_test::with_api(t.path, {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world",
+                                                    "--size", "640x400", "--frames", "36000", "--out", out_png}),
                     {"CALIPER_DATA_DIR=" + data}));
     while (p.text.find("[api] Caliper API on ") == std::string::npos &&
            p.text.find("shot cannot draw offscreen") == std::string::npos && !p.eof && !p.exited()) {
@@ -1814,6 +1892,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         return;
     }
     REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
+
+    const std::string token_file = caliper_test::api_token_file(t.path).string();
+    const std::string person = caliper_test::api_token(t.path);
+    REQUIRE(caliper_net::valid_token(person));
 
     // The API file: owner only, with the port and the outside agents' token
     // (mcp), never the person's token.
@@ -1835,6 +1917,16 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
                              "/v0 with the session token from " + token_file + " (agents read " + api_file +
                              ", whose commands are reviewed)";
     CHECK_MESSAGE(p.text.find(line) != std::string::npos, p.text);
+    // The second line names the file that holds the link of the browser viewer.
+    const Json* viewer_url = api.find("blueprint_url");
+    std::string viewer;
+    if (viewer_url) {
+        const std::string link = "[api] Instruments in a browser: the link is blueprint_url in " + api_file + "\n";
+        while (p.text.find("[api] Instruments in a browser") == std::string::npos && !p.eof) p.read_some(-1);
+        CHECK(p.text.find(link) != std::string::npos);
+        viewer = viewer_url->as_string().substr(viewer_url->as_string().find("token=") + 6);
+        CHECK(caliper_net::valid_token(viewer));
+    }
     CHECK(person != token);
     CHECK(api_text.find(person) == std::string::npos);
 
@@ -1885,7 +1977,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     capture();
 
     // launch: another instrument, the same one again, an unknown one.
-#ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
+#ifdef CALIPER_TESTS_NO_BUILDER
+    check_launch_without_commands(http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token)));
+    CHECK(status_of("ai.caliperapp.hello-world") == "ACTIVE");
+#elif !defined(CALIPER_TESTS_NO_TORCH_INSTRUMENTS)
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.mnist/launch", bearer(token));
     REQUIRE_MESSAGE(launched.status == 200, launched.body);
     const Json lj = parse_json(launched.body);
@@ -1894,11 +1989,11 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK(status_of("ai.caliperapp.mnist") == "ACTIVE");
     CHECK(status_of("ai.caliperapp.hello-world") == "READY");
     Response again = http(port, "POST", "/v0/instruments/ai.caliperapp.mnist/launch", bearer(token));
-    CHECK(again.status == 200);
+    REQUIRE_MESSAGE(again.status == 200, again.body);
     CHECK(parse_json(again.body).find("already_open")->as_bool());
 #else
     Response again = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
-    CHECK(again.status == 200);
+    REQUIRE_MESSAGE(again.status == 200, again.body);
     CHECK(parse_json(again.body).find("already_open")->as_bool());
 #endif
     CHECK(http(port, "POST", "/v0/instruments/dev.example.nowhere/launch", bearer(token)).status == 404);
@@ -1921,6 +2016,8 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // a fake producer streams into the app.
     if (const char* viewer = std::getenv(caliper_env::kTestViewerExe); viewer && *viewer) {
         TinyProducer prod;
+        prod.script = "run-" + person + ".py";   // a script can repeat the token in its name
+        prod.view = "heat-" + person;            // and in the name of a view
         REQUIRE(prod.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person));
         while (!prod.welcomed && !prod.closed) prod.pump(10);
         REQUIRE(prod.welcomed);
@@ -1929,9 +2026,9 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         const std::string dump = t.str("viewer-dump");
         fs::create_directories(dump);
         Proc v;
-        REQUIRE(v.start(viewer, {"--headless", "--url", "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person,
-                                 "--stats", "--data-dir", t.str("viewer-data"), "--dump-dir", dump}, {}));
-        const std::string heat = dump + "/heat.json";
+        REQUIRE(v.start(viewer, {"--headless", "--url", "-", "--stats", "--data-dir", t.str("viewer-data"), "--dump-dir", dump},
+                        {}, "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person + "\n"));
+        const std::string heat = dump + "/" + caliper_net::file_name_encode(prod.view) + ".json";
         while (!fs::exists(heat) && !v.exited() && !prod.closed) {
             prod.pump(5);
             v.read_some(0);
@@ -1944,20 +2041,31 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
         }
         const int code = v.wait();
         CHECK_MESSAGE(code == 0, v.text);
-        CHECK_MESSAGE(v.text.find("received session=tiny-producer ") != std::string::npos, v.text);
-        const size_t at = v.text.find("received view=heat kind=heatmap updates=");
-        REQUIRE_MESSAGE(at != std::string::npos, v.text);
-        CHECK(std::atoi(v.text.c_str() + at + std::strlen("received view=heat kind=heatmap updates=")) > 0);
+        CHECK(v.text.find(person) == std::string::npos);
+        CHECK(v.text.find("received session=tiny-producer script=ws://127.0.0.1:" + std::to_string(port) + "/v3/stream ") !=
+              std::string::npos);
+        const std::string received = "received view=(private) kind=heatmap updates=";
+        const size_t at = v.text.find(received);
+        REQUIRE(at != std::string::npos);
+        CHECK(std::atoi(v.text.c_str() + at + received.size()) > 0);
         CHECK(prod.subscribes >= 1);
-        // A bad link fails the viewer, and nothing it prints repeats the token.
+        // A bad link fails the viewer, and nothing it prints repeats the token. This token opens nothing.
+        const std::string marker = "private_link_fixture_0123456789";
         for (const std::string bad : {"ws:///v3/stream?token=", "ws://127.0.0.1:99999/v3/stream?token="}) {
             Proc b;
-            REQUIRE(b.start(viewer, {"--headless", "--url", bad + person, "--exit-after", "3",
+            REQUIRE(b.start(viewer, {"--headless", "--url", bad + marker, "--exit-after", "3",
                                      "--data-dir", t.str("viewer-data")}, {}));
             const int bad_code = b.wait();
             CHECK_MESSAGE(bad_code == 2, b.text);
-            CHECK_MESSAGE(b.text.find(person) == std::string::npos, b.text);
+            CHECK_MESSAGE(b.text.find(marker) == std::string::npos, b.text);
             CHECK_MESSAGE(b.text.find(bad.substr(0, bad.find('?'))) != std::string::npos, b.text);
+        }
+        for (const std::string& input : {std::string(), marker + "\n", "ws://127.0.0.1:9/other?token=" + marker + "\n"}) {
+            Proc b;
+            REQUIRE(b.start(viewer, {"--headless", "--url", "-", "--data-dir", t.str("viewer-data")}, {}, input));
+            const int bad_code = b.wait();
+            CHECK_MESSAGE(bad_code == 2, b.text);
+            CHECK(b.text == "caliper-viewer: --url - needs a valid stream link on stdin\n");
         }
     } else {
         MESSAGE("CALIPER_TEST_VIEWER_EXE is not set: the native viewer's attach through /v3/stream is not run");
@@ -1973,7 +2081,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // shows and leaves neither the API file nor a listening socket.
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK(p.wait() == 0);
-#ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
+#if !defined(CALIPER_TESTS_NO_TORCH_INSTRUMENTS) && !defined(CALIPER_TESTS_NO_BUILDER)
     const std::string expected_shot_id = "ai.caliperapp.mnist";
 #else
     const std::string expected_shot_id = "ai.caliperapp.hello-world";
@@ -1982,8 +2090,11 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK(fs::exists(out_png));
     CHECK_FALSE(fs::exists(api_file));
     CHECK(open_socket(port) == (int)-1);
-    CHECK(p.text.find(token) == std::string::npos);    // the API file's token is never printed
-    CHECK(p.text.find(person) == std::string::npos);   // nor the person's, on standard output or error
+    // The complete standard output and error hold no token: not the API file's
+    // two, and not the person's.
+    CHECK(p.text.find(token) == std::string::npos);
+    CHECK(p.text.find(person) == std::string::npos);
+    if (!viewer.empty()) CHECK(p.text.find(viewer) == std::string::npos);
 
     // A token file that other users can read is refused, as serve's
     // --token-file is, and the shot exits before it serves.
@@ -2031,11 +2142,11 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     const std::string data = t.str("data");
     fs::create_directories(t.str("user-instruments"));
     Proc p;
+    allow_mcp_launches(data);
     const auto build_dir = fs::path(exe).parent_path();
     const auto fixtures = t.str("fixtures");
     fs::copy(build_dir / "test-instruments", fixtures, fs::copy_options::recursive);
-    REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--instruments", fixtures,
-                          "--api", "--api-port", "0"},
+    REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", instruments, "--instruments", fixtures}),
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
     const bool served = p.read_until("[api] Caliper API on ");
@@ -2102,6 +2213,10 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     };
     const auto landing = capture(false);
 
+#ifdef CALIPER_TESTS_NO_BUILDER
+    check_launch_without_commands(http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token)));
+    CHECK(status_of("ai.caliperapp.hello-world") == "READY");
+#else
     // Launch the hello_world fixture: the window then shows its page.
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
     REQUIRE_MESSAGE(launched.status == 200, launched.body);
@@ -2129,12 +2244,11 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         });
     };
     REQUIRE(reaches("ai.caliperapp.hello-world", "ACTIVE"));
+#endif
 
     // The stream's handshake on the protocol's path, with the person's token
-    // from the start line and with the API file's, which watches it.
-    const std::string mark = "with the session token ";
-    const size_t ts = p.text.find(mark) + mark.size();
-    const std::string person = p.text.substr(ts, p.text.find(' ', ts) - ts);
+    // and with the API file's, which watches it.
+    const std::string person = caliper_test::api_token(t.path);
     CHECK(caliper_net::valid_token(person));
     CHECK(person != token);
     std::string role, why;
@@ -2144,6 +2258,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(viewer_handshake("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token, &role, &why),
                   why);
 
+#ifndef CALIPER_TESTS_NO_BUILDER
     // A library fault ends its process. The API reports the fault and accepts a new launch.
     const std::string throwing = "ai.caliperapp.test.throwing";
     const auto launch = [&](const std::string& id) {
@@ -2159,11 +2274,11 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     const auto replacement = fs::path(fixtures) / "replacement";
     fs::copy_file(build_dir / "test-rebuilt" / CALIPER_TEST_THROWING_LIBRARY, replacement);
     fs::rename(replacement, fs::path(fixtures) / CALIPER_TEST_THROWING_LIBRARY);
-    const std::string closing = caliper_api::error_json("The previous instrument process is still closing.");
+    const std::string closing = "The previous instrument process is still closing.";
     Response restart;
     const bool finished = poll_until([&] {
         restart = launch(throwing);
-        return restart.status != 409 || restart.body != closing;
+        return restart.status != 409 || parse_json(restart.body).find("error")->as_string() != closing;
     });
     REQUIRE_MESSAGE(finished, restart.body);
     REQUIRE_MESSAGE(restart.status == 200, restart.body);
@@ -2176,6 +2291,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     const auto page = capture(true);
     CHECK(page.size() == landing.size());
     CHECK(page != landing);
+#endif
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
     // API file goes, nothing listens, no layout was written.
@@ -2185,9 +2301,52 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
     CHECK(open_socket(port) == (int)-1);
     CHECK(p.text.find("the window became visible") == std::string::npos);
-    // Without --api-token-file, the token that the app made is on its start
-    // line once, and nowhere else in its standard output and error.
-    CHECK(p.text.find(person, p.text.find(person) + 1) == std::string::npos);
+    CHECK(p.text.find(person) == std::string::npos);   // never in its standard output or error
+}
+
+// A person who asks for the API at a terminal and gives no file for the token
+// gets the token and the browser link on the two start lines, and only there.
+TEST_CASE("api: the hidden app serves without a token file, and it prints the token that it made on its start lines only") {
+    if (!std::getenv("CALIPER_TEST_CALIPER_EXE")) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_app_hidden");
+        return;
+    }
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
+    TempDir t("app-own-token");
+    const std::string data = t.str("data");
+    fs::create_directories(t.str("user-instruments"));
+    Proc p;
+    REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0"},
+                    {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
+                     "CALIPER_WINDOW_SIZE=640x400"}));
+    // A failure message never holds the output of this app, which has tokens.
+    const bool served = p.read_until("(agents read ");
+    if (!served && !caliper_test::app_renderer_ready(p.text, p.wait())) return;
+    REQUIRE(served);
+    const std::string api_file = (fs::path(data) / "api.json").string();
+    std::ifstream af(api_file);
+    const Json api = parse_json(std::string((std::istreambuf_iterator<char>(af)), std::istreambuf_iterator<char>()));
+    const std::string first = "[api] Caliper API on " + api.find("url")->as_string() + " with the session token ";
+    const size_t at = p.text.find(first);
+    REQUIRE(at != std::string::npos);
+    const std::string person = p.text.substr(at + first.size(), p.text.find(' ', at + first.size()) - at - first.size());
+    CHECK(caliper_net::valid_token(person));
+    uint64_t port = 0;
+    REQUIRE(api.find("port")->get_u64(&port));
+    CHECK(http((uint16_t)port, "GET", "/v0/info", bearer(person)).status == 200);
+    std::string viewer;
+    if (const Json* link = api.find("blueprint_url")) {
+        viewer = link->as_string().substr(link->as_string().find("token=") + 6);
+        while (p.text.find("&instrument=<id>\n") == std::string::npos && !p.eof) p.read_some(-1);
+        CHECK(p.text.find("[api] Instruments in a browser at " + link->as_string() + "&instrument=<id>\n") != std::string::npos);
+    }
+    REQUIRE(p.stop());
+    CHECK(p.wait() == 0);
+    // Each token is there once, and the API file's token for outside agents not at all.
+    CHECK(p.text.find(person, at + first.size() + 1) == std::string::npos);
+    if (!viewer.empty()) CHECK(p.text.find(viewer, p.text.find(viewer) + 1) == std::string::npos);
+    CHECK(p.text.find(api.find("token")->as_string()) == std::string::npos);
 }
 
 // A relative --api-token-file names a file in the folder that the command
@@ -2241,5 +2400,12 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
 
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
-    CHECK(p.text.find(person) == std::string::npos);   // never in its standard output or error
+    // The complete standard output and error hold no token: not the person's,
+    // and not the two of the API file, which the second line names.
+    CHECK(p.text.find(person) == std::string::npos);
+    CHECK(p.text.find(api.find("token")->as_string()) == std::string::npos);
+    if (const Json* link = api.find("blueprint_url")) {
+        CHECK(p.text.find("[api] Instruments in a browser: the link is blueprint_url in " + api_file + "\n") != std::string::npos);
+        CHECK(p.text.find(link->as_string().substr(link->as_string().find("token=") + 6)) == std::string::npos);
+    }
 }

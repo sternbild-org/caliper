@@ -1,7 +1,8 @@
 // Keep one run command on the frame thread with the real viewer and a
 // private link on stdin. The headless cases check the command results.
 #define DOCTEST_CONFIG_IMPLEMENT
-#include "../support/gpu_skip.h"
+#include "../support/api_start.h"
+#include "../support/app_renderer.h"
 #include "../support/net_hub.h"
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
@@ -29,7 +30,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     const std::string link = "http://127.0.0.1:" + std::to_string(hub.port()) +
                              "/private_path_fixture?token=" + kToken + "&session=clp-app\r\n";
     Proc app;
-    REQUIRE(app.start(exe, {"--hidden", "--url", "-", "--api", "--api-port", "0"},
+    REQUIRE(app.start(exe, caliper_test::with_api(dir, {"--hidden", "--url", "-"}),
                       {std::string(caliper_env::kDataDir) + "=" + (dir / "data").string(),
                        std::string(caliper_env::kUserInstrumentsDir) + "=" + (dir / "user").string(),
                        std::string(caliper_env::kTestUi) + "=state running;press pause;state paused"}, link));
@@ -50,9 +51,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     std::filesystem::remove_all(dir);
     CHECK_FALSE(shown(kToken));
     CHECK_FALSE(shown("private_path_fixture"));
-    const auto renderer = caliper_test::app_renderer_start(app.text, code, "metal");
-    if (renderer == caliper_test::AppRendererStart::no_device) CALIPER_SKIP_NO_GPU("No Metal device");
-    REQUIRE_MESSAGE(renderer == caliper_test::AppRendererStart::started, app.text);
+    if (!caliper_test::app_renderer_ready(app.text, code)) return;
     CHECK(shown("[live] control update (private)"));
     CHECK_MESSAGE(code == 0, app.text);
     CHECK(answered);

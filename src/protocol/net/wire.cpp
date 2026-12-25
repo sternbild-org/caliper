@@ -10,6 +10,13 @@
 #include <type_traits>
 
 namespace caliper_net {
+
+bool holds_token(const std::string& text, const std::string& token) {
+    return (!token.empty() && text.find(token) != std::string::npos) ||
+           text.find("?" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos ||
+           text.find("&" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos;
+}
+
 namespace wire {
 
 namespace detail {

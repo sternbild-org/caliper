@@ -34,7 +34,6 @@ import http.client
 import json
 import os
 import re
-import secrets
 import shutil
 import signal
 import subprocess
@@ -49,6 +48,7 @@ from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 
@@ -206,15 +206,11 @@ class App(AppWaits):
         # The person's session token, in a file only its owner can read: the
         # app reads it (--api-token-file) and never prints it into the log.
         self.token_file = work / f"api-token-{label}"
-        self.token_file.unlink(missing_ok=True)
-        self.token = secrets.token_urlsafe(24)
-        fd = os.open(self.token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(self.token + "\n")
+        api = api_args(self.token_file)
+        self.token = self.token_file.read_text().strip()
         self.instrument_host = Path(a.app).resolve().with_name("caliper-instrument-host")
         self.api_file.unlink(missing_ok=True)
-        self.p = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0",
-                                   "--api-token-file", str(self.token_file), *extra_args],
+        self.p = subprocess.Popen([a.app, "--hidden", *api, *extra_args],
                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   start_new_session=True)
         self.log = AppLog(self.p, work, f"app-{label}.log")
@@ -310,8 +306,8 @@ def undo_steps(history: dict) -> list[dict]:
     return history.get("undo") or []
 
 
-def approved(app: App, approvals: Path, name: str, args: dict, done) -> None:
-    """Check the effect after the decision and any resulting job."""
+def approved(app: App, approvals: Path, name: str, args: dict, done) -> dict:
+    """Check the effect after the decision and any resulting job, and return the result."""
     def read(query):
         return app.command("events.wait", query)
 
@@ -326,6 +322,7 @@ def approved(app: App, approvals: Path, name: str, args: dict, done) -> None:
         raise Fail(f"{name}: {json.dumps(answer)[:900]}")
     if not done():
         raise Fail(f"{name}: the command ended but its postcondition failed")
+    return answer["result"]
 
 
 def history_move(app: App, approvals: Path, name: str) -> None:
@@ -848,7 +845,7 @@ def drive(a) -> dict:
         #    and assert the exact exit reason for SIGKILL.
         if MNIST_ID not in second.instruments():
             raise Fail(f"{MNIST_ID} is not built (give --instruments)")
-        launch_reply = second.http("POST", f"/instruments/{MNIST_ID}/launch")
+        launch_reply = approved(second, approvals, "app.launch", {"id": MNIST_ID}, lambda: True)
 
         def host_entry() -> dict:
             second.last_answer = MNIST_ID, second.instruments().get(MNIST_ID, {})

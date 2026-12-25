@@ -58,6 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(HERE, "..", "..", "support"))
 import viewer  # noqa: E402  (tests/commands/hub/viewer.py)
+from api_start import new_token_file  # noqa: E402
 from process_end import end_processes  # noqa: E402
 
 FAILED = []
@@ -116,8 +117,9 @@ def stop(proc, stop_file: str, timeout: float = 60.0) -> int | None:
 
 
 def native_viewer(exe: str, link: str, data_dir: str, seconds: int = 5) -> dict:
-    r = subprocess.run([exe, "--headless", "--url", link, "--exit-after", str(seconds), "--stats",
-                        "--data-dir", data_dir], capture_output=True, text=True, timeout=seconds + 30)  # hang guard
+    r = subprocess.run([exe, "--headless", "--url", "-", "--exit-after", str(seconds), "--stats",
+                        "--data-dir", data_dir], input=link + "\n", capture_output=True, text=True,
+                       timeout=seconds + 30)  # hang guard
     views = {}
     session = None
     for line in r.stderr.splitlines():
@@ -164,7 +166,8 @@ def main() -> int:
     hub = None
     try:
         # 1. the hub
-        hub = spawn([caliper, "serve", "--port", "0"], "hub.log")
+        hub = spawn([caliper, "serve", "--port", "0", "--token-file", new_token_file(os.path.join(work, "hub-token"))],
+                    "hub.log")
         h = wait_hub_file(hub_file)
         if not check(h is not None, "caliper serve writes its hub file"):
             return 1
@@ -328,7 +331,8 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
           f"without --allow-control both CONTROLs are answered forbidden: {r['replies']}")
 
     hub_file2 = os.path.join(work, "hub2.json")
-    hub2 = spawn([caliper, "serve", "--port", "0", "--allow-control"], "hub2.log", {"CALIPER_HUB_FILE": hub_file2})
+    hub2 = spawn([caliper, "serve", "--port", "0", "--token-file", new_token_file(os.path.join(work, "hub2-token")),
+                  "--allow-control"], "hub2.log", {"CALIPER_HUB_FILE": hub_file2})
     h2 = wait_hub_file(hub_file2)
     if not check(h2 is not None, "a hub started with --allow-control writes its hub file"):
         return

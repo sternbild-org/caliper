@@ -209,6 +209,15 @@ public:
     virtual CommandOutput app_launch(const std::string& id, const CommandInvocation& invocation) {
         return app_launch(id, invocation.origin);
     }
+    // The library file whose native code app.launch of `id` would start now,
+    // for the approval policy and the card. None when that launch starts no
+    // code: a blueprint, an instrument that is already open, or a status that
+    // the app refuses. The default names no file and still says that code
+    // starts, thus a host that does not answer keeps the card.
+    virtual std::optional<std::string> started_library(const std::string& id) {
+        (void)id;
+        return std::string();
+    }
     // Draws one panel of the open blueprint off screen. The session has found the
     // panel and resolved its data; the host draws `data` and answers
     // {"png_base64", "width", "height"} or panel.render_failed. When `data`
@@ -322,7 +331,7 @@ struct PermissionErrors {
     std::string first;  // "" without errors
 };
 
-// The rules of the permissions file for commands that can run Python code,
+// The rules of the permissions file for commands that can start code,
 // which never apply (rule_runs_code()): how many, and the first.
 struct PermissionCodeRules {
     std::size_t count = 0;
@@ -408,6 +417,11 @@ public:
 
     CommandRegistry& registry();
     CommandQueue& queue();
+    enum class WindowAction { set_mode, add_rule, remove_rule, run, attach, home, show, clear_jobs };
+    // A local window supplies the work itself. A caller with a command name cannot invoke it.
+    // A rule carries its approval ID. A stream carries the link only in memory.
+    std::future<CommandResult> submit_window_action(WindowAction action, std::function<Error()> apply,
+                                                     std::string detail = {});
     LoaderStore& store();
     Catalog& catalog();
 
@@ -420,7 +434,8 @@ public:
     // True while an undo or a redo runs as a job. The history does not move
     // for another caller until the end of that job.
     bool history_job_open() const;
-    void clear_finished_jobs();
+    // Queue the Jobs tray request. Active jobs keep their records.
+    void request_clear_finished_jobs();
 
     // Attach and detach hosts on the session thread. Setup precedes the first drain.
     // Binds app.info, app.instruments, app.launch, panel.render and capture.frame
@@ -568,8 +583,9 @@ public:
     // offers none.
     Error allow_always(const CommandInvocation& parked, RuleScope scope);
     std::vector<AgentRule> saved_agent_rules() const;
-    // Removes a saved rule and writes the file; false when there was none.
-    bool revoke_agent_rule(const AgentRule& rule);
+    // Removes a saved rule and writes the file. permissions.changed when there is no such rule. After a failed save
+    // the rule stays removed in this session, and the answer is the error of the save.
+    Error revoke_agent_rule(const AgentRule& rule);
     // The chat's agent id (set_chat_agent()), or "".
     std::string chat_agent() const;
     // The errors of the permissions file, one sentence each in the reader's
@@ -604,7 +620,7 @@ public:
     std::uint64_t permission_change_serial() const;
     // The person has seen the changes: the notice empties.
     void dismiss_permission_change();
-    // The rules that the file holds for commands that can run Python code.
+    // The rules that the file holds for commands that can start code.
     PermissionCodeRules permission_code_rules() const;
 
     // The open blueprint, or nothing.

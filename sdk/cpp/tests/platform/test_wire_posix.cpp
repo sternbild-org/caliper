@@ -70,6 +70,7 @@ TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, 
     caliper::ServeOptions so;
     so.port = 0;
     so.script = "wire_test";
+    so.control_token = "control-token-of-the-wire-test";
     sess.serve(so);
     REQUIRE(sess.serving());
 
@@ -101,7 +102,9 @@ TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, 
 
     caliper_test::TestViewer viewer;
     wire::Welcome welcome;
-    REQUIRE(viewer.connect(sess.stream_url(), &welcome));
+    // This viewer also sends CONTROL, which the public link of the session does not allow.
+    REQUIRE(viewer.connect("ws://127.0.0.1:" + std::to_string(sess.port()) + CALIPER_NET_PATH "?" CALIPER_NET_TOKEN_PARAM "=" + so.control_token,
+                           &welcome));
     CHECK(welcome.role == CALIPER_NET_ROLE_PRODUCER);
 
     wire::Views views;

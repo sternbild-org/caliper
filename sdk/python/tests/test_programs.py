@@ -821,7 +821,7 @@ def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, mo
             assert controls.n == (8 if resume else 0)
             P.remove("probe_start")
             checked = True
-        return SimpleNamespace(url="http://127.0.0.1:1/")
+        return SimpleNamespace(_control_url="http://127.0.0.1:1/")
 
     def train(*_args, probe_logits, **_kwargs):
         assert checked

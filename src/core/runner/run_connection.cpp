@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <variant>
@@ -68,6 +69,11 @@ std::string stream_url_of(const std::string& link, std::string* error) {
     if (token.size() < 22 || token.size() > 128 || !std::all_of(token.begin(), token.end(), token_char))
         return fail("its token is not valid.");
     return "ws://" + host + ":" + port + CALIPER_NET_PATH + "?token=" + token;
+}
+
+int stream_port_of(const std::string& link) {
+    const std::string url = stream_url_of(link, nullptr);
+    return url.empty() ? 0 : std::atoi(url.c_str() + url.rfind(':') + 1);
 }
 
 bool RunConnection::Snapshot::uniform_history() const {

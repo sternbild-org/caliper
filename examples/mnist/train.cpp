@@ -50,10 +50,12 @@ bool env_no_window() {
            mnist::read_env("CALIPER_HIDDEN") == "1";
 }
 
+// The model runner of Caliper App started this program, or a person did with
+// the same variables.
+bool managed_run() { return !mnist::read_env("CALIPER_RUN_DIR").empty(); }
+
 std::string default_run_mode() {
-    if (!mnist::read_env("CALIPER_RUN_DIR").empty()) {
-        return "none";
-    }
+    if (managed_run()) return "none";
     return window_available() ? "window" : "none";
 }
 
@@ -783,7 +785,7 @@ int main(int argc, char** argv) {
             caliper::connect(args.url, copts);
             const int wait_ms = static_cast<int>((std::max)(5.0, args.wait) * 1000.0);
             if (!caliper::default_session().wait_connected(wait_ms)) {
-                std::cerr << "error: failed to connect to hub " << args.url << "\n";
+                std::cerr << "error: failed to connect to the hub of --url\n";
                 caliper::close();
                 return 3;
             }
@@ -841,10 +843,11 @@ int main(int argc, char** argv) {
             }};
 
         if (args.mode == "app") {
+            // The output of a managed run is a log, thus the link stays in the
+            // link file that Session::serve() writes.
             std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
-                      << "): in Caliper, press F4 (Attach to process) and open this script's row, "
-                         "or open "
-                      << sess.url() << std::endl;
+                      << "): in Caliper, press F4 (Attach to process) and open this script's row"
+                      << (managed_run() ? std::string() : ", or open " + sess.url()) << std::endl;
             if (!wait_for_viewer(args.wait)) {
                 std::cerr << "Caliper did not attach within " << std::fixed << std::setprecision(0)
                           << args.wait << " s\n";
@@ -868,7 +871,7 @@ int main(int argc, char** argv) {
             }
         } else if (args.mode == "connect") {
             std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
-                      << "): connected to hub " << args.url << std::endl;
+                      << "): connected to the hub of --url" << std::endl;
             result = run_training(model, optimizer, bundle, proj, device, args, nullptr, nullptr);
             linger_session(effective_linger, result.steps);
         } else if (args.mode == "offscreen") {

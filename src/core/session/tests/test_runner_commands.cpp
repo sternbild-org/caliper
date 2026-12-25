@@ -664,7 +664,7 @@ TEST_CASE("runner commands: explicit script kind preserves script arguments and 
     CHECK(f.runner.starts.size() == 1);
 }
 
-TEST_CASE("runner commands: run.fork refuses in the beta from builder, mcp, api, ui, and agent origins without a card") {
+TEST_CASE("runner commands: run.fork refuses from each origin and in each mode without a card") {
     constexpr const char* kExpectedCode = kRunForkUnavailable;
     CHECK(std::string(kExpectedCode) == "run.fork_unavailable");
     constexpr const char* kExpectedMessage =
@@ -694,20 +694,23 @@ TEST_CASE("runner commands: run.fork refuses in the beta from builder, mcp, api,
         CHECK(f.runner.forks.empty());
     }
 
-    // Even in Allow all mode, run.fork refuses without raising a card or starting a run.
-    REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, AgentMode::allow_all).ok());
-    REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::allow_all).ok());
-    for (const auto& [origin, client] : std::vector<std::pair<CommandOrigin, std::string>>{
-             {CommandOrigin::mcp, ""},
-             {CommandOrigin::agent, "chat"},
-         }) {
-        const CommandResult r = send(*f.s, "run.fork", args, origin, client);
-        CHECK_FALSE(r.ok);
-        CHECK(r.error.code == kExpectedCode);
-        CHECK(r.error.message == kExpectedMessage);
-        CHECK(f.s->registry().pending_approvals().empty());
-        CHECK(f.runner.starts.empty());
-        CHECK(f.runner.forks.empty());
+    // No mode enables a fork or raises a card. The mode Read only refuses each change first, with its own code.
+    for (const AgentMode mode : {AgentMode::accept_edits, AgentMode::read_only, AgentMode::allow_all}) {
+        CAPTURE(agent_mode_name(mode));
+        REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, mode).ok());
+        REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, mode).ok());
+        for (const auto& [origin, client] : std::vector<std::pair<CommandOrigin, std::string>>{
+                 {CommandOrigin::mcp, ""},
+                 {CommandOrigin::agent, "chat"},
+             }) {
+            const CommandResult r = send(*f.s, "run.fork", args, origin, client);
+            CHECK_FALSE(r.ok);
+            CHECK(r.error.code == (mode == AgentMode::read_only ? "command.denied" : kExpectedCode));
+            CHECK(r.approval.empty());
+            CHECK(f.s->registry().pending_approvals().empty());
+            CHECK(f.runner.starts.empty());
+            CHECK(f.runner.forks.empty());
+        }
     }
 }
 
@@ -749,6 +752,38 @@ TEST_CASE("runner commands: stale run.start approval never launches after switch
     REQUIRE(f.runner.starts.size() == 1);
 }
 
+TEST_CASE("runner commands: an approval of run.start holds only for the script as it was when the card opened") {
+    Fixture f("runner_reviewed_script");
+    const RunInterpreter choice{f.ws + "/python-a", "workspace"};
+    write_text(choice.path, "# Interpreter fixture\n");
+    f.runner.interp = choice;
+    CommandInvocation inv;
+    inv.name = "run.start";
+    inv.args = {{"script", "scripts/train.py"}};
+    inv.origin = CommandOrigin::mcp;
+    // An unchanged script starts after its card.
+    std::future<CommandResult> first = f.s->queue().submit(inv);
+    f.s->queue().drain();
+    f.s->queue().approve(f.s->registry().pending_approvals().at(0).approval);
+    f.s->queue().drain();
+    CHECK(f.runner.starts.size() == 1);
+    // Another program at the same path needs a new card.
+    std::future<CommandResult> held = f.s->queue().submit(inv);
+    f.s->queue().drain();
+    const std::string id = f.s->registry().pending_approvals().at(0).approval;
+    write_text(f.ws + "/scripts/train.py", "print('another program')\n");
+    f.s->queue().approve(id);
+    f.s->queue().drain();
+    const auto outcome = f.s->queue().approval_outcome(id);
+    REQUIRE(outcome);
+    CHECK(outcome->error.code == caliper_codes::kCommandNeedsApproval);
+    CHECK(f.runner.starts.size() == 1);
+    const auto waiting = f.s->registry().pending_approvals();
+    REQUIRE(waiting.size() == 1);
+    CHECK(waiting[0].approval == outcome->approval);
+    CHECK(waiting[0].approval != id);
+}
+
 TEST_CASE("runner commands: pending start review holds only the selected interpreter") {
     Fixture f("runner_pending_review_json");
     const RunInterpreter choice{"/ws/.venv/bin/python", "workspace"};
@@ -759,6 +794,22 @@ TEST_CASE("runner commands: pending start review holds only the selected interpr
     REQUIRE(pending.size() == 1);
     CHECK(pending.front().review == json{{"interpreter", {{"path", choice.path}, {"source", choice.source}}}});
     CHECK(run_review_interpreter(pending.front().review) == std::optional<RunInterpreter>(choice));
+}
+
+TEST_CASE("runner commands: a reviewed file is the same one only while its path and its content stay") {
+    Fixture f("runner_reviewed_file");
+    const std::string path = f.ws + "/viewer.library", other = f.ws + "/other.library";
+    for (const auto& name : {path, other}) std::ofstream(name) << "build 1";
+    const ReviewedFile reviewed(path);
+    CHECK(reviewed.same(path));
+    CHECK_FALSE(reviewed.same(other));
+    std::ofstream(path) << "build 2 has another size";
+    CHECK_FALSE(reviewed.same(path));
+    CHECK(ReviewedFile(path).same(path));
+    // Nobody can compare a file that could not be read.
+    CHECK_FALSE(ReviewedFile(f.ws + "/missing.library").same(f.ws + "/missing.library"));
+    // The owner of the launch named no file both times.
+    CHECK(ReviewedFile("").same(""));
 }
 
 TEST_CASE("runner commands: a selected interpreter needs metadata for approval") {

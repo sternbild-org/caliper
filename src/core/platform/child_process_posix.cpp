@@ -3,10 +3,12 @@
 // stdin, a process group of its own and the default handlers of the common
 // signals. A signal goes to the child's whole process group.
 #include "core/platform/child_process.h"
+#include "protocol/base/process_alive_posix.h"
 
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <limits>
 
 #include <fcntl.h>
 #include <spawn.h>
@@ -100,6 +102,10 @@ std::vector<std::pair<std::string, std::string>> current_environment() {
 }
 
 std::int64_t current_process_id() { return static_cast<std::int64_t>(::getpid()); }
+
+bool process_runs(std::int64_t pid) {
+    return pid <= std::numeric_limits<std::int32_t>::max() && caliper::pid_alive(static_cast<std::int32_t>(pid));
+}
 
 std::unique_ptr<ChildProcess> start_child(const ChildSpec& spec, std::string* error) {
     auto failed = [&](const std::string& why) -> std::unique_ptr<ChildProcess> {
