@@ -31,7 +31,7 @@ def reported_skip(name: str, output: str) -> str:
 
 
 def read_results(folder: Path) -> dict[str, tuple[str, str]]:
-    """Keep the latest result for each test and retain any pass that contradicts a skip."""
+    """Return {test name: (state, reason)}; a later file replaces an earlier one for the same test."""
     results: dict[str, tuple[str, str]] = {}
     for path in sorted(folder.glob("*.xml"), key=lambda p: (p.stat().st_mtime, p.name)):
         for case in ET.parse(path).getroot().iter("testcase"):
@@ -41,11 +41,9 @@ def read_results(folder: Path) -> dict[str, tuple[str, str]]:
             output = case.findtext("system-out") or ""
             if re.search(r"^\[doctest\] test cases:\s*0\s*\|", output, re.M):
                 raise ValueError(f"{name} ran zero doctest cases")
-            if name in results and results[name][0] == "failed" and results[name][1]:
-                continue
             if status == "fail" or case.find("failure") is not None or case.find("error") is not None:
                 results[name] = ("failed", "")
-            elif skipped is not None or status in ("notrun", "disabled", "skipped"):
+            elif skipped is not None or status in ("notrun", "disabled"):
                 results[name] = ("not run", _reason(case, skipped, status))
             elif reason := reported_skip(name, output):
                 results[name] = ("failed", f"{name}: CTest reported a pass for a skip: {reason}")

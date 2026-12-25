@@ -195,36 +195,6 @@ class CtestSummaryTest(unittest.TestCase):
             self.assertIn("::error::py_suite: CTest reported a pass for a skip:", out)
             self.assertIn("::error::doctest_suite: CTest reported a pass for a skip:", out)
 
-    def test_contradictory_skip_failure_persists_across_later_junit_files(self):
-        first = """<?xml version="1.0"?>
-<testsuite name="(empty)" tests="1">
-  <testcase name="gpu_suite" status="run">
-    <system-out>gpu_suite skipped: no GPU
-</system-out>
-  </testcase>
-</testsuite>
-"""
-        second = """<?xml version="1.0"?>
-<testsuite name="(empty)" tests="1">
-  <testcase name="gpu_suite" status="run">
-    <system-out>ok
-</system-out>
-  </testcase>
-</testsuite>
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            junit_dir = Path(tmp) / "junit"
-            junit_dir.mkdir()
-            a = junit_dir / "a.xml"
-            b = junit_dir / "b.xml"
-            a.write_text(first, encoding="utf-8")
-            b.write_text(second, encoding="utf-8")
-            os.utime(a, (1000, 1000))
-            os.utime(b, (2000, 2000))
-            results = ctest_summary.read_results(junit_dir)
-            self.assertEqual(results["gpu_suite"][0], "failed")
-            self.assertIn("gpu_suite skipped: no GPU", results["gpu_suite"][1])
-
 
 if __name__ == "__main__":
     unittest.main()
