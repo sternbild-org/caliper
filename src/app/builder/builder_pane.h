@@ -102,6 +102,21 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderSave {
+public:
+    using Offer = std::function<bool(const std::string&, std::function<void()>)>;
+
+    void set_offer(Offer offer);
+    bool offer_copy(const std::string& id, std::function<void()> save) const;
+    bool pending() const { return reply_.has_value(); }
+    void start(std::future<caliper_builder::CommandResult> reply);
+    std::optional<caliper_builder::CommandResult> finish();
+
+private:
+    Offer offer_;
+    std::optional<std::future<caliper_builder::CommandResult>> reply_;
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -355,7 +370,7 @@ public:
     // ---- history and saving
     bool undo();
     bool redo();
-    void set_save_copy(std::function<bool(const std::string&, std::function<void()>)> offer) { save_copy_ = std::move(offer); }
+    void set_save_copy(BuilderSave::Offer offer) { save_.set_offer(std::move(offer)); }
     bool save();
     bool can_undo() const;
     bool can_redo() const;
@@ -509,7 +524,6 @@ private:
     bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
     bool finish_inputs();
     bool save_current();
-    std::function<bool(const std::string&, std::function<void()>)> save_copy_;
 
     BuilderGesture gesture_;
 
@@ -520,7 +534,7 @@ private:
     std::vector<caliper_builder::blueprint::Diagnostic> diagnostics_;
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
-    std::optional<std::future<caliper_builder::CommandResult>> save_;
+    BuilderSave save_;
     struct PendingInput {
         std::future<caliper_builder::CommandResult> result;
         bool changes_document;

@@ -98,10 +98,8 @@ void BuilderPane::invalidate_caches() {
 void BuilderPane::update() {
     if (!port_->ready()) return;
     finish_inputs();
-    if (save_ && save_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const CommandResult result = save_->get();
-        save_.reset();
-        if (!result.ok) error_ = result.error;
+    if (const auto result = save_.finish()) {
+        if (!result->ok) error_ = result->error;
         else { error_ = {}; reread(); }
     }
     // The import's answer: the sources it made are selected.
@@ -1174,27 +1172,44 @@ bool BuilderPane::can_undo() const { return port_->ready() && port_->can_undo();
 
 bool BuilderPane::can_redo() const { return port_->ready() && port_->can_redo(); }
 
+void BuilderSave::set_offer(Offer offer) { offer_ = std::move(offer); }
+
+bool BuilderSave::offer_copy(const std::string& id, std::function<void()> save) const {
+    return offer_ && offer_(id, std::move(save));
+}
+
+void BuilderSave::start(std::future<caliper_builder::CommandResult> reply) {
+    reply_ = std::move(reply);
+}
+
+std::optional<caliper_builder::CommandResult> BuilderSave::finish() {
+    if (!reply_ || reply_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return std::nullopt;
+    auto result = reply_->get();
+    reply_.reset();
+    return result;
+}
+
 bool BuilderPane::save() {
     if (blocked()) return false;
     // A bundled original offers Save as Copy, and an instrument that was never
     // saved asks for its name (the seam gets "" for it); else the save is direct.
     const std::string id = open_->id.value_or("");
     const auto document_id = open_->document_id;
-    if (save_copy_ && save_copy_(id, [this, document_id] {
+    if (save_.offer_copy(id, [this, document_id] {
             if (!blocked() && open_->document_id == document_id) save_current();
         })) return true;
     return save_current();
 }
 
 bool BuilderPane::save_current() {
-    if (save_) return refuse(Error(caliper_codes::kBuilderBusy, "A save is running.", ""));
+    if (save_.pending()) return refuse(Error(caliper_codes::kBuilderBusy, "A save is running.", ""));
     json args = json::object();
     // The open blueprint's own instrument is saved over; a new one is written new.
     if (open_->path) args["overwrite"] = true;
     args["document_id"] = open_->document_id;
     auto inv = invocation("instrument.save", args);
     record_sent(inv);
-    save_ = port_->submit(std::move(inv));
+    save_.start(port_->submit(std::move(inv)));
     error_ = {};
     return true;
 }
