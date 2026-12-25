@@ -1102,7 +1102,7 @@ options = { text = "Hello" }
         BlueprintLook nan_look = ui.look;
         nan_look.text_scale = nan_scale;
         NodeEditorState state;
-        std::map<std::string, BlueprintRect> items;
+        BuilderItems items;
         NodeEditorCallbacks callbacks;
 
         ImGui::NewFrame();
@@ -1121,13 +1121,13 @@ options = { text = "Hello" }
         ImGui::End();
         ImGui::Render();
 
-        const auto it = items.find("graph:node:panel:p1");
-        REQUIRE(it != items.end());
-        CHECK(std::isfinite(it->second.x));
-        CHECK(std::isfinite(it->second.y));
-        CHECK(std::isfinite(it->second.w));
-        CHECK(std::isfinite(it->second.h));
-        CHECK(it->second.w > 40.0f);
+        const auto* node = items.find("graph:node:panel:p1");
+        REQUIRE(node);
+        CHECK(std::isfinite(node->x));
+        CHECK(std::isfinite(node->y));
+        CHECK(std::isfinite(node->w));
+        CHECK(std::isfinite(node->h));
+        CHECK(node->w > 40.0f);
     }
 
     // 3. Cyclic source graph (A -> B -> A).

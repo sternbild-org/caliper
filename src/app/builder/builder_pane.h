@@ -99,6 +99,19 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderItems {
+public:
+    const std::string& put(const std::string& name, const BlueprintRect& rect);
+    const BlueprintRect* find(const std::string& name) const;
+    std::vector<std::string> names() const;
+    void clear();
+    void clear_bar();
+    void clear_body();
+
+private:
+    std::map<std::string, BlueprintRect> rects_;
+};
+
 class PageCapture;
 
 class BlueprintRuntime;

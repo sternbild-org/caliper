@@ -54,10 +54,42 @@ using builder_option::parse_int;
 
 // ---- the ImGui side's state ---------------------------------------------------------------
 
+const std::string& BuilderItems::put(const std::string& name, const BlueprintRect& rect) {
+    return rects_.insert_or_assign(name, rect).first->first;
+}
+
+const BlueprintRect* BuilderItems::find(const std::string& name) const {
+    const auto it = rects_.find(name);
+    return it == rects_.end() ? nullptr : &it->second;
+}
+
+std::vector<std::string> BuilderItems::names() const {
+    std::vector<std::string> out;
+    for (const auto& kv : rects_) out.push_back(kv.first);
+    return out;
+}
+
+void BuilderItems::clear() { rects_.clear(); }
+
+void BuilderItems::clear_bar() {
+    for (auto it = rects_.begin(); it != rects_.end();) {
+        if (it->first.rfind("bar:", 0) == 0) it = rects_.erase(it);
+        else ++it;
+    }
+}
+
+// The page bar draws first. Keep its rectangles until the next bar pass.
+void BuilderItems::clear_body() {
+    for (auto it = rects_.begin(); it != rects_.end();) {
+        if (it->first.rfind("bar:", 0) == 0 && it->first != "bar:canvas" && it->first != "bar:graph") ++it;
+        else it = rects_.erase(it);
+    }
+}
+
 struct BuilderPane::Draw {
     BlueprintLook look;
     BuilderPaneMetrics m;
-    std::map<std::string, BlueprintRect> items;
+    BuilderItems items;
     BuilderFields fields;
     // A press in a palette or on a panel's strip, which becomes a drag once
     // the pointer moves.
@@ -77,7 +109,7 @@ struct BuilderPane::Draw {
     NodeEditorLiveSnapshot live_snapshot;
 
     const std::string& item(const std::string& name, const ImRect& r) {
-        return items.insert_or_assign(name, sr(r)).first->first;
+        return items.put(name, sr(r));
     }
     float ui_h() const { return extent(look.ui, look.ui_size, "Ag").y; }
     float mono_h() const { return extent(look.mono, look.mono_size, "Ag").y; }
@@ -127,18 +159,14 @@ void BuilderPane::clear_item_rects() {
 }
 
 bool BuilderPane::item_rect(const std::string& name, BlueprintRect* out) const {
-    if (!draw_) return false;
-    const auto it = draw_->items.find(name);
-    if (it == draw_->items.end()) return false;
-    if (out) *out = it->second;
+    const auto* rect = draw_ ? draw_->items.find(name) : nullptr;
+    if (!rect) return false;
+    if (out) *out = *rect;
     return true;
 }
 
 std::vector<std::string> BuilderPane::item_names() const {
-    std::vector<std::string> out;
-    if (draw_)
-        for (const auto& kv : draw_->items) out.push_back(kv.first);
-    return out;
+    return draw_ ? draw_->items.names() : std::vector<std::string>{};
 }
 
 BuilderPaneLayout BuilderPane::layout(const ImRect& area, float text_scale) const {
@@ -188,11 +216,7 @@ float BuilderPane::compact_bar_width() {
 }
 
 void BuilderPane::clear_page_bar_items() {
-    if (!draw_) return;
-    for (auto it = draw_->items.begin(); it != draw_->items.end();) {
-        if (it->first.rfind("bar:", 0) == 0) it = draw_->items.erase(it);
-        else ++it;
-    }
+    if (draw_) draw_->items.clear_bar();
 }
 
 void BuilderPane::page_bar(float max_width, bool in_popup) {
@@ -348,10 +372,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     Draw& d = *draw_;
     d.look = look;
     d.m = BuilderPaneMetrics::for_text_scale(look.text_scale);
-    for (auto it = d.items.begin(); it != d.items.end();) {
-        if (it->first.rfind("bar:", 0) == 0 && it->first != "bar:canvas" && it->first != "bar:graph") ++it;   // page_bar()'s, drawn before
-        else it = d.items.erase(it);
-    }
+    d.items.clear_body();
     update();
     if (open_ && open_->text != d.plans_text) {
         d.plans.clear();
@@ -392,9 +413,9 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         if (bar.reset_view) d.graph.reset_view();
         if (bar.open_add_menu) {
             d.graph.open_add_popup_next = true;
-            if (const auto it = d.items.find("graph:add"); it != d.items.end()) {
-                d.graph.add_popup_x = it->second.x;
-                d.graph.add_popup_y = it->second.bottom() + 2.0f;
+            if (const auto* rect = d.items.find("graph:add")) {
+                d.graph.add_popup_x = rect->x;
+                d.graph.add_popup_y = rect->bottom() + 2.0f;
             }
         }
         if (bar.auto_layout) graph_auto_layout();

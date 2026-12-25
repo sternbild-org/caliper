@@ -24,6 +24,7 @@ struct ImNodesEditorContext;
 
 namespace caliper_host {
 
+class BuilderItems;
 struct BlueprintLook;
 
 // Owned by BuilderPane::Draw: lazily creates imnodes contexts on first graph
@@ -92,7 +93,7 @@ struct NodeEditorBarResult {
 // CALIPER_NODE_EDITOR is enabled, returning the remaining canvas body rectangle.
 NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, const BlueprintLook& look,
                                               bool graph_mode, size_t node_count, size_t edge_count,
-                                              std::map<std::string, BlueprintRect>& items,
+                                              BuilderItems& items,
                                               bool has_saved_layout = false,
                                               const NodeEditorLiveSnapshot* live = nullptr);
 
@@ -122,7 +123,7 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             const std::string& canonical_text, const nlohmann::json* piece_list_result,
                             std::uint64_t pieces_revision, const BlueprintRect& body_rect, const BlueprintLook& look,
                             const std::string& current_focus_panel, const std::string& current_focus_source,
-                            const NodeEditorCallbacks& callbacks, std::map<std::string, BlueprintRect>& items,
+                            const NodeEditorCallbacks& callbacks, BuilderItems& items,
                             std::uint64_t document_id = 0, const std::string& open_id = {},
                             const NodeEditorLiveSnapshot* live = nullptr);
 
