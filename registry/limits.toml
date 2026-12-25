@@ -102,7 +102,7 @@ copies = [
 
 [limit.control_queue_budget]
 summary = "Per-connection control frame queue byte budget in the native network sender."
-source = "0.1 percent of physical RAM. The 16 MiB floor holds two 8 MiB resource parts."
+source = "0.1 percent of physical RAM. The 16 MiB floor holds one 8 MiB resource part with its header, and not two."
 status = "active"
 class = "memory_budget"
 floor = "16 MiB"
