@@ -156,37 +156,34 @@ bool BuilderPane::graph_auto_layout() {
     return run_graph_plan({plan_auto_layout(open_->blueprint), GraphEdit::View::reset});
 }
 
-bool BuilderPane::graph_set_live_state(const std::string& state_id, const nlohmann::json& value) {
-    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
-    cb::CommandInvocation inv;
-    inv.name = "state.set";
-    inv.args = {{"id", state_id}, {"value", value}};
-    inv.origin = cb::CommandOrigin::ui;
-    return submit_input(std::move(inv));
+GraphLiveCommand GraphLiveCommand::state(const std::string& id, const nlohmann::json& value) {
+    GraphLiveCommand result;
+    result.command.name = "state.set";
+    result.command.args = {{"id", id}, {"value", value}};
+    result.command.origin = cb::CommandOrigin::ui;
+    return result;
 }
 
-bool BuilderPane::graph_set_live_control(const std::string& control_id, const nlohmann::json& value) {
-    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
-    cb::CommandInvocation inv;
-    inv.name = "control.set";
-    inv.args = {{"id", control_id}, {"value", value}};
-    inv.origin = cb::CommandOrigin::ui;
-    return submit_input(std::move(inv));
+GraphLiveCommand GraphLiveCommand::control(const std::string& id, const nlohmann::json& value) {
+    GraphLiveCommand result;
+    result.command.name = "control.set";
+    result.command.args = {{"id", id}, {"value", value}};
+    result.command.origin = cb::CommandOrigin::ui;
+    return result;
 }
 
-bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
-    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
-    const blueprint::Control* ctl = open_->blueprint.find_control(control_id);
+GraphLiveCommand GraphLiveCommand::trigger(const blueprint::Blueprint& open, const std::string& control_id,
+                                           const BuilderPort& port) {
+    GraphLiveCommand result;
+    const auto* ctl = open.find_control(control_id);
     if (!ctl) {
-        return refuse(cb::Error(caliper_codes::kControlNotFound,
-                                "The open blueprint has no control " + control_id + ".", "id"));
+        result.refusal = cb::Error(caliper_codes::kControlNotFound,
+                                   "The open blueprint has no control " + control_id + ".", "id");
+        return result;
     }
-    cb::CommandInvocation inv;
+    auto& inv = result.command;
     inv.origin = cb::CommandOrigin::ui;
-    const auto live = graph_live_snapshot();
+    const auto live = port.live_snapshot();
     inv.source_panel = control_id;
     inv.control_attachment = live.attachment;
     if (ctl->bind == "run:pause") {
@@ -197,10 +194,30 @@ bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
         inv.name = "run.action";
         inv.args = {{"name", ctl->bind.substr(7)}};
     } else {
-        return refuse(cb::Error(caliper_codes::kControlNotSettable,
-                                "The control " + control_id + " cannot be triggered directly.", "id"));
+        result.refusal = cb::Error(caliper_codes::kControlNotSettable,
+                                   "The control " + control_id + " cannot be triggered directly.", "id");
     }
-    return submit_input(std::move(inv));
+    return result;
+}
+
+bool BuilderPane::graph_set_live_state(const std::string& state_id, const nlohmann::json& value) {
+    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
+    return submit_input(GraphLiveCommand::state(state_id, value).command);
+}
+
+bool BuilderPane::graph_set_live_control(const std::string& control_id, const nlohmann::json& value) {
+    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
+    return submit_input(GraphLiveCommand::control(control_id, value).command);
+}
+
+bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
+    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
+    auto request = GraphLiveCommand::trigger(open_->blueprint, control_id, *port_);
+    if (request.refusal) return refuse(std::move(request.refusal));
+    return submit_input(std::move(request.command));
 }
 
 }  // namespace caliper_host

@@ -109,6 +109,16 @@ struct ImRect;
 
 namespace caliper_host {
 
+struct GraphLiveCommand {
+    caliper_builder::CommandInvocation command;
+    caliper_builder::Error refusal;
+
+    static GraphLiveCommand state(const std::string& id, const nlohmann::json& value);
+    static GraphLiveCommand control(const std::string& id, const nlohmann::json& value);
+    static GraphLiveCommand trigger(const caliper_builder::blueprint::Blueprint& open,
+                                    const std::string& control_id, const BuilderPort& port);
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -402,7 +412,6 @@ private:
     void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, PageCapture* capture);
     void draw_graph(const BlueprintRect& rect);
     NodeEditorState* graph_state();
-    NodeEditorLiveSnapshot graph_live_snapshot() const;
     BuilderGraph graph_edits() const;
     bool run_graph_plan(GraphEdit edit, const std::string& merge = {});
     void draw_sources(const BlueprintRect& rect);

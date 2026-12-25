@@ -673,10 +673,6 @@ NodeEditorState* BuilderPane::graph_state() {
     return draw_ ? &draw_->graph : nullptr;
 }
 
-NodeEditorLiveSnapshot BuilderPane::graph_live_snapshot() const {
-    return port_->live_snapshot();
-}
-
 // ---- Sources ------------------------------------------------------------------------------
 
 void BuilderPane::draw_sources(const BlueprintRect& rect) {
