@@ -273,8 +273,10 @@ CONTROL_WORDS = {"return", "co_return", "co_await", "co_yield", "throw", "else",
 # Fixed-count C++ frame loops and frame-pump helpers.
 PUMP_FRAMES = re.compile(r"\b((?:pump|step|run|draw|render|advance|tick)_frames)\s*\(")
 FRAME_CALL = re.compile(
-    r"(?:\b(?:[A-Za-z0-9_]+_)?(?:frame|draw|render|tick|step|poll|drain|present)"
-    r"(?:_[A-Za-z0-9_]+)?|\b(?:NewFrame|Render|glfwPollEvents))\s*\("
+    r"\b(?:frame|draw|render|tick|step|poll|drain|present|NewFrame|Render|glfwPollEvents"
+    r"|new_frame|begin_frame|end_frame|step_frame|draw_frame|render_frame|run_frame|pump_frame"
+    r"|frame_once|run_panel_frame|draw_host_frame|render_runtime_frame|vk_draw_frame|caliper_core_frame"
+    r"|render_step|caliper_core_live_poll|poll_events|drain_events|drain_queue)\s*\("
 )
 FIXED_BOUND_COND = re.compile(
     r"^\s*(?:[A-Za-z_]\w*\s*(?:<=?|!=)\s*(?:[1-9]\d*(?:[uUlL]+)?|[A-Za-z_]\w*)"
@@ -414,14 +416,6 @@ def mask_nested_loops(body):
     return "".join(out)
 
 
-def has_loop_exit(body):
-    no_lambdas = mask_nested_lambdas(body)
-    if re.search(r"\b(?:return|goto)\b", no_lambdas):
-        return True
-    no_nested = mask_nested_loops(no_lambdas)
-    return bool(re.search(r"\bbreak\b", no_nested))
-
-
 def cpp_fixed_frame_loops(code):
     for match in PUMP_FRAMES.finditer(code):
         close_paren = balanced_end(code, match.end() - 1, "(", ")")
@@ -438,9 +432,14 @@ def cpp_fixed_frame_loops(code):
         if not FIXED_BOUND_COND.match(cond):
             continue
         body = extract_stmt_body(code, close_paren + 1)
-        if not body or has_loop_exit(body):
+        if not body:
             continue
-        if FRAME_CALL.search(body):
+        no_lambdas = mask_nested_lambdas(body)
+        if re.search(r"\b(?:return|goto)\b", no_lambdas):
+            continue
+        if re.search(r"\bbreak\b", mask_nested_loops(no_lambdas)):
+            continue
+        if FRAME_CALL.search(no_lambdas):
             yield "raw-read", "fixed-frame-loop"
 
 
