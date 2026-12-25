@@ -114,6 +114,8 @@ private:
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
     void record_blueprint_ui();
+    std::vector<caliper_ui::OpenWork> open_work() const;
+    const char* page_name() const;
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
 #if CALIPER_WITH_BUILDER

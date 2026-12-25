@@ -77,7 +77,7 @@ bool look_button(const ControlsLook& look, const std::string& name, const char* 
             ImGui::SetTooltip("%s", reason);
     }
     remember(name);
-    return enabled && caliper_ui::pressed(name, clicked);
+    return caliper_ui::pressed(name, enabled && clicked, enabled);
 }
 
 void look_label(const ControlsLook& look, const char* text) {

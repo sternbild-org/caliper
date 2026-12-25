@@ -519,6 +519,32 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
     CHECK_FALSE(std::filesystem::exists(root + "/data/api.json"));
 }
 
+// The app at rest has no open work, thus a press step on a control that the page does not have ends the script.
+TEST_CASE("builder app: a press step on a missing control stops the script and names the controls of the page" *
+          doctest::test_suite("app")) {
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-press-missing");
+    std::string steps, stop = "[ui] stopped: press no-such-control: the ";
+    std::vector<caliper_builder::acp::EnvVar> env;
+    SUBCASE("the start screen") {
+        steps = "page landing; press section:demos; ";
+        stop += "landing";
+    }
+    SUBCASE("the page of a dashboard") {
+        saved_dashboard(root);
+        steps = "page blueprint; tab ready run42-dashboard; ";
+        env = {{caliper_env::kCommandScript, root + "/build.jsonl"}};
+        stop += "blueprint";
+    }
+    const auto run = run_app(exe, root, steps + "press no-such-control; quit", env);
+    INFO(run.err);
+    REQUIRE(run.error.ok());
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
+    CHECK(run.err.find(stop + " page has no such control, and the app has no open work. It has ") != std::string::npos);
+    CHECK(run.err.find("[ui] done") == std::string::npos);
+}
+
 // An agent that opens the dashboard the blueprint page already shows keeps its row
 // ACTIVE: the page matches the shown instrument's entry whether it is READY or
 // already ACTIVE.

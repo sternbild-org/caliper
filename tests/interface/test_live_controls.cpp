@@ -32,7 +32,8 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     REQUIRE(app.start(exe, {"--hidden", "--url", "-", "--api", "--api-port", "0"},
                       {std::string(caliper_env::kDataDir) + "=" + (dir / "data").string(),
                        std::string(caliper_env::kUserInstrumentsDir) + "=" + (dir / "user").string(),
-                       std::string(caliper_env::kTestUi) + "=state running;press pause;state paused"}, link));
+                       std::string(caliper_env::kTestUi) + "=state running;press pause;state paused;press no-such-control"},
+                      link));
     auto shown = [&](const std::string& line) { return app.text.find(line) != std::string::npos; };
     bool answered = false;
     world.until([&] {
@@ -57,5 +58,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     CHECK_MESSAGE(code == 0, app.text);
     CHECK(answered);
     CHECK(script->controls_in.size() == 1);
-    CHECK_MESSAGE(shown("[ui] done"), app.text);
+    // A live stream is not open work, thus the last step ends on the live page.
+    CHECK_MESSAGE(shown("[ui] stopped: press no-such-control: the live page has no such control, and the app has no "
+                        "open work. It has "), app.text);
 }
