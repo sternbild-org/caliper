@@ -81,63 +81,60 @@ bool BuilderPane::finish_piece_command() {
     return true;
 }
 
-void BuilderPane::draw_piece_actions() {
-    static constexpr const char* titles[] = {"Show Source", "Fork", "New Version", "Remove"};
+namespace piece_dialog_draw {
+
+using Item = std::function<void(const std::string&)>;
+using Confirm = std::function<void()>;
+
+namespace {
+
+constexpr const char* titles[] = {"Show Source", "Fork", "New Version", "Remove"};
+
+}  // namespace
+
+std::optional<PieceAction> menu(const BuilderPieceDialog& dialog, const Item& piece_item) {
     static constexpr const char* items[] = {"piece:show", "piece:fork", "piece:new", "piece:remove"};
-    bool chosen = false;
+    std::optional<PieceAction> chosen;
     if (ImGui::BeginPopup("Piece Actions")) {
-        const bool workspace = piece_dialog_.pin().at("from") == "workspace";
+        const bool workspace = dialog.pin().at("from") == "workspace";
         for (auto action : {PieceAction::source, PieceAction::fork, PieceAction::version, PieceAction::remove}) {
             const bool enabled = workspace || action == PieceAction::source || action == PieceAction::fork;
             const auto index = static_cast<int>(action);
             if (caliper_ui::ControlPress::item(items[index], titles[index], [&](auto id) {
                     return ImGui::MenuItem(id, nullptr, false, enabled);
                 }, enabled)) {
-                piece_dialog_.choose(action);
-                chosen = true;
+                chosen = action;
             }
             piece_item(items[index]);
         }
         ImGui::EndPopup();
     }
-    const auto title = titles[static_cast<int>(piece_dialog_.action())];
-    if (chosen) {
-        piece_commands_.clear_change();
-        if (piece_dialog_.action() == PieceAction::source || piece_dialog_.action() == PieceAction::version) {
-            show_piece_source(piece_dialog_.pin());
-            chosen = false;
-        } else if (piece_dialog_.action() == PieceAction::fork) {
-            piece_dialog_.propose_fork();
-        }
-    }
-    if (piece_commands_.take_source()) {
-        piece_dialog_.prepare_manifest();
-        chosen = true;
-    }
-    if (chosen) {
-        error_ = {};
-        ImGui::OpenPopup(title);
-    }
-    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    const auto& pin = piece_dialog_.pin();
+    return chosen;
+}
+
+bool draw(BuilderPieceDialog& dialog, bool open, bool pending, const Item& piece_item, const Confirm& confirm) {
+    const auto title = titles[static_cast<int>(dialog.action())];
+    if (open) ImGui::OpenPopup(title);
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return false;
+    const auto& pin = dialog.pin();
     ImGui::Text("%s @ %u (%s)", pin.at("name").get_ref<const std::string&>().c_str(),
                 pin.at("version").get<unsigned>(), pin.at("from").get_ref<const std::string&>().c_str());
-    ImGui::BeginDisabled(piece_commands_.pending());
-    if (piece_dialog_.action() == PieceAction::fork) {
-        auto name = piece_dialog_.fork_name();
+    ImGui::BeginDisabled(pending);
+    if (dialog.action() == PieceAction::fork) {
+        auto name = dialog.fork_name();
         caliper_ui::ControlPress::item("piece:name", "Workspace name", [&](auto id) {
             return ImGui::InputText(id, name.data(), name.size());
         });
-        piece_dialog_.rename_fork(name);
+        dialog.rename_fork(name);
         piece_item("piece:name");
-        if (caliper_ui::pressed("piece:confirm-fork", ImGui::Button("Create Fork"))) fork_piece(pin, piece_dialog_.fork_name().data());
+        if (caliper_ui::pressed("piece:confirm-fork", ImGui::Button("Create Fork"))) confirm();
         piece_item("piece:confirm-fork");
-    } else if (piece_dialog_.action() == PieceAction::remove) {
+    } else if (dialog.action() == PieceAction::remove) {
         ImGui::TextUnformatted("Remove this version from the workspace?");
-        if (caliper_ui::pressed("piece:confirm-remove", ImGui::Button("Remove Version"))) remove_piece(pin);
+        if (caliper_ui::pressed("piece:confirm-remove", ImGui::Button("Remove Version"))) confirm();
         piece_item("piece:confirm-remove");
     } else {
-        const bool edit = piece_dialog_.action() == PieceAction::version;
+        const bool edit = dialog.action() == PieceAction::version;
         if (ImGui::BeginTabBar("Source files")) {
             auto file_tab = [&](const char* filename, const std::string& source, const std::string* part) {
                 const std::string name = std::string("piece:file:") + filename;
@@ -157,14 +154,14 @@ void BuilderPane::draw_piece_actions() {
                 if (part) {
                     ImGui::SameLine();
                     if (caliper_ui::pressed("piece:use-clipboard", ImGui::Button("Use Clipboard"))) {
-                        if (const char* text = ImGui::GetClipboardText()) piece_dialog_.replace_file(*part, text);
+                        if (const char* text = ImGui::GetClipboardText()) dialog.replace_file(*part, text);
                     }
                     piece_item("piece:use-clipboard");
                 }
                 ImGui::EndTabItem();
             };
-            file_tab("piece.toml", piece_dialog_.manifest(), nullptr);
-            if (auto files = piece_dialog_.source().find("files"); files != piece_dialog_.source().end()) {
+            file_tab("piece.toml", dialog.manifest(), nullptr);
+            if (auto files = dialog.source().find("files"); files != dialog.source().end()) {
                 for (auto& [part, source] : files->items()) {
                     const auto file = part == "ui" ? "ui.luau" : part + ".wgsl";
                     file_tab(file.c_str(), source.get_ref<const std::string&>(), edit ? &part : nullptr);
@@ -174,19 +171,57 @@ void BuilderPane::draw_piece_actions() {
         }
         if (edit) {
             if (caliper_ui::pressed("piece:confirm-version",
-                    ImGui::Button("Create Version"))) new_piece_version(pin, piece_dialog_.source());
+                    ImGui::Button("Create Version"))) confirm();
             piece_item("piece:confirm-version");
         }
     }
-    if (error_) {
-        ImGui::TextWrapped("%s", error_.message.c_str());
+    return true;
+}
+
+void finish(PieceAction action, const caliper_builder::Error& error, bool changed, const Item& piece_item) {
+    if (error) {
+        ImGui::TextWrapped("%s", error.message.c_str());
         piece_item("piece:refusal");
     }
-    if (caliper_ui::pressed("piece:close", ImGui::Button(piece_dialog_.action() == PieceAction::source ? "Close" : "Cancel")) || piece_commands_.changed())
+    if (caliper_ui::pressed("piece:close", ImGui::Button(action == PieceAction::source ? "Close" : "Cancel")) || changed)
         ImGui::CloseCurrentPopup();
     piece_item("piece:close");
     ImGui::EndDisabled();
     ImGui::EndPopup();
+}
+
+}  // namespace piece_dialog_draw
+
+void BuilderPane::draw_piece_actions() {
+    const auto item = [this](const std::string& name) { piece_item(name); };
+    const auto action = piece_dialog_draw::menu(piece_dialog_, item);
+    bool chosen = action.has_value();
+    if (action) {
+        piece_dialog_.choose(*action);
+        piece_commands_.clear_change();
+        if (piece_dialog_.action() == PieceAction::source || piece_dialog_.action() == PieceAction::version) {
+            show_piece_source(piece_dialog_.pin());
+            chosen = false;
+        } else if (piece_dialog_.action() == PieceAction::fork) {
+            piece_dialog_.propose_fork();
+        }
+    }
+    if (piece_commands_.take_source()) {
+        piece_dialog_.prepare_manifest();
+        chosen = true;
+    }
+    if (chosen) error_ = {};
+    const auto confirm = [this] {
+        const auto& pin = piece_dialog_.pin();
+        switch (piece_dialog_.action()) {
+            case PieceAction::fork: fork_piece(pin, piece_dialog_.fork_name().data()); break;
+            case PieceAction::remove: remove_piece(pin); break;
+            case PieceAction::version: new_piece_version(pin, piece_dialog_.source()); break;
+            case PieceAction::source: break;
+        }
+    };
+    if (piece_dialog_draw::draw(piece_dialog_, chosen, piece_commands_.pending(), item, confirm))
+        piece_dialog_draw::finish(piece_dialog_.action(), error_, piece_commands_.changed(), item);
 }
 
 }  // namespace caliper_host
