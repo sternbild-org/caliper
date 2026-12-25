@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -343,6 +344,19 @@ def spatial_curves(s: Session) -> dict[str, tuple[np.ndarray, np.ndarray]]:
             for name in ("natural", "random", "worst")}
 
 
+def check_digit_trace(steps: np.ndarray, pauses: tuple[int, ...]) -> None:
+    """The trace has the probe steps of the stock run (0, 1 and each even step) and the steps of the pauses.
+
+    A pause has a probe when it came before the views of its step, thus the trace can also be without that step.
+    """
+    shown = steps.tolist()
+    expected = sorted({0, 1, *range(2, 401, 2)} | set(pauses).intersection(shown))
+    if shown != expected:
+        missing, extra = Counter(expected) - Counter(shown), Counter(shown) - Counter(expected)
+        raise Fail(f"Class Separation final digit trace {shown[:5]}..{shown[-5:]} with the pauses {pauses} differs: "
+                   f"missing {list(missing.elements())}, extra {list(extra.elements())}")
+
+
 def check_class_logits(s: Session, held_step: int, paused: dict, held: dict) -> None:
     paused_stamp = paused["logits_step"]
     # The trajectory window ends at the greatest retained probe step at or before the cursor.
@@ -488,9 +502,11 @@ def complete_frame(s: Session, name: str, panel: str, gesture: dict) -> dict:
     return check
 
 
-def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: int | None,
+def drive(s: Session, run: dict, run_dir: Path, captures: Path, pauses: tuple[int, ...],
           early_values: dict) -> dict:
+    """Check the finished run. ``pauses`` has the steps where the test paused it, and the early values are of the last one."""
     rid = run["id"]
+    history_step = pauses[-1] if pauses else None
     if run["state"] != "finished" or run.get("step") != 400:
         raise Fail(f"stock run did not finish at 400: {run}; {(run_dir / 'output.log').read_text()[-1200:]}")
     if not (run_dir / "kept" / "checkpoint-400.pt").is_file():
@@ -603,11 +619,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
             loss_vals = final_values["loss_y"][1]
             if not np.array_equal(loss_steps, batch_steps) or not np.isfinite(loss_vals).all():
                 raise Fail(f"Class Separation final loss is incomplete: {loss_steps[:5]}..{loss_steps[-5:]}, {loss_vals[-5:]}")
-            traj_steps = final_values["trajectory_x"][1]
-            # The step of the early pause has a probe too when the pause came before the views of that step.
-            held = {history_step}.intersection(traj_steps.astype(int).tolist())
-            if not np.array_equal(traj_steps, sorted({0, 1, *range(2, 401, 2), *held})):
-                raise Fail(f"Class Separation final digit trace is incomplete: {traj_steps[:5]}..{traj_steps[-5:]}")
+            check_digit_trace(final_values["trajectory_x"][1], pauses)
         elif spatial is not None:
             landscape = s.call("panel_data", {"panel": "landscape"})["data"]
             final_replies = spatial_replies(s, landscape, 400)
@@ -756,7 +768,7 @@ def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path) -> 
             raise Fail(f"early finished producer {pid} exited") from error
         s.pace(.5)
     capture = s.capture("early-finished")
-    instruments = drive(s, current, run_dir, captures, None, {})
+    instruments = drive(s, current, run_dir, captures, (), {})
     (captures / "early-run-record.json").write_text(json.dumps(records, indent=2))
     return {"check": True, "capture": capture, "records": len(records), "step": 400,
             "instruments": instruments}
@@ -939,7 +951,7 @@ def main(args) -> dict:
                 "first": kept[0], "last": kept[-1], "steps": len(kept), "visits": 2 * len(kept) - 1,
             }, indent=2))
             s.call("cursor_set", {"live": True})
-        results = drive(s, run, run_dir, captures, history_step, early_values)
+        results = drive(s, run, run_dir, captures, (left_step, history_step), early_values)
         (captures / "results.json").write_text(json.dumps(results, indent=2))
         return results
 
