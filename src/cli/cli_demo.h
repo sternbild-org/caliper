@@ -5,6 +5,8 @@
 // ============================================================================
 #include "cli/demo_catalog.h"
 
+#include "cli/demo_status.h"
+
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -17,45 +19,9 @@ namespace caliper_host {
 
 struct CommandLine;
 struct CliContext;
-struct SetupEnvironmentState;
-
-enum class DemoInstallStatus {
-    BuiltIn,
-    NotInstalled,
-    Installed,
-    UpdateAvailable,
-};
-
-const char* demo_status_word(DemoInstallStatus status);
-
-struct DemoStatus {
-    DemoSpec spec;
-    DemoInstallStatus status = DemoInstallStatus::NotInstalled;
-    std::string demo_dir;
-    std::string installed_commit;
-    std::uint64_t total_download_bytes = 0;
-    bool any_size_estimate = false;
-    std::vector<std::string> combined_licenses;
-    bool features_installed = false;
-    bool models_downloaded = false;
-};
-
-struct DemoCatalogState {
-    std::string runtime_dir;
-    std::string demos_dir;
-    std::string catalog_source;
-    std::vector<DemoStatus> demos;
-};
 
 // Formats a download size for display (for example: "0 B", "67 MB", "~14.5 GB").
 std::string format_demo_size(std::uint64_t bytes, bool estimate);
-
-// Probes local installation status under <runtime_dir>/demos/<id>/ and combines
-// with optional Python feature installation state.
-DemoCatalogState probe_demos(const std::string& override_runtime_dir = {},
-                             const std::string& override_catalog_path = {},
-                             const SetupEnvironmentState* probed_setup = nullptr,
-                             std::string* error = nullptr);
 
 struct DemoInstallOptions {
     bool accept_license = false;
