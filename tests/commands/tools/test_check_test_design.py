@@ -196,7 +196,8 @@ test('raw reads', async ({ page }) => {
         self.assertEqual(cases["raw-read"]["page.evaluate"][path], 1)
         self.assertEqual(cases["raw-read"]["requestAnimationFrame"][path], 1)
         self.assertEqual(cases["raw-read"]["waitForFunction"][path], 1)
-        self.assertEqual(cases["raw-read"]["expect.poll"][path], 1)
+        # A poll with no limit waits for the published value, as a web-first assertion does.
+        self.assertNotIn("expect.poll", cases["raw-read"])
         self.assertEqual(cases["raw-read"]["prefer-web-first-assertions"][path], 1)
         # The lint rule of Playwright knows the locator methods. The form with await holds every other read.
         self.assertEqual(cases["raw-read"]["expect(await ...)"][path], 2)

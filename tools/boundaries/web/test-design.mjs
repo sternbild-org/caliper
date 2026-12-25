@@ -110,9 +110,6 @@ for (const [file, source] of Object.entries(sources)) {
               record('raw-read', isPageOrFrame(callee.object) ? 'page.evaluate' : 'evaluate');
             } else if (prop === 'waitForFunction') {
               record('raw-read', 'waitForFunction');
-            } else if (prop === 'poll'
-                && (callee.object?.name === 'expect' || callee.object?.property?.name === 'expect')) {
-              record('raw-read', 'expect.poll');
             }
           }
           if (method === 'expect' && args.length > 0 && containsAwait(args[0])) {
