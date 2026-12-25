@@ -1596,6 +1596,197 @@ def test_closed_connection_events_interleave_with_open_connections(server, monke
         arrival.close()
 
 
+def test_close_waits_for_event_handler_in_progress_and_skips_queued_work(server, mode):
+    inside = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    in_complete = threading.Event()
+    seen_first, seen_second = [], []
+
+    @server.on_event
+    def first(ev):
+        seen_first.append(ev["detail"]["step"])
+        inside.set()
+        release.wait()
+        finished.set()
+
+    @server.on_event
+    def second(ev):
+        seen_second.append(ev["detail"]["step"])
+
+    orig_complete = server._complete_end
+
+    def hooked_complete():
+        in_complete.set()
+        orig_complete()
+
+    server._complete_end = hooked_complete
+
+    async def send_two():
+        async with Client(server) as c:
+            await c.expect(w.Views)
+            await c.send(w.Event("v", "hover", {"step": 0}))
+            await c.send(w.Event("v", "hover", {"step": 1}))
+            await c.send(w.Ping(1))
+            await c.expect(w.Pong)
+
+    run(send_two())
+    inside.wait()
+
+    finished_before_close = []
+
+    def run_close():
+        server.close()
+        finished_before_close.append(finished.is_set())
+
+    closer = threading.Thread(target=run_close)
+    try:
+        closer.start()
+        in_complete.wait()
+    finally:
+        release.set()
+        closer.join()
+    assert finished_before_close == [True]
+    assert seen_first == [0]
+    assert seen_second == []
+    thread = server._events_thread
+    assert thread is not None and not thread.is_alive()
+    server.on_event(lambda ev: None)
+    assert server._events_thread is thread and not thread.is_alive()
+
+    fresh = caliper.serve(port=0)
+    fresh.close()
+    fresh.on_event(lambda ev: None)
+    assert fresh._events_thread is None
+
+
+def test_event_handler_calling_close_does_not_deadlock(server):
+    closed_from_handler = threading.Event()
+
+    @server.on_event
+    def close_on_event(ev):
+        server.close()
+        closed_from_handler.set()
+
+    server.producer.event(types.SimpleNamespace(id=1), w.Event("v", "hover", {"step": 0}))
+    closed_from_handler.wait()
+    server._ended.wait()
+    server._thread.join()
+    assert server.closed
+    assert server._events_thread is not None and not server._events_thread.is_alive()
+
+
+# Two events queue on caliper.events with two handlers. The first handler runs a CPU tensor matmul
+# while interpreter exit starts. Neither the second handler nor the queued event may start after
+# close begins.
+EXIT_DURING_EVENTS = r"""
+import atexit, contextlib, io, os, signal, sys, threading
+from types import SimpleNamespace
+
+inside, closing, in_op = threading.Event(), threading.Event(), threading.Event()
+waiting = threading.Event()
+started, complete = [], []
+
+@atexit.register                                    # before the import, thus after the hooks of caliper
+def threads():
+    left = [t.name for t in threading.enumerate() if t.name in ("caliper.net", "caliper.events")]
+    os.write(1, b"threads left: %d\n" % len(left))
+    if left:
+        closing.set()
+        in_op.wait()
+
+import torch, caliper
+from caliper import _wire
+
+torch.set_num_threads(1)
+a = torch.ones((1536, 1536), dtype=torch.float32)
+b = torch.ones((1536, 1536), dtype=torch.float32)
+expect_native, stop_script, stop_close, stop_wait = sys.argv[1:]
+with contextlib.redirect_stdout(io.StringIO()):     # the link has a token
+    server = caliper.serve()
+assert (type(server).__name__ == "NativeServer") == (expect_native == "1")
+
+def stop(name):
+    if name:
+        os.kill(os.getpid(), getattr(signal, name))
+
+def first(ev):
+    started.append(("first", ev["detail"]["step"]))
+    inside.set()
+    closing.wait()
+    in_op.set()
+    out = torch.matmul(a, b)                        # releases and reacquires the GIL in C++
+    complete.append(float(out[0, 0]))
+
+def second(ev):
+    started.append(("second", ev["detail"]["step"]))
+
+server.on_event(first)
+server.on_event(second)
+
+def complete_end(first_fn=server._complete_end):
+    if stop_close:
+        waiting.wait()
+    if not stop_wait:
+        closing.set()
+        in_op.wait()
+    stop(stop_close)
+    first_fn()
+
+def ended(waits=[], wait=server._ended.wait):
+    waits.append(1)
+    waiting.set()
+    if len(waits) == 2 and stop_wait:
+        closing.set()
+        in_op.wait()
+        stop(stop_wait)
+    wait()
+
+class Last:
+    # Python deletes this object after its exit began. A thread that wants the GIL then ends. On
+    # Linux it ends inside a C++ destructor, and that ends the process.
+    def __del__(self, os=os, sys=sys, started=started, complete=complete, lock=threading.Lock()):
+        os.write(1, b"%d of %d events complete\n" % (len(complete), len(started)))
+        if len(complete) < len(started) and sys.platform == "linux":
+            lock.acquire(); lock.acquire()
+
+server._complete_end, server._ended.wait = complete_end, ended
+caliper.last = Last()
+link = SimpleNamespace(id=1)
+server.producer.event(link, _wire.Event("v", "hover", {"step": 0}))
+server.producer.event(link, _wire.Event("v", "hover", {"step": 1}))
+inside.wait()
+stop(stop_script)
+"""
+
+
+@pytest.mark.parametrize("stops, status", [
+    (("", "", ""), 0),
+    (("SIGTERM", "SIGTERM", ""), 128 + signal.SIGTERM),
+    (("SIGTERM", "SIGINT", ""), 128 + signal.SIGTERM),
+    (("", "SIGINT", "SIGINT"), 0),                  # Python: the script itself had ended
+    (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
+], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
+def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops, status):
+    if any(stops) and os.name != "posix":
+        pytest.skip("POSIX process signals")
+    env = {
+        **os.environ,
+        "CALIPER_DATA_DIR": str(tmp_path),
+        "CALIPER_TEST_RUN": "1",
+        "OMP_NUM_THREADS": "1",
+        "PYTHONPATH": str(PKG.parent),
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", EXIT_DURING_EVENTS, "1" if mode == "native" else "0", *stops],
+        text=True, capture_output=True, env=env,
+    )
+    assert "terminate called" not in out.stderr
+    assert out.stdout == "threads left: 0\n1 of 1 events complete\n", out.stderr
+    assert out.returncode == status, out.stderr
+    assert ("KeyboardInterrupt" in out.stderr) == ("SIGINT" in stops), out.stderr
+
+
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------

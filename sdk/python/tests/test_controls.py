@@ -18,6 +18,7 @@ import importlib.util
 import itertools
 import math
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -1350,6 +1351,184 @@ def test_the_script_sets_a_selection(ctl, routes):
         s.select([-1])
     s.clear()
     assert t.selections()[-1]["items"] == []
+
+
+def test_details_worker_close_waits_and_skips_queued_jobs(ctl, timers, routes):
+    worker = ctl._details_worker
+    inside = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    seen = []
+
+    def details(ids):
+        seen.append(list(ids))
+        inside.set()
+        release.wait()
+        finished.set()
+        return {"label": list(ids)}
+
+    space = caliper.items("eval", details=details)
+    space.select([0])
+    inside.wait()
+    space.select([1])
+
+    finished_before_close = []
+
+    def run_close():
+        worker.close()
+        finished_before_close.append(finished.is_set())
+
+    closer = threading.Thread(target=run_close)
+    try:
+        closer.start()
+        with worker._cond:
+            worker._cond.wait_for(lambda: worker._closed)
+        assert closer.is_alive()
+    finally:
+        release.set()
+        closer.join()
+    assert finished_before_close == [True]
+    assert seen == [[0]]
+    assert worker._thread is not None and not worker._thread.is_alive()
+
+    space.select([2])
+    assert seen == [[0]]
+    assert not worker._thread.is_alive()
+
+    from caliper._controls_selection import _DetailsWorker
+    fresh = _DetailsWorker()
+    fresh.close()
+    ran = []
+    fresh.submit("after", lambda: ran.append(1))
+    assert fresh._thread is None and ran == []
+
+
+def test_mid_process_close_keeps_details_worker_running(ctl, timers, routes):
+    t, _ = routes
+    seen = []
+
+    def details(ids):
+        seen.append(list(ids))
+        return {"label": list(ids)}
+
+    space = caliper.items("eval", details=details)
+    caliper.close()
+    space.select([3])
+    wait_for(lambda: any(s.get("details", {}).get("items") == [3] for s in t.selections()))
+    assert seen == [[3]]
+
+
+# Two selections queue on caliper.details. The first runs a CPU tensor matmul while interpreter
+# exit starts, and the second waits behind it and must not start after exit begins.
+EXIT_DURING_DETAILS = r"""
+import atexit, contextlib, io, os, signal, sys, threading
+
+inside, closing, in_op = threading.Event(), threading.Event(), threading.Event()
+started, complete = [], []
+
+@atexit.register                                    # before the import, thus after the hooks of caliper
+def threads():
+    left = [t.name for t in threading.enumerate() if t.name == "caliper.details"]
+    os.write(1, b"threads left: %d\n" % len(left))
+    if left:
+        closing.set()
+        in_op.wait()
+
+import torch, caliper
+
+torch.set_num_threads(1)
+a = torch.ones((1536, 1536), dtype=torch.float32)
+b = torch.ones((1536, 1536), dtype=torch.float32)
+with_server, stop_script, stop_close, stop_wait = sys.argv[1:]
+if with_server == "1":
+    with contextlib.redirect_stdout(io.StringIO()):     # the link has a token
+        caliper.serve()
+
+def stop(name):
+    if name:
+        os.kill(os.getpid(), getattr(signal, name))
+
+def details(ids):
+    started.append(list(ids))
+    inside.set()
+    closing.wait()
+    in_op.set()
+    out = torch.matmul(a, b)                        # releases and reacquires the GIL in C++
+    complete.append(float(out[0, 0]))
+    return {"label": [0 for _ in ids]}
+
+worker = caliper._CTL._details_worker
+orig_close = getattr(worker, "close", None)
+if orig_close is not None:
+    waits = []
+    def hooked_close(*, wait=True, orig=orig_close):
+        if wait:
+            waits.append(1)
+            if len(waits) == 1:
+                if not stop_wait:
+                    closing.set()
+                    in_op.wait()
+                stop(stop_close)
+            elif len(waits) == 2 and stop_wait:
+                closing.set()
+                in_op.wait()
+                stop(stop_wait)
+        return orig(wait=wait)
+    worker.close = hooked_close
+
+class Last:
+    # Python deletes this object after its exit began. A thread that wants the GIL then ends. On
+    # Linux it ends inside a C++ destructor, and that ends the process.
+    def __del__(self, os=os, sys=sys, started=started, complete=complete, lock=threading.Lock()):
+        os.write(1, b"%d of %d details complete\n" % (len(complete), len(started)))
+        if len(complete) < len(started) and sys.platform == "linux":
+            lock.acquire(); lock.acquire()
+
+caliper.last = Last()
+space = caliper.items("eval", details=details)
+space.select([0])
+inside.wait()
+space.select([1])                                   # queued behind [0]; must not start at exit
+stop(stop_script)
+"""
+
+
+@pytest.mark.parametrize("with_server, stops, status", [
+    (False, ("", "", ""), 0),
+    (True, ("", "", ""), 0),
+    (True, ("SIGTERM", "", ""), 128 + signal.SIGTERM),
+    (True, ("SIGTERM", "SIGINT", ""), 128 + signal.SIGTERM),
+    (False, ("", "SIGINT", "SIGINT"), 0),           # Python: the script itself had ended
+    (False, ("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
+], ids=[
+    "end without server",
+    "end with server",
+    "SIGTERM with server",
+    "SIGTERM and SIGINT with server",
+    "SIGINT twice after the end",
+    "SIGINT three times",
+])
+def test_the_end_of_a_script_waits_for_details_in_progress(tmp_path, with_server, stops, status):
+    pytest.importorskip("torch")
+    if with_server and importlib.util.find_spec("caliper._netio") is None:
+        pytest.importorskip("websockets")
+    if any(stops) and os.name != "posix":
+        pytest.skip("POSIX process signals")
+    env = {
+        **os.environ,
+        "CALIPER_DATA_DIR": str(tmp_path),
+        "CALIPER_TEST_RUN": "1",
+        "OMP_NUM_THREADS": "1",
+        "PYTHONPATH": str(ROOT / "sdk" / "python"),
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", EXIT_DURING_DETAILS, "1" if with_server else "0", *stops],
+        text=True, capture_output=True, env=env,
+    )
+    assert "terminate called" not in out.stderr
+    assert out.stdout == "threads left: 0\n1 of 1 details complete\n", out.stderr
+    assert out.returncode == status, out.stderr
+    assert ("KeyboardInterrupt" in out.stderr) == ("SIGINT" in stops), out.stderr
 
 
 # ---------------------------------------------------------------------------

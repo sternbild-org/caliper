@@ -2006,6 +2006,8 @@ class NetServer:
         self._aborting = threading.Event()
         self._ended = threading.Event()
         self._last_close = None
+        self._events_lock = threading.Lock()
+        self._events_closed = False
 
     def _make_tokens(self) -> None:
         """Two independent tokens: a connection with the first one watches the run, and a
@@ -2165,10 +2167,12 @@ class NetServer:
         are data for Python code to read, and nothing in them runs as a command.
 
         The functions run on a thread named `caliper.events`, never on the training thread. An
-        exception in one becomes a `RuntimeWarning` and does not stop the others. The server keeps
-        at most 256 unread events per open connection for `events()`. When a connection closes, its
-        unread events move into one shared queue of 256 events. A full queue drops its oldest event
-        by arrival order.
+        exception in one becomes a `RuntimeWarning` and does not stop the others. At close or
+        script exit, the server starts no new event call and waits for the call in progress with
+        no time limit. A function that never returns keeps the process alive until a stop of a
+        managed run sends `SIGTERM` and `SIGKILL`. The server keeps at most 256 unread events per
+        open connection for `events()`. When a connection closes, its unread events move into one
+        shared queue of 256 events. A full queue drops its oldest event by arrival order.
 
         Args:
             fn (Callable[[dict], object]): The function to call with each event.
@@ -2182,12 +2186,13 @@ class NetServer:
         if not callable(fn):
             raise TypeError("on_event() takes a callable")
         p = self.producer
-        p.handlers.append(fn)
-        if self._events_thread is None:
-            p._event_q = queue.SimpleQueue()
-            self._events_thread = threading.Thread(target=self._dispatch_events,
-                                                   name="caliper.events", daemon=True)
-            self._events_thread.start()
+        with self._events_lock:
+            p.handlers.append(fn)
+            if not self._events_closed and self._events_thread is None:
+                p._event_q = queue.SimpleQueue()
+                self._events_thread = threading.Thread(target=self._dispatch_events,
+                                                       name="caliper.events", daemon=True)
+                self._events_thread.start()
         return fn
 
     def remove_event_handler(self, fn) -> bool:
@@ -2199,24 +2204,43 @@ class NetServer:
         Returns:
             bool: `True` if the function was registered.
         """
-        try:
-            self.producer.handlers.remove(fn)
-            return True
-        except ValueError:
-            return False
+        with self._events_lock:
+            try:
+                self.producer.handlers.remove(fn)
+                return True
+            except ValueError:
+                return False
 
     def _dispatch_events(self) -> None:
         q = self.producer._event_q
         while True:
             ev = q.get()
-            if ev is None:
+            if ev is None or self._events_closed:
                 return
-            for fn in list(self.producer.handlers):
+            with self._events_lock:
+                if self._events_closed:
+                    return
+                handlers = list(self.producer.handlers)
+            for fn in handlers:
+                if self._events_closed:
+                    return
                 try:
                     fn(ev)
                 except Exception as e:
                     warnings.warn(f"caliper: event handler {fn!r} raised {type(e).__name__}: {e}",
                                   RuntimeWarning, stacklevel=1)
+
+    def _stop_events(self, *, wait: bool = True) -> None:
+        q = None
+        with self._events_lock:
+            if not self._events_closed:
+                self._events_closed = True
+                q = self.producer._event_q
+            thread = self._events_thread
+        if q is not None:
+            q.put(None)
+        if wait and thread is not None and threading.current_thread() is not thread:
+            thread.join()
 
     def events(self) -> list[dict]:
         """Return the unread events of all connections in arrival order and clear them.
@@ -2308,7 +2332,8 @@ class NetServer:
                 self._request_abort()
             elif first:
                 self._wake_end()
-        if threading.current_thread() is not self._thread:
+        self._stop_events(wait=False)
+        if threading.current_thread() not in (self._thread, self._events_thread):
             self._ended.wait()
             self._thread.join()
             import caliper
@@ -2336,10 +2361,8 @@ class NetServer:
         try:
             self.closed = True
             self.ring.close()
+            self._stop_events(wait=False)
             _unroute(self)
-            q = self.producer._event_q
-            if q is not None:
-                q.put(None)
         finally:
             self._ended.set()
 
@@ -2700,11 +2723,16 @@ def _unroute(server: NetServer) -> None:
     """Forget ``server`` when it ended. Until then a second stop must still find it."""
     import caliper
     global _producer
-    ctl = server.producer.controls
-    if ctl is not None:
-        ctl.detach()                     # a paused run with no other route goes on
-    with caliper.LOCK:
-        if _producer is server:
-            _producer = None
-        if getattr(caliper, "_server", None) is server:
-            caliper._server = None
+    try:
+        ctl = server.producer.controls
+        if ctl is not None:
+            ctl.detach()                     # a paused run with no other route goes on
+    finally:
+        try:
+            server._stop_events()
+        finally:
+            with caliper.LOCK:
+                if _producer is server:
+                    _producer = None
+                if getattr(caliper, "_server", None) is server:
+                    caliper._server = None
