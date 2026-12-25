@@ -105,7 +105,8 @@ struct HubClient {
     void send(const caliper_net::wire::Message& m) {
         std::vector<uint8_t> b;
         REQUIRE(caliper_net::wire::encode(m, &b));
-        c.send(b.data(), b.size());
+        REQUIRE(c.send(b.data(), b.size()));
+        while (!closed && c.queued_bytes()) poll();   // the test then waits for another client
     }
 };
 
@@ -227,7 +228,8 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     CHECK(r.text.find(token) == std::string::npos);
 }
 
-TEST_CASE("cli: caliper serve runs as a process without a token file and prints the viewer link once") {
+TEST_CASE("cli: caliper serve runs as a process without a token file, and its printed link only watches") {
+    namespace wire = caliper_net::wire;
     const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
     if (!exe || !*exe) {
         MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_serve");
@@ -235,7 +237,7 @@ TEST_CASE("cli: caliper serve runs as a process without a token file and prints 
     }
     TempDir t("serve-own-token");
     Proc p;
-    REQUIRE(p.start(exe, {"serve", "--port", "0"}, {"CALIPER_HUB_FILE=" + t.str("hub.json")}));
+    REQUIRE(p.start(exe, {"serve", "--port", "0", "--allow-control"}, {"CALIPER_HUB_FILE=" + t.str("hub.json")}));
     // A failure message never holds the output of this process, which has a token.
     REQUIRE(p.read_until("stop with Ctrl-C"));
     std::ifstream file(t.str("hub.json"));
@@ -243,10 +245,83 @@ TEST_CASE("cli: caliper serve runs as a process without a token file and prints 
     caliper_net::Json hub;
     std::string error;
     REQUIRE(caliper_net::Json::parse(text.data(), text.size(), &hub, &error));
-    REQUIRE((hub.find("token") && hub.find("url")));
-    const std::string token = hub.find("token")->as_string();
-    CHECK(p.text.find("viewers   " + hub.find("url")->as_string() + "\n") != std::string::npos);
+    REQUIRE((hub.find("token") && hub.find("url") && hub.find("stream_url")));
+    const std::string full = hub.find("url")->as_string();
+    const std::string tag = "viewers   ";
+    const size_t at = p.text.find(tag);
+    REQUIRE(at != std::string::npos);
+    const std::string printed = p.text.substr(at + tag.size(), p.text.find('\n', at) - at - tag.size());
+    const std::string address = full.substr(0, full.find('?')) + "?token=";
+    REQUIRE(printed.compare(0, address.size(), address) == 0);
+
+    const auto join = [&](HubClient& client, const std::string& link, wire::Hello hello) {
+        std::string why;
+        REQUIRE(client.c.connect(hub.find("stream_url")->as_string() + link.substr(link.find('?')), &why));
+        REQUIRE(client.until([&] { return client.open; }));
+        hello.capabilities = {CALIPER_NET_CAP_CONTROLS};
+        client.send(hello);
+    };
+    const auto reply = [](HubClient& client, uint32_t id) -> const wire::ControlReply* {
+        for (const auto& m : client.got)
+            if (auto* r = std::get_if<wire::ControlReply>(&m); r && r->request_id == id) return r;
+        return nullptr;
+    };
+    wire::Hello script, viewer;
+    script.role = CALIPER_NET_ROLE_PRODUCER;
+    script.session = wire::Identity{"cli-rights", "train.py", 78, 1}.to_json();
+    viewer.role = CALIPER_NET_ROLE_VIEWER;
+    HubClient producer, watcher, owner;
+    join(producer, full, script);
+    REQUIRE(producer.until([&] { return producer.find<wire::Welcome>() != nullptr; }));
+    for (auto [client, link] : {std::pair{&watcher, &printed}, std::pair{&owner, &full}}) {
+        join(*client, *link, viewer);
+        client->send(wire::Attach{"cli-rights"});
+        REQUIRE(client->until([c = client] { return c->find<wire::Welcome>() && c->find<wire::Views>(); }));
+    }
+
+    // The printed link watches the session. The hub forwards none of its controls.
+    REQUIRE(watcher.find<wire::Welcome>()->control == false);
+    uint32_t id = 0;
+    for (const char* op : {CALIPER_NET_OP_PAUSE, CALIPER_NET_OP_RESUME, CALIPER_NET_OP_STEP, CALIPER_NET_OP_SET, CALIPER_NET_OP_RUN}) {
+        CAPTURE(op);
+        wire::Control c;
+        c.request_id = ++id;
+        c.op = op;
+        if (c.op == CALIPER_NET_OP_SET || c.op == CALIPER_NET_OP_RUN) c.name = "lr";
+        if (c.op == CALIPER_NET_OP_SET) c.value = caliper_net::Json(0.5);
+        watcher.send(c);
+        REQUIRE(watcher.until([&] { return reply(watcher, id) != nullptr; }));
+        CHECK(reply(watcher, id)->status == CALIPER_NET_STATUS_ERROR);
+        CHECK(reply(watcher, id)->error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
+    }
+    // It opens no session either.
+    HubClient refused;
+    join(refused, printed, script);
+    REQUIRE(refused.until([&] { return refused.closed; }));
+    REQUIRE(refused.find<wire::Error>());
+    CHECK(refused.find<wire::Error>()->code == CALIPER_NET_ERR_UNSUPPORTED);
+    CHECK(refused.code == CALIPER_NET_CLOSE_ROLE_REFUSED);
+
+    // The token of the hub file controls the script. This control is the first one that the script gets.
+    CHECK(owner.find<wire::Welcome>()->control == true);
+    wire::Control step;
+    step.request_id = 1;
+    step.op = CALIPER_NET_OP_STEP;
+    step.count = 3;
+    owner.send(step);
+    REQUIRE(producer.until([&] { return producer.find<wire::Control>() != nullptr; }));
+    CHECK(producer.find<wire::Control>()->count == 3u);
+    wire::ControlReply done;
+    done.request_id = producer.find<wire::Control>()->request_id;
+    done.op = CALIPER_NET_OP_STEP;
+    done.status = CALIPER_NET_STATUS_OK;
+    producer.send(done);
+    REQUIRE(owner.until([&] { return reply(owner, 1) != nullptr; }));
+    CHECK(reply(owner, 1)->status == CALIPER_NET_STATUS_OK);
+
     p.stop();
     CHECK(p.wait() == 0);
-    CHECK(p.text.find(token, p.text.find(token) + 1) == std::string::npos);
+    const std::string token = printed.substr(address.size());
+    CHECK(p.text.find(token, p.text.find(token) + 1) == std::string::npos);   // one time, in the viewer link
+    CHECK(p.text.find(hub.find("token")->as_string()) == std::string::npos);
 }

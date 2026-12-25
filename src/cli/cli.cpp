@@ -5,6 +5,7 @@
 #include "protocol/caliper_versions.gen.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/json.h"
+#include "protocol/net/wire.h"
 #include <atomic>
 #include <iterator>
 #include <cctype>
@@ -617,7 +618,9 @@ extern "C" void caliper_serve_on_signal(int) {
 
 // Runs the hub until SIGINT or SIGTERM. Prints the viewer link and the
 // producer address, writes the hub file (0600) for producers on this machine
-// and removes it on the way out.
+// and removes it on the way out. Other tools can read the output. Thus the
+// printed link has a token of its own, which gives the right to watch only.
+// The full token is in the hub file and in the file of --token-file.
 int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
                      std::ostream& err) {
     caliper_net::HubOptions o;
@@ -625,6 +628,7 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
     o.allow_control = cl.allow_control;
     o.assets_dir = cl.assets_dir;
     o.software_version = ctx.caps.version;
+    std::string watch;   // the token of the printed link, "" with --token-file, which prints none
     if (!cl.token_file.empty()) {
         std::string why;
         if (!caliper_net::read_token_file(cl.token_file, &o.token, &why)) {
@@ -633,6 +637,14 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
         }
     } else {
         o.token = caliper_net::random_token();
+        watch = caliper_net::random_token();
+        o.stream_access = [full = o.token, watch](const std::string& t) {
+            using Access = caliper_net::HubOptions::StreamAccess;
+            // Both are compared, in constant time each, whichever matches.
+            const bool is_full = caliper_net::wire::token_equal(t, full);
+            const bool is_watch = caliper_net::wire::token_equal(t, watch);
+            return is_full ? Access::kFull : is_watch ? Access::kWatch : Access::kRefused;
+        };
     }
     o.log = [&out](const std::string& line) { out << line << std::endl; };
     caliper_net::Hub hub(o);
@@ -659,10 +671,10 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
         }
     }
     // A token goes to standard output only when the person gave no file for it.
-    out << "viewers   ";
-    if (cl.token_file.empty()) out << hub.viewer_url() << "\n";
-    else if (!hub_text.empty()) out << "http://127.0.0.1:" << hub.port() << "/ (the link is url in " << ctx.hub_file << ")\n";
-    else out << "http://127.0.0.1:" << hub.port() << "/ (the token is in " << cl.token_file << ")\n";
+    out << "viewers   http://127.0.0.1:" << hub.port() << "/";
+    if (!watch.empty()) out << "?" CALIPER_NET_TOKEN_PARAM "=" << watch << "\n";
+    else if (!hub_text.empty()) out << " (the link is url in " << ctx.hub_file << ")\n";
+    else out << " (the token is in " << cl.token_file << ")\n";
     out << "producers " << hub.stream_url();
     if (!hub_text.empty()) out << " (address and token in " << ctx.hub_file << ")";
     out << "\n";

@@ -2596,7 +2596,7 @@ def hub_file() -> str:
 
 def hub_stream_url(url: str | None = None) -> str:
     """The hub's stream URL with its token: ``url`` (a ws:// stream URL, or the
-    http:// viewer link the hub prints), else $CALIPER_HUB_URL, else the hub file."""
+    http:// link of the hub file), else $CALIPER_HUB_URL, else the hub file."""
     from urllib.parse import parse_qs, urlsplit
     src = url or os.environ.get(CALIPER_HUB_URL)
     if not src:

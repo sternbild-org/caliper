@@ -1769,10 +1769,10 @@ def connect(url: str | None = None):
 
     Args:
         url (str | None): The stream URL of the hub with its token,
-            `ws://127.0.0.1:<port>/v3/stream?token=<token>`, or the viewer link that the hub
-            prints. `None` reads `CALIPER_HUB_URL`, then the hub file: `CALIPER_HUB_FILE`, or
-            `hub.json` in the app-data folder (`~/Library/Application Support/Caliper/hub.json`
-            on macOS).
+            `ws://127.0.0.1:<port>/v3/stream?token=<token>`, or the link `url` of its hub file.
+            The link that the hub prints only watches, and the hub refuses it here. `None` reads
+            `CALIPER_HUB_URL`, then the hub file: `CALIPER_HUB_FILE`, or `hub.json` in the
+            app-data folder (`~/Library/Application Support/Caliper/hub.json` on macOS).
 
     Returns:
         HubConnection: The connection to the hub.

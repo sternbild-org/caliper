@@ -71,7 +71,7 @@ Runs the [Caliper Net](wire-protocol.md) hub. Producers, such as training script
 | `--port <n>` | The port to listen on, 0 to 65535. The default is 7340. 0 takes any free port. |
 | `--token-file <file>` | Read the session token from the first line of `<file>` instead of making a random one. The token must be 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. On macOS and Linux, the file must not be readable or writable by other users (`chmod 600`). |
 | `--assets <dir>` | Serve the browser page and its files from `<dir>`, such as `caliper/_web/` in Caliper Py. Without it, `/` answers with a short note on the page location. |
-| `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. This option is off by default. Without it, the hub still allows `feature.*`, `trace.read`, `trace.status` and `run.eval` interpretation requests. It refuses other controls with `forbidden`. |
+| `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. The viewer needs the session token, because the printed link only watches. This option is off by default. Without it, the hub still allows `feature.*`, `trace.read`, `trace.status` and `run.eval` interpretation requests. It refuses other controls with `forbidden`. |
 
 The options with a value also take the form `--port=<n>`. They apply only to `serve`, except `--allow-control`, which takes no value and also applies with `--api` (see [Caliper API](cli.md#caliper-api)). The token is never given on the command line, where other users could read it from the process list. Without `--token-file`, the hub makes a random token of 32 characters (24 random bytes) for this run.
 
@@ -85,7 +85,16 @@ stop with Ctrl-C
 session clp-41222-9f03ab started (train.py, pid 41222)
 ```
 
-If the name of a script holds the token of the hub, the line reads `session change (private)`.
+If the name of a script holds the session token of the hub, the line reads `session change (private)`.
+
+Other tools can read this output. Thus the token in the viewer link is not the session token. The hub makes both tokens at random, and each connection keeps the right of its token:
+
+| Token | Place | Right |
+|---|---|---|
+| Watch token | The printed viewer link | A viewer receives the views and can select. It gets `forbidden` for each control, also with `--allow-control`. The hub refuses a producer. |
+| Session token | The hub file, or the file of `--token-file` | A producer can stream. A viewer can also control the scripts when the hub started with `--allow-control`. |
+
+To control a script through the hub, open the link `url` of the hub file, or send it to `caliper --url -` ([Stream Attachment](../python/stream-links.md#stream-attachment)). For a producer on another computer, copy the session token from the hub file or the token file over a private path, such as `ssh`. Do not print it into a log.
 
 With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
 
@@ -100,8 +109,8 @@ The **hub file** tells producers on the same machine where the hub is. It is `hu
 | `version` | 1 |
 | `pid` | The hub's process id |
 | `port` | The port it listens on |
-| `token` | The session token |
+| `token` | The session token. The printed link does not have it |
 | `stream_url` | `ws://127.0.0.1:<port>/v3/stream`, without the token |
-| `url` | The viewer link, with the token |
+| `url` | The viewer link with the session token |
 
 SIGINT (Ctrl-C) or SIGTERM stops the hub. The hub sends BYE `shutdown` on every connection, closes them with code 1001, removes the hub file, prints `hub stopped` and exits with 0. It exits with 1 when the port is taken, the token file cannot be used, or the `--assets` folder does not exist. When the default port is taken, another hub is probably running, so start this one with `--port`.

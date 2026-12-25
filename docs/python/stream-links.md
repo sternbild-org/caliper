@@ -49,7 +49,9 @@ Each viewer reads the script name, the view names and the parameters, thus do no
 
 An agent can read the output of a script, thus no public name of the server gives the control token. Select the script in **Sessions** of Caliper App to control a run on this computer. The app reads the control link from the stream file. A page or a program of your own can read the same link from the key `stream_url` of that file. Keep this link out of each log and each shared file.
 
-To give the link a file of your own, set `CALIPER_RUN_LINK_FILE` to a path in an existing folder before you start the script. `caliper.serve()` then writes the link with the right to control into this file with mode `0600`, and it prints nothing. Use this form when the output of the script goes into a log.
+A `caliper serve` hub has the same two rights. The link that it prints gives the right to watch. The link `url` in its [hub file](#hub-startup) can also control the scripts when the hub started with `--allow-control`.
+
+To give the link of a script a file of your own, set `CALIPER_RUN_LINK_FILE` to a path in an existing folder before you start the script. `caliper.serve()` then writes the link with the right to control into this file with mode `0600`, and it prints nothing. Use this form when the output of the script goes into a log.
 
 The file mode protects this link from other users of the computer. It does not protect the link from an agent that has its own file access and runs as you.
 
@@ -68,7 +70,7 @@ The app removes stale files when it lists streams. Linux readers skip version 1 
 
 ### Link Forms
 
-Attach to a stream from another data directory or a hub with the printed link. The link of `caliper.serve()` then gives the right to watch. Caliper App and Caliper Viewer accept both forms, and `localhost` can replace `127.0.0.1`:
+Attach to a stream from another data directory or a hub with the printed link. The link then gives the right to watch. Caliper App and Caliper Viewer accept both forms, and `localhost` can replace `127.0.0.1`:
 
 - **Caliper Web link:** `http://127.0.0.1:<port>/?token=<token>`
 - **WebSocket stream link:** `ws://127.0.0.1:<port>/v3/stream?token=<token>`
@@ -175,7 +177,7 @@ To serve the Caliper Web page from the hub, pass `--assets` with the `_web` fold
 caliper serve --assets "$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')"
 ```
 
-At startup, the hub writes a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) holding its address and token. Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
+At startup, the hub writes a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) holding its address and session token. The printed viewer link has another token, which gives the [right to watch](#rights-of-a-link) only. Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
 
 ### Producer Connection
 
@@ -187,7 +189,7 @@ import caliper
 hub = caliper.connect()
 ```
 
-Without an argument, `caliper.connect()` reads `CALIPER_HUB_URL` and then the hub file. You can also pass the hub's viewer or stream URL explicitly. The call returns immediately and connects on a background thread through `caliper._netio` ([Native Modules](native-modules.md)). A script can run both `caliper.serve()` and `caliper.connect()` at once. Use `hub.close()` to drain the hub connection or `hub.abort()` to end it without a write wait. Both calls keep the local listener open.
+Without an argument, `caliper.connect()` reads `CALIPER_HUB_URL` and then the hub file. You can also pass the link `url` of the hub file explicitly. The hub refuses a producer on the printed viewer link, and `hub.stats()["error"]` then gives the reason. The call returns immediately and connects on a background thread through `caliper._netio` ([Native Modules](native-modules.md)). A script can run both `caliper.serve()` and `caliper.connect()` at once. Use `hub.close()` to drain the hub connection or `hub.abort()` to end it without a write wait. Both calls keep the local listener open.
 
 If the hub restarts or drops the socket, the native sender reconnects with backoff from 0.5 seconds up to 30 seconds. It resumes its session using the same session ID, PID, and start time. If another script proposes an active ID, the hub appends `-2`, `-3`, and so on. If a new script proposes the ID of an ended session, the hub replaces the ended session and moves attached viewers to the new run.
 
@@ -204,6 +206,8 @@ Hub control forwarding is disabled by default. Without `--allow-control` the hub
 ```sh
 caliper serve --allow-control
 ```
+
+The printed viewer link still only watches. Open the link `url` of the hub file to control a script. In Caliper App, paste that link into **Sessions** or send it to [`caliper --url -`](#stream-attachment).
 
 The hub rewrites request IDs per viewer and routes every `CONTROL_REPLY` back to the caller. It answers locally with `not_attached`, `unsupported` (ended or non-control session), or `timeout` (1 minute for controls, 10 minutes for actions). It returns `limit` past 64 waiting requests per viewer or 1,024 per session.
 
@@ -238,8 +242,8 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | The Event Log says refused, nothing listens | No server binds that port | Verify the port in the printed link |
 | The Event Log says refused, HTTP 403 | The token, host or origin failed a check | Check the current link and the allowed host and origin |
 | `caliper-viewer` exits with status 2 | Connection or session attach failed | Verify URL, token, and `&session=` value |
-| The run controls are disabled | The link gives the right to watch | Attach from **Sessions**, or use the link in the [stream file](#rights-of-a-link) |
+| The run controls are disabled | The link gives the right to watch | Attach from **Sessions**, or use the link in the [stream file](#rights-of-a-link) or in the hub file |
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
 | `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |
 
-Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the link of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.
+Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the session token of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.
