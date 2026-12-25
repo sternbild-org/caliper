@@ -193,10 +193,7 @@ if(TARGET caliper_audio_engine)
     caliper_headless_test(test_audio_engine)
 endif()
 
-# The scene core (src/runtime/scene): the store, matrices, cameras, fits, compiled draw lists
-# and picks, and the camera press of a scene's picture (src/runtime/live/camera_drag.h),
-# headless and with no GPU, and the fixture draw lists through the graphics
-# layer's validation on its recording backend (caliper_gfx, which caliper_scene links).
+# The scene tests validate the fixture draw lists on the recording backend without a GPU.
 add_executable(caliper_scene_tests
     ../src/runtime/scene/tests/scene_main.cpp
     ../src/runtime/scene/tests/test_scene_store.cpp
@@ -205,7 +202,6 @@ add_executable(caliper_scene_tests
     ../src/runtime/scene/tests/test_scene_pick.cpp
     ../src/runtime/scene/tests/test_scene_scale_bar.cpp
     ../src/runtime/scene/tests/test_scene_surface.cpp
-    ../src/runtime/live/tests/test_camera_press.cpp
 )
 target_link_libraries(caliper_scene_tests PRIVATE caliper_test_support caliper_scene)
 set_target_properties(caliper_scene_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

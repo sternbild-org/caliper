@@ -292,7 +292,7 @@ The command suites have separate executables. The `builder_piece_layouts` suite 
 
 The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It checks source locations and the full set of lint warnings. The compiler requires an explicit provider for each session and blueprint check.
 
-The runtime targets are `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.
+The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests`, `caliper_live_camera_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.
 
 The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_machine_budget_tests` target checks memory budgets, pressure signals and job cancellation. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
@@ -356,6 +356,7 @@ The current renderer cannot write replacement references through these tests.
 `web/test/scenes.spec.ts` checks that every scene fixture draws pieces, produces nonclear pixels and has no notes.
 `web/test/draw_parity.spec.ts` compares the same scenes between the app and browser, including color, IDs and picks.
 `caliper_scene_tests` checks the CPU scene model, camera, labels and frame-pick decode without a GPU.
+`caliper_live_camera_tests` checks how the camera controller distinguishes a click from a drag and applies changes during a press.
 [Graphics and Pieces](graphics-and-pieces.md#scene-core) describes the shared view code.
 
 ### Shader Tests
