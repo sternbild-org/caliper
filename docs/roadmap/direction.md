@@ -35,6 +35,6 @@ The user walk is the path of a person through Caliper, from the first open of a 
 1. **Open a running model.** A person installs Caliper and opens a running PyTorch model in Caliper App. The built-in MNIST demo or a script with one line of Caliper Py is enough.
 2. **Watch it.** Live instruments show the model while it trains. Each view updates in place and never shows a partial draw.
 3. **Ask the agent for an instrument and approve it.** The person asks the agent a question about the running model, and the agent builds an instrument for it. The person approves the card of the agent, and the instrument shows live data.
-4. **Control the run from any window.** The person pauses, steps and changes parameters from Caliper App or from a Caliper Web window. Each window shows the same state.
+4. **Control the run from any window.** The person pauses, steps and changes parameters from Caliper App or from a Caliper Web window. Each window shows the same session, and a window can look at another part of it.
 5. **Keep and reuse the instrument.** The person saves the instrument and opens it again on a new run.
 6. **Do the same on a remote GPU.** The person takes the same walk while the model trains on a remote GPU machine, such as a DGX Spark.
