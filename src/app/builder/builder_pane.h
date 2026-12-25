@@ -74,6 +74,7 @@
 #include "app/builder/builder_selection.h"
 #include "app/builder/builder_pane_pieces.h"
 #include "app/builder/builder_piece_dialog.h"
+#include "app/builder/builder_save.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -101,21 +102,6 @@
 struct ImRect;
 
 namespace caliper_host {
-
-class BuilderSave {
-public:
-    using Offer = std::function<bool(const std::string&, std::function<void()>)>;
-
-    void set_offer(Offer offer);
-    bool offer_copy(const std::string& id, std::function<void()> save) const;
-    bool pending() const { return reply_.has_value(); }
-    void start(std::future<caliper_builder::CommandResult> reply);
-    std::optional<caliper_builder::CommandResult> finish();
-
-private:
-    Offer offer_;
-    std::optional<std::future<caliper_builder::CommandResult>> reply_;
-};
 
 class PageCapture;
 

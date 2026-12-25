@@ -1172,23 +1172,6 @@ bool BuilderPane::can_undo() const { return port_->ready() && port_->can_undo();
 
 bool BuilderPane::can_redo() const { return port_->ready() && port_->can_redo(); }
 
-void BuilderSave::set_offer(Offer offer) { offer_ = std::move(offer); }
-
-bool BuilderSave::offer_copy(const std::string& id, std::function<void()> save) const {
-    return offer_ && offer_(id, std::move(save));
-}
-
-void BuilderSave::start(std::future<caliper_builder::CommandResult> reply) {
-    reply_ = std::move(reply);
-}
-
-std::optional<caliper_builder::CommandResult> BuilderSave::finish() {
-    if (!reply_ || reply_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return std::nullopt;
-    auto result = reply_->get();
-    reply_.reset();
-    return result;
-}
-
 bool BuilderPane::save() {
     if (blocked()) return false;
     // A bundled original offers Save as Copy, and an instrument that was never
