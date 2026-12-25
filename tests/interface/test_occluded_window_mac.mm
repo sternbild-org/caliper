@@ -55,7 +55,8 @@ std::vector<uint8_t> captured(HostRenderer& r, GLFWwindow* window, ImU32 colour)
     return px;
 }
 
-// AppKit observes the window through a subclass of its own, thus the test gives the two answers to the class of GLFW.
+// AppKit registers its observers when it creates the window, thus the test keeps the class of the window and adds the
+// two answers to it.
 void report_test_state() {
     const Class window = NSClassFromString(@"GLFWWindow");
     require(window != nil, "GLFW names its window class in another way");
