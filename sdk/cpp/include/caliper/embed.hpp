@@ -698,7 +698,7 @@ public:
     }
 
     std::string last_error() const {
-        if (core_ == nullptr) return {};
+        if (core_ == nullptr) return "caliper::embed::Core: core was shut down or moved from";
         const char* err = caliper_core_last_error(core_);
         return err != nullptr ? std::string(err) : std::string();
     }

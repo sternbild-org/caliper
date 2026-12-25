@@ -280,8 +280,106 @@ TEST_CASE("embed/abi: wrapper last_error persists across succeeding calls and up
     caliper_core_set_error(core.raw(), nullptr);
     CHECK(core.last_error().empty());
 
+    const std::string kNoCoreError =
+        "caliper::embed::Core: core was shut down or moved from";
     core.shutdown();
-    CHECK(core.last_error().empty());
+    CHECK(core.last_error() == kNoCoreError);
+}
+
+TEST_CASE("embed/abi: last_error names shut-down or moved-from state when Core has no core") {
+    const std::string kNoCoreError =
+        "caliper::embed::Core: core was shut down or moved from";
+    const fs::path scratch = fresh_scratch_dir("embed_abi_no_core_error");
+
+    caliper::embed::CoreOptions opts;
+    opts.data_dir = (scratch / "data").string();
+#ifdef CALIPER_TEST_INSTRUMENTS_DIR
+    opts.instruments_dir = CALIPER_TEST_INSTRUMENTS_DIR;
+#endif
+
+    std::vector<float> f32_vals(4, 0.5f);
+    const caliper::TensorView tensor = caliper::TensorView::from_vector(f32_vals, {2, 2});
+
+    // 1. After shutdown(): last_error names the state immediately and after refused calls.
+    {
+        caliper::embed::Core core(opts);
+        REQUIRE(static_cast<bool>(core));
+        CHECK(core.last_error().empty());
+
+        CHECK(core.read_pixels().empty());
+        REQUIRE(core.last_error().find("read_pixels:") != std::string::npos);
+
+        core.shutdown();
+        CHECK_FALSE(static_cast<bool>(core));
+        CHECK_FALSE(core.valid());
+        CHECK(core.raw() == nullptr);
+        CHECK(core.last_error() == kNoCoreError);
+
+        CHECK(core.read_pixels().empty());
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.render_png((scratch / "after_shutdown.png").string()));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.attach_offscreen(64, 64));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.load_instrument("ai.caliperapp.hello-world"));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.show_heatmap("h", tensor));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK(core.poll() == -1);
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK(core.get_service(CALIPER_METRICS_V1) == nullptr);
+        core.frame();
+        core.resize(64, 64);
+        core.shutdown();
+        CHECK(core.last_error() == kNoCoreError);
+    }
+
+    // 2. After move construction and move assignment: moved-from objects name the state,
+    //    and moving a live Core back into a previously moved-from object restores live state.
+    {
+        caliper::embed::Core src(opts);
+        REQUIRE(static_cast<bool>(src));
+        CHECK(src.last_error().empty());
+
+        caliper::embed::Core dst(std::move(src));
+        CHECK_FALSE(static_cast<bool>(src));
+        CHECK_FALSE(src.valid());
+        CHECK(src.raw() == nullptr);
+        REQUIRE(static_cast<bool>(dst));
+        CHECK(dst.last_error().empty());
+        CHECK(src.last_error() == kNoCoreError);
+
+        CHECK(src.read_pixels().empty());
+        CHECK(src.last_error() == kNoCoreError);
+        CHECK_FALSE(src.render_png((scratch / "after_move_ctor.png").string()));
+        CHECK(src.last_error() == kNoCoreError);
+        CHECK_FALSE(src.attach_offscreen(64, 64));
+        CHECK_FALSE(src.load_instrument("ai.caliperapp.hello-world"));
+        CHECK(src.poll() == -1);
+        CHECK(src.last_error() == kNoCoreError);
+        CHECK(dst.last_error().empty());
+
+        src = std::move(dst);
+        REQUIRE(static_cast<bool>(src));
+        CHECK(src.last_error().empty());
+        CHECK_FALSE(static_cast<bool>(dst));
+        CHECK_FALSE(dst.valid());
+        CHECK(dst.raw() == nullptr);
+        CHECK(dst.last_error() == kNoCoreError);
+
+        CHECK(dst.read_pixels().empty());
+        CHECK(dst.last_error() == kNoCoreError);
+        CHECK_FALSE(dst.render_png((scratch / "after_move_assign.png").string()));
+        CHECK(dst.last_error() == kNoCoreError);
+        CHECK_FALSE(dst.attach_offscreen(64, 64));
+        CHECK_FALSE(dst.load_instrument("ai.caliperapp.hello-world"));
+        CHECK(dst.poll() == -1);
+        CHECK(dst.last_error() == kNoCoreError);
+        CHECK(src.last_error().empty());
+
+        src.shutdown();
+        CHECK(src.last_error() == kNoCoreError);
+    }
 }
 
 TEST_CASE("embed/offscreen: all live view kinds, hello-world instrument, resize, and PNG export") {

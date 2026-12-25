@@ -44,7 +44,7 @@ The lifecycle, instrument control and readback calls:
 
 <!-- c-api calls sdk/c/include/caliper/embed.h caliper_core_create caliper_core_shutdown caliper_core_attach_canvas caliper_core_frame caliper_core_event caliper_core_load_instrument caliper_core_unload_instrument caliper_core_read_pixels caliper_core_last_error caliper_core_set_error -->
 
-One record on each core holds the reason for the most recent refusal from both the core and any wrapper layer above it. A call that succeeds does not clear that text, and only the next refusal replaces it. A host reads `caliper_core_last_error` after a call reports a failure. Wrapper layers record their own refusals with `caliper_core_set_error`.
+One record on each core holds the reason for the most recent refusal from both the core and any wrapper layer above it. A call that succeeds does not clear that text, and only the next refusal replaces it. A host reads `caliper_core_last_error` after a call reports a failure. Wrapper layers record their own refusals with `caliper_core_set_error`. When a `caliper::embed::Core` object has no core after `shutdown()` or a move, `last_error()` returns constant text that names that state.
 
 The service call is in [Host Service Access](#host-service-access), the view calls are in [Built-In Tensor Views](#built-in-tensor-views) and the version call is in [Versions](#versions). The header `caliper/live_views.h` declares the typed live-view calls (`caliper_core_live_*`), described in [Typed Live Views](#typed-live-views).
 
