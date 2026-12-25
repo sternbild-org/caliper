@@ -1,10 +1,10 @@
 #include "commands/cli_support.h"
 #include "stdin_link.h"
 #include <arpa/inet.h>
+#include <csignal>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -33,6 +33,43 @@ TEST_CASE("cli: serve refuses a token file it cannot use, before it listens") {
     CHECK(err3.str().find("not a folder") != std::string::npos);
     CHECK(out.str().empty());
 }
+namespace {
+
+// The output of a command. It raises a signal when the command flushes a text with `line`, which is
+// the first time at which a reader of the line can send one.
+struct SignalAtLine : std::stringbuf {
+    std::string line;
+    int signal;
+    bool sent = false;
+    SignalAtLine(std::string text, int number) : line(std::move(text)), signal(number) {}
+    int sync() override {
+        if (!sent && str().find(line) != std::string::npos) {
+            sent = true;
+            std::raise(signal);
+        }
+        return 0;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("cli: a signal that answers the ready line of serve stops it and removes its hub file") {
+    for (const int signal : {SIGTERM, SIGINT}) {
+        CAPTURE(signal);
+        TempDir t("serve-early-stop");
+        CliContext ctx;
+        ctx.hub_file = t.str("hub.json");
+        SignalAtLine text("stop with Ctrl-C", signal);
+        std::ostream out(&text);
+        std::ostringstream err;
+        CHECK(run_serve(parse({"serve", "--port", "0"}), ctx, out, err) == 0);
+        CHECK(text.sent);
+        // A failure message never holds the output, which has a token.
+        CHECK(text.str().find("hub stopped") != std::string::npos);
+        CHECK_FALSE(fs::exists(ctx.hub_file));
+    }
+}
+
 namespace {
 
 // A client that says HELLO and collects what the hub sends.
