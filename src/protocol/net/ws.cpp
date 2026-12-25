@@ -2,6 +2,7 @@
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_frame.h"
 #include "protocol/net/ws_handshake.h"
 
 #include <algorithm>
@@ -46,28 +47,6 @@ std::mt19937_64& rng() {
         return ((uint64_t)rd() << 32) ^ rd();
     }()};
     return g;
-}
-
-// XOR `n` bytes with the 4-byte key, starting at key position `pos`.
-void apply_mask(uint8_t* p, size_t n, const uint8_t key[4], size_t pos) {
-    size_t i = 0;
-    // Byte-wise until the key phase is 0, then 8 bytes at a time.
-    while (i < n && ((pos + i) & 3) != 0) { p[i] ^= key[(pos + i) & 3]; ++i; }
-    uint64_t k8;
-    uint8_t kk[8] = {key[0], key[1], key[2], key[3], key[0], key[1], key[2], key[3]};
-    std::memcpy(&k8, kk, 8);
-    for (; i + 8 <= n; i += 8) {
-        uint64_t w;
-        std::memcpy(&w, p + i, 8);
-        w ^= k8;
-        std::memcpy(p + i, &w, 8);
-    }
-    for (; i < n; ++i) p[i] ^= key[(pos + i) & 3];
-}
-
-bool valid_close_code(uint16_t c) {
-    if (c >= 3000 && c <= 4999) return true;
-    return c == 1000 || c == 1001 || c == 1002 || c == 1003 || (c >= 1007 && c <= 1011);
 }
 
 }  // namespace
@@ -411,17 +390,7 @@ public:
             return send_message(std::move(whole), true);
         }
         Out o;
-        o.head.push_back(uint8_t(0x80 | 0x2));
-        if (n < 126) {
-            o.head.push_back(uint8_t(n));
-        } else if (n <= 0xffff) {
-            o.head.push_back(126);
-            o.head.push_back(uint8_t(n >> 8));
-            o.head.push_back(uint8_t(n));
-        } else {
-            o.head.push_back(127);
-            for (int i = 7; i >= 0; --i) o.head.push_back(uint8_t((uint64_t)n >> (8 * i)));
-        }
+        ws_frame::append_header(o.head, 0x2, true, false, n);
         o.head.insert(o.head.end(), prefix.begin(), prefix.end());
         o.body = std::move(body);
         o.begin = off;
@@ -634,18 +603,7 @@ private:
     void queue_frame(uint8_t op, bool fin, const SharedBytes& body, size_t off, size_t len, bool data,
                      bool priority) {
         Out o;
-        o.head.push_back(uint8_t((fin ? 0x80 : 0) | op));
-        const uint8_t mbit = role_ == Role::Client ? 0x80 : 0;
-        if (len < 126) {
-            o.head.push_back(uint8_t(mbit | len));
-        } else if (len <= 0xffff) {
-            o.head.push_back(uint8_t(mbit | 126));
-            o.head.push_back(uint8_t(len >> 8));
-            o.head.push_back(uint8_t(len));
-        } else {
-            o.head.push_back(uint8_t(mbit | 127));
-            for (int i = 7; i >= 0; --i) o.head.push_back(uint8_t((uint64_t)len >> (8 * i)));
-        }
+        ws_frame::append_header(o.head, op, fin, role_ == Role::Client, len);
         if (role_ == Role::Client) {
             uint8_t key[4];
             const uint64_t r = rng()();
@@ -653,7 +611,7 @@ private:
             o.head.insert(o.head.end(), key, key + 4);
             auto masked = std::make_shared<Bytes>(body->begin() + (std::ptrdiff_t)off,
                                                   body->begin() + (std::ptrdiff_t)(off + len));
-            apply_mask(masked->data(), masked->size(), key, 0);
+            ws_frame::apply_mask(masked->data(), masked->size(), key, 0);
             o.body = std::move(masked);
             o.begin = 0;
             o.end = len;
@@ -898,7 +856,7 @@ private:
             Bytes& dst = cur_op_ >= 0x8 ? ctrl_ : msg_;
             const size_t at = dst.size();
             dst.insert(dst.end(), p, p + take);
-            if (masked_) apply_mask(dst.data() + at, take, mask_, mask_pos_);
+            if (masked_) ws_frame::apply_mask(dst.data() + at, take, mask_, mask_pos_);
             mask_pos_ += take;
             payload_left_ -= take;
             p += take;
@@ -910,48 +868,23 @@ private:
     // Parses the header bytes gathered so far. Asks for more (hdr_need_) while
     // the extended length or the key are missing. False when the connection failed.
     bool parse_header(std::vector<Event>& ev) {
-        const uint8_t b0 = hdr_[0], b1 = hdr_[1];
-        const uint8_t len7 = b1 & 0x7f;
-        const bool masked = (b1 & 0x80) != 0;
-        const size_t need = 2 + (len7 == 126 ? 2 : len7 == 127 ? 8 : 0) + (masked ? 4 : 0);
+        const size_t need = ws_frame::header_size(hdr_);
         if (hdr_need_ < need) {
             hdr_need_ = need;
             return true;
         }
-        const bool fin = (b0 & 0x80) != 0;
-        const uint8_t op = b0 & 0x0f;
-        uint64_t len = len7;
-        size_t pos = 2;
-        if (len7 == 126) {
-            len = (uint64_t(hdr_[2]) << 8) | hdr_[3];
-            pos = 4;
-        } else if (len7 == 127) {
-            len = 0;
-            for (int i = 0; i < 8; ++i) len = (len << 8) | hdr_[2 + i];
-            pos = 10;
-        }
+        const auto header = ws_frame::decode_header(hdr_);
+        const auto [fin, op, masked, len, pos] = header;
         hdr_have_ = 0;
         hdr_need_ = 2;
-        if (b0 & 0x70) { fail(kCloseProtocolError, "reserved bits set (no extension was agreed)", ev); return false; }
+        if (const auto error = ws_frame::header_error(hdr_, header, role_ == Role::Server); !error.empty()) {
+            fail(kCloseProtocolError, error, ev);
+            return false;
+        }
         const bool control = op >= 0x8;
-        if (!(op == 0 || op == 1 || op == 2 || op == 8 || op == 9 || op == 10)) {
-            fail(kCloseProtocolError, "unknown opcode " + std::to_string(op), ev);
-            return false;
-        }
-        if (masked != (role_ == Role::Server)) {
-            fail(kCloseProtocolError, role_ == Role::Server ? "a client frame without a mask"
-                                                            : "a masked server frame", ev);
-            return false;
-        }
-        if (len7 == 127 && (len >> 63)) { fail(kCloseProtocolError, "bad payload length", ev); return false; }
-        if (control) {
-            if (!fin || len > 125) {
-                fail(kCloseProtocolError, "a fragmented or long control frame", ev);
-                return false;
-            }
-        } else if (op == 0) {
+        if (!control && op == 0) {
             if (msg_op_ == 0) { fail(kCloseProtocolError, "a continuation without a message", ev); return false; }
-        } else {
+        } else if (!control) {
             if (msg_op_ != 0) { fail(kCloseProtocolError, "a new message inside a fragmented one", ev); return false; }
         }
         if (!control) {
@@ -1031,7 +964,7 @@ private:
         if (payload.size() >= 2) {
             code = uint16_t((payload[0] << 8) | payload[1]);
             reason.assign(payload.begin() + 2, payload.end());
-            if (!valid_close_code(code)) { fail(kCloseProtocolError, "invalid close code " + std::to_string(code), ev); return; }
+            if (!ws_frame::valid_close_code(code)) { fail(kCloseProtocolError, "invalid close code " + std::to_string(code), ev); return; }
         }
         close_received_ = true;
         peer_close_ = CloseStatus{code, reason};

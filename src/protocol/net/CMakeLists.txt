@@ -6,6 +6,7 @@ include(wire.cmake)
 # server needs the HTTP front door and the relay.
 add_library(caliper_sender STATIC sha1.cpp ws.cpp
     ws_handshake.cpp
+    ws_frame.cpp
     upgrade.cpp net_sender.cpp)
 target_link_libraries(caliper_sender PUBLIC caliper_wire caliper_system)
 # Both Python and Caliper C++ load the sender as a shared library.
