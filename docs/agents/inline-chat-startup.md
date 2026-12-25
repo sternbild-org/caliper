@@ -20,12 +20,12 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 | `--command-table <path>` | The command table as JSON |
 | `--widget-scopes <path>` | The [scope rule](inline-chat.md#tool-scope). The default file is `widget_scopes.json` beside the command table in the package, or `src/core/commands/inline_chat_scopes.json` in the source tree. Without a rule, the agent refuses widget sessions. |
 | `--preset <id>` | A provider preset, which sets the provider and base URL ([Presets](#presets)) |
-| `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint and defaults for a session in the general role |
+| `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |
 | `--model-tools yes\|no`, `--model-vision yes\|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
 | `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The default is 6 (see Limits in [Answers](inline-chat-protocol.md#answers)) |
 
-The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-compatible server reaches it in `CALIPER_MODEL_API_KEY`. A key never appears in command-line arguments. The `-I` flag keeps the workspace folder off the Python import path.
+The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-compatible server reaches it in `CALIPER_MODEL_API_KEY`. A key never appears in command-line arguments. The `-P` flag keeps the workspace folder off the Python import path.
 
 ### Presets
 
