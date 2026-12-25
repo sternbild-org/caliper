@@ -178,6 +178,8 @@ The runtime builds the instrument loader, renderer, UI and instrument process wi
 
 The `src/runtime/live/` module handles a press on a scene. Its headless target `caliper_live_camera_tests` links the scene model. The scene tests need no code from `src/runtime/live/`.
 
+The UI module groups fonts, window bars and dock layout in `caliper_layout_tests`. The interface engine keeps the Luau and panel host cases in `caliper_ui_tests`.
+
 The CPU conversions and lookup tables in `caliper_colormaps` serve both the shader tests and the tensor bridge. The GPU suites need no renderer.
 
 The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.

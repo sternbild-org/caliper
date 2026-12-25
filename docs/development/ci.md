@@ -151,7 +151,7 @@ The Sanitizers workflow runs on native changes, merge groups, manual requests an
 
 The `linux-asan` and `linux-tsan` jobs run on `ubuntu-24.04-arm`. They use Clang and the `release-notorch` preset. The first job runs AddressSanitizer and UndefinedBehaviorSanitizer. The second runs ThreadSanitizer. Both use the same `linux-dependencies` action as the Linux job in Build. Both jobs build `caliper_headless_tests` and run the CTest entries with the `headless` label. Each binary must report at least one doctest case. The Mac suppression file does not apply to Linux.
 
-The headless selection runs the camera press cases in `caliper_live_camera_tests` and the scene model cases in `caliper_scene_tests`.
+The headless selection runs the camera press cases in `caliper_live_camera_tests` and the scene model cases in `caliper_scene_tests`. The font and window bar cases run in `caliper_layout_tests`, which also has the `module` label.
 
 The Linux jobs use the system allocator because sanitizer runtimes must observe the lifetime of each allocation. The Python test environment includes the `interp` extra with the CPU build of PyTorch for the model scripts. The native binaries do not link LibTorch. The agent unit tests use the in-memory store. The separate `linux` job checks the system keyring with a private D-Bus session and GNOME daemon.
 

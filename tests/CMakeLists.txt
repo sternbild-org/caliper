@@ -209,9 +209,7 @@ add_test(NAME caliper_scene_tests COMMAND caliper_scene_tests)
 set_tests_properties(caliper_scene_tests PROPERTIES TIMEOUT 0)
 caliper_headless_test(caliper_scene_tests)
 
-# Sandboxed Luau UI piece VM and ImGui/ImPlot panel host tests (src/runtime/interface_engine),
-# plus Sternbild display font and GPOS kerning checks (src/runtime/ui/sternbild_fonts.*):
-# headless, no GPU, runs on macOS and Windows even when CALIPER_WITH_BUILDER=OFF.
+# The Luau VM and panel host run headless even without the builder.
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
@@ -228,9 +226,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
-    interface/interface_engine/test_robustness_chart.cpp
-    ../src/runtime/ui/tests/test_sternbild_fonts.cpp
-    ../src/runtime/ui/tests/test_window_bars.cpp)
+    interface/interface_engine/test_robustness_chart.cpp)
 # The host diagnostic crosses the boundary from the manifest to the compiler.
 if(TARGET caliper_programs)
     target_link_libraries(caliper_ui_tests PRIVATE caliper_programs)
