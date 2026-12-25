@@ -84,7 +84,7 @@ void BuilderPane::end_gesture() { gesture_.end(); }
 void BuilderPane::invalidate_caches() {
     primitive_plans_.clear();
     bindings_.clear();
-    shapes_.reset();
+    transforms_.reset_shapes();
 }
 
 void BuilderPane::update() {
@@ -219,18 +219,18 @@ void BuilderPane::select(const std::string& key, const std::string& column) {
 void BuilderPane::focus_panel(const std::string& id) {
     if (id != selection_.panel()) bindings_.clear();
     selection_.focus_panel(id);
-    shapes_.reset();
+    transforms_.reset_shapes();
 }
 
 void BuilderPane::focus_source(const std::string& key) {
-    if (key != selection_.source()) transform_note_.clear();
+    if (key != selection_.source()) transforms_.clear_note();
     selection_.focus_source(key);
-    shapes_.reset();
+    transforms_.reset_shapes();
 }
 
 void BuilderPane::clear_focus() {
     selection_.clear_focus();
-    shapes_.reset();
+    transforms_.reset_shapes();
 }
 
 const blueprint::Panel* BuilderPane::panel() const {
@@ -745,16 +745,9 @@ bool BuilderPane::set_source_id(const std::string& id) {
 }
 
 std::vector<PaneShape> BuilderPane::transform_shapes() {
-    if (shapes_) return *shapes_;
-    std::vector<PaneShape> out;
-    if (const blueprint::Source* s = blueprint_source()) {
-        out = pane_transform_shapes(open_->blueprint, s->id, port_->resolver());
-        if (s->catalog) pane_name_dims(out, s->transforms, port_->dim_names(*s->catalog));
-    } else if (const PaneSource* r = find_source(selection_.source())) {
-        out.push_back(r->shape);
-    }
-    shapes_ = out;
-    return out;
+    const auto* source = blueprint_source();
+    return transforms_.shapes(open_ ? &open_->blueprint : nullptr, source,
+                              source ? nullptr : find_source(selection_.source()), *port_);
 }
 
 bool BuilderPane::add_transform(blueprint::TransformOp op) {
@@ -774,9 +767,7 @@ bool BuilderPane::add_transform(blueprint::TransformOp op) {
                                 ""));
     }
     if (const blueprint::Source* s = blueprint_source()) {
-        json all = json::array();
-        for (const auto& x : s->transforms) all.push_back(transform_json(x));
-        all.push_back(t);
+        const auto all = BuilderTransforms::append(*s, t);
         PanePlan plan = simulate({invocation("source.patch", {{"id", s->id}, {"patch", {{"transform", all}}}})});
         plan.focus_source = "blueprint:" + s->id;
         return run_plan(std::move(plan));
@@ -797,22 +788,15 @@ bool BuilderPane::set_transform(size_t index, const json& transform) {
     if (blocked()) return false;
     const blueprint::Source* s = blueprint_source();
     if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
-    json all = json::array();
-    for (size_t i = 0; i < s->transforms.size(); ++i) all.push_back(i == index ? transform : transform_json(s->transforms[i]));
+    const auto all = BuilderTransforms::replace(*s, index, transform);
     PanePlan plan = simulate({invocation("source.patch", {{"id", s->id}, {"patch", {{"transform", all}}}})});
     plan.focus_source = "blueprint:" + s->id;
-    transform_note_.clear();
+    transforms_.clear_note();
     return run_plan(std::move(plan), "transform." + std::to_string(index));
 }
 
 std::vector<std::string> BuilderPane::transform_axes(size_t index) {
-    std::vector<std::string> out;
-    const std::vector<PaneShape> shapes = transform_shapes();
-    if (index >= shapes.size() || !shapes[index].known || shapes[index].tabular) return out;
-    const PaneShape& in = shapes[index];
-    for (size_t a = 0; a < in.dims.size(); ++a)
-        out.push_back(pane_axis_text((int64_t)a, in.dims[a], a < in.names.size() ? in.names[a] : std::string()));
-    return out;
+    return BuilderTransforms::axes(transform_shapes(), index);
 }
 
 namespace {
@@ -827,41 +811,54 @@ int64_t axis_size(const std::vector<PaneShape>& shapes, size_t index, int64_t ax
 
 }  // namespace
 
-std::vector<int64_t> BuilderPane::transform_axes_chosen(size_t index) {
+const std::vector<PaneShape>& BuilderTransforms::shapes(const blueprint::Blueprint* open, const blueprint::Source* s,
+                                                       const PaneSource* row, const BuilderPort& port) {
+    if (shapes_) return *shapes_;
+    std::vector<PaneShape> out;
+    if (s) {
+        out = pane_transform_shapes(*open, s->id, port.resolver());
+        if (s->catalog) pane_name_dims(out, s->transforms, port.dim_names(*s->catalog));
+    } else if (row) {
+        out.push_back(row->shape);
+    }
+    shapes_ = std::move(out);
+    return *shapes_;
+}
+
+std::vector<std::string> BuilderTransforms::axes(const std::vector<PaneShape>& shapes, size_t index) {
+    std::vector<std::string> out;
+    if (index >= shapes.size() || !shapes[index].known || shapes[index].tabular) return out;
+    const PaneShape& in = shapes[index];
+    for (size_t a = 0; a < in.dims.size(); ++a)
+        out.push_back(pane_axis_text((int64_t)a, in.dims[a], a < in.names.size() ? in.names[a] : std::string()));
+    return out;
+}
+
+std::vector<int64_t> BuilderTransforms::chosen(const blueprint::Transform& t, int64_t rank) {
     std::vector<int64_t> out;
-    const blueprint::Source* s = blueprint_source();
-    if (!s || index >= s->transforms.size() || s->transforms[index].axis.empty()) return out;
-    const blueprint::Transform& t = s->transforms[index];
-    const auto rank = (int64_t)transform_axes(index).size();
+    if (t.axis.empty()) return out;
     // A slice names one axis; a reduce every axis of its list.
     const size_t n = t.op == blueprint::TransformOp::reduce ? t.axis.size() : 1;
     for (size_t k = 0; k < n; ++k) out.push_back(t.axis[k] < 0 && rank > 0 ? t.axis[k] + rank : t.axis[k]);
     return out;
 }
 
-std::string BuilderPane::transform_index_range(size_t index) {
-    const blueprint::Source* s = blueprint_source();
-    if (!s || index >= s->transforms.size() || s->transforms[index].op != blueprint::TransformOp::slice ||
-        s->transforms[index].axis.empty())
-        return {};
-    return pane_index_range(axis_size(transform_shapes(), index, s->transforms[index].axis.front()));
+std::string BuilderTransforms::range(const std::vector<PaneShape>& shapes, size_t index, int64_t axis) {
+    return pane_index_range(axis_size(shapes, index, axis));
 }
 
-bool BuilderPane::set_slice_index(size_t index, int64_t value) {
-    if (blocked()) return false;
-    const blueprint::Source* s = blueprint_source();
-    if (!s || index >= s->transforms.size() || s->transforms[index].op != blueprint::TransformOp::slice)
-        return refuse(Error(caliper_codes::kSourceNotFound, "No slice there.", ""));
-    const int64_t axis = s->transforms[index].axis.empty() ? 0 : s->transforms[index].axis.front();
-    const int64_t size = axis_size(transform_shapes(), index, axis);
+bool BuilderTransforms::set_index(const blueprint::Transform& step, const std::vector<PaneShape>& shapes,
+                                  size_t index, int64_t value, const Apply& apply) {
+    const int64_t axis = step.axis.empty() ? 0 : step.axis.front();
+    const int64_t size = axis_size(shapes, index, axis);
     bool clamped = false;
     const int64_t kept = pane_clamp_index(value, size, &clamped);
-    json t = transform_json(s->transforms[index]);
+    json t = transform_json(step);
     t["index"] = kept;
     t.erase("start");
     t.erase("stop");
     t.erase("step");
-    if (!set_transform(index, t)) return false;
+    if (!apply(t)) return false;
     if (clamped) {
         transform_note_ = std::to_string(value) + " is outside " + pane_index_range(size);
         transform_note_step_ = index;
@@ -869,39 +866,89 @@ bool BuilderPane::set_slice_index(size_t index, int64_t value) {
     return true;
 }
 
-bool BuilderPane::set_transform_axis(size_t index, int64_t axis) {
-    if (blocked()) return false;
-    const blueprint::Source* s = blueprint_source();
-    if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
-    const blueprint::Transform& was = s->transforms[index];
+bool BuilderTransforms::set_axis(const blueprint::Transform& was, const std::vector<PaneShape>& shapes,
+                                 size_t index, int64_t axis, const Apply& apply) {
     json t = transform_json(was);
     if (was.op == blueprint::TransformOp::reduce) {
         // A reduce's axes are a list: the click adds the axis or takes it
         // out, and the last one stays, since a reduce over none is not one.
-        std::vector<int64_t> axes = transform_axes_chosen(index);
-        const auto rank = (int64_t)transform_axes(index).size();
+        const auto rank = (int64_t)BuilderTransforms::axes(shapes, index).size();
+        auto axes = chosen(was, rank);
         const int64_t a = axis < 0 && rank > 0 ? axis + rank : axis;
         const auto it = std::find(axes.begin(), axes.end(), a);
         if (it != axes.end() && axes.size() == 1) return true;
         if (it != axes.end()) axes.erase(it);
         else axes.insert(std::upper_bound(axes.begin(), axes.end(), a), a);
         t["axis"] = axes.size() == 1 ? json(axes.front()) : json(axes);
-        return set_transform(index, t);
+        return apply(t);
     }
     t["axis"] = axis;
     bool clamped = false;
     int64_t asked = 0;
-    const int64_t size = axis_size(transform_shapes(), index, axis);
+    const int64_t size = axis_size(shapes, index, axis);
     if (was.op == blueprint::TransformOp::slice && was.index) {
         asked = *was.index;
         t["index"] = pane_clamp_index(asked, size, &clamped);
     }
-    if (!set_transform(index, t)) return false;
+    if (!apply(t)) return false;
     if (clamped) {
         transform_note_ = std::to_string(asked) + " is outside " + pane_index_range(size);
         transform_note_step_ = index;
     }
     return true;
+}
+
+json BuilderTransforms::append(const blueprint::Source& source, const json& step) {
+    json all = json::array();
+    for (const auto& x : source.transforms) all.push_back(transform_json(x));
+    all.push_back(step);
+    return all;
+}
+
+json BuilderTransforms::replace(const blueprint::Source& source, size_t index, const json& step) {
+    json all = json::array();
+    for (size_t i = 0; i < source.transforms.size(); ++i)
+        all.push_back(i == index ? step : transform_json(source.transforms[i]));
+    return all;
+}
+
+json BuilderTransforms::remove(const blueprint::Source& source, size_t index) {
+    json all = json::array();
+    for (size_t i = 0; i < source.transforms.size(); ++i)
+        if (i != index) all.push_back(transform_json(source.transforms[i]));
+    return all;
+}
+
+std::vector<int64_t> BuilderPane::transform_axes_chosen(size_t index) {
+    std::vector<int64_t> out;
+    const blueprint::Source* s = blueprint_source();
+    if (!s || index >= s->transforms.size() || s->transforms[index].axis.empty()) return out;
+    return BuilderTransforms::chosen(s->transforms[index], (int64_t)transform_axes(index).size());
+}
+
+std::string BuilderPane::transform_index_range(size_t index) {
+    const blueprint::Source* s = blueprint_source();
+    if (!s || index >= s->transforms.size() || s->transforms[index].op != blueprint::TransformOp::slice ||
+        s->transforms[index].axis.empty())
+        return {};
+    return BuilderTransforms::range(transform_shapes(), index, s->transforms[index].axis.front());
+}
+
+bool BuilderPane::set_slice_index(size_t index, int64_t value) {
+    if (blocked()) return false;
+    const blueprint::Source* s = blueprint_source();
+    if (!s || index >= s->transforms.size() || s->transforms[index].op != blueprint::TransformOp::slice)
+        return refuse(Error(caliper_codes::kSourceNotFound, "No slice there.", ""));
+    return transforms_.set_index(s->transforms[index], transform_shapes(), index, value,
+                                 [&](const json& edit) { return set_transform(index, edit); });
+}
+
+bool BuilderPane::set_transform_axis(size_t index, int64_t axis) {
+    if (blocked()) return false;
+    const blueprint::Source* s = blueprint_source();
+    if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
+    return transforms_.set_axis(s->transforms[index], transform_shapes(), index, axis,
+                                 [&](const json& edit) { return set_transform(index, edit); });
 }
 
 std::string BuilderPane::canvas_hint() const {
@@ -913,9 +960,7 @@ bool BuilderPane::remove_transform(size_t index) {
     if (blocked()) return false;
     const blueprint::Source* s = blueprint_source();
     if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
-    json all = json::array();
-    for (size_t i = 0; i < s->transforms.size(); ++i)
-        if (i != index) all.push_back(transform_json(s->transforms[i]));
+    const auto all = BuilderTransforms::remove(*s, index);
     PanePlan plan = simulate({invocation("source.patch", {{"id", s->id}, {"patch", {{"transform", all.empty() ? json(nullptr) : all}}}})});
     plan.focus_source = "blueprint:" + s->id;
     return run_plan(std::move(plan));

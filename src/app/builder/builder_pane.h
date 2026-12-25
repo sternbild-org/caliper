@@ -130,6 +130,35 @@ struct DragPayload {
     }
 };
 
+class BuilderTransforms {
+public:
+    using Apply = std::function<bool(const nlohmann::json&)>;
+
+    const std::string& note() const { return transform_note_; }
+    size_t note_step() const { return transform_note_step_; }
+    void clear_note() { transform_note_.clear(); }
+    void reset_shapes() { shapes_.reset(); }
+    const std::vector<PaneShape>& shapes(const caliper_builder::blueprint::Blueprint* open,
+        const caliper_builder::blueprint::Source* source, const PaneSource* row, const BuilderPort& port);
+
+    static std::vector<std::string> axes(const std::vector<PaneShape>& shapes, size_t index);
+    static std::vector<int64_t> chosen(const caliper_builder::blueprint::Transform& step, int64_t rank);
+    static std::string range(const std::vector<PaneShape>& shapes, size_t index, int64_t axis);
+    bool set_index(const caliper_builder::blueprint::Transform& step, const std::vector<PaneShape>& shapes,
+                   size_t index, int64_t value, const Apply& apply);
+    bool set_axis(const caliper_builder::blueprint::Transform& step, const std::vector<PaneShape>& shapes,
+                  size_t index, int64_t axis, const Apply& apply);
+
+    static nlohmann::json append(const caliper_builder::blueprint::Source& source, const nlohmann::json& step);
+    static nlohmann::json replace(const caliper_builder::blueprint::Source& source, size_t index, const nlohmann::json& step);
+    static nlohmann::json remove(const caliper_builder::blueprint::Source& source, size_t index);
+
+private:
+    std::optional<std::vector<PaneShape>> shapes_;
+    std::string transform_note_;
+    size_t transform_note_step_ = 0;
+};
+
 class BuilderPane {
 public:
     struct Options {
@@ -288,8 +317,8 @@ public:
     bool set_transform_axis(size_t index, int64_t axis);
     // "7 is outside 0–3", after an index was set to the end of its range;
     // "" otherwise. transform_note_step() is the step it is about.
-    const std::string& transform_note() const { return transform_note_; }
-    size_t transform_note_step() const { return transform_note_step_; }
+    const std::string& transform_note() const { return transforms_.note(); }
+    size_t transform_note_step() const { return transforms_.note_step(); }
     // What an empty canvas says in build mode under "No panels": how to
     // start. "" outside build mode and once the open blueprint has a panel.
     std::string canvas_hint() const;
@@ -515,9 +544,7 @@ private:
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     std::map<std::string, PanePlan> primitive_plans_;
     BuilderBindings bindings_;
-    std::optional<std::vector<PaneShape>> shapes_;
-    std::string transform_note_;
-    size_t transform_note_step_ = 0;
+    BuilderTransforms transforms_;
     std::map<std::string, PaneShape> blueprint_shapes_;
 
     DragPayload drag_;
