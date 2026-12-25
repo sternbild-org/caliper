@@ -382,6 +382,8 @@ The archives `tsan-blueprint` of an older job have no reader. A restore takes on
 
 **Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos-debug` job needs the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB, which is more than 2 GiB, thus the limit is 3 GiB. All jobs use this limit.
 
+**Cost in the merge queue.** On a miss, the producer packs and uploads the objects after its last compile. Later tests in that job wait for the transfer. The debug measurement above gives an estimate of one set of objects before compression. The local cache limit includes space for restored objects. To measure the cost, compare the full duration of the same job and its pack and upload times across runs.
+
 **Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
 **Cache invalidation causes:**
