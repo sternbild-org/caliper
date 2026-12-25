@@ -1397,54 +1397,6 @@ TEST_CASE("Morph keeps identical layout rectangles before and after scan with no
     }
 }
 
-TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the window that evaluates") {
-    HeadlessImGui ui;
-    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
-    for (const std::string name : {"digit_occlusion", "mnist_probe_scores", "spatial_robustness", "morph_boundary_stage"}) {
-        CAPTURE(name);
-        const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" /
-                            (name == "digit_occlusion" ? "mnist_transform_probe" : name);
-        const auto version = std::filesystem::directory_iterator(folder)->path();
-        const std::string src = read_file_text(version / "ui.luau");
-        caliper_ui::UiFrameInput in = make_exemplar_input(name);
-        const auto draw = [&](caliper_ui::UiPanelHost& host) {
-            ++in.frame;
-            ui.new_frame();
-            ImGui::SetNextWindowSize(ImVec2(800.0f, 640.0f));
-            ImGui::Begin("Results");
-            auto out = host.draw(ImVec2(8.0f, 8.0f), ImVec2(768.0f, 608.0f), in, look);
-            ImGui::End();
-            ui.end_frame();
-            REQUIRE_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
-            return out;
-        };
-        caliper_ui::UiPanelHost app, page;
-        app.set_piece("app_" + name, "sha256:app_" + name, src);
-        page.set_piece("page_" + name, "sha256:page_" + name, src);
-        // The app window completes its scan. The page then starts with the states of the session.
-        const auto complete = [&] {
-            if (name == "digit_occlusion") return in.states.contains("completed") && in.states["completed"] == 23 * 23;
-            if (name == "mnist_probe_scores") return in.states.contains("sr_scan_digits") && in.states["sr_scan_digits"] == 512;
-            if (name == "spatial_robustness") return in.states.contains("sr_land_done") && in.states["sr_land_done"] == 13;
-            return in.frame == 200;
-        };
-        while (!complete()) {
-            REQUIRE(in.frame < 2000);
-            service_synthetic_eval(draw(app), in);
-        }
-        in.can_evaluate = false;
-        for (int i = 0; i < 5; ++i) {
-            const auto out = draw(page);
-            CHECK(out.commands.empty());
-            for (const auto& write : out.state_writes) {
-                CAPTURE(write.id);
-                REQUIRE(in.states.contains(write.id));
-                CHECK(in.states.at(write.id) == write.value);
-            }
-        }
-    }
-}
-
 TEST_CASE("ui_piece: a stored result goes when another run is on screen, and a new attachment to its own run keeps it") {
     struct Piece {
         std::string name, folder;
@@ -1548,6 +1500,54 @@ TEST_CASE("ui_piece: a stored result goes when another run is on screen, and a n
             draw(page);
             CHECK(in.states.at(piece.value) == stored.at(piece.value));
             CHECK(in.states.value(piece.run, "") == "first");
+        }
+    }
+}
+
+TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the window that evaluates") {
+    HeadlessImGui ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    for (const std::string name : {"digit_occlusion", "mnist_probe_scores", "spatial_robustness", "morph_boundary_stage"}) {
+        CAPTURE(name);
+        const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" /
+                            (name == "digit_occlusion" ? "mnist_transform_probe" : name);
+        const auto version = std::filesystem::directory_iterator(folder)->path();
+        const std::string src = read_file_text(version / "ui.luau");
+        caliper_ui::UiFrameInput in = make_exemplar_input(name);
+        const auto draw = [&](caliper_ui::UiPanelHost& host) {
+            ++in.frame;
+            ui.new_frame();
+            ImGui::SetNextWindowSize(ImVec2(800.0f, 640.0f));
+            ImGui::Begin("Results");
+            auto out = host.draw(ImVec2(8.0f, 8.0f), ImVec2(768.0f, 608.0f), in, look);
+            ImGui::End();
+            ui.end_frame();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
+            return out;
+        };
+        caliper_ui::UiPanelHost app, page;
+        app.set_piece("app_" + name, "sha256:app_" + name, src);
+        page.set_piece("page_" + name, "sha256:page_" + name, src);
+        // The app window completes its scan. The page then starts with the states of the session.
+        const auto complete = [&] {
+            if (name == "digit_occlusion") return in.states.contains("completed") && in.states["completed"] == 23 * 23;
+            if (name == "mnist_probe_scores") return in.states.contains("sr_scan_digits") && in.states["sr_scan_digits"] == 512;
+            if (name == "spatial_robustness") return in.states.contains("sr_land_done") && in.states["sr_land_done"] == 13;
+            return in.frame == 200;
+        };
+        while (!complete()) {
+            REQUIRE(in.frame < 2000);
+            service_synthetic_eval(draw(app), in);
+        }
+        in.can_evaluate = false;
+        for (int i = 0; i < 5; ++i) {
+            const auto out = draw(page);
+            CHECK(out.commands.empty());
+            for (const auto& write : out.state_writes) {
+                CAPTURE(write.id);
+                REQUIRE(in.states.contains(write.id));
+                CHECK(in.states.at(write.id) == write.value);
+            }
         }
     }
 }
