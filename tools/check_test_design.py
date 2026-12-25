@@ -273,6 +273,7 @@ FRAME_CALL = re.compile(
     r"|frame_once|run_panel_frame|draw_host_frame|render_runtime_frame|vk_draw_frame|caliper_core_frame"
     r"|render_step)\s*\("
 )
+ASSERTION = re.compile(r"\b(?:CHECK|REQUIRE)\w*\s*\(")
 FIXED_BOUND_COND = re.compile(
     r"^\s*(?:[A-Za-z_]\w*\s*(?:<=?|!=)\s*(?:[1-9]\d*(?:[uUlL]+)?|[A-Za-z_]\w*)"
     r"|(?:[1-9]\d*(?:[uUlL]+)?|[A-Za-z_]\w*)\s*(?:>=?|!=)\s*[A-Za-z_]\w*)\s*$"
@@ -395,6 +396,10 @@ def cpp_fixed_frame_loops(code):
             continue
         no_lambdas = mask_nested_lambdas(body)
         if re.search(r"\b(?:return|goto|break)\b", no_lambdas):
+            continue
+        # A pass with its own input or its own check is a part of the test and no wait for frames.
+        counter = re.search(r"[A-Za-z_]\w*", parts[2])
+        if counter is None or re.search(rf"\b{counter[0]}\b", body) or ASSERTION.search(body):
             continue
         if FRAME_CALL.search(no_lambdas):
             yield "raw-read", "fixed-frame-loop"

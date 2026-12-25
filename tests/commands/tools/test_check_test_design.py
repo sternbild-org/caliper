@@ -219,6 +219,8 @@ void test_body() {
     for (int i = 0; i < 10 && !done; ++i) { app.frame(); }
     for (int i = 0; i < 64; ++i) { values.push_back(i); }
     for (int i = 0; i < 10; ++i) { session.step(i); }
+    for (int i = 0; i < 4; ++i) { input.frame = i; app.frame(input); }
+    for (int i = 0; i < 4; ++i) { app.frame(); CHECK(app.commands().empty()); }
     core.pump_frames(3);
     wait_until([&] { return app.ready(); });
     runner.wait_for(state_is("running"));
@@ -227,7 +229,8 @@ void test_body() {
 """
         path = "tests/commands/test_loops.cpp"
         cases = scan.count([(path, source), ("tests/support/wait_helper.cpp", source)])
-        # A step sends data, and a wait with no limit is the form of the design.
+        # Only the first two loops wait for frames. The others have an exit, send data,
+        # give each pass its own input or check each pass.
         self.assertEqual(cases["raw-read"], {"fixed-frame-loop": {path: 2}, "pump_frames": {path: 1}})
 
     def test_driver_wait_steps_outside_support_including_interface(self):
