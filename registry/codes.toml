@@ -2606,7 +2606,7 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
+    { file = "src/app/builder/builder_properties.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
     { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
 ]
 
@@ -4648,7 +4648,7 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kSourceInUse\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kSourceInUse\b' },
+    { file = "src/app/builder/builder_properties.cpp", pattern = '\bcaliper_codes::kSourceInUse\b' },
 ]
 
 [entries."source.not_found"]
