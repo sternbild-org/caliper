@@ -132,6 +132,12 @@ struct HeadlessImGuiHarness {
     }
 };
 
+// One frame of the app. A test without a session publishes nothing between the two.
+void turn(AliveHost& host, const AliveHostFrameInput& in) {
+    host.sync(in);
+    host.show(in);
+}
+
 }  // namespace
 
 // ---- 1. Status-bar Heartbeat ------------------------------------------------
@@ -140,8 +146,9 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     HeartbeatTracker tracker;
     const std::int64_t t0 = 10 * kNsPerSec;
 
-    // Attach to a paused run at step 50: pulse must remain 0.0f.
+    // Attach to a paused run at step 50: pulse must remain 0.0f. A run that stands shows no rate.
     HeartbeatInput paused_in;
+    paused_in.rate = 40.0;
     paused_in.run_state = "paused";
     paused_in.attached = true;
     paused_in.producer_alive = true;
@@ -153,7 +160,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     CHECK(snap.has_step);
     CHECK(snap.step == 50);
     CHECK(snap.pulse == doctest::Approx(0.0f));
-    CHECK_FALSE(snap.has_rate);
+    CHECK_FALSE(snap.rate);
     CHECK(snap.summary_text == "paused \xC2\xB7 step 50");
 
     // Attach to a finished run: pulse stays 0.0f.
@@ -165,7 +172,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     CHECK(snap.run_state == "finished");
     CHECK(snap.pulse == doctest::Approx(0.0f));
 
-    // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms -> 40.0 steps/s.
+    // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms.
     // Under Pure Data [bng] (250 ms hold, 50 ms break):
     //   0 ms: 1.0, 25 ms: 0.9, 50 ms: break (0.0), 75 ms: dark (0.0),
     // 100 ms: 1.0, 125 ms: 0.9, 150 ms: break (0.0), 175 ms: dark (0.0), 200 ms: 1.0.
@@ -178,6 +185,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
         run_in.producer_alive = true;
         run_in.has_step = true;
         run_in.step = 100 + i;
+        run_in.rate = 40.0;
         run_in.now_ns = t + i * 25 * kNsPerMs;
         snap = tracker.update(run_in);
         const int phase = i % 4;
@@ -192,8 +200,6 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     const std::int64_t t_last = t + 8 * 25 * kNsPerMs;
     CHECK(snap.run_state == "running");
     CHECK(snap.step == 108);
-    CHECK(snap.has_rate);
-    CHECK(snap.steps_per_sec == doctest::Approx(40.0).epsilon(1e-6));
     CHECK(snap.summary_text == "running \xC2\xB7 step 108 \xC2\xB7 40.0 steps/s");
 
     // Decay cleanly over 250 ms without another step arrival.
@@ -208,9 +214,12 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     same_step.producer_alive = true;
     same_step.has_step = true;
     same_step.step = 108;
+    same_step.rate = 40.0;
     same_step.now_ns = t_last + 2 * HeartbeatTracker::kStepPulseHoldNs;
     snap = tracker.update(same_step);
     CHECK(snap.pulse == doctest::Approx(0.0f));
+
+    CHECK(snap.rate == 40.0);
 
     // Pause clears pulse and rate cleanly.
     HeartbeatInput pause_after = same_step;
@@ -218,9 +227,9 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     pause_after.now_ns = t_last + 3 * HeartbeatTracker::kStepPulseHoldNs;
     snap = tracker.update(pause_after);
     CHECK(snap.pulse == doctest::Approx(0.0f));
-    CHECK_FALSE(snap.has_rate);
+    CHECK_FALSE(snap.rate);
 
-    // Step reset starts a fresh arrival stretch (epoch boundary).
+    // The first step of a new run pulses, and its rate comes later.
     HeartbeatInput epoch2;
     epoch2.run_state = "running";
     epoch2.attached = true;
@@ -230,13 +239,7 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     epoch2.now_ns = t_last + 5 * kNsPerSec;
     snap = tracker.update(epoch2);
     CHECK(snap.pulse == doctest::Approx(1.0f));
-    CHECK_FALSE(snap.has_rate);
-
-    epoch2.step = 6;
-    epoch2.now_ns += 500 * kNsPerMs;
-    snap = tracker.update(epoch2);
-    CHECK(snap.has_rate);
-    CHECK(snap.steps_per_sec == doctest::Approx(10.0).epsilon(1e-6));
+    CHECK(snap.summary_text == "running \xC2\xB7 step 1");
 
     // Disconnected producer zeroes pulse.
     epoch2.producer_alive = false;
@@ -244,16 +247,6 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     snap = tracker.update(epoch2);
     CHECK(snap.run_state == "disconnected");
     CHECK(snap.pulse == doctest::Approx(0.0f));
-
-    // Adapter from real caliper_live::Controls.
-    caliper_live::Controls ctl;
-    ctl.run_state = "stepping";
-    ctl.has_step = true;
-    ctl.step = 42;
-    const HeartbeatInput from_ctl = heartbeat_from_live(ctl, true, true, t0);
-    CHECK(from_ctl.run_state == "stepping");
-    CHECK(from_ctl.has_step);
-    CHECK(from_ctl.step == 42);
 }
 
 TEST_CASE("alive heartbeat: Pure Data [bng] pulse at slow (2 steps/s) and fast (42 steps/s) rates plus launch state") {
@@ -405,7 +398,6 @@ TEST_CASE("alive heartbeat: allowlist rejects idle/unknown pulses, handles now_n
         still_in.now_ns += 10 * kNsPerMs;
         snap = tracker.update(still_in);
         CHECK(snap.pulse == doctest::Approx(0.0f));
-        CHECK_FALSE(snap.has_rate);
 
         // Re-arm running pulse before testing the next non-stepping state.
         run_pulse.step = still_in.step + 1;
@@ -430,9 +422,6 @@ TEST_CASE("alive heartbeat: allowlist rejects idle/unknown pulses, handles now_n
     pos_in.now_ns = kNsPerSec;
     snap = tracker.update(pos_in);
     CHECK(snap.pulse == doctest::Approx(1.0f));
-    CHECK(snap.has_rate);
-    CHECK(std::isfinite(snap.steps_per_sec));
-    CHECK(snap.steps_per_sec > 0.0);
 }
 
 // ---- 2. Per-View Freshness --------------------------------------------------
@@ -1101,6 +1090,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
     in.live_session = "sess-freshness-1";
     in.live_run_state = "running";
     in.session = session.get();
+    session->history().select_run(in.live_session);
 
     // ---- Case 1: Decision Boundary (limits.every = 5) ----
     open_instrument("decision_boundary");
@@ -1125,7 +1115,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
                 ObservedLiveView{"program.probe_digit_meta", 1, 85, 0, std::nullopt},
                 ObservedLiveView{eval_wire, 1, 85, 0, std::nullopt},
             };
-            host.sync(in);
+            turn(host, in);
 
             const auto sel = query_panel_header_freshness("digit_selector");
             const auto stg = query_panel_header_freshness("morph_stage");
@@ -1145,7 +1135,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[0].updates = 96;
         in.live_views[1].step = 96;
         in.live_views[1].updates = 96;
-        host.sync(in);
+        turn(host, in);
         {
             const auto sel = query_panel_header_freshness("digit_selector");
             const auto stg = query_panel_header_freshness("morph_stage");
@@ -1165,7 +1155,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.wall_now_ns += 50 * kNsPerMs;
         in.live_views[3].step = 96;
         in.live_views[3].updates = 2;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(query_panel_header_freshness("digit_selector")->is_behind);
         CHECK_FALSE(query_panel_header_freshness("morph_stage")->is_behind);
 
@@ -1179,7 +1169,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
             in.live_views[1].updates = static_cast<std::uint64_t>(reg_s);
             in.live_views[3].step = reg_s;
             in.live_views[3].updates += 1;
-            host.sync(in);
+            turn(host, in);
         }
 
         // Runtime ProgramStatus::every override (e.g. script scaled cadence to every = 8):
@@ -1195,7 +1185,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[0].updates = 121;
         in.live_views[1].step = 121;
         in.live_views[1].updates = 121;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(query_panel_header_freshness("digit_selector")->is_behind);
 
         in.wall_now_ns += 2 * kNsPerSec;
@@ -1204,7 +1194,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[0].updates = 123;
         in.live_views[1].step = 123;
         in.live_views[1].updates = 123;
-        host.sync(in);
+        turn(host, in);
         CHECK(query_panel_header_freshness("digit_selector")->is_behind);
 
         // Pause and resume across AliveHost::sync must preserve frozen age without dual-stamp reset.
@@ -1212,15 +1202,15 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         const auto pre_pause_age = query_panel_header_freshness("digit_selector")->age_text;
         CHECK(!pre_pause_age.empty());
         in.live_run_state = "paused";
-        host.sync(in);
+        turn(host, in);
         in.wall_now_ns = t_before_pause + 45 * kNsPerSec;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(query_panel_header_freshness("digit_selector")->is_behind);
         CHECK(query_panel_header_freshness("digit_selector")->age_text.empty());
 
         in.live_run_state = "running";
-        host.sync(in);
-        host.sync(in);  // Second consecutive frame verifies zero dual-stamp ping-pong!
+        turn(host, in);
+        turn(host, in);  // Second consecutive frame verifies zero dual-stamp ping-pong!
         CHECK(query_panel_header_freshness("digit_selector")->is_behind);
         CHECK(query_panel_header_freshness("digit_selector")->age_text == pre_pause_age);
         in.program_statuses.clear();
@@ -1230,13 +1220,13 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views.push_back(ObservedLiveView{"unreceived.tensor", 0, kStampAbsent, 0, std::nullopt});
         in.live_views.push_back(ObservedLiveView{"stepless.tensor", 1, kStampAbsent, 0, std::nullopt});
         in.live_step = 124;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.freshness().evaluate("live:unreceived.tensor", in.wall_now_ns).has_data);
         CHECK(host.freshness().evaluate("live:stepless.tensor", in.wall_now_ns).step == 124);
 
         in.live_step = 128;
         in.live_views.back().updates = 2;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.freshness().evaluate("live:unreceived.tensor", in.wall_now_ns).has_data);
         const ViewFreshness stepless_f = host.freshness().evaluate(
             "live:stepless.tensor", in.wall_now_ns, FreshnessRunContext{true, false, 128});
@@ -1282,7 +1272,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
                 ObservedLiveView{scan_wire, static_cast<std::uint64_t>(s), s, 0, std::nullopt},
                 ObservedLiveView{grid_wire, 1, 198, 0, std::nullopt},
             };
-            host.sync(in);
+            turn(host, in);
         }
 
         const std::int64_t t_at_200 = in.wall_now_ns;
@@ -1297,7 +1287,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[5].updates = 201;
         in.live_views[6].step = 201;
         in.live_views[6].updates = 201;
-        host.sync(in);
+        turn(host, in);
 
         const auto land_f = query_panel_header_freshness("landscape");
         const auto scores_f = query_panel_header_freshness("probe_scores");
@@ -1322,7 +1312,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[5].updates = 205;
         in.live_views[6].step = 205;
         in.live_views[6].updates = 205;
-        host.sync(in);
+        turn(host, in);
         {
             const auto stalled_chart = query_panel_header_freshness("robustness_chart");
             REQUIRE(stalled_chart.has_value());
@@ -1345,7 +1335,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[3].updates = rob_updates;
         in.live_views[4].step = 206;
         in.live_views[4].updates = rob_updates;
-        host.sync(in);
+        turn(host, in);
         {
             const auto recovered_chart = query_panel_header_freshness("robustness_chart");
             REQUIRE(recovered_chart.has_value());
@@ -1379,7 +1369,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
                 ObservedLiveView{"program.probe_labels", 1, 200, 0, std::nullopt},
                 ObservedLiveView{eval_wire, sweep_req, s, 0, std::nullopt},
             };
-            host.sync(in);
+            turn(host, in);
 
             const auto stage_f = query_panel_header_freshness("probe_stage");
             REQUIRE(stage_f.has_value());
@@ -1421,14 +1411,14 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
             ObservedLiveView{reply_wire, 1, 213, 0, std::nullopt},
             ObservedLiveView{"conv1.filters", 213, 213, 0, std::nullopt},
         };
-        host.sync(in);
+        turn(host, in);
 
         in.steady_now_ns += 5 * kNsPerSec;
         in.wall_now_ns = t_stroke + 5 * kNsPerSec;
         in.live_step = 290;
         in.live_views[2].step = 290;
         in.live_views[2].updates = 290;
-        host.sync(in);
+        turn(host, in);
 
         for (const char* panel_id : {"draw_pad", "conv_layers", "dense_layers", "evidence"}) {
             const auto pf = query_panel_header_freshness(panel_id);
@@ -1449,25 +1439,25 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         // while run_step reaches 293 (gap 3 > 2), pool_inspector turns behind immediately!
         in.wall_now_ns = t_stroke + 6 * kNsPerSec;
         in.live_step = 293;
-        host.sync(in);
+        turn(host, in);
         CHECK(query_panel_header_freshness("pool_inspector")->is_behind);
         CHECK(query_panel_header_freshness("pool_inspector")->step_text == "step 290");
 
         // Restore conv1.filters to caught-up step 290 before testing stalled on-demand run.eval.
         in.wall_now_ns = t_stroke + 5 * kNsPerSec;
         in.live_step = 290;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(query_panel_header_freshness("pool_inspector")->is_behind);
 
         // Now user submits a new stroke run.eval (request 77) at step 290 that stalls unanswered past step 293.
         in.in_flight_eval_requests = {{single_lane, {77u, std::nullopt, false, true, true}}};
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(query_panel_header_freshness("draw_pad")->is_behind);
 
         in.live_step = 292;
         in.live_views[2].step = 292;
         in.live_views[2].updates = 292;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(query_panel_header_freshness("draw_pad")->is_behind);  // 292 - 290 = 2 <= 2
 
         in.steady_now_ns += 2 * kNsPerSec;
@@ -1475,7 +1465,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_step = 293;
         in.live_views[2].step = 293;
         in.live_views[2].updates = 293;
-        host.sync(in);
+        turn(host, in);
         {
             const auto stalled_draw = query_panel_header_freshness("draw_pad");
             REQUIRE(stalled_draw.has_value());
@@ -1489,7 +1479,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         in.live_views[0].step = 293;
         in.live_views[0].updates = 2;
         evaluations->put(single_src->evaluation_catalog, full_packet('a', 293), 293);
-        host.sync(in);
+        turn(host, in);
         {
             const auto recovered_draw = query_panel_header_freshness("draw_pad");
             REQUIRE(recovered_draw.has_value());
@@ -1500,7 +1490,8 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
         // The public view and raw owned view can advance before the pen accepts a role.
         host.reset();
-        session->history().select_run("owned-freshness");
+        in.live_session = "owned-freshness";
+        session->history().select_run(in.live_session);
         in.managed_run_id.clear();
         in.managed_run_state.clear();
         in.live_views = {ObservedLiveView{"eval.single.input", 1, 8, 0, std::nullopt}};
@@ -1517,20 +1508,20 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         const auto kept = history.kept_steps();
         REQUIRE_FALSE(kept.empty());
         REQUIRE(kept.back() == 9);
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad"));
 
         // Owned catalog payload is a fallback only when its role can be read.
         evaluations->put(full, evaluation_packet('c', 8, true, {"output"}), 8);
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad"));
         evaluations->views.clear();
         history.append_view(full, 7, step7);
-        host.sync(in);
+        turn(host, in);
         REQUIRE(host.panel_header_freshness("draw_pad"));
         CHECK(host.panel_header_freshness("draw_pad")->step_text == "step 7");
         evaluations->put(full, step7, 9); // The packed role is still from checkpoint 7.
-        host.sync(in);
+        turn(host, in);
         REQUIRE(host.panel_header_freshness("draw_pad"));
         CHECK(host.panel_header_freshness("draw_pad")->step_text == "step 7");
 
@@ -1541,19 +1532,19 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         REQUIRE(accepted.claim(history, history.run(), current));
         evaluations->put(full, full_packet('d', 8), 8); // this packet is not accepted
         in.in_flight_eval_requests = {{single_lane, {91u, 7, false, true, false}}};
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
-        CHECK(host.heartbeat().step == 9);
+        CHECK(host.heartbeat().step == 7);
 
         in.live_views[0] = ObservedLiveView{"eval.single.input", 2, 10, 0, std::nullopt};
         history.append_view("live:eval.single.input", 10, step7);
         in.wall_now_ns += 3 * kNsPerSec;
         in.live_step = 9;
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
         in.live_step = 10;
-        host.sync(in);
-        CHECK(host.heartbeat().step == 9);
+        turn(host, in);
+        CHECK(host.heartbeat().step == 10);
         const auto behind = host.panel_header_freshness("draw_pad");
         REQUIRE(behind);
         CHECK(behind->is_behind);
@@ -1567,28 +1558,53 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         next.scores = {};
         current = std::make_shared<const Accepted::Selection>(Accepted::Selection{full, scores, next});
         accepted.accept(history, history.run(), next, current, true);
-        host.sync(in);
+        turn(host, in);
         const auto advanced = host.panel_header_freshness("draw_pad");
         REQUIRE(advanced);
         CHECK(advanced->step_text == "step 8");
         CHECK(advanced->age_text == "updated 0 s ago");
+
+        // A new attachment to the same run follows its kept steps again.
+        auto detached = in;
+        detached.attached = detached.producer_alive = false;
+        detached.live_session.clear();
+        detached.live_run_state.clear();
+        detached.live_step.reset();
+        detached.live_views.clear();
+        turn(host, detached);
+        turn(host, in);
+        CHECK(host.heartbeat().step == 10);
+        REQUIRE(host.panel_header_freshness("draw_pad"));
+        CHECK(host.panel_header_freshness("draw_pad")->step_text == "step 8");
+
+        // Another run shows no step of this one while the history still has it.
+        auto other = in;
+        other.live_session = "sess-freshness-2";
+        other.live_step = 2;
+        other.live_views.clear();
+        turn(host, detached);
+        turn(host, other);
+        CHECK(host.heartbeat().step == 2);
+        CHECK_FALSE(host.panel_header_freshness("draw_pad"));
+        turn(host, in);
+        CHECK(host.heartbeat().step == 10);
         in.live_step.reset();
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
         in.live_step = 10;
         in.live_run_state = "paused";
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
         in.live_run_state = "running";
         in.in_flight_eval_requests.clear();
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
         REQUIRE(host.panel_header_freshness("pool_inspector"));
         CHECK(host.panel_header_freshness("pool_inspector")->step_text == "step 9");
 
         current = std::make_shared<const Accepted::Selection>(Accepted::Selection{full, scores, std::nullopt});
         REQUIRE(accepted.claim(history, history.run(), current));
-        host.sync(in);
+        turn(host, in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad"));
     }
 
@@ -1600,57 +1616,43 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
 // ---- 3. Tab Activity and Lost Snapshots -------------------------------------
 
-TEST_CASE("alive tab activity: unread dots, focus clearing, and persistent #351 snapshot loss") {
+TEST_CASE("alive tab activity: the data version of a tab counts its arrivals, and its #351 snapshot loss persists") {
     TabActivityTracker tracker;
-    tracker.set_active_tab("tab_sep");
-    tracker.bind_tab_sources("tab_sep", {"live:embeddings"});
     tracker.bind_tab_sources("tab_occ", {"live:occlusion_map"});
     tracker.bind_tab_sources("tab_str", {"live:stroke_grid"});
+    const auto version = [&](const char* tab) { return tracker.activity(tab).data_version; };
 
-    // Baseline revisions must NOT trigger unread dots.
-    tracker.observe_source_revision("live:embeddings", 1);
+    // The data that a source has at the first look is no arrival.
     tracker.observe_source_revision("live:occlusion_map", 1);
     tracker.observe_source_revision("live:stroke_grid", 1);
-    CHECK_FALSE(tracker.mark_for("tab_sep").has_unread_data);
-    CHECK_FALSE(tracker.mark_for("tab_occ").has_unread_data);
-    CHECK_FALSE(tracker.mark_for("tab_str").has_unread_data);
+    CHECK(version("tab_occ") == 0);
+    CHECK(version("tab_str") == 0);
+    CHECK(version("tab_none") == 0);
 
-    // Active tab source advance never sets unread dot.
-    tracker.observe_source_revision("live:embeddings", 5);
-    CHECK_FALSE(tracker.mark_for("tab_sep").has_unread_data);
-
-    // Hidden tab source advance sets unread dot.
     tracker.observe_source_revision("live:occlusion_map", 4);
-    CHECK(tracker.mark_for("tab_occ").has_unread_data);
-    CHECK_FALSE(tracker.mark_for("tab_occ").is_active);
+    const auto arrived = version("tab_occ");
+    CHECK(arrived > 0);
+    CHECK(version("tab_str") == 0);
+    tracker.observe_source_revision("live:occlusion_map", 4);
+    CHECK(version("tab_occ") == arrived);
+    tracker.observe_source_revision("live:occlusion_map", 5);
+    CHECK(version("tab_occ") > arrived);
 
-    // Focusing hidden tab clears unread dot immediately.
-    tracker.set_active_tab("tab_occ");
-    CHECK(tracker.mark_for("tab_occ").is_active);
-    CHECK_FALSE(tracker.mark_for("tab_occ").has_unread_data);
-
-    // #351 SnapshotLoss on a bound source formats with humanized name and step (never raw live: or seq N)
-    // and persists across tab switches.
+    // #351 SnapshotLoss on a bound source formats with humanized name and step (never raw live: or seq N).
     caliper_live::SnapshotLoss loss{};
     loss.sub = 2;
     loss.seq = 42;
     tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss, 0, 142));
 
-    TabMark str_mark = tracker.mark_for("tab_str");
-    CHECK(str_mark.has_snapshot_loss);
-    CHECK(str_mark.lost_events == 1);
-    CHECK(str_mark.loss_tooltip == "Snapshots lost on Stroke Grid at step 142");
-    CHECK(str_mark.loss_tooltip.find("seq ") == std::string::npos);
-    CHECK(str_mark.loss_tooltip.find("live:") == std::string::npos);
+    const TabActivity lost = tracker.activity("tab_str");
+    CHECK(lost.lost_events == 1);
+    CHECK(lost.data_version == 0);
+    CHECK(lost.loss == "Snapshots lost on Stroke Grid at step 142");
+    CHECK(lost.loss.find("seq ") == std::string::npos);
+    CHECK(lost.loss.find("live:") == std::string::npos);
     tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss, 0, 143));
-    CHECK(tracker.mark_for("tab_str").lost_events == 1);
-    CHECK(tracker.mark_for("tab_str").loss_tooltip == str_mark.loss_tooltip);
-
-    // Switching focus to tab_str and back away must NOT clear snapshot loss.
-    tracker.set_active_tab("tab_str");
-    CHECK(tracker.mark_for("tab_str").has_snapshot_loss);
-    tracker.set_active_tab("tab_sep");
-    CHECK(tracker.mark_for("tab_str").has_snapshot_loss);
+    CHECK(tracker.activity("tab_str").lost_events == 1);
+    CHECK(tracker.activity("tab_str").loss == lost.loss);
 
     // Explicit dropped_count + step formats honestly without seq N or live:.
     SourceLossReport drop_rep;
@@ -1659,47 +1661,48 @@ TEST_CASE("alive tab activity: unread dots, focus clearing, and persistent #351 
     drop_rep.loss_seq = 9;
     drop_rep.at_step = 148;
     tracker.observe_source_loss(drop_rep);
-    CHECK(tracker.mark_for("tab_occ").has_snapshot_loss);
-    CHECK(tracker.mark_for("tab_occ").lost_events == 3);
-    CHECK(tracker.mark_for("tab_occ").loss_tooltip == "3 snapshots lost on Occlusion Map (step 148)");
+    CHECK(tracker.activity("tab_occ").lost_events == 3);
+    CHECK(tracker.activity("tab_occ").loss == "3 snapshots lost on Occlusion Map (step 148)");
 
     // Singular dropped_count without step, and bare loss without count or step.
     TabActivityTracker fmt_tracker;
     fmt_tracker.bind_tab_sources("t1", {"live:probe_grid"});
     fmt_tracker.bind_tab_sources("t2", {"live:stroke_grid"});
     fmt_tracker.observe_source_loss(loss_report_from_snapshot_loss("live:probe_grid", loss, 1));
-    CHECK(fmt_tracker.mark_for("t1").loss_tooltip == "1 snapshot lost on Probe Grid");
+    CHECK(fmt_tracker.activity("t1").loss == "1 snapshot lost on Probe Grid");
     fmt_tracker.observe_source_loss(loss_report_from_snapshot_loss("live:stroke_grid", loss));
-    CHECK(fmt_tracker.mark_for("t2").loss_tooltip == "Snapshots lost on Stroke Grid");
+    CHECK(fmt_tracker.activity("t2").loss == "Snapshots lost on Stroke Grid");
 
-    // New run epoch clears unread state and snapshot loss flags.
+    // A new run starts with no arrival and no loss, and its first data is the first look again.
     tracker.reset_run_epoch();
-    CHECK_FALSE(tracker.mark_for("tab_str").has_snapshot_loss);
-    CHECK_FALSE(tracker.mark_for("tab_occ").has_snapshot_loss);
-    CHECK(tracker.mark_for("tab_str").loss_tooltip.empty());
-
-    // Rebinding tab sources prunes unbound loss entries and recomputes unread state.
-    tracker.set_active_tab("tab_sep");
-    tracker.bind_tab_sources("tab_occ", {"live:occlusion_map", "live:aux_map"});
+    CHECK(tracker.activity("tab_str").loss.empty());
+    CHECK(tracker.activity("tab_occ").loss.empty());
+    CHECK(version("tab_occ") == 0);
     tracker.observe_source_revision("live:occlusion_map", 1);
+    CHECK(version("tab_occ") == 0);
+
+    // A tab that gets another source keeps the arrivals of its first one, and the source brings no old data.
     tracker.observe_source_revision("live:aux_map", 1);
+    tracker.observe_source_revision("live:aux_map", 9);
     tracker.observe_source_revision("live:occlusion_map", 7);
+    const auto before = version("tab_occ");
+    CHECK(before > 0);
+    tracker.bind_tab_sources("tab_occ", {"live:occlusion_map", "live:aux_map"});
+    CHECK(version("tab_occ") == before);
 
     SourceLossReport rebind_loss;
     rebind_loss.source_key = "live:occlusion_map";
     rebind_loss.loss_seq = 55;
     rebind_loss.dropped_count = 2;
     tracker.observe_source_loss(rebind_loss);
-    REQUIRE(tracker.mark_for("tab_occ").has_unread_data);
-    REQUIRE(tracker.mark_for("tab_occ").has_snapshot_loss);
+    REQUIRE(tracker.activity("tab_occ").lost_events == 2);
 
-    // Drop live:occlusion_map and keep only untouched live:aux_map -> both unread and loss clear.
+    // The arrivals and the losses of a source go with it.
     tracker.bind_tab_sources("tab_occ", {"live:aux_map"});
-    const TabMark rebound = tracker.mark_for("tab_occ");
-    CHECK_FALSE(rebound.has_unread_data);
-    CHECK_FALSE(rebound.has_snapshot_loss);
+    const TabActivity rebound = tracker.activity("tab_occ");
+    CHECK(rebound.data_version == 0);
     CHECK(rebound.lost_events == 0);
-    CHECK(rebound.loss_tooltip.empty());
+    CHECK(rebound.loss.empty());
 }
 
 // ---- 4. Agent Presence ------------------------------------------------------
@@ -2294,8 +2297,7 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     hb.run_state = "running";
     hb.has_step = true;
     hb.step = 148;
-    hb.has_rate = true;
-    hb.steps_per_sec = 42.3;
+    hb.rate = 42.3;
     hb.pulse = 0.75f;
     hb.summary_text = "running \xC2\xB7 step 148 \xC2\xB7 42.3 steps/s";
 
@@ -2306,18 +2308,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     const FreshnessRunContext run_148{true, false, 148};
     const ViewFreshness fresh_ok = fresh_tracker.evaluate("caught_up", wall_now, run_148);
     const ViewFreshness fresh_behind = fresh_tracker.evaluate("behind_view", wall_now, run_148);
-
-    TabMark tab_unread;
-    tab_unread.tab_id = "digit_occ";
-    tab_unread.is_active = false;
-    tab_unread.has_unread_data = true;
-
-    TabMark tab_loss;
-    tab_loss.tab_id = "stroke_ev";
-    tab_loss.is_active = false;
-    tab_loss.has_snapshot_loss = true;
-    tab_loss.lost_events = 3;
-    tab_loss.loss_tooltip = "3 snapshots lost on Stroke Grid (step 142)";
 
     AgentPresenceSnapshot presence;
     presence.kind = AgentActivityKind::waiting_approval;
@@ -2370,12 +2360,12 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         r_fresh_hdr = draw_view_freshness_in_header(ImGui::GetWindowDrawList(),
                                                     ImRect(ImVec2(400.0f, 10.0f), ImVec2(900.0f, 34.0f)),
                                                     fresh_behind);
-        r_tab1 = draw_instrument_tab_item("tab_occ", "Digit Occlusion", tab_unread, &tab_clicked);
+        r_tab1 = draw_instrument_tab_item("tab_occ", "Digit Occlusion", false, {true, false}, "", &tab_clicked);
         ImGui::SameLine(0.0f, 0.0f);
-        r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", tab_loss);
-        draw_tab_activity_marks_after_label(r_tab2, r_tab2.Min.x + 80.0f, tab_loss, 1.0f);
-        r_pres = draw_agent_presence(presence);
-        r_pill = draw_connection_pill(pill);
+        r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", false, {false, true},
+                                          "3 snapshots lost on Stroke Grid (step 142)");
+        r_pres = caliper_ui::draw_status_plate(agent_status(presence));
+        r_pill = caliper_ui::draw_status_plate(connection_status(pill));
         r_log_bar = draw_launch_log(log, now_ns, 640.0f, &r_details_btn, &r_close_btn);
 
         r_cover = draw_view_loading_cover(ImRect(ImVec2(20.0f, 420.0f), ImVec2(420.0f, 700.0f)),
@@ -2515,7 +2505,7 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(400.0f, 200.0f));
         ImGui::Begin("##alive_none_test", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
-        r_none_pres = draw_agent_presence(AgentPresenceSnapshot{});
+        r_none_pres = caliper_ui::draw_status_plate(agent_status(AgentPresenceSnapshot{}));
         ImGui::End();
     });
     CHECK(r_none_pres.GetWidth() == doctest::Approx(0.0f));
@@ -2618,7 +2608,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.live_pending = true;
     in.producer_alive = false;
     in.tabs = {{"tab_a", bp_a.string()}, {"tab_b", bp_b.string()}};
-    in.active_tab_id = "tab_a";
     {
         caliper_builder::ProgramStatus p1;
         p1.id = "p1";
@@ -2628,7 +2617,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
         p2.state = "waiting";
         in.program_statuses = {p1, p2};
     }
-    host.sync(in);
+    turn(host, in);
 
     CHECK(host.heartbeat().run_state == "starting");
     CHECK(host.heartbeat().summary_text.find("idle") == std::string::npos);
@@ -2637,7 +2626,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.launch_log().should_show_content_bar());
     CHECK(host.launch_log().stage(LaunchStageKey::gpu_programs).detail == "1 / 2");
 
-    // 2. First step arrives: launch content bar leaves immediately; hidden tab gets unread mark + #351 loss.
+    // 2. First step arrives: launch content bar leaves immediately; a tab counts new data + #351 loss.
     in.steady_now_ns = 13 * kNsPerSec;
     in.wall_now_ns += 3 * kNsPerSec;
     in.app_launch_owns_managed_run = false;
@@ -2647,23 +2636,23 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.live_run_state = "running";
     in.attached_managed_run_id = "run-1";
     in.live_step = 0;
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().first_step_arrived());
     in.live_step = 1;
     in.live_views = {
         ObservedLiveView{"loss", 1, 1, 0, std::nullopt},
         ObservedLiveView{"probe.logits", 1, 1, 0, std::nullopt},
     };
-    host.sync(in);
+    turn(host, in);
 
     CHECK(host.launch_log().first_step_arrived());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
     CHECK(host.heartbeat().run_state == "running");
     CHECK(host.connection().state == ConnectionRouteState::local);
     CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 local");
-    CHECK_FALSE(host_tab_activity("tab_b", false).has_unread_data);
+    CHECK(host_tab_activity("tab_b").data_version == 0);
 
-    // Advance hidden tab's source and report a #351 drop.
+    // Advance the source of the tab and report a #351 drop.
     in.steady_now_ns = 14 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
     in.live_step = 4;
@@ -2671,22 +2660,13 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
         ObservedLiveView{"loss", 4, 4, 0, std::nullopt},
         ObservedLiveView{"probe.logits", 2, 4, 2, caliper_live::SnapshotLoss{1u, 99u}},
     };
-    host.sync(in);
+    turn(host, in);
 
-    const TabMark hidden_mark = host_tab_activity("tab_b", false);
-    CHECK(hidden_mark.has_unread_data);
-    CHECK(hidden_mark.has_snapshot_loss);
-    CHECK(hidden_mark.loss_tooltip.find("2 snapshots lost") != std::string::npos);
-    CHECK(hidden_mark.loss_tooltip.find("step ") == std::string::npos);
-    CHECK(hidden_mark.loss_tooltip.find("99") == std::string::npos);
-
-    // Selecting tab_b clears unread immediately while preserving snapshot loss on the selected tab.
-    in.active_tab_id = "tab_b";
-    host.sync(in);
-    const TabMark selected_loss_mark = host_tab_activity("tab_b", true);
-    CHECK_FALSE(selected_loss_mark.has_unread_data);
-    CHECK(selected_loss_mark.has_snapshot_loss);
-    CHECK(selected_loss_mark.loss_tooltip.find("2 snapshots lost") != std::string::npos);
+    const TabActivity activity = host_tab_activity("tab_b");
+    CHECK(activity.data_version > 0);
+    CHECK(activity.loss.find("2 snapshots lost") != std::string::npos);
+    CHECK(activity.loss.find("step ") == std::string::npos);
+    CHECK(activity.loss.find("99") == std::string::npos);
 
     // Run Again after mnist-1 finished ignores the step and the end state of the dead stream of mnist-1.
     in.steady_now_ns = 15 * kNsPerSec;
@@ -2697,7 +2677,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.live_run_state = "finished";
     in.managed_run_id = "mnist-1";
     in.managed_run_state = "finished";
-    host.sync(in);
+    turn(host, in);
     CHECK(host.heartbeat().run_state == "finished");
     CHECK(host.heartbeat().step == 4);
 
@@ -2710,7 +2690,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.app_launch_owns_managed_run = true;
     in.managed_run_state = "starting";
     in.load_log_path = mnist2_launch_tsv.string();
-    host.sync(in);
+    turn(host, in);
     const std::int64_t rerun_launch_start_ns = host.launch_log().launch_start_ns();
     CHECK(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().first_step_arrived());
@@ -2723,7 +2703,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     write_bytes(mnist2_launch_tsv, "launch.python\tready\t17500000000\t17800000000\t-1\t100\t1\n");
     in.steady_now_ns = 18 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().first_step_arrived());
     CHECK(host.launch_log().should_show_content_bar());
@@ -2737,7 +2717,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     // attached; stale step/finished state from mnist-1 must not flip the pill back to ended.
     in.steady_now_ns = 19 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().first_step_arrived());
     CHECK(host.launch_log().should_show_content_bar());
@@ -2778,7 +2758,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     ssh_remote.net_attachment = NetAttachment::pending;
     ssh_remote.producer_alive = false;
     ssh_remote.program_statuses = in.program_statuses;
-    host.sync(ssh_remote);
+    turn(host, ssh_remote);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
@@ -2795,7 +2775,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     ssh_remote.live_run_state = "running";
     ssh_remote.live_step = 5;
     ssh_remote.live_views = {ObservedLiveView{"loss", 5, 5, 0, std::nullopt}};
-    host.sync(ssh_remote);
+    turn(host, ssh_remote);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.heartbeat().run_state == "running");
@@ -2818,7 +2798,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     remote.live_step = 20;
     remote.live_views = {ObservedLiveView{"loss", 10, 20, 0, std::nullopt}};
     remote.program_statuses = in.program_statuses;
-    host.sync(remote);
+    turn(host, remote);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.connection().state == ConnectionRouteState::live);
@@ -2832,7 +2812,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     remote.producer_alive = false;
     remote.net_attachment = NetAttachment::reconnecting;
     remote.net_problem = "reconnecting to server";
-    host.sync(remote);
+    turn(host, remote);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.connection().state == ConnectionRouteState::reconnecting);
@@ -2847,7 +2827,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     remote.net_problem.clear();
     remote.live_step = std::nullopt;
     remote.live_views.clear();
-    host.sync(remote);
+    turn(host, remote);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.connection().state == ConnectionRouteState::live);
@@ -2871,7 +2851,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     lookalike_remote.managed_run_id = "stale-local";
     lookalike_remote.managed_run_state = "finished";
     lookalike_remote.load_log_path = stale_launch_tsv.string();
-    host.sync(lookalike_remote);
+    turn(host, lookalike_remote);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.heartbeat().run_state == "idle");
@@ -2891,7 +2871,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     lookalike_ip_ended.producer_alive = false;
     lookalike_ip_ended.managed_run_id = "stale-local";
     lookalike_ip_ended.managed_run_state = "starting";
-    host.sync(lookalike_ip_ended);
+    turn(host, lookalike_ip_ended);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.heartbeat().run_state == "disconnected");
@@ -2906,7 +2886,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     static_open.wall_now_ns = lookalike_ip_ended.wall_now_ns + 8 * kNsPerSec;
     static_open.renderer_name = "metal";
     static_open.device = &mac_dev;
-    host.sync(static_open);
+    turn(host, static_open);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.heartbeat().run_state == "idle");
     CHECK(host.connection().state == ConnectionRouteState::disconnected);
@@ -2926,7 +2906,7 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     in.attached = true;
     in.live_pending = true;
     in.live_session = "local-script";
-    host.sync(in);
+    turn(host, in);
     CHECK(host.heartbeat().run_state == "starting");
     CHECK(host.connection().state == ConnectionRouteState::starting);
     CHECK_FALSE(host.launch_log().has_launch());
@@ -2934,7 +2914,8 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     in.live_pending = false;
     in.producer_alive = true;
     in.live_views = {ObservedLiveView{"loss", 1, 9, 0, std::nullopt}};
-    host.sync(in);
+    in.live_step = 9;
+    turn(host, in);
     CHECK(host.connection().state == ConnectionRouteState::local);
     CHECK(host.heartbeat().step == 9);
     CHECK_FALSE(host.launch_log().should_show_content_bar());
@@ -2943,14 +2924,15 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     in.producer_alive = false;
     in.live_session.clear();
     in.live_views.clear();
-    host.sync(in);
+    in.live_step.reset();
+    turn(host, in);
     CHECK(host.connection().state == ConnectionRouteState::disconnected);
     CHECK_FALSE(host.launch_log().has_launch());
 
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "managed-child";
     in.managed_run_state = "starting";
-    host.sync(in);
+    turn(host, in);
     REQUIRE(host.launch_log().should_show_content_bar());
     in.managed_run_state = "running";
     in.attached_managed_run_id = in.managed_run_id;
@@ -2958,12 +2940,12 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     in.producer_alive = true;
     in.live_session = "managed-session";
     in.live_step = 9;
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().first_step_arrived());
     CHECK(host.launch_log().should_show_content_bar());
 
     in.live_step = 10;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().first_step_arrived());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
 }
@@ -2978,7 +2960,7 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
     in.net_attachment = NetAttachment::pending;
     in.live_session = "external";
     in.net_problem = "the server holds no live session yet";
-    host.sync(in);
+    turn(host, in);
     CHECK(host.heartbeat().run_state == "starting");
     CHECK(host.connection().state == ConnectionRouteState::starting);
     CHECK_FALSE(host.launch_log().has_launch());
@@ -2988,7 +2970,7 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
         in.live_pending = false;
         in.net_attachment = NetAttachment::ended;
         in.net_problem = "the stream connection failed";
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "finished");
         CHECK(host.connection().state == ConnectionRouteState::ended);
         CHECK_FALSE(host.launch_log().has_launch());
@@ -2998,7 +2980,7 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
         in.net_attachment = NetAttachment::attached;
         in.net_problem.clear();
         in.live_views = {ObservedLiveView{"loss", 7, 9, 0, std::nullopt}};
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "running");
         CHECK(host.connection().state == ConnectionRouteState::live);
         CHECK(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
@@ -3007,14 +2989,14 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
         in.net_attachment = NetAttachment::reconnecting;
         in.net_problem = "disconnected; reconnecting";
         in.live_views.clear();
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "disconnected");
         CHECK(host.connection().state == ConnectionRouteState::reconnecting);
         CHECK(host.connection().tooltip == "Reconnecting to example.test:8765");
 
         // The new hub can answer with no sessions before admitting another producer.
         in.net_problem = "the server holds no live session yet";
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "disconnected");
         CHECK(host.connection().state == ConnectionRouteState::reconnecting);
         CHECK(host.connection().tooltip == "Reconnecting to example.test:8765");
@@ -3023,13 +3005,14 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
         in.net_attachment = NetAttachment::attached;
         in.live_session = "replacement";
         in.net_problem.clear();
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "idle");
         CHECK(host.connection().state == ConnectionRouteState::live);
         CHECK_FALSE(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
 
         in.live_views = {ObservedLiveView{"loss", 1, 10, 0, std::nullopt}};
-        host.sync(in);
+        in.live_step = 10;
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "running");
         CHECK(host.heartbeat().step == 10);
         CHECK(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
@@ -3044,7 +3027,7 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
             in.net_problem = "disconnected; reconnecting";
             in.live_run_state = "finished";
         }
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "finished");
         CHECK(host.connection().state == ConnectionRouteState::ended);
         CHECK_FALSE(host.launch_log().has_launch());
@@ -3062,26 +3045,152 @@ TEST_CASE("AliveHost: network pending and retry follow the producer attachment")
         in.net_attachment = NetAttachment::attached;
         in.net_problem.clear();
         in.live_step = 9;
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "running");
         CHECK(host.connection().state == ConnectionRouteState::local);
 
         in.live_step = 10;
-        host.sync(in);
+        turn(host, in);
         REQUIRE(host.launch_log().first_step_arrived());
         in.managed_run_state = in.live_run_state = "finished";
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "finished");
         CHECK(host.heartbeat().step == 10);
         CHECK(host.connection().state == ConnectionRouteState::local);
 
         in.producer_alive = false;
         in.net_attachment = NetAttachment::ended;
-        host.sync(in);
+        turn(host, in);
         CHECK(host.heartbeat().run_state == "finished");
         CHECK(host.heartbeat().step == 10);
         CHECK(host.connection().state == ConnectionRouteState::ended);
     }
+}
+
+namespace {
+// An instrument with one plot of the live series `id`.
+void write_live_plot(const fs::path& workspace, const std::string& id) {
+    write_bytes(workspace / "instruments" / id / (id + ".caliper.toml"),
+                "[instrument]\nid = \"ai.caliperapp." + id + "\"\nname = \"" + id +
+                    "\"\nversion = \"0.1.0\"\nsummary = \"A plot.\"\nkind = \"blueprint\"\nblueprint = \"" + id +
+                    ".blueprint.toml\"\n");
+    write_bytes(workspace / "instruments" / id / (id + ".blueprint.toml"),
+                "caliper_blueprint = 4\n[instrument]\ntitle = \"" + id + "\"\n[[source]]\nid = \"values\"\ncatalog = \"live:" +
+                    id + "\"\nhistory = 64\n[[panel]]\nid = \"chart\"\nprimitive = \"series\"\nbind = { y = \"values\" }\n");
+}
+}  // namespace
+
+TEST_CASE("AliveHost: the status bar shows the step of the run and not the newest kept step") {
+    // Digit Occlusion keeps steps 0 to 399 of a run that ends at step 400 (#421). A kept step can also be newer than
+    // the step of the run bar in the same frame (#445).
+    const fs::path tmp = fresh_test_dir("alive_final_step");
+    write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Final Step\"\n");
+    write_live_plot(tmp, "loss");
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), tmp.string(), {});
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    caliper_builder::CommandInvocation open;
+    open.name = "instrument.open";
+    open.args = {{"id", "loss"}};
+    open.origin = caliper_builder::CommandOrigin::ui;
+    const auto shown = opened.session->invoke(std::move(open));
+    REQUIRE_MESSAGE(shown.ok, shown.error.message);
+    opened.session->history().select_run("child");
+
+    AliveHost host;
+    AliveHostFrameInput in;
+    in.session = opened.session.get();
+    in.workspace_dir = tmp.string();
+    in.attached = in.producer_alive = true;
+    in.live_session = in.managed_run_id = in.attached_managed_run_id = "child";
+    in.managed_run_state = in.live_run_state = "running";
+    in.live_step = 398;
+    turn(host, in);
+    opened.session->history().append_view("live:loss", 399, evaluation_packet('a', 399, false, {"reply"}));
+    turn(host, in);
+    CHECK(host.heartbeat().step == 398);
+
+    // The report of a step can come before its data.
+    in.live_step = 400;
+    turn(host, in);
+    CHECK(host.heartbeat().step == 400);
+    in.live_run_state = "paused";
+    turn(host, in);
+    CHECK(host.heartbeat().step == 400);
+
+    SUBCASE("The script reports the end and stays connected") { in.live_run_state = "finished"; }
+    SUBCASE("The runner reports the end first") { in.managed_run_state = "stopped"; }
+    turn(host, in);
+    CHECK(host.heartbeat().step == 400);
+
+    opened.session.reset();
+    fs::remove_all(tmp);
+}
+
+TEST_CASE("AliveHost: the late panels of a browser page have the time of their data") {
+    const fs::path tmp = fresh_test_dir("alive_late_pages");
+    write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Late Pages\"\n");
+    for (const char* id : {"loss", "accuracy"}) write_live_plot(tmp, id);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), tmp.string(), {});
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    auto& session = *opened.session;
+    caliper_builder::CommandInvocation open;
+    open.name = "instrument.open";
+    open.args = {{"id", "loss"}};
+    open.origin = caliper_builder::CommandOrigin::ui;
+    REQUIRE(session.invoke(open).ok);
+    session.history().select_run("child");
+
+    AliveHost host;
+    AliveHostFrameInput in;
+    in.session = &session;
+    in.workspace_dir = tmp.string();
+    in.steady_now_ns = 50 * kNsPerSec;
+    in.wall_now_ns = 1'765'500'000LL * kNsPerSec;
+    in.attached = in.producer_alive = true;
+    in.live_session = in.managed_run_id = in.attached_managed_run_id = "child";
+    in.managed_run_state = in.live_run_state = "running";
+    in.live_step = 10;
+    in.live_views = {ObservedLiveView{"loss", 1, 10, 0, std::nullopt}, ObservedLiveView{"accuracy", 1, 10, 0, std::nullopt}};
+    turn(host, in);
+    in.live_step = 20;   // the data of both stays behind
+    in.wall_now_ns += 5 * kNsPerSec;
+    turn(host, in);
+    CHECK(host.panel_header_freshness("chart")->is_behind);
+    // The thread that receives the stream keeps step 16 before the app copies its view. The panel still shows step 10.
+    session.history().append_view("live:loss", 16, evaluation_packet('a', 16, false, {"reply"}));
+    session.publish_frame();
+    turn(host, in);
+    CHECK(host.panel_header_freshness("chart")->is_behind);
+    CHECK(host.panel_header_freshness("chart")->step_text == "step 10");
+    CHECK(host.late_panels().empty());   // no browser page
+
+    in.browser_page = true;
+    const auto before = std::chrono::steady_clock::now();
+    turn(host, in);
+    REQUIRE(host.late_panels().count("loss") == 1);
+    const auto late = host.late_panels().at("loss").at("chart");
+    CHECK(late.step == 10);
+    CHECK(late.arrived >= before - std::chrono::seconds(5));
+    CHECK(late.arrived <= std::chrono::steady_clock::now() - std::chrono::seconds(5));
+    // The time of one arrival stays, thus the page gets no new frame while the data gets older.
+    in.wall_now_ns += kNsPerSec;
+    turn(host, in);
+    CHECK(host.late_panels().at("loss").at("chart").arrived == late.arrived);
+
+    // The page shows the instrument that the app window opens next.
+    open.args = {{"id", "accuracy"}};
+    REQUIRE(session.invoke(open).ok);
+    session.publish_frame();
+    turn(host, in);   // The host knows the panels of a page after its first publication.
+    turn(host, in);
+    CHECK(host.late_panels().count("loss") == 0);
+    CHECK(host.late_panels().at("accuracy").at("chart").step == 10);
+    in.live_views[1] = ObservedLiveView{"accuracy", 2, 20, 0, std::nullopt};
+    turn(host, in);
+    CHECK(host.late_panels().empty());
+
+    opened.session.reset();
+    fs::remove_all(tmp);
 }
 
 TEST_CASE("AliveHost: Detach resets tab observations while Home preserves them") {
@@ -3103,40 +3212,37 @@ bind = { y = "loss" }
     AliveHostFrameInput in;
     in.workspace_dir = tmp.string();
     in.tabs = {{"loss_tab", blueprint.string()}};
-    in.active_tab_id = "loss_tab";
     in.attached = in.producer_alive = true;
     in.live_session = "session-a";
     in.live_views = {ObservedLiveView{"loss", 20, 20, 1, caliper_live::SnapshotLoss{1u, 75u}}};
-    host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_unread_data);
-    CHECK(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    turn(host, in);
+    CHECK(host.tabs().activity("loss_tab").data_version == 0);
+    CHECK_FALSE(host.tabs().activity("loss_tab").loss.empty());
 
-    in.active_tab_id.clear(); // Home retains the core.
-    host.sync(in);
-    CHECK(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    turn(host, in);   // Home keeps the core, thus the host gets the same input there.
+    CHECK_FALSE(host.tabs().activity("loss_tab").loss.empty());
     CHECK(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
 
     in.attached = in.producer_alive = false;
     in.live_session.clear();
     in.live_views.clear();
-    host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    turn(host, in);
+    CHECK(host.tabs().activity("loss_tab").loss.empty());
     CHECK_FALSE(host.freshness().evaluate("live:loss", host.wall_now_ns()).has_data);
 
-    in.active_tab_id = "other_tab";
     in.tabs.clear(); // Exercise the preserved binding with no repeat of the tab metadata.
     in.attached = in.producer_alive = true;
     in.live_session = "session-b";
     in.live_views = {ObservedLiveView{"loss", 1, 1, 0, std::nullopt}};
-    host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_snapshot_loss);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_unread_data);
+    turn(host, in);
+    CHECK(host.tabs().activity("loss_tab").loss.empty());
+    CHECK(host.tabs().activity("loss_tab").data_version == 0);
 
     in.live_views[0].updates = 2;
     in.live_views[0].step = 2;
-    host.sync(in);
-    CHECK(host.tabs().mark_for("loss_tab").has_unread_data);
-    CHECK_FALSE(host.tabs().mark_for("loss_tab").has_snapshot_loss);
+    turn(host, in);
+    CHECK(host.tabs().activity("loss_tab").data_version > 0);
+    CHECK(host.tabs().activity("loss_tab").loss.empty());
     fs::remove_all(tmp);
 }
 
@@ -3160,7 +3266,6 @@ bind = { y = "scan" }
     in.workspace_dir = (tmp / ".").u8string();
     // Share the saved text and mtime to exercise the instrument identity in the cache.
     in.tabs = {{"scan_a", blueprint.string()}, {"scan_b", blueprint.string()}};
-    in.active_tab_id = "other";
     in.attached = in.producer_alive = true;
     in.live_session = "scan-session";
     const auto wire = [&](const std::string& tab) {
@@ -3171,33 +3276,33 @@ bind = { y = "scan" }
     REQUIRE(a != b);
     in.live_views = {ObservedLiveView{a, 1, 9, 0, std::nullopt},
                      ObservedLiveView{b, 1, 9, 0, std::nullopt}};
-    host.sync(in);
-    CHECK_FALSE(host.tabs().mark_for("scan_a").has_unread_data);
-    CHECK_FALSE(host.tabs().mark_for("scan_b").has_unread_data);
+    turn(host, in);
+    CHECK(host.tabs().activity("scan_a").data_version == 0);
+    CHECK(host.tabs().activity("scan_b").data_version == 0);
 
     SUBCASE("First tab receives a revision and second tab receives the loss") {
         in.live_views = {ObservedLiveView{a, 2, 10, 0, std::nullopt}};
-        host.sync(in);
-        CHECK(host.tabs().mark_for("scan_a").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_b").has_unread_data);
+        turn(host, in);
+        CHECK(host.tabs().activity("scan_a").data_version > 0);
+        CHECK(host.tabs().activity("scan_b").data_version == 0);
 
         in.live_views = {ObservedLiveView{b, 1, 9, 1, caliper_live::SnapshotLoss{1u, 75u}}};
-        host.sync(in);
-        CHECK_FALSE(host.tabs().mark_for("scan_b").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_a").has_snapshot_loss);
-        CHECK(host.tabs().mark_for("scan_b").has_snapshot_loss);
+        turn(host, in);
+        CHECK(host.tabs().activity("scan_b").data_version == 0);
+        CHECK(host.tabs().activity("scan_a").loss.empty());
+        CHECK_FALSE(host.tabs().activity("scan_b").loss.empty());
     }
     SUBCASE("Second tab receives a revision and first tab receives the loss") {
         in.live_views = {ObservedLiveView{b, 2, 10, 0, std::nullopt}};
-        host.sync(in);
-        CHECK(host.tabs().mark_for("scan_b").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_a").has_unread_data);
+        turn(host, in);
+        CHECK(host.tabs().activity("scan_b").data_version > 0);
+        CHECK(host.tabs().activity("scan_a").data_version == 0);
 
         in.live_views = {ObservedLiveView{a, 1, 9, 1, caliper_live::SnapshotLoss{1u, 75u}}};
-        host.sync(in);
-        CHECK_FALSE(host.tabs().mark_for("scan_a").has_unread_data);
-        CHECK_FALSE(host.tabs().mark_for("scan_b").has_snapshot_loss);
-        CHECK(host.tabs().mark_for("scan_a").has_snapshot_loss);
+        turn(host, in);
+        CHECK(host.tabs().activity("scan_a").data_version == 0);
+        CHECK(host.tabs().activity("scan_b").loss.empty());
+        CHECK_FALSE(host.tabs().activity("scan_a").loss.empty());
     }
     fs::remove_all(tmp);
 }
@@ -3231,7 +3336,7 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     static_in.workspace_dir = "/tmp/ws-static-initial";
     static_in.attached = false;
     static_in.program_statuses = {p_wait, p_comp, p_run};
-    host.sync(static_in);
+    turn(host, static_in);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
@@ -3258,7 +3363,7 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.live_pending = true;
     run_in.producer_alive = false;
     run_in.program_statuses = {p_comp};
-    host.sync(run_in);
+    turn(host, run_in);
 
     REQUIRE(host.launch_log().has_launch());
     REQUIRE(host.launch_log().should_show_content_bar());
@@ -3277,7 +3382,7 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.steady_now_ns = 21 * kNsPerSec;
     run_in.wall_now_ns += 1 * kNsPerSec;
     run_in.build_mode = false;
-    host.sync(run_in);
+    turn(host, run_in);
 
     std::map<std::string, ImRect> live_items;
     ui.frame([&]() {
@@ -3293,7 +3398,7 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.steady_now_ns = 22 * kNsPerSec;
     run_in.wall_now_ns += 1 * kNsPerSec;
     run_in.build_mode = true;
-    host.sync(run_in);
+    turn(host, run_in);
 
     std::map<std::string, ImRect> build_items_again;
     ui.frame([&]() {
@@ -3316,11 +3421,11 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.live_run_state = "running";
     run_in.attached_managed_run_id = run_in.managed_run_id;
     run_in.live_step = 0;
-    host.sync(run_in);
+    turn(host, run_in);
     CHECK_FALSE(host.launch_log().first_step_arrived());
     run_in.live_step = 1;
     run_in.live_views = {ObservedLiveView{"loss", 1, 1, 0, std::nullopt}};
-    host.sync(run_in);
+    turn(host, run_in);
 
     REQUIRE(host.launch_log().first_step_arrived());
     REQUIRE(host.launch_log().complete());
@@ -3334,7 +3439,7 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.live_step = 2;
     run_in.live_views = {ObservedLiveView{"loss", 2, 2, 0, std::nullopt}};
     run_in.program_statuses = {p_comp, p_wait};
-    host.sync(run_in);
+    turn(host, run_in);
 
     CHECK(host.launch_log().first_step_arrived());
     CHECK(host.launch_log().complete());
@@ -3355,7 +3460,7 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     switch_in.workspace_dir = "/tmp/ws-static";
     switch_in.attached = false;
     switch_in.program_statuses = {p_wait, p_comp};
-    host.sync(switch_in);
+    turn(host, switch_in);
 
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
@@ -3372,7 +3477,7 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     AliveHostFrameInput in;
     in.steady_now_ns = 10 * kNsPerSec;
     in.app_launch_without_child = "Cannot open the demo workspace.";
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().ended());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == *in.app_launch_without_child);
@@ -3382,7 +3487,7 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     in.managed_run_id = "old";
     in.managed_run_state = "starting";
     in.steady_now_ns = 12 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().ended());
     CHECK(host.launch_log().should_show_content_bar());
 
@@ -3393,7 +3498,7 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     in.managed_run_state = "running";
     in.app_launch_without_child = "No Python interpreter was found.";
     in.steady_now_ns = 13 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().ended());
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == *in.app_launch_without_child);
     CHECK(host.launch_log().launch_start_ns() == 13 * kNsPerSec);
@@ -3409,7 +3514,7 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     in.attached_managed_run_id = "old";
     in.live_step = 92;
     in.steady_now_ns = 14 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().ended());
     CHECK_FALSE(host.launch_log().first_step_arrived());
     CHECK_FALSE(host.launch_log().should_show_content_bar());
@@ -3424,20 +3529,20 @@ TEST_CASE("AliveHost: the launch log belongs to the run that the person started"
     in.managed_run_state = "running";
     in.app_launch_without_child = "";
     in.steady_now_ns = 10 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
     in.app_launch_without_child.reset();
     in.steady_now_ns = 11 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().launch_start_ns() == 11 * kNsPerSec);
 
     in.workspace_dir = "/workspace/other";
     in.managed_run_id.clear();
     in.managed_run_state.clear();
     in.steady_now_ns = 12 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
@@ -3445,7 +3550,7 @@ TEST_CASE("AliveHost: the launch log belongs to the run that the person started"
     in.managed_run_id = "created";
     in.managed_run_state = "starting";
     in.steady_now_ns = 13 * kNsPerSec;
-    host.sync(in);
+    turn(host, in);
     REQUIRE(host.launch_log().should_show_content_bar());
     CHECK(host.launch_log().launch_start_ns() == 13 * kNsPerSec);
 }
@@ -3458,12 +3563,12 @@ TEST_CASE("AliveHost: a workspace change retires a launch before the first step"
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "train";
     in.managed_run_state = "starting";
-    host.sync(in);
+    turn(host, in);
     in.attached_managed_run_id = "train";
     in.managed_run_state = "running";
     in.live_step = 50;
     in.attached = in.producer_alive = true;
-    host.sync(in);
+    turn(host, in);
     REQUIRE(host.launch_log().should_show_content_bar());
     CHECK(host.launch_log().launch_start_ns() == 10 * kNsPerSec);
     CHECK_FALSE(host.launch_log().first_step_arrived());
@@ -3477,7 +3582,7 @@ TEST_CASE("AliveHost: a workspace change retires a launch before the first step"
     in.attached = in.producer_alive = false;
     in.live_step.reset();
     in.app_launch_without_child = "";
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
@@ -3486,15 +3591,15 @@ TEST_CASE("AliveHost: a workspace change retires a launch before the first step"
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "train";
     in.managed_run_state = "starting";
-    host.sync(in);
+    turn(host, in);
     in.attached_managed_run_id = "train";
     in.managed_run_state = "running";
     in.live_step = 7;
     in.attached = in.producer_alive = true;
-    host.sync(in);
+    turn(host, in);
     CHECK_FALSE(host.launch_log().first_step_arrived());
     in.live_step = 8;
-    host.sync(in);
+    turn(host, in);
     CHECK(host.launch_log().first_step_arrived());
     CHECK(host.launch_log().launch_start_ns() == 12 * kNsPerSec);
 }
@@ -3539,7 +3644,7 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     tsv_in.live_run_state = "running";
     tsv_in.live_step = 1;
     tsv_in.live_views = {ObservedLiveView{"loss", 1, 1, 0, std::nullopt}};
-    host.sync(tsv_in);
+    turn(host, tsv_in);
 
     REQUIRE(host.launch_log().has_launch());
     REQUIRE(host.launch_log().first_step_arrived());
@@ -3582,7 +3687,7 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     tsv_in.wall_now_ns += 605 * kNsPerSec;
     tsv_in.live_step = 99;
     tsv_in.live_views = {ObservedLiveView{"loss", 99, 99, 0, std::nullopt}};
-    host.sync(tsv_in);
+    turn(host, tsv_in);
 
     // AliveHost::sync must not poll launch.tsv again once first_step_arrived() is true.
     CHECK(host.launch_log().file_offset() == frozen_offset);
@@ -3627,7 +3732,7 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     build_in.attached = true;
     build_in.live_pending = true;
     build_in.producer_alive = false;
-    host.sync(build_in);
+    turn(host, build_in);
 
     REQUIRE(host.launch_log().has_launch());
     REQUIRE(host.launch_log().should_show_content_bar());
@@ -3649,7 +3754,7 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     build_in.steady_now_ns = 21 * kNsPerSec;
     build_in.wall_now_ns += 1 * kNsPerSec;
     build_in.build_mode = true;
-    host.sync(build_in);
+    turn(host, build_in);
     CHECK(host.build_mode());
 
     set_host_build_mode(false);

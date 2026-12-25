@@ -413,7 +413,7 @@ def pixels_changed(before, after):
 
 
 def pooled(values, width):
-    """conv_layer_maps/4 takes the positive maximum of each 2 by 2 block."""
+    """conv_layer_maps/5 takes the positive maximum of each 2 by 2 block."""
     return tuple(max(0, values[i], values[i + 1], values[i + width], values[i + width + 1])
                  for y in range(0, len(values), 2 * width) for i in range(y, y + width, 2))
 
@@ -475,7 +475,7 @@ def map_pixels(image, frame, name, rect, values, columns, rows, side, palette="m
 
 
 def evidence_pixels(image, frame, square, values, digit):
-    # stroke_evidence/4 normalizes the selected column *after* exponentiation.
+    # stroke_evidence/5 normalizes the selected column *after* exponentiation.
     # The flat case is the top of Viridis, even when the probability is low.
     low, high = min(values), max(values)
     span = high - low
@@ -499,7 +499,7 @@ def bar_pixels(image, frame, name, rect, values):
     space_1, space_2, small, row = 4, 8, 14, 21
     dense = name == "fc2_logits"
     if dense:
-        # dense_layer_response/5 uses different scales on either side of zero.
+        # dense_layer_response/6 uses different scales on either side of zero.
         pos, neg = max(0.5, max(values)), max(0.5, -min(values))
         zero = space_2 + max(1, h - space_2 - row) * min(0.72, max(0.28, pos / (pos + neg)))
         start, end = 1, h - 14

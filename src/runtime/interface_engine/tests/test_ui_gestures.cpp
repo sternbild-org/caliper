@@ -1501,7 +1501,7 @@ public:
     void abort_viewport() override {}
 };
 
-constexpr char kCurrentClassAxesPiece[] = "examples/mnist/pieces/mnist_class_axes/8/ui.luau";
+constexpr char kCurrentClassAxesPiece[] = "examples/mnist/pieces/mnist_class_axes/9/ui.luau";
 constexpr char kDigitInspectorPiece[] = "examples/mnist/pieces/mnist_digit_inspector/5/ui.luau";
 
 // One piece of the Class Separation instrument with its inputs, drawn frame by frame.

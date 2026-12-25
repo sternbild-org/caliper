@@ -8,15 +8,36 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 
 [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the nested keys and the result. `program.create` adds a program, `program.patch` changes it and checks it again, and `program.remove` removes it. `program.status` reads the state of each program.
 
-The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
+The app sends the programs of each instrument that a window shows to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
+
+## Program IDs in the Script
+
+The app window and each browser window can show different instruments. The script then runs the programs of all of them. Two instruments share one program when the script would get the same message from both, and nothing that the program computes from reads a control, a state or the selection. The title and the name of the panel do not count. A shared program takes one of the 16 places of the script.
+
+An instrument can have a different program under an ID that is in use, for example after the person duplicates an instrument and edits a program. The script then runs both. The second one gets the ID of its blueprint, a hyphen and 12 hex digits, such as `rows-67746e663158` for the program `rows` of the instrument `two`. The digits come from these two IDs, thus the same pair always gets the same digits. A long ID loses its end, because an ID in the script has at most 55 characters. An ID stays with the first instrument that used it until the project closes, because the kept steps stay under it.
+
+The ID of the blueprint is the one to use in each command and in each blueprint. `program.status`, the events and the texts in the panels also have it. The ID in the script shows in the Live page, in `catalog.list`, in the script itself, and in the messages of a client that reads the stream. An edit that names it gets the ID of the blueprint in its place. The ID of another instrument is refused with `program.not_found`.
+
+The path of a geometry output in a live scene follows the same rule. A different program that draws under a path that is in use gets the path of its blueprint, a hyphen and 12 hex digits, such as `programs/rows-c9a18a6af8b2`. The digits come from the ID of its instrument and that path. A long path loses its end, because a segment has at most 63 characters. A scene panel draws the entities of the script and of the programs of its own instrument. It does not draw an entity that only another instrument has. The options `include` and `exclude`, a pick and a selection use the path of the blueprint. The path in the script shows in the window of the scene, in the script itself and in the messages of a client that reads the stream.
 
 ## Linux CUDA Inputs
 
-The [Linux wheel](../development/setup-and-build.md#linux-training-build) includes `caliper._producer`, which runs WGSL compute passes on Vulkan. The CUDA and Vulkan devices must have the same UUID. All tensor inputs of one pass must use one CUDA device.
+The [Linux wheel](../development/setup-and-build.md#linux-training-build) includes `caliper._producer`, which runs each WGSL pass as a CUDA kernel in the CUDA context of the script. The kernel reads a tensor of any PyTorch allocator at its own address. Thus a program needs no special allocation and no copy.
 
-Caliper can import a contiguous tensor from its registered host memory or its Vulkan memory pool. The producer retains the allocation and reads the tensor in place. The default PyTorch CUDA allocator does not supply either type of storage. The producer returns `program.import_refused` for an unsupported allocation. If the Vulkan device fails, allocate new pool tensors on the replacement device.
+The producer compiles a kernel with NVRTC, the CUDA run-time compiler that PyTorch installs. If the environment does not have this library, the program gets `program.unavailable`. The message names the package to install.
 
-A remote install can stay in `waiting` until the next model step or paused pass. The model thread owns the CUDA allocations and creates the runtime. Before a pass, the producer waits for the CUDA writes to finish.
+The producer refuses an input with `program.import_refused` in these cases:
+
+- The tensor is not contiguous.
+- The tensor is not on a CUDA device, or the inputs of one pass are on different devices.
+- The tensor is empty, or a program cannot read its element type.
+- CUDA does not map all bytes of the tensor.
+- The address of the tensor is not a multiple of 4.
+- The tensor changed before the producer completed its read.
+
+A remote install can stay in `waiting` until the next model step or paused pass, because the model thread creates the runtime. Before a pass, the producer waits for all CUDA work of the device. It skips a pass while PyTorch records a CUDA graph.
+
+The kernels use a CUDA stream of the producer. The producer changes no stream, limit or allocation of PyTorch.
 
 ## Programs
 
@@ -50,7 +71,7 @@ A program can also declare one uniform buffer with the name `caliper`. The runti
 
 ## Sandbox Rules
 
-The sandbox is always on. The same checks run in the editor before an edit, and in the script before a program runs. A failed program is an error of its panel and never of the training script or the app. The checks run in this order, and the first failure stops the program with its code:
+The sandbox is always on. The same checks run in the editor before an edit, and in the script before a program runs. A failed program is an error of its panel and never of the app. It is also not an error of the training script, except after a [CUDA device fault](#cuda-device-faults). The checks run in this order, and the first failure stops the program with its code:
 
 1. The ids, the counts, the sizes and the limits are inside their maximums.
 2. The source is inside its size limit and has no `enable`, `requires` or `diagnostic` directive.
@@ -67,7 +88,13 @@ A pass over `time_ms` does not stop a program. A browser does the same with a pa
 
 For example, suppose N is 4 steps, `every` is 1 and `time_ms` is 4. A median of 9 ms gives a factor of 3 and a nominal interval of 12 steps. The estimated cost per cadence interval is 9 ms divided by 3, or 3 ms. The warning `program.slow_pass` appears if the factor reduces the rate below the rate from `every` and the cadence. Without `time_ms`, the cadence and the declared `every` still apply.
 
-Caliper waits for each pass until the GPU ends it, with no clock of its own. Thus a long pass holds its training step. A hung device stalls the training's own GPU work in the same way, because PyTorch blocks on that work too. When the driver ends the command buffer of a pass with an error, such as a GPU fault, the pass does not count as a run, and its outputs keep the last run. The status gets the error `program.pass_failed` with the text of the driver (the error domain and code, and the state of each encoder), and the program runs again at its next pass. When the error says that the process lost the device (Metal's access revoked or device removed), every program stops on that runtime. The library then makes a new runtime and compiles the programs again at their next pass, and until then each one waits with the error `program.device_lost` and the change `failed`. When no new runtime can be made, every program stops with `program.device_lost`.
+Caliper waits for each pass until the GPU ends it, with no clock of its own. Thus a long pass holds its training step. A hung device stalls the training's own GPU work in the same way, because PyTorch blocks on that work too. When the driver ends the command buffer of a pass with an error, such as a GPU fault, the pass does not count as a run, and its outputs keep the last run. The status gets the error `program.pass_failed` with the text of the driver (the error domain and code, and the state of each encoder), and the program runs again at its next pass. When the error says that the process lost the Metal device (access revoked or device removed), every program stops on that runtime. The library then makes a new runtime and compiles the programs again at their next pass, and until then each one waits with the error `program.device_lost` and the change `failed`. When no new runtime can be made, every program stops with `program.device_lost`.
+
+### CUDA Device Faults
+
+CUDA permits no more work in a process after a device fault. The bounds checks of each kernel prevent an access outside its buffers, thus such a fault is an error of Caliper or of other code in the script. If a fault occurs, every program stops with `program.device_lost`, and the library makes no new runtime. The script writes one line with the name of the program to its error output. The next CUDA call of PyTorch then raises an exception. Start the script again to run the programs.
+
+A launch without sufficient device resources is not a fault. No kernel ran, thus the program gets `program.pass_failed` and runs again at its next pass.
 
 ## Errors
 
@@ -105,7 +132,7 @@ target = min(max(N_want, 3), N_max)
 
 A run with a library pace can reset N directly to 1. Otherwise, each update can increase N by a factor of at most 2. When N exceeds the target by more than 25 percent, the script divides N by 1.5 and rounds down. The result stays at or above the target. The usual minimum is 3. A new program runs at the first step boundary after its inputs and compiled program are ready. Later passes follow the measured cadence.
 
-A paused checkpoint runs the programs of the open instrument once at that step. A new instrument can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
+A paused checkpoint runs the programs of the shown instruments once at that step. Another instrument that a window shows can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
 
 At a pause, the producer runs each ready program once, including programs that a new instrument installs. Each snapshot carries the step number of that pause. A later pause gets fresh results even if the script uses the same step number again.
 
@@ -132,6 +159,8 @@ Every value of a watched series, for example the loss, still arrives. The script
 While views are attached, the passes keep to 2 % of the training time. GPU programs alone keep to 4 %. The script measures only its own part of a pass, and the work of the viewer on the same snapshots costs the run about as much again.
 
 When the passes come less often than every 0.5 s, for example beside a costly program, the views can get a pass of their own every 0.5 s. They get it only while their own time in a pass is at most 2 % of 0.5 s, which is 10 ms. The cadence does not count such a pass, and the programs keep to N. A script that calls the views by hand without `caliper.step()` keeps its ticks on the clock, at most 60 a second. A script whose checkpoints stop for a second does the same.
+
+The step that ends in a hold of the run is also a pass of the views. That step is the last of the single steps, or the present step after a pause arrives. Each view that the script then calls takes one snapshot at any rate, and the held run shows its own step.
 
 Each snapshot of a pass carries the cadence in the SNAPSHOT key `cadence` for a peer that announced `programs`. The keys are `every`, `passes_per_s`, `step_ms`, `pass_ms`, `share`, `budget`, and `limit`. See [Caliper Net 3.2](../reference/wire-protocol-3-2.md). The live catalog of the app gives a live view that the cadence thinned a warning when `limit` is `budget` or `floor`. The tool `catalog_list` shows it in the `warnings` of the entry. For example:
 

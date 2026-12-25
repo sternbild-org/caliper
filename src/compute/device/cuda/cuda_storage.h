@@ -7,14 +7,11 @@ namespace caliper_producer_linux {
 
 using caliper::device::Allocation;
 using caliper::device::AllocationInfo;
-using caliper::device::PoolImport;
-using caliper::device::PoolSegment;
-using caliper::device::PoolView;
+using caliper::device::TensorView;
 using caliper::device::ViewRange;
 
-// This check reads only descriptors. The caller must establish the allocation's ownership first.
-bool validate_cuda_view(const AllocationInfo& allocation, const PoolView& view,
-                        uint64_t binding_alignment, ViewRange* range, std::string* error);
+// This check reads only the descriptor. CudaStorage::resolve also asks the driver for the memory.
+bool validate_cuda_view(const TensorView& view, int device_ordinal, ViewRange* range, std::string* error);
 
 class CudaStorage;
 
@@ -29,7 +26,6 @@ private:
     AllocationInfo info_;
     std::shared_ptr<CudaStorage> storage_;
     CudaAllocation* retired_next_ = nullptr;
-    bool registered_ = false;
 };
 
 class CudaStorage final : public caliper::device::Storage, public std::enable_shared_from_this<CudaStorage> {
@@ -39,18 +35,11 @@ public:
     CudaStorage(const CudaStorage&) = delete;
     CudaStorage& operator=(const CudaStorage&) = delete;
 
-    std::unique_ptr<caliper::device::PoolMapping> import_pool(caliper::device::PoolExport,
-                                                               std::string* error) override;
     int device_ordinal() const override;
     const std::array<uint8_t, 16>& uuid() const override;
     std::shared_ptr<Allocation> allocate(uint64_t logical_bytes, uint64_t host_alignment,
                                             std::string* error) override;
-    // The caller verifies the segment's device, UUID and CUDA range before registration.
-    std::shared_ptr<Allocation> register_segment(uint64_t cuda_base, uint64_t bytes,
-                                                    std::shared_ptr<PoolSegment> segment,
-                                                    std::string* error) override;
-    bool resolve(const PoolView& view, std::shared_ptr<void> retained_capsule,
-                 uint64_t binding_alignment, PoolImport* imported, std::string* error) override;
+    bool resolve(const TensorView& view, ViewRange* range, std::string* error) override;
     bool synchronize(std::string* error) override;
     bool collect(std::string* error) override;
     bool close(std::string* error) override;
@@ -69,7 +58,6 @@ private:
     explicit CudaStorage(std::unique_ptr<Impl> impl);
     void retire(CudaAllocation* allocation) noexcept;
     bool check_thread(std::string* error) const;
-    bool range_available(uint64_t cuda_base, uint64_t bytes, std::string* error) const;
     bool check_copy(const std::shared_ptr<Allocation>& allocation, uint64_t offset,
                     uint64_t bytes, std::string* error) const;
     std::unique_ptr<Impl> impl_;

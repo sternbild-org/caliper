@@ -18,6 +18,8 @@ A script opts in when it calls a checkpoint in its training loop, once per step,
 2. It runs the queued actions one at a time, in the order the producer accepted them.
 3. It waits, when the run pauses here. While it waits, it sets parameter values and runs actions as they arrive, until a `resume` or a `step` releases it.
 
+The checkpoint belongs to the step whose data the script sent before it. The step number goes up only when the script goes on. Thus each run state, each action and each evaluation of a waiting checkpoint has the step of the newest data.
+
 A waiting checkpoint stays interruptible, so the person who runs the script can still stop it, for example with Ctrl-C or the interrupt of a notebook. After such an interrupt, the run is no longer paused. A pause also ends when its last transport route closes. By default, controller absence does not release a pause while a route remains. A viewer can reconnect and resume the run. A C++ caller can set an explicit controller absence grace with `Session::set_release_grace_ms(ms)`. Its expiry resumes the run.
 
 ### Pause, Resume and Step
@@ -35,7 +37,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 
 #### What a viewer may rely on when a run pauses
 
-After Pause or Step, the CONTROLS that reports `paused` follows the earlier data on the same connection. This applies to direct viewers and viewers of a hub. The producer records the series boundary at the start of the checkpoint wait. It sends the held state after the earlier snapshots and series values for the subscribed views leave the producer. Later series values do not extend the wait. This order also applies to the final control flush.
+After Pause or Step, the CONTROLS that reports `paused` follows the earlier data on the same connection. This applies to direct viewers and viewers of a hub. The producer records the series boundary at the start of the checkpoint wait. It sends the held state after the earlier snapshots and series values for the subscribed views leave the producer. Later series values do not extend the wait. During this wait, the producer sends the data of a subscription at once, because its `max_rate` would delay the held state. This order also applies to the final control flush.
 
 Python can run due GPU programs before the checkpoint reports `paused`. A program that already ran at that step keeps its output. The checkpoint can report `paused` before a program produces output if no controller is attached or a program cannot complete. For example, the program can have a missing input, an error or an outstanding input request. Python can try those programs again while the checkpoint waits. Piece resources can also arrive after `paused` when the link has a full backlog.
 
@@ -47,7 +49,7 @@ The producer reports “Waiting for device copies.” or “Waiting for a contro
 
 A hub sends a run state to each viewer after the data it received before that state for that viewer. The hub has no time limit for this wait. If a newer snapshot replaces a pending snapshot, the hub sends the newer snapshot before the run state. A snapshot too large for a custom queue stays pending until a replacement or cancellation. Later series values do not extend the wait. This order does not apply to resources or scene updates. The hub can send a CONTROL_REPLY, a SELECTION or a VIEWS message while the run state waits.
 
-- A series view then holds every value up to that step. A snapshot view holds the last snapshot the view took. The rate limit (60 per second by default) can place that snapshot a few steps before the step at which the run stopped.
+- A series view then holds every value up to that step. A snapshot view holds the snapshot of that step, because the step that ends in a hold takes one snapshot of each view at any rate. The view can hold an earlier snapshot in two cases. The script did not call the view in that step, or the pause arrived after the call.
 - Separate connections have no order between them. A viewer may draw a view from one connection and show the run state from another, as the WebAssembly views of the element do. It can read `paused` a moment before that view has drawn its last data, and it holds the same data after that data arrives.
 - A view that a viewer subscribes to while the run is paused receives the retained series values at once. The snapshot of another kind of view comes only when the run takes one again, after it resumes. The producer computes snapshots in the view calls of the script, which do not run while it waits.
 
@@ -115,7 +117,7 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 | `run` key | Type | Meaning |
 |---|---|---|
 | `state` | string | `none`, `running`, `pausing`, `paused`, `stepping` or `finished`, as [Pause, Resume and Step](#pause-resume-and-step) describes |
-| `step` | integer, optional | The step number of the script at its latest checkpoint. While the run runs, the producer sends CONTROLS again at most one time each second, so this number can be up to one second old. Paused and finished runs report their current step |
+| `step` | integer, optional | The step number of the script at its latest checkpoint, which is the step of the data that the script sent before it. A run that counts its updates is at step 0 before the first one. While the run runs, the producer sends CONTROLS again at most one time each second, so this number can be up to one second old. Paused and finished runs report their current step |
 | `steps_left` | integer, optional | While `stepping`, the steps the loop still runs before it pauses |
 
 | Parameter key | Type | Meaning |

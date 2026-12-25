@@ -115,10 +115,20 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
         // The sender measures the default interval in whole nanoseconds.
         const auto interval = static_cast<uint64_t>(1'000'000'000 / caliper::kDefaultRateHz);
         view.last_emit_ns = interval;
-        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns));
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns, {}));
         view.seq = 1;
-        CHECK(rate_limited(view, std::nullopt, view.last_emit_ns + interval - 1));
-        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns + interval));
+        CHECK(rate_limited(view, std::nullopt, view.last_emit_ns + interval - 1, {}));
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns + interval, {}));
+        return;
+    }
+    SUBCASE("A step that ends in a hold takes one snapshot at any rate") {
+        caliper::detail::ViewRecord view;
+        view.rate_hz = std::numeric_limits<double>::min();
+        view.seq = 1;
+        view.last_emit_step = 3;
+        CHECK(rate_limited(view, std::nullopt, 1, {4, false}));
+        CHECK_FALSE(rate_limited(view, std::nullopt, 1, {4, true}));
+        CHECK(rate_limited(view, std::nullopt, 1, {3, true}));
         return;
     }
     SUBCASE("Remove cancels a call before declaration") {

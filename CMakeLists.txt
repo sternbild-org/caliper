@@ -148,7 +148,7 @@ if(NOT CALIPER_BUILD_core)
     set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
 endif()
 include(cmake/Dependencies.cmake)
-# A sender build needs the Vulkan loader on Linux, but no desktop shaders.
+# A sender build on Linux can also build the Vulkan backend. It needs no desktop shaders.
 if(CALIPER_BUILD_compute AND NOT CALIPER_BUILD_core)
     caliper_fetch_vulkan()
     # The instrument wrappers set the three current contexts even in a

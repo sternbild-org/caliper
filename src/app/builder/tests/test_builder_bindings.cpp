@@ -8,7 +8,6 @@
 TEST_CASE("Removing a series keeps the other bindings in order" * doctest::test_suite("components")) {
     using caliper_host::BuilderBindings;
     caliper_builder::blueprint::Panel panel;
-    panel.primitive = caliper_builder::blueprint::Primitive::series;
     auto& y = panel.bind["y"];
     y.list = true;
     y.bindings = {"first", "second"};

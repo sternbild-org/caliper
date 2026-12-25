@@ -20,12 +20,12 @@ export function instrumentList(titles: Record<string, string>, origin: 'viewer' 
   return { receipt, events };
 }
 
-/** The answer of `page.snapshot` for an instrument that is open in the app. */
+/** The answer of `page.snapshot` for an instrument that a window shows. */
 export function snapshot(instrument: string, blueprint: Json | string, overrides: Json = {}): Json {
   const { frame, ...result } = overrides;
   return { id: 'api-1', ok: true, result: {
     instrument,
-    open_in_app: true,
+    displayed: true,
     blueprint_version: 'b1',
     frame_version: 'f1',
     completed: 0,
@@ -35,7 +35,7 @@ export function snapshot(instrument: string, blueprint: Json | string, overrides
       catalog_revision: 1, panels: [], states: {}, controls: {}, picks: {}, run: '',
       cursor: { step: 0, first: 0, latest: 0, live: true, playing: false, speed: 1 },
       kept_steps: [], resources: [], kept_values: [], run_state: null, progress: null,
-      load: { state: 'ready', shaders: null }, notices: {},
+      load: { state: 'ready', shaders: null }, notices: {}, program_entities: {},
       ...frame,
     },
   } satisfies Commands['page.snapshot']['result'] };

@@ -109,6 +109,35 @@ test('While an answer is late, a cursor and a state keep one waiting value, and 
   assert.equal((await answered).filter((answer) => answer.envelope !== '').length, expected.length);
 });
 
+test('Values of two instruments with the same IDs do not replace each other', async () => {
+  const server = new HeldServer();
+  const reads = new AbortController();
+  const connection = new SessionConnection(base, credentials, () => reads.signal, server.fetch);
+  const sent: Promise<unknown>[] = [];
+  const drag = (instrument: string, value: number) => sent.push(connection.submit('run.set_param',
+    JSON.stringify({ name: instrument, value }), { source_panel: 'gain', parameter_drag: true, instrument }));
+  const state = (instrument: string, value: number) => sent.push(connection.submit('state.set',
+    JSON.stringify({ id: 'shown', value, instrument }), { source_panel: 'axis', instrument }));
+  drag('a', 0);
+  await server.arrived(1);
+  drag('a', 1);
+  drag('a', 2);
+  state('a', 3);
+  drag('b', 4);
+  state('b', 5);
+  const expected = [['a', 0], ['a', 2], ['a', 3], ['b', 4], ['b', 5]];
+  const answered = Promise.all(sent);
+  for (let i = 0; ; i++) {
+    await Promise.race([server.arrived(i + 1), answered]);
+    if (server.requests.length === i) break;
+    server.requests[i].answer(200, `{"id":"api-${i}","ok":true,"result":{}}`);
+  }
+  assert.deepEqual(server.requests.map(({ body }) => {
+    const args = JSON.parse(body) as { name?: string; instrument?: string; value: number };
+    return [args.instrument ?? args.name, args.value];
+  }), expected);
+});
+
 test('A command carries the context of its control, and a refused request answers as a command', async () => {
   const server = new HeldServer();
   const reads = new AbortController();

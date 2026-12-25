@@ -14,13 +14,10 @@ TEST_CASE("A panel rename requests focus on the new ID" * doctest::test_suite("c
     auto session = caliper_builder::Session::open(caliper_ui::luau_checks(), blueprint_test::fresh_dir("properties"));
     REQUIRE(session.error.ok());
     SessionBuilderPort port(*session.session);
-    const auto parsed = bp::parse_toml(R"toml(
-caliper_blueprint = 4
-[[panel]]
-id = "before"
-primitive = "text"
-options = { text = "Hello" }
-)toml");
+    bp::Blueprint document;
+    document.panels.push_back({"before", bp::Primitive::text});
+    document.panels.back().options.text = "Hello";
+    const auto parsed = bp::parse_toml(bp::to_toml(document));
     REQUIRE(parsed.ok());
     BuilderProperties properties(parsed.blueprint, port);
     const auto edit = properties.rename_panel("before", "after");

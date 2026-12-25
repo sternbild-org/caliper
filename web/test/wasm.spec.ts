@@ -498,7 +498,7 @@ test('the WebAssembly views derive the same colormap keys as the native case fil
 // printed: the dimension names "row" and "col" are drawn at unrounded positions, and their edges
 // move by a level or two between runs of the same build. The migration steps of the renderer core
 // use this to show that a view's pixels did not move.
-test('the fixed heatmaps and points draw the same pixels as the reference set', { tag: '@nightly' }, async ({ page }, info) => {
+test('the fixed heatmaps and points draw the same pixels as the reference set', { tag: '@long' }, async ({ page }, info) => {
   test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
   const srv = await fixedPage(page);
   try {
@@ -902,7 +902,7 @@ test.describe('pan and zoom in the WebAssembly views', () => {
   });
 });
 
-test('data view changes and resizes do not grow what the module holds', { tag: '@nightly' }, async ({ page, producer }, info) => {
+test('data view changes and resizes do not grow what the module holds', { tag: '@long' }, async ({ page, producer }, info) => {
   test.skip(info.project.name !== 'webgpu', 'measured on the machine\'s GPU only');
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto(producer.url);

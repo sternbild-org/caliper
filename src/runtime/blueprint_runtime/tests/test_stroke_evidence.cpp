@@ -141,6 +141,34 @@ TEST_CASE("Stroke Evidence requires the versioned group and all its activation b
     CHECK_FALSE(match(read_full(full('a', 0)), scores('e', 'a', 1, true)));
 }
 
+TEST_CASE("Stroke Evidence finds the bindings of each version that a saved workspace can pin") {
+    // A saved workspace keeps its pins, thus a version stays in this list when the example takes the next one.
+    const std::map<std::string, std::vector<std::uint32_t>> versions{
+        {"digit_draw_pad", {6, 7, 8}}, {"stroke_evidence", {3, 4, 5}}, {"conv_layer_maps", {4, 5}},
+        {"pool_and_channel_detail", {4, 5, 6}}, {"dense_layer_response", {4, 5, 6}}};
+    const auto example = instrument(true);
+    REQUIRE(example.programs.size() == versions.size());
+    for (std::size_t i = 0; i < example.programs.size(); ++i) {
+        const auto& piece = *example.programs[i].piece;
+        CAPTURE(piece.name);
+        const auto& accepted = versions.at(piece.name);
+        CHECK(accepted.back() == piece.version);
+        for (const auto version : accepted) {
+            CAPTURE(version);
+            auto saved = example;
+            saved.programs[i].piece->version = version;
+            const auto bindings = Bindings::from(saved);
+            REQUIRE(bindings);
+            CHECK(bindings->combined);
+        }
+        for (const auto version : {accepted.front() - 1, accepted.back() + 1}) {
+            auto unknown = example;
+            unknown.programs[i].piece->version = version;
+            CHECK_FALSE(Bindings::from(unknown));
+        }
+    }
+}
+
 TEST_CASE("Live Stroke Evidence selects one complete publication or an older legacy pair") {
     auto bp = instrument(true);
     const auto group = Bindings::from(bp).value();
@@ -151,25 +179,6 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     --saved_pin.programs.front().piece->version;
     REQUIRE(Bindings::from(saved_pin));
     CHECK(Bindings::from(saved_pin)->combined);
-    // A saved workspace keeps its pins, thus an earlier version with the same bindings stays valid.
-    const auto accepts = [&](const char* name, std::uint32_t version) {
-        auto pinned = bp;
-        for (auto& program : pinned.programs)
-            if (program.piece->name == name) program.piece->version = version;
-        return Bindings::from(pinned).has_value();
-    };
-    CHECK_FALSE(accepts("dense_layer_response", 3));
-    CHECK(accepts("dense_layer_response", 4));
-    CHECK(accepts("dense_layer_response", 5));
-    CHECK_FALSE(accepts("dense_layer_response", 6));
-    CHECK_FALSE(accepts("stroke_evidence", 2));
-    CHECK(accepts("stroke_evidence", 3));
-    CHECK(accepts("stroke_evidence", 4));
-    CHECK_FALSE(accepts("stroke_evidence", 5));
-    CHECK_FALSE(accepts("pool_and_channel_detail", 3));
-    CHECK(accepts("pool_and_channel_detail", 4));
-    CHECK(accepts("pool_and_channel_detail", 5));
-    CHECK_FALSE(accepts("pool_and_channel_detail", 6));
     auto mixed = bp;
     const auto evidence_version = std::exchange(mixed.programs.back().piece->version, 2);
     CHECK_FALSE(Bindings::from(mixed));
@@ -1921,6 +1930,49 @@ TEST_CASE("Live Stroke Evidence follows the run on a session page") {
             CHECK(stroke().at("request_full") == false);
         }
     }
+    SUBCASE("panel.data gives no result of a cleared drawing") {
+        const auto results = [&] {
+            const auto answer = exemplar_test::invoke_ok(session, "panel.data", {{"panel", pad}});
+            std::set<std::string> ids;
+            for (const auto& source : answer.at("data").at("bound_sources"))
+                if (source.contains("evaluation_id")) ids.insert(source.at("evaluation_id"));
+            return ids;
+        };
+        // The catalog serves the newest packet of the model, as after its arrival.
+        catalog->restore();
+        draw();
+        REQUIRE(results() == std::set{id('a')});
+        Pen::edit(*pen, input(), 'a', 0, "clear", 0);
+        pen->accept_input(false);
+        draw();
+        CHECK(results().empty());
+        SUBCASE("in the same window") {}
+        SUBCASE("after Build opened and closed") {
+            for (const bool open : {true, false}) {
+                building = open;
+                pen = draw();
+                REQUIRE(pen);
+                CHECK(results().empty());
+            }
+        }
+        SUBCASE("after another instrument was open") {
+            runtime.set_blueprint({});
+            CHECK(results().empty());
+            runtime.set_blueprint(document->resolved);
+            pen = draw();
+            REQUIRE(pen);
+            CHECK(results().empty());
+        }
+        SUBCASE("after a new model connected") {
+            run.session = "session/10";
+            pen = draw();
+            REQUIRE(pen);
+            CHECK(results().empty());
+        }
+        // The history keeps the result for its step.
+        exemplar_test::invoke_ok(session, "cursor.set", {{"step", 5}, {"live", false}});
+        CHECK(results() == std::set{id('a')});
+    }
     SUBCASE("The model ends") {
         catalog->connect_evaluations(next, history.run());
         run.now.step = 400;
@@ -2160,7 +2212,7 @@ struct DrawnPad : Pen {
     DrawnPad() : Pen(true) {
         ImGui::GetIO().DisplaySize = {520, 700};
         pad.set_piece(group.pad, group.pad, exemplar_test::read_text_file(
-            CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/7/ui.luau"));
+            CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/8/ui.luau"));
         show();
     }
 
@@ -2339,6 +2391,20 @@ TEST_CASE_TEMPLATE("Live Stroke Evidence gives the ink of a closed controller to
         p.reopen(ink);
         CHECK(p.control->pixels().front() == .5f);
         CHECK(p.control->updating());
+        CHECK(p.asks());
+    }
+    SUBCASE("New ink after a clear shows no result of the removed drawing") {
+        p.edit('b', 0, "clear", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.edit('c', .5f, "stamp", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.reopen(p.control->ink());
+        CHECK(p.control->pixels().front() == .5f);
+        CHECK(p.shown(p.group.evidence).empty());
         CHECK(p.asks());
     }
     SUBCASE("A cleared pad stays clear") {

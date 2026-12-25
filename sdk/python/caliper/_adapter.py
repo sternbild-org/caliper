@@ -133,22 +133,12 @@ class TorchAdapter:
             return StepMarks(_device.backend(name).Event)
         return None
 
-    def storage_device(self, device):
-        """Resolve a PyTorch allocation request before a tensor exists."""
-        import torch
-        # An integer is the ordinal on the framework's stream backend.
-        dev = torch.device(_device.STREAM, device) if isinstance(device, int) else torch.device(device)
-        target = _device.of(dev)
-        if not target.capabilities.registered_storage:
-            raise ValueError(f"The device {dev} has no registered storage")
-        return torch.device(dev.type, target.index)
-
-    def allocator_pool(self, device, alloc, free):
-        """Build a PyTorch memory pool over the producer's callbacks."""
-        import torch
-        # PyTorch exposes a private constructor for each allocator backend.
-        allocator = getattr(torch._C, f"_{device.type}_customAllocator")(alloc, free)
-        return _device.backend(device).MemPool(allocator)
+    def recording(self) -> bool:
+        """Whether the framework records its work into a graph, during which the device takes no other work."""
+        name = _device.preferred()
+        capturing = None if name == _device.HOST else getattr(
+            _device.backend(name), "is_current_stream_capturing", None)
+        return bool(capturing and capturing())
 
     def save_rng(self, model_tensors, device):
         """Keep evaluation from changing the training generators."""
@@ -318,7 +308,7 @@ class TorchAdapter:
         torch.save(out, buf)
         return buf.getvalue()
 
-    def restore(self, data: bytes, model, optimizer=None) -> dict:
+    def restore(self, data: bytes, model, optimizer=None, *, check=None) -> dict:
         """Load the bytes of [`state`][caliper._adapter.TorchAdapter.state] into ``model`` and
         ``optimizer``, and return the extra fields.
 
@@ -332,6 +322,8 @@ class TorchAdapter:
             data (bytes): The bytes of ``state``, for example the content of a checkpoint file.
             model (torch.nn.Module): The model, with the same parameter names and shapes.
             optimizer (torch.optim.Optimizer | None): The optimizer, or ``None``.
+            check (Callable[[dict], None] | None): Gets the extra fields before any state loads.
+                When it raises, the model and the optimizer stay as they are.
 
         Returns:
             dict: The extra fields that ``state`` was given.
@@ -347,6 +339,9 @@ class TorchAdapter:
             raise ValueError("the data is not a state of TorchAdapter.state")
         adapter_only = bool(got.pop(_ADAPTER_ONLY, False))
         model_state = got.pop(_MODEL)
+        opt = got.pop(_OPTIMIZER, None)
+        if check is not None:
+            check(got)
         if adapter_only:
             trainable_keys = {name for name, p in model.named_parameters() if p.requires_grad}
             if not isinstance(model_state, dict) or set(model_state.keys()) != trainable_keys:
@@ -357,7 +352,6 @@ class TorchAdapter:
                                    + ", ".join(incompatible.unexpected_keys))
         else:
             model.load_state_dict(model_state)
-        opt = got.pop(_OPTIMIZER, None)
         if optimizer is not None and opt is not None:
             optimizer.load_state_dict(opt)
         return got

@@ -8,7 +8,7 @@ This demo answers three concrete questions during a live run. First, how do firs
 
 The model, optimizer, schedule, and pixel normalization follow the PyTorch MNIST example (`pytorch/examples/mnist/main.py`). `Net` stacks two `3x3` convolutions (`conv1` with 32 filters and `conv2` with 64 filters), max pooling, and dropout. Two linear layers follow: a 128-unit `fc1` layer and a 10-class `fc2` output. Training runs for 14 epochs with Adadelta (`lr=1.0`), `StepLR` (`gamma=0.7`), and normalization constants `0.1307` and `0.3081`.
 
-The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` to publish activation views. Filter interventions also work without this flag. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
+The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. A step that ends in a pause also updates the probe, and the paused instruments show the model of that step. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` to publish activation views. Filter interventions also work without this flag. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
 
 ## Recorded Run
 
@@ -44,7 +44,7 @@ Home shows one question for each instrument. The instrument shows its question a
 
 Select **Home**, then select **Projects**. **Current Run** shows the run status, checkpoint, and available batch metrics. Select **Reopen Instrument** to return to the attached run. If you detach during training, **Recent Run** shows the run ID and detached status. Select **Connect to Run** to open its **Live Page**. Then return to **Home** and select **Reopen Instrument**.
 
-The instrument's run bar shows the checkpoint as **Step**. **Batch Accuracy** and **Loss** show their sample steps when they differ from the checkpoint. Class-Axis Projection shows the test probe step, which can also differ from the cursor step.
+The instrument's run bar shows the step of the run as **Step** ([Window Regions](../development/ui-principles.md#window-regions)). **Batch Accuracy** and **Loss** show their sample steps when they differ from the step of the run. Class-Axis Projection shows the test probe step, which can also differ from the cursor step.
 
 Compare the checkpoint and sample steps in [Current Run on Home](../assets/desktop/home.png) and [Class-Axis Projection at step 400](../assets/desktop/projection.png).
 The demo stores instrument blueprints in `examples/mnist/instruments/` and shared UI pieces in `examples/mnist/pieces/`.
@@ -91,7 +91,7 @@ The instrument binds to three views that `sdk/python/caliper/examples/mnist.py` 
 
 The `digit_trajectory` source reads the retained `probe_logits` window. It selects one digit with `slice` (`axis = 1`, `index = { state = "selected_digit" }`). Each retained row contains ten log probabilities for that digit. The `selected_img_top` and `selected_img_bot` sources select one row of `probe_images` and take 392 pixels each. The inspector joins both halves into a `28x28` digit image.
 
-The `cursor.*` controls read `StepHistory`. When you move the cursor between two probe steps, both panels show the newest retained probe at or before the cursor. The `class_axes_ui` piece indexes the metrics by the probe step.
+The `cursor.*` controls read `StepHistory`. When you move the cursor between two probe steps, both panels show the newest retained probe at or before the cursor. The `class_axes_ui` piece indexes the metrics by the probe step. The app window stores the probe steps that it saw with their values. A browser page that opens late thus knows the steps from the start of the run, also when `StepHistory` no longer keeps them. A list state takes at most 256 items, and each item after the run holds 64 steps. Thus the state keeps the first 16,320 probe steps of a run. After more steps, the caption of a page that opens late can name an earlier step for a fact than the app window does.
 
 A late viewer receives up to 2,048 complete probe frames at the default 512-digit probe size. The 400-step stock demo records 202 probe frames. A streamed run with the default 14-epoch training settings records 1,315 probe frames. If the producer evicts earlier frames, the Digit Trace title shows the first retained step.
 
@@ -101,7 +101,7 @@ Two Luau UI pieces ([UI Pieces](../development/piece-interfaces.md)) in `example
 
 | Panel or Control | Implementation | Role |
 |---|---|---|
-| `class_projection` | `mnist_class_axes@8` (`ui`) | GPU point cloud (`points@1`), optional digit trail (`lines@1`), class-axis handles, probe step control, and separation caption. |
+| `class_projection` | `mnist_class_axes@9` (`ui`) | GPU point cloud (`points@1`), optional digit trail (`lines@1`), class-axis handles, probe step control, and separation caption. |
 | `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), 10-class output bars, clickable `10x10` confusion matrix, and loss or accuracy curves. |
 | `step_transport` | `transport` (`cursor`) | Keyboard and play controls over kept steps in `StepHistory`. |
 | `run_pause_btn` | `button` (`run:pause`) | Pauses or resumes the active run. |
@@ -112,7 +112,7 @@ In `digit_inspector`, the top section shows the stitched `28x28` image, true lab
 
 ### Separation Milestones
 
-With `--lr 0.1 --probe-every 2 --steps 400 --seed 1`, `mnist.py` evaluates the probe at steps `0`, `1`, and each even step through `400`. The snapshot cadence determines which probe steps enter `StepHistory`. The lower learning rate spreads changes across more optimizer steps.
+With `--lr 0.1 --probe-every 2 --steps 400 --seed 1`, `mnist.py` evaluates the probe at steps `0`, `1`, and each even step through `400`. A pause can add the probe of an odd step. The snapshot cadence determines which probe steps enter `StepHistory`. The lower learning rate spreads changes across more optimizer steps.
 
 | Step Range | Simplex State | Observed Milestones (`lr=0.1`, `probe_every=2`, `seed=1`) |
 |---|---|---|
@@ -167,7 +167,7 @@ Only the **True-Class P** map uses a continuous colormap and a color bar. Each c
 
 The **Top Class** map is categorical and shows no color bar, as in Figure 7 of Zeiler and Fergus. It draws each digit from 0 to 9 with one fixed color from Class Separation. Cells that match the true class appear muted, while cells that flip to another class use full color with a crisp outline. A key of ten labeled swatches below the map lists the classes present and the flip count.
 
-Open `instruments/digit_occlusion/digit_occlusion.blueprint.toml` in the MNIST workspace. Pause the run for a complete map at one model step. A new model step, digit, or cover size starts a new scan. While a new scan runs, the previous complete map stays on screen beside a small progress indicator. When the new scan finishes, the full map replaces the previous map in one frame without blank frames or partial maps. The score panel updates the selected cursor position immediately and marks older scores as retained before that position arrives.
+Open `instruments/digit_occlusion/digit_occlusion.blueprint.toml` in the MNIST workspace. Pause the run for a complete map at one model step. A new model step, digit, or cover size starts a new scan. While a new scan runs, the previous complete map stays on screen beside a small progress indicator. When the new scan finishes, the full map replaces the previous map in one frame without blank frames or partial maps. The app stores this map as a state of the instrument, and a browser page draws it from there. The score panel updates the selected cursor position immediately and marks older scores as retained before that position arrives.
 
 ![The Top Class map keeps class 7 while Digit Occlusion computes the map for probe 437.](../assets/readme/digit-occlusion-refresh.webp)
 
@@ -187,7 +187,7 @@ Scores And Measures scans the nine shifts at minus one, zero, and plus one pixel
 
 When the run pauses or finishes, the Grid line measures all 512 probe digits against the paper's 775-point grid. A digit counts as correct only if every grid point is correct. The panel keeps the last complete result while a pass runs. The accuracy chart shows natural, random, and worst-of-10 accuracy over training from the first step of the run. It also does so when the instrument opens during training or after the run. The chart marks the completed grid result at its model step.
 
-Open `instruments/spatial_robustness/spatial_robustness.blueprint.toml` in the MNIST workspace. The instrument needs the watched Python model for `run.eval`. A held cursor reads the kept training and draw data. The evaluation sources still serve their newest replies. A read-only Caliper Web session requires a complete stored result to show a landscape or a scan. The newest reply from a two-part request contains only part of that result.
+Open `instruments/spatial_robustness/spatial_robustness.blueprint.toml` in the MNIST workspace. The instrument needs the watched Python model for `run.eval`. A held cursor reads the kept training and draw data. The evaluation sources still serve their newest replies. The app stores the last complete landscape and the last complete shift scan as states of the instrument. A browser page draws them from these states and shows the progress of a scan that runs in the app window. **Rescan** in the page of the person starts the scan in the app window. A viewer link cannot start one, thus its **Rescan** is dim.
 
 ## Stroke Evidence
 
@@ -198,9 +198,9 @@ python -m caliper.examples.mnist --mode app
 caliper --workspace examples/mnist
 ```
 
-Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@7`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
+Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@8`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
 
-Three panels show the model activations with `conv_layer_maps@4`, `pool_and_channel_detail@5`, and `dense_layer_response@5`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@4`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
+Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@5`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
 One model request supplies the prediction, activations, and evidence for the same step. During training, the evidence follows the run. When the run has a newer step than the visible result, Caliper App evaluates the same ink again. Each result permits the next request, thus the model sets the rate. After the run finishes, the result shows the final step. Each evaluation takes time from the training loop, and a run with ink on the pad takes longer than a run with an empty pad.
 
@@ -212,11 +212,11 @@ Live evaluation requires `eval_full_occlude` support from the model and the conn
 
 Move the cursor to see the latest complete result at or before its step. The blueprint uses `history = 400` for each evaluation source, which permits one result for each step of the stock run. In a longer run, the oldest results leave first. A new complete result at the same step replaces the earlier one. If no result is available at the cursor, the panels show a message and mark any visible result as previous. Legacy recordings use a separate scores reply that matches the full reply by its parent ID. The prediction and map in those recordings show their original model steps.
 
-In a held or read-only view, **Square** shows the size from the displayed result. Select a class bar to change the target locally. This action uses the current result and needs no model request.
+In the browser page of the person, a stamp and **Square** act on the drawing of the app window. In a held or read-only view, **Square** shows the size from the displayed result. Select a class bar to change the target locally. This action uses the current result and needs no model request.
 
 ## Decision Boundary
 
-**Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`) selects two digits from the 80-digit probe bank with `morph_digit_selector@3` and the WGSL programs `probe_digit_bank` and `probe_digit_meta`. The `morph_boundary_stage@6` piece blends the digits. It estimates each class crossing by interpolating the logit difference between adjacent samples with different predictions.
+**Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`) selects two digits from the 80-digit probe bank with `morph_digit_selector@4` and the WGSL programs `probe_digit_bank` and `probe_digit_meta`. The `morph_boundary_stage@7` piece blends the digits. It estimates each class crossing by interpolating the logit difference between adjacent samples with different predictions.
 
 The linear mode uses the input interpolation formula from mixup, `x = lambda * x_i + (1 - lambda) * x_j`, with `lambda = 1 - alpha`. [Zhang, Cisse, Dauphin, and Lopez-Paz, ICLR 2018](https://arxiv.org/abs/1710.09412)
 The sharp mode multiplies the linear blend by `1 + 0.55 * 4 * alpha * (1 - alpha)`. It clips the result to the pixel range.
@@ -224,7 +224,9 @@ The aligned mode shifts both centers of mass to a common, alpha-weighted positio
 
 The stage evaluates the curve through read-only `run.eval` with no review cards. The coarse request has 16 rows. A coarse reply with no crossing ends the sweep. The first and second refinement requests have 28 and 39 rows. Each refinement includes the previous sweep samples. The stage restarts the sweep if a saved bracket no longer contains a change in sampled predictions. Each reply uses one model step, and the status line shows that step.
 
-The stage accepts a reply when every echoed input row equals the row that it sent. While a new digit pair, mode, or rescan runs, the previous complete curve, filmstrip, and bars stay on screen beside a thin progress bar. When the sweep finishes, the new result replaces the previous result in one frame. A change of alpha keeps the last scored prediction and bars until the next score replaces them. A read-only view and a held cursor send no request. They show the stored replies that match the input.
+The stage accepts a reply when every echoed input row equals the row that it sent. While a new digit pair, mode, or rescan runs, the previous complete curve, filmstrip, and bars stay on screen beside a thin progress bar. When the sweep finishes, the new result replaces the previous result in one frame. A change of alpha keeps the last scored prediction and bars until the next score replaces them. A browser page and a held cursor send no request. A press in the page of the person writes a state, and the app window then runs the sweep. A held cursor shows the stored replies that match the input.
+
+The app stores the curve on screen with its crossings and its score of the blend as one state, and both panels of each window read it. A browser page thus shows the same curve, crossing and score as the app window, also while the next sweep runs.
 
 ![Decision Boundary shows the blend of 4 and 9 and the class crossing at step 400.](../assets/readme/decision-boundary.webp)
 
@@ -319,10 +321,10 @@ During the agent intervention, watch the confusion matrix diagonal and off-diago
 | Confusion matrix | WGSL compute + `heatmap` | Diagonal shows per-digit recall. Bright off-diagonal cells expose confused pairs such as `4` and `9`. |
 | Misclassified tiles | `image_grid@1` + `scene` | Paginated grid of wrong probe predictions with true and predicted digit labels. |
 | `conv1#3` toggle | `caliper.watch` intervention | Zeros filter `3` during forward passes. Shifts per-digit accuracy and recovers after clearance. |
-| `class_projection` | `mnist_class_axes@8` (`ui`) | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
+| `class_projection` | `mnist_class_axes@9` (`ui`) | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
 | `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
-| Stroke Evidence | `digit_draw_pad@7`, `conv_layer_maps@4`, `pool_and_channel_detail@5`, `dense_layer_response@5`, `stroke_evidence@4` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
-| Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@3`, `morph_boundary_stage@6` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
+| Stroke Evidence | `digit_draw_pad@8`, `conv_layer_maps@5`, `pool_and_channel_detail@6`, `dense_layer_response@6`, `stroke_evidence@5` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
+| Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@4`, `morph_boundary_stage@7` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
 
 ## Model and Training Views
 

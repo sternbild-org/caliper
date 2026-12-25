@@ -9,7 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { f32, mockApp, ORIGIN, PAGE_CANVAS, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
+import { f32, mockApp, ORIGIN, PAGE_CANVAS, pageState, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
   waitForBlueprintDraw, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
 import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
@@ -599,7 +599,7 @@ end }
     // The page asked for no other clip, and the reply for the held step keeps the sound too.
     expect(harness.audioRequests.map((r) => r.step)).toEqual(['1']);
     if (owner === 'the person') {
-      expect(sent).toEqual([{ step: 1, playing: false }]);
+      expect(sent).toEqual([{ step: 1, playing: false, instrument: 'audio_next_step' }]);
       answer();
     }
     (await next())();
@@ -733,9 +733,11 @@ end }
     const tl = paused.widgets.find((w) => w.kind === 'canvas' && w.label === 'speech_timeline');
     expect(tl, 'speech_timeline canvas widget reported').toBeDefined();
     const box = await canvasOrigin(page);
-    const trackX0 = 24;
-    const trackW = Math.max(100, tl!.rect[2] - 48);
-    const trackY = 148;
+    // The script draws the track in units of the draw.
+    const { unit } = (await pageState(page)).page;
+    const trackX0 = 24 * unit;
+    const trackW = Math.max(100 * unit, tl!.rect[2] - 48 * unit);
+    const trackY = 148 * unit;
     const startFrac = Math.min(1, Math.max(0, pausedPos / 3.0));
     const targetFrac = 0.6;
     const startX = box.left + tl!.rect[0] + trackX0 + startFrac * trackW;
@@ -750,9 +752,10 @@ end }
     await page.mouse.down();
     await waitUiStats(page, 'speech', (s) => s.stateValues.seeking === true);
     await page.mouse.move(targetX, dragY, { steps: 6 });
-    // Dear ImGui floors mouse coordinates to whole pixels before the canvas reads them.
+    // Dear ImGui floors mouse coordinates to whole pixels before the canvas reads them in units of the draw.
+    const targetPx = Math.floor(targetX - box.left) - tl!.rect[0];
     await waitUiStats(page, 'speech', (s) =>
-      s.stateValues.seeking === true && s.stateValues.timeline_x === Math.floor(targetX - box.left) - tl!.rect[0]);
+      s.stateValues.seeking === true && Math.abs(Number(s.stateValues.timeline_x) * unit - targetPx) < 0.5);
     await page.mouse.up();
     const afterDrag = await waitUiStats(
       page,

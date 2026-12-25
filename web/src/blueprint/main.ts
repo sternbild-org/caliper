@@ -1,7 +1,8 @@
 // The blueprint page's entry, served by Caliper API at
 // /v0/blueprint?token=<token>&instrument=<id>: it reads the token and the
 // instrument's id from its address for a viewer link. Open in Browser exchanges
-// the launch code for a session that follows the app's open instrument.
+// the launch code for a session of the person, whose page is a second view of the
+// app window: it follows the open instrument and has the tabs of the project.
 
 import { BlueprintPage, type PageCredentials } from './page.js';
 import { exchangeLinkToken, holdSession } from './client.js';
@@ -13,16 +14,12 @@ const link = params.get('token') ?? '';
 // Filled by the exchange before start(); the page exists at once, as a test expects.
 const credentials: PageCredentials = { token: '', assetToken: '', origin: 'viewer', audio: false };
 const parts = { drawing: byId('drawing'), disconnect: byId('disconnect'), notice: byId('notice'), heading: byId('heading'), detail: byId('detail'),
-  attachment: byId('attachment'), detach: byId('detach') as HTMLButtonElement, attachmentState: byId('attachment-state'),
   reload: byId('reload') as HTMLButtonElement, status: byId('status'), list: byId('list') };
 const page = new BlueprintPage(parts, base, credentials, params.get('instrument') ?? '');
 Object.assign(window, { caliperBlueprint: {
   debugState: () => page.debugState(),
   refresh: () => page.refresh(),
   stop: () => page.stop(),
-  setLayoutLocked: (locked: boolean) => page.setLayoutLocked(locked),
-  closePanel: (id: string) => page.closePanel(id),
-  closeControl: (id: string) => page.closeControl(id),
 } });
 Object.defineProperty(window, 'caliperStats', { get: () => page.stats });
 

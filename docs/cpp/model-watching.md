@@ -34,14 +34,14 @@ watch.remove();
 An optimizer argument activates five behaviors automatically:
 
 - **Automatic server:** Calls `serve()` on the session when no server or hub link is active.
-- **Post-backward checkpoint:** Queues a callback at the end of `loss.backward()` that calls `Session::step()` before `optimizer.step()` updates weights. Do not call `caliper::step()` manually when you pass an optimizer.
+- **Post-backward checkpoint:** Queues a callback at the end of `loss.backward()` that runs the checkpoint of `Session::step()` before `optimizer.step()` updates weights. The next step begins at the end of the callback, thus `loss` and `lr` of one update have the same step. Do not call `caliper::step()` manually when you pass an optimizer.
 - **Loss and `lr` Curves**. The hook selects the highest priority loss candidate and uses the last one at that priority. It publishes a finite group 0 rate as `lr`.
 - **Live `lr` slider:** Registers a log-scale `lr` parameter from `start_lr / 1000` to `max(start_lr * 10, 2.0)`. A viewer edit scales every parameter group by the same factor.
 - **3-D Module Graph**. With `scene` enabled, the `model` scene has one box per selected module. On macOS, it also enables GPU programs and installs `torch::mps::commit()` for Apple Silicon MPS.
 
 ## Model-Only Watch
 
-When you run inference or manage checkpoints without an optimizer, omit the optimizer argument. Call `caliper::step()` once per batch:
+When you run inference or manage checkpoints without an optimizer, omit the optimizer argument. Call `caliper::step()` once per batch. A number names the step that begins, thus the call comes before the forward pass:
 
 ```cpp
 caliper::serve();
@@ -54,8 +54,8 @@ wopts.every = 10;
 auto watch = caliper::watch(model, wopts);
 
 for (int step = 0; step < 200; ++step) {
-    auto out = model->forward(batch_x);
     caliper::step(step);
+    auto out = model->forward(batch_x);
 }
 ```
 

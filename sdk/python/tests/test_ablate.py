@@ -277,14 +277,14 @@ def test_controls_apply_an_ablation_at_the_next_step_and_clear_it_exactly():
     ctl = C.Controls()
     handle = ctl.interventions_on(model)
     base = _loss(model, batch)
-    _train(model, batch, ctl)                           # step 1: shapes recorded, hooks off
+    _train(model, batch, ctl)                           # step 0: shapes recorded, hooks off
     assert _hooks(model) == 0
     assert _intervene(ctl, {"set": {"point": "blocks.1.attn#0", "op": "ablate"}}) is None
     assert _hooks(model) == 0                           # nothing before the next checkpoint
     assert ctl.summary()["interventions"][0]["state"] == "pending"
-    _train(model, batch, ctl)                           # step 2: the hook goes on
+    _train(model, batch, ctl)                           # step 1: the hook goes on for step 2
     iv = ctl.summary()["interventions"][0]
-    assert iv["state"] == "active" and iv["since_step"] == 3 and _hooks(model) == 1
+    assert iv["state"] == "active" and iv["since_step"] == 2 and _hooks(model) == 1
     ablated = _loss(model, batch)
     assert not torch.equal(ablated, base)
     assert _intervene(ctl, {"clear": "blocks.1.attn#0"}) is None
@@ -315,15 +315,15 @@ def test_controls_keep_a_step_range():
     model, batch = _model(), _batch()
     ctl = C.Controls()
     ctl.interventions_on(model)
-    _train(model, batch, ctl)                           # step 1
+    _train(model, batch, ctl)                           # step 0
     assert _intervene(ctl, {"set": {"point": "head", "op": "ablate", "from_step": 4,
                                     "until_step": 6}}) is None
     states = []
-    for _ in range(5):                                  # checkpoints 2..6 decide steps 3..7
+    for _ in range(6):                                  # the checkpoints of steps 1..6 decide steps 2..7
         _train(model, batch, ctl)
         iv = ctl.summary()["interventions"][0]
         states.append((iv["state"], _hooks(model)))
-    assert states == [("pending", 0), ("active", 1), ("active", 1), ("ended", 0), ("ended", 0)]
+    assert states == [("pending", 0), ("pending", 0), ("active", 1), ("active", 1), ("ended", 0), ("ended", 0)]
     assert ctl.summary()["interventions"][0]["since_step"] == 4
 
 
@@ -423,7 +423,7 @@ def test_wire_control_intervene_and_controls_interventions():
     last = w.Controls.from_frame(w.Frame(w.MsgType.CONTROLS, controls[-1])).to_meta()
     iv = last["interventions"]
     assert iv["active"] == [{"point": "blocks.0.attn#1", "op": "ablate", "from_step": None,
-                             "until_step": None, "since_step": 3, "state": "active"}]
+                             "until_step": None, "since_step": 2, "state": "active"}]
     pts = {p["point"]: p for p in iv["points"]}
     assert pts["blocks.0.attn"]["shape"] == [4, 5, 8]
     assert pts["blocks.0.attn#1"]["kind"] == "head"
@@ -687,7 +687,7 @@ def test_conv_channel_controls_and_wire_round_trip():
         "op": "ablate",
         "from_step": None,
         "until_step": None,
-        "since_step": 3,
+        "since_step": 2,
         "state": "active",
     }]
     pts = {p["point"]: p for p in iv["points"]}

@@ -193,6 +193,9 @@ public:
     virtual CommandOutput app_instruments() = 0;
     virtual CommandOutput app_launch(const std::string& id) = 0;
     virtual CommandOutput app_detach(const std::string& attachment);
+    // The press of the person on the tab of an instrument, and the answer to "Save changes to <name>?" (page_tab.h).
+    virtual CommandOutput app_open_tab(const std::string& id);
+    virtual CommandOutput app_decide_save(const std::string& question, SaveAnswer answer);
     virtual CommandOutput app_stop_instrument(const std::string& id);
     // The same with the origin of the app.launch that asked, so that what the
     // launch does in the workspace (an instrument's instrument.open) is sent from
@@ -330,7 +333,6 @@ struct PermissionCodeRules {
 // additional observations of the graph and the window's activity indicator.
 struct EvaluationFrame;
 struct FrameGraph {
-    std::uint64_t epoch = 0;
     std::string run;
     CursorState cursor;
     std::size_t kept_steps = 0;
@@ -446,9 +448,9 @@ public:
     // the four commands answer command.not_available.
     void set_chat_control(ChatControl* control);
 
-    // The hosts of the open blueprint's GPU programs (in the attached script) and
-    // pieces' draw halves (in the viewer), which program.status reads and which the
-    // session reconciles with the open blueprint after each change of it
+    // The hosts of the shown instruments' GPU programs (in the attached script) and of the
+    // draw halves of the open blueprint's pieces (in the viewer), which program.status reads.
+    // The session gives the shown instruments to the program host after each change of them
     // (program_host.h, design/gpu-programs.md). The app gives its own and takes
     // them back with null before it destroys them; without them program.status
     // reports host none.
@@ -469,13 +471,30 @@ public:
     void show_window_file(std::weak_ptr<const blueprint::Blueprint> file);
     // A window reads the publication. A headless owner without a frame loop publishes on demand.
     std::shared_ptr<const FrameSnapshot> window_frame();
+    // The browser session shows its own windows beside the app window (page.snapshot with `window`). Its owner
+    // gives the connection of the present browser session in each frame, or an empty text without one. The
+    // windows of each other connection end. has_browser_window() tells whether one shows an instrument.
+    void keep_browser_windows(const std::string& connection);
+    bool has_browser_window() const;
     // Navigation needs the title before the live catalog update. It prepares only
     // the document part of the next frame, without a publication or a panel read.
     std::shared_ptr<const PageBlueprint> page_blueprint();
     // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
     // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
+    // `readout` is what the run bar of the app window shows in the next frame, and the snapshot gives it to each window.
+    // Each frame raises its step to the newest kept step of that frame.
     enum class PageRunTransition { none, not_started, starting, failed };
-    void set_page_run_transition(PageRunTransition transition, std::string failure = {});
+    void set_page_run_transition(PageRunTransition transition, std::string failure = {},
+                                 std::optional<RunReadout> readout = {});
+    // The panels of each shown instrument whose source is behind the run, by instrument ID and panel ID. The app gives
+    // them before each publication (AliveHost::late_panels()).
+    void set_late_panels(std::map<std::string, LatePanels> late);
+    // The app window draws the panels of its instrument, thus its pieces can evaluate (PageFrame::app_evaluates). The app
+    // gives it before each publication. It is false on Home and while Build shows the graph.
+    void set_app_evaluates(bool evaluates);
+    // What the bars of the app window say about the project. The frame loop of the app gives it before each publication,
+    // and the snapshot gives it to each window of the person.
+    void set_page_project(PageProject project);
     // The final reply of a piece command sets or clears its panel notice. A piece can write a value in each
     // draw, thus a successful `piece_write` clears only a refusal of the same command.
     void note_page_command(const std::string& panel, const std::string& command, const Error& error,
@@ -493,12 +512,14 @@ public:
     // The frame calls this after the drain. A new cursor starts with a
     // snapshot because a decision can precede the first frame of a pane.
     std::optional<CommandResult> follow_approval(const std::string& id, std::optional<std::uint64_t>& cursor);
-    // The current values of controls, state, picks and the cursor, and the
-    // kept steps of the open blueprint (design/instrument-interface.md). The
-    // session resets them when the open blueprint changes; the app's blueprint runtime
-    // reads them on the frame thread and the live catalog appends steps.
+    // The current values of controls, state, picks and the cursor of the open
+    // instrument, and the kept steps (design/instrument-interface.md). Each
+    // instrument has its own values, thus a caller takes the reference again
+    // after the open blueprint changed. The app's blueprint runtime reads them
+    // on the frame thread and the live catalog appends steps.
     ValueStore& values();
-    StepHistory& history();
+    StepHistorySource& open_history();   // the kept steps as the open instrument reads them
+    StepHistory& history();              // the kept steps of the run, and the reads of the app window
 
     // Turns the review of blueprint edits on or off for one origin, from the
     // app's settings; it holds from the next invocation the policy sees.

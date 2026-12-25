@@ -7,7 +7,7 @@
  *
  * The CUDA implementation has three sections:
  *   §1  Self-contained CUDA-driver VMM mini-loader (nvcuda.dll / libcuda.so.1).
- *       Resolves ONLY the nine cuMem* symbols the pool needs — no toolkit link,
+ *       Resolves ONLY the driver symbols the pool needs — no toolkit link,
  *       no host-internal headers (those of src/host), no cuInit (torch owns the ctx).
  *   §2  ExportablePool — a CUDAPluggableAllocator whose alloc fn cuMemCreate's
  *       shareable blocks + registers them; a Torch MemPool over it; a
@@ -28,7 +28,7 @@
  *         MempoolId_t, std::function<bool(cudaStream_t)>)
  *   - c10/cuda/CUDACachingAllocator.h:379  endAllocateToPool(DeviceIndex,MempoolId_t)
  *   - c10/cuda/CUDACachingAllocator.h:417  releasePool(DeviceIndex,MempoolId_t)
- * Newer Torch versions use ATen/cuda/MemPool.h. That pool owns a reference
+ * PyTorch 2.11 and later use ATen/cuda/MemPool.h. That pool owns a reference
  * on its construction device. Each allocation scope holds a separate
  * reference, as in torch.cuda.use_mem_pool.
  */
@@ -61,8 +61,9 @@ struct MpsStorageRef {
 
 }  // namespace caliper::adapters
 
-// Pool callers need the ATen API only when their LibTorch supplies MemPool.h.
-#if __has_include(<ATen/cuda/MemPool.h>)
+// PyTorch 2.11 is the first version whose allocator owns the callbacks of a pool and calls the free function
+// for each block (c10/cuda/CUDACachingAllocator.cpp, PrivatePool::allocator_ and release_block).
+#if TORCH_VERSION_MAJOR > 2 || (TORCH_VERSION_MAJOR == 2 && TORCH_VERSION_MINOR >= 11)
 #define CALIPER_EXPORTABLE_POOL_ATEN 1
 #else
 #define CALIPER_EXPORTABLE_POOL_ATEN 0

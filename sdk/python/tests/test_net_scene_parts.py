@@ -2,7 +2,7 @@
 _net_scene.py): every part of the protocol 3.2 draft's SCENE_UPDATE, entity
 transforms, class tables, clears and the starting camera, over a real
 loopback connection with a websockets viewer, on both senders (the native one
-when caliper._netio is built) and on the CPU and, where there is one, MPS:
+when caliper._netio is built) and on the CPU and, where there is one, MPS or CUDA:
 
 * arrows, boxes, images in four forms, cameras, index-pair edges, class ids,
   labels, normals and textures reach a viewer with the right arrays, cast and

@@ -3,6 +3,8 @@
 #include "protocol/net/hub.h"
 #include "protocol/net/ws.h"
 
+#include <utility>
+
 // ---- the hub and the capability "resources" ------------------------------------------------------------
 namespace {
 namespace hubres {
@@ -359,6 +361,7 @@ struct FakeLink final : caliper_live::ProgramLink {
     uint64_t epoch_n = 1;
     uint32_t next = 1;
     std::vector<Program> sent;
+    std::vector<caliper_live::ProgramAnswer> answers;   // the next take()
     bool ready() override { return true; }
     uint64_t epoch() override { return epoch_n; }
     uint32_t send(Program msg) override {
@@ -366,9 +369,54 @@ struct FakeLink final : caliper_live::ProgramLink {
         sent.push_back(std::move(msg));
         return sent.back().request_id;
     }
-    std::vector<caliper_live::ProgramAnswer> take() override { return {}; }
+    std::vector<caliper_live::ProgramAnswer> take() override { return std::exchange(answers, {}); }
     bool takes_pieces() override { return pieces; }
+
+    // The status list of a script that runs `ids`.
+    void answer_running(const std::vector<std::string>& ids) {
+        caliper_live::ProgramAnswer a;
+        a.programs = Json::array();
+        for (const std::string& id : ids) {
+            Json item = Json::object();
+            item.set("id", id);
+            item.set("state", "running");
+            item.set("sha256", "sha-" + id);
+            a.programs.push(std::move(item));
+        }
+        answers.push_back(std::move(a));
+    }
+    // The script or the hub refuses the last message of the program `id` with the error `limit`.
+    void answer_limit(const std::string& id, const std::string& text) {
+        caliper_live::ProgramAnswer a;
+        for (const Program& m : sent)
+            if (m.id == id) a.request_id = m.request_id;
+        REQUIRE(a.request_id);
+        a.error_code = CALIPER_NET_ERR_LIMIT;
+        a.error_message = text;
+        answers.push_back(std::move(a));
+    }
 };
+
+const char* const kFull = "at most 16 programs installed";                  // the script
+const char* const kBusy = "the producer send queue is busy; try again";     // the hub
+
+std::vector<std::string> numbered(int first, int last) {
+    std::vector<std::string> ids;
+    for (int n = first; n <= last; ++n) ids.push_back("p" + std::to_string(n));
+    return ids;
+}
+
+std::vector<caliper_live::WantedProgram> one_pass(const std::vector<std::string>& ids) {
+    std::vector<caliper_live::WantedProgram> out;
+    for (const std::string& id : ids) {
+        caliper_live::WantedProgram w;
+        w.id = id;
+        w.kind = "pixels";
+        w.sha256 = "sha-" + id;
+        out.push_back(std::move(w));
+    }
+    return out;
+}
 
 caliper_live::WantedProgram instance(double gain) {
     const Program golden = std::get<Program>(hubres::golden("program_set_piece"));
@@ -391,6 +439,200 @@ caliper_live::WantedProgram instance(double gain) {
 
 }  // namespace syncres
 }  // namespace
+
+TEST_CASE("live programs: a removed program leaves its place before a new program goes out") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    sync.want(one_pass(numbered(1, 16)));
+    sync.poll(link);
+    link.answer_running(numbered(1, 16));
+    sync.poll(link);
+    REQUIRE(link.sent.size() == 16);
+    link.sent.clear();
+
+    sync.want(one_pass(numbered(2, 17)));
+    sync.poll(link);
+    REQUIRE(link.sent.size() == 2);
+    CHECK(link.sent[0].op == CALIPER_NET_PROGRAM_REMOVE);
+    CHECK(link.sent[0].id == "p1");
+    CHECK(link.sent[1].op == CALIPER_NET_PROGRAM_SET);
+    CHECK(link.sent[1].id == "p17");
+}
+
+TEST_CASE("live programs: a program above the limit of the script is refused until another one leaves") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    sync.want(one_pass(numbered(1, 17)));
+    sync.poll(link);
+    REQUIRE(link.sent.back().id == "p17");
+    link.answer_running(numbered(1, 16));
+    SUBCASE("the script refuses it") { link.answer_limit("p17", kFull); }
+    SUBCASE("the hub is busy, and the script has no place either") { link.answer_limit("p17", kBusy); }
+    sync.poll(link);
+    CHECK(sync.records()[16].state == "refused");
+    CHECK(sync.records()[16].error_code == "program.over_limits");
+    CHECK(sync.records()[16].error_message.find("(limit)") != std::string::npos);
+
+    // A later list of the script does not name the program. It stays refused and does not go out again.
+    link.sent.clear();
+    link.answer_running(numbered(1, 16));
+    sync.poll(link);
+    CHECK(link.sent.empty());
+    CHECK(sync.records()[16].error_code == "program.over_limits");
+
+    sync.want(one_pass(numbered(2, 17)));
+    sync.poll(link);
+    REQUIRE(link.sent.size() == 2);
+    CHECK(link.sent[0].op == CALIPER_NET_PROGRAM_REMOVE);
+    CHECK(link.sent[1].id == "p17");
+    CHECK(sync.records()[15].state == "waiting");
+    link.answer_running(numbered(2, 17));
+    sync.poll(link);
+    CHECK(sync.records()[15].state == "running");
+    CHECK(sync.records()[15].error_code.empty());
+}
+
+TEST_CASE("live programs: a removal does not send a program again that runs after a refusal") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    sync.want(one_pass(numbered(1, 17)));
+    sync.poll(link);
+    link.answer_running(numbered(1, 16));
+    link.answer_limit("p17", kFull);
+    sync.poll(link);
+    REQUIRE(sync.records()[16].state == "refused");
+
+    // The app attaches to a new script. Its list has p17 and not p1.
+    link.epoch_n = 2;
+    sync.poll(link);
+    link.answer_running(numbered(2, 17));
+    sync.poll(link);
+    REQUIRE(sync.records()[16].state == "running");
+    link.sent.clear();
+    sync.want(one_pass(numbered(3, 17)));
+    sync.poll(link);
+    for (const Program& m : link.sent) CHECK(m.op == CALIPER_NET_PROGRAM_REMOVE);
+    CHECK(sync.records()[14].state == "running");
+}
+
+TEST_CASE("live programs: a new program goes out again while the script has a place") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    std::string text = kBusy;
+    SUBCASE("the hub is busy") {}
+    SUBCASE("the script holds programs that the app does not know yet") { text = kFull; }
+    sync.want(one_pass(numbered(1, 2)));
+    sync.poll(link);
+    link.answer_running(numbered(1, 1));
+    for (int sends = 1; sends < caliper_live::ProgramSync::kMaxSends; ++sends) {
+        link.answer_limit("p2", text);
+        link.sent.clear();
+        sync.poll(link);
+        REQUIRE(link.sent.size() == 1);
+        CHECK(link.sent[0].id == "p2");
+        CHECK(sync.records()[1].state == "waiting");
+    }
+    // The app cannot tell the two senders apart, thus it shows the text and no limit of the program.
+    link.answer_limit("p2", text);
+    link.sent.clear();
+    sync.poll(link);
+    CHECK(link.sent.empty());
+    CHECK(sync.records()[1].state == "refused");
+    CHECK(sync.records()[1].error_code == "program.unavailable");
+    CHECK(sync.records()[1].error_message.find(text) != std::string::npos);
+}
+
+TEST_CASE("live programs: a list that names a removed program does not fill the script") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    sync.want(one_pass(numbered(1, 16)));
+    sync.poll(link);
+    link.answer_running(numbered(1, 16));
+    sync.poll(link);
+    sync.want(one_pass(numbered(2, 17)));
+    sync.poll(link);
+    // The hub refuses p17 before the script answers the removal of p1.
+    link.answer_limit("p17", kBusy);
+    link.sent.clear();
+    sync.poll(link);
+    REQUIRE(link.sent.size() == 1);
+    CHECK(link.sent[0].id == "p17");
+    CHECK(sync.records()[15].state == "waiting");
+}
+
+TEST_CASE("live programs: a busy hub does not end the change of an installed program") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    int last = 16;
+    SUBCASE("the script holds 16 programs") {}
+    SUBCASE("the script holds fewer programs") { last = 3; }
+    std::vector<caliper_live::WantedProgram> programs = one_pass(numbered(1, last));
+    for (auto& w : programs) {
+        w.params = Json::object();
+        w.params.set("gain", 1.0);
+    }
+    sync.want(programs);
+    sync.poll(link);
+    link.answer_running(numbered(1, last));
+    sync.poll(link);
+
+    // A new source of p1 and a new value of p2.
+    programs[0].sha256 = "sha-new";
+    programs[1].params.set("gain", 2.0);
+    sync.want(programs);
+    link.sent.clear();
+    sync.poll(link);
+    for (int busy = 0; busy < 2 * caliper_live::ProgramSync::kMaxSends; ++busy) {
+        REQUIRE(link.sent.size() == 2);
+        CHECK(link.sent[0].id == "p1");
+        CHECK(link.sent[0].op == CALIPER_NET_PROGRAM_SET);
+        CHECK(link.sent[0].sha256 == "sha-new");
+        CHECK(link.sent[1].id == "p2");
+        CHECK(link.sent[1].op == CALIPER_NET_PROGRAM_PARAMS);
+        CHECK(sync.records()[0].state == "running");
+        CHECK(sync.records()[0].error_code.empty());
+        link.answer_limit("p1", kBusy);
+        link.answer_limit("p2", kBusy);
+        link.sent.clear();
+        sync.poll(link);
+    }
+}
+
+TEST_CASE("live programs: a removal that a busy hub refused goes out again") {
+    using namespace syncres;
+    caliper_live::ProgramSync sync;
+    FakeLink link;
+    sync.want(one_pass(numbered(1, 2)));
+    sync.poll(link);
+    link.answer_running(numbered(1, 2));
+    sync.poll(link);
+    sync.want(one_pass(numbered(2, 2)));
+    link.sent.clear();
+    sync.poll(link);
+    REQUIRE(link.sent.size() == 1);
+    link.answer_limit("p1", kBusy);
+
+    SUBCASE("the program is still unwanted") {
+        link.sent.clear();
+        sync.poll(link);
+        REQUIRE(link.sent.size() == 1);
+        CHECK(link.sent[0].id == "p1");
+        CHECK(link.sent[0].op == CALIPER_NET_PROGRAM_REMOVE);
+    }
+    SUBCASE("the page wants the program again") {
+        sync.want(one_pass(numbered(1, 2)));
+        link.sent.clear();
+        sync.poll(link);
+        REQUIRE(link.sent.size() == 1);
+        CHECK(link.sent[0].op == CALIPER_NET_PROGRAM_SET);
+    }
+}
 
 TEST_CASE("live programs: an instance of a piece goes out in the instance form, only to a script that takes pieces") {
     using namespace syncres;

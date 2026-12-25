@@ -21,7 +21,7 @@ function(caliper_path_match_targets)
     target_compile_definitions(caliper_path_match_tests PRIVATE CALIPER_MATCH_SUITE="path")
     set_property(TEST caliper_path_match APPEND PROPERTY ENVIRONMENT
         "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
-    set_tests_properties(caliper_path_match PROPERTIES LABELS "gfx;path_match;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_path_match PROPERTIES LABELS "gfx;path_match;long" SKIP_RETURN_CODE 77 TIMEOUT 0
         RESOURCE_LOCK gpu)
     caliper_match_behavior(caliper_path_match)
 endfunction()

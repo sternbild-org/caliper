@@ -46,13 +46,15 @@ If you quit with **Don’t Save**, the instrument file keeps its saved contents.
 
 The tabs in the top bar are the saved instruments of the project, in the order of the workspace. For a demo, the default instrument comes first. The other parts follow in the order of the demo. Saved copies follow the demo parts. The current instrument has a teal label. A tab shows a dot when its instrument has unsaved changes. When the tabs do not fit, the strip scrolls.
 
+A teal dot after the name of a tab marks live data that is newer than the data that the app window showed of the instrument. A diamond there marks lost snapshots, and its tooltip gives their count. The browser page of the person has the dots of the app window, also when it opens during a run.
+
 A project opens on the instrument that was open in it. When that instrument is gone, or no instrument was open, the project opens on its first tab. A project with no saved instrument shows the sentence "This project has no instruments." and **New Instrument**.
 
 Click a tab to open its instrument. Right-click a tab for **Open as Copy…**, **Duplicate…**, **Rename…**, and **Remove…** ([Saved Instruments](#saved-instruments)). The menu acts on that tab's instrument, and the instrument that shows stays.
 
 Click **New Instrument** in the page bar or **+** at the end of the tabs. On macOS, **File > New Instrument** also has the F3 shortcut. The new instrument opens in build mode. When the open instrument has unsaved changes, the app asks to save them first.
 
-The run continues when you switch tabs. Caliper uses the same workspace and run approval. If the current instrument has unsaved changes, choose **Save**, **Don't Save**, or **Cancel**. For an original instrument, choose **Save as Copy** to keep the changes. Caliper App shows a loading bar while the new view waits for data. Choose **Home** to leave the project.
+The run continues when you switch tabs. Caliper uses the same workspace and run approval. Each instrument keeps its state values, control values, and picks until you remove it, close the project, or quit Caliper App ([State and References](state-and-references.md#state-table)). If the current instrument has unsaved changes, choose **Save**, **Don't Save**, or **Cancel**. For an original instrument, choose **Save as Copy** to keep the changes. Caliper App shows a loading bar while the new view waits for data. Choose **Home** to leave the project.
 
 ## Blueprint Page
 

@@ -145,8 +145,13 @@ struct BindingDevice {
     }
 };
 
-const char* define_device(nb::module_&) {
+caliper_producer_status prepare_program(const std::string& wgsl, const char* entry, caliper_producer_error* error) {
+    return caliper_producer_prepare(nullptr, wgsl.data(), wgsl.size(), entry, error);
+}
+
+const char* define_device(nb::module_& m) {
     using namespace caliper::device;
+    m.attr("SHARES_CONTEXT") = false;  // a new runtime can take a device of its own
     return description(require_adapter(Export::NativeBuffer).kind())->torch;
 }
 }  // namespace

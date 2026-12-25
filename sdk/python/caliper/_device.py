@@ -142,6 +142,23 @@ def buffer_probe():
     return None
 
 
+def queues_copies(device):
+    """Whether an event of the framework can mark the end of a copy from the device."""
+    requested = of(device)
+    return not requested.host and (requested.capabilities.object_buffer or requested.capabilities.stream_ordered)
+
+
+def mark(device):
+    """Record an event behind the work that this thread queued on the device."""
+    framework = backend(device)
+    event = framework.Event()
+    if uses_stream(device):
+        event.record(framework.current_stream(device))
+    else:
+        event.record()
+    return event
+
+
 def slot(device):
     requested = of(device)
     if requested.host or requested.capabilities.object_buffer:
@@ -165,6 +182,27 @@ def buffer_event():
 def supports_slots(device):
     caps = of(device).capabilities
     return caps.stream_ordered and caps.shared_segments
+
+
+def kernel_compiler() -> tuple[str, int]:
+    """Find the run-time compiler that the framework brought for its CUDA version.
+
+    The result is the path of the library, empty when no package has it, and the major CUDA
+    version of the framework, 0 without a framework.
+    """
+    from importlib import metadata
+
+    torch = sys.modules.get("torch")
+    major = int((torch and torch.version.cuda or "0").partition(".")[0])
+    for package in ("nvidia-cuda-nvrtc", f"nvidia-cuda-nvrtc-cu{major}"):
+        try:
+            files = metadata.files(package) or ()
+        except metadata.PackageNotFoundError:
+            continue
+        for file in files:
+            if file.name == f"libnvrtc.so.{major}":
+                return str(file.locate()), major
+    return "", major
 
 
 def array_protocol(value):

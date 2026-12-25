@@ -307,16 +307,16 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
         out.why = "a frame came before its blueprint";
         return out;
     }
-    const bool empty = !s.open_in_app && !parsed && !s.frame && s.blueprint_version.empty() && s.frame_version.empty();
-    const bool instrument_changed = instrument_ != s.instrument || open_in_app_ != s.open_in_app;
+    const bool empty = !s.displayed && !parsed && !s.frame && s.blueprint_version.empty() && s.frame_version.empty();
+    const bool instrument_changed = instrument_ != s.instrument || displayed_ != s.displayed;
     const bool workspace_changed = s.frame && !s.frame->workspace_generation.empty() &&
         s.frame->workspace_generation != workspace_generation_;
     const bool run_changed = s.frame && s.frame->run != parts_->history.run();
     const bool parsed_changed = parsed && (!blueprint_ || !(*blueprint_ == *parsed));
-    const bool same_run_tab = instrument_ != s.instrument && open_in_app_ && s.open_in_app &&
+    const bool same_run_tab = instrument_ != s.instrument && displayed_ && s.displayed &&
         !workspace_changed && !run_changed;
-    const bool reset_cursor = workspace_changed || run_changed || (open_in_app_ != s.open_in_app) ||
-        (s.open_in_app && !same_run_tab && s.frame && parts_->history.loses_history(*s.frame));
+    const bool reset_cursor = workspace_changed || run_changed || (displayed_ != s.displayed) ||
+        (s.displayed && !same_run_tab && s.frame && parts_->history.loses_history(*s.frame));
     if (!empty) {
         const auto* next = parsed ? &*parsed : (blueprint_ ? &*blueprint_ : nullptr);
         if (!s.frame) {
@@ -334,7 +334,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
             out.drop_override = reset_cursor && (s.frame->page_step || s.frame->page_live);
             out.pending |= out.drop_override;
             // Older hosts send only resolved data. A published page already states each phase.
-            if (s.frame->shown.empty() && (workspace_changed || run_changed) && blueprint_ && s.open_in_app &&
+            if (s.frame->shown.empty() && (workspace_changed || run_changed) && blueprint_ && s.displayed &&
                 s.frame->load_state != "failed" &&
                 s.frame->load_state != "exited" && s.frame->load_state != "stopped") {
                 out.pending |= std::any_of(s.frame->panels.begin(), s.frame->panels.end(), [](const auto& data) {
@@ -358,7 +358,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     }
     out.scope = instrument_changed || workspace_changed || run_changed;
     instrument_ = s.instrument;
-    open_in_app_ = s.open_in_app;
+    displayed_ = s.displayed;
     // A saved instrument keeps its versions when both payloads are omitted.
     if (empty) {
         out.blueprint = blueprint_.has_value();
@@ -385,6 +385,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
         load_state_.clear();
         load_reason_.clear();
         load_shaders_.reset();
+        readout_.reset();
         frame_version_.clear();
     }
     if (s.blueprint_text) {
@@ -425,6 +426,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     // The requested run ended before the app attached to it. Without a reason it ended with no error.
     load_state_ = f.load_state != "restart_failed" ? f.load_state : load_reason_.empty() ? "exited" : "failed";
     load_shaders_ = f.load_shaders;
+    readout_ = f.readout;
     // Preserve the local values of a viewer. Apply a pick first, because its `select`
     // writes a state, then the states and the controls, each only when it differs.
     const auto local = [this](cb::InputKey::Kind kind, const std::string& id) { return local_.count({kind, id}) != 0; };

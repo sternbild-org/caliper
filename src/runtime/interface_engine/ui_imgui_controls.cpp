@@ -116,10 +116,10 @@ StripResult item_strip(StripKind kind, const UiLookColors& look, const std::stri
             ImU32 ink = colors.text;
             if (!tabs) {
                 const ImU32 fill = selected ? mark : (hovered ? colors.plate_hover : colors.plate);
-                dl->AddRectFilled(p_min, p_max, fill);
-                dl->AddRect(p_min, p_max, colors.rule_faint, 0.0f, 1.0f);
-                if (selected)
-                    ink = colors.ground;
+                // GetColorU32 applies the alpha of a disabled block, as for each other control.
+                dl->AddRectFilled(p_min, p_max, ImGui::GetColorU32(fill));
+                dl->AddRect(p_min, p_max, ImGui::GetColorU32(colors.rule_faint), 0.0f, 1.0f);
+                ink = ImGui::GetColorU32(selected ? colors.ground : colors.text);
             } else if (selected) {
                 dl->AddRectFilled(p_min, p_max, colors.plate);
                 dl->AddRectFilled(p_min, ImVec2(p_max.x, p_min.y + 2.0f), mark);

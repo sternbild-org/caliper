@@ -1,8 +1,9 @@
 // Browser verifier for viewer_driver.py. The app serves the instrument page in Chromium.
 // In programs mode, verify the scene programs' draw state and compare the drawn panels with their backgrounds.
 // In not-open mode, read the banner and the state of every panel.
-// In session mode, sample a submitted canvas draw and follow the replacement
-// on the same document. The driver sends the link and change on standard input.
+// In session mode, sample a submitted canvas draw, press another tab of the page and follow the tab
+// that the app window opens, on the same document. In run-again mode, follow the replacement run, and
+// then press or follow each tab. The driver sends the link, the tabs and the change on standard input.
 // Each step prints one line when it starts, thus the last line names the step that a waiting page has reached.
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -37,6 +38,12 @@ export function installPanelPixelProbe({ rectKey, tolerance, submittedDraws = fa
   let lastFrame;
   let submittedCanvas;
   let readSubmission;
+
+  // The page keeps the state of its last draw from the first read on. This read comes before any step of a test.
+  const readState = () => {
+    if (window.caliperBlueprint?.debugState().page.covered === undefined) raf(readState);
+  };
+  readState();
 
   if (submittedDraws && typeof GPUCanvasContext !== 'undefined') {
     // Follow the canvas attachment through the command buffer. The scene
@@ -216,7 +223,7 @@ async function readPrograms(page, out, session, instrument) {
     out.counts = await page.evaluate(({ instrument, scope }) =>
       window.__panelPixels.measureSubmitted(['digits', 'matrix'], (state) => {
         const drawing = document.querySelector('#drawing');
-        if (state.status !== 'connected' || state.answer !== 'ok' || !state.openInApp || state.disconnected ||
+        if (state.status !== 'connected' || state.answer !== 'ok' || !state.displayed || state.disconnected ||
             state.replacing || state.page.covered || drawing?.inert !== false ||
             drawing.classList.contains('quiet')) return false;
         if (state.page.instrument !== instrument || state.page.run !== scope.run ||
@@ -250,13 +257,24 @@ async function readNotOpen(page, out) {
   out.panels = Object.entries(s.page.panels).map(([id, p]) => ({ id, state: p.state }));
 }
 
-// Detach needs the attachment of the script, thus the page of a session follows the app events.
-function followsAttachment(command, body) {
-  if (command !== 'events.wait') return false;
-  const { kinds, ...rest } = JSON.parse(body ?? '{}');
-  const keys = Object.keys(rest).sort().join();
-  return JSON.stringify(kinds) === '["app"]' &&
-    ((keys === 'snapshot' && rest.snapshot === true) || (keys === 'cursor,follow' && rest.follow === true));
+async function pressTab(page, id) {
+  const canvas = await page.locator('#canvas').boundingBox();
+  const tab = await page.evaluate((name) => window.caliperBlueprint.debugState().page.bars[name], `tab:${id}`);
+  if (!canvas || !tab) throw new Error(`The page has no tab for ${id}`);
+  await page.mouse.click(canvas.x + tab.x + tab.w / 2, canvas.y + tab.y + tab.h / 2);
+}
+
+// Waits for an instrument, and gives the run and the kept steps that the page shows for it.
+async function readTab(page, id, verify) {
+  const shown = await verify(page.waitForFunction((instrument) => {
+    const s = window.caliperBlueprint.debugState();
+    return s.page.instrument === instrument && s.displayed && s.answer === 'ok' && s.status === 'connected' &&
+      !s.page.covered && !s.page.snapshotPending && document.querySelector('#notice').hidden &&
+      { run: s.page.run, load: s.page.loadState, step: s.page.readout?.step, cursor: s.page.cursor };
+  }, id, { timeout: 0 }));
+  const facts = await shown.jsonValue();
+  await shown.dispose();
+  return facts;
 }
 
 function watchSession(page) {
@@ -269,7 +287,7 @@ function watchSession(page) {
     const path = new URL(request.url()).pathname;
     if (request.method() !== 'POST' || !path.startsWith('/v0/commands/')) return;
     const command = path.slice('/v0/commands/'.length);
-    if (command !== 'page.snapshot' && !followsAttachment(command, request.postData())) otherCommands.add(command);
+    if (command !== 'page.snapshot') otherCommands.add(command);
   });
   page.on('response', (response) => {
     const request = response.request();
@@ -279,24 +297,26 @@ function watchSession(page) {
     if (path === '/v0/commands/page.snapshot' && response.status() === 200 &&
         request.headers()['x-caliper-origin'] === 'ui') snapshots++;
   });
-  return async (instrument, openInApp) => {
+  // `writes`: the other commands that this session can send.
+  return async (instrument, displayed, writes = []) => {
     const facts = await page.evaluate(() => {
       const s = window.caliperBlueprint.debugState();
       return {
         linkRemoved: !new URLSearchParams(location.search).has('token'),
         connected: s.status === 'connected' && s.answer === 'ok',
         instrument: s.instrument,
-        openInApp: s.openInApp,
+        displayed: s.displayed,
       };
     });
     if (exchangeStatus.length !== 1 || exchangeStatus[0] !== 200 || !facts.linkRemoved || !snapshots) {
       throw new Error('Open in Browser did not exchange the launch code for a live browser session');
     }
-    if (!facts.connected || facts.instrument !== instrument || facts.openInApp !== openInApp) {
+    if (!facts.connected || facts.instrument !== instrument || facts.displayed !== displayed) {
       throw new Error('The browser session did not stay connected to the requested instrument');
     }
     if (navigations !== 1) throw new Error('The browser session changed documents');
-    if (otherCommands.size) throw new Error(`The read-only browser session sent another command: ${[...otherCommands].join(', ')}`);
+    const others = [...otherCommands].filter((command) => !writes.includes(command));
+    if (others.length) throw new Error(`The browser session sent another command: ${others.join(', ')}`);
     return { ...facts, navigations, exchangeStatus: exchangeStatus[0], snapshots };
   };
 }
@@ -320,7 +340,7 @@ function installDisplayTrace() {
     if (key === trace.last) return;
     trace.last = key;
     trace.rows.push(row);
-    if (row.covered && row.inert && !trace.coverImage) {
+    if (row.covered && !trace.coverImage) {
       // Sample in the draw callback, before WebGPU releases the canvas texture.
       const canvas = document.querySelector('#canvas');
       if (canvas?.width && canvas.height) trace.coverImage = canvas.toDataURL('image/png');
@@ -345,12 +365,13 @@ async function checkDisplayTransition(page, sameDocument, from, to, key) {
       row.connection === 'connected';
     const first = rows.findIndex((row) => row[key] === to && ready(row));
     if (first < 0) return false;
-    const cover = rows.findIndex((row) => row.inert && row.covered);
+    // The page of the person takes input under a cover, because its tabs stay in use there.
+    const cover = rows.findIndex((row) => row.covered);
     const relevant = rows.slice(cover, first);
     return { rows: rows.slice(0, first + 1), cover, first,
       valid: from !== to && cover >= 0 && cover < first &&
         rows.slice(0, cover).every((row) => !ready(row) || row[key] === from) &&
-        relevant.every((row) => row.inert && row.covered) };
+        relevant.every((row) => row.covered) };
   }, { from, to, key }, { timeout: 0 });
   const transition = await handle.jsonValue();
   await handle.dispose();
@@ -364,15 +385,11 @@ function installRunAgainTrace({ instrument, original }) {
   const drawing = document.querySelector('#drawing');
   const rows = [];
   const resolve = {};
-  const trace = { rows, baseline: null, released: false, earlyInput: false, images: {}, beforeEvidence: {} };
+  const trace = { rows, baseline: null, released: false, images: {}, beforeEvidence: {}, stepBehind: null };
   for (const name of ['before', 'first', 'replacement', 'finished']) {
     trace[name] = new Promise((done) => { resolve[name] = done; });
   }
   window.caliperRunAgainTrace = trace;
-  new MutationObserver(() => {
-    if (trace.baseline !== null && !trace.released && !drawing.inert &&
-        window.caliperBlueprint.debugState().page.snapshots > trace.baseline) trace.earlyInput = true;
-  }).observe(drawing, { attributes: true, attributeFilter: ['inert'] });
   const capture = (canvas, regions, saveImage = true) => {
     const copy = document.createElement('canvas');
     copy.width = canvas.width;
@@ -423,6 +440,8 @@ function installRunAgainTrace({ instrument, original }) {
       visible: !drawing.classList.contains('quiet') && document.querySelector('#notice')?.hidden === true,
       disconnected: s.disconnected,
     };
+    if (page.readout?.step !== undefined && page.cursor.latest > page.readout.step)
+      trace.stepBehind ??= { run: page.run, step: page.readout.step, kept: page.cursor.latest };
     const panelRegions = () => Object.values(panels).map((rect) =>
       ({ ...rect, x: rect.x - bounds.x, y: rect.y - bounds.y }));
     // The finish event can precede either panel's publication on both
@@ -441,7 +460,7 @@ function installRunAgainTrace({ instrument, original }) {
       const evidence = {
         snapshot: row.snapshot, finished: row.load === 'finished', originalRun: row.run === original,
         visible: row.visible, inert: row.inert, covered: row.covered, instrumentMatches: row.instrument === instrument,
-        generationPresent: !!row.generation, framePresent: !!row.frame, open: s.openInApp === true,
+        generationPresent: !!row.generation, framePresent: !!row.frame, open: s.displayed === true,
         answerOk: row.answer === 'ok', connected: row.connection === 'connected' && !row.disconnected, pieces,
       };
       trace.beforeEvidence.rejected = evidence;
@@ -462,11 +481,11 @@ function installRunAgainTrace({ instrument, original }) {
     if (row.snapshot <= trace.baseline) return;
     const index = trace.released ? -1 : rows.push(row) - 1;
     if (index === 0) {
-      if (row.covered && row.inert)
+      if (row.covered)
         trace.images.cover = capture(canvas, [{ x: 0, y: 0, w: bounds.width, h: bounds.height }]);
       resolve.first({ row, index });
     }
-    if (!row.covered || !row.inert) {
+    if (!row.covered) {
       if (!trace.released) {
         trace.released = true;
         const regions = panelRegions();
@@ -483,6 +502,49 @@ function installRunAgainTrace({ instrument, original }) {
     for (const done of Object.values(resolve)) done({ error: String(error) });
   });
   return document;
+}
+
+/** Each answer of page.snapshot from now on, in the order of the answers. */
+function recordAnswers(page) {
+  const answers = [];
+  const read = (response) => {
+    if (response.url().endsWith('/v0/commands/page.snapshot') && response.ok()) answers.push(response.json());
+  };
+  page.on('response', read);
+  return { stop: () => page.off('response', read), all: () => Promise.all(answers) };
+}
+
+/**
+ * Two facts of each answer: the age in a panel title belongs to a step that the panel shows, and the trail of the probe,
+ * which is a window over its logits, ends at the step of the logits.
+ */
+function checkArrivals(answers, instrument) {
+  let before = {};
+  let newer = 0;
+  for (const { result } of answers) {
+    const frame = result?.instrument === instrument && result.frame;
+    if (frame) {
+      const steps = {};
+      const copies = {};
+      for (const { panel, sources, slots } of frame.panels) {
+        steps[panel] = sources.map((source) => source.step);
+        // A slot with steps has a window over the kept steps. The others have the copy of their source.
+        for (const slot of slots) if (!slot.steps && slot.snapshot_step !== undefined) copies[slot.source] = slot.snapshot_step;
+      }
+      for (const { panel, sources } of frame.panels) {
+        const step = (name) => sources.find(({ source }) => source === name)?.step;
+        if (step('digit_trajectory') !== step('probe_logits'))
+          throw new Error(`A window ends at another step than its source: ${JSON.stringify({ panel, sources })}`);
+      }
+      const shown = { run: frame.run, copies };
+      if (before.run === shown.run && Object.keys(copies).some((source) => copies[source] > before.copies[source])) newer += 1;
+      for (const [panel, late] of Object.entries(frame.late ?? {}))
+        if (!steps[panel]?.includes(late.step))
+          throw new Error(`The age of a panel belongs to another step: ${JSON.stringify({ panel, late, steps })}`);
+      before = shown;
+    }
+  }
+  if (!newer) throw new Error('The run brought no newer data to the page');
 }
 
 function runAgainBoundary() {
@@ -527,18 +589,19 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     row.generation === before.generation && row.frame && row.visible && !row.disconnected && !row.covered &&
     !row.inert && row.answer === 'ok' && row.connection === 'connected' &&
     row.panels.class_projection && row.panels.digit_inspector;
-  const covered = (row) => row.visible && row.covered && row.inert && row.instrument === instrument &&
+  const covered = (row) => row.visible && row.covered && row.instrument === instrument &&
     row.generation === before.generation;
   if (!validDraw(before, original)) throw new Error('The old run did not submit both Class Separation panels');
   await page.screenshot({ path: path.join(captures, 'browser-before-run-again.png'), timeout: 0 });
   let extraPage = false;
   const markExtraPage = () => { extraPage = true; };
   page.context().on('page', markExtraPage);
+  const answers = recordAnswers(page);
   try {
     step('wait for the next snapshot request');
     const request = await verify(boundary.armed);
     const baseline = await page.evaluate(() => {
-      const version = window.caliperBlueprint.debugState().page.snapshots;
+      const version = window.caliperBlueprint.debugState().snapshots;
       window.caliperRunAgainTrace.baseline = version;
       return version;
     });
@@ -558,7 +621,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const envelope = response.ok() && await verify(response.json());
     if (!envelope?.ok) throw new Error('The first post-action snapshot was refused');
     const frame = envelope.result?.frame;
-    if (!envelope.result?.open_in_app || envelope.result.instrument !== instrument ||
+    if (!envelope.result?.displayed || envelope.result.instrument !== instrument ||
         frame?.workspace_generation !== before.generation ||
         (frame.run !== launch.run && (frame.run !== original || frame.load?.state !== 'starting')))
       throw new Error('The first post-action snapshot did not carry the pending or replacement run');
@@ -566,7 +629,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const first = await verify(Promise.race([
       traceResult('first'),
       boundary.next.then(async () => {
-        if (await page.evaluate(() => window.caliperBlueprint.debugState().page.snapshots) <= baseline)
+        if (await page.evaluate(() => window.caliperBlueprint.debugState().snapshots) <= baseline)
           throw new Error('The browser did not apply the first post-action snapshot');
         return traceResult('first');
       }),
@@ -577,7 +640,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const next = launch.run;
     step('wait for a draw of the second run');
     const replacement = await traceResult('replacement');
-    if (!validDraw(replacement.row, next)) throw new Error('Run Again released input before a valid replacement draw');
+    if (!validDraw(replacement.row, next)) throw new Error('Run Again released the cover before a valid replacement draw');
     step('wait for the finish event of the second run');
     const events = JSON.parse((await verify(messages.next())).value);
     if (events.click !== 'run_again_clicked' || events.finish.run !== next ||
@@ -589,10 +652,13 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const finished = await traceResult('finished');
     if (!validDraw(finished, next)) throw new Error('The finished run did not submit both Class Separation panels');
     const trace = await page.evaluate((end) => {
-      const { rows, earlyInput, images } = window.caliperRunAgainTrace;
-      return { rows: rows.slice(0, end + 1), earlyInput, images };
+      const { rows, images, stepBehind } = window.caliperRunAgainTrace;
+      return { rows: rows.slice(0, end + 1), images, stepBehind };
     }, replacement.index);
-    if (extraPage || trace.earlyInput || !trace.images.cover || !trace.images.replacement ||
+    if (trace.stepBehind)
+      throw new Error(`The run bar of the page was behind the kept steps: ${JSON.stringify(trace.stepBehind)}`);
+    checkArrivals(await answers.all(), instrument);
+    if (extraPage || !trace.images.cover || !trace.images.replacement ||
         !trace.rows.slice(first.index, replacement.index).every(covered) ||
         !await page.evaluate((doc) => doc === document, sameDocument))
       throw new Error('The page did not keep the cover through the first submitted replacement');
@@ -611,6 +677,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     boundary.dispatch();
     boundary.checked();
     page.context().off('page', markExtraPage);
+    answers.stop();
     await page.unroute(boundary.pattern, boundary.route).catch(() => {});
     await sameDocument.dispose().catch(() => {});
   }
@@ -632,31 +699,32 @@ async function readOnlyPad(page, instrument, captures, writes, verify) {
     const read = (canvas, s) => {
       const drawing = document.querySelector('#drawing');
       const area = s?.page.panels?.draw_pad?.contentRect;
-      if (s?.page.instrument !== 'stroke_evidence' || !s.openInApp || s.status !== 'connected' ||
+      if (s?.page.instrument !== 'stroke_evidence' || !s.displayed || s.status !== 'connected' ||
           s.answer !== 'ok' || s.disconnected || s.replacing || s.page.covered || drawing?.inert !== false ||
           drawing.classList.contains('quiet') || !s.page.uiPieces?.draw_pad?.published || !area?.w || !area.h) return;
       const { workspaceGeneration, run } = s.page;
       if (before && (workspaceGeneration !== before.workspaceGeneration || run !== before.run)) {
-        throw new Error('The read-only display changed runs or workspaces during the layout click');
+        throw new Error('The read-only display changed runs or workspaces during the click');
       }
-      if (before && s.layoutLocked !== !before.locked) return;
+      const { act_mode: mode } = s.page.states;
+      if (before && mode !== 'signed') return;
+      const choice = s.page.uiPieces.conv_layers?.widgets.find((widget) => widget.kind === 'segmented' && widget.label === '##act');
       const bounds = canvas.getBoundingClientRect();
       const region = { x: bounds.x + area.x, y: bounds.y + area.y, w: area.w, h: area.h };
-      return { lock: s.page.layoutLockButton, locked: s.layoutLocked, run, workspaceGeneration, region };
+      return { mode, choice: choice?.rect, run, workspaceGeneration, region };
     };
     if (confirm) return read(document.querySelector('#canvas'), window.caliperBlueprint?.debugState());
     return window.__panelPixels.afterSubmittedDraw(read);
   };
   step('wait for a draw of the pad');
   const before = await verify(page.evaluate(readPad, {}));
-  if (!before.lock || typeof before.locked !== 'boolean') {
-    throw new Error('The read-only view omitted its local layout control');
-  }
+  if (before.mode !== 'relu' || !before.choice) throw new Error('The read-only view omitted the choice of the activation');
   const canvas = await page.locator('#canvas').boundingBox();
   if (!canvas) throw new Error('The read-only view has no visible canvas');
-  const { lock } = before;
-  step('press the layout lock');
-  await page.mouse.click(canvas.x + lock.x + lock.w / 2, canvas.y + lock.y + lock.h / 2);
+  // The right half of the choice is Signed. A viewer changes the states of its own page and sends no command.
+  step('press the choice of the activation');
+  const [x, y, w, h] = before.choice;
+  await page.mouse.click(canvas.x + x + 3 * w / 4, canvas.y + y + h / 2, { delay: 40 });
   const after = await verify(page.evaluate(readPad, { before }));
   const still = 'browser-read-only-stroke-evidence.png';
   await page.screenshot({ path: path.join(captures, still), timeout: 0 });
@@ -665,7 +733,7 @@ async function readOnlyPad(page, instrument, captures, writes, verify) {
     throw new Error('The read-only pad changed during the browser capture');
   }
   if (writes.length) throw new Error('The viewer sent a command other than page.snapshot');
-  return { instrument, writes, localLayoutChanged: true, noticeEvidence: {
+  return { instrument, writes, localStateChanged: true, noticeEvidence: {
     still, panel: 'draw_pad', viewportCssRect: after.region, inspection: 'required',
   } };
 }
@@ -736,7 +804,18 @@ async function main() {
     const response = await verify(page.goto(url, { timeout: 0 }));
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
-      result = await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures);
+      emit(await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures));
+      // Each message names an instrument and the window whose tab opens it. The other window follows.
+      for (let next = (await verify(messages.next())).value; next !== 'end'; next = (await verify(messages.next())).value) {
+        const { id, by } = JSON.parse(next);
+        if (by === 'page') await pressTab(page, id);
+        result = await readTab(page, id, verify);
+        // The scripts of the pieces can write a state.
+        result.session = await verify(verifySession(id, true, ['app.open_tab', 'state.set']));
+        await page.screenshot({ path: path.join(captures, `browser-tab-${id}.png`), timeout: 0 });
+        emit(result);
+      }
+      result = {};
     } else if (mode === 'read-only') {
       result = await readOnlyPad(page, instrument, captures, writes, verify);
     } else if (mode === 'not-open') {
@@ -774,6 +853,8 @@ async function main() {
         step('wait for the name of the replacement instrument');
         const replacement = (await verify(messages.next())).value;
         if (!replacement) return;
+        step('press the tab of the replacement instrument');
+        await pressTab(page, replacement);
         step('wait for the replacement instrument');
         await verify(page.waitForFunction((id) => {
           const s = window.caliperBlueprint?.debugState();
@@ -782,11 +863,17 @@ async function main() {
         }, replacement, { timeout: 0 }));
         step('check the change of the instrument');
         result.transition = await verify(checkDisplayTransition(page, sameDocument, instrument, replacement, 'instrument'));
-        result.session = await verify(verifySession(replacement, true));
+        result.session = await verify(verifySession(replacement, true, ['app.open_tab']));
         if (captures) await page.screenshot({ path: path.join(captures, 'browser-instrument-replacement.png'), timeout: 0 });
         if (result.session.snapshots <= out.session.snapshots) {
-          throw new Error('The open browser session did not read another snapshot');
+          throw new Error('The pressed tab did not read another snapshot');
         }
+        emit({ ...result, console: lines.slice(-20) });
+        result = { project, mode: 'app window' };
+        const followed = (await verify(messages.next())).value;
+        if (!followed) return;
+        result.shown = await readTab(page, followed, verify);
+        result.session = await verify(verifySession(followed, true, ['app.open_tab']));
       }
     }
   } catch (e) {

@@ -554,13 +554,6 @@ def _floor_due(ring, now: float) -> bool:
     return not v or _median(v) <= _mod._CAD.target * _mod.FLOOR_S
 
 
-def _last_single_step() -> bool:
-    """The run single-steps and pauses after the next step: that step is a pass whatever its
-    views cost, so that the paused run shows its own step and not an older one."""
-    c = _controls.CONTROLS
-    return c.state == _controls.RUN_STEPPING and c.steps_left == 1
-
-
 def _views_status(ring, floor: bool) -> dict:
     """The cadence of the views' snapshots, for their status: the steps between two passes,
     the passes a second, the measured times and share, and what sets the pace: ``budget`` when

@@ -49,6 +49,9 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
+#if CALIPER_WITH_BUILDER
+#include <core/error.h>
+#endif
 
 #include <cstdint>
 #include <functional>
@@ -171,6 +174,13 @@ public:
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);
+#if CALIPER_WITH_BUILDER
+    // A press of the person on the tab of an instrument, in this window or in the browser page (app.open_tab). The app
+    // asks about unsaved changes first. Returns why the press does nothing.
+    caliper_builder::Error open_tab(AppSession& session, SavePrompt& prompt, const std::string& id);
+    // No tab takes a press while an instrument opens or while a question or a dialog waits.
+    bool tabs_busy(const SavePrompt& prompt) const;
+#endif
 
     // What ⌘K opens (blueprint_key_action): the inline prompt inside the focused
     // panel, which the widget agent's surface sets, and the page's command
@@ -274,11 +284,11 @@ public:
     // The input driver reads the page only after a complete draw of the current document.
     bool layout_settled(const SavePrompt* prompt) const;
     // What the page says about Open in browser in its status bar: that
-    // the browser shows the saved dashboard, once a link was given out while
-    // the open blueprint has unsaved changes; "" otherwise. For the input driver.
+    // the browser also shows the unsaved changes, once a link was given out for
+    // the open instrument and it has such changes; "" otherwise. For the input driver.
     std::string browser_note() const;
-    // One more fact in the status bar, such as the app's note that a demo script was changed; "" for none.
-    // `title` is the title of the same note as a page notice in the panels' place.
+    // One more fact, such as the app's note that a demo script was changed; "" for none. The status bar shows `title`,
+    // and the tooltip there holds the note. The page notice in the panels' place shows both.
     void set_status_note(const std::string& note, const std::string& title);
     // For the hidden app's input driver (builder/blueprint_ui_driver.h): a shown
     // panel's rectangle in window points, and the inline surface's state
@@ -309,6 +319,9 @@ public:
     // Build mode, for the open blueprint the page shows (not for an instrument's
     // file drawn from outside the workspace).
     bool build_mode() const;
+    // The page draws the panels of the open blueprint and sends the commands of their pieces. The graph of build mode
+    // draws no panel, and the page drops the commands of a file from outside the workspace.
+    bool draws_panels() const;
     void set_build_mode(bool on);
     // Files dropped on the window: build mode on, then data.import of the
     // paths from the ui origin through the builder pane, which selects the

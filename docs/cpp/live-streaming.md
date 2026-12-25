@@ -61,7 +61,7 @@ When a write fails after its first GPU operation, the view call throws. The send
 
 ## Rate Limits and Non-Wait Behavior
 
-New heatmaps, images, point clouds and histograms default to `kDefaultRateHz` (`60.0` Hz). Audio and local series publication have no default rate limit. A rate check can return `false` before conversion. A concurrent call can also trigger a second refusal after conversion. Set `rate_hz` to `0.0` to snapshot on every call when a slot is free, or set a positive frequency to throttle one view.
+New heatmaps, images, point clouds and histograms default to `kDefaultRateHz` (`60.0` Hz). Audio and local series publication have no default rate limit. A rate check can return `false` before conversion. A concurrent call can also trigger a second refusal after conversion. Set `rate_hz` to `0.0` to snapshot on every call when a slot is free, or set a positive frequency to throttle one view. The step that ends in a hold of the run takes one snapshot of each view at any rate, except for audio.
 
 A series call records every value on open transports and uses `rate_hz` only to pace local shared-memory publication. For views registered with `offer()`, `update_source()` and `trigger_source()` skip the copy when no local default or network subscription selects that source.
 

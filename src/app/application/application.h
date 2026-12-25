@@ -33,6 +33,7 @@
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_ui_driver.h"
+#include "runtime/loading/step_rate.h"
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
 #include <condition_variable>
@@ -110,6 +111,7 @@ private:
     void on_close_request();
 
     void sync_alive_host();
+    void show_alive_host();
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
@@ -257,6 +259,7 @@ private:
     // attached session (hosted core) and what Activity names it by.
     caliper_live::SessionList sessions_;
     caliper_live::Attachment live_;
+    caliper_host::StepRate step_rate_;   // of the attached run
     caliper_live::AttachmentRunLink run_link_{live_};   // the session's run control acts through it
     std::string live_script_;
     int32_t live_pid_ = 0;

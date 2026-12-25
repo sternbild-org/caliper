@@ -718,7 +718,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.camera_conflict` | `src/compute/programs/pieces.h` | Two programs in the same scene panel require incompatible camera modes. |
 | `program.compile_failed` | `src/compute/programs/sandbox.h` | The `caliper-wgsl` compiler fails to parse, validate, or translate the WGSL shader. |
 | `program.compiler_unavailable` | `src/compute/programs/sandbox.h` | This build omits `caliper-wgsl`, so local WGSL compilation cannot run. |
-| `program.device_lost` | `src/compute/programs/sandbox.h` | The process lost the GPU device during a pass (Metal: access revoked or device removed); the runtime stops every program, and the library runs them again on a new runtime. |
+| `program.device_lost` | `src/compute/programs/sandbox.h` | The process lost the GPU device. On Metal (access revoked or device removed), the library runs the programs again on a new runtime. After a CUDA fault, every program stops until the script starts again. |
 | `program.directive_not_allowed` | `src/compute/programs/sandbox.h` | A WGSL source contains a forbidden `enable`, `requires`, or `diagnostic` directive. |
 | `program.draw_over_memory` | `src/compute/programs/pieces.h` | The draw half of a piece exceeds the declared `draw.memory_mb` GPU memory limit. |
 | `program.draw_over_time` | `src/compute/programs/pieces.h` | The draw half exceeds `draw.frame_ms` for 30 consecutive frames or stays late. |
@@ -726,9 +726,9 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.entry_stage` | `src/compute/programs/pieces.h` | A piece entry point is absent, uses the reserved name `main`, or mismatches the shader stage. |
 | `program.exists` | `src/compute/programs/sandbox.h` | The open blueprint already declares a program with the requested ID. |
 | `program.form_mixed` | `src/compute/programs/pieces.h` | A blueprint `[[program]]` mixes piece-pin keys with legacy one-pass WGSL keys. |
-| `program.import_refused` | `src/compute/programs/sandbox.h` | The producer refuses zero-copy read-only tensor import because of device, layout, or buffer checks. |
+| `program.import_refused` | `src/compute/programs/sandbox.h` | The producer cannot read the tensor in place because of its device, layout, element type or address. |
 | `program.interface_mismatch` | `src/compute/programs/pieces.h` | Vertex shader outputs disagree with fragment inputs, or fragment outputs disagree with targets. |
-| `program.layer_refused` | `src/compute/programs/sandbox.h` | The Metal or Vulkan backend rejects a shader, pipeline, or compute or draw submission. |
+| `program.layer_refused` | `src/compute/programs/sandbox.h` | The graphics backend rejects a shader, pipeline, or compute or draw submission. |
 | `program.needs_review` | `src/compute/programs/sandbox.h` | A GPU program in a foreign blueprint has an unreviewed hash and awaits user review. |
 | `program.no_entry` | `src/compute/programs/sandbox.h` | A one-pass GPU program WGSL source lacks a compute entry point. |
 | `program.not_built` | `src/compute/programs/pieces.h` | This build omits programmable-graphics composer, hash, or reflection checks. |
@@ -741,7 +741,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.over_memory` | `src/compute/programs/sandbox.h` | Producer program outputs and tensors exceed `memory_mb` or the runtime memory budget. |
 | `program.over_web_limits` | `src/compute/programs/pieces.h` | A piece pass exceeds WebGPU default limits for slots, textures, stage variables, or workgroups. |
 | `program.params_mismatch` | `src/compute/programs/sandbox.h` | The declared `params` names or types disagree with `struct Params` in WGSL. |
-| `program.pass_failed` | `src/compute/producer/producer_runtime.inc` | The driver ended a pass's command buffer with a GPU error; the program keeps running and runs again at its next pass. |
+| `program.pass_failed` | `src/compute/producer/producer_runtime.inc` | The driver ended or refused a pass with a GPU error; the program keeps running and runs again at its next pass. |
 | `program.reserved_name` | `src/compute/programs/pieces.h` | Piece WGSL declares an identifier that starts with `caliper_`, `Caliper`, `CALIPER_`, or contains `__`. |
 | `program.resource_too_large` | `src/compute/programs/pieces.h` | A published resource version exceeds the declared byte or dimension cap of the piece resource. |
 | `program.resources_unavailable` | `src/compute/programs/pieces.h` | The attached producer does not announce the wire `resources` capability required by pieces. |
@@ -750,7 +750,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.ui_error` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece raises a runtime Luau error or omits a callable `draw` export. |
 | `program.ui_over_limits` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece frame exceeds a per-frame resource guard: source reads, outbound commands, command arrays and buffers, scene views, source textures and scenes, area depth, or pick masks. |
 | `program.ui_over_memory` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece passes a memory limit: its Luau VM heap, or the native memory of one frame (draw lists, textures, staged scene data, state values). |
-| `program.unavailable` | `src/compute/programs/sandbox.h` | The producer GPU program runtime is closed, unsupported on this platform, or not announced. |
+| `program.unavailable` | `src/compute/programs/sandbox.h` | The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent. |
 | `program.unknown_input` | `src/compute/programs/sandbox.h` | A program names an input tensor handle or live name absent from the producer runtime. |
 | `program.unknown_resource` | `src/compute/programs/pieces.h` | A pass, pick map, or text table names a resource or target ID absent from the piece. |
 | `program.workgroup_memory` | `src/compute/programs/pieces.h` | A compute entry point declares `var&lt;workgroup&gt;` shared memory, which the piece sandbox forbids. |

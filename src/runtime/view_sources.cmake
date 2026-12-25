@@ -39,7 +39,10 @@ else()
 endif()
 set(CALIPER_STYLE_SOURCES
     ${_runtime_dir}/ui/sternbild_theme.cpp
-    ${_runtime_dir}/ui/sternbild_fonts.cpp)
+    ${_runtime_dir}/ui/sternbild_fonts.cpp
+    ${_runtime_dir}/ui/run_heartbeat.cpp
+    ${_runtime_dir}/ui/window_bars.cpp
+    ${_runtime_dir}/ui/save_question.cpp)
 if(APPLE)
     list(APPEND CALIPER_STYLE_SOURCES ${_runtime_dir}/ui/platform/symbol_face_mac.cpp)
 else()

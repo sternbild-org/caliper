@@ -1165,6 +1165,72 @@ TEST_CASE("programs: a pick after a detach, a new attachment or a patch that dro
     CHECK_FALSE(fresh->has_target());
 }
 
+TEST_CASE("programs: a page draws the entities of its own programs in a live scene, and a pick gives the path of the blueprint" *
+          doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    if (!c) return;
+    LiveCore live;
+    if (!live.open()) {
+        MESSAGE("skipped: no offscreen canvas or scene view for the embed core");
+        return;
+    }
+    caliper_live_views::SceneView* view = caliper_live_views::scene_view(live.core, "model");
+    std::vector<float> square;
+    for (int i = 0; i < 1600; ++i) square.insert(square.end(), {float(i % 40) * 0.05f, float(i / 40) * 0.05f, 0.0f});
+    for (const char* path : {"shapes/near", "shapes/near-0123456789ab"}) {
+        caliper_net::wire::SceneUpdate u;
+        u.path = path;
+        u.part = CALIPER_NET_PART_POINTS;
+        u.params = caliper_net::Json::object();
+        caliper_net::wire::Section positions;
+        positions.name = "positions";
+        positions.dtype = CALIPER_NET_DTYPE_F32;
+        positions.shape = {1600, 3};
+        positions.data = reinterpret_cast<const std::uint8_t*>(square.data());
+        positions.size = square.size() * sizeof(float);
+        u.arrays.push_back(positions);
+        std::string why;
+        REQUIRE_MESSAGE(view->apply(u, &why), why);
+    }
+    auto page = std::make_shared<caliper_builder::PageBlueprint>();
+    page->resolved = parse("caliper_blueprint = 4\n[[panel]]\nid = \"world\"\nprimitive = \"scene\"\n"
+                           "bind = { scene = \"live:model\" }\noptions = { include = [\"shapes/near\"] }\n");
+    auto frame = std::make_shared<caliper_builder::PageFrame>();
+    const PanelData data{{}, {}, "world", blueprint::Primitive::scene};
+    frame->shown.push_back(std::make_shared<const caliper_builder::ShownPanel>(
+        caliper_builder::ShownPanel::settled(std::make_shared<const PanelData>(data), {})));
+    // The other window shows an instrument whose program draws under this path.
+    frame->program_entities["model"] = {{"shapes/near", ""}, {"shapes/near-0123456789ab", "shapes/near"}};
+
+    std::unique_ptr<BlueprintRuntime> rt;
+    c->with_context([&] { rt = std::make_unique<BlueprintRuntime>(c->textures()); });
+    rt->set_live_core([&] { return live.core; });
+    rt->set_blueprint(page->resolved);
+    rt->set_frame_snapshot(page, frame);
+    const auto draw = [&] { render(600, 400, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1); };
+    draw();
+    CHECK_FALSE(view->tree().drawable(view->tree().find("shapes/near")));
+    REQUIRE(view->tree().drawable(view->tree().find("shapes/near-0123456789ab")));
+
+    // The pick reads the picture. A shape shows only after the device has compiled its program.
+    const auto points = [&] { return view->shape_runtimes().at(0)->status().state; };
+    REQUIRE(view->shape_runtimes().size() == 1);
+    while (points() == caliper_draw::DrawState::waiting || points() == caliper_draw::DrawState::compiled) draw();
+    REQUIRE(points() == caliper_draw::DrawState::running);
+    draw();
+    REQUIRE(rt->pick_scene("world", 0.5f, 0.5f));
+    // The next draw drops a command that the host did not take, thus the case takes after each draw.
+    std::vector<caliper_builder::CommandInvocation> sent;
+    while (sent.empty()) {
+        draw();
+        sent = rt->take_control_commands();
+    }
+    REQUIRE(sent.size() == 1);
+    CHECK(sent[0].name == "selection.input");
+    CHECK(sent[0].args.at("fields").at("entity") == "shapes/near");
+    c->with_context([&] { rt.reset(); });
+}
+
 TEST_CASE("programs: a pick gives the fields of the version its frame showed, and a version at the same step replaces it" *
           doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();

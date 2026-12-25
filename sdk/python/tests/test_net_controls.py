@@ -726,8 +726,8 @@ def test_step_stays_cheap_with_a_viewer(server, ctl, monkeypatch):
             ctl._report()
             assert ctl.busy is True
             caliper.step()
-            assert checkpoints[done:] == [ctl.n]
-            reported = await v.state(lambda m: m.run.get("step") == ctl.n)
+            assert checkpoints[done:] == [ctl.n - 1]
+            reported = await v.state(lambda m: m.run.get("step") == ctl.n - 1)
             assert reported.run["state"] == "running"
             assert ctl.busy is False
     run(go())
@@ -1438,6 +1438,7 @@ def test_controls_port_held_frame_does_not_mark_points_sent():
             self.subs = {}
             self._coalesced = {}
             self.pushed = []
+            self.wake = threading.Event()
 
         def push(self, frame):
             self.pushed.append(frame)

@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
+import tomllib
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -45,19 +47,6 @@ def device(request):
     assert _producer.ABI_VERSION == P.PRODUCER_ABI
     return torch.device(request.param)
 
-
-def _device_tensor(value, target):
-    target = torch.device(target)
-    if target.type == "cuda":
-        return P._stream_empty(tuple(value.shape), dtype=value.dtype, device=target).copy_(value)
-    return value.to(target)
-
-
-def _arc_model(target):
-    model = ArcModel().to(target)
-    if torch.device(target).type == "cuda":
-        model.attn0 = _device_tensor(model.attn0, target)
-    return model
 
 L, H, T, P_LEN, S = 2, 4, 32, 12, 4
 
@@ -182,10 +171,7 @@ class ArcModel(torch.nn.Module):
         self.weights = torch.nn.Identity()
 
     def forward(self, x):
-        value = self.a1 * 1.0
-        if value.device.type == "cuda":
-            value = _device_tensor(value, value.device)
-        w1 = self.weights(value)
+        w1 = self.weights(self.a1 * 1.0)
         return self.lin(x).relu().square().mean() + 0.0 * w1.sum()
 
 
@@ -211,10 +197,11 @@ class FakeControls:
 def _train(model, opt, steps, first=0):
     x = torch.randn(256, 64, device=next(model.parameters()).device)
     for i in range(first, first + steps):
+        caliper._CTL.begin_step(i)
         loss = model(x)
         opt.zero_grad()
         loss.backward()
-        caliper.step(i)            # the checkpoint of watch(model, optimizer): before the update
+        caliper._before_step()     # the checkpoint of watch(model, optimizer): before the update
         opt.step()
 
 
@@ -224,7 +211,7 @@ def attached(monkeypatch, device):
     ctl = FakeControls()
     monkeypatch.setattr(P, "_controls_ports", lambda: [ctl])
     torch.manual_seed(0)
-    model = _arc_model(device)
+    model = ArcModel().to(device)
     opt = torch.optim.SGD(model.parameters(), lr=0.01)
     P.attach(model, opt)
     yield model, opt, ctl
@@ -582,10 +569,9 @@ def test_u8_and_u16_tensors_bind_in_place_and_a_texture_and_narrow_buffer_carry_
     format, and a u16 buffer its elements, in the RESOURCE frames."""
     model, opt, ctl = attached
     # CPU construction also covers MPS, which has no u16 arange.
-    model.register_buffer("depth16", _device_tensor(
-        torch.arange(1000, 1015, dtype=torch.int32).to(torch.uint16).reshape(3, 5), model.attn0.device))
-    model.register_buffer("grey8", _device_tensor(
-        torch.arange(1, 7, dtype=torch.uint8).reshape(2, 3), model.attn0.device))
+    model.register_buffer("depth16", torch.arange(1000, 1015, dtype=torch.int32).to(torch.uint16).reshape(3, 5).to(
+        model.attn0.device))
+    model.register_buffer("grey8", torch.arange(1, 7, dtype=torch.uint8).reshape(2, 3).to(model.attn0.device))
     pin = {"name": "typed", "version": 1, "hash": "sha256:" + "0" * 64, "from": "workspace"}
     item = P.install_piece("typed", piece=pin, manifest=TYPED, bind={"depth": "live:depth16", "grey": "live:grey8"},
                            params={}, panel=None, segments=[], common="", derive=TYPED_DERIVE, draw="")
@@ -612,7 +598,7 @@ def test_u8_and_u16_tensors_bind_in_place_and_a_texture_and_narrow_buffer_carry_
     finally:
         P.remove("typed")
     # A tensor of a dtype that the input does not name is refused with piece.bad_binding.
-    model.register_buffer("depth32", _device_tensor(torch.zeros(3, 5, dtype=torch.int32), model.attn0.device))
+    model.register_buffer("depth32", torch.zeros(3, 5, dtype=torch.int32, device=model.attn0.device))
     item = P.install_piece("typed2", piece=pin, manifest=TYPED, bind={"depth": "live:depth32", "grey": "live:grey8"},
                            params={}, panel=None, segments=[], common="", derive=TYPED_DERIVE, draw="")
     try:
@@ -656,12 +642,47 @@ def test_an_optional_tensor_input_left_unbound_reads_as_empty_and_a_required_one
         P.remove("strict")
 
 
+SURFACE = Path(__file__).resolve().parents[3] / "src/compute/programs/library/pieces/surface/1"
+
+
+@pytest.mark.gpu
+@needs_device
+@pytest.mark.parametrize("params, block", [({}, 1), ({"max_cells": 256, "pool": 1}, 4)], ids=["each cell", "max pool"])
+def test_the_surface_piece_of_the_library_gives_the_rows_of_a_live_weight_and_the_training_continues(
+        attached, params, block):
+    model, opt, ctl = attached
+    heights = {}
+    opt.register_step_pre_hook(
+        lambda *_: heights.update({len(heights): (model.lin.weight.detach().clone(), model.lin.weight.grad.clone())}))
+    item = P.install_piece("terrain", piece={**PIN, "name": "surface", "from": "library"},
+                           manifest=tomllib.loads((SURFACE / "piece.toml").read_text()),
+                           bind={"height": "live:lin.weight", "values": "live:lin.weight.grad"}, params=params,
+                           derive=(SURFACE / "derive.wgsl").read_text())
+    assert item["state"] in ("compiled", "waiting"), item["error"]
+    program = P._PROGS["terrain"]
+    step = 0
+    while program.runs < 2:                          # the second pass shows that the script went on
+        _train(model, opt, 1, first=step)
+        assert program.state in ("compiled", "waiting", "running"), program.error
+        step += 1
+    cell = np.dtype([(n, "<f4") for n in ("x", "y", "z", "value")]
+                    + [(n, "<i4") for n in ("row", "column", "step")] + [("cols", "<u4")])
+    frames = _resources(ctl, "cells")
+    assert len(frames) == program.runs
+    index = np.arange(0, 64, block) + block // 2     # the middle row or column of each block
+    for frame in frames:
+        cells = np.frombuffer(bytes(frame.section(w.SECTION_RESOURCE).data), cell).reshape(len(index), len(index))
+        for name, tensor in zip(("z", "value"), heights[frame.meta["step"]], strict=True):
+            pooled = torch.nn.functional.max_pool2d(tensor.cpu()[None], block)[0]
+            np.testing.assert_array_equal(cells[name], pooled.numpy())
+        assert (cells["row"] == index[:, None]).all() and (cells["column"] == index).all()
+
+
 @pytest.mark.gpu
 @needs_device
 def test_derive_shapes_follow_a_contiguous_reshape_and_refuse_a_square_transpose(attached):
     model, _opt, ctl = attached
-    model.register_buffer("extra", _device_tensor(
-        torch.arange(16, dtype=torch.int32).reshape(2, 8), model.attn0.device))
+    model.register_buffer("extra", torch.arange(16, dtype=torch.int32, device=model.attn0.device).reshape(2, 8))
     pin = {"name": "look", "version": 1, "hash": "sha256:" + "0" * 64, "from": "workspace"}
     item = P.install_piece("look", piece=pin, manifest=LOOK,
                            bind={"attn0": "live:attn0", "extra": "live:extra"}, params={},
@@ -949,7 +970,8 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
 
 class _Reader(threading.Thread):
     """A viewer with ``resources`` on a thread of its own: it keeps the program and step of each
-    RESOURCE and the close code of a connection that the server closed."""
+    RESOURCE and how its connection ended. The code alone does not name the cause, because the
+    sender uses one code for more than one cause, thus the text also has the reason of the sender."""
 
     def __init__(self, url):
         super().__init__(daemon=True)
@@ -980,7 +1002,7 @@ class _Reader(threading.Thread):
     def wait_for(self, condition):
         with self.progress:
             self.progress.wait_for(lambda: self.done or condition())
-            assert not self.done, f"resource stream ended with {self.closed}"
+            assert not self.done, f"resource stream ended: {self.closed}"
 
     async def _read(self):
         from websockets.asyncio.client import connect
@@ -1007,7 +1029,7 @@ class _Reader(threading.Thread):
                     with self.progress:
                         self.progress.notify_all()
         except ConnectionClosed as e:
-            self.closed = e.rcvd.code if e.rcvd is not None else -1
+            self.closed = str(e)
 
 
 def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watching, monkeypatch):
@@ -1031,6 +1053,56 @@ def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watchin
         assert reader.wholes[1][3] == hashlib.sha256(data).hexdigest()
         assert len(reader.got) == 10 and reader.parts.dropped == reader.parts.discarded == 0
     finally:
+        reader.stop()
+
+
+def test_a_part_that_moves_into_the_queue_during_the_backlog_read_holds_the_next_part(server, watching, monkeypatch):
+    """The sender's thread moves a posted part into the viewer's queue between the two reads of the
+    backlog. The part still counts, thus the next part waits. Two parts at once can pass the byte limit
+    of the queue, and the sender then closes the viewer."""
+    reader = _Reader(server.stream_url)
+    reader.start()
+    move, moved = threading.Event(), threading.Event()
+    try:
+        reader.wait_for(lambda: reader.ready)
+        ctl, = [c for c in P._controls_ports() if c.server is server]
+        link, = P._resource_links(ctl)
+        parts = [_resource_frame("points", bytes(64 << 10), "moving", 32, step) for step in (1, 2)]
+        monkeypatch.setattr(P, "_OUTBOX", {})
+        # Room for one part and a half: the state frames of the attachment fit beside a part, a second part does not.
+        monkeypatch.setattr(P, "RESOURCE_BACKLOG_BYTES", len(parts[0]) * 3 // 2)
+        send, count = ctl._send, ctl._count
+
+        def held_send(ln, frame):
+            if frame is parts[0]:
+                move.wait()
+            return send(ln, frame)
+
+        def seen_count(ln, cap, n):
+            count(ln, cap, n)
+            if ln is link and n == -len(parts[0]):
+                moved.set()
+        monkeypatch.setattr(ctl, "_send", held_send)
+        monkeypatch.setattr(ctl, "_count", seen_count)
+        p = _piece_program("moving", ["points"], monkeypatch)
+        assert P._offer(p, ctl, link, parts)             # the first part is posted, the second waits
+
+        def then_move(read):
+            def first_read(*a):
+                value = read(*a)
+                move.set()
+                moved.wait()
+                return value
+            return first_read
+        with monkeypatch.context() as reads:
+            reads.setattr(link, "backlog", then_move(link.backlog))
+            reads.setattr(ctl, "unsent", then_move(ctl.unsent))
+            P._pump()
+        assert id(link) in P._OUTBOX
+        reader.wait_for(lambda: P._pump() is None and len(reader.got) == 2)
+        assert reader.got == [("moving", 1), ("moving", 2)]
+    finally:
+        move.set()
         reader.stop()
 
 

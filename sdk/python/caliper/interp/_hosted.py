@@ -13,7 +13,7 @@ import time
 from .._codes_gen import INTERPRET_MISSING_TRACE
 from .._controls_types import RUN_PAUSING, RUN_STEPPING, intervention_key
 from .. import _device
-from .._inference_checkpoint import CHECKPOINT_FORMAT, checkpoint_metadata
+from .._inference_checkpoint import CHECKPOINT_FORMAT, CHECKPOINT_VERSION, checkpoint_metadata
 from .._interpret_protocol import Refused
 from .._intervention_protocol import internal_forward, specification
 from .._machine_budget import CleanStop
@@ -129,7 +129,7 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
 
     def load_checkpoint(self, record: dict, *, params: dict | None = None) -> None:
         if (not checkpoint_metadata(record) or record.get("format") != CHECKPOINT_FORMAT
-                or record.get("version") != 1 or record.get("bindings") != self._bindings()):
+                or record.get("version") != CHECKPOINT_VERSION or record.get("bindings") != self._bindings()):
             raise ValueError("inference checkpoint resource bindings do not match")
         if type(record.get("step")) is not int or not 0 <= record["step"] < 2**53:
             raise ValueError("inference checkpoint step is invalid")
@@ -613,7 +613,9 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         import caliper
         with self._stop_boundary():
             self.controls.busy = True
-            caliper.step()
+            # A boundary does its work at its own checkpoint, thus its step begins before it.
+            self.controls.begin_step()
+            caliper._before_step(self.controls.n)
             if self.guard is not None:
                 self.guard.check("inference actions", force=False)
             if self.managed is not None:

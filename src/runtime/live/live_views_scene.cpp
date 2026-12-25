@@ -484,6 +484,26 @@ void pick_scene_rect(SceneRectState& state, float u, float v) {
     state.seam_v = std::clamp(v, 0.0f, 1.0f);
 }
 
+const std::string& blueprint_path(const ProgramPaths& paths, const std::string& path) {
+    const auto own = paths.find(path);
+    return own == paths.end() ? path : own->second;
+}
+
+void set_scene_filter(SceneView& view, const ProgramPaths& paths, const std::vector<std::string>& include,
+                      const std::vector<std::string>& exclude) {
+    std::string key;
+    for (const auto& [path, own] : paths) key += "=" + path + "\x1f" + own + "\x1f";
+    for (const std::string& pattern : include) key += "+" + pattern + "\x1f";
+    for (const std::string& pattern : exclude) key += "-" + pattern + "\x1f";
+    if (key.empty()) return view.set_entity_filter(key, nullptr);
+    view.set_entity_filter(key, [paths, include, exclude](const std::string& entity) {
+        const std::string& path = blueprint_path(paths, entity);
+        const auto matches = [&](const std::string& pattern) { return scene_path_matches(pattern, path); };
+        return !path.empty() && (include.empty() || std::any_of(include.begin(), include.end(), matches)) &&
+               std::none_of(exclude.begin(), exclude.end(), matches);
+    });
+}
+
 SceneRectResult draw_scene_in_rect(CaliperCore* core, const std::string& name, const char* imgui_id, ImVec2 p0,
                                    ImVec2 size, const SceneRectOptions& options, SceneRectState& state,
                                    const SceneRectSink& sink) {
@@ -526,21 +546,7 @@ SceneRectResult draw_scene_view_in_rect(SceneView& view, float pixel_scale, cons
     sc->set_scale_bar(options.scale_bar);
     // The panel's include and exclude, and its programs (draw/draw_host.h): set before each
     // render, because a panel and the app's window can draw one view.
-    std::string filter_key;
-    std::function<bool(const std::string&)> keep;
-    if (!options.include.empty() || !options.exclude.empty()) {
-        for (const std::string& pattern : options.include) filter_key += "+" + pattern + "\x1f";
-        for (const std::string& pattern : options.exclude) filter_key += "-" + pattern + "\x1f";
-        keep = [inc = options.include, exc = options.exclude](const std::string& path) {
-            bool in = inc.empty();
-            for (const std::string& pattern : inc) in = in || scene_path_matches(pattern, path);
-            if (!in) return false;
-            for (const std::string& pattern : exc)
-                if (scene_path_matches(pattern, path)) return false;
-            return true;
-        };
-    }
-    sc->set_entity_filter(filter_key, std::move(keep));
+    set_scene_filter(*sc, options.program_paths, options.include, options.exclude);
     sc->set_draw_feed(options.draw_feed);
     sc->poll();   // the GPU time of completed frames: the info line and the stages' time watchdog
 

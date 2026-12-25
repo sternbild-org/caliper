@@ -166,7 +166,7 @@ struct BlueprintPanelFrame {
     bool preview = false;
     std::string notice;   // the notice that the strip showed, as drawn; empty when none
     ImRect header_text;   // title strip before any right-hand control
-    bool ui_header_deferred = false; // the native UI frame supplies its title's held state
+    bool ui_header_deferred = false; // the UI frame supplies the step and the held state of its title
     bool header_has_notice = false;
 };
 
@@ -257,8 +257,8 @@ struct BlueprintPanelView {
     std::optional<PanelProgress> progress;
     BlueprintColorKey* key = nullptr;    // the blueprint's colour key; null: colours by position
     bool show_title = true;         // false for a tab, whose label carries it
-    bool live_header = false;       // the displayed cursor permits a live stamp
-    bool defer_ui_header = false;   // choose title text after drawing the native UI piece
+    bool live_header = false;       // the displayed cursor permits the live step of a data panel
+    bool defer_ui_header = false;   // choose title text after drawing the UI piece
     bool preview = false;           // drawn from a preview: the strip says so
     bool added = false;             // a panel the previewed blueprint adds: a dashed bronze frame
     BlueprintSelection* selection = nullptr;   // the runtime's selection, which a shift-drag sets
@@ -299,6 +299,8 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
                                float band = 0.0f,
                                const std::function<float(const BlueprintPanelFrame&)>& header_right = {});
 
+// The title strip of a UI panel that keeps a frame of another step than the cursor's: the title, a wait dot, the step
+// of the kept frame and the stage of the new one.
 void draw_blueprint_held_title(ImDrawList* list, const ImRect& strip, const std::string& title,
                                const caliper_ui::UiPanelDrawOutput& output, const BlueprintLook& look);
 
@@ -306,10 +308,11 @@ void draw_blueprint_held_title(ImDrawList* list, const ImRect& strip, const std:
 // scene panel `panel_id`, which draws the live scene `scene`, from the scene
 // view's detail (live_scene.h: pick_detail(), select_polygon()): kind pick or
 // select, the panel, the scene as its view, origin "ui" and the detail's keys
-// as its fields; a cleared selection ("{}") has no entities. False when the
-// detail is not a JSON object.
+// as its fields; a cleared selection ("{}") has no entities. Each entity has its path
+// in the blueprint (`paths`, ProgramPaths in live_views_scene.h). False when the detail is not a JSON object.
 bool blueprint_scene_event(const char* type, const std::string& panel_id, const std::string& scene,
-                      const std::string& detail, caliper_builder::Event* out);
+                      const std::string& detail, const std::map<std::string, std::string>& paths,
+                      caliper_builder::Event* out);
 
 // The stored state of a data panel in its scope: the run identity, the instrument and the panel id.
 // Loading while the scope has no settled frame; Settled while its settled frame is the newest; Held
@@ -393,11 +396,6 @@ public:
     // A blueprint with no panels shows "No panels" over its instrument id; with a hint
     // (the builder's, in build mode), "No panels" over the hint instead.
     void set_empty_hint(std::string hint) { empty_hint_ = std::move(hint); }
-    // The page can hide leaves locally without changing the instrument or its piece hosts.
-    void set_layout_override(std::optional<caliper_builder::blueprint::LayoutNode> layout) {
-        layout_override_.emplace(std::move(layout));
-    }
-    void clear_layout_override() { layout_override_.reset(); }
 
     // Instruments (blueprint version 1, design/instruments.md). The runtime pushes
     // the picks and selections of its scene panels to `events` with the
@@ -526,6 +524,8 @@ public:
     // A panel's prepared data, or null when it has none yet (a panel in a
     // hidden tab, or a change not drawn yet).
     const PreparedPanel* prepared(const std::string& panel_id) const;
+    // The newest step in the data that a panel shows. A panel that waits for newer data gives none.
+    std::optional<std::int64_t> data_step(const std::string& panel_id) const;
     // Borrows the panel host for inspection on the frame thread before the next draw.
     const caliper_ui::UiPanelHost* ui_panel_host(const std::string& panel_id) const;
     // Count ready panels as well as waiting panels when the project needs a source count.
@@ -629,6 +629,8 @@ private:
     void prepare_scene(Entry& e, const caliper_builder::blueprint::Panel& shown,
                        const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint);
     const caliper_builder::PageFrame* displayed_frame() const;
+    // What the displayed page says about the programs in the live scene `scene` (PageFrame::program_entities).
+    std::map<std::string, std::string> program_paths(const std::string& scene) const;
     std::string run_attachment() const;
     void scene_input(const caliper_builder::Event& event);
     void prepare(Entry& e, const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
@@ -654,7 +656,7 @@ private:
     void open_page();
     void update_only(const BlueprintLayout* shown);
     void draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLook& look,
-                   const std::set<std::string>& drawn_native_pieces);
+                   const std::set<std::string>& drawn_pieces);
     bool draw_control(const caliper_builder::blueprint::Control& control, const ImRect& rect, const BlueprintLook& look);
     // Sets e.view.scene for a scene panel: draws through the live core and
     // pushes its picks and selections.
@@ -689,7 +691,6 @@ private:
     BlueprintTabChoice tabs_;
     BlueprintColorKey key_;
     BlueprintLayout layout_;
-    std::optional<std::optional<caliper_builder::blueprint::LayoutNode>> layout_override_;
     std::string empty_hint_;
     std::function<float(const BlueprintPanelFrame&)> reserve_;
     std::function<void(const BlueprintPanelFrame&)> overlay_;

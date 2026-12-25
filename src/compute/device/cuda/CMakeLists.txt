@@ -2,7 +2,7 @@
 if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     return()
 endif()
-caliper_register_adapter(cuda.cpp cuda_driver.cpp cuda_storage.cpp)
+caliper_register_adapter(cuda.cpp cuda_driver.cpp cuda_kernels.cpp cuda_storage.cpp)
 target_link_libraries(${device_target} PRIVATE ${CMAKE_DL_LIBS})
 
 if(WIN32)

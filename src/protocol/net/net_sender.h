@@ -292,6 +292,9 @@ private:
     };
     std::optional<std::map<std::pair<ConnId, uint32_t>, DataWait>> data_wait_;
     void capture_data_wait(const std::optional<std::map<std::string, uint64_t>>& series_ends);
+    // The earliest time of the next data of a subscription. While a held state waits for the data of its step,
+    // that data goes out at any rate.
+    uint64_t due_ns(const Sub& s) const;
 
     struct Asset {
         std::string content_type;

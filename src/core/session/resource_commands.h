@@ -7,10 +7,11 @@
 
 namespace caliper_builder {
 
-class StepHistory;
+class StepHistorySource;
 
-// Answers program.read. `blueprint` is a copy of the open blueprint; `history` is the
-// session's step history. Defined in resource_commands.cpp.
-CommandOutput resource_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const StepHistory& history);
+// Answers program.read. `blueprint` is a copy of the open blueprint; `history` reads the
+// step history for it. Defined in resource_commands.cpp.
+CommandOutput resource_command(const CommandContext& context, const blueprint::Blueprint& blueprint,
+                               const StepHistorySource& history);
 
 }  // namespace caliper_builder

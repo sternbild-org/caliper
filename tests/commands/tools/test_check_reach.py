@@ -24,13 +24,15 @@ class ReachTests(unittest.TestCase):
 
     @patch.object(check_reach, "tracked", return_value=[])
     @patch.object(check_reach, "browser_cases", return_value=["view.spec.ts:1:1"])
-    def test_browser_lanes_select_their_own_workspaces(self, cases, _tracked):
-        command = ("npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- "
-                   "${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=canvas2d")
-        rows = check_reach.browser_suites([("browser", command)])
-        self.assertEqual(rows["web/test/view.spec.ts:1:1"], {"browser (merge)", "browser (nightly)"})
-        self.assertEqual(rows["sdk/js/tests/view.spec.ts:1:1"], {"browser (merge)"})
-        cases.assert_any_call("sdk/js", ["--grep-invert", "@nightly", "--project=canvas2d"])
+    def test_browser_jobs_select_their_own_workspaces(self, cases, _tracked):
+        rows = check_reach.browser_suites([
+            ("views", "npm run test:browser --workspaces -- --grep-invert @long --project=canvas2d --reporter=list"),
+            ("long", "npx playwright test --project=webgpu --grep @long --reporter=list test/view.spec.ts"),
+        ])
+        self.assertEqual(rows["web/test/view.spec.ts:1:1"], {"views", "long"})
+        self.assertEqual(rows["sdk/js/tests/view.spec.ts:1:1"], {"views"})
+        cases.assert_any_call("sdk/js", ["--grep-invert", "@long", "--project=canvas2d"])
+        cases.assert_any_call("web", ["--project=webgpu", "--grep", "@long", "test/view.spec.ts"])
 
     def test_only_the_selected_kind_and_its_parents_have_a_job(self):
         config = {
@@ -47,8 +49,8 @@ class ReachTests(unittest.TestCase):
     @patch.object(check_reach, "tracked", return_value=[])
     def test_an_unselected_registration_fails_even_when_another_suite_passes(self, _tracked):
         with tempfile.TemporaryDirectory() as temp:
-            data = dict(tests={"runs": [], "lost": ["nightly"]}, results={"runs": "passed"}, scripts={}, native={})
-            for job in ("macos", "linux", "windows"):
+            data = dict(tests={"runs": [], "lost": ["long"]}, results={"runs": "passed"}, scripts={}, native={})
+            for job in check_reach.JOBS:
                 (Path(temp) / f"{job}.json").write_text(json.dumps(data))
             with self.assertRaisesRegex(SystemExit, "lost"):
                 check_reach.report(Path(temp))

@@ -46,6 +46,12 @@ QUEUES device work:
   than FLOOR_S, and takes its snapshot with an event of its own (_held).
   Without a checkpoint for STEP_IDLE_S, the ticks follow the clock again, as
   for a script that calls the views by hand.
+* THE STEP THAT ENDS IN A HOLD is a whole pass: each view that the script calls
+  in it takes a snapshot, also when the rate of the view allows none yet. For
+  the last single step, the checkpoint before it opens the gate. A pause can
+  arrive during a step, thus it ends the wait of the view calls (hold_views),
+  and the next view call opens the gate. The calls before the pause took no
+  snapshot, and their views keep the snapshot of an earlier step.
 
 There is no ``.item()``, ``.cpu()``, ``.numpy()``, ``.tolist()`` or
 ``synchronize()`` in this module (sdk/python/tests/test_net.py checks it).
@@ -186,6 +192,11 @@ class ViewState:
         return e
 
 
+def _run_controls():
+    from . import _controls
+    return _controls.CONTROLS
+
+
 def _run_step() -> int | None:
     """The run's step, ``caliper._controls.CONTROLS.n``, or None when it is
     out of range or cannot be read."""
@@ -296,6 +307,7 @@ class NetRing:
         self.step_mode = False                  # a checkpoint came within STEP_IDLE_S
         self.step_seen = -math.inf              # perf_counter of the last checkpoint
         self.gate_open = False
+        self.gate_whole = False                 # each group takes a snapshot in this gate, at any rate
         self.gate_step: int | None = None       # the step of the open gate
         self.gate_taken = 0                     # snapshots and series chunks queued in it
         self.gate_cost = 0.0                    # the training thread's seconds in its view calls
@@ -341,9 +353,7 @@ class NetRing:
                 if self.tick is not None:
                     self._close_tick(immediate=True)
                 if self.step_mode and not self.gate_open:
-                    now = time.perf_counter()
-                    self.held_t = self._hold_t(now)
-                    self.next_due = min(self.step_seen + STEP_IDLE_S, self.held_t)
+                    self._hide_calls(time.perf_counter())
 
     # -- the registry (training thread writes, network thread reads) -----------
     def _view(self, name: str, kind: int, now: float, sig=None,
@@ -438,7 +448,7 @@ class NetRing:
             return False
         if gated and not held:
             self.counters["gated"] += 1
-            self.next_due = min(self.step_seen + STEP_IDLE_S, self.held_t)
+            self._hide_calls()
             return False
         if immediate:
             return True
@@ -505,12 +515,28 @@ class NetRing:
         self.step_seen = now
         self.step_mode = True
         if not self.gate_open:
-            self.held_t = self._hold_t(now)
-            self.next_due = min(now + STEP_IDLE_S, self.held_t)
+            self._hide_calls(now)
 
-    def wants_pass(self, now: float) -> bool:
+    def _hide_calls(self, now: float | None = None) -> None:
+        """While the gate is closed, a view call returns after NetTransport.attached() until the
+        checkpoints stop or a view that the passes leave out is overdue. ``now`` looks for such a
+        view again."""
+        if now is not None:
+            self.held_t = self._hold_t(now)
+        self.next_due = min(self.step_seen + STEP_IDLE_S, self.held_t)
+        if _run_controls().holds_next():        # the pause came first, and hold_views() with it
+            self.next_due = 0.0
+
+    def hold_views(self) -> None:
+        """The run holds at the next checkpoint (any thread): the next view call opens the gate."""
+        self.next_due = 0.0
+
+    def wants_pass(self, now: float, whole: bool = False) -> bool:
         """Whether a pass at the next step would take something: a group of a view called
-        lately whose own rate allows a snapshot, or a watched series with values gathered."""
+        lately whose own rate allows a snapshot, or a watched series with values gathered. A
+        ``whole`` pass takes a snapshot of each subscribed view."""
+        if whole and any(v.groups for v in list(self.views.values()) if v.kind != KIND_SERIES):
+            return True
         tick = self.tick_interval
         lately = min(now, self.gate_t) - OFFER_REFRESH_S   # the calls reach the ring only in a gate
         for v in list(self.views.values()):
@@ -538,9 +564,11 @@ class NetRing:
             out = self.tick_interval
         return out
 
-    def open_pass(self, step: int) -> None:
-        """The next step is a pass: its view calls take the snapshots that are due."""
+    def open_pass(self, step: int, whole: bool = False) -> None:
+        """The next step is a pass: its view calls take the snapshots that are due, or with
+        ``whole`` one snapshot of each view at least."""
         self.gate_open = True
+        self.gate_whole = whole
         self.gate_step = step
         self.gate_taken = 0
         self.gate_cost = 0.0
@@ -556,10 +584,9 @@ class NetRing:
             self._close_tick()
             self.gate_cost += time.perf_counter() - t0
         taken = self.gate_taken
-        self.gate_open = False
+        self.gate_open = self.gate_whole = False
         self.gate_step = None
-        self.held_t = self._hold_t(now)
-        self.next_due = min(now + STEP_IDLE_S, self.held_t)
+        self._hide_calls(now)
         if taken:
             self.pass_t = now
             self.passes.append((now, step))
@@ -568,7 +595,7 @@ class NetRing:
     def release_gate(self) -> None:
         """The shared cadence no longer gates this ring: the ticks follow the clock again."""
         self.step_mode = False
-        self.gate_open = False
+        self.gate_open = self.gate_whole = False
         self.next_due = 0.0
 
     def pass_rate(self) -> float | None:
@@ -580,7 +607,15 @@ class NetRing:
 
     def _gated(self, now: float) -> bool:
         """The gate holds the snapshots back: a checkpoint came lately and this step is not a
-        pass. Past STEP_IDLE_S without a checkpoint, the ticks follow the clock again."""
+        pass. Past STEP_IDLE_S without a checkpoint, the ticks follow the clock again. A step
+        that ends in a hold is a whole pass until its checkpoint, however long it takes."""
+        if self.gate_whole:
+            return False
+        if self.step_seen > -math.inf and _run_controls().holds_next():
+            if not self.gate_open:
+                self.open_pass(_run_step())
+            self.gate_whole, self.gate_t = True, now
+            return False
         if not self.step_mode:
             return False
         if now - self.step_seen > STEP_IDLE_S:
@@ -616,7 +651,10 @@ class NetRing:
         call's own rate allow it. A group joining an open tick, or one at the
         session's rate, has half a tick of slack, so that it keeps to the
         ticks; a slower group that would open a tick itself waits its whole
-        interval, so that it never exceeds its rate."""
+        interval, so that it never exceeds its rate. In a whole pass, a group
+        without a snapshot since the gate opened is due at any rate."""
+        if self.gate_whole and g.last < self.gate_t:
+            return True
         iv = max(g.interval, v.iv)
         tick = self.tick_interval
         slack = tick / 2 if joining or iv <= tick * 1.01 else 0.001
@@ -748,8 +786,7 @@ class NetRing:
             # Outside the passes: its own event, and the gate hides the calls again.
             self.counters["held"] += taken
             self._close_tick()
-            self.held_t = self._hold_t(now)
-            self.next_due = min(self.step_seen + STEP_IDLE_S, self.held_t)
+            self._hide_calls(now)
         elif t is not None and not immediate and self._complete(t, now):
             self._close_tick()
         if taken and self.gate_open and not immediate:        # from the view call's start, its plan included

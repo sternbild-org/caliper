@@ -85,7 +85,7 @@ def producer(monkeypatch):
     monkeypatch.setattr(P, "_clock", lambda: clock.now)
     monkeypatch.setattr(P, "_import", runtime.import_tensor)
     monkeypatch.setattr(P, "_controls_ports", lambda: [])
-    adapter = SimpleNamespace(framework_done=lambda: None)
+    adapter = SimpleNamespace(framework_done=lambda: None, recording=lambda: False)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     monkeypatch.setattr(caliper, "show", lambda t, *args, **kwargs: shown.append(t.clone()))
     monkeypatch.setattr(caliper, "remove", lambda *args: None)

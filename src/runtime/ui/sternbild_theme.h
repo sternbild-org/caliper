@@ -103,7 +103,8 @@ constexpr float tracking    = tokens::tracking::ui_label; // em tracking for upp
 }  // namespace metric
 
 // The desktop uses half levels of VS Code's 1.2^level scale.
-// The app owns this choice. Other ImGui contexts keep their own metrics.
+// The app owns this choice. The instrument page of the browser draws at the default, because it mirrors the app window.
+// Other ImGui contexts keep their own metrics.
 struct DesktopZoom {
     static constexpr int minimum = 0;
     static constexpr int default_steps = 2;
@@ -155,6 +156,9 @@ void  text_tracked(ImDrawList* dl, ImFont* font, float size, ImVec2 pos,
                    ImU32 c, const char* text, float tracking_px);
 float text_tracked_width(ImFont* font, float size, const char* text,
                          float tracking_px);
+
+// The text scale of the current ImGui style: the size of the UI face now, relative to its base size.
+float ui_scale();
 
 // ---- Widgets (ImGui cursor flow) -------------------------------------------
 // Label (column heads, field labels, pane captions): the UI face at the small
@@ -260,8 +264,11 @@ void tray_bar_end();
 // as the live page's run bar. Begin it after the bar above it.
 void control_bar_begin();
 void control_bar_end();
-// Inline status item: text in `c`, preceded by a faint " · " separator after
-// the first item on the line.
+// The place of the next inline status item. After the first item on the line,
+// a faint " · " separator goes before it, which takes status_separator_width().
+void status_item_next();
+float status_separator_width();
+// Inline status item: text in `c`, at the place of the next item.
 void status_item(const char* text, ImU32 c = col::secondary);
 
 // Masthead block drawn inside the command bar: the Caliper mark (18 px) and the

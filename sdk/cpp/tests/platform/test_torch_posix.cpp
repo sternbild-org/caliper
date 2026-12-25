@@ -242,6 +242,25 @@ TEST_CASE("caliper::watch(model, optimizer) streams views, series, model scene, 
             [](const wire::Controls& c) { return caliper_test::controls_run_state(c) == CALIPER_NET_RUN_PAUSED; }));
         CHECK(sess.paused());
         CHECK(in_backward.load(std::memory_order_acquire));
+        // The loss before the checkpoint is the newest data, and the learning rate of the update comes after it.
+        const auto held_step = caliper_test::controls_run_step(paused_c);
+        REQUIRE(held_step.has_value());
+        auto newest_step = [](const wire::Series& series) {
+            int64_t stamp = 0;  // The last row is the step and the time of the newest value.
+            REQUIRE(series.stamps.has_value());
+            REQUIRE(series.stamps->size >= 2 * sizeof(int64_t));
+            std::memcpy(&stamp, series.stamps->data + series.stamps->size - 2 * sizeof(int64_t), sizeof(stamp));
+            return stamp;
+        };
+        wire::Series held_loss;
+        std::shared_ptr<const caliper_net::Bytes> held_raw;
+        REQUIRE(viewer.wait_for<wire::Series>(
+            &held_loss,
+            [&](const wire::Series& s) {
+                return s.view == "loss" && s.total == static_cast<uint64_t>(*held_step) + 1;
+            },
+            &held_raw));
+        CHECK(newest_step(held_loss) == *held_step);
         const int frozen = bg_steps.load(std::memory_order_acquire);
 
         // Apply a param update while paused to deterministically confirm wait_while_paused() is active
@@ -281,9 +300,18 @@ TEST_CASE("caliper::watch(model, optimizer) streams views, series, model scene, 
             &repaused,
             [&](const wire::Controls& c) {
                 return caliper_test::controls_run_state(c) == CALIPER_NET_RUN_PAUSED &&
-                       bg_steps.load(std::memory_order_acquire) >= frozen + 1;
+                       caliper_test::controls_run_step(c).value_or(-1) > *held_step;
             }));
         CHECK(bg_steps.load(std::memory_order_acquire) == frozen + 1);
+        CHECK(caliper_test::controls_run_step(repaused) == *held_step + 1);
+        // The learning rate of the finished update has the step of the loss that this update used.
+        REQUIRE(viewer.wait_for<wire::Series>(
+            &held_loss,
+            [&](const wire::Series& s) {
+                return s.view == "lr" && s.total == static_cast<uint64_t>(*held_step) + 1;
+            },
+            &held_raw));
+        CHECK(newest_step(held_loss) == *held_step);
 
         stop_bg.store(true);
         wire::Control cr;

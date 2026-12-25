@@ -144,6 +144,106 @@ def test_script_without_runtime_refuses_the_program(flows, watching, server, mon
     asyncio.run(go())
 
 
+@pytest.fixture
+def programs(monkeypatch):
+    """The real caliper._programs without a device: each program compiles at once."""
+    from caliper import _programs as P
+    for name in ("_prepare", "_check"):
+        monkeypatch.setattr(P, name, lambda *a, **k: None)
+    monkeypatch.setattr(P, "_compile", lambda p: setattr(p, "state", "compiled"))
+    yield P
+    for item in P.status():
+        P.remove(item["id"])
+
+
+async def _fill(v, count=w.MAX_PROGRAMS):
+    """Install the programs p0, p1 and so on. Program p<n> has the request 100 + n."""
+    for n in range(count):
+        await v.send(_set(100 + n, pid=f"p{n}"))
+        await v.next(w.ProgramState, lambda m, n=n: m.request_id == 100 + n)
+
+
+def _ids(state):
+    return [x["id"] for x in state.programs]
+
+
+def test_one_program_above_the_limit_gets_the_limit_error(flows, watching, programs, server):
+    async def go():
+        async with program_viewer(server) as v:
+            await _fill(v)
+            await v.send(_set(7, pid="more"))
+            answer = await v.next((w.Error, w.ProgramState), lambda m: m.request_id == 7)
+            assert isinstance(answer, w.Error), _ids(answer)
+            assert answer.code == w.ERR_LIMIT and "at most 16 programs" in answer.message
+            # A new version of an installed program needs no new place.
+            await v.send(_set(8, pid="p3"))
+            st = await v.next(w.ProgramState, lambda m: m.request_id == 8)
+            assert sorted(_ids(st)) == sorted(f"p{n}" for n in range(16))
+            assert {x["state"] for x in st.programs} == {"compiled"}
+    asyncio.run(go())
+
+
+def test_a_program_takes_the_place_of_a_removed_one(flows, watching, programs, server):
+    async def go():
+        async with program_viewer(server) as v:
+            await _fill(v)
+            await v.send(w.Program(6, w.PROGRAM_REMOVE, "p0"))
+            await v.send(_set(7, pid="more"))
+            st = await v.next(w.ProgramState, lambda m: m.request_id == 7)
+            assert "p0" not in _ids(st) and st.programs[-1]["id"] == "more"
+            assert st.programs[-1]["state"] == "compiled"
+    asyncio.run(go())
+
+
+def test_a_program_waits_for_the_place_of_an_output_that_another_thread_clears(flows, watching, programs, server):
+    """The training thread runs the output callbacks, thus it also clears the output of p0."""
+    inside, leave = threading.Event(), threading.Event()
+
+    def callback(_):
+        inside.set()
+        leave.wait()
+
+    async def go():
+        async with program_viewer(server) as v:
+            await _fill(v)
+            p0 = programs._PROGS["p0"]
+            p0.runs = 1
+            drain = threading.Thread(target=programs._drain_outputs, args=((callback, (p0,)),))
+            with programs._LOCK:
+                programs._OUTPUT_DRAINING = True
+            drain.start()
+            try:
+                assert await asyncio.to_thread(inside.wait)
+                await v.send(w.Program(6, w.PROGRAM_REMOVE, "p0"))
+                await v.send(_set(7, pid="more"))
+                await v.send(w.Program(8, w.PROGRAM_PARAMS, "p1", params={"level": 1}))
+                # The jobs run in order. The answer of the last one comes first, because the program waits.
+                st = await v.next((w.Error, w.ProgramState), lambda m: m.request_id in (7, 8))
+                assert st.request_id == 8, st
+            finally:
+                leave.set()
+                await asyncio.to_thread(drain.join)
+            st = await v.next((w.Error, w.ProgramState), lambda m: m.request_id == 7)
+            assert isinstance(st, w.ProgramState), st
+            assert st.programs[-1]["id"] == "more" and st.programs[-1]["state"] == "compiled"
+    asyncio.run(go())
+
+
+def test_the_programs_of_a_script_without_a_runtime_also_take_places(flows, watching, server, monkeypatch):
+    class NoRuntime(FakeFacade):
+        def install(self, *a, **k):
+            raise NotImplementedError("no producer runtime")
+    monkeypatch.setattr(NP, "_facade", lambda f=NoRuntime(): f)
+
+    async def go():
+        async with program_viewer(server) as v:
+            await _fill(v)
+            await v.send(_set(7, pid="more"))
+            answer = await v.next((w.Error, w.ProgramState), lambda m: m.request_id == 7)
+            assert isinstance(answer, w.Error) and answer.code == w.ERR_LIMIT
+    asyncio.run(go())
+
+
 @pytest.mark.parametrize("case", ["no_capability", "no_watch", "bad_hash"])
 def test_refusals(monkeypatch, mode, facade, server, case):
     if mode == "native" and case == "bad_hash":

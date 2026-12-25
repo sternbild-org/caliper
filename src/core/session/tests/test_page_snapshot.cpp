@@ -49,6 +49,17 @@ primitive = "table"
 bind = { rows = "metrics" }
 )toml";
 
+// kInstrument with an empty scene panel for the programs of a test.
+blueprint::Blueprint instrument_with_scene() {
+    blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
+    REQUIRE(parsed.ok());
+    blueprint::Panel world;
+    world.id = "world";
+    world.primitive = blueprint::Primitive::scene;
+    parsed.blueprint.panels.push_back(std::move(world));
+    return std::move(parsed.blueprint);
+}
+
 // kInstrument with its chart on a source of the run, thus the chart waits for data.
 std::string live_instrument() {
     std::string text = kInstrument;
@@ -74,13 +85,7 @@ struct Fixture {
         ok(*s, "instrument.save", {{"id", "run42"}});
     }
     void add_points_programs(std::initializer_list<const char*> ids) {
-        blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
-        REQUIRE(parsed.ok());
-        blueprint::Panel world;
-        world.id = "world";
-        world.primitive = blueprint::Primitive::scene;
-        parsed.blueprint.panels.push_back(std::move(world));
-
+        blueprint::Blueprint with_points = instrument_with_scene();
         const blueprint::Piece* points = PieceLibrary::builtin().find("points", 1);
         REQUIRE(points);
         for (const char* id : ids) {
@@ -89,9 +94,9 @@ struct Fixture {
             program.panel = "world";
             program.piece = blueprint::PieceRef{points->name, points->version, points->hash, blueprint::PieceFrom::library};
             program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
-            parsed.blueprint.programs.push_back(std::move(program));
+            with_points.programs.push_back(std::move(program));
         }
-        ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
+        ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(with_points)}});
     }
     void finish_reads() {
         while (s->has_command_jobs()) {
@@ -173,7 +178,7 @@ TEST_CASE("page snapshot: UI audio keeps its description and leaves samples on t
 TEST_CASE("page snapshot: every part of a snapshot reads back to the same values") {
     PageSnapshot s;
     s.instrument = "run42";
-    s.open_in_app = true;
+    s.displayed = true;
     s.blueprint_version = "0123456789abcdef";
     s.frame_version = "fedcba9876543210";
     s.blueprint_text = "{\"caliper_blueprint\":4}";
@@ -258,7 +263,7 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
     REQUIRE_MESSAGE(d.ok(), d.why);
     const PageSnapshot& b = d.snapshot;
     CHECK(b.instrument == s.instrument);
-    CHECK(b.open_in_app);
+    CHECK(b.displayed);
     CHECK(b.blueprint_version == s.blueprint_version);
     CHECK(b.frame_version == s.frame_version);
     CHECK(b.blueprint_text == s.blueprint_text);
@@ -316,7 +321,7 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
 TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that the page has") {
     Fixture f("page_snapshot_parts");
     const PageSnapshot first = f.snapshot({{"instrument", "run42"}});
-    CHECK(first.open_in_app);
+    CHECK(first.displayed);
     CHECK(first.instrument == "run42");
     CHECK(first.blueprint_version.size() == 16);
     CHECK(first.frame_version.size() == 16);
@@ -517,7 +522,7 @@ TEST_CASE("page.snapshot with known_completed answers after a command that chang
     const auto answer = page_snapshot_from_json(command_result_value(held));
     REQUIRE_MESSAGE(answer.ok(), answer.why);
     CHECK(answer.snapshot.completed == result.completed);
-    CHECK(answer.snapshot.open_in_app);
+    CHECK(answer.snapshot.displayed);
     CHECK(answer.snapshot.frame_version == first.frame_version);
     CHECK(answer.snapshot.blueprint_version == first.blueprint_version);
     CHECK_FALSE(answer.snapshot.frame);
@@ -536,6 +541,65 @@ TEST_CASE("page.snapshot with known_completed answers after a command that chang
     REQUIRE(waits.deferred->ready());
     REQUIRE(plain.deferred->ready());
     CHECK(command_result_value(waits)["frame"]["states"]["level"] == 0.5);
+}
+
+TEST_CASE("page.snapshot keeps the blueprint version of a client whose instrument uses a workspace piece") {
+    Fixture f("page_snapshot_piece_version");
+    blueprint::Piece piece = *PieceLibrary::builtin().find("points", 1);
+    piece.name = "own_points";
+    piece.hash = programs::piece_hash(piece);
+    const std::string folder = f.ws + "/pieces/own_points/1";
+    write_text(folder + "/piece.toml", blueprint::piece_to_toml(piece));
+    for (const auto& [name, text] : piece.files) write_text(folder + "/" + name, text);
+    blueprint::Blueprint with_piece = instrument_with_scene();
+    blueprint::Program program;
+    program.id = "scene";
+    program.panel = "world";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::workspace};
+    program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
+    with_piece.programs.push_back(std::move(program));
+    ok(*f.s, "blueprint.set_text", {{"text", blueprint::to_toml(with_piece)}});
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+
+    PageTab tab;
+    tab.id = tab.name = "run42";
+    PageProject project{{tab}, "project", "", "", {}, {}};
+    f.s->set_page_project(project);
+
+    const PageSnapshot first = f.snapshot(json::object());
+    REQUIRE(first.pieces.size() == 1);
+    // The files of the piece are in the version that the client gets, and not in the version of the document.
+    REQUIRE(first.blueprint_version != f.s->frame_snapshot()->blueprint->version);
+    const auto follow = [&](const PageSnapshot& known) {
+        auto held = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                   {"known_blueprint", first.blueprint_version},
+                                                   {"known_completed", known.completed}, {"known_tabs", known.tabs_version}});
+        REQUIRE(held.deferred);
+        Error error;
+        CHECK_FALSE(held.deferred->try_write(error));
+        return held;
+    };
+    const auto answer = [&](const CommandResult& held) {
+        f.s->publish_frame();
+        REQUIRE(held.deferred->ready());
+        PageSnapshotDecode next = page_snapshot_from_json(command_result_value(held));
+        REQUIRE_MESSAGE(next.ok(), next.why);
+        CHECK_FALSE(next.snapshot.frame);
+        CHECK(next.snapshot.frame_version == first.frame_version);
+        CHECK(next.snapshot.blueprint_version == first.blueprint_version);
+        return std::move(next.snapshot);
+    };
+    const auto command = follow(first);
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const PageSnapshot later = answer(command);
+    CHECK(later.completed > first.completed);
+
+    const auto tabs = follow(later);
+    project.tabs[0].unread = true;
+    f.s->set_page_project(project);
+    const auto marked = answer(tabs).project;
+    REQUIRE(marked);
+    CHECK(*marked == project);
 }
 
 TEST_CASE("page.snapshot sends a replacement at the same step for a source used only in bound text") {
@@ -715,7 +779,7 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     CHECK(loading.frame->waiting_for_sources({"curves"}));
     f.finish_reads();
     const PageSnapshot saved = f.snapshot({{"instrument", "run42"}, {"known_frame", loading.frame_version}});
-    CHECK_FALSE(saved.open_in_app);
+    CHECK_FALSE(saved.displayed);
     CHECK(saved.instrument == "run42");
     REQUIRE(saved.blueprint_text);
     const blueprint::ParseResult parsed = blueprint::from_snapshot_text(*saved.blueprint_text);
@@ -762,7 +826,7 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     // A session with no blueprint open and none named.
     auto bare = open_session(fresh_dir("page_snapshot_none") + "/workspace");
     const json none = ok(*bare, "page.snapshot");
-    CHECK(none["open_in_app"] == false);
+    CHECK(none["displayed"] == false);
     CHECK_FALSE(none.contains("frame"));
     CHECK_FALSE(none.contains("blueprint"));
 }
@@ -828,6 +892,89 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     CHECK(gate["detail"] == "Select Run, and the views fill with live data.");
     f.s->set_page_run_transition(Session::PageRunTransition::none);
     f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("page.snapshot gives the run bar of the app window, and its readings only to the person's windows") {
+    Fixture f("page_snapshot_readout");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;
+    run.st.attached = true;
+    run.st.state = "running";
+    run.st.step = 12;
+    f.s->set_run_control(&run);
+    const auto page = [&](CommandOrigin origin = CommandOrigin::ui) {
+        const auto read = page_snapshot_from_json(json::parse(ok(*f.s, "page.snapshot", json::object(), origin).dump()));
+        REQUIRE_MESSAGE(read.ok(), read.why);
+        REQUIRE(read.snapshot.frame);
+        return read.snapshot;
+    };
+    // A session without the app has no run bar.
+    CHECK_FALSE(page().frame->readout);
+
+    RunReadout bar;
+    bar.state = "running";
+    bar.step = 12;
+    bar.rate = 41.7;
+    bar.accuracy = RunSample{0.9375, 12};
+    bar.loss = RunSample{0.25, 11};
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    const PageSnapshot live = page();
+    REQUIRE(live.frame->readout);
+    CHECK(live.frame->readout->state == "running");
+    CHECK(live.frame->readout->step == 12);
+    CHECK(live.frame->readout->rate == 41.7);
+    REQUIRE(live.frame->readout->accuracy);
+    CHECK(live.frame->readout->accuracy->value == 0.9375);
+    CHECK(live.frame->readout->accuracy->step == 12);
+    REQUIRE(live.frame->readout->loss);
+    CHECK(live.frame->readout->loss->value == 0.25);
+    CHECK(live.frame->readout->loss->step == 11);
+    CHECK(page().frame_version == live.frame_version);
+    // A viewer link gives no new right. It has the state and the step in run_state too, and the rate says no more than
+    // the steps that it gets.
+    const PageSnapshot viewer = page(CommandOrigin::viewer);
+    REQUIRE(viewer.frame->readout);
+    CHECK(viewer.frame->readout->state == "running");
+    CHECK(viewer.frame->readout->step == 12);
+    CHECK(viewer.frame->readout->rate == 41.7);
+    CHECK_FALSE(viewer.frame->readout->accuracy);
+    CHECK_FALSE(viewer.frame->readout->loss);
+
+    // Only a reading changes. A page that follows needs the new frame.
+    bar.loss->value = 0.125;
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    const PageSnapshot next = page();
+    CHECK(next.frame_version != live.frame_version);
+    CHECK(next.frame->readout->loss->value == 0.125);
+
+    // The network thread keeps a newer step, and a page asks before the app gives the next readout.
+    f.s->history().append("live:loss", 15, f32_tensor({1}, {0.125f}));
+    const PageSnapshot newer = page();
+    CHECK(newer.frame->cursor.latest == 15);
+    CHECK(newer.frame->readout->step == 15);
+    CHECK(f.s->publish_frame()->page->readout->step == 15);
+    // The report of a step can come before its data.
+    bar.step = 16;
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    CHECK(page().frame->readout->step == 16);
+
+    // The run is over. Its last readings stay.
+    run.st.state = bar.state = "finished";
+    run.st.step = bar.step = 400;
+    bar.rate.reset();
+    f.s->set_page_run_transition(Session::PageRunTransition::none, {}, bar);
+    const PageSnapshot finished = page();
+    CHECK(finished.frame->load_state == "finished");
+    CHECK(finished.frame->readout->state == "finished");
+    CHECK(finished.frame->readout->step == 400);
+    CHECK_FALSE(finished.frame->readout->rate);
+    CHECK(finished.frame->readout->accuracy->value == 0.9375);
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    CHECK_FALSE(page().frame->readout);
+    // A run that starts has no step, also while the history still holds the run before it.
+    f.s->set_page_run_transition(Session::PageRunTransition::starting, {}, RunReadout{"starting"});
+    CHECK_FALSE(page().frame->readout->step);
     f.s->set_run_control(nullptr);
 }
 
@@ -1208,7 +1355,7 @@ TEST_CASE("page.snapshot versions distinguish workspaces with the same run and i
     ok(*first.s, "instrument.open", {{"id", "other"}});
     const auto tab = first.snapshot(json::object());
     REQUIRE(tab.frame);
-    CHECK(tab.open_in_app);
+    CHECK(tab.displayed);
     CHECK(tab.instrument == "other");
     CHECK(tab.frame->run == before.frame->run);
     CHECK(tab.frame->workspace_generation == before.frame->workspace_generation);

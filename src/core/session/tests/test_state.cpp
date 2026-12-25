@@ -452,7 +452,8 @@ bind = { scene = "live:model" }
     StepHistory history;
     history.configure(sp);
     Recorder recorder;
-    InteractiveContext ic{sp, true, values, history, &recorder};
+    InstrumentHistory reader(history, {});
+    InteractiveContext ic{sp, true, values, reader, &recorder};
     const auto run = [&](const char* name, const json& args) {
         CommandInvocation inv;
         inv.name = name;

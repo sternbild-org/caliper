@@ -206,7 +206,7 @@ CommandOutput Session::Impl::instrument_open(const CommandContext& ctx) {
         return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
     const std::string id = str_arg(ctx.invocation.args, "id");
     caliper_load::Span span{"instrument.open", id};
-    LoadedBlueprint loaded = load_instrument(id, resolver());
+    LoadedBlueprint loaded = load_instrument(id, resolver(id));
     if (loaded.error) return CommandOutput::fail(loaded.error);
     const std::string fallback = loaded.manifest_name.empty() ? id : loaded.manifest_name;
     json result{{"id", id}, {"title", loaded.blueprint.instrument.title.value_or(fallback)}};
@@ -488,7 +488,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         }
     }
 
-    const ChainContext chain = chain_context();
+    const ShownValues values(*working, s);
+    const ChainContext chain = chain_context(working->open_history(), values);
     std::vector<PanelData> resolved_panels;
     resolved_panels.reserve(s.panels.size());
     blueprint::Blueprint s_draw = s;
@@ -499,8 +500,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
 
     if (!check_opts.gestures.empty()) {
         check_opts.raw_blueprint = &s;
-        std::shared_ptr<StepHistory> hist_clone = history.clone();
-        std::shared_ptr<ValueStore> val_clone = values.clone();
+        std::shared_ptr<StepHistory> hist_clone = history.clone(working->open_history().key());
+        std::shared_ptr<ValueStore> val_clone = checking_open ? working->values.clone() : std::make_unique<ValueStore>();
         if (!checking_open) {
             hist_clone->configure(s);
             val_clone->reset(s);
@@ -662,6 +663,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         }
         now_staged = doc && doc->staged;
     }
+    // A check has no journal entry, thus nothing else selects the state of the window for the blueprint it shows now.
+    if (revealed) reset_instruments();
     if (revealed && options.on_blueprint_revealed) {
         options.on_blueprint_revealed(reveal_origin);
     }
@@ -687,12 +690,48 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     });
 }
 
+// The live catalog has the IDs of the script. Another session can give a program another ID there, thus a
+// second ID must not go into a blueprint. An own one becomes the ID of the blueprint. The one of another
+// instrument is refused, because its program ends with that instrument.
+Error Session::Impl::use_own_program_ids(json& args) const {
+    blueprint::Blueprint open;
+    std::map<std::string, std::string> others;   // by ID in the script: the instrument
+    {
+        std::lock_guard<std::mutex> lock(script_programs_mutex);
+        for (const auto& [instrument, programs] : script_programs)
+            if (instrument == open_state_key) open.script_ids = programs.ids;
+            else for (const auto& [id, name] : programs.ids) others.emplace(name, instrument);
+    }
+    if (open.script_ids.empty() && others.empty()) return {};
+    Error error;
+    const std::function<void(json&)> visit = [&](json& value) {
+        if (value.is_structured())
+            for (json& item : value) visit(item);
+        if (!value.is_string()) return;
+        const std::string text = open.with_own_ids(value.get<std::string>());
+        for (const auto& [name, instrument] : others)
+            if (!error && text.find(name) != std::string::npos)
+                error = Error(caliper_codes::kProgramNotFound,
+                              "The program " + name + " of the script belongs to the instrument " + instrument +
+                                  ". Add the program to this blueprint, and use its ID here.", "args");
+        value = text;
+    };
+    visit(args);
+    return error;
+}
+
 // apply_blueprint_edit(), and for program.create and program.patch of an
 // instance of a piece the resolution of its pin against the library, the
 // workspace and the blueprint's inline pieces (piece_commands.h): the missing
 // or changed piece refuses the edit, a pin without a hash takes the
-// piece's, and `args` gets that hash so that the journal replays it.
+// piece's, and `args` gets that hash so that the journal replays it. `args` also
+// gets the program IDs of the blueprint in place of the IDs in the script.
 BlueprintEdit Session::Impl::edit_blueprint(const blueprint::Blueprint& s, const std::string& name, json& args) {
+    if (Error e = use_own_program_ids(args)) {
+        BlueprintEdit refused;
+        refused.error = std::move(e);
+        return refused;
+    }
     const blueprint::SourceResolver res = resolver();
     BlueprintEdit e = apply_blueprint_edit(checks, s, name, args, res);
     if (e.error || (name != "program.create" && name != "program.patch")) return e;
@@ -935,7 +974,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 owner.edit_document();
                 if (doc->blueprint.instrument.title == draft->blueprint.instrument.title)
                     doc->blueprint.instrument.title = title;
+                const std::string key = working_key(*doc);
                 doc->instrument_id = id;
+                owner.move_instrument_state(key, id);
                 doc->path = path;
                 doc->saved_text = text;
                 doc->saved_file_changed = false;
@@ -943,8 +984,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 if (!doc->staged) doc->display_working();
                 owner.refresh_previews();
             }
-            owner.history.retain_depths(std::move(depths));
-            if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
+            owner.saved_instruments_changed(std::move(depths));
         };
         return out;
     }, doc->id, overwrite);
@@ -1018,8 +1058,9 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(doc_mutex);
         const std::string instrument = str_arg(args, "instrument");
         if (doc && (instrument.empty() || doc->instrument_id == instrument)) {
-            in.values = &values;
-            in.history = &history;
+            in.values = &working->values;
+            // A named instrument is the saved one, which the window shows while a staged edit waits.
+            in.history = instrument.empty() ? &working->open_history() : &working->history;
         }
     }
     CursorState cursor = in.cursor();

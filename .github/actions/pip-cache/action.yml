@@ -42,7 +42,7 @@ runs:
     # its primary key even on a miss. An exact hit needs no second upload.
     - if: >-
         ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'push' || github.event_name == 'schedule') }}
+            github.event_name == 'push' }}
       uses: actions/cache/save@v6
       with:
         path: ${{ steps.pip.outputs.path }}

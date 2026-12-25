@@ -382,7 +382,7 @@ TEST_CASE("page.snapshot keeps one publication for all panels of an open or save
         const auto before = feed->generation("feed:sys.cpu.util");
         const auto result = page_snapshot_from_json(ok(*f.s, "page.snapshot", {{"instrument", "cpu"}}));
         REQUIRE_MESSAGE(result.ok(), result.why);
-        CHECK(result.snapshot.open_in_app == open);
+        CHECK(result.snapshot.displayed == open);
         REQUIRE(result.snapshot.frame);
         const auto& panels = result.snapshot.frame->panels;
         REQUIRE(panels.size() == 3);
@@ -892,18 +892,18 @@ bind = { activation = "activation" }
     live->put_tensor("live:eval.single.input", {1, 2}, {99, 99});
     publish(morph, 'b', 1, 2);
     const auto first = snapshot({{"instrument", "morph"}});
-    CHECK(first.open_in_app);
+    CHECK(first.displayed);
     check_reply(first, 'b', 1, 2);
 
     const auto saved = snapshot({{"instrument", "stroke_evidence"}});
-    CHECK_FALSE(saved.open_in_app);
+    CHECK_FALSE(saved.displayed);
     REQUIRE(saved.frame);
     REQUIRE(saved.frame->panels.size() == 2);
     for (const auto& panel : saved.frame->panels) CHECK(panel->slots.empty());
 
     ok(*s, "instrument.open", {{"id", "stroke_evidence"}});
     const auto cold = snapshot({{"known_blueprint", first.blueprint_version}, {"known_frame", first.frame_version}});
-    CHECK(cold.open_in_app);
+    CHECK(cold.displayed);
     CHECK(cold.instrument == "stroke_evidence");
     REQUIRE(cold.frame);
     REQUIRE(cold.frame->panels.size() == 2);
@@ -931,7 +931,7 @@ bind = { activation = "activation" }
     CHECK(replacement.frame_version != held.frame_version);
     check_reply(replacement, 'd', 5, 6);
     const auto other = snapshot({{"instrument", "morph"}});
-    CHECK_FALSE(other.open_in_app);
+    CHECK_FALSE(other.displayed);
     check_reply(other, 'b', 1, 2);
 }
 

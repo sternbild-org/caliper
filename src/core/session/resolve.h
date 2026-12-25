@@ -361,6 +361,11 @@ std::uint64_t panel_generation(const blueprint::Blueprint& blueprint, std::strin
 // store gives each reference its default.
 blueprint::Panel panel_with_values(const blueprint::Panel& panel, const ChainContext* chain);
 
+// Whether a slot or an entity of the panel reads the output of the program `id` of the script, or of
+// the operator `id` (operator.<source>.0), through a chain of sources.
+bool panel_reads_program(const blueprint::Blueprint& blueprint, const blueprint::Panel& panel, const std::string& id,
+                         const ChainContext* chain);
+
 // ---- Kept steps (history.h) -------------------------------------------------
 
 // The steps that the app keeps for `source` before the budget

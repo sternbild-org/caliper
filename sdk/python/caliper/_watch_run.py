@@ -1,11 +1,13 @@
 """The run side of caliper.watch(model, optimizer): the checkpoint, ``lr``, ``loss`` and ``model``.
 
 A step pre-hook of the optimizer is the checkpoint of the run. In order, it publishes the loss of
-the step as the series ``loss``, calls caliper.step() (pending parameter values apply, queued
-actions run, a pause waits there, before the weights change), writes the parameter ``lr`` into the
+the step as the series ``loss``, runs the checkpoint of caliper.step() (pending parameter values
+apply, queued actions run, a pause waits there, before the weights change), writes the parameter ``lr`` into the
 parameter groups, publishes the rate that the step uses as the series ``lr``, and publishes the
 scene ``model`` when a viewer watches it. A step post-hook puts the scheduler's rates back (see
-below) and publishes the loss of a closure that ran inside ``optimizer.step(closure)``.
+below), publishes the loss of a closure that ran inside ``optimizer.step(closure)`` and begins the
+next step. Thus ``loss`` and ``lr`` of one update have the same step, a held run has the step of its
+newest data, and an update that raises is not counted.
 
 AN ERROR in a hook never stops ``optimizer.step()``. Each part of the hooks except the checkpoint
 catches its errors, and the first one shows as a ``RuntimeWarning``. When a step raised before
@@ -21,10 +23,10 @@ of a learning rate scheduler, so the loss of a closure is the 0-d tensor that it
 ``backward()`` ran on.
 
 A MANAGED RUN (``caliper._managed``) ends at the checkpoint where its stop action ran: the
-pre-hook raises ``SystemExit(0)`` right after caliper.step(), before the weights change.
+pre-hook raises ``SystemExit(0)`` right after the checkpoint, before the weights change.
 
 THE PACE. With ``watch(..., pace=seconds)``, the pre-hook holds the checkpoint for that long right
-after caliper.step(), through ``Controls.hold``. The hold serves model evaluations, actions and
+after its requests, through ``Controls.hold``. The hold serves model evaluations, actions and
 parameter values as they arrive, as a pause does, so a script slowed for viewing answers a request
 within the hold instead of at the next step. A pause ends the hold, and so do the removal of the
 watch and the stop of a managed run.
@@ -221,14 +223,19 @@ class RunHooks:
         return self.scene.boxes(ENTITY, c, h, colors=_GREY if colors is None else colors,
                                 labels=self._labels, fill=True, rate=0)
 
-    def _scene_tick(self) -> None:
+    def _scene_colors(self) -> None:
+        """Before the checkpoint, thus a held run shows the colors of its own step."""
         if self.armed:                   # the forward pass of this step recorded the colors
             self.armed = False
             colors, dev = self._colors()
             self._publish(colors, dev)
             self.means = [None] * len(self.means)
+
+    def _arm_scene(self) -> None:
+        """After the checkpoint: whether the next forward pass records the colors."""
         now = time.perf_counter()
-        if now >= self._next and _programs.pass_next():   # the colors join a pass of the cadence
+        # The colors join a pass of the cadence, or the step that ends in a hold.
+        if (now >= self._next and _programs.pass_next()) or self.pkg._CTL.holds_next():
             self._next = now + self._interval
             self.armed = self.scene._watched()
 
@@ -296,9 +303,11 @@ class RunHooks:
             if self._saved is not None:  # a step that raised before the post-hook ran
                 self._restore()
             self._loss_tick()
+            if self.scene is not None:
+                self._scene_colors()
         except Exception as e:
             self._failed(e)
-        self.pkg.step()
+        self.pkg._before_step()
         m = self.managed
         if self.pace > 0.0:
             self.pkg._CTL.hold(self.pace, done=self._hold_done)
@@ -311,7 +320,7 @@ class RunHooks:
             if groups:
                 self.pkg.series(self._apply_lr(groups), "lr", rate=self.rate)
             if self.scene is not None:
-                self._scene_tick()
+                self._arm_scene()
         except Exception as e:
             self._failed(e)
 
@@ -322,6 +331,7 @@ class RunHooks:
             self._loss_tick()            # the loss of a closure that ran inside step()
         except Exception as e:
             self._failed(e)
+        self.pkg._CTL.begin_step()       # the update is done, and the data of it carries the next number
 
     def _hold_done(self) -> bool:
         """The pace hold ends early when the watch is removed or a managed run stops."""
