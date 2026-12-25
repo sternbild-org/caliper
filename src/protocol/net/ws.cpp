@@ -2,6 +2,7 @@
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_exchange.h"
 #include "protocol/net/ws_output.h"
 #include "protocol/net/ws_poll.h"
 #include "protocol/net/ws_frame.h"
@@ -152,85 +153,6 @@ bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err) {
 }
 
 // ---- one connection ---------------------------------------------------------------
-
-class WsExchange {
-public:
-    enum class Head { Partial, TooLarge, Complete };
-
-    const HttpRequest& request() const { return req_; }
-    int status() const { return http_status_; }
-
-    std::string start(const WsUrl& url, const std::string& origin, const ws_handshake::Headers& extra) {
-        key_ = ws_handshake::client_key();
-        return ws_handshake::upgrade_request(url, origin, extra, key_);
-    }
-
-    Head append_head(const uint8_t* p, size_t n, const Options& opt, std::string& head) {
-        const size_t before = head_.size();
-        head_.append((const char*)p, n);
-        const size_t from = before >= 3 ? before - 3 : 0;
-        const size_t end = head_.find("\r\n\r\n", from);
-        if (end == std::string::npos)
-            return head_.size() > opt.max_header_bytes ? Head::TooLarge : Head::Partial;
-        if (end + 4 > opt.max_header_bytes) return Head::TooLarge;
-        head = head_.substr(0, end);
-        leftover_.assign(head_.begin() + (std::ptrdiff_t)(end + 4), head_.end());
-        head_.clear();
-        head_.shrink_to_fit();
-        return Head::Complete;
-    }
-
-    Bytes take_excess() {
-        Bytes bytes;
-        bytes.swap(leftover_);
-        return bytes;
-    }
-
-    void bad_request() { req_.method = "GET"; }
-
-    bool read_request(const std::string& head, const Options& opt) {
-        HttpRequest r;
-        if (!ws_handshake::parse_request(head, r)) return false;
-        req_ = r;
-        if (const size_t n = ws_handshake::body_size(req_, opt)) {
-            body_need_ = n;
-            body_.clear();
-            body_.reserve(body_need_);
-        }
-        return true;
-    }
-
-    bool needs_body() const { return body_.size() < body_need_; }
-
-    size_t append_body(const uint8_t* p, size_t n) {
-        const size_t take = std::min(n, body_need_ - body_.size());
-        body_.append((const char*)p, take);
-        return take;
-    }
-
-    HttpRequest take_request() {
-        HttpRequest request = req_;
-        request.body = std::move(body_);
-        body_.clear();
-        body_.shrink_to_fit();
-        return request;
-    }
-
-    std::string check_response(const std::string& head) {
-        const auto result = ws_handshake::check_response(head, key_);
-        if (!result.error.empty()) http_status_ = result.refusal_status;
-        return result.error;
-    }
-
-private:
-    std::string head_;
-    Bytes leftover_;
-    HttpRequest req_;           // without the body, which goes to the event
-    std::string body_;          // ReadBody: the body so far
-    size_t body_need_ = 0;      // ReadBody: its Content-Length
-    std::string key_;
-    int http_status_ = 0;
-};
 
 class Conn {
 public:
