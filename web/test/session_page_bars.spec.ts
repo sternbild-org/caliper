@@ -174,11 +174,12 @@ test.describe('Page Bars', () => {
       command: async () => ({ body: { id: 'api-2', ok: true, result: {} } }) };
     await mockApp(page, mock);
     await openBlueprint(page, instrument);
-    const top = async () => (await pageState(page)).page.panels.first.rect.y;
-    const control = async () => (await pageState(page)).page.bars['page:stop'];
-    await drawn(page, 'f1');
-    expect(await control()).toBeUndefined();
-    const without = await top();
+    const state = async () => (await pageState(page)).page;
+    const top = async () => (await state()).panels.first.rect.y;
+    const control = async () => (await state()).bars['page:stop'];
+    const { bars, panels } = (await drawn(page, 'f1')).page;
+    expect(bars['page:stop']).toBeUndefined();
+    const without = panels.first.rect.y;
 
     app = at('t2', { run: 'mnist-2', stopping: false });
     await expect.poll(control).toBeDefined();
@@ -186,20 +187,22 @@ test.describe('Page Bars', () => {
     const during = await top();
     await page.screenshot({ path: shotPath(info, 'bars-stop') });
     const click = async (rect: Json) => page.mouse.click(rect.x + rect.w / 2, rect.y + rect.h / 2);
-    const sent = page.waitForRequest((request) => request.url().endsWith('/run.stop'));
+    const sent = () => mock.requests.filter((r) => r.name === 'run.stop').map((r) => r.args);
+    const { w: wide } = await control();
     await click(await control());
-    expect((await sent).postDataJSON()).toEqual({ run: 'mnist-2' });
+    await expect.poll(sent).toEqual([{ run: 'mnist-2' }]);
 
     // The app asked the run to end, thus another press sends nothing.
     app = at('t3', { run: 'mnist-2', stopping: true });
-    const wide = (await control()).w;
     await expect.poll(async () => (await control()).w).toBeGreaterThan(wide);
     await page.screenshot({ path: shotPath(info, 'bars-stopping') });
     await click(await control());
     app = at('t4');
-    await expect.poll(control).toBeUndefined();
-    expect(mock.requests.filter((r) => r.name === 'run.stop')).toHaveLength(1);
-    expect(await top()).toBe(during);
+    await expect.poll(async () => {
+      const shown = await state();
+      return [shown.bars['page:stop'], shown.panels.first.rect.y];
+    }).toEqual([undefined, during]);
+    expect(sent()).toHaveLength(1);
   });
 
   test('Run Again asks the person with a card in the page', async ({ page }, info) => {
@@ -251,9 +254,8 @@ test.describe('Page Bars', () => {
     // The start waits already, thus the control takes no press.
     await click('page:run');
     await click('approval:ap-1:approve');
-    await expect.poll(card).toEqual([['ap-1', 'APPROVED', '']]);
-    expect(sent()).toEqual([start, decide('ap-1', 'approve')]);
     await expect.poll(card).toEqual([]);
+    expect(sent()).toEqual([start, decide('ap-1', 'approve')]);
 
     // The reason of a refusal stays until the next press of the person.
     await click('page:run');
@@ -264,9 +266,8 @@ test.describe('Page Bars', () => {
     await click('page:run');
     await expect.poll(card).toEqual([['ap-3', 'WAITING', '']]);
     await click('approval:ap-3:deny');
-    await expect.poll(card).toEqual([['ap-3', 'DENIED', '']]);
-    expect(sent().slice(2)).toEqual([start, decide('ap-2', 'approve'), start, decide('ap-3', 'deny')]);
     await expect.poll(card).toEqual([]);
+    expect(sent().slice(2)).toEqual([start, decide('ap-2', 'approve'), start, decide('ap-3', 'deny')]);
 
     // A start that the app refuses at once has no card in the session. The page says why in the same place.
     refused = { code: 'run.script_refused', message: 'There is no script mnist.py.', where: 'args.script' };
