@@ -70,6 +70,7 @@
 #include "app/builder/builder_port.h"
 #include "app/builder/builder_sources.h"
 #include "app/builder/builder_plan.h"
+#include "app/builder/builder_gesture.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -329,7 +330,7 @@ public:
     // group and one merge key, so the gesture is one undo step.
     void begin_gesture(const std::string& what);
     void end_gesture();
-    bool in_gesture() const { return !gesture_group_.empty(); }
+    bool in_gesture() const { return gesture_.active(); }
 
     // ---- the blueprint text
     bool editing() const { return editing_; }
@@ -461,7 +462,6 @@ private:
     void rebuild_rows();
     void invalidate_caches();
     std::string next_group();
-    std::string merge_key(const std::string& what) const;
     // The blueprint source a row binds as (existing or to add) and its shape.
     struct Resolved {
         std::string id;                                   // the blueprint source id
@@ -515,9 +515,7 @@ private:
     std::string synced_focus_;   // the page's focus as draw() last left it
     std::map<std::string, std::string> pending_ids_;   // a catalog row's id before it is added
 
-    std::string gesture_group_, gesture_what_;
-    int groups_ = 0;
-    std::string prefix_;
+    BuilderGesture gesture_;
 
     bool editing_ = false;
     int text_follow_ = -1;   // text_follow_line()

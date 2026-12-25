@@ -83,20 +83,11 @@ bool BuilderPane::graph_mode() const { return node_editor_enabled() && graph_mod
 
 // set_graph_mode() is in builder_pane_draw.cpp, where BuilderPane::Draw is complete.
 
-std::string BuilderPane::next_group() { return prefix_ + "-" + std::to_string(++groups_); }
+std::string BuilderPane::next_group() { return gesture_.next_group(); }
 
-std::string BuilderPane::merge_key(const std::string& what) const { return prefix_ + "." + what; }
+void BuilderPane::begin_gesture(const std::string& what) { gesture_.begin(what); }
 
-void BuilderPane::begin_gesture(const std::string& what) {
-    if (gesture_what_ == what && !gesture_group_.empty()) return;
-    gesture_group_ = next_group();
-    gesture_what_ = what;
-}
-
-void BuilderPane::end_gesture() {
-    gesture_group_.clear();
-    gesture_what_.clear();
-}
+void BuilderPane::end_gesture() { gesture_.end(); }
 
 void BuilderPane::invalidate_caches() {
     primitive_plans_.clear();
@@ -316,8 +307,8 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
         error_ = {};
         return true;   // nothing to change
     }
-    const std::string group = in_gesture() ? gesture_group_ : next_group();
-    const std::string key = in_gesture() && !merge.empty() ? merge_key(gesture_what_ + "." + merge) : std::string();
+    const std::string group = gesture_.group();
+    const std::string key = gesture_.merge_key(merge);
     if (std::any_of(inputs_.begin(), inputs_.end(), [](const auto& input) { return input.changes_document; }))
         return refuse(Error(caliper_codes::kCommandBusy, "The previous edit still awaits a reply."));
     for (auto& edit : plan.commands) {

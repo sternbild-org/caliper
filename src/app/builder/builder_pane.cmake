@@ -36,6 +36,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_option_value.cpp
     ${_pane_dir}/builder_controls.cpp
     ${_pane_dir}/builder_fields.cpp
+    ${_pane_dir}/builder_gesture.cpp
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
     ${_pane_dir}/builder_graph.cpp
@@ -87,6 +88,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_option_value.cpp
         ${_pane_dir}/tests/test_builder_controls.cpp
         ${_pane_dir}/tests/test_builder_fields.cpp
+        ${_pane_dir}/tests/test_builder_gesture.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)

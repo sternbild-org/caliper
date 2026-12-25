@@ -30,7 +30,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <random>
 
 namespace caliper_host {
 
@@ -86,14 +85,7 @@ struct BuilderPane::Draw {
 };
 
 BuilderPane::BuilderPane(std::unique_ptr<BuilderPort> port, Options options)
-    : port_(std::move(port)), options_(std::move(options)) {
-    prefix_ = options_.group_prefix;
-    if (prefix_.empty()) {
-        std::random_device rd;
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "builder-%08x", (unsigned)rd());
-        prefix_ = buf;
-    }
+    : port_(std::move(port)), options_(std::move(options)), gesture_(options_.group_prefix) {
     update();
 }
 

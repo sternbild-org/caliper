@@ -83,6 +83,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_fields.cpp` keeps the text of the active field and reports edits to the pane.
 
+`builder_gesture.cpp` assigns one undo group to each gesture and a merge key to each value within the gesture.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
