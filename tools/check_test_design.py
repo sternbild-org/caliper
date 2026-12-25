@@ -152,6 +152,9 @@ def python_sleeps(files):
                 yield name, hit["message"]
 
 
+SKIP_MESSAGE = "successful exit after a skip message"
+
+
 def number(node):
     return isinstance(node, ast.Constant) and type(node.value) in (int, float)
 
@@ -179,7 +182,7 @@ def python_skips(node):
             call = body[index - 1].value
             if isinstance(call, ast.Call) and ast.unparse(call.func) == "print":
                 if any(re.search(r"\bskip(?:ped)?\b", ast.unparse(arg), re.I) for arg in call.args):
-                    yield "skip", "successful exit after a skip message"
+                    yield "skip", SKIP_MESSAGE
 
 
 def python_cases(name, source):
@@ -247,7 +250,7 @@ def python_cases(name, source):
 # GPU Tests in Testing documents this failure mode. The doctest runner
 # treats a bare return after a message as a successful test.
 BARE_SKIP = re.compile(
-    r'\b(?:(?:MESSAGE|printf|fprintf)\s*\(|(?:cout|cerr)\s*<<)[^;]*?"([^"\n]*(?:skipped|skip:|no GPU|no Metal device)[^"\n]*)"'
+    r'\b(?:(?:MESSAGE|printf|fprintf)\s*\(|(?:cout|cerr)\s*<<)[^;]*?"[^"\n]*(?:skipped|skip:|no GPU|no Metal device)[^"\n]*"'
     r"[^;]*;\s*return\s*(?:0|EXIT_SUCCESS)?\s*;",
     re.I,
 )
@@ -257,7 +260,6 @@ SLEEP = re.compile(r"\b(sleep_for|sleep_until|sleep|usleep|nanosleep|Sleep)\s*\(
 DURATION = r"(?:(?:std::)?chrono::)?(?:(?:nano|micro|milli)?seconds|minutes|hours)\s*[{(]\s*[\d.']+\s*[})]|[\d.']+(?:ns|us|ms|s|min|h)\b"
 DURATION_RE = re.compile(DURATION)
 WAIT_CALL = re.compile(r"\b(wait_for|wait_until|try_\w+_for)\s*\(")
-SCALED_WAIT_CALL = re.compile(r"\bscaled_wait\s*\(")
 DEADLINE = re.compile(r"\bnow\s*\(\s*\)\s*\+\s*(" + DURATION + r")")
 
 # A C++ script can span adjacent literals or use a raw string delimiter.
@@ -444,20 +446,17 @@ def native_cases(source):
             yield "driver", driver
         yield from pointer_steps(literal)
         yield from driver_wait_steps(literal)
-    for message in BARE_SKIP.findall(source):
-        yield "skip", message.strip()
+    # The text of the message is not part of the form, thus a new wording is no new case.
+    for _ in BARE_SKIP.finditer(source):
+        yield "skip", SKIP_MESSAGE
     code = CHAR_LITERAL.sub("' '", CPP_STRING.sub(" ", source))
     for identifier, driver in CPP_DRIVERS.items():
         for _ in re.finditer(rf"\b{identifier}\b", code):
             yield "driver", driver
     for _ in re.finditer(r"(?:\.|->)sleep_ms\s*\(", code):
         yield "time", "sleep_ms"
-    for match in SCALED_WAIT_CALL.finditer(code):
-        close_paren = balanced_end(code, match.end() - 1, "(", ")")
-        if close_paren is None or is_cpp_func_header(code, match.start(), close_paren):
-            continue
-        arg = " ".join(code[match.end() : close_paren].split())
-        yield "time", f"scaled_wait({arg})"
+    for _ in re.finditer(r"\bscaled_wait\s*\(", code):
+        yield "time", "scaled_wait"
     for timeout in re.findall(r"\bpoll\s*\([^,;]+,[^,;]+,\s*([1-9]\d*)\s*\)", code):
         yield "time", f"poll({timeout})"
     for call in SLEEP.findall(code):
@@ -468,16 +467,10 @@ def native_cases(source):
             continue
         call = match.group(1)
         args = split_top_level(code[match.end() : close_paren], ",")
-        timed = False
         for arg in args:
             duration = DURATION_RE.search(arg)
             if duration:
                 yield "time", call + " " + "".join(duration.group(0).split())
-                timed = True
-                break
-            if SCALED_WAIT_CALL.search(arg):
-                yield "time", f"{call} scaled_wait"
-                timed = True
                 break
     for duration in DEADLINE.findall(code):
         yield "time", "deadline " + "".join(duration.split())

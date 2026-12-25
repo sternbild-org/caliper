@@ -124,11 +124,8 @@ void f() {
 """
         found = list(scan.native_cases(source))
         self.assertIn(("time", "sleep_for"), found)
-        self.assertIn(("time", "scaled_wait(limit)"), found)
-        self.assertIn(("time", "scaled_wait(ms)"), found)
+        self.assertEqual(found.count(("time", "scaled_wait")), 3)
         self.assertIn(("time", "wait_until std::chrono::seconds(15)"), found)
-        self.assertIn(("time", "wait_for scaled_wait"), found)
-        self.assertNotIn(("time", "scaled_wait(T bound)"), found)
 
     def test_playwright_config_requires_literal_zero(self):
         zero_cfg = "export const browserConfig = { timeout: 0, expect: { timeout: 0 }, retries: 0 };\n"
@@ -163,8 +160,10 @@ def run():
 """
         cpp_src = 'void f() { MESSAGE("test skipped: no GPU"); return; }'
         cases = scan.count([("tests/commands/test_s.py", py_src), ("tests/commands/test_s.cpp", cpp_src)])
-        self.assertEqual(cases["skip"]["successful exit after a skip message"]["tests/commands/test_s.py"], 1)
-        self.assertEqual(cases["skip"]["test skipped: no GPU"]["tests/commands/test_s.cpp"], 1)
+        self.assertEqual(
+            cases["skip"],
+            {scan.SKIP_MESSAGE: {"tests/commands/test_s.py": 1, "tests/commands/test_s.cpp": 1}},
+        )
 
     def test_page_spec_raw_reads_and_deduplication(self):
         spec = """
