@@ -87,6 +87,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_items.cpp` records the item rectangles for the page bar, pane and graph. Each draw pass clears its own items.
 
+`builder_selection.cpp` tracks the selected row, column and focus. It maps proposed names to blueprint sources after an edit.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
