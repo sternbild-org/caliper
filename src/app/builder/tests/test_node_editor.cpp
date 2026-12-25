@@ -6,6 +6,7 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/builder_port.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
 #include "app/builder/node_editor_layout.h"

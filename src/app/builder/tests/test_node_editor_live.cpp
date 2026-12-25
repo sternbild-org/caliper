@@ -4,6 +4,7 @@
 // session rewiring on an open copy of class_separation.blueprint.toml.
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_live.h"
 #include "app/builder/node_editor_model.h"

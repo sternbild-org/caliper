@@ -30,6 +30,7 @@ endif()
 
 add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_port.cpp
+    ${_pane_dir}/session_builder_port.cpp
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
     ${_pane_dir}/builder_graph.cpp
@@ -75,6 +76,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_builder_pane_tests
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_builder_port.cpp
+        ${_pane_dir}/tests/test_session_builder_port.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)

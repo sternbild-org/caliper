@@ -8,6 +8,7 @@
 // undo, redo and save; a busy session; renames.
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/inline_chat_surface.h"
 

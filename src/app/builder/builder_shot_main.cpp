@@ -37,6 +37,7 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/builder_port.h"
+#include "app/builder/session_builder_port.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/blueprint_shot_frame.h"

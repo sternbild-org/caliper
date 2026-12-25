@@ -105,38 +105,6 @@ struct NodeAddRequest;
 struct NodeEditPlan;
 struct NodeEditorState;
 
-// ---- what the pane needs of the app -----------------------------------------------------
-
-// The pane submits each command to the session queue. The caller can supply a readiness check and a version.
-class SessionBuilderPort : public BuilderPort {
-public:
-    SessionBuilderPort(caliper_builder::Session& session, std::function<bool()> busy = {},
-                       std::function<uint64_t()> version = {});
-    bool ready() const override;
-    std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
-    std::future<caliper_builder::CommandResult> submit_edits(
-        std::vector<caliper_builder::CommandInvocation> edits) override;
-    bool history_job_open() const override;
-    std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
-    caliper_builder::blueprint::SourceResolver resolver() const override;
-    std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const override;
-    uint64_t version() const override;
-    bool can_undo() const override;
-    bool can_redo() const override;
-    std::vector<std::string> dim_names(const std::string& catalog_id) const override;
-    NodeEditorLiveSnapshot live_snapshot() const override;
-    // Where dim_names() reads the names: the app's live views
-    // (AppProviders::dim_names()); none without it.
-    void set_dim_names(std::function<std::vector<std::string>(const std::string&)> names) { names_ = std::move(names); }
-    caliper_builder::Session& session() { return session_; }
-
-private:
-    caliper_builder::Session& session_;
-    std::function<bool()> busy_;
-    std::function<uint64_t()> version_;
-    std::function<std::vector<std::string>(const std::string&)> names_;
-};
-
 // ---- what the pane shows ----------------------------------------------------------------
 
 // One row of the Sources palette: a catalog source, a source of the open

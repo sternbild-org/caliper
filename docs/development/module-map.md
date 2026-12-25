@@ -71,6 +71,7 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 ### Builder Pane
 
 In `src/app/builder/`, `builder_port.h` defines how the pane reads the document and submits commands.
+`session_builder_port.cpp` reads the session frame and passes edits to the queue.
 
 ### Node Editor Module
 
