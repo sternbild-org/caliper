@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Ask the stock MNIST run of the packaged app for scores replies while it runs, pauses and finishes.
+"""Ask the stock MNIST run of the packaged app for scores replies at held steps, between them and at its end.
 
 The packaged app starts hidden, with no CALIPER_RUN_PYTHON and no PYTHONPATH, and the stock demo starts as
 the installed app starts it. The test builds no wheel: it takes a staged Caliper.app with its wheel
 (`--staged`), or a prebuilt wheel (`--wheel`) that it stages beside the build's Caliper.app, and it fails
 without one. Each request asks for `reply: "scores"` with an occlusion batch of 530 rows or
 an affine batch of 776 rows. The reply must be the view `eval.reply` of shape `[rows, 12]`, with the tag in
-column 0 and the step of the reply metadata in column 1, and two live replies must answer different steps.
-No scores request may change the activation `eval.conv1.act` that a full evaluation published.
-While the run trains, two requesters with the keys `scan` and `landscape` ask together in each round; each must
-receive its own reply, with its own tag, in its own view `eval.reply.<key>`.
+column 0 and the step of the reply metadata in column 1. The stock run does not wait for this driver, thus the
+driver pauses it and lets it train a counted number of steps between two checks. The replies at two held steps
+must have the scores of different weights. No scores request may change the activation `eval.conv1.act` that a
+full evaluation published. Two requesters with the keys `scan` and `landscape` ask together in each round, while
+the run has steps to train; each must receive its own reply, with its own tag, in its own view
+`eval.reply.<key>`. `test_a_training_loop_answers_a_scores_request_before_its_next_update` of Caliper Py proves
+the reply of a run that trains.
 """
 from __future__ import annotations
 
@@ -17,15 +20,13 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
-import time
 
 import numpy as np
 
-from agent_instrument import ROOT, Fail, Mcp, Session, build_parser
-from platforms.desktop import NoGpu, check_gpu, check_renderer
-from process_end import end_processes
+from agent_instrument import ROOT, Fail, Session, build_parser
+from finished_stock import stock_session
+from platforms.desktop import NoGpu, check_gpu
 
 MEAN, STD = 0.1307, 0.3081
 EMPTY = (0.0 - MEAN) / STD                       # an empty pixel in model input space
@@ -34,6 +35,7 @@ AFFINE = {"affine": {"dx": [-3, -1.5, 0, 1.5, 3], "dy": [-3, -1.5, 0, 1.5, 3],
                      "angles": [-30 + 2 * i for i in range(31)], "fill": EMPTY}}  # 1 + 5 * 5 * 31 rows
 ROWS = {"occlude": 530, "affine": 776}
 KEYS = {"scan": "occlude", "landscape": "affine"}   # two requesters of one instrument, by key
+TRAINED_STEPS = 10   # the steps that the run trains between two checks
 
 
 def digit(transposed: bool = False) -> list[float]:
@@ -67,27 +69,14 @@ def staged_app(args, work: Path) -> tuple[Path, Path]:
     raise Fail("the scores reply acceptance needs --staged <staged Caliper.app> or --wheel <prebuilt caliper wheel>")
 
 
-def soon(what: str, pred, limit: float = 90.0):
-    """Poll ``pred`` every 50 ms, so that the live checks finish while the unpaced stock run trains."""
-    end = time.monotonic() + limit
-    while True:
-        value = pred()
-        if value is not None and value is not False:
-            return value
-        if time.monotonic() > end:
-            raise Fail(f"{what}: timed out after {limit:.0f} s")
-        time.sleep(0.05)
-
-
-def evaluate(s: Session, args: dict, limit: float = 90) -> dict:
-    reply = s.call("run_eval", args)
-
+def eval_result(s: Session, what: str, reply: dict) -> dict:
+    """The result of a run.eval request, which a later read with its ID gives."""
     def done():
         nonlocal reply
         if reply.get("pending"):
             reply = s.call("run_eval", {"request_id": reply["request_id"]})
         return reply.get("result")
-    return soon("run.eval reply", done, limit)
+    return s.until(what, done)
 
 
 def conv1_values(s: Session):
@@ -130,58 +119,61 @@ def check_metadata(what: str, kind: str, tag: int, view: str, result: dict) -> i
 def published_box(s: Session, what: str, view: str, rows: int, tag: int, step: int, result: dict, keep=None):
     """The first and last 64 rows of the reply view once the app holds the snapshot of `tag` and `step`, after
     a check that columns 2 to 11 are log-probabilities. `keep` runs before each read."""
-    observed = {}
+    seen = {"result": result}
 
     def published():
         if keep is not None:
             keep()
         entry = s.call("catalog_describe", {"id": f"live:{view}"}, allow_error=True)
         if entry.get("isError") or entry["entry"].get("shape") != [rows, 12]:
-            observed["entry"] = entry
+            seen["entry"] = entry
             return None
         boxes = []
         for start in (0, rows - 64):
             sample = s.call("catalog_sample", {"id": f"live:{view}", "start": [start, 0], "count": [64, 12]})
             boxes.append(np.asarray(sample["slice"]["values"], dtype=np.float64).reshape(64, 12))
         box = np.concatenate(boxes)
-        observed["head"] = box[:2].tolist()
+        seen["head"] = box[:2].tolist()
         if not (np.all(box[:, 0] == tag) and np.all(box[:, 1] == step)):
             return None
-        return box
+        return box,
 
-    try:
-        box = soon(f"{what} {view} snapshot of tag {tag}", published, 90)
-    except Fail as error:
-        raise Fail(f"{error}; result={result}; observed={json.dumps(observed)[:1200]}") from error
+    # The wait reads the truth of the value, which an array does not have.
+    box, = s.until(f"{what} {view} snapshot of tag {tag}", published, seen=seen)
     total = np.log(np.exp(box[:, 2:]).sum(axis=1))
     if not np.allclose(total, 0.0, atol=1e-4):
         raise Fail(f"{what} columns 2 to 11 are not log-probabilities: {total[:4]}")
     return box
 
 
-def check_reply(s: Session, state: str, kind: str, tag: int, conv1_before) -> dict:
+def check_reply(s: Session, kind: str, tag: int, held: int, conv1_before) -> tuple[dict, np.ndarray]:
+    """One scores reply of the run that holds the step `held`, and the scores in its view."""
     rows = ROWS[kind]
-    result = evaluate(s, scores_args(kind, tag))
-    step = check_metadata(f"{state} {kind}", kind, tag, "eval.reply", result)
+    what = f"step {held} {kind}"
+    result = eval_result(s, f"{what} reply", s.call("run_eval", scores_args(kind, tag)))
+    step = check_metadata(what, kind, tag, "eval.reply", result)
+    if step != held:
+        raise Fail(f"{what} reply answers step {step}")
     # conv1_values keeps the app's copy of eval.conv1.act current.
-    published_box(s, f"{state} {kind}", "eval.reply", rows, tag, step, result, keep=lambda: conv1_values(s))
+    box = published_box(s, what, "eval.reply", rows, tag, step, result, keep=lambda: conv1_values(s))
     # Every publication of a request reaches the app before its reply, and the reply came before this
     # snapshot; the reads above kept the copy current, so one read here shows any new activation.
     after = conv1_values(s)
     if after != conv1_before:
-        raise Fail(f"{state} {kind} scores request changed eval.conv1.act: "
+        raise Fail(f"{what} scores request changed eval.conv1.act: "
                    f"{json.dumps(conv1_before)[:200]} -> {json.dumps(after)[:200]}")
-    return {"state": state, "kind": kind, "tag": tag, "step": step, "rows": rows,
-            "prediction": result["prediction"]}
+    return {"kind": kind, "tag": tag, "step": step, "rows": rows, "prediction": result["prediction"]}, box[:, 2:]
 
 
 def check_keys(s: Session, rid: str, rounds: int = 3) -> list[dict]:
-    """Two requesters of one instrument, the keys scan and landscape, each send a request in every round while the
-    run trains, and only then wait. Each request must get its own reply: its own tag in its own view
-    eval.reply.<key>, at a step no earlier than the step before the round, so that no reply is lost to the other key."""
+    """Two requesters of one instrument, the keys scan and landscape, each send a request in every round after the
+    held run got its next steps, and only then wait. Each request must get its own reply: its own tag in its own
+    view eval.reply.<key>, at one of the steps of the round, so that no reply is lost to the other key."""
     out = []
     for round_ in range(rounds):
         before = s.run_step(rid)
+        last = before + TRAINED_STEPS
+        s.call("run_pause", {"op": "step", "count": TRAINED_STEPS, "run": rid})
         sent = {}
         for i, (key, kind) in enumerate(KEYS.items()):
             tag = 100 + 10 * round_ + i
@@ -189,20 +181,16 @@ def check_keys(s: Session, rid: str, rounds: int = 3) -> list[dict]:
         steps = {}
         for key, (kind, tag, reply) in sent.items():
             what = f"keyed round {round_} {key}"
-
-            def done(reply=reply):
-                if reply.get("pending"):
-                    reply = s.call("run_eval", {"request_id": reply["request_id"]})
-                return reply.get("result")
-
-            result = soon(f"{what} reply", done, 90)
+            result = eval_result(s, f"{what} reply", reply)
             view = f"eval.reply.{key}"
             step = check_metadata(what, kind, tag, view, result)
-            if step < before:
-                raise Fail(f"{what} reply answers step {step}, before the round began at step {before}")
+            if not before <= step <= last:
+                raise Fail(f"{what} reply answers step {step}, and the round has the steps {before} to {last}")
             published_box(s, what, view, ROWS[kind], tag, step, result)
             steps[key] = step
-        out.append({"round": round_, "before": before, "steps": steps})
+        s.until(f"the end of keyed round {round_}",
+                lambda: s.run_step(rid) == last and s.runs()[rid]["state"] == "paused", trains=True)
+        out.append({"round": round_, "before": before, "last": last, "steps": steps})
     return out
 
 
@@ -213,108 +201,41 @@ def main(args) -> dict:
     work.mkdir(parents=True)
     captures = Path(args.capture_dir).resolve()
     captures.mkdir(parents=True, exist_ok=True)
-    approvals = work / "approvals.txt"
-    approvals.touch()
-    ui = "; ".join([
-        "patience event", "setup until offered", "setup skip cli", "setup install python", "setup until done",
-        "setup install feature examples", "setup until done", "setup dismiss",
-        "press section:demos", "press demo:mnist", "press demo-launch:mnist",
-        "page blueprint", "tab class_separation", f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
-    ])
-    env = dict(os.environ, CALIPER_AGENT_OFFLINE="1", CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1",
-               CALIPER_TEST_RUN="1", CALIPER_DATA_DIR=str(work / "data"),
-               CALIPER_USER_INSTRUMENTS_DIR=str(work / "user"), CALIPER_WINDOW_SIZE="1440x900",
-               CALIPER_MNIST_DATA_DIR=str(Path(args.data_dir).expanduser()),
-               CALIPER_TEST_APPROVALS=str(approvals), CALIPER_TEST_BLUEPRINT_UI=ui)
-    env.pop("CALIPER_RUN_PYTHON", None)
-    env.pop("PYTHONPATH", None)
-    app_log = work / "app.log"
-    app_fh = app_log.open("w")
-    transcript = (work / "transcript.jsonl").open("w")
-    app_path, mcp_path = staged_app(args, work)
-    # An offline run places uv's own CPython 3.12 in the app's runtime Python folder before the first-launch
-    # setup, which then finds it instead of downloading it. The report records which way the setup went.
-    runtime_python = ("placed before setup (offline run)" if (work / "data" / "python").is_dir()
-                      else "installed by the first-launch setup")
-    print(f"runtime Python: {runtime_python}", flush=True)
-    app = mcp = None
+    args.app, args.mcp = staged_app(args, work)
     replies = []
-    try:
-        app = subprocess.Popen([str(app_path), "--hidden", "--api", "--api-port", "0"], env=env,
-                               stdout=app_fh, stderr=subprocess.STDOUT)
-        api = work / "data/api.json"
-        end = time.monotonic() + 90
-        while not api.exists():
-            if app.poll() is not None or time.monotonic() > end:
-                raise Fail(f"stock app did not start: {app_log.read_text()[-1200:]}")
-            time.sleep(.05)
-        check_renderer(app_log.read_text(errors="replace"), Fail)
-        # The app starts the demo's run itself at the launch, which also switches the workspace. Connect after that, or
-        # the first poll meets the switch and fails with command.shutdown: wait for the run's folder, as the old
-        # script waited for the approval of the card.
-        end = time.monotonic() + 90
-        runs_dir = work / "data/demos/mnist/workspace/runs"
-        while not (runs_dir.is_dir() and any(runs_dir.iterdir())) and time.monotonic() < end:
-            time.sleep(.05)
-        mcp = Mcp([str(mcp_path), "--api-file", str(api)], env)
-        mcp.request("server/discover", {})
-        s = Session(mcp, approvals, captures, transcript)
-        run = s.until("stock run started", lambda: next((r for r in s.runs().values() if r.get("attached")), None), 90)
+    with stock_session(args, work, captures) as (s, run, _):
         rid = run["id"]
-        s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, 45)
+        s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, trains=True)
 
-        # Live: two replies answer two different steps of the running model.
+        # The replies at two held steps follow the weights: the same input has other scores after more training.
         conv1 = conv1_values(s)
-        replies.append(check_reply(s, "live", "occlude", 1, conv1))
-        replies.append(check_reply(s, "live", "affine", 2, conv1))
-        if s.runs()[rid]["state"] != "running":
-            raise Fail(f"stock run left the running state during the live replies: {s.runs()[rid]}")
-        if replies[1]["step"] <= replies[0]["step"]:
-            raise Fail(f"two live replies answer the same step: {replies}")
+        first, scores = check_reply(s, "occlude", 1, s.hold(rid), conv1)
+        later, later_scores = check_reply(s, "occlude", 2, s.step_n(rid, TRAINED_STEPS), conv1)
+        if np.array_equal(scores, later_scores):
+            raise Fail(f"the scores of the steps {first['step']} and {later['step']} are equal")
+        replies += [first, later]
         keyed = check_keys(s, rid)
-        if s.runs()[rid]["state"] != "running":
-            raise Fail(f"stock run left the running state during the keyed replies: {s.runs()[rid]}")
 
-        # Paused: a full evaluation publishes eval.conv1.act, and scores requests leave it alone.
-        s.call("run_pause", {"op": "pause", "run": rid})
-        s.until("stock pause", lambda: s.runs()[rid]["state"] == "paused", 45)
+        # A full evaluation publishes eval.conv1.act, and scores requests leave it alone.
         paused_step = s.run_step(rid)
-        full = evaluate(s, {"shape": [1, 1, 28, 28], "values": digit(transposed=True)})
+        full = eval_result(s, "full evaluation reply", s.call("run_eval", {
+            "shape": [1, 1, 28, 28], "values": digit(transposed=True)}))
         if "eval.conv1.act" not in full.get("sources", []):
             raise Fail(f"full evaluation did not publish eval.conv1.act: {full}")
-        conv1 = soon("eval.conv1.act values of the full evaluation", lambda: conv1_values(s), 45)
+        conv1 = s.until("eval.conv1.act values of the full evaluation", lambda: conv1_values(s))
         for tag, kind in ((3, "occlude"), (4, "affine")):
-            replies.append(check_reply(s, "paused", kind, tag, conv1))
-            if replies[-1]["step"] != paused_step:
-                raise Fail(f"paused reply answers step {replies[-1]['step']}, not {paused_step}")
+            replies.append(check_reply(s, kind, tag, paused_step, conv1)[0])
 
         # Finished: the run keeps its final weights and serves scores at the last step.
         s.call("run_pause", {"op": "resume", "run": rid})
-        finished = s.until("stock finished state", lambda: (lambda r: r if r["state"] in (
-            "finished", "exited", "failed") else None)(s.runs()[rid]), 240)
-        if finished["state"] != "finished":
-            raise Fail(f"stock run did not stay finished: {finished}")
+        finished = s.until("stock run finished",
+                           lambda: (lambda r: r if r["state"] == "finished" else None)(s.runs()[rid]))
         for tag, kind in ((5, "occlude"), (6, "affine")):
-            replies.append(check_reply(s, "finished", kind, tag, conv1))
-            if replies[-1]["step"] != finished.get("step"):
-                raise Fail(f"finished reply answers step {replies[-1]['step']}, not {finished.get('step')}")
-        results = {"run": rid, "runtime_python": runtime_python, "paused_step": paused_step,
-                   "finished_step": finished.get("step"), "replies": replies, "keyed": keyed}
-        (work / "finished").touch()
+            replies.append(check_reply(s, kind, tag, finished["step"], conv1)[0])
+        results = {"run": rid, "paused_step": paused_step, "finished_step": finished["step"],
+                   "replies": replies, "keyed": keyed}
         (captures / "results.json").write_text(json.dumps(results, indent=2))
         return results
-    finally:
-        try:
-            end_processes(mcp.p if mcp is not None else None)
-            (work / "end").touch()
-            if app is not None:
-                try:
-                    app.wait(20)
-                except subprocess.TimeoutExpired:
-                    end_processes(app)
-        finally:
-            app_fh.close()
-            transcript.close()
 
 
 def run_acceptance(arguments) -> int:

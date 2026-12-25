@@ -99,7 +99,7 @@ The stored files are plain files and not a database. When one looks wrong, inspe
 
 A window that runs at 2 fps while the instrument does nothing has a frame-thread stall. Start with what Caliper App tells you. Then narrow the cause with timers, from the outside in.
 
-**The frame watchdog.** An in-process host times the `on_frame` call of the instrument. When it exceeds about 250 ms for three consecutive frames, the menu bar shows `slow: long work belongs in background jobs`. The flag stays until you relaunch the instrument (see [Trust Model](trust-model.md#frame-watchdog)). The watchdog times only `on_frame`. A stall in rendering, in presenting, or in contention with another thread does not raise it. On macOS, use the instrument host debugger and the app's Stop control instead.
+**The frame watchdog.** An in-process host times the `on_frame` call of the instrument. When it exceeds about 250 ms for three consecutive frames, the status bar shows `slow: long work belongs in background jobs`. The flag stays until you relaunch the instrument (see [Trust Model](trust-model.md#frame-watchdog)). The watchdog times only `on_frame`. A stall in rendering, in presenting, or in contention with another thread does not raise it. On macOS, use the instrument host debugger and the app's Stop control instead.
 
 **The probe ladder.** Add temporary timers and log the result through `caliper.log.v1`. Go down one rung at a time, because a timer on a lower rung cannot see time spent on a higher one:
 

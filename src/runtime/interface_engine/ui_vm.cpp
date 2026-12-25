@@ -59,7 +59,6 @@ constexpr int kTypeFunctionHeapLimitBytes = 4 * 1024 * 1024;
 constexpr int kMaxJsonNestingDepth = 32;
 constexpr int kCmdArgsMaxDepth = 8;
 constexpr std::size_t kCmdArgsMaxContainerEntries = 256;
-constexpr std::size_t kCmdArgsMaxTotalScalars = limits::kCmdArrayValuesMax + kCmdArgsMaxContainerEntries;
 constexpr std::size_t kCmdArgsMaxTables = kCmdArgsMaxContainerEntries;
 constexpr std::size_t kCmdNameMaxBytes = 64;
 constexpr std::size_t kPickAnnotationMaxBytes = 256;
@@ -115,7 +114,6 @@ struct CmdJsonBudget {
     std::size_t max_array_values = limits::kCmdArrayValuesMax;
     std::size_t max_total_scalars = limits::kCmdArrayValuesMax + kCmdArgsMaxContainerEntries;
     std::size_t max_buffer_bytes = limits::kCmdBufferBytesMax;
-    std::size_t peak_array_values = 0;
     std::size_t buffer_bytes = 0;
     UiVm::Impl* owner = nullptr;
     std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>>* buffers = nullptr;
@@ -2029,8 +2027,6 @@ int l_cmd_run(lua_State* state) {
         budget.owner = self;
         budget.buffers = &buffers;
         args = lua_table_to_cmd_json(state, 2, 1, ancestors, budget);
-        if (budget.peak_array_values > self->cmd_array_values_max_used)
-            self->cmd_array_values_max_used = budget.peak_array_values;
         self->cmd_buffer_bytes_used = budget.buffer_bytes;
     }
 
@@ -2161,9 +2157,7 @@ int create_sandboxed_thread_protected(lua_State* state) {
     self->T = lua_newthread(state);
     self->thread_ref = lua_ref(state, -1);
     lua_pop(state, 1);
-#ifdef __EMSCRIPTEN__
     if (self->deadline_ms > 0) return 0; // Sandbox on T under its own protected call.
-#endif
     luaL_sandboxthread(self->T);
     return 0;
 }
@@ -2219,7 +2213,6 @@ int call_draw_protected(lua_State* state) {
     return 0;
 }
 
-#ifdef __EMSCRIPTEN__
 int resolve_draw(lua_State* state) {
     if (lua_istable(state, 1)) {
         lua_pushstring(state, "draw");
@@ -2244,7 +2237,6 @@ int setup_slice_thread(lua_State* state) {
     self->export_ref = lua_ref(state, -1);
     return 0;
 }
-#endif
 
 }  // namespace
 
@@ -2315,12 +2307,6 @@ std::size_t ui_raw_dtype_size(UiRawDType dtype) {
 
 bool ui_raw_dtype_is_float(UiRawDType dtype) {
     return dtype == UiRawDType::f16 || dtype == UiRawDType::f32 || dtype == UiRawDType::f64;
-}
-
-bool ui_raw_dtype_is_signed(UiRawDType dtype) {
-    return dtype == UiRawDType::i8 || dtype == UiRawDType::i16 ||
-           dtype == UiRawDType::i32 || dtype == UiRawDType::i64 ||
-           ui_raw_dtype_is_float(dtype);
 }
 
 double ui_raw_read_scalar(const std::uint8_t* ptr, UiRawDType dtype) {
@@ -3702,12 +3688,7 @@ UiCheckResult check_and_compile_ui_piece(
         options.retainFullTypeGraphs = false;
         options.runLintChecks = false;
 
-#ifndef __EMSCRIPTEN__
-        // Luau frontends share Unifiable counters during construction and type checks.
-        // Protect the frontend lifetime, then compile bytecode and run scripts independently.
-        static std::mutex analysis_mutex;
-        std::lock_guard analysis_lock(analysis_mutex);
-#endif
+        AnalysisLock analysis_lock;
         Luau::Frontend frontend(Luau::SolverMode::New, &file_resolver, &config_resolver, options);
 
         Luau::unfreeze(frontend.globals.globalTypes);
@@ -3881,9 +3862,7 @@ UiVm::Impl::~Impl() {
 }
 
 void UiVm::Impl::close() {
-#ifdef __EMSCRIPTEN__
     audio = {};
-#endif
     if (L) {
         lua_callbacks(L)->interrupt = nullptr;
         lua_callbacks(L)->userdata = nullptr;
@@ -4601,28 +4580,24 @@ void UiVm::Impl::guard_interrupt(lua_State* state, int gc) {
     // Synchronous tools and controls have no opportunity to service Stop.
     constexpr std::uint64_t synchronous_limit = 16000000;
     bool synchronous = !self->stop;
-#ifdef __EMSCRIPTEN__
     if (self->deadline_ms > 0) {
         synchronous = false;
         if (self->memory.exceeded) luaL_error(state, "UI piece exceeded its memory limit.");
     }
-#endif
     if (synchronous && ++self->synchronous_steps > synchronous_limit)
         self->fail_guard(state, "Synchronous UI piece exceeded its step limit.");
     if (self->host_check_pending) {
         self->host_check_pending = false;
         self->check_host_memory(state);
     }
-#ifdef __EMSCRIPTEN__
     if (self->deadline_ms > 0 && state == self->T && lua_isyieldable(state)) {
         // Luau retries the interrupted instruction. Let it execute even if
         // the page entered this animation frame after the deadline.
         if (self->resume_instruction)
             self->resume_instruction = false;
-        else if (emscripten_get_now() >= self->deadline_ms)
+        else if (caliper_ui::elapsed_ms() >= self->deadline_ms)
             lua_break(state);
     }
-#endif
 }
 
 UiDiagnostic UiVm::Impl::classify_runtime_error(int rc, lua_State* err_state) {
@@ -4693,9 +4668,7 @@ bool UiVm::load(std::string_view source, const UiFrameLimits& lim, std::string_v
     lua_callbacks(impl_->L)->userdata = impl_.get();
 
     const auto setup = [&](lua_CFunction fn, const char* name) {
-#ifdef __EMSCRIPTEN__
         if (impl_->deadline_ms > 0) return lua_cpcall(impl_->L, fn, nullptr);
-#endif
         lua_pushcfunction(impl_->L, fn, name);
         return lua_pcall(impl_->L, 0, 0, 0);
     };
@@ -4713,7 +4686,6 @@ bool UiVm::load(std::string_view source, const UiFrameLimits& lim, std::string_v
         return false;
     }
 
-#ifdef __EMSCRIPTEN__
     if (impl_->deadline_ms > 0) {
         rc = lua_cpcall(impl_->T, &setup_slice_thread, nullptr);
         if (rc != LUA_OK || impl_->memory.exceeded) {
@@ -4722,7 +4694,6 @@ bool UiVm::load(std::string_view source, const UiFrameLimits& lim, std::string_v
             return false;
         }
     }
-#endif
     const int load_rc = luau_load(
         impl_->T,
         kUiChunkName,
@@ -4742,9 +4713,7 @@ bool UiVm::load(std::string_view source, const UiFrameLimits& lim, std::string_v
     impl_->state_bytes_used = 0;
     impl_->frame_start = caliper_ui::UiClock::now();
     impl_->synchronous_steps = 0;
-#ifdef __EMSCRIPTEN__
     if (impl_->deadline_ms > 0) return resume_module();
-#endif
     lua_callbacks(impl_->L)->interrupt = &Impl::guard_interrupt;
 
     rc = lua_pcall(impl_->T, 0, 1, 0);
@@ -4789,7 +4758,6 @@ bool UiVm::load(std::string_view source, const UiFrameLimits& lim, std::string_v
     return true;
 }
 
-#ifdef __EMSCRIPTEN__
 void UiVm::slice_until(double deadline_ms, double late_slice_ms) {
     impl_->deadline_ms = deadline_ms;
     impl_->late_slice_ms = late_slice_ms;
@@ -4798,7 +4766,7 @@ void UiVm::slice_until(double deadline_ms, double late_slice_ms) {
 void UiVm::begin_browser_slice() {
     if (impl_->late_slice_ms <= 0) return;
     // Module load and draw share the same deadline, even if both start on this tick.
-    const double now = emscripten_get_now();
+    const double now = caliper_ui::elapsed_ms();
     if (now >= impl_->deadline_ms) impl_->deadline_ms = now + impl_->late_slice_ms;
     impl_->late_slice_ms = 0;
 }
@@ -4835,7 +4803,6 @@ bool UiVm::resume_module() {
     impl_->close();
     return false;
 }
-#endif
 
 void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
     impl_->pick_mask_readback_start = backend.key_mask_readback_bytes();
@@ -4942,15 +4909,14 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         return out;
     }
 
-#ifdef __EMSCRIPTEN__
+    // Only a sliced draw can carry state across a yield. Synchronous draws start clean.
     const bool resume = suspended();
+    if (!resume) {
+        impl_->cursor = {};
+        impl_->audio = {};
+    }
     auto& cursor_frame = impl_->cursor;
     auto& audio_state = impl_->audio;
-#else
-    constexpr bool resume = false;
-    CursorFrameState cursor_frame;
-    ScopedUiAudioFrame::State audio_state;
-#endif
     if (!resume && !backend.begin_key_mask_frame()) {
         out.error.code = caliper_codes::kProgramUiError;
         out.error.message = "Cannot preserve GPU masks for this frame.";
@@ -5000,10 +4966,8 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
             if (impl->L)
                 lua_callbacks(impl->L)->interrupt = nullptr;
             if (impl->T) {
-#ifdef __EMSCRIPTEN__
-                if (lua_status(impl->T) == LUA_BREAK) return;
-                if (lua_status(impl->T) != LUA_OK) lua_resetthread(impl->T);
-#endif
+                if (impl->deadline_ms > 0 && lua_status(impl->T) == LUA_BREAK) return;
+                if (impl->deadline_ms > 0 && lua_status(impl->T) != LUA_OK) lua_resetthread(impl->T);
                 lua_settop(impl->T, top);
             }
             if (impl->active_backend)
@@ -5016,7 +4980,6 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     ScopedUiAudioFrame audio_frame(audio_state);
 
     int rc = LUA_OK;
-#ifdef __EMSCRIPTEN__
     if (impl_->deadline_ms > 0) {
         if (resume) {
             impl_->frame_start += UiClock::now() - impl_->paused_at;
@@ -5037,7 +5000,6 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
             }
         }
     } else
-#endif
     {
         impl_->synchronous_steps = 0;
         lua_callbacks(impl_->L)->interrupt = &Impl::guard_interrupt;

@@ -23,12 +23,20 @@ def _load_env_gen(source):
     return mod
 
 
+class ProbeEnvironment(venv.EnvBuilder):
+    """Keep the executable path that venv chose for this interpreter."""
+
+    def post_setup(self, context):
+        self.python = Path(context.env_exe)
+
+
 def prepare(workspace, source, editable):
     """Install the real entry helper and a harmless hosted stand-in."""
     env_gen = _load_env_gen(source)
     workspace = Path(workspace)
     environment = workspace / ".venv"
-    venv.EnvBuilder(with_pip=False).create(environment)
+    builder = ProbeEnvironment(with_pip=False)
+    builder.create(environment)
     site = Path(sysconfig.get_path("purelib", vars={"base": str(environment),
                                                   "platbase": str(environment)}))
     site.mkdir(parents=True, exist_ok=True)
@@ -52,6 +60,7 @@ def prepare(workspace, source, editable):
         'import json, os, sys\nimport script_dependency\n'
         'print(json.dumps({"argv": sys.argv[1:], "value": script_dependency.VALUE, '
         f'"prompt_removed": {env_gen.CALIPER_RUN_PROMPT!r} not in os.environ}}))\n')
+    return builder.python
 
 
 def main(argv=None):

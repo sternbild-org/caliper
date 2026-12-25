@@ -1,5 +1,5 @@
 #version 450
-// Vulkan port of the Metal cmap_f32 kernel (metal_renderer.mm). The §16
+// Vulkan port of the Metal cmap_f32 kernel (metal_renderer_mac.mm). The §16
 // cross-backend determinism contract requires BYTE-IDENTICAL output to the
 // CPU reference map_f32_to_rgba8:
 //   idx = clamp((v - vmin)/(vmax - vmin), 0, 1) * 255 + 0.5   (floor)

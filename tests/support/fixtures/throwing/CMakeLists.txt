@@ -25,6 +25,4 @@ if(UNIX)
     target_compile_definitions(rebuilt_throwing_instrument PRIVATE CALIPER_THROWING_REBUILT=1)
     set_target_properties(rebuilt_throwing_instrument PROPERTIES OUTPUT_NAME throwing
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-rebuilt" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_definitions(caliper_tests PRIVATE CALIPER_TEST_THROWING_LIBRARY="$<TARGET_FILE_NAME:rebuilt_throwing_instrument>")
-    add_dependencies(caliper_tests rebuilt_throwing_instrument)
 endif()

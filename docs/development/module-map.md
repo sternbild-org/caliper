@@ -24,18 +24,18 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 | Folder | CMake Targets | Role |
 |---|---|---|
-| `src/protocol/base/` | `caliper_app_paths` | App paths and hashes |
-| `src/protocol/net/` | `caliper_net` | Caliper Net codecs, WebSocket client and hub |
+| `src/protocol/base/` | `caliper_app_paths`, `caliper_sha256` | App paths and hashes |
+| `src/protocol/net/` | `caliper_wire`, `caliper_sender`, `caliper_net` | Caliper Net codecs, WebSocket client and hub |
 | `src/compute/device/` | `caliper_device` | Device registry, external memory and `host`, `metal` and `cuda` adapters |
 | `src/compute/gfx/` | `caliper_gfx`, `caliper_view_layer` | Graphics interface and backend implementations |
 | `src/compute/live/` | `caliper_live_posix` | Shared memory client and session reader |
 | `src/compute/producer/` | `caliper_producer` | GPU programs in the producer process |
-| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_host_lib` | Jobs, data stores and crash guard |
+| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard` | Jobs, data stores and crash guard |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
-| `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_blueprint_runtime`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
+| `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
 | `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
-| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
-| `src/runtime/scene/`, `src/runtime/draw/` | `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
+| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
+| `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
 | `src/runtime/live/` | `libcaliper`, `caliper-viewer` | Live sources, views and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
@@ -44,7 +44,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout and shared marks |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
-| `src/cli/` | `caliper_cli_setup`, `caliper` | Command line, setup and demos |
+| `src/cli/` | `caliper_cli_setup`, `caliper_cli` | Command line, setup and demos |
 | `src/app/application/` | `caliper` | Class declaration, method definitions and shared helpers for `CaliperApp` |
 | `src/app/alive/`, `src/app/api/` | `caliper_alive`, `caliper_api`, `caliper_api_session` | Connection state, tokens, commands and snapshots |
 | `src/app/chat/` | `caliper_side_chat` | Conversation data and agent presence input |
@@ -54,7 +54,7 @@ The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessi
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
-The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, WebGPU and recording backends. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, storage pool and image kernels.
+The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.
 
 The model runner in `src/core/runner/` uses child processes from `src/core/platform/`. The platform code supplies OS feeds and queries devices through the adapter registry.
 
@@ -121,7 +121,7 @@ The library in `src/compute/programs/library/` holds shared WGSL modules in `lib
 | Module | Header | Targets | Role |
 |---|---|---|---|
 | `src/core/blueprint/` | `blueprint.h` | `caliper_builder_blueprint` | Blueprint format 4, TOML and JSON codecs, schemas, validators |
-| `src/compute/programs/` | `program.h` | `caliper_builder_programs` | WGSL sandbox, reflection, library modules and pieces |
+| `src/compute/programs/` | `program.h` | `caliper_programs` | WGSL sandbox, reflection, library modules and pieces |
 | `src/core/text/` | `bound_text.h` | `caliper_builder_text` | Bound text templates (`bound_text.cpp`) |
 | `src/core/operators/` | `operators.h` | `caliper_builder_operators` | Built-in WGSL compute operators (`path.wgsl`, `surface.wgsl`) |
 | `src/core/catalog/` | `catalog.h` | `caliper_builder_catalog` | Source catalog entries, memory providers, tensor samples |
@@ -140,9 +140,9 @@ The base modules of Caliper Py supply the contracts that the optional `caliper.i
 It uses the interpretation limits, the parameter name limit and the intervention vector limit because a checkpoint restores these values.
 `_machine_budget.py` defines `CleanStop` for resource limits and signals. The controls propagate this exception even without an interpretation service.
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
-`_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`.
+`_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`. It also finds the run-time compiler of GPU programs that PyTorch installs.
 
-Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The Vulkan and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
+Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 
@@ -160,7 +160,7 @@ Utilities and Rust shader crates live under `tools/`. `tools/interp/` holds thre
 
 | Area | Key Files | Role |
 |---|---|---|
-| Native extensions | `sdk/python/src/_native.mm`, `_live.cpp`, `_netio.cpp`, `_producer.cpp`, `_producer.mm` | Embedded views, shared memory, network streams, Vulkan and Metal producers |
+| Native extensions | `sdk/python/src/_native.mm`, `_live.cpp`, `_netio.cpp`, `_producer.cpp`, `_producer.mm` | Embedded views, shared memory, network streams, CUDA and Metal producers |
 | Caliper Py | `sdk/python/caliper/_wire*.py`, `_controls*.py`, `_programs*.py`, `_watch*.py`, `_net*.py` | the Caliper Net wire protocol (version 3.2) codec, controls, GPU programs, hooks, streaming |
 | Interpretability | `sdk/python/caliper/interp/_backend.py`, `_features.py`, `_graph.py`, `_index_build.py`, `_index.py`, `_sweep.py`, `_validate.py`, `_output.py`, `_service.py`, `_hosted*.py`, `_memory.py` | TransformerLens backend, traces, indexes, patching, hosted runs |
 | Interp scripts | `tools/interp/build_index.py`, `stop_records.py`, `text_stream.py` | Offline index builder, stop records, token streams |

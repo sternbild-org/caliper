@@ -52,7 +52,7 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
         return {};
     };
     if (loaded != VK_SUCCESS || volkGetInstanceVersion() < VK_API_VERSION_1_1)
-        return reject("The producer needs a Vulkan 1.1 loader.", loaded);
+        return reject("Caliper needs a Vulkan 1.1 loader.", loaded);
 
     auto d = std::make_shared<VulkanDevice>();
     VkApplicationInfo app{};
@@ -238,27 +238,12 @@ bool VulkanDevice::allocate(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsage
     return make_buffer(out, bytes, usage, nullptr, error);
 }
 
-bool VulkanDevice::retain_buffer(VulkanBuffer& out, const ExternalMemory& ext, std::string* error) {
-    if (ext.kind != ExternalKind::BackendBuffer || !ext.handle || !ext.owner || ext.transient ||
-        !ext.read_only || ext.usage != kStorage)
-        return fail(error, "Vulkan needs a retained read-only storage buffer.");
-    const auto& view = *static_cast<const VulkanBufferView*>(ext.handle);
-    if (!view.buffer || view.device != device || !view.bytes || ext.size != view.bytes)
-        return fail(error, "The retained buffer has a different Vulkan device or size.");
-    VulkanBuffer borrowed;
-    borrowed.owner_ = ext.owner;
-    borrowed.buffer = view.buffer;
-    borrowed.size = view.bytes;
-    out = std::move(borrowed);
-    return true;
-}
-
 bool VulkanDevice::import_host(VulkanBuffer& out, const ExternalMemory& ext, std::string* error) {
     if (ext.kind != ExternalKind::HostMemory || !ext.owner || !ext.handle || ext.transient)
         return fail(error, "Vulkan needs a retained host allocation.");
     if (!ext.size || reinterpret_cast<uintptr_t>(ext.handle) % host_alignment || ext.size % host_alignment)
         return fail(error, "The CPU address and allocation size must meet the Vulkan import alignment.");
-    if (ext.usage != kStorage) return fail(error, "The producer imports only storage buffers.");
+    if (ext.usage != kStorage) return fail(error, "The Vulkan device imports only storage buffers.");
     return make_buffer(out, ext.size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &ext, error);
 }
 

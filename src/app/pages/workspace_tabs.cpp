@@ -1,4 +1,5 @@
 #if CALIPER_WITH_BUILDER
+#include "app/platform/shortcuts.h"
 #include "app/pages/workspace_tabs.h"
 #include "app/shell/demo_workspace.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -156,11 +157,7 @@ ProjectTabs::Request ProjectTabs::draw(const std::string& current, bool busy, st
                 request.new_instrument = true;
             if (!busy && ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)) hovered_item_ = "tab:new";
             ImGui::EndDisabled();
-#ifdef __APPLE__
-            sternbild::item_help(busy ? nullptr : "F3", "New Instrument");
-#else
-            sternbild::item_help(nullptr, "New Instrument");
-#endif
+            sternbild::item_help(busy || !*shortcuts::kNewInstrumentKey ? nullptr : shortcuts::kNewInstrumentKey, "New Instrument");
             items["tab:new"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         }
         ImGui::PopStyleVar();

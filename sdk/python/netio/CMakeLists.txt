@@ -1,14 +1,8 @@
-# caliper._netio on its own: the native sender of caliper.serve() built from
-# sdk/python/src/_netio.cpp, caliper_net and the native device registry.
-# tools/build_netio.py runs it and puts the
-# module in sdk/python/caliper/, where PYTHONPATH=sdk/python finds it. The wheel builds
-# the same module from sdk/python/CMakeLists.txt.
+# tools/build_netio.py builds the native sender of caliper.serve() in isolation.
+# It puts the module in sdk/python/caliper/ for PYTHONPATH=sdk/python.
 #
 #   cmake -S sdk/python/netio -B build/netio -G Ninja -DPython_EXECUTABLE=.venv/bin/python
 #   cmake --build build/netio
-#
-# -DNETIO_ASAN=ON builds it and the caliper_net tests (netio_net_tests) with
-# AddressSanitizer.
 cmake_minimum_required(VERSION 3.20)
 # For macOS 14.0 (Sonoma) or later, as the core build (before project()).
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake/CaliperMacOSTarget.cmake)
@@ -21,11 +15,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
-option(NETIO_ASAN "Build with AddressSanitizer" OFF)
-if(NETIO_ASAN)
-    add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g)
-    add_link_options(-fsanitize=address)
-endif()
 
 find_package(Python 3.12 COMPONENTS Interpreter Development.Module REQUIRED)
 execute_process(
@@ -34,44 +23,12 @@ execute_process(
     OUTPUT_VARIABLE nanobind_ROOT)
 find_package(nanobind CONFIG REQUIRED)
 
-# caliper_net's sources (as the root CMakeLists.txt lists them; upgrade.cpp holds
-# the upgrade checks in later trees).
-set(NET_SOURCES sha1.cpp ws.cpp json.cpp wire.cpp wire_controls.cpp wire_scene.cpp wire_timelines.cpp wire_programs.cpp upgrade.cpp net_sender.cpp)
-list(TRANSFORM NET_SOURCES PREPEND ${REPO}/src/protocol/net/)
-foreach(f ${NET_SOURCES})
-    if(NOT EXISTS ${f})
-        list(REMOVE_ITEM NET_SOURCES ${f})
-    endif()
-endforeach()
-add_library(netio_net STATIC ${NET_SOURCES})
-target_include_directories(netio_net PUBLIC ${REPO}/src ${REPO}/sdk/c/include)
-if(WIN32)
-    target_link_libraries(netio_net PUBLIC ws2_32)
-endif()
+add_subdirectory("${REPO}/src/protocol/net" net EXCLUDE_FROM_ALL)
 
-nanobind_add_module(_netio NB_STATIC ${REPO}/sdk/python/src/_netio.cpp)
 if(APPLE)
     # The platform adapter owns Objective-C buffer objects.
     enable_language(OBJCXX)
 endif()
 add_subdirectory("${REPO}/src/compute/device" device)
-target_link_libraries(_netio PRIVATE netio_net caliper_device)
-if(APPLE)
-    target_link_options(_netio PRIVATE "LINKER:-exported_symbol,_PyInit__netio")
-endif()
+include(module.cmake)
 set_target_properties(_netio PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
-
-# The caliper_net tests (doctest, declared in cmake/Dependencies.cmake) for an
-# AddressSanitizer run.
-if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
-    if(NOT COMMAND caliper_fetch_doctest)
-        set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
-        include(${REPO}/cmake/Dependencies.cmake)
-        unset(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY)
-    endif()
-    caliper_fetch_doctest()
-    add_executable(netio_net_tests ${REPO}/tests/support/test_main.cpp ${REPO}/src/protocol/net/tests/test_net_wire.cpp
-                   ${REPO}/src/protocol/net/tests/test_net_ws.cpp ${REPO}/tests/commands/test_net_wire_32.cpp)
-    target_compile_definitions(netio_net_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${REPO}")
-    target_link_libraries(netio_net_tests PRIVATE netio_net doctest::doctest)
-endif()

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/blueprint/luau_checks.h"
 // The files of a saved instrument written as a blueprint (design/blueprint-format.md,
 // The manifest of an instrument): instruments/<id>/<id>.caliper.toml and
 // <id>.blueprint.toml. Not a public header.
@@ -58,7 +59,7 @@ bool bundled_blueprint_refreshed(const std::filesystem::path& workspace, const s
                                  const std::string& saved_text, const std::string& disk_digest);
 Error writable_instrument(const std::filesystem::path& workspace, const std::string& id);
 Error read_instrument_files(const std::filesystem::path& workspace, const std::string& id, SavedInstrument& out);
-Error retarget_instrument(SavedInstrument& files, const std::string& id, bool copy,
+Error retarget_instrument(const LuauChecks& checks, SavedInstrument& files, const std::string& id, bool copy,
                           const std::string& title);
 Error check_manifest_id(const std::filesystem::path& root, const std::string& manifest_id,
                         const std::string& except_id, const char* argument);

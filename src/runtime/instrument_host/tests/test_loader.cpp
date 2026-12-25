@@ -10,32 +10,11 @@
 #include <string>
 #include <thread>
 #include <vector>
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-// POSIX setenv/unsetenv don't exist on MSVC; _putenv_s with "" removes.
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#endif
+#include "protocol/platform/process.h"
+#include "runtime/instrument_host/tests/platform/open_stamp.h"
 namespace fs = std::filesystem;
 using namespace caliper_host;
 
-// Platform shared-library naming (matches instrument_loader.cpp's constants):
-// Windows = "<name>.dll", macOS = "lib<name>.dylib", Linux = "lib<name>.so".
-static std::string lib_name(const std::string& stem) {
-#ifdef _WIN32
-    return stem + ".dll";
-#elif defined(__APPLE__)
-    return "lib" + stem + ".dylib";
-#else
-    return "lib" + stem + ".so";
-#endif
-}
 
 // CALIPER_TEST_INSTRUMENTS_DIR + CALIPER_TEST_DATA_ROOT are compile definitions.
 static HostCaps caps() {
@@ -93,8 +72,8 @@ TEST_CASE("loader: descriptor/manifest agreement is enforced") {
     caliper::testing::FixtureHost fx;
     fs::path dir = caliper_test::unique_temp_path("caliper-liar");
     fs::create_directories(dir);
-    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / lib_name("hello_world"),
-                  dir / lib_name("hello_world"), fs::copy_options::overwrite_existing);
+    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / instrument_library_name("hello_world"),
+                  dir / instrument_library_name("hello_world"), fs::copy_options::overwrite_existing);
     std::ofstream(dir / "hello_world.caliper.toml") <<
         "[instrument]\nid=\"ai.caliperapp.hello-world\"\nname=\"Hello World\"\nversion=\"9.9.9\"\n"
         "[compat]\nabi_epoch=4\n[services]\nrequired=[\"caliper.ui.v1\"]\n";
@@ -118,7 +97,7 @@ TEST_CASE("loader: epoch mismatch refused before any dlopen") {
     std::ofstream(dir / "fake.caliper.toml") <<
         "[instrument]\nid=\"x.fake\"\nname=\"Fake\"\nversion=\"1.0.0\"\n"
         "[compat]\nabi_epoch=99\n";
-    std::ofstream(dir / lib_name("fake")) << "not a real library";  // never opened
+    std::ofstream(dir / instrument_library_name("fake")) << "not a real library";  // never opened
     InstrumentLoader L(caps(), CALIPER_TEST_DATA_ROOT);
     L.scan(dir.string());
     REQUIRE(L.count() == 1);
@@ -143,7 +122,7 @@ TEST_CASE("loader: missing binary is a Failed card, not a crash") {
 
 TEST_CASE("loader: fault in frame() quarantines, host survives") {
     caliper::testing::FixtureHost fx;
-    setenv("CALIPER_HELLO_WORLD_CRASH", "1", 1);
+    caliper::platform::set_environment("CALIPER_HELLO_WORLD_CRASH", "1");
     InstrumentLoader L(caps(), CALIPER_TEST_DATA_ROOT);
     L.scan(CALIPER_TEST_INSTRUMENTS_DIR);
     int i = find_by_id(L, "ai.caliperapp.hello-world");
@@ -154,7 +133,7 @@ TEST_CASE("loader: fault in frame() quarantines, host survives") {
     // POSIX guard reports "SIGSEGV (...)", the Windows guard "SEH exception 0x...".
     CHECK((L.at(i).status_text.find("SIG") != std::string::npos ||
            L.at(i).status_text.find("SEH") != std::string::npos));
-    unsetenv("CALIPER_HELLO_WORLD_CRASH");
+    caliper::platform::set_environment("CALIPER_HELLO_WORLD_CRASH", nullptr);
     // The host (this test process) is alive to assert all of the above.
 }
 
@@ -199,8 +178,8 @@ TEST_CASE("loader: descriptor-required service missing refuses with the friendly
     caliper::testing::FixtureHost fx;
     fs::path dir = caliper_test::unique_temp_path("caliper-underdeclared");
     fs::create_directories(dir);
-    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / lib_name("hello_world"),
-                  dir / lib_name("hello_world"), fs::copy_options::overwrite_existing);
+    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / instrument_library_name("hello_world"),
+                  dir / instrument_library_name("hello_world"), fs::copy_options::overwrite_existing);
     std::ofstream(dir / "hello_world.caliper.toml") <<
         "[instrument]\nid=\"ai.caliperapp.hello-world\"\nname=\"Hello World\"\nversion=\"0.1.0\"\n"
         "[compat]\nabi_epoch=4\n[services]\nrequired=[\"caliper.ui.v1\"]\n";
@@ -242,8 +221,8 @@ struct TempDir {
 static void hello_world_copy(const fs::path& dir, const std::string& stem,
                              const std::string& extra = "") {
     fs::create_directories(dir);
-    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / lib_name("hello_world"),
-                  dir / lib_name(stem), fs::copy_options::overwrite_existing);
+    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / instrument_library_name("hello_world"),
+                  dir / instrument_library_name(stem), fs::copy_options::overwrite_existing);
     std::ofstream(dir / (stem + ".caliper.toml")) <<
         "[instrument]\nid=\"ai.caliperapp.hello-world\"\nname=\"Hello World\"\nversion=\"0.1.0\"\n"
         "[compat]\nabi_epoch=4\n[services]\nrequired=[\"caliper.ui.v1\"]\n" << extra;
@@ -305,45 +284,11 @@ TEST_CASE("data stamp: raise succeeds while the stamp is held open for reading")
         return leftovers;
     };
 
-#ifdef _WIN32
-    struct HandleGuard {
-        HANDLE h = INVALID_HANDLE_VALUE;
-        ~HandleGuard() {
-            if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-        }
-    };
-    const std::wstring wstamp = stamp.wstring();
-    HandleGuard held{CreateFileW(
-        wstamp.c_str(), GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-    REQUIRE(held.h != INVALID_HANDLE_VALUE);
-
-    CHECK(raise_data_schema_stamp(d, 2));
-    CHECK(read_data_schema_stamp(d) == 2);
-    CHECK(count_leftovers() == 0);
-
-    // The pre-existing handle still reads the unlinked schema-1 contents.
-    char buf[256] = {};
-    DWORD got = 0;
-    CHECK(ReadFile(held.h, buf, (DWORD)(sizeof(buf) - 1), &got, nullptr) != 0);
-    CHECK(std::string(buf, got).find("schema = 1") != std::string::npos);
-
-    CloseHandle(held.h);
-    held.h = INVALID_HANDLE_VALUE;
-#else
-    std::ifstream held(stamp, std::ios::binary);
-    REQUIRE(held.good());
-
-    CHECK(raise_data_schema_stamp(d, 2));
-    CHECK(read_data_schema_stamp(d) == 2);
-    CHECK(count_leftovers() == 0);
-
-    std::ostringstream old_text;
-    old_text << held.rdbuf();
-    CHECK(old_text.str().find("schema = 1") != std::string::npos);
-    held.close();
-#endif
+    with_open_stamp(stamp, [&] {
+        CHECK(raise_data_schema_stamp(d, 2));
+        CHECK(read_data_schema_stamp(d) == 2);
+        CHECK(count_leftovers() == 0);
+    });
     CHECK(read_data_schema_stamp(d) == 2);
 }
 
@@ -417,13 +362,13 @@ TEST_CASE("data stamp: raised before initialize(), even when it fails") {
     TempDir t("stamp-init");
     hello_world_copy(t.path / "instruments", "hello_world", "[data]\nschema=2\n");
     const std::string data_root = (t.path / "data").string();
-    setenv("CALIPER_HELLO_WORLD_INIT_FAIL", "1", 1);
+    caliper::platform::set_environment("CALIPER_HELLO_WORLD_INIT_FAIL", "1");
     InstrumentLoader L(caps(), data_root);
     L.scan((t.path / "instruments").string());
     REQUIRE(L.count() == 1);
     REQUIRE(L.at(0).status == InstrumentStatus::Ready);
     CHECK_FALSE(L.launch(0, *fx.host()));
-    unsetenv("CALIPER_HELLO_WORLD_INIT_FAIL");
+    caliper::platform::set_environment("CALIPER_HELLO_WORLD_INIT_FAIL", nullptr);
     CHECK(L.at(0).status_text == "initialize() returned false");
     CHECK(read_data_schema_stamp(data_root + "/ai.caliperapp.hello-world") == 2);
     L.close_all();
@@ -448,7 +393,7 @@ TEST_CASE("data stamp: a lower schema is refused before dlopen") {
     std::ofstream(t.path / "instruments" / "old.caliper.toml") <<
         "[instrument]\nid=\"x.old\"\nname=\"Old\"\nversion=\"1.0.0\"\n"
         "[compat]\nabi_epoch=4\n[data]\nschema=2\n";
-    std::ofstream(t.path / "instruments" / lib_name("old")) << "never opened";
+    std::ofstream(t.path / "instruments" / instrument_library_name("old")) << "never opened";
     const std::string data_root = (t.path / "data").string();
     REQUIRE(raise_data_schema_stamp(data_root + "/x.old", 3));
     InstrumentLoader L(caps(), data_root);
@@ -484,8 +429,8 @@ TEST_CASE("loader: libtorch and UI-stack refusals come before dlopen") {
     std::ofstream(t.path / "u.caliper.toml") <<
         "[instrument]\nid=\"x.ui\"\nname=\"U\"\nversion=\"1.0.0\"\n"
         "[compat]\nabi_epoch=4\n[build]\nui_stack=\"ffff0000ffff0000\"\n";
-    std::ofstream(t.path / lib_name("t")) << "never opened";
-    std::ofstream(t.path / lib_name("u")) << "never opened";
+    std::ofstream(t.path / instrument_library_name("t")) << "never opened";
+    std::ofstream(t.path / instrument_library_name("u")) << "never opened";
     HostCaps c = caps();
     c.ui_stack_hash = "0000ffff0000ffff";
     InstrumentLoader L(c, (t.path / "data").string());

@@ -133,7 +133,11 @@ The `ui` module provides Dear ImGui layout helpers and controls styled through `
 
 Small tensors render inline through `ui.image(id, data, opts?)`, which accepts a `TensorData` table or a flat number array with dimensions. The function maps scalar values through a built-in colormap into RGBA8 pixels. It returns a read-only `ImageInput` table with hover, click, drag, modifier, and zero-based `tex_x` and `tex_y` texel coordinates.
 
-Labeled `ui.slider`, `ui.slider_int`, and `ui.range` controls align across stacked rows in the C++ binding. When a label does not start with `##`, the binding draws one left label column in `theme.secondary` and an aligned track. It places the formatted monospace readout in `theme.text` at a fixed right column outside the track handle. Long labels truncate cleanly with an ellipsis and show the full label in a hover tooltip. Controls with `##` labels keep bare tracks for custom layouts. The `ui.field_row(label, value_text?, fn)` helper wraps custom controls inside those exact label, control, and value columns.
+Labeled `ui.slider`, `ui.slider_int`, and `ui.range` controls align across stacked rows in the C++ binding. When a label does not start with `##`, the binding draws one left label column in `theme.secondary` and an aligned track. It places the formatted monospace readout in `theme.text` at a fixed right column outside the track handle. In a narrow row, the track gives the width that the complete value needs. When the track would be smaller than its handle, the row does not show the value. Long labels truncate cleanly with an ellipsis and show the full label in a hover tooltip. Controls with `##` labels keep bare tracks for custom layouts. The `ui.field_row(label, value_text?, fn)` helper wraps custom controls inside those exact label, control, and value columns.
+
+A line of text that does not wrap ends at the visible edge of its panel or its table column. This is each `ui.text_mono` line, and a `ui.text` or `ui.text_muted` line in a row or after `ui.same_line()`. When the edge cuts the line, it ends with an ellipsis, and its tooltip shows the full line. `canvas.text` follows the same rule at the visible edges of its canvas, without a tooltip. A word can lose its end. A number shows whole or not at all, because a cut number states another value. A part of the line is a number when the first of its letters and digits is a digit, as in `21.3%`, `(40%)` or `32x26x26`. The item keeps the size of the full line, thus the layout does not change, and `clipped_text` still reports the line. The rule covers each level text that stands partly in the visible area, whatever its alignment is. It looks at one text at a time, thus a piece gives two texts on one line their own room.
+
+A piece that divides a row gives a text its part as the argument `width` of `ui.text`, `ui.text_muted` or `ui.text_mono`, in points. The text then does not wrap. It ends at this width, or at the visible edge when that is nearer, with the same rule and the same tooltip. The item is not wider than the width. `clipped_text` does not report a cut at the width, because the piece chose it. With a width of 0 or less, the text does not show.
 
 | Module | Function Signature | Behavior |
 |---|---|---|
@@ -161,9 +165,9 @@ Labeled `ui.slider`, `ui.slider_int`, and `ui.range` controls align across stack
 | `ui` (Layout) | `ui.end_tab_bar()` | Closes an open tab bar |
 | `ui` (Layout) | `ui.collapsing_header(label, default_open?) -> boolean` | Draws a collapsible section header and returns its open state |
 | `ui` (Layout) | `ui.avail_size() -> (number, number)` | Returns available content width and height in logical pixels |
-| `ui` (Widgets) | `ui.text(text)` | Draws primary parchment text in the UI font |
-| `ui` (Widgets) | `ui.text_muted(text)` | Draws secondary muted text for metadata and labels |
-| `ui` (Widgets) | `ui.text_mono(text)` | Draws tabular monospace text in the mono font |
+| `ui` (Widgets) | `ui.text(text, width?)` | Draws primary parchment text in the UI font, on one line that ends at `width` when it is given |
+| `ui` (Widgets) | `ui.text_muted(text, width?)` | Draws secondary muted text for metadata and labels |
+| `ui` (Widgets) | `ui.text_mono(text, width?)` | Draws tabular monospace text in the mono font |
 | `ui` (Widgets) | `ui.button(label, w?, h?) -> boolean` | Draws a square button and returns `true` on click |
 | `ui` (Widgets) | `ui.small_button(label) -> boolean` | Draws a compact inline button and returns `true` on click |
 | `ui` (Widgets) | `ui.checkbox(label, value) -> (boolean, boolean)` | Draws a checkbox and returns `(next_value, changed)` |
@@ -865,6 +869,8 @@ A scores request can take the full reply's ID as the third argument to `cmd.run`
 
 Stroke Evidence sends one instrument-owned request with `reply = "full"` and `expand.occlude` for a single image. The model and the connection must support `eval_full_occlude`. Caliper App supplies the key and evaluation ID. The input, classification, activations, and occlusion table share the evaluation ID and model step. Bind the table as `live:eval.single.occlusion`. The table uses the same columns as a scores reply. [Scores Reply](#scores-reply)
 
+The runtime sends the request again for the same ink when the run has a newer step than the accepted result. It waits for each reply before the next request. The runtime also keeps the ink of each instrument and gives it to the next controller after an attachment, a new run or a change of the instrument.
+
 A classification evaluation also publishes `live:eval.classification` as one tensor. Each row contains the model step, flattened input, and class probabilities, in that order. A step of `-1` means that the step is unknown. The row pairs input and output in one snapshot, even when other panels submit evaluations. For MNIST, its shape is `[B, 795]`: one step, 784 normalized pixels, and ten probabilities.
 
 A grayscale evaluation batch exposes every sample in the tiled `live:eval.input` source. A single sample keeps its two-dimensional image shape.
@@ -959,7 +965,7 @@ cmd.run("run.eval", {
 The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instruments in `examples/mnist/instruments/` backed by versioned pieces in `examples/mnist/pieces/`:
 
 1. **Class Separation** uses `mnist_class_axes@8` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@5` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
-2. **Stroke Evidence** uses `digit_draw_pad@6` for the digit and prediction. It uses `conv_layer_maps@4`, `pool_and_channel_detail@4`, and `dense_layer_response@4` for the activations. The evidence map uses `stroke_evidence@3`. The five pieces share one complete `run.eval` result. The blueprint uses `history = 64` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
+2. **Stroke Evidence** uses `digit_draw_pad@7` for the digit and prediction. It uses `conv_layer_maps@4`, `pool_and_channel_detail@5`, and `dense_layer_response@5` for the activations. The evidence map uses `stroke_evidence@4`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
 3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@3` and `morph_boundary_stage@6` to trace class flips across probe digits.
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
@@ -1178,16 +1184,16 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 | `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `ui.tooltip` |
 | `table` | `panel_table@1` (`piece.toml`, `ui.luau`) | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
 | `image` | `panel_image@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
-| `text` | `panel_text@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
-| `scene` | `panel_scene@1` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
+| `text` | `panel_text@2` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
+| `scene` | `panel_scene@2` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
 
 ### Control Kinds
 
 | `blueprint::ControlKind` | Built-In Stock Piece | State and Command Binding |
 |---|---|---|
-| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
+| `slider` | `control_slider@2` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
 | `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
-| `transport` | `control_transport@1` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
+| `transport` | `control_transport@2` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
 
 The six retired blueprint control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) stay available inside `primitive = "ui"` panels through `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono` ([Controls](../builder/controls.md#custom-widgets-in-ui-pieces)).
 
@@ -1244,6 +1250,6 @@ Without file loaders, `SwCanvas` added `+148,179 B` raw (`+57,359 B` gzip-9) to 
 
 NanoVG (`ce3bf745eb2d`) uses the zlib license and adds `+18,363 B` raw (`+8,002 B` gzip-9) for its WebAssembly core alone. Upstream NanoVG targets OpenGL only and provides no Metal, Vulkan, or WebGPU backend and no built-in hit tests. Its stencil-then-cover pipeline emits two draw calls per primitive. On Metal, NanoVG reached `24,576` primitives at 60 fps (`16.44 ms`, load `2.05`) and about `5,100` within `4.0 ms`. At `24,576` primitives, that pipeline issued `49,152` draws and raised CPU encode cost.
 
-Rive C++ Runtime (`9002816d0f81`) uses an MIT license, but it targets retained `.riv` artboards instead of immediate-mode draw calls. Its build relies on Premake5, offline shader compilation, and separate HarfBuzz and SheenBidi text libraries. On Vulkan, Rive requires pixel-local storage (PLS) and interlock extensions absent in `src/runtime/renderer/vulkan_renderer.cpp`. Its published WebAssembly package (`@rive-app/webgl2@2.55.1`) ships a `2,542,044 B` raw (`1,054,648 B` gzip-9) module.
+Rive C++ Runtime (`9002816d0f81`) targets retained `.riv` artboards instead of immediate-mode draw calls. Its build relies on Premake5, offline shader compilation, and separate HarfBuzz and SheenBidi text libraries. On Vulkan, Rive requires pixel-local storage (PLS) and interlock extensions absent in `src/runtime/renderer/platform/vulkan_renderer_win.cpp`. Its published WebAssembly package (`@rive-app/webgl2@2.55.1`) ships a `2,542,044 B` raw (`1,054,648 B` gzip-9) module.
 
 Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. Each flush submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.

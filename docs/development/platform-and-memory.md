@@ -19,7 +19,7 @@ frame p50 0.116 p99 0.472 max 0.924 (364); copies 224 (344024 bytes)
 [](){#vulkan-and-cuda}
 ## Windows Vulkan and CUDA Interoperability
 
-On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/vulkan_renderer.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
+On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows canno
 [](){#windows-verification}
 ## Windows Hardware Verification
 
-Run this checklist on a Windows machine with an NVIDIA GPU after changes to Vulkan, CUDA, or torch adapters. Specifically, test edits to `src/runtime/renderer/vulkan_renderer.cpp`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, and CUDA kernels because macOS excludes those paths.
+Run this checklist on a Windows machine with an NVIDIA GPU after changes to Vulkan, CUDA, or torch adapters. Specifically, test edits to `src/runtime/renderer/platform/vulkan_renderer_win.cpp`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, and CUDA kernels because macOS excludes those paths.
 
 ```mermaid
 flowchart LR
@@ -281,7 +281,7 @@ With no viewer attached, 100,000 calls per benchmark row (`tools/bench/bench_cal
 | `caliper.show` (no viewer) | 0.167 µs | p99 0.291 to 0.292 µs |
 | `scene.mesh`, `scene.lines`, `scene.points` (no viewer) | 2.33 to 2.83 µs | p99 3.08 to 3.63 µs, host metadata checks only |
 | `caliper.show` with MPS snapshot (256² to 2048²) | 35 to 57 µs | Flat with size, skipped call 1.7 to 2.2 µs |
-| Hub relay (512 × 512 heatmap, 60 Hz, 4 viewers) | 1.4 ms | p99 below 3 ms at 240 MiB/s (`caliper_tests`) |
+| Hub relay (512 × 512 heatmap, 60 Hz, 4 viewers) | 1.4 ms | p99 below 3 ms at 240 MiB/s (`caliper_hub_tests`) |
 | Native 1024² f32 embed view (`WAIT_GPU` vs CPU) | 0.174 ms vs 0.680 ms | 2048² is 0.270 ms Metal vs 2.991 ms CPU staging |
 
 [](){#live-streaming-overhead}

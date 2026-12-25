@@ -82,7 +82,7 @@ struct BlueprintEdit {
 
 // Runs one edit. `args` are the command's arguments, already checked against
 // its schema; a `dry_run` member is ignored here.
-BlueprintEdit apply_blueprint_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_blueprint_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                          const blueprint::SourceResolver& resolver = {});
 
 // The edits of the blueprint's controls, which apply_blueprint_edit() hands over:
@@ -90,7 +90,7 @@ BlueprintEdit apply_blueprint_edit(const blueprint::Blueprint& blueprint, std::s
 // Control Commands). They follow the rules of the panel edits: control.exists,
 // control.not_found, the validator's codes, the result fields of the command
 // table. Defined in control_edit.cpp, which holds the control edits.
-BlueprintEdit apply_control_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_control_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                             const blueprint::SourceResolver& resolver);
 
 // The empty blueprint of blueprint.new: {"title", "description", "layout_locked"}.
@@ -103,6 +103,6 @@ struct BlueprintTextCheck {
     blueprint::Blueprint blueprint;
     std::vector<blueprint::Diagnostic> diagnostics;  // errors and warnings
 };
-BlueprintTextCheck check_blueprint_text(std::string_view text, const blueprint::SourceResolver& resolver = {});
+BlueprintTextCheck check_blueprint_text(const LuauChecks& checks, std::string_view text, const blueprint::SourceResolver& resolver = {});
 
 }  // namespace caliper_builder

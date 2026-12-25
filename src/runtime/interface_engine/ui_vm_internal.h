@@ -58,7 +58,6 @@ struct UiVm::Impl {
         UiCursorWrite area_cursor;
         std::size_t write_count = 0;
     };
-#ifdef __EMSCRIPTEN__
     double deadline_ms = 0;
     double late_slice_ms = 0;
     bool resume_instruction = false;
@@ -67,7 +66,6 @@ struct UiVm::Impl {
     CursorFrameState cursor;
     ScopedUiAudioFrame::State audio;
     std::chrono::steady_clock::time_point paused_at{};
-#endif
 
     // Active frame execution state.
     std::chrono::steady_clock::time_point frame_start{};
@@ -144,7 +142,6 @@ struct UiVm::Impl {
         bool ccw = false;
     };
     std::vector<RecordedPathCmd> recorded_path;
-    std::size_t recorded_path_subpaths = 0;
     bool recorded_path_has_open_subpath = false;
     bool path_has_geometry = false;
     std::optional<UiCoordSpace> path_materialized_space;
@@ -251,7 +248,6 @@ struct UiVm::Impl {
 
     void reset_path_recording() {
         recorded_path.clear();
-        recorded_path_subpaths = 0;
         recorded_path_has_open_subpath = false;
         path_has_geometry = false;
         path_materialized_space.reset();
@@ -339,7 +335,7 @@ DecodedUiImage parse_and_rasterize_ui_image(
 // Implemented in ui_vm_widgets.cpp: registers global `ui` table.
 void register_ui_module(lua_State* L);
 
-// Implemented in ui_vm_graphics.cpp: registers global `plot`, `canvas`, and `theme` tables.
+// ui_vm_graphics.cpp registers the global `plot`, `canvas`, `scene` and `theme` tables.
 void register_plot_canvas_theme_modules(lua_State* L);
 
 // Implemented in ui_lint.cpp: static AST UI lint and interaction analysis.

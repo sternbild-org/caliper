@@ -4,6 +4,7 @@
 // run headless.
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#include "runtime/interface_engine/luau_checks.h"
 #include <stb_image.h>
 
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
@@ -535,75 +536,6 @@ TEST_CASE("panel.render: the session's panel drawn by the host's renderer, as a 
     s->close();
 }
 
-#if defined(__APPLE__)
-TEST_CASE("panel.render: OffscreenPanelRenderer renders a ui panel with scene.begin and scene.points on Metal") {
-    if (!canvas()) return;
-
-    caliper_builder::blueprint::Piece ui_piece;
-    ui_piece.name = "offscreen_scene_ui";
-    ui_piece.version = 1;
-    ui_piece.ui = caliper_builder::blueprint::Ui{8.0};
-    ui_piece.files["ui.luau"] = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        if scene.begin("vp", 240, 180, { center_x = 0.0, center_y = 0.0, half_height = 1.0 }) then
-            scene.points("pts", {
-                xs = { 0.0 },
-                ys = { 0.0 },
-                color = theme.rgba(255, 48, 48, 255),
-                size = 36.0,
-            })
-            scene.finish()
-        end
-    end,
-}
-)luau";
-    ui_piece.hash = caliper_builder::programs::piece_hash(ui_piece);
-
-    caliper_builder::blueprint::Blueprint bp;
-    bp.version = caliper_builder::blueprint::kFormatVersion;
-    caliper_builder::blueprint::Panel panel;
-    panel.id = "scene_ui";
-    panel.primitive = caliper_builder::blueprint::Primitive::ui;
-    bp.panels.push_back(panel);
-    bp.pieces.push_back(ui_piece);
-    caliper_builder::blueprint::Program prog;
-    prog.id = "ui_prog";
-    prog.panel = "scene_ui";
-    prog.piece = caliper_builder::blueprint::PieceRef{
-        ui_piece.name, ui_piece.version, ui_piece.hash, caliper_builder::blueprint::PieceFrom::inline_piece};
-    bp.programs.push_back(prog);
-
-    caliper_builder::PanelData pd;
-    pd.panel = "scene_ui";
-    pd.primitive = caliper_builder::blueprint::Primitive::ui;
-
-    OffscreenPanelRenderer renderer(canvas());
-    const PanelPng png = renderer.render_panel(bp, pd, 320, 260);
-    REQUIRE_MESSAGE(png.ok(), png.error);
-    CHECK(png.width == 320);
-    CHECK(png.height == 260);
-
-    int w = 0, h = 0, ch = 0;
-    unsigned char* px = stbi_load_from_memory(
-        reinterpret_cast<const unsigned char*>(png.png.data()), static_cast<int>(png.png.size()), &w, &h, &ch, 4);
-    REQUIRE(px != nullptr);
-    CHECK(w == 320);
-    CHECK(h == 260);
-    Image img;
-    img.w = w;
-    img.h = h;
-    img.px.assign(px, px + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-    stbi_image_free(px);
-
-    const auto red = img.count([](uint32_t rgb) {
-        const int r = int(rgb & 0xff), g = int((rgb >> 8) & 0xff), b = int((rgb >> 16) & 0xff);
-        return r > 200 && g < 80 && b < 80;
-    });
-    CHECK(red.n > 300);
-}
-#endif
 
 // The app's panel renderer draws on a canvas that shares the host's font atlas. The canvas keeps
 // the texture list of its last frame, and its renderer's backend reads each entry of that list
@@ -696,7 +628,7 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
         fs::copy(mnist_dir / "pieces", fs::path(ws) / "pieces", fs::copy_options::recursive);
         fs::copy(mnist_dir / "instruments", fs::path(ws) / "instruments", fs::copy_options::recursive);
 
-        auto opened = caliper_builder::Session::open(ws);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
         auto live = make_mnist_live_source(c.include_eval);
@@ -758,7 +690,7 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
 
 TEST_CASE("Decision Boundary offers steps with retained digit metadata for both panels") {
     const std::string ws = fresh_dir("decision-boundary-retained-metadata");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE(opened.error.ok());
     auto& s = *opened.session;
     auto live = make_mnist_live_source(true);
@@ -834,7 +766,7 @@ TEST_CASE("blueprint.check: old M9 MNIST dashboard is rejected with dashboard li
     fs::copy(fixture_dir / "pieces", fs::path(ws) / "pieces", fs::copy_options::recursive);
     const std::string bp_text = read_file_text((fixture_dir / "mnist_dashboard.blueprint.toml").string());
 
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.data_sources().set(caliper_builder::CatalogKind::live, make_mnist_live_source(false));
@@ -861,7 +793,7 @@ TEST_CASE("blueprint.check: design lints return warnings with ok true while corr
     if (!canvas()) return;
 
     const std::string ws = fresh_dir("check-design-warnings");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.set_review(caliper_builder::CommandOrigin::agent, false);
@@ -1368,7 +1300,7 @@ TEST_CASE("blueprint.check: detects runtime error, NaN, missing source, clipped 
     };
 
     const std::string ws = fresh_dir("check-faults");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto live = std::make_shared<SyntheticLiveSource>();
@@ -1789,7 +1721,7 @@ TEST_CASE("blueprint.check reports peak heap, heap growth, guard_usage, and slow
     };
 
     const std::string ws = fresh_dir("check-telemetry");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto host = std::make_shared<FakeHost>(canvas(), &s);
@@ -2211,7 +2143,7 @@ return {
     bp.programs.push_back(prog);
 
     const std::string ws = fresh_dir("check-map256");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -2242,7 +2174,7 @@ TEST_CASE("blueprint.check: size matrix and bad-data probes preserve live source
     if (!canvas()) return;
     namespace bp = caliper_builder::blueprint;
     const auto ws = fresh_dir("check-probes");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto source = std::make_shared<SyntheticLiveSource>();
@@ -2379,7 +2311,7 @@ end}
 
 TEST_CASE("prepare_panel uses window step stamps on native series panels and multi-rank UI piece windows") {
     const std::string ws = fresh_dir("window-step-stamps");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.data_sources().set(caliper_builder::CatalogKind::live, std::make_shared<SyntheticLiveSource>());

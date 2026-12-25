@@ -4,15 +4,18 @@ The driver owns the app and joins its log reader after shutdown. Only the
 host fallback of the MNIST device resolver can skip a desktop GPU test.
 """
 import importlib
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-from threading import Event, Thread
+from threading import Condition, Thread
 
 # Caliper App builds one native graphics backend per desktop platform.
 _RENDERER = {"darwin": "metal", "linux": "vulkan"}
+# Only the Linux producer accepts CUDA tensors.
+has_cuda_producer = sys.platform == "linux"
 MODEL_MODULES = ("torchvision", "caliper._netio")
 PROGRAM_MODULES = (*MODEL_MODULES, "caliper._producer", "numpy")
 
@@ -62,33 +65,110 @@ def check_renderer(log, fail):
         raise fail(f"Expected {expected}, found {match[1] if match else 'no renderer report'}")
 
 
-class AppLog:
-    """Read the combined app stream in order until the API reports its result."""
+class ProcessLog:
+    """Read the combined output of a process in order, keep it in a file and wait for its lines."""
 
-    def __init__(self, app, work):
-        self.path = work / "app.log"
-        self.api_file = work / "data" / "api.json"
-        self.started = Event()
-        self.reader = Thread(target=self._read, args=(app.stdout,))
+    ui_stopped = None   # in the log of the app, the line of a UI script that stopped before its end
+
+    def __init__(self, process, path):
+        self.path = path
+        self.lines = []
+        self._ended = False
+        self._news = Condition()
+        self.reader = Thread(target=self._read, args=(process.stdout,))
         self.reader.start()
+
+    def _public(self, line):
+        """The text of the line for the file and for a failure, or None for a private line."""
+        return line
 
     def _read(self, stream):
         try:
             with stream, self.path.open("w") as log:
                 for line in stream:
-                    # The announcement follows api.json and contains private connection details.
-                    if line.startswith("[api] Caliper API on "):
-                        self.started.set()
-                        continue
-                    log.write(line)
-                    log.flush()
-                    if line.startswith("[api] not started:"):
-                        self.started.set()
+                    with self._news:
+                        if line := self._public(line):
+                            log.write(line)
+                            log.flush()
+                            self.lines.append(line.rstrip("\n"))
+                        self._news.notify_all()
         finally:
-            self.started.set()
+            with self._news:
+                self._ended = True
+                self._news.notify_all()
+
+    def wait_for(self, what, found, fail):
+        """Wait until `found` gives a value. The stop of the UI script or the end of the output ends the wait."""
+        # The probe of check_gpu runs this file without the folder of this module.
+        from app_wait import NOTICE_S, short, wait
+
+        def state():
+            return f"last lines of {self.path.name} {short(self.lines[-5:])}"
+
+        def reached():
+            if value := found():
+                return value
+            if self.ui_stopped or self._ended:
+                raise fail(f"{what}: {self.ui_stopped or 'the output ended'}; {state()}")
+            return None
+
+        with self._news:
+            return wait(what, reached, lambda: self._news.wait(NOTICE_S), state)
+
+
+class BrowserLog(ProcessLog):
+    """The output of a browser helper: a line for each step and console message, and each result as JSON."""
+
+    def __init__(self, process, path):
+        self.process = process
+        self.seen = {}        # the last step and the last lines, for the text of a wait
+        self._results = 0
+        super().__init__(process, path)
+
+    def _public(self, line):
+        from app_wait import redacted
+
+        # An error of Node can hold the private link of the page.
+        return redacted(line)
+
+    def next_result(self, fail):
+        """The next result, or None before it arrives. The end of the output raises `fail`."""
+        ended = self._ended   # before the read of the lines, because the last line can be the result
+        lines = list(self.lines)
+        self.seen["last step"] = next((line for line in reversed(lines) if line.startswith("[step] ")), None)
+        self.seen["last lines"] = lines[-5:]
+        results = [line for line in lines if line.startswith("{")]
+        if len(results) > self._results:
+            self._results += 1
+            return json.loads(results[self._results - 1])
+        if ended:
+            raise fail("the browser helper ended without a result")
+        return None
+
+
+class AppLog(ProcessLog):
+    """The output of the app."""
+
+    def __init__(self, app, work, name="app.log"):
+        self.api_file = work / "data" / "api.json"
+        self.api_line = None     # the announcement of the API, which can hold the session token
+        super().__init__(app, work / name)
+
+    def _public(self, line):
+        # The announcement follows api.json and contains private connection details.
+        if line.startswith("[api] Caliper API on "):
+            self.api_line = line
+            return None
+        if line.startswith("[ui] stopped"):
+            self.ui_stopped = line.strip()
+        return line
+
+    def wait_for_line(self, line, fail):
+        self.wait_for(line, lambda: line in self.lines, fail)
 
     def wait_for_api(self, fail):
-        self.started.wait()
+        self.wait_for("the API of the app", lambda: self.api_line or any(
+            line.startswith("[api] not started:") for line in self.lines), fail)
         if not self.api_file.is_file():
             raise fail("Caliper App did not publish api.json. See app.log.")
         check_renderer(self.path.read_text(errors="replace"), fail)

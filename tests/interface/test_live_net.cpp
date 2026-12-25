@@ -1,3 +1,4 @@
+#include "protocol/base/load_log.h"
 // caliper_live_tests, network part: the native viewer of wire protocol v3
 // (src/runtime/live/live_net_source.h, caliper_core_live_attach_url) end to end in
 // ONE process. A fake producer (the WebSocket server of net/ws.h and the
@@ -377,12 +378,7 @@ public:
 
 private:
     static uint64_t stamp_now() {
-#ifdef __APPLE__
-        return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-#else
-        using namespace std::chrono;
-        return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-#endif
+        return caliper_load::now();
     }
 
     void add_view(uint64_t vid, const char* name, int kind, std::vector<std::pair<const char*, int>> dims) {
@@ -1035,6 +1031,8 @@ TEST_CASE("live/net: stream links are checked and normalised") {
     }
 }
 
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 TEST_CASE("live/net: a scene view (protocol 3.2 draft) takes the scene's messages in order through the app's "
           "source, applies every part, transforms and class tables, refuses an encoded image, and draws") {
     std::string no_gpu;
@@ -1245,6 +1243,7 @@ TEST_CASE("live/net: a scene view's error clears once an update applies again") 
     caliper_core_live_detach(core);
     guard.close();
 }
+#endif  // CALIPER_HAVE_DRAW
 
 // A scene view the core refuses for good (its name is taken by an embed v1.2 view) stops its
 // subscription: the source unsubscribes and drops what still arrives, rather than queueing it
@@ -1480,6 +1479,8 @@ TEST_CASE("live/scene queue: past kSceneQueueMax messages the queue waits for th
     CHECK(sq_log(q) == std::vector<std::string>{"reset"});
 }
 
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 // The app's source: a paused scene view whose queue passes kSceneQueueMax subscribes again on the
 // same sub, and the producer's new state is what the view shows once the display resumes.
 TEST_CASE("live/net: a paused scene view whose queue passes its bound asks for the scene's state again") {
@@ -1783,6 +1784,7 @@ TEST_CASE("live/net: a producer streams a heatmap, an image, points, a series an
     CHECK(caliper_core_live_poll(core) == -1);
     guard.close();
 }
+#endif  // CALIPER_HAVE_DRAW
 
 // The receiver thread fills a slot that no frame holds while the frame thread reads the slot it
 // claimed. Here the producer sends each snapshot directly before a frame, thus both threads work on
@@ -3528,6 +3530,8 @@ void send_three_points(FakeProducer& p) {
 }
 }  // namespace
 
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 // A scene view picks, hovers and selects through ImGui's input queue: a click on the point at the
 // picture's centre reaches the script as a pick with its entity, index, row id through the batch's
 // payload axes and world position; resting the pointer there sends a hover; a shift+alt drag around it
@@ -3914,6 +3918,7 @@ TEST_CASE("live/app: new data that reframes a live scene during a click stays, a
     }
     a.detach();
 }
+#endif  // CALIPER_HAVE_DRAW
 
 TEST_CASE("live/app: against a server that refuses controls the bar's clicks send nothing; a selection still goes") {
     HostFrame host;

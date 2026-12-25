@@ -46,31 +46,36 @@ TEST_CASE("An invalid session file cannot create or open a named segment") {
     CHECK_FALSE(adapter->open_segment(borrowed, error));
 }
 
-TEST_CASE("A registered pool refuses a stale allocation generation") {
+TEST_CASE("Registered storage resolves a tensor only while the device maps its memory") {
     error.clear();
-    auto pool = adapter->open_storage(spec.index, error);
-    if (!pool) {
+    auto storage = adapter->open_storage(spec.index, error);
+    if (!storage) {
         CHECK_FALSE(error.empty());
         CHECK_FALSE(adapter->capabilities(spec.index).registered_storage);
         return;
     }
     // A scalar occupies one storage word and needs no shape or stride entries.
-    auto owner = pool->allocate(sizeof(float), alignof(float), &error);
+    auto owner = storage->allocate(sizeof(float), alignof(float), &error);
     REQUIRE_MESSAGE(owner, error);
-    PoolView view;
+    TensorView view;
     view.device_ordinal = spec.index;
     view.data = owner->info().device_base;
     view.byte_size = sizeof(float);
-    PoolImport imported;
-    REQUIRE_MESSAGE(pool->resolve(view, owner, alignof(float), &imported, &error), error);
-    CHECK(imported.owner == owner);
-    REQUIRE(imported.view.generation != 0);
-    view.generation = imported.view.generation + 1;
-    CHECK_FALSE(pool->resolve(view, owner, alignof(float), &imported, &error));
-    CHECK_FALSE(imported.owner);
+    ViewRange range;
+    REQUIRE_MESSAGE(storage->resolve(view, &range, &error), error);
+    CHECK(range.address == owner->info().device_base);
+    // The view ends with the allocation, thus one more element is past its end.
+    view.byte_offset = owner->info().allocation_bytes - sizeof(float);
+    CHECK_MESSAGE(storage->resolve(view, &range, &error), error);
+    view.shape = {2};
+    view.byte_size = 2 * sizeof(float);
+    CHECK_FALSE(storage->resolve(view, &range, &error));
+    CHECK(range.address == 0);
+    view.byte_offset = 0;
     owner.reset();
-    REQUIRE_MESSAGE(pool->collect(&error), error);
-    CHECK_MESSAGE(pool->close(&error), error);
+    REQUIRE_MESSAGE(storage->collect(&error), error);
+    CHECK_FALSE(storage->resolve(view, &range, &error));
+    CHECK_MESSAGE(storage->close(&error), error);
 }
 
 TEST_CASE("A tensor view respects its offset and the advertised copy policy") {

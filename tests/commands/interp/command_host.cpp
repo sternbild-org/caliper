@@ -1,4 +1,5 @@
 // Offline command-sidecar host over the production run connection. No renderer.
+#include "runtime/interface_engine/luau_checks.h"
 #include "core/runner/run_connection.h"
 #include <core/session/command_server.h>
 #include <core/session/run_control.h>
@@ -52,7 +53,7 @@ int main(int argc, char** argv) {
     if (!run.connection.open(argv[1],&error)) { std::cerr << error; return 1; }
     cb::SessionOptions options;
     options.registry.check_results = true;
-    auto opened = cb::Session::open(argv[2],options);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), argv[2],options);
     if (opened.error) { std::cerr << opened.error.message; return 1; }
     auto& session = *opened.session;
     session.registry().set_frame_thread(std::this_thread::get_id());

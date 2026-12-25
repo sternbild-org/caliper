@@ -2,6 +2,7 @@
 // context. A failed drain must retain the claim because work can still read it.
 #include "compute/device/device_adapter.h"
 #include "compute/device/cuda/cuda_driver.h"
+#include "compute/device/cuda/cuda_kernels.h"
 #include "compute/device/cuda/cuda_storage.h"
 
 #include <cstring>
@@ -9,9 +10,7 @@
 #include <utility>
 
 namespace caliper::device {
-#ifdef _WIN32
 std::unique_ptr<Interop> pair_device(const uint8_t* uuid);
-#endif
 namespace {
 namespace cu = caliper_host::cudadrv;
 
@@ -80,10 +79,7 @@ class Cuda final : public DeviceAdapter {
 public:
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
 
-#ifdef _WIN32
-    // Only the Windows backend exports native image handles.
     std::unique_ptr<Interop> pair(const uint8_t* uuid) override { return pair_device(uuid); }
-#endif
     std::vector<Info> probe() const override {
         const auto& driver = cu::host_api();
         int count = 0;
@@ -109,6 +105,11 @@ public:
 
     std::shared_ptr<Storage> open_storage(int index, std::string& error) override {
         return caliper_producer_linux::CudaStorage::create(index, &error);
+    }
+
+    std::shared_ptr<Kernels> open_kernels(int index, const KernelCompiler& compiler, std::string&) override {
+        // Only a machine with a program to run needs the driver and the compiler.
+        return std::make_shared<CudaKernels>(index, compiler);
     }
 
     std::unique_ptr<Context> activate(int index, std::string& error) override {

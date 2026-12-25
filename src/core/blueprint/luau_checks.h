@@ -1,5 +1,5 @@
 // Blueprint and session checks borrow source text and return owned results.
-// The host registers one immutable provider before it starts worker threads.
+// A provider pairs the source and lint checks of one language implementation.
 #pragma once
 
 #include "compute/programs/pieces.h"
@@ -32,14 +32,8 @@ struct LuauChecks {
     LuauAnalysis (&analyze)(std::string_view source);
 };
 
-// A format-only build has no compiler. A host supplies both operations
-// together because lint and type checks must use the same language.
-void register_luau_checks(const LuauChecks& checks);
-const LuauChecks* luau_checks();
-
-inline programs::Verdict check_manifest(const blueprint::Piece& piece) {
-    const auto* checks = luau_checks();
-    return programs::check_piece_manifest(piece, checks ? &checks->check_source : nullptr);
+inline programs::Verdict check_manifest(const LuauChecks& checks, const blueprint::Piece& piece) {
+    return programs::check_piece_manifest(piece, &checks.check_source);
 }
 
 }  // namespace caliper_builder

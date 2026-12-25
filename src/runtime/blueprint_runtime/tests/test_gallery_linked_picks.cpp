@@ -1,4 +1,5 @@
 // Linked key spaces, zero-script source linking, and same-frame hover/selection GPU replay tests (PR 5, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
@@ -8,10 +9,7 @@
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
 #include "protocol/env_gen.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
+#include "runtime/blueprint_runtime/tests/platform/scene.h"
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>
@@ -260,24 +258,6 @@ blueprint::Piece make_inline_ui_piece(std::string name, std::string luau_src) {
     return p;
 }
 
-#if defined(__APPLE__)
-void attach_metal(BlueprintRuntime& rt, BlueprintOffscreen* c) {
-    rt.set_scene_layer([dev = c->native_device(), q = c->native_queue()](
-                           std::unique_ptr<caliper_gfx::Backend>* owned,
-                           caliper_gfx::Backend** gfx,
-                           const caliper_gfx::ProgramDesc** programs,
-                           std::string* err) {
-        *owned = caliper_gfx::make_metal_backend(dev, q);
-        if (!*owned) {
-            if (err) *err = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    });
-}
-#endif
 
 }  // namespace
 
@@ -319,7 +299,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
 
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -399,9 +379,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
     std::string why;
@@ -465,7 +443,7 @@ TEST_CASE("linked_picks: zero-script source linking across plot.scatter and scen
         const std::string ws = fresh_dir(scene_auto_highlight ? "zero_script_hl_on" : "zero_script_hl_off");
         caliper_builder::SessionOptions opts;
         opts.registry.check_results = true;
-        auto opened = caliper_builder::Session::open(ws, opts);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
 
@@ -604,9 +582,7 @@ return {
                 rt->set_isolated(ws);
                 rt->set_instrument_state(&s.values(), &s.history());
                 rt->set_source(&panel_src);
-#if defined(__APPLE__)
-                if (c->native_device()) attach_metal(*rt, c);
-#endif
+                if (c->native_device()) attach_scene(*rt, c);
                 rt->set_blueprint(open_bp->blueprint);
             });
             std::string why;
@@ -681,7 +657,7 @@ TEST_CASE("linked_picks: hover-leave, Mark A->empty/Mark B, named-space clear, a
     const std::string ws = fresh_dir("linked_picks_review_regressions");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -813,9 +789,7 @@ return {
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&panel_src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
 
@@ -952,7 +926,7 @@ TEST_CASE("linked_picks: non-strip scene.lines hover and highlight alignment (se
     const std::string ws = fresh_dir("linked_picks_nonstrip_lines");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -1086,9 +1060,7 @@ return {
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&panel_src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
 
@@ -1201,7 +1173,7 @@ TEST_CASE("linked_picks: blueprint.check avoids false lint_broken_link on hover-
     const std::string ws = fresh_dir("linked_picks_scoped_deps");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -1341,7 +1313,7 @@ TEST_CASE("linked_picks: GPU fallback respects selectable above the immediate pi
     if (!c) return;
 
     const std::string ws = fresh_dir("linked_picks_gpu_fallback");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     std::vector<float> points(65537u * 2u, 10.0f);
@@ -1408,9 +1380,7 @@ return {
         rt->set_instrument_state(&values, nullptr);
         rt->set_isolated(ws);
         rt->set_source(&panel_source);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
         ImGui::GetIO().AddMousePosEvent(-100, -100);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
@@ -1458,7 +1428,7 @@ TEST_CASE("linked_picks: guard recovery preserves picks after a scene preview") 
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     const std::string ws = fresh_dir("linked_picks_recovery");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     const auto piece = make_inline_ui_piece("pick_recovery", R"luau(
@@ -1501,9 +1471,7 @@ end }
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_isolated(ws);
         rt->set_instrument_state(&values, nullptr);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
         ImGui::GetIO().AddMousePosEvent(-100, -100);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);

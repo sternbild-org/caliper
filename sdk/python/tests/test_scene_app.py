@@ -26,7 +26,6 @@ import os
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import threading
 import urllib.request
@@ -34,6 +33,7 @@ import zlib
 
 import numpy as np
 import pytest
+from _platform import has_viewer
 import torch
 
 import caliper
@@ -41,17 +41,21 @@ from caliper import _scene, _wire as w
 from caliper._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_NETIO,
+    CALIPER_REQUIRE_GPU,
     CALIPER_SCENE_CAPTURE_DIR,
     CALIPER_SESSION,
     CALIPER_TEST_CALIPER_EXE,
+    CALIPER_TEST_FORCE_NO_GPU,
     CALIPER_TEST_UI,
     CALIPER_USER_INSTRUMENTS_DIR,
     CALIPER_WINDOW_SIZE,
 )
+from process_end import end_processes
 
 EXE = os.environ.get(CALIPER_TEST_CALIPER_EXE, "")
-pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not EXE or not os.path.exists(EXE),
-                                reason=f"needs the Caliper app ({CALIPER_TEST_CALIPER_EXE}) on macOS")
+needs_app = pytest.mark.skipif(not has_viewer or not EXE,
+                               reason=f"needs the Caliper app ({CALIPER_TEST_CALIPER_EXE}) on macOS")
+pytestmark = needs_app
 websockets = pytest.importorskip("websockets")
 from websockets.sync.client import connect  # noqa: E402
 
@@ -282,13 +286,39 @@ class Subscriber(threading.Thread):
         self.join()
 
 
+def skip_no_device(why):
+    """The skip rule of tests/support/gpu_skip.h. The CTest entries find this reason in the output."""
+    if os.environ.get(CALIPER_REQUIRE_GPU) == "1":
+        pytest.fail(f"{CALIPER_REQUIRE_GPU}=1 but no Metal device: {why}")
+    pytest.skip(f"no Metal device: {why}")
+
+
 class AppLog:
-    def read_output(self, progress=None):
+    """The hidden app attached to a stream, and the lines that it writes to stderr."""
+
+    def start(self, url, env, *args, progress=None):
+        if os.environ.get(CALIPER_TEST_FORCE_NO_GPU) == "1":
+            skip_no_device(f"by request of {CALIPER_TEST_FORCE_NO_GPU}")
+        self.p = subprocess.Popen([EXE, "--hidden", "--url", url, *args], env=env,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         self.lines: list[str] = []
         self.progress = progress or threading.Condition()
         self.ended = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
+        renderer = self.wait_for(lambda l: l.startswith("[renderer] "))
+        if renderer == "[renderer] metal":
+            return
+        # The caller has no app to close yet, thus the process ends here.
+        if renderer is not None:
+            end_processes(self.p)
+        code = self.p.wait()
+        self.reader.join()
+        # Only a missing device is a skip, as in app_renderer_start of tests/support/gpu_skip.h.
+        refusal = "caliper: the Metal renderer could not start (no Metal device)"
+        if code == 1 and any(line.startswith(refusal) for line in self.lines):
+            skip_no_device("the app found none")
+        pytest.fail("the app did not start its Metal renderer\n" + "\n".join(self.lines[-40:]))
 
     def _read(self):
         for line in self.p.stderr:
@@ -319,9 +349,7 @@ class App(AppLog):
         os.makedirs(env[CALIPER_USER_INSTRUMENTS_DIR])
         self.data = env[CALIPER_DATA_DIR]
         self.api_port = api_port  # With --api-port 0 the OS selects a free port.
-        self.p = subprocess.Popen([EXE, "--hidden", "--url", url, "--api", "--api-port", str(api_port)], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        self.read_output()
+        self.start(url, env, "--api", "--api-port", str(api_port))
 
     def capture(self) -> bytes:
         with open(os.path.join(self.data, "api.json")) as f:
@@ -373,9 +401,6 @@ def test_the_app_draws_a_scene_from_caliper_serve(monkeypatch):
 
         # A late attach: the app receives the reset, the static box and the batches held.
         app = App(s.stream_url, tmp, "where landscape; wait 40; where landscape; wait 400")
-        renderer = app.wait_for(lambda l: l.startswith("[renderer] "))
-        if renderer is None or "metal" not in renderer:
-            pytest.skip(f"the app has no Metal renderer here ({renderer})")
         line = app.wait_for(lambda l: l.startswith("[ui] where landscape "), count=2)
         assert line is not None, "\n".join(app.lines[-40:])
         where = Where(line)

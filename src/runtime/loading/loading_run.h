@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace caliper_live { class Attachment; }
@@ -18,13 +19,17 @@ struct RunSample {
 };
 
 struct RunReadout {
-    std::string state;
+    std::string state;   // a run's state, or caliper::kRunNotStarted
+    std::string failure;   // why the run failed (RunFailure::app), with the state "failed"
     std::optional<std::int64_t> step;
     std::optional<RunSample> accuracy, loss;
     // The incoming demo has a different ID. An attached stream can also report "starting".
     bool awaiting_attachment = false;
 };
 
+// `demo_state` is the state of a demo run that is not attached: "starting", caliper::kRunNotStarted, "failed", or empty.
+// `failure` is why that run, or the attached run whose stream ended, failed.
+//
 // All loading cards drawn for this page share the attached run's state.
 // Read it at most once per frame when the page shares the desktop run.
 // The current page can supply a replacement surface for its loading cards.
@@ -38,7 +43,7 @@ public:
         if (state) published_ = &*state;
     }
     LoadingRun(caliper_builder::RunControl* run, const caliper_live::Attachment& attachment,
-               bool mnist_project, bool mnist_attachment, bool starting_demo = false);
+               bool mnist_project, bool mnist_attachment, std::string_view demo_state = {}, std::string failure = {});
     ~LoadingRun() { current_ = previous_; }
     LoadingRun(const LoadingRun&) = delete;
     LoadingRun& operator=(const LoadingRun&) = delete;
@@ -48,6 +53,17 @@ public:
         return live ? live->state.c_str() : "";
     }
 
+    // What the page's run means for a source without data.
+    static caliper::RunPhase phase() {
+        const auto* frame = readout();
+        if (frame && frame->state == caliper::kRunNotStarted) return caliper::RunPhase::not_started;
+        const auto* run = snapshot();
+        // A script that ended without a last message keeps its old state. Only the frame's readout knows of that end.
+        return run ? caliper::run_phase(run->attached, frame ? frame->state : run->state) : caliper::RunPhase::none;
+    }
+
+    // The page's own status in place of each loading card, as for a run that failed before it sent data.
+    void show_instead(LoadSurface surface) { instead_ = std::move(surface); }
     static const LoadSurface* instead() { return current_ && current_->instead_ ? &*current_->instead_ : nullptr; }
 
     static const caliper_builder::RunState* snapshot() {

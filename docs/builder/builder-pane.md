@@ -20,7 +20,9 @@ The Save of "Save changes to <name>?" opens the same dialog for an instrument th
 
 The open blueprint stays open, with its unsaved changes, when you go Home. If the blueprint has unsaved changes, the app asks "Save changes to <name>?" before New Instrument, before you open another instrument or another project, and before you close the window or quit with ⌘Q. The name is the blueprint's title. Click **Save** or press Enter to save and continue. **Don't Save** continues without a save. Click **Cancel** or press Esc to keep the current instrument.
 
-While a long command runs on the app's worker, such as an agent's query or import, the app cannot read the open blueprint. The action waits and shows "Waiting for the running command" with **Cancel**. Esc cancels the wait. Then the app asks if the blueprint has unsaved changes. A drop, the launches of Caliper API and `app.launch`, and the open blueprint's own instrument do not ask. An agent that replaces the open blueprint is reviewed on an approval card instead. After any replacement, ⌘Z brings the previous blueprint back with its unsaved changes.
+If the workspace must open before the app can check the blueprint, the prompt immediately shows "Waiting for the workspace to open". Click **Cancel** or press Esc to cancel the action. When the workspace opens, the app asks about any unsaved changes.
+
+A drop, the launches of Caliper API and `app.launch`, and the open blueprint's own instrument do not ask. An agent that replaces the open blueprint is reviewed on an approval card instead. After any replacement, ⌘Z brings the previous blueprint back with its unsaved changes.
 
 ## Session Recovery
 
@@ -47,7 +49,7 @@ Build mode keeps the page bar, the status bar, the jobs tray and the approval ca
 
 The left column is 17 % of the width (18 % with the chat open). The right column is 21 % (28 % with the chat open). On a small window, the text strip goes first, then the right column, then the left. The canvas keeps its minimum.
 
-The page bar shows **Home**, the blueprint title, **Build** and **Lock Layout**. In build mode, it also shows **Text**, **Undo**, **Redo** and **Save**. **Open in browser**, **Chat** and **Command** appear at the right. At narrow widths, click **More** for the other builder controls. Click **Actions** for the controls at the right. Tooltips show the available shortcuts. The code of the last refused or failed change follows the buttons, with its reason in a tooltip.
+The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has no tab before its first save, and then the page bar also shows its title. In build mode, it also shows **Text**, **Undo**, **Redo** and **Save**. **Open in browser**, **Chat** and **Command** appear at the right. At narrow widths, click **More** for the other builder controls. Click **Actions** for the controls at the right. Tooltips show the available shortcuts. The status bar shows the code of the last refused or failed change, with its reason in a tooltip.
 
 ## Sources
 

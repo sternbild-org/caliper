@@ -1,5 +1,5 @@
 // The frame owner supplies sources and receives writes and diagnostics.
-// Borrowed data stays valid for the call on the frame thread.
+// Borrowed data stays valid for the call on the frame thread or the live piece worker.
 #pragma once
 
 #include "core/source_gate.h"
@@ -225,10 +225,8 @@ struct UiAudioClipMeta {
     std::uint32_t channels = 0;
     std::uint64_t frames = 0;
     double duration_s = 0.0;
-#ifdef __EMSCRIPTEN__
     // The source, step and generation of the clip that a sliced draw can control.
     std::string key;
-#endif
 };
 
 struct UiAudioInfo {
@@ -294,10 +292,8 @@ struct UiFrameInput {
     // The cursor of a browser page while the snapshot for it is on its way. `cursor` belongs to the snapshot that
     // supplies the sources, thus a script reads one step. A slider keeps the value that the person gave it.
     std::optional<UiCursorInfo> page_cursor;
-#ifdef __EMSCRIPTEN__
     // Visible peers on the shared browser page. A standalone view uses its RAF deadline alone.
     std::size_t browser_panels = 0;
-#endif
     bool flush_padding = false;
     bool control_chrome = false;
     std::function<void()> plot_overlay_hook;
@@ -329,7 +325,6 @@ struct UiFrameInput {
 bool resolve_ui_raw_source(const UiFrameInput& input, std::string_view slot, UiRawSource* out);
 std::size_t ui_raw_dtype_size(UiRawDType dtype);
 bool ui_raw_dtype_is_float(UiRawDType dtype);
-bool ui_raw_dtype_is_signed(UiRawDType dtype);
 double ui_raw_read_scalar(const std::uint8_t* ptr, UiRawDType dtype);
 bool parse_ui_source_image_dims(
     const UiRawSource& src,

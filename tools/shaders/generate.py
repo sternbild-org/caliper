@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from shader_platform import host
 
 REPO = Path(__file__).resolve().parents[2]
 DRIVER = REPO / "tools" / "shaders" / "naga-driver"
@@ -78,7 +79,7 @@ def build_driver() -> Path:
     target = Path(os.environ.get("CARGO_TARGET_DIR", DRIVER / "target"))
     subprocess.run(["cargo", "build", "--release", "--locked", "--quiet",
                     "--manifest-path", str(DRIVER / "Cargo.toml"), "--target-dir", str(target)], check=True)
-    exe = target / "release" / ("caliper-naga-driver.exe" if os.name == "nt" else "caliper-naga-driver")
+    exe = target / "release" / ("caliper-naga-driver" + host.exe)
     if not exe.exists():
         raise Error(f"the driver was not built at {exe}")
     return exe

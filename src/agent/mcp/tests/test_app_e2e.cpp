@@ -30,7 +30,7 @@
 #include <mutex>
 #include <thread>
 #include "../../../../tests/support/test_wait.h"
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 using namespace caliper_builder;
 using caliper_builder::acp::ExitStatus;

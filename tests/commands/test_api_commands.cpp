@@ -6,6 +6,7 @@
 // command queue. Everything is driven over HTTP on 127.0.0.1, and the last
 // case runs the built caliper-mcp as a child against the server's API file.
 // Nothing here opens a window. POSIX only, like the other socket tests.
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 
 #include "app/api/api_server.h"
@@ -246,7 +247,7 @@ struct SessionApp {
                             fs::perm_options::replace);
         }
         caliper_builder::Session::Open opened =
-            caliper_builder::Session::open((root / "workspace").string(), session_options);
+            caliper_builder::Session::open(caliper_ui::luau_checks(), (root / "workspace").string(), session_options);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         o.port = 0;

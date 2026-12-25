@@ -5,8 +5,7 @@
 
 Generates `docs/assets/animations/zero-copy-handoff/index.html` and copies the
 bundled docs fonts into `docs/assets/animations/zero-copy-handoff/assets/fonts/`.
-Every timestamp, byte count, span, arrow, and source-line citation comes directly
-from `trace.json` and `tools/site_frame_traces.py`.
+The trace supplies the measurements. The source citations refer to the code at HEAD.
 """
 from __future__ import annotations
 
@@ -52,7 +51,7 @@ FONTS = (
 REC_PATH = "docs/assets/animations/zero-copy-handoff/record.py"
 TORCH_PATH = "sdk/instrument/include/caliper/adapters/torch.hpp"
 EMBED_VIEWS_PATH = "src/runtime/embed/embed_views.cpp"
-METAL_RENDERER_PATH = "src/runtime/renderer/metal_renderer.mm"
+METAL_RENDERER_PATH = "src/runtime/renderer/platform/metal_renderer_mac.mm"
 
 
 def esc(s: object) -> str:
@@ -84,56 +83,38 @@ def axis(bands: list[tuple[float, float, int]], total_ms: float):
     return x_of, units, total_u
 
 
-def resolve_refs(commit_ref: str) -> dict[str, dict]:
-    """Resolve all ref_keys using tools/site_frame_traces.py."""
-    specs: dict[str, tuple[str, tuple[str, ...]]] = {
-        "train_forward": ("HEAD", (REC_PATH, "output = model(data)")),
-        "train_backward": ("HEAD", (REC_PATH, "loss.backward()")),
-        "train_step": ("HEAD", (REC_PATH, "opt.step()")),
-        "train_wait_loss": ("HEAD", (REC_PATH, "loss_val = float(loss.item())")),
-        "handoff_tensor": (commit_ref, (TORCH_PATH, "out.data = t.storage().mutable_data();")),
-        "handoff_commit": (commit_ref, (TORCH_PATH, "torch::mps::commit();")),
-        "view_import": (commit_ref, (EMBED_VIEWS_PATH, "alloc = bridge->import_allocation(src.data, window,")),
-        "view_order": (commit_ref, (METAL_RENDERER_PATH, "[sig encodeSignalEvent:ev value:v];")),
+def resolve_refs() -> dict[str, dict]:
+    """The trace identifies the recording. A new clone needs only HEAD for citations."""
+    signal = (METAL_RENDERER_PATH, "[sig encodeSignalEvent:ev value:v];")
+    draw = (METAL_RENDERER_PATH, "draw_ui(canvas_cmd_, canvas_enc_);")
+    specs = {
+        "train_forward": (REC_PATH, "output = model(data)"),
+        "train_backward": (REC_PATH, "loss.backward()"),
+        "train_step": (REC_PATH, "opt.step()"),
+        "train_wait_loss": (REC_PATH, "loss_val = float(loss.item())"),
+        "handoff_tensor": (TORCH_PATH, "out.data = t.storage().mutable_data();"),
+        "handoff_commit": ("sdk/instrument/platform/queue_mac.hpp", "torch::mps::commit();"),
+        "view_import": (EMBED_VIEWS_PATH, "alloc = bridge->import_allocation(src.data, window,"),
+        "view_order": signal,
         "view_encode": (
-            commit_ref,
-            (
-                METAL_RENDERER_PATH,
-                "[enc dispatchThreadgroups:groups threadsPerThreadgroup:tg];",
-                "bool colormap_compute_from(",
-            ),
+            METAL_RENDERER_PATH,
+            "[enc dispatchThreadgroups:groups threadsPerThreadgroup:tg];",
+            "bool colormap_compute_from(",
         ),
-        "frame_new_frame": (commit_ref, (METAL_RENDERER_PATH, "canvas_drawable_ = [canvas_layer_ nextDrawable];")),
-        "frame_view_ui": (commit_ref, (EMBED_VIEWS_PATH, "ImGui::Image((ImTextureID)v.tex, sz);")),
-        "frame_render": (
-            commit_ref,
-            (
-                METAL_RENDERER_PATH,
-                "ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(),",
-                "void canvas_render() override {",
-            ),
-        ),
-        "gpu_signal": (commit_ref, (METAL_RENDERER_PATH, "[sig encodeSignalEvent:ev value:v];")),
-        "gpu_wait_event": (commit_ref, (METAL_RENDERER_PATH, "[cb encodeWaitForEvent:ev value:v];")),
-        "gpu_cmap": (commit_ref, (METAL_RENDERER_PATH, "kernel void cmap_f32(device const float*  src  [[buffer(0)]],")),
-        "gpu_imgui_draw": (
-            commit_ref,
-            (
-                METAL_RENDERER_PATH,
-                "ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(),",
-                "void canvas_render() override {",
-            ),
-        ),
-        "display_present": (commit_ref, (METAL_RENDERER_PATH, "[canvas_cmd_ presentDrawable:canvas_drawable_];")),
+        "frame_new_frame": (METAL_RENDERER_PATH, "canvas_drawable_ = [canvas_layer_ nextDrawable];"),
+        "frame_view_ui": (EMBED_VIEWS_PATH, "ImGui::Image((ImTextureID)v.tex, sz);"),
+        "frame_render": draw,
+        "gpu_signal": signal,
+        "gpu_wait_event": (METAL_RENDERER_PATH, "[cb encodeWaitForEvent:ev value:v];"),
+        "gpu_cmap": (METAL_RENDERER_PATH, "kernel void cmap_f32(device const float*  src  [[buffer(0)]],"),
+        "gpu_imgui_draw": draw,
+        "display_present": (METAL_RENDERER_PATH, "[canvas_cmd_ presentDrawable:canvas_drawable_];"),
     }
 
     prev_cwd = os.getcwd()
     os.chdir(ROOT)
     try:
-        resolved: dict[str, dict] = {}
-        for key, (ref, spec) in specs.items():
-            resolved[key] = resolve(ref, ref, spec)
-        return resolved
+        return {key: resolve("HEAD", "HEAD", spec) for key, spec in specs.items()}
     finally:
         os.chdir(prev_cwd)
 
@@ -945,7 +926,7 @@ HTML_TEMPLATE = """<!doctype html>
 def build_zero_copy() -> None:
     trace_path = HERE / "trace.json"
     tr = json.loads(trace_path.read_text(encoding="utf-8"))
-    resolved = resolve_refs(tr["commit"])
+    resolved = resolve_refs()
 
     fonts_dst = HERE / "assets" / "fonts"
     fonts_dst.mkdir(parents=True, exist_ok=True)

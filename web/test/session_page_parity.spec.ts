@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { appSideMissing, recordParityMetrics, REPO, shotPath } from '../../tests/support/browser/util.js';
 import {
-  applySnapshot, areaPixels, capturePageFrame, comparePictures, MODULE_FILES, moreFrames, openSessionPage, pageStats,
+  applySnapshot, capturePageFrame, comparePictures, MODULE_FILES, openSessionPage,
   regionsOf, sideBySide, sizeArea, summarize, WASM, withSessionPage, type Json,
 } from './session-page.js';
 
@@ -163,22 +163,17 @@ test("the MNIST dashboard shows a paused run in Caliper Web as in the app", { ta
     await openSessionPage(page, 'mnist_parity');
     await applySnapshot(page, fs.readFileSync(path.join(APP, 'app', `snapshot_${name}.json`), 'utf8'));
     await sizeArea(page, W, H);
-    if (facts.covered) {
-      await page.waitForFunction(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}').covered === true,
-        null);
-    } else {
+    if (!facts.covered) {
       // The programs draw the recorded step, as in the app's picture, and the instrument opens.
       const wanted = (report.programs as Json[]).filter((p) => p.draw).map((p) => ({ id: p.id, step: p.draw.resource_step }));
       await waitForDashboardDraws(page, wanted, true);
     }
-    await moreFrames(page, 3);
-    const st = await pageStats(page);
+    const { web, stats: st } = await capturePageFrame(page, { covered: facts.covered }, W, H);
     expect(st.covered, `${name}: the page is covered as the app's is`).toBe(facts.covered);
     const rect = (r: Json) => [Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h)];
     const layoutApp = Object.fromEntries((facts.layout as Json[]).map((l) => [l.id, rect(l.rect)]));
     const layoutWeb = Object.fromEntries((st.layout as Json[]).map((l) => [l.id, rect(l.rect)]));
     expect(layoutWeb, `${name}: the layout of the panels and controls`).toEqual(layoutApp);
-    const web = await areaPixels(page, W, H);
     const { names, kinds, region } = regionsOf(W, H,
       (facts.layout as Json[]).map((l) => ({ name: l.id, kind: l.control ? 'control' : 'panel', rect: l.rect })));
     const c = comparePictures(W, H, appPx, web, region, names);

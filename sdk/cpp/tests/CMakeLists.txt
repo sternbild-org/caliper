@@ -5,7 +5,7 @@ file(MAKE_DIRECTORY "${_cpp_test_scratch}")
 
 # 1. Wire protocol golden fixtures + Caliper::Caliper emitted frame tests
 add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp)
-target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net doctest::doctest)
+target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_wire_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/src
@@ -33,7 +33,23 @@ endif()
 
 # 2. Core sending tests (otool isolation, local shm, serve, Hub connect, data views, scenes, controls)
 add_executable(caliper_cpp_sending_tests test_cpp_sending.cpp test_cpp_audio.cpp)
-target_link_libraries(caliper_cpp_sending_tests PRIVATE Caliper::Caliper caliper_net doctest::doctest)
+target_link_libraries(caliper_cpp_sending_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
+get_target_property(_cpp_host caliper_cpp CALIPER_CPP_HOST)
+set(_host_tests "${CMAKE_CURRENT_SOURCE_DIR}/platform")
+target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_system)
+target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
+target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
+if(UNIX)
+    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    if(APPLE)
+        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_mac.cpp")
+    else()
+        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_other.cpp")
+    endif()
+    target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
+        "${_host_tests}/test_audio_posix.cpp")
+    target_sources(caliper_cpp_wire_tests PRIVATE "${_host_tests}/test_wire_posix.cpp")
+endif()
 target_include_directories(caliper_cpp_sending_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/sdk/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -67,7 +83,7 @@ endif()
 # 2b. Run control and selection publish order at the ControlsState transport hooks. ControlsState is internal to
 # caliper_cpp (hidden symbols), thus the test compiles it from source and links only caliper_net.
 add_executable(caliper_cpp_controls_tests test_cpp_controls.cpp ${CMAKE_SOURCE_DIR}/sdk/cpp/src/controls_state.cpp)
-target_link_libraries(caliper_cpp_controls_tests PRIVATE caliper_net doctest::doctest)
+target_link_libraries(caliper_cpp_controls_tests PRIVATE caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_controls_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/sdk/cpp/src
     ${CMAKE_SOURCE_DIR}/sdk/cpp/include
@@ -84,14 +100,13 @@ if(APPLE AND TARGET caliper_producer_shared)
     add_executable(caliper_cpp_producer_tests
         test_cpp_producer.cpp
         test_metal_buf.mm
-        ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
     )
     set_source_files_properties(test_metal_buf.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     add_dependencies(caliper_cpp_producer_tests caliper_producer_shared)
     target_link_libraries(caliper_cpp_producer_tests PRIVATE
         Caliper::Caliper
-        caliper_net
-        doctest::doctest
+        caliper_net caliper_sha256
+        caliper_test_support
         "-framework Metal"
         "-framework Foundation"
     )
@@ -120,16 +135,40 @@ if(CALIPER_WITH_TORCH)
     add_executable(caliper_cpp_torch_tests
         test_cpp_torch.cpp
         test_cpp_audio.cpp
-        ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
     )
     target_compile_definitions(caliper_cpp_torch_tests PRIVATE CALIPER_TEST_WITH_TORCH=1)
+    # RecordFunction has an extra inputs_valid_ member without NDEBUG. A
+    # release-only LibTorch never sets it, even during a valid start callback.
+    # Match the binary layout in this test. Doctest checks stay active.
+    if(TARGET torch_cpu)
+        get_target_property(_torch_configs torch_cpu IMPORTED_CONFIGURATIONS)
+        if(_torch_configs STREQUAL "RELEASE")
+            target_compile_definitions(caliper_cpp_torch_tests PRIVATE $<$<CONFIG:Debug>:NDEBUG>)
+        endif()
+    endif()
+    target_link_libraries(caliper_cpp_torch_tests PRIVATE caliper_system)
+    target_include_directories(caliper_cpp_torch_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
+    target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_audio_${_cpp_host}.cpp")
+    if(UNIX)
+        target_sources(caliper_cpp_torch_tests PRIVATE platform/torch_audio_posix.cpp platform/test_torch_posix.cpp)
+        if(APPLE)
+            target_sources(caliper_cpp_torch_tests PRIVATE platform/test_torch_mac.cpp)
+        else()
+            target_sources(caliper_cpp_torch_tests PRIVATE platform/test_torch_linux.cpp)
+        endif()
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_main_linux.cpp")
+    else()
+        target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_main_desktop.cpp")
+    endif()
     if(APPLE AND TARGET caliper_producer_shared)
         add_dependencies(caliper_cpp_torch_tests caliper_producer_shared)
     endif()
     target_link_libraries(caliper_cpp_torch_tests PRIVATE
         Caliper::Caliper
-        caliper_net
-        doctest::doctest
+        caliper_net caliper_sha256
+        caliper_test_support
         ${TORCH_LIBRARIES}
     )
     target_include_directories(caliper_cpp_torch_tests PRIVATE
@@ -148,8 +187,13 @@ if(CALIPER_WITH_TORCH)
         )
     endif()
     add_test(NAME caliper_cpp_torch_tests COMMAND caliper_cpp_torch_tests)
+    # The local CUDA gate exercises the Linux stream and slot reader.
+    if(CALIPER_TEST_VULKAN_CUDA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_tests_properties(caliper_cpp_torch_tests PROPERTIES LABELS "cpp;torch;gpu;spark")
+    else()
+        set_tests_properties(caliper_cpp_torch_tests PROPERTIES LABELS "cpp;torch;gpu")
+    endif()
     set_tests_properties(caliper_cpp_torch_tests PROPERTIES
-        LABELS "cpp;torch;gpu"
         TIMEOUT 0
         RUN_SERIAL TRUE
         RESOURCE_LOCK "gpu"
@@ -159,6 +203,7 @@ if(CALIPER_WITH_TORCH)
         if(USE_CUDA AND TARGET CUDA::cudart AND CUDAToolkit_NVCC_EXECUTABLE AND
            TARGET caliper_live_posix_tests AND (TARGET torch_cuda OR TORCH_CUDA_LIBRARIES))
             add_dependencies(caliper_cpp_torch_tests caliper_live_posix_tests)
+            target_sources(caliper_cpp_torch_tests PRIVATE platform/test_slot_reader_linux.cpp)
             # live.h needs SDK tensor types. Keep Caliper::Caliper first for caliper/caliper.hpp.
             target_link_libraries(caliper_cpp_torch_tests PRIVATE CUDA::cudart caliper::sdk caliper_device)
             target_compile_definitions(caliper_cpp_torch_tests PRIVATE
@@ -201,9 +246,10 @@ if(TARGET caliper_cpp_embed)
     endif()
 
     add_executable(caliper_cpp_embed_tests ${_cpp_embed_test_sources})
+    target_sources(caliper_cpp_embed_tests PRIVATE "${_host_tests}/test_embed_${_cpp_host}.cpp")
     target_link_libraries(caliper_cpp_embed_tests PRIVATE
         Caliper::Embed
-        doctest::doctest
+        caliper_test_support
     )
     if(APPLE)
         target_link_libraries(caliper_cpp_embed_tests PRIVATE

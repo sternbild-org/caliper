@@ -23,7 +23,7 @@
 
 #include <doctest/doctest.h>
 
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include <cstdio>
 #include <map>
 #include <thread>
@@ -74,7 +74,6 @@ std::string tool_name(const std::string& command) {
 
 }  // namespace
 
-#ifndef _WIN32
 
 TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
     const std::string python = CALIPER_BUILDER_TEST_PYTHON;
@@ -545,5 +544,3 @@ TEST_CASE("the BYOK agent builds the MNIST training-control UI piece instrument 
     CHECK(ui_panel->options.select->state == "selected_digit");
     REQUIRE(parsed.blueprint.find_program("mnist_ctrl_prog") != nullptr);
 }
-
-#endif

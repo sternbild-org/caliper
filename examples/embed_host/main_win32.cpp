@@ -11,7 +11,6 @@
 // Run:  embed_host.exe [manifest-id]      (default: ai.caliperapp.hello-world;
 //                                         pass ai.caliperapp.mnist in a torch build)
 // ===========================================================================
-#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <windowsx.h>
@@ -159,4 +158,3 @@ done:
     g_core = nullptr;
     return 0;
 }
-#endif  // _WIN32

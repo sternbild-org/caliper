@@ -49,6 +49,16 @@ primitive = "table"
 bind = { rows = "metrics" }
 )toml";
 
+// kInstrument with its chart on a source of the run, thus the chart waits for data.
+std::string live_instrument() {
+    std::string text = kInstrument;
+    const std::string bind = R"(x = "metrics.step", y = ["metrics.loss", "metrics.accuracy"])";
+    const auto at = text.find(bind);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, bind.size(), R"(y = "loss")");
+    return text + "[[source]]\nid = \"loss\"\ncatalog = \"live:loss\"\n";
+}
+
 struct Fixture {
     std::string ws;
     std::unique_ptr<Session> s;
@@ -804,10 +814,144 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     runner.runs = {ended};
     f.s->set_model_runner(&runner);
     snap = f.snapshot(json::object());
-    f.s->set_model_runner(nullptr);
-    f.s->set_run_control(nullptr);
     REQUIRE(snap.frame);
     CHECK(snap.frame->load_state == "finished");
+    // The shipped demo before its first run: only the app knows this state, and panel.data gives the text of the panel.
+    runner.runs.clear();
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    snap = f.snapshot(json::object());
+    REQUIRE(snap.frame);
+    CHECK(snap.frame->load_state == caliper::kRunNotStarted);
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    const json gate = ok(*f.s, "panel.data", {{"panel", "curves"}})["source_gate"];
+    CHECK(gate["title"] == "Waiting for Data");
+    CHECK(gate["detail"] == "Select Run, and the views fill with live data.");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no line of its output") {
+    Fixture f("page_snapshot_failure");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;
+    ListedRuns runner;
+    f.s->set_run_control(&run);
+    f.s->set_model_runner(&runner);
+    const auto load = [&] {
+        const PageSnapshot snap = f.snapshot(json::object());
+        REQUIRE(snap.frame);
+        CHECK(page_snapshot_json(snap).dump().find("private line") == std::string::npos);
+        return std::pair{snap.frame->load_state, snap.frame->load_reason};
+    };
+    const auto gate = [&] {
+        const json reply = ok(*f.s, "panel.data", {{"panel", "curves"}});
+        CHECK(reply.dump().find("private line") == std::string::npos);
+        return std::pair{reply["source_gate"]["title"].get<std::string>(), reply["source_gate"]["detail"].get<std::string>()};
+    };
+    // The only run of the list failed before the app attached to it.
+    RunEntry failed;
+    failed.id = "train-1";
+    failed.state = "failed";
+    failed.exit_code = 3;
+    failed.exit_failure = "The script ended with exit code 3";
+    failed.last_line = "private line";
+    runner.runs = {failed};
+    const std::string why = "The script ended with exit code 3. The output is in runs/train-1/output.log.";
+    CHECK(load() == std::pair<std::string, std::string>{"failed", why});
+    CHECK(gate() == std::pair<std::string, std::string>{"Run Failed", why});
+
+    // The run that a press of the page asked for. Its end with no error is not a failure.
+    runner.runs.clear();
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, why);
+    CHECK(load() == std::pair<std::string, std::string>{"restart_failed", why});
+    CHECK(gate() == std::pair<std::string, std::string>{"Run Failed", why});
+    f.s->set_page_run_transition(Session::PageRunTransition::failed);
+    CHECK(load() == std::pair<std::string, std::string>{"restart_failed", ""});
+    CHECK(gate().first == "Waiting for Data");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("panel.data with a known version answers again when the run that the panel waits for starts or fails") {
+    Fixture f("panel_data_known_run");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ListedRuns runner;
+    f.s->set_model_runner(&runner);
+    json last = ok(*f.s, "panel.data", {{"panel", "curves"}});
+    const auto next = [&] {
+        last = ok(*f.s, "panel.data", {{"panel", "curves"}, {"known", last["version"]}});
+        return last["unchanged"] == false;
+    };
+    CHECK_FALSE(next());
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    REQUIRE(next());
+    CHECK(last["source_gate"]["detail"] == "Select Run, and the views fill with live data.");
+    CHECK_FALSE(next());
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, "The run did not start.");
+    REQUIRE(next());
+    CHECK(last["source_gate"]["title"] == "Run Failed");
+    CHECK_FALSE(next());
+    // The state stays the same, and only the reason differs.
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, "Caliper App did not attach to the run.");
+    REQUIRE(next());
+    CHECK(last["source_gate"]["detail"] == "Caliper App did not attach to the run.");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+}
+
+TEST_CASE("page.snapshot: an attached script that ended without a last message has the state of the runner's list") {
+    Fixture f("page_snapshot_attached_end");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;
+    run.st.attached = true;
+    run.st.state = "running";   // the last state that the script sent
+    ListedRuns runner;
+    RunEntry entry;
+    entry.id = "train-1";
+    entry.attached = true;
+    entry.state = "running";
+    f.s->set_run_control(&run);
+    f.s->set_model_runner(&runner);
+    const auto load = [&] {
+        runner.runs = {entry};
+        const PageSnapshot snap = f.snapshot(json::object());
+        REQUIRE(snap.frame);
+        return std::pair{snap.frame->load_state, snap.frame->load_reason};
+    };
+    const auto title = [&] { return ok(*f.s, "panel.data", {{"panel", "curves"}})["source_gate"]["title"]; };
+    CHECK(load() == std::pair<std::string, std::string>{"running", ""});
+    CHECK(title() == "Waiting for Data");
+    entry.exit_code = 0;
+    entry.state = "exited";
+    CHECK(load() == std::pair<std::string, std::string>{"exited", ""});
+    CHECK(title() == "Source Unavailable");
+    entry.exit_code = 3;
+    entry.exit_failure = "The script ended with exit code 3";
+    entry.state = "failed";
+    CHECK(load() == std::pair<std::string, std::string>{
+        "failed", "The script ended with exit code 3. The output is in runs/train-1/output.log."});
+    CHECK(title() == "Source Unavailable");
+    // The script reported its end itself, and that state stands.
+    run.st.state = "finished";
+    CHECK(load() == std::pair<std::string, std::string>{"finished", ""});
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
+TEST_CASE("page.snapshot: the reason of a failed run travels as text, and a frame of an earlier app has none") {
+    PageSnapshot snap;
+    snap.frame.emplace();
+    snap.frame->load_state = "failed";
+    snap.frame->load_reason = "The run did not start.";
+    json sent = page_snapshot_json(snap);
+    CHECK(sent["frame"]["load"]["reason"] == "The run did not start.");
+    CHECK(page_snapshot_from_json(sent).snapshot.frame->load_reason == "The run did not start.");
+    sent["frame"]["load"].erase("reason");
+    const PageSnapshotDecode earlier = page_snapshot_from_json(sent);
+    REQUIRE(earlier.ok());
+    CHECK(earlier.snapshot.frame->load_reason.empty());
 }
 
 TEST_CASE("the frame version follows the visible run state and progress independently") {

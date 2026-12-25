@@ -29,14 +29,14 @@ The table gives the entries in the order of the work, with the state of each ent
 | # | Entry | Status | Needs First | Runs Beside | Estimate |
 |---|---|---|---|---|---|
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
-| 2 | [Ordered Layers](#ordered-layers) | In progress | One Reference | | 2 weeks |
+| 2 | [Ordered Layers](#ordered-layers) | Done, 24 December 2026 | One Reference | | 2 weeks |
 | 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
 | 4 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
 | 5 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
-| 6 | [Control from Any Window](#control-from-any-window) | Not started | One Command Path and the first group of One Name per Concept | Watch | 2 weeks |
+| 6 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 2 weeks |
 | 7 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
 | 8 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
-| 9 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week |
+| 9 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
 | 10 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
 | 11 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
 
@@ -126,7 +126,7 @@ The first group uses existing targets. The other cuts follow the changes to the 
 | Later | `src/runtime/live/ui_scene_host.cpp` | Viewports and overlays in `ui_scene_host.cpp`, source textures in `ui_scene_textures.cpp`, picks and gestures in `ui_scene_picks.cpp` |
 | Later | `src/runtime/live/live_views_draw.cpp` | View chrome and selection in `live_views_draw.cpp`, image and heatmap draw in `live_images.cpp`, numeric plots in `live_plots.cpp` |
 | Later | `src/runtime/live/live_net_source.mm` | Connection and stream state in `live_net_source.mm`, message and event dispatch in `live_net_messages.mm` |
-| Later | `src/runtime/renderer/vulkan_renderer.cpp` | Frame submission and swap chain in `vulkan_renderer.cpp`, external textures and copies in `vulkan_textures.cpp` |
+| Later | `src/runtime/renderer/platform/vulkan_renderer_win.cpp` | Frame submission and swap chain in `vulkan_renderer_win.cpp`, external textures and copies in `vulkan_textures.cpp` |
 | Later | `src/cli/cli_demo.cpp` | Command dispatch and reports in `cli_demo.cpp`, catalog in `demo_catalog.cpp`, environment and downloads in `demo_install.cpp` |
 | Later | `src/app/pages/landing_screen.cpp` | Page layout and navigation in `landing_screen.cpp`, demo launch and progress in `landing_demos.cpp` |
 | Later | `src/app/builder/agent_settings.cpp` | Settings state and persistence in `agent_settings.cpp`, provider probes in `agent_probes.cpp`, forms and dialogs in `agent_settings_draw.cpp` |
@@ -153,9 +153,9 @@ The command table generates the Caliper API reference, the Caliper MCP tools, th
 
 When a behavior gets a command-level test, the same pull request removes its old test that starts the app or drives the scripted interface. Every sleep and numeric time limit leaves the tests, and interface tests exist only in `interface/` under `tests/`. Today the tests have 189 sleep calls, 79 lines with a numeric wait or time limit and 338,000 lines in total. Of the test files, 98 start a process and 21 use the scripted drivers. The suite has no target size, and its size is a result that this entry reports.
 
-- **A Person Can.** A person detaches, pauses or opens an instrument from any client, and every client shows the result.
+- **A Person Can.** A person pauses or opens an instrument from any client, and every client shows the result.
 - **Source.** Architecture properties 4, 6 and 7.
-- **Done When.** The project owner detaches, pauses and opens an instrument from the browser window, and the app window follows. The time scan, the retry scan, the interface driver check and the skip check of [Testing](../development/testing.md#design-checks) run in CI and pass. Each old test that fails on and off under the sanitizers has a replacement or a rewrite under the test design. This page reports the new counts against those of today.
+- **Done When.** The project owner pauses and opens an instrument from the browser window, and the app window follows. The time scan, the retry scan, the interface driver check and the skip check of [Testing](../development/testing.md#design-checks) run in CI and pass. Each old test that fails on and off under the sanitizers has a replacement or a rewrite under the test design. This page reports the new counts against those of today.
 - **Pull Requests.** Each pull request that changes a behavior adds its command-level test and removes the old test of that behavior.
     1. **Test Scans with Baseline Lists.** The time scan, the retry scan, the interface driver check and the skip check run in CI. Each scan starts with a baseline list of the present cases by file and fails on a new one.
     2. **Job and App Events.** The event stream gets the `job` and `app` kinds, and the job system reports on it.
@@ -184,11 +184,23 @@ This entry is the first one that Caliper App on Linux must pass. Today the Linux
 
 ### Control from Any Window
 
-Today Caliper App opens its instrument in a browser window, and the C++ runtime of the app, compiled to WebAssembly, draws the page with WebGPU. That window is read-only, and a run start from it waits for a card in the app. This entry adds commands, events, approval cards and the side chat to the browser window. The browser keeps its session after a reload. Run control means pause, resume, step, hold and scrub in both windows. On Linux, Caliper App opens the browser window as it does on the Mac.
+One session owns the state. Each window is a remote of that session, and this holds for the app window and for each browser page. A window draws the frame that the session publishes, and it sends commands. A window keeps only its size, its scroll position, its panel arrangement, its connection and its input in progress. A person who needs a separate state starts a second session, and many independent sessions give the scale.
+
+Two rules are the test of this entry. What a person sees is in the frame, and what a person does is a command. The evaluation takes its pace from the session and never from a display. Thus the session evaluates and publishes while no window is visible.
+
+Today Caliper App opens its instrument in a browser window, and the C++ runtime of the app, compiled to WebAssembly, draws the page with WebGPU. That window sends its picks, its cursor changes and its control states to the session. It starts no evaluation of the model, and it draws the results that the app window computed. A run start from it waits for a card in the app, and the pen of Stroke Evidence acts in the app window only. This entry adds the rest of the commands, the events, the approval cards and the side chat to the browser window. The browser keeps its session after a reload. Run control means start, stop, pause, resume, step, hold and scrub in both windows. On Linux, Caliper App opens the browser window as it does on the Mac.
 
 - **A Person Can.** A person pauses, steps, changes a parameter and chats from the browser window or the app window, and each window shows the same state.
 - **Source.** User walk, step 4.
 - **Done When.** The project owner controls the run from the browser only, and the app follows. The check holds on the Mac and on the DGX Spark.
+- **Pull Requests.** The first three items let a person ask the model each question of the MNIST demo from the browser page. They come first.
+    1. **Page as a Remote.** The page of the person shows the instrument of the session with the bars and the tab row of the app window. A press on a tab or on a control is a command, and each window shows the result. The page shows each stored result of an instrument, also when it opens after the evaluation. A pass of a window that gets no image from its display takes the tick of the session. A test proves that such a pass still runs a command and publishes.
+    2. **Pen From the Page.** The drawing of Stroke Evidence is a part of the frame, and a stroke is a command of the person. The page draws, and both windows show the same drawing and the same answer.
+    3. **Run Start and Stop From the Page.** Run and Run Again start the run from the page, and the approval card of that start shows in the page. Stop stands where Run is, in both windows.
+    4. **Session After a Reload.** A reload of the page keeps its session, and a page spec reloads the page and then presses a control.
+    5. **Page Bar Buttons and Text Entry.** Each button of the page bar that changes the session is a command from both windows. A name that a person enters in the page, such as the name of a new instrument, is a command with its text.
+    6. **Approval Cards and Side Chat.** Each approval card shows in both windows, and a decision in one window closes it in the other. The side chat works in the browser window.
+    7. **Browser Window on Linux.** Caliper App on Linux opens the browser window, and the check of this entry runs on the DGX Spark.
 
 ### One Name per Concept
 
@@ -225,15 +237,30 @@ A person asks the agent in the side chat for a new instrument on the running mod
 
 ### Keep and Reuse
 
-Most of this entry exists. A person saves and edits an instrument, opens a built-in instrument as a saved copy, and keeps the undo history across restarts ([Saved Instruments](../builder/saved-instruments.md)). This entry checks the same path for an instrument that the agent built, and it adds save and open to the browser window. Caliper App on Linux gets the folder chooser and the file manager actions that the Mac has.
+This entry has two parts: the saved instruments and the run store.
 
-- **A Person Can.** A person saves the instrument that the agent built, from Caliper App or from Caliper Web, closes Caliper, and opens the instrument on a new run.
+Most of the first part exists. A person saves and edits an instrument, opens a built-in instrument as a saved copy, and keeps the undo history across restarts ([Saved Instruments](../builder/saved-instruments.md)). This entry checks the same path for an instrument that the agent built, and it adds save and open to the browser window. Caliper App on Linux gets the folder chooser and the file manager actions that the Mac has.
+
+The second part is the run store. Recorded outputs and asked answers are one store, and an instrument reads both in one way. Memory holds one model. The weights of earlier steps are on disk as checkpoints, and a checkpoint loads into the model only while the run is paused or finished. A scrub to a step with weights shows its stored answers at once, and a new question runs on the loaded checkpoint. An answer stays in the store when the weights of its step are thinned.
+
+The base of the run store exists (read on 24 December 2026). Caliper App keeps the recent values of each source in its memory. For an evaluation it keeps the newest answer, and more steps when the source asks for them ([Time Cursor](../builder/time-cursor.md#step-history)). That history holds the values that a script publishes, and no model state that can load. A run that the app starts saves checkpoints to disk. Each checkpoint holds the model state, the optimizer state, the step and the parameter values. A script loads a checkpoint before its first step ([Managed Runs](../agents/managed-runs.md#finished-runs)). Three limits bound these checkpoints today: 1 percent of the run time, a count of 32, and 2 percent of the RAM. None of the three has a named reference. Nothing loads weights into a process that already ran a step.
+
+A new run from a checkpoint is outside this entry. The runner and the script side have it, and `run.fork` refuses each call ([Managed Runs](../agents/managed-runs.md#fork)). It stays with the later trajectory Run History.
+
+- **A Person Can.** A person saves the instrument that the agent built, from Caliper App or from Caliper Web, closes Caliper, and opens the instrument on a new run. A person pauses a run, scrubs to an earlier step with weights, and asks the model of that step a question.
 - **Source.** User walk, step 5.
-- **Done When.** The project owner saves the agent instrument from the browser, opens it on a new MNIST run, and sees live data in both windows. The check holds on the Mac and on the DGX Spark.
+- **Done When.** The project owner saves the agent instrument from the browser, opens it on a new MNIST run, and sees live data in both windows. The project owner pauses an MNIST run, scrubs to an earlier step with weights, and asks a new question there. A later scrub to that step shows the stored answer, and the run then continues from its newest step. The checks hold on the Mac and on the DGX Spark.
+- **Pull Requests.** The run store depends on its first item, thus no other item of the store starts before that proof.
+    1. **Weight Swap Proof.** On the MNIST demo, a paused run loads the weights of a kept checkpoint, answers a question, and loads its newest weights again. A test compares that answer with the answer of a process that started from the same checkpoint. It also proves that the run continues with its newest weights.
+    2. **One Store.** A recorded output and an asked answer have one key: the run, the step, the question and the seed. An instrument reads both with one call, and a test reads an answer after the weights of its step are gone.
+    3. **Checkpoint Interval.** The person or the script chooses the interval between two checkpoints by the size of the model, and this page sets no number. The three present limits of `main` have no reference, and the work of this entry decides them. The Trainer of Hugging Face Transformers, the checkpoint callback of PyTorch Lightning and the artifacts of Weights & Biases bound checkpoints by none of these three measures (read on 24 December 2026).
+    4. **Checkpoint Pin.** A person pins a checkpoint, and no thinning removes a pinned checkpoint.
+    5. **Step Bar With Weights.** The step bar marks the steps that have outputs and the steps that have weights. A scrub to a step with weights loads them while the run is paused or finished.
+    6. **Stored Samples of a Generative Model.** A fixed set of prompts and seeds gives stored samples at each checkpoint, and a scrub shows them with no new run of the model.
 
 ### Remote Run
 
-Today a training script on a Linux machine with CUDA streams to a Mac over an SSH tunnel. Caliper App and Caliper Web show the live run ([Network Streaming](../python/network-streaming.md)). This entry adds session containers. A session container runs one headless Caliper session on Linux, draws offscreen with Vulkan, and needs no display. Each container has its own memory limit, data volume, port and token, and a memory measurement sets how many sessions one DGX Spark holds. A review of the stream security comes before the first session container.
+Today a training script on a Linux machine with CUDA streams to a Mac over an SSH tunnel. Caliper App and Caliper Web show the live run ([Network Streaming](../python/network-streaming.md)). This entry adds session containers. A session container runs one headless Caliper session on Linux, draws offscreen with Vulkan, and needs no display. The session runs with no window object. Today the window class of the app owns the pass of a session, which applies the commands, reads the live data, evaluates and publishes. This entry moves that pass into a session host of the runtime layer, and Caliper App and a session container use the same host. Each container has its own memory limit, data volume, port and token, and a memory measurement sets how many sessions one DGX Spark holds. A review of the stream security comes before the first session container.
 
 - **A Person Can.** A person takes the whole walk while the model trains on a DGX Spark. The person uses the app over an SSH tunnel or a browser against a session container.
 - **Source.** User walk, step 6.

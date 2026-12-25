@@ -1,3 +1,6 @@
+// Resolve app paths and enforce the data guard. Set overrides before threads
+// start. A guarded run without its own data folder must stop before writes.
+#include "protocol/platform/paths.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 
@@ -7,66 +10,12 @@
 #include <cstring>
 #include <filesystem>
 #include <system_error>
-#include <vector>
-
-#ifdef _WIN32
-#  define WIN32_LEAN_AND_MEAN
-#  include <windows.h>
-#  include <shlobj.h>
-#elif defined(__APPLE__)
-#  include <crt_externs.h>
-#  include <mach-o/dyld.h>
-#  include <cstdint>
-#else
-#  include <unistd.h>
-#endif
 
 namespace fs = std::filesystem;
 
 namespace caliper {
 
 namespace {
-
-// The OS default app-data folder. Computes the path only; creates nothing.
-fs::path os_app_data_dir() {
-#ifdef __APPLE__
-    const char* home = std::getenv("HOME");
-    fs::path base = fs::path(home ? home : "/tmp")
-                  / "Library" / "Application Support" / "Caliper";
-#elif defined(_WIN32)
-    fs::path base;
-    PWSTR appdata = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0,
-                                       nullptr, &appdata))) {
-        base = fs::path(appdata) / L"Caliper";
-        CoTaskMemFree(appdata);
-    } else {
-        base = fs::current_path() / "caliper-data";
-    }
-#else
-    fs::path base;
-    const char* xdg = std::getenv("XDG_DATA_HOME");
-    if (xdg && *xdg) {
-        base = fs::path(xdg) / "caliper";
-    } else {
-        const char* home = std::getenv("HOME");
-        base = fs::path(home ? home : "/tmp") / ".local" / "share" / "caliper";
-    }
-#endif
-    return base;
-}
-
-// The process's environment, as `name=value` strings. A dynamic library on
-// macOS (the Python extension links this file) has no `environ` of its own.
-char** environment() {
-#ifdef _WIN32
-    return _environ;
-#elif defined(__APPLE__)
-    return *_NSGetEnviron();
-#else
-    return environ;
-#endif
-}
 
 // The guard's marker (app_data_guard()); a string literal, set before threads.
 std::atomic<const char*> g_guard_what{nullptr};
@@ -77,7 +26,7 @@ std::string guard_reason_from_environment() {
     if (const char* h = std::getenv(caliper_env::kHidden); h && std::strcmp(h, "1") == 0)
         return std::string("the hidden app (") + caliper_env::kHidden + "=1)";
     static const char kPrefix[] = "CALIPER_TEST_";
-    for (char** e = environment(); e && *e; ++e) {
+    for (char** e = platform::environment(); e && *e; ++e) {
         const char* kv = *e;
         if (std::strncmp(kv, kPrefix, sizeof(kPrefix) - 1) != 0) continue;
         const char* eq = std::strchr(kv, '=');
@@ -98,7 +47,7 @@ const DefaultDir& resolved_default() {
     static const DefaultDir dir = [] {
         if (const char* env = std::getenv(caliper_env::kDataDir); env && *env)
             return DefaultDir{fs::path(env).string(), true};
-        return DefaultDir{os_app_data_dir().string(), false};
+        return DefaultDir{platform::app_data_dir().string(), false};
     }();
     return dir;
 }
@@ -127,7 +76,7 @@ const std::string& default_app_data_dir() {
     const DefaultDir& dir = resolved_default();
     // In a test or hidden run the folder must be one of the run's own: not
     // the OS default because none was given, and not a folder given inside it.
-    if (!dir.given || is_or_under(dir.path, os_app_data_dir())) {
+    if (!dir.given || is_or_under(dir.path, platform::app_data_dir())) {
         const std::string why = app_data_guard_reason();
         if (!why.empty()) {
             std::fprintf(stderr,
@@ -191,51 +140,11 @@ std::string app_data_path(const std::string& filename) {
     return (fs::path(app_data_dir()) / filename).string();
 }
 
-std::string executable_dir() {
-#ifdef __APPLE__
-    std::string raw;
-    char buf[4096];
-    uint32_t size = sizeof(buf);
-    if (_NSGetExecutablePath(buf, &size) == 0) {
-        raw = buf;
-    } else if (size > 0) {
-        std::vector<char> dyn(size);
-        if (_NSGetExecutablePath(dyn.data(), &size) != 0) return {};
-        raw = dyn.data();
-    } else {
-        return {};
-    }
-    std::error_code ec;
-    fs::path exe = fs::canonical(fs::path(raw), ec);
-    if (ec) {
-        ec.clear();
-        exe = fs::weakly_canonical(fs::path(raw), ec);
-        if (ec) exe = fs::path(raw);
-    }
-    return exe.parent_path().string();
-#elif defined(_WIN32)
-    char buf[MAX_PATH];
-    const DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return {};
-    return fs::path(buf).parent_path().string();
-#else
-    std::error_code ec;
-    const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
-    return ec ? std::string() : exe.parent_path().string();
-#endif
-}
-
 std::string shipped_instruments_dir() {
     const std::string dir = executable_dir();
     if (dir.empty()) return {};
-#ifdef __APPLE__
-    const fs::path exe_dir(dir);
-    if (exe_dir.filename() == "MacOS") {
-        const fs::path plugins = exe_dir.parent_path() / "PlugIns";
-        std::error_code ec;
-        if (fs::is_directory(plugins, ec)) return plugins.string();
-    }
-#endif
+    const auto plugins = platform::plugins(dir);
+    if (!plugins.empty()) return plugins.string();
     return (fs::path(dir) / "instruments").string();
 }
 
@@ -247,31 +156,6 @@ std::string user_instruments_dir() {
 
 std::string default_workspace_dir() {
     return (fs::path(app_data_location()) / "workspace").string();
-}
-
-std::string bundle_resources_dir() {
-#ifdef __APPLE__
-    const std::string dir = executable_dir();
-    if (dir.empty()) return {};
-    const fs::path exe_dir(dir);
-    if (exe_dir.filename() == "MacOS") {
-        const fs::path res = (exe_dir.parent_path() / "Resources").lexically_normal();
-        std::error_code ec;
-        if (fs::is_directory(res, ec)) {
-            std::error_code can_ec;
-            const fs::path canon = fs::canonical(res, can_ec);
-            return (can_ec ? res : canon).string();
-        }
-    }
-#elif defined(__linux__)
-    const fs::path exe_dir(executable_dir());
-    if (exe_dir.filename() == "bin") {
-        const fs::path resources = exe_dir.parent_path() / "share" / "caliper";
-        std::error_code ec;
-        if (fs::is_regular_file(resources / "demos.json", ec)) return resources.string();
-    }
-#endif
-    return {};
 }
 
 namespace {
@@ -303,9 +187,13 @@ std::string shipped_examples_dir() {
         return {};
     }
 
-    const std::string exe = executable_dir();
-    if (exe.empty()) return {};
-    fs::path base(exe);
+    return find_examples_dir(executable_dir());
+}
+
+std::string find_examples_dir(const std::string& start_dir) {
+    if (start_dir.empty()) return {};
+    fs::path base(start_dir);
+    // A build can put the executable in build/tests/Release below the source root.
     for (int depth = 0; depth <= 3; ++depth) {
         const fs::path candidate = (base / "examples").lexically_normal();
         if (has_demo_manifest(candidate)) {
@@ -326,18 +214,15 @@ std::string demo_workspaces_root() {
 }
 
 std::string managed_runtime_dir() {
-#ifdef __linux__
-    // An installed app uses the Python runtime shipped with its own prefix.
-    const std::string resources = bundle_resources_dir();
-    if (!resources.empty()) return resources;
-#endif
+    const auto installed = platform::installed_runtime();
+    if (!installed.empty()) return installed.string();
     // Calling app_data_location() in a guarded run without an explicit safe
     // CALIPER_DATA_DIR (or embed override) terminates the process.
     const auto can_query_app_data = []() -> bool {
         if (!g_override_root.empty()) return true;
         if (app_data_guard_reason().empty()) return true;
         const char* env = std::getenv(caliper_env::kDataDir);
-        return env && *env && !is_or_under(fs::path(env), os_app_data_dir());
+        return env && *env && !is_or_under(fs::path(env), platform::app_data_dir());
     };
 
     const bool app_data_safe = can_query_app_data();
@@ -352,22 +237,8 @@ std::string managed_runtime_dir() {
     if (!exe.empty()) {
         const fs::path exe_path(exe);
         std::error_code ec;
-#ifdef __APPLE__
-        if (exe_path.filename() == "MacOS" && exe_path.parent_path().filename() == "Contents") {
-            const fs::path app_dir = exe_path.parent_path().parent_path();
-            const fs::path app_parent = app_dir.parent_path();
-            if (app_parent.filename() == "Applications") {
-                const fs::path prefix_share =
-                    (app_parent.parent_path() / "share" / "caliper").lexically_normal();
-                if (fs::is_directory(prefix_share / "venv", ec)) return prefix_share.string();
-                ec.clear();
-            }
-            const fs::path direct_share =
-                (app_parent / "share" / "caliper").lexically_normal();
-            if (fs::is_directory(direct_share / "venv", ec)) return direct_share.string();
-            ec.clear();
-        }
-#endif
+        const auto bundled = platform::bundle_runtime(exe_path);
+        if (!bundled.empty()) return bundled.string();
         const fs::path rel_share =
             (exe_path.parent_path() / "share" / "caliper").lexically_normal();
         if (fs::is_directory(rel_share / "venv", ec)) return rel_share.string();
@@ -379,11 +250,7 @@ std::string managed_runtime_dir() {
 std::string managed_python_executable() {
     const std::string dir = managed_runtime_dir();
     if (dir.empty()) return {};
-#ifdef _WIN32
-    const fs::path py = fs::path(dir) / "venv" / "Scripts" / "python.exe";
-#else
-    const fs::path py = fs::path(dir) / "venv" / "bin" / "python";
-#endif
+    const fs::path py = fs::path(dir) / "venv" / platform::venv_python();
     std::error_code ec;
     if (fs::is_regular_file(py, ec)) return py.string();
     return {};

@@ -1997,7 +1997,7 @@ Reads the resolved plot, table, scene, or UI data of one blueprint panel. The MC
 
 **Summary**
 
-Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.
+Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint, the catalog or the state of the run change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.
 
 **Parameters**
 
@@ -2016,7 +2016,7 @@ The reply supplies the result directly.
 |---|---|---|---|
 | `$.panel` | Required | string | The panel's id. |
 | `$.primitive` | Required | string | The panel's primitive, such as series or table. |
-| `$.version` | Required | string | The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change. |
+| `$.version` | Required | string | The version of this data: 16 hex digits that change when the panel's sources, the blueprint, the catalog or the state of the run change. |
 | `$.unchanged` | Required | boolean | True when known was this version: the data is null and the caller keeps what it has. |
 | `$.error` | Required | object or null | Why the data could not be read, such as resolve.unavailable for a live source that is not attached; null otherwise. |
 | `$.error.code` | Required | string | A stable code, such as resolve.unavailable or resolve.unknown_column. |
@@ -6196,7 +6196,7 @@ The reply supplies the result directly.
 | `$.blueprint.pieces[*].files` | Required | object | The piece's files by name. |
 | `$.blueprint.pieces[*].files.*` | Optional | string |  |
 | `$.blueprint.pieces[*].error` | Optional | object | Why the folder's version cannot be read, as the app finds it; the piece is then left out. |
-| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. notices: the refusal of the last command that a piece of each panel sent. |
+| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. notices: the refusal of the last command that a piece of each panel sent. |
 | `$.frame.catalog_revision` | Required | any value |  |
 | `$.frame.panels` | Required | any value |  |
 | `$.frame.states` | Required | any value |  |

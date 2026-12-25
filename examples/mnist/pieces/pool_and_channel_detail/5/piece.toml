@@ -1,0 +1,12 @@
+name = "pool_and_channel_detail"
+version = 5
+description = "Full-resolution pool1 (64x12x12) mosaic paired with full-resolution selected channel and conv1 3x3 filter inspector"
+hash = "sha256:bfd9867757635b17b9b5e9122738269e9c842daec719961bcb3636422031b79f"
+
+[ui]
+frame_ms = 10
+
+[[inputs]]
+name = "conv1_filters"
+kind = "tensor"
+optional = true

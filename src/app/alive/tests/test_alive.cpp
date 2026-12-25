@@ -1,5 +1,6 @@
 // Behavioral unit tests, Python launch-stage subprocess integration, and headless
 // Dear ImGui render tests for src/app/alive/*.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/alive/alive_host.h"
 #include "app/alive/alive_ui.h"
 #include "runtime/loading/view_loading.h"
@@ -8,7 +9,6 @@
 #include "core/platform/device_query.h"
 #include "runtime/live/live_controls.h"
 #include "compute/live/live_source.h"
-#include "core/stores/metrics_store.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -35,11 +35,7 @@
 #include <string>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <spawn.h>
-#include <sys/wait.h>
-extern char** environ;
-#endif
+#include "log_files.h"
 
 namespace fs = std::filesystem;
 using namespace caliper_alive;
@@ -82,84 +78,6 @@ struct EvaluationCatalog : caliper_builder::CatalogDataSource {
         data.tensor = std::move(tensor);
     }
 };
-
-fs::path fresh_test_dir(const std::string& name) {
-    const fs::path dir = fs::path(CALIPER_ALIVE_TEST_TMP) / name;
-    std::error_code ec;
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir, ec);
-    return dir;
-}
-
-void write_bytes(const fs::path& p, const std::string& content) {
-    std::error_code ec;
-    fs::create_directories(p.parent_path(), ec);
-    std::ofstream out(p, std::ios::binary | std::ios::trunc);
-    REQUIRE(out.is_open());
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    REQUIRE(out.good());
-}
-
-void append_bytes(const fs::path& p, const std::string& content) {
-    std::ofstream out(p, std::ios::binary | std::ios::app);
-    REQUIRE(out.is_open());
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    REQUIRE(out.good());
-}
-
-std::string read_text(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    REQUIRE(in.is_open());
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
-}
-
-#if !defined(_WIN32)
-int run_python_script(const std::string& python_exe,
-                      const std::string& script,
-                      const std::vector<std::pair<std::string, std::string>>& env_overrides) {
-    std::vector<std::string> env_storage;
-    if (environ) {
-        for (char** p = environ; *p; ++p) {
-            const std::string entry(*p);
-            const std::size_t eq = entry.find('=');
-            const std::string key = (eq == std::string::npos) ? entry : entry.substr(0, eq);
-            bool overridden = false;
-            for (const auto& kv : env_overrides) {
-                if (kv.first == key) {
-                    overridden = true;
-                    break;
-                }
-            }
-            if (!overridden) env_storage.push_back(entry);
-        }
-    }
-    for (const auto& kv : env_overrides) {
-        env_storage.push_back(kv.first + "=" + kv.second);
-    }
-
-    std::vector<char*> envp;
-    envp.reserve(env_storage.size() + 1);
-    for (std::string& s : env_storage) envp.push_back(s.data());
-    envp.push_back(nullptr);
-
-    std::string arg0 = python_exe;
-    std::string arg1 = "-c";
-    std::string arg2 = script;
-    char* argv[] = {arg0.data(), arg1.data(), arg2.data(), nullptr};
-
-    pid_t pid = 0;
-    const int rc = posix_spawn(&pid, python_exe.c_str(), nullptr, nullptr, argv, envp.data());
-    if (rc != 0) return -rc;
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return -1;
-}
-#endif
 
 struct HeadlessImGuiHarness {
     ImGuiContext* prev = ImGui::GetCurrentContext();
@@ -1140,7 +1058,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
     caliper_builder::SessionOptions sess_opts;
     sess_opts.scope_instrument_evaluations = true;
-    auto opened_ws = caliper_builder::Session::open(ws.string(), sess_opts);
+    auto opened_ws = caliper_builder::Session::open(caliper_ui::luau_checks(), ws.string(), sess_opts);
     REQUIRE_MESSAGE(opened_ws.error.ok(), opened_ws.error.code << ": " << opened_ws.error.message);
     std::unique_ptr<caliper_builder::Session> session = std::move(opened_ws.session);
     const auto evaluations = std::make_shared<EvaluationCatalog>();
@@ -1784,119 +1702,7 @@ TEST_CASE("alive tab activity: unread dots, focus clearing, and persistent #351 
     CHECK(rebound.loss_tooltip.empty());
 }
 
-// ---- 4. Run Sparkline (Real MetricsStore DuckDB + Min-Max + NaN Gaps) -------
-
-TEST_CASE("alive run sparkline: queries real MetricsStore DuckDB, preserves spikes, and breaks on NaN") {
-    caliper_host::MetricsStore store;
-    REQUIRE(store.open(":memory:"));
-
-    const std::uint64_t run_id = store.begin_run("mnist", "run-spark-1");
-    REQUIRE(run_id != 0);
-    for (int s = 1; s <= 120; ++s) {
-        store.scalar(run_id, "accuracy", s, 0.5 + 0.004 * s);
-        store.scalar(run_id, "val/loss", s, 0.9 - 0.002 * s);
-        const double train_loss = (s == 120) ? 0.184 : (1.5 - 0.01 * s);
-        store.scalar(run_id, "train/loss", s, train_loss);
-    }
-
-    const SparklineModel from_id = build_run_sparkline_from_store(store, run_id, 64);
-    CHECK(from_id.has_data);
-    CHECK(from_id.tag == "train/loss");
-    CHECK(from_id.latest_step == 120);
-    CHECK(from_id.latest_value == doctest::Approx(0.184f));
-    CHECK(from_id.readout_text == "Loss 0.184");
-    CHECK(from_id.tooltip_text.find("train/loss") != std::string::npos);
-
-    const SparklineModel from_name = build_run_sparkline_from_store(store, "run-spark-1", 64);
-    CHECK(from_name.has_data);
-    CHECK(from_name.readout_text == "Loss 0.184");
-    store.close();
-
-    // Min-max downsampling preserves isolated spikes inside wide series.
-    std::vector<LossSample> wide;
-    wide.reserve(512);
-    for (int s = 0; s < 512; ++s) {
-        float v = 1.0f;
-        if (s == 251) v = 9.5f;   // narrow spike
-        if (s == 310) v = 0.05f;  // narrow trough
-        wide.push_back(LossSample{s, v});
-    }
-    const SparklineModel down = build_run_sparkline("train/loss", wide, 32);
-    REQUIRE(down.has_data);
-    bool saw_spike = false;
-    bool saw_trough = false;
-    for (const SparklineVertex& v : down.vertices) {
-        if (v.step == 251 && v.value == doctest::Approx(9.5f)) {
-            saw_spike = true;
-            CHECK(v.norm_y == doctest::Approx(1.0f));
-        }
-        if (v.step == 310 && v.value == doctest::Approx(0.05f)) {
-            saw_trough = true;
-            CHECK(v.norm_y == doctest::Approx(0.0f));
-        }
-    }
-    CHECK(saw_spike);
-    CHECK(saw_trough);
-
-    // NaN gaps emit segment_break = true (raw mode).
-    const float qnan = std::numeric_limits<float>::quiet_NaN();
-    const std::vector<LossSample> gapped = {
-        {1, 1.0f}, {2, 0.8f}, {3, qnan}, {4, qnan}, {5, 0.6f}, {6, 0.4f},
-    };
-    const SparklineModel raw_gap = build_run_sparkline("loss", gapped, 32);
-    REQUIRE(raw_gap.vertices.size() == 4);
-    CHECK_FALSE(raw_gap.vertices[0].segment_break);
-    CHECK_FALSE(raw_gap.vertices[1].segment_break);
-    CHECK(raw_gap.vertices[2].step == 5);
-    CHECK(raw_gap.vertices[2].segment_break);
-    CHECK_FALSE(raw_gap.vertices[3].segment_break);
-
-    // NaN gaps also break segments when downsampling (count > max_columns).
-    std::vector<LossSample> wide_gap;
-    for (int s = 0; s < 100; ++s) {
-        wide_gap.push_back(LossSample{s, (s >= 45 && s <= 55) ? qnan : (1.0f - 0.005f * s)});
-    }
-    const SparklineModel ds_gap = build_run_sparkline("loss", wide_gap, 20);
-    int break_count = 0;
-    for (const SparklineVertex& v : ds_gap.vertices) {
-        if (v.segment_break) ++break_count;
-    }
-    CHECK(break_count >= 1);
-
-    // Downsampling final bucket with spike, trough, and intermediate last sample preserves exact terminal vertex.
-    std::vector<LossSample> tail_series;
-    tail_series.reserve(40);
-    for (int s = 0; s < 35; ++s) {
-        tail_series.push_back(LossSample{s, 2.0f});
-    }
-    // Final bucket (count=40, max_columns=8 -> bucket 7 spans indices [35, 40)):
-    // high spike (35), low trough (36), intermediate values, ending at step 39 with value 1.25f.
-    tail_series.push_back(LossSample{35, 9.0f});
-    tail_series.push_back(LossSample{36, 0.1f});
-    tail_series.push_back(LossSample{37, 2.5f});
-    tail_series.push_back(LossSample{38, 1.8f});
-    tail_series.push_back(LossSample{39, 1.25f});
-    const SparklineModel tail_ds = build_run_sparkline("train/loss", tail_series, 8);
-    REQUIRE(tail_ds.has_data);
-    REQUIRE_FALSE(tail_ds.vertices.empty());
-    CHECK(tail_ds.latest_step == 39);
-    CHECK(tail_ds.latest_value == doctest::Approx(1.25f));
-    CHECK(tail_ds.vertices.back().step == tail_ds.latest_step);
-    CHECK(tail_ds.vertices.back().value == doctest::Approx(tail_ds.latest_value));
-    CHECK_FALSE(tail_ds.vertices.back().segment_break);
-
-    // If a NaN sits between the last bucket extremum and the final finite sample, terminal vertex breaks segment.
-    std::vector<LossSample> tail_nan_series = tail_series;
-    tail_nan_series[38].value = qnan;
-    const SparklineModel tail_nan_ds = build_run_sparkline("train/loss", tail_nan_series, 8);
-    REQUIRE(tail_nan_ds.has_data);
-    REQUIRE_FALSE(tail_nan_ds.vertices.empty());
-    CHECK(tail_nan_ds.vertices.back().step == 39);
-    CHECK(tail_nan_ds.vertices.back().value == doctest::Approx(1.25f));
-    CHECK(tail_nan_ds.vertices.back().segment_break);
-}
-
-// ---- 5. Agent Presence ------------------------------------------------------
+// ---- 4. Agent Presence ------------------------------------------------------
 
 TEST_CASE("alive agent presence: strict priority across PendingApproval, ChatItem, and ChatHeader") {
     using caliper_builder::CommandOrigin;
@@ -2030,7 +1836,7 @@ TEST_CASE("alive agent presence: strict priority across PendingApproval, ChatIte
     CHECK(summarize_agent_presence(hdr, {}).text == "Agent failed");
 }
 
-// ---- 6. Connection Pill -----------------------------------------------------
+// ---- 5. Connection Pill -----------------------------------------------------
 
 TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with host:port, and Mac Metal local") {
     // Endpoint host:port extractor strips scheme, path, query token, and userinfo.
@@ -2223,7 +2029,7 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     check_remote_unknown_clean(pill);
 }
 
-// ---- 7. Launch Log + Real Python Subprocess Integration ---------------------
+// ---- 6. Launch Log + Real Python Subprocess Integration ---------------------
 
 TEST_CASE("alive launch log: M27 TSV parsing, incremental file polling, Details toggle, and Python _launch_stages") {
     const fs::path tmp = fresh_test_dir("launch-log");
@@ -2319,90 +2125,6 @@ TEST_CASE("alive launch log: M27 TSV parsing, incremental file polling, Details 
     CHECK(open_log.content_bar_dismissed());
     CHECK_FALSE(open_log.should_show_content_bar());
     CHECK_FALSE(open_log.should_show_details_dropdown());
-
-#if !defined(_WIN32)
-    // Real Python subprocess integration testing caliper._load_stages end-to-end.
-    const std::string py_exe = CALIPER_ALIVE_TEST_PYTHON;
-    const std::string py_path = CALIPER_ALIVE_PYTHONPATH;
-    if (!py_exe.empty() && fs::exists(fs::u8path(py_exe))) {
-        const fs::path fake_site = tmp / "fake_site";
-        const fs::path data_dir = tmp / "isolated_data_dir";
-        const fs::path log1 = tmp / "py_launch1.tsv";
-        const fs::path log2 = tmp / "py_launch2.tsv";
-
-        write_bytes(fake_site / "torch" / "lib" / "libtorch_cpu.dylib", "fake-macho-v1");
-        write_bytes(fake_site / "torch" / "__init__.py", "FAKE_TORCH = True\n");
-
-        const std::string script =
-            "import os, sys, time\n"
-            "sys.path.insert(0, os.environ['ALIVE_TEST_FAKE_SITE'])\n"
-            "import caliper._load_stages as ls\n"
-            "rec = ls.LaunchStageRecorder(platform_override='darwin')\n"
-            "rec.record_python_ready()\n"
-            "rec.install_torch_import_hook()\n"
-            "import torch\n"
-            "assert getattr(torch, 'FAKE_TORCH', False)\n"
-            "with rec.device_warmup('mps'):\n"
-            "    pass\n"
-            "t_gpu = time.monotonic_ns()\n"
-            "rec.record_gpu_programs_installed(3, t_gpu)\n"
-            "rec.record_first_step(1, t_gpu)\n";
-
-        // Launch 1: fresh CALIPER_DATA_DIR -> first_launch=1 and stamp created.
-        const int rc1 = run_python_script(
-            py_exe, script,
-            {{"PYTHONPATH", py_path},
-             {"ALIVE_TEST_FAKE_SITE", fake_site.u8string()},
-             {"CALIPER_DATA_DIR", data_dir.u8string()},
-             {"CALIPER_LOAD_LOG", log1.u8string()}});
-        REQUIRE(rc1 == 0);
-        REQUIRE(fs::exists(data_dir / "torch-verified.json"));
-
-        // Verify active first-launch banner by feeding lines incrementally up to torch_import.begin.
-        const std::string text1 = read_text(log1);
-        std::istringstream ss1(text1);
-        std::string line;
-        LaunchLog host_log1;
-        bool saw_first_launch_banner = false;
-        while (std::getline(ss1, line)) {
-            REQUIRE(host_log1.ingest_tsv_line(line));
-            if (host_log1.first_launch_scan_active()) {
-                const std::int64_t t_mid = host_log1.stage(LaunchStageKey::pytorch_import).start_ns + 4'800'000'000LL;
-                CHECK(host_log1.one_line_summary(t_mid).find("macOS is verifying PyTorch (first launch only)") !=
-                      std::string::npos);
-                saw_first_launch_banner = true;
-            }
-        }
-        CHECK(saw_first_launch_banner);
-        CHECK(host_log1.complete());
-        CHECK(host_log1.stage(LaunchStageKey::gpu_programs).detail == "3 programs");
-
-        // Launch 2: same inode + existing verification stamp -> first_launch=0 -> "PyTorch import".
-        const int rc2 = run_python_script(
-            py_exe, script,
-            {{"PYTHONPATH", py_path},
-             {"ALIVE_TEST_FAKE_SITE", fake_site.u8string()},
-             {"CALIPER_DATA_DIR", data_dir.u8string()},
-             {"CALIPER_LOAD_LOG", log2.u8string()}});
-        REQUIRE(rc2 == 0);
-
-        const std::string text2 = read_text(log2);
-        std::istringstream ss2(text2);
-        LaunchLog host_log2;
-        bool saw_plain_torch_import = false;
-        while (std::getline(ss2, line)) {
-            REQUIRE(host_log2.ingest_tsv_line(line));
-            if (host_log2.stage(LaunchStageKey::pytorch_import).state == LaunchStageState::active) {
-                CHECK_FALSE(host_log2.first_launch_scan_active());
-                CHECK(host_log2.stage(LaunchStageKey::pytorch_import).label == "PyTorch import");
-                saw_plain_torch_import = true;
-            }
-        }
-        CHECK(saw_plain_torch_import);
-        CHECK(host_log2.complete());
-        CHECK_FALSE(host_log2.first_launch_torch());
-    }
-#endif
 }
 
 TEST_CASE("alive launch log: unsigned thread ID, first checkpoint, chunked polling, and bounds") {
@@ -2482,7 +2204,7 @@ TEST_CASE("alive launch log: unsigned thread ID, first checkpoint, chunked polli
     CHECK(entry.elapsed_seconds(0) == doctest::Approx(0.0));
 }
 
-// ---- 8. View Loading Reason Lines -------------------------------------------
+// ---- 7. View Loading Reason Lines -------------------------------------------
 
 TEST_CASE("alive reason lines: real integer counts, indeterminate fallback, and all-at-once reveal") {
     ReasonLineInput in;
@@ -2563,7 +2285,7 @@ TEST_CASE("alive reason lines: real integer counts, indeterminate fallback, and 
     CHECK(g.indeterminate());
 }
 
-// ---- 9. Headless Dear ImGui Render + Click Interaction + Zero ImGui Errors --
+// ---- 8. Headless Dear ImGui Render + Click Interaction + Zero ImGui Errors --
 
 TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details, clickable status bar, and zero errors") {
     HeadlessImGuiHarness ui;
@@ -2596,9 +2318,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     tab_loss.has_snapshot_loss = true;
     tab_loss.lost_events = 3;
     tab_loss.loss_tooltip = "3 snapshots lost on Stroke Grid (step 142)";
-
-    const std::vector<LossSample> samples = {{1, 1.4f}, {2, 0.9f}, {3, 0.4f}, {4, 0.184f}};
-    const SparklineModel spark = build_run_sparkline("train/loss", samples, 64);
 
     AgentPresenceSnapshot presence;
     presence.kind = AgentActivityKind::waiting_approval;
@@ -2636,7 +2355,7 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     r_ready.compiled_pieces = 3;
     const ViewGateStatus ready_gate = evaluate_view_reason(r_ready);
 
-    ImRect r_hb, r_fresh_hdr, r_fresh_inline, r_tab1, r_tab2, r_spark, r_pres, r_pill;
+    ImRect r_hb, r_fresh_hdr, r_fresh_inline, r_tab1, r_tab2, r_pres, r_pill;
     ImRect r_log_bar, r_details_btn, r_close_btn, r_cover, r_indet_cover, r_ready_cover;
     bool tab_clicked = false;
     bool hb_clicked = false;
@@ -2655,7 +2374,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
         ImGui::SameLine(0.0f, 0.0f);
         r_tab2 = draw_instrument_tab_item("tab_str", "Stroke Evidence", tab_loss);
         draw_tab_activity_marks_after_label(r_tab2, r_tab2.Min.x + 80.0f, tab_loss, 1.0f);
-        r_spark = draw_run_sparkline(spark);
         r_pres = draw_agent_presence(presence);
         r_pill = draw_connection_pill(pill);
         r_log_bar = draw_launch_log(log, now_ns, 640.0f, &r_details_btn, &r_close_btn);
@@ -2678,7 +2396,6 @@ TEST_CASE("alive ui: renders all eight widgets headlessly with floating Details,
     CHECK(r_fresh_hdr.GetWidth() > 0.0f);
     CHECK(r_tab1.GetWidth() > 0.0f);
     CHECK(r_tab2.GetWidth() > 0.0f);
-    CHECK(r_spark.GetWidth() > 96.0f);
     CHECK(r_pres.GetWidth() > 0.0f);
     CHECK(r_pill.GetWidth() > 0.0f);
     CHECK(r_log_bar.GetWidth() == doctest::Approx(640.0f));
@@ -2893,7 +2610,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.wall_now_ns = 1'765'000'000LL * kNsPerSec;
     in.renderer_name = "metal";
     in.device = &mac_dev;
-    in.app_launch_inflight = true;
     in.managed_run_id = "run-1";
     in.app_launch_owns_managed_run = true;
     in.managed_run_state = "starting";
@@ -2924,7 +2640,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     // 2. First step arrives: launch content bar leaves immediately; hidden tab gets unread mark + #351 loss.
     in.steady_now_ns = 13 * kNsPerSec;
     in.wall_now_ns += 3 * kNsPerSec;
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = false;
     in.managed_run_state = "running";
     in.live_pending = false;
@@ -2973,7 +2688,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(selected_loss_mark.has_snapshot_loss);
     CHECK(selected_loss_mark.loss_tooltip.find("2 snapshots lost") != std::string::npos);
 
-    // Run Again after mnist-1 finished ignores stale ended-run launch.tsv and dead stream step while launch is in flight.
+    // Run Again after mnist-1 finished ignores the step and the end state of the dead stream of mnist-1.
     in.steady_now_ns = 15 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
     in.attached = true;
@@ -2986,11 +2701,15 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.heartbeat().run_state == "finished");
     CHECK(host.heartbeat().step == 4);
 
+    // Frame N: the first frame after the press names mnist-2. Its launch.tsv does not exist yet, and the
+    // stream of mnist-1 is still attached.
+    const fs::path mnist2_launch_tsv = tmp / "mnist2_launch.tsv";
     in.steady_now_ns = 16 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
-    in.app_launch_inflight = true;
-    // Frame N: even if demo_runs_cache_ still carries finished mnist-1 and its old launch.tsv,
-    // AliveHost must keep the new launch active and unpoisoned until mnist-2 arrives.
+    in.managed_run_id = "mnist-2";
+    in.app_launch_owns_managed_run = true;
+    in.managed_run_state = "starting";
+    in.load_log_path = mnist2_launch_tsv.string();
     host.sync(in);
     const std::int64_t rerun_launch_start_ns = host.launch_log().launch_start_ns();
     CHECK(host.launch_log().has_launch());
@@ -3000,29 +2719,10 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.connection().state == ConnectionRouteState::starting);
     CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 starting");
 
-    // Frame N+1: app_launch_inflight clears after start_demo_run while managed_run_id is still
-    // stale ended mnist-1 and live_url still holds the loopback URL. Launch state must persist.
-    in.steady_now_ns = 17 * kNsPerSec;
-    in.wall_now_ns += 1 * kNsPerSec;
-    in.app_launch_inflight = false;
-    host.sync(in);
-    CHECK(host.launch_log().has_launch());
-    CHECK_FALSE(host.launch_log().first_step_arrived());
-    CHECK(host.launch_log().should_show_content_bar());
-    CHECK(host.launch_log().launch_start_ns() == rerun_launch_start_ns);
-    CHECK(host.heartbeat().run_state == "starting");
-    CHECK(host.connection().state == ConnectionRouteState::starting);
-    CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 starting");
-
-    // Frame N+2: mnist-2 enters starting and is adopted into the active launch log without reset.
-    const fs::path mnist2_launch_tsv = tmp / "mnist2_launch.tsv";
+    // Frame N+1: the rows of launch.tsv enter the active launch log without a reset.
     write_bytes(mnist2_launch_tsv, "launch.python\tready\t17500000000\t17800000000\t-1\t100\t1\n");
     in.steady_now_ns = 18 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
-    in.managed_run_id = "mnist-2";
-    in.app_launch_owns_managed_run = true;
-    in.managed_run_state = "starting";
-    in.load_log_path = mnist2_launch_tsv.string();
     host.sync(in);
     CHECK(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().first_step_arrived());
@@ -3033,7 +2733,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.connection().state == ConnectionRouteState::starting);
     CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 starting");
 
-    // Frame N+3: mnist-2 remains starting after adoption while the old dead mnist-1 stream is still
+    // Frame N+2: mnist-2 remains starting while the old dead mnist-1 stream is still
     // attached; stale step/finished state from mnist-1 must not flip the pill back to ended.
     in.steady_now_ns = 19 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
@@ -3158,7 +2858,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
 
     // Loopback host-boundary and direct-caller isolation: hosts starting with "localhost" or
     // "127.0.0.1" (such as localhost.example.com or 127.0.0.10) are remote streams even when a
-    // direct caller still passes stale managed_run_id/managed_run_state/app_launch_inflight.
+    // direct caller still passes a stale managed_run_id and managed_run_state.
     AliveHostFrameInput lookalike_remote;
     lookalike_remote.steady_now_ns = 25 * kNsPerSec;
     lookalike_remote.wall_now_ns = remote.wall_now_ns + 1 * kNsPerSec;
@@ -3170,7 +2870,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     lookalike_remote.producer_alive = true;
     lookalike_remote.managed_run_id = "stale-local";
     lookalike_remote.managed_run_state = "finished";
-    lookalike_remote.app_launch_inflight = true;
     lookalike_remote.load_log_path = stale_launch_tsv.string();
     host.sync(lookalike_remote);
 
@@ -3192,7 +2891,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     lookalike_ip_ended.producer_alive = false;
     lookalike_ip_ended.managed_run_id = "stale-local";
     lookalike_ip_ended.managed_run_state = "starting";
-    lookalike_ip_ended.app_launch_inflight = true;
     host.sync(lookalike_ip_ended);
 
     CHECK_FALSE(host.launch_log().has_launch());
@@ -3208,7 +2906,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     static_open.wall_now_ns = lookalike_ip_ended.wall_now_ns + 8 * kNsPerSec;
     static_open.renderer_name = "metal";
     static_open.device = &mac_dev;
-    static_open.app_launch_inflight = false;
     host.sync(static_open);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.heartbeat().run_state == "idle");
@@ -3250,12 +2947,11 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     CHECK(host.connection().state == ConnectionRouteState::disconnected);
     CHECK_FALSE(host.launch_log().has_launch());
 
-    in.app_launch_inflight = true;
-    host.sync(in);
-    REQUIRE(host.launch_log().should_show_content_bar());
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "managed-child";
+    in.managed_run_state = "starting";
+    host.sync(in);
+    REQUIRE(host.launch_log().should_show_content_bar());
     in.managed_run_state = "running";
     in.attached_managed_run_id = in.managed_run_id;
     in.attached = true;
@@ -3533,7 +3229,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     static_in.renderer_name = "metal";
     static_in.device = &mac_dev;
     static_in.workspace_dir = "/tmp/ws-static-initial";
-    static_in.app_launch_inflight = false;
     static_in.attached = false;
     static_in.program_statuses = {p_wait, p_comp, p_run};
     host.sync(static_in);
@@ -3556,7 +3251,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.device = &mac_dev;
     run_in.workspace_dir = "/tmp/ws-launched";
     run_in.build_mode = true;
-    run_in.app_launch_inflight = true;
     run_in.app_launch_owns_managed_run = true;
     run_in.managed_run_id = "run-static-gpu-1";
     run_in.managed_run_state = "starting";
@@ -3615,7 +3309,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.steady_now_ns = 23 * kNsPerSec;
     run_in.wall_now_ns += 1 * kNsPerSec;
     run_in.build_mode = false;
-    run_in.app_launch_inflight = false;
     run_in.app_launch_owns_managed_run = false;
     run_in.managed_run_state = "running";
     run_in.live_pending = false;
@@ -3660,7 +3353,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     switch_in.renderer_name = "metal";
     switch_in.device = &mac_dev;
     switch_in.workspace_dir = "/tmp/ws-static";
-    switch_in.app_launch_inflight = false;
     switch_in.attached = false;
     switch_in.program_statuses = {p_wait, p_comp};
     host.sync(switch_in);
@@ -3686,15 +3378,17 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == *in.app_launch_without_child);
 
     in.app_launch_without_child.reset();
+    in.app_launch_owns_managed_run = true;
     in.managed_run_id = "old";
-    in.managed_run_state = "exited";
-    in.app_launch_inflight = true;
+    in.managed_run_state = "starting";
     in.steady_now_ns = 12 * kNsPerSec;
     host.sync(in);
     CHECK_FALSE(host.launch_log().ended());
     CHECK(host.launch_log().should_show_content_bar());
 
-    in.app_launch_inflight = false;
+    // The next launch starts no child. Its reason replaces the launch of "old", and a run that another
+    // client started does not take it.
+    in.app_launch_owns_managed_run = false;
     in.managed_run_id = "unrelated";
     in.managed_run_state = "running";
     in.app_launch_without_child = "No Python interpreter was found.";
@@ -3702,7 +3396,7 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     host.sync(in);
     CHECK(host.launch_log().ended());
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == *in.app_launch_without_child);
-    CHECK(host.launch_log().total_elapsed_seconds(20 * kNsPerSec) == doctest::Approx(1.0));
+    CHECK(host.launch_log().launch_start_ns() == 13 * kNsPerSec);
 
     // This child exits before the app has a frame in which it reports starting.
     in.app_launch_without_child.reset();
@@ -3722,66 +3416,50 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == in.managed_run_error);
 }
 
-TEST_CASE("AliveHost: only the created child can take the provisional launch log") {
+TEST_CASE("AliveHost: the launch log belongs to the run that the person started") {
     AliveHost host;
     AliveHostFrameInput in;
     in.workspace_dir = "/workspace/demo";
-    in.app_launch_inflight = true;
-    in.steady_now_ns = 10 * kNsPerSec;
-    host.sync(in);
-    REQUIRE(host.launch_log().should_show_content_bar());
-
-    in.app_launch_inflight = false;
     in.managed_run_id = "existing";
     in.managed_run_state = "running";
-    in.steady_now_ns = 11 * kNsPerSec;
-    host.sync(in);
-    CHECK(host.launch_log().launch_start_ns() == 10 * kNsPerSec);
     in.app_launch_without_child = "";
+    in.steady_now_ns = 10 * kNsPerSec;
     host.sync(in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
     in.app_launch_without_child.reset();
+    in.steady_now_ns = 11 * kNsPerSec;
     host.sync(in);
     CHECK(host.launch_log().launch_start_ns() == 11 * kNsPerSec);
 
-    host.reset();
+    in.workspace_dir = "/workspace/other";
     in.managed_run_id.clear();
     in.managed_run_state.clear();
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.workspace_dir = "/workspace/other";
-    in.app_launch_inflight = false;
+    in.steady_now_ns = 12 * kNsPerSec;
     host.sync(in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.workspace_dir = "/workspace/demo";
-    in.steady_now_ns = 12 * kNsPerSec;
-    host.sync(in);
-    REQUIRE(host.launch_log().should_show_content_bar());
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "created";
     in.managed_run_state = "starting";
     in.steady_now_ns = 13 * kNsPerSec;
     host.sync(in);
-    CHECK(host.launch_log().launch_start_ns() == 12 * kNsPerSec);
+    REQUIRE(host.launch_log().should_show_content_bar());
+    CHECK(host.launch_log().launch_start_ns() == 13 * kNsPerSec);
 }
 
-TEST_CASE("AliveHost: a workspace change retires an adopted launch before the first step") {
+TEST_CASE("AliveHost: a workspace change retires a launch before the first step") {
     AliveHost host;
     AliveHostFrameInput in;
     in.workspace_dir = "/workspace/first";
     in.steady_now_ns = 10 * kNsPerSec;
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
-    in.managed_run_id = in.attached_managed_run_id = "train";
+    in.managed_run_id = "train";
+    in.managed_run_state = "starting";
+    host.sync(in);
+    in.attached_managed_run_id = "train";
     in.managed_run_state = "running";
     in.live_step = 50;
     in.attached = in.producer_alive = true;
@@ -3798,10 +3476,6 @@ TEST_CASE("AliveHost: a workspace change retires an adopted launch before the fi
     in.attached_managed_run_id.clear();
     in.attached = in.producer_alive = false;
     in.live_step.reset();
-    in.app_launch_inflight = true;
-    host.sync(in);
-    CHECK(host.launch_log().launch_start_ns() == in.steady_now_ns);
-    in.app_launch_inflight = false;
     in.app_launch_without_child = "";
     host.sync(in);
     CHECK_FALSE(host.launch_log().has_launch());
@@ -3809,11 +3483,11 @@ TEST_CASE("AliveHost: a workspace change retires an adopted launch before the fi
 
     in.app_launch_without_child.reset();
     in.steady_now_ns = 12 * kNsPerSec;
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
-    in.managed_run_id = in.attached_managed_run_id = "train";
+    in.managed_run_id = "train";
+    in.managed_run_state = "starting";
+    host.sync(in);
+    in.attached_managed_run_id = "train";
     in.managed_run_state = "running";
     in.live_step = 7;
     in.attached = in.producer_alive = true;
@@ -3857,7 +3531,6 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     tsv_in.renderer_name = "metal";
     tsv_in.device = &mac_dev;
     tsv_in.workspace_dir = (tmp / "ws-tsv").u8string();
-    tsv_in.app_launch_inflight = false;
     tsv_in.managed_run_id = "run-tsv-freeze-1";
     tsv_in.managed_run_state = "running";
     tsv_in.load_log_path = launch_tsv.u8string();
@@ -3949,7 +3622,6 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     build_in.device = &mac_dev;
     build_in.workspace_dir = (tmp / "ws-midframe").u8string();
     build_in.build_mode = false;
-    build_in.app_launch_inflight = true;
     build_in.managed_run_id = "run-midframe-build-1";
     build_in.managed_run_state = "starting";
     build_in.attached = true;

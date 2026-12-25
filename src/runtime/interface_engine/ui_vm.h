@@ -1,5 +1,5 @@
 // Piece checks return diagnostics and can run on any thread.
-// The frame thread owns each VM and receives its errors in the frame result.
+// The frame thread or the live piece worker owns the VM and receives errors in the frame result.
 #pragma once
 
 #include "runtime/interface_engine/ui_backend.h"
@@ -119,13 +119,11 @@ public:
 
 private:
     void begin_frame(const UiFrameInput& input, UiBackend& backend);
-#ifdef __EMSCRIPTEN__
     friend class UiPanelHost;
     void slice_until(double deadline_ms, double late_slice_ms);
     void begin_browser_slice();
     bool suspended() const;
     bool resume_module();
-#endif
     std::unique_ptr<Impl> impl_;
 };
 

@@ -593,7 +593,6 @@ struct UiSceneHost::Impl {
         std::string up_applied;
         bool camera_initialized = false;
         caliper_scene::ViewCamera initial_camera = caliper_scene::PanZoom{};
-        float last_rect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         std::uint64_t next_seq = 0;
 
         // Interactive camera drag state.
@@ -1997,11 +1996,7 @@ void UiSceneHost::set_pre_render_writes_ex_hook(PreRenderWritesExHook fn) {
 
 void UiSceneHost::set_key_spaces(const std::map<std::string, caliper_ui::UiKeySpaceSnapshot>* spaces) {
 #if defined(CALIPER_HAVE_DRAW)
-#ifdef __EMSCRIPTEN__
-    // The VM already flushed the draw if it released this view. A second
-    // flush from the browser controller could publish a newer GPU copy.
-    if (!spaces && !impl_->key_spaces) return;
-#endif
+    if (!spaces && !caliper_draw::KeyMasks::flush_on_release(impl_->key_spaces != nullptr)) return;
     // The VM clears this borrowed pointer at frame exit. Flush its final writes first.
     if (!spaces) {
         try {
@@ -2210,18 +2205,6 @@ SceneView* UiSceneHost::viewport_scene(const std::string& panel_id, const std::s
     return it->second->owned_view.get();
 }
 
-bool UiSceneHost::viewport_rect(const std::string& panel_id, const std::string& viewport_id, float rect[4]) const {
-    const auto it = impl_->viewports.find(Impl::ViewportKey{panel_id, viewport_id});
-    if (it == impl_->viewports.end() || !it->second)
-        return false;
-    const float* r = it->second->last_rect;
-    if (!(r[2] > 0.0f) || !(r[3] > 0.0f))
-        return false;
-    for (int i = 0; i < 4; ++i)
-        rect[i] = r[i];
-    return true;
-}
-
 bool UiSceneHost::has_pending_click_pick() const {
     for (const auto& [key, vp] : impl_->viewports) {
         (void)key;
@@ -2342,10 +2325,6 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
     Impl::ViewportEntry& vp = *slot;
     vp.last_used_frame = cur_frame;
     vp.last_used_seq = ++impl_->use_seq;
-    vp.last_rect[0] = rmin.x;
-    vp.last_rect[1] = rmin.y;
-    vp.last_rect[2] = rect_w;
-    vp.last_rect[3] = rect_h;
     impl_->evict_stale_viewports(cur_frame, key);
 
     // Resolve view source and draw feed.
