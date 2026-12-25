@@ -89,7 +89,6 @@ std::optional<SaveAnswer> draw_save_question(const std::optional<SaveQuestion>& 
                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
         if (sternbild::fonts().ui) ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
         answer = draw_content(*question, items);
-        if (answer) ImGui::CloseCurrentPopup();
         if (sternbild::fonts().ui) ImGui::PopFont();
         ImGui::EndPopup();
     }
