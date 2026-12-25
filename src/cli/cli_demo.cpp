@@ -59,12 +59,37 @@ bool all_downloads_eager(const DemoSpec& demo) {
     return true;
 }
 
-bool download_demo_models(const DemoSpec& demo,
-                          const fs::path& demo_dir,
-                          const DemoEnvironment& environment,
-                          const DemoInstallOptions& opts,
-                          std::ostream& out,
-                          std::ostream& err) {
+class DemoDownloads {
+public:
+    DemoDownloads(const DemoSpec& spec, const fs::path& folder, bool downloaded)
+        : demo(spec), demo_dir(folder), models_downloaded(downloaded) {}
+
+    bool run(const DemoEnvironment& environment, const DemoInstallOptions& opts, std::ostream& out, std::ostream& err);
+    bool complete() const { return models_downloaded; }
+
+private:
+    bool transfer(const DemoEnvironment& environment, const DemoInstallOptions& opts, std::ostream& out, std::ostream& err);
+
+    const DemoSpec& demo;
+    fs::path demo_dir;
+    bool models_downloaded;
+};
+
+bool DemoDownloads::run(const DemoEnvironment& environment, const DemoInstallOptions& opts,
+                        std::ostream& out, std::ostream& err) {
+    if (!opts.no_models && !demo.downloads.empty()) {
+        if (!transfer(environment, opts, out, err)) return false;
+    }
+    if (demo_cancelled(opts)) {
+        err << "caliper: cancelled\n";
+        return false;
+    }
+    if (!opts.no_models && all_downloads_eager(demo)) models_downloaded = true;
+    return true;
+}
+
+bool DemoDownloads::transfer(const DemoEnvironment& environment, const DemoInstallOptions& opts,
+                             std::ostream& out, std::ostream& err) {
     const fs::path repo_dir = demo_dir / "repo";
     const fs::path models_dir = demo_dir / "models";
     const auto uv_env = environment.variables();
@@ -203,18 +228,9 @@ bool update_single_demo(const DemoStatus& st,
     }
     if (!environment.install_packages(demo, opts, out, err)) return false;
 
-    const bool should_download_models = !opts.no_models && !demo.downloads.empty();
-    if (should_download_models) {
-        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
-            return false;
-        }
-    }
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return false;
-    }
-    const bool models_downloaded =
-        (!opts.no_models && all_downloads_eager(demo)) ? true : prev.models_downloaded;
+    DemoDownloads downloads(demo, demo_dir, prev.models_downloaded);
+    if (!downloads.run(environment, opts, out, err)) return false;
+    const bool models_downloaded = downloads.complete();
 
     std::string write_err;
     if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
@@ -520,17 +536,9 @@ int install_demo(const std::string& id_or_example_id,
     if (!environment.create(demo, opts, out, err)) return 1;
     if (!environment.install_packages(demo, opts, out, err)) return 1;
 
-    const bool run_downloads = !opts.no_models && !demo.downloads.empty();
-    if (run_downloads) {
-        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
-            return 1;
-        }
-    }
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return 1;
-    }
-    const bool models_downloaded = !opts.no_models && all_downloads_eager(demo);
+    DemoDownloads downloads(demo, demo_dir, false);
+    if (!downloads.run(environment, opts, out, err)) return 1;
+    const bool models_downloaded = downloads.complete();
 
     std::string write_err;
     if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
