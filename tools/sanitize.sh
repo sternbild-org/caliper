@@ -12,7 +12,7 @@
 # the match suites and the shot and wgsl suites). test-cpu runs the others, and test runs both.
 # test-gpu-blueprint and test-gpu-other are the two parts of test-gpu for the CI shards: the suites
 # with the blueprint_runtime label, and the other GPU suites.
-# test-stress repeats the suites of the threaded modules (STRESS_LABELS) for the nightly lane. A sanitizer
+# test-stress repeats the suites of the threaded modules (STRESS_LABELS) for the CI shard stress. A sanitizer
 # reports a race only in a run that takes the bad order of the threads, thus each pass is one more chance to
 # take it. Two passes are the minimum that exercises a repeat.
 # The configure arguments after the step go to each configure of the build folder. They hold
@@ -102,7 +102,7 @@ BLUEPRINT_LABEL='^blueprint_runtime$'
 # The owner of a module with threads adds its label here.
 STRESS_LABELS='^(live|live_session)$'
 # CMake adds linux_sanitizer only in the Mac platform build.
-SKIP_LABELS='^(nightly|manual|acceptance|slow|soak|linux_sanitizer)$'
+SKIP_LABELS='^(long|manual|acceptance|slow|soak|linux_sanitizer)$'
 SKIP_TESTS='^(builder_agent_py|caliper_cpp_install)$'
 LOG=$B/sanitize-ctest-$STEP.log
 JUNIT=$W/$B/sanitize-junit-$STEP.xml

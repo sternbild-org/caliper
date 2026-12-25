@@ -11,7 +11,8 @@
 //     same group and is still open (no undo or redo since), the last command
 //     ran within the merge window and fewer than max_merged commands merged;
 //     a merged record keeps its first undo and takes the newest redo;
-//   - an automatic agent turn splits before a merge or append exceeds its byte limit;
+//   - an automatic agent turn splits before a merge or append exceeds its byte limit, and it ends at a step from
+//     outside the turn, at an undo or a redo, and at a command with an explicit group;
 //   - a group joins the top step only within the same connection; consecutive
 //     blueprint changes to one document keep the first and last snapshots;
 //   - otherwise it begins a new step.
@@ -162,7 +163,6 @@ private:
     std::uint64_t open_step_ = 0;  // the step that may still take merges
     std::string active_turn_;
     std::shared_ptr<const std::atomic<bool>> turn_open_;
-    CommandOrigin turn_origin_ = CommandOrigin::mcp;
     std::uint64_t turn_group_ = 0;
     bool sealed_ = false;          // the next record begins a new step
     std::size_t bytes_ = 0;

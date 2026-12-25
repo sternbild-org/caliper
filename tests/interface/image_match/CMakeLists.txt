@@ -28,7 +28,7 @@ function(caliper_image_match_target name)
     set_target_properties(caliper_${name}_match_tests PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_${name}_match COMMAND caliper_${name}_match_tests --test-suite-exclude=behavior)
-    set_tests_properties(caliper_${name}_match PROPERTIES LABELS "gfx;${name}_match;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_${name}_match PROPERTIES LABELS "gfx;${name}_match;long" SKIP_RETURN_CODE 77 TIMEOUT 0
         RESOURCE_LOCK gpu)
     caliper_match_behavior(caliper_${name}_match)
 endfunction()

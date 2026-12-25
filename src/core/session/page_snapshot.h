@@ -1,7 +1,7 @@
 #pragma once
 // The snapshot of the session that the browser's instrument page draws from (the command
 // page.snapshot; design: Browser Session Control, PR 1). The app's blueprint runtime, compiled into
-// the browser module, draws the instrument that is open in the app from it, through a mirror of the
+// the browser module, draws an instrument that a window shows from it, through a mirror of the
 // session (src/runtime/blueprint_runtime/blueprint_mirror.h). It has two parts, each with its own
 // version, and a page that sends the versions it holds gets only the parts that changed:
 //   - the blueprint part: the open blueprint and the workspace pieces that its programs pin, which
@@ -12,7 +12,13 @@
 //     values that bound texts read, the run's state and progress, what the loading surfaces read, and
 //     the panels' notices.
 //
-//   {"instrument", "open_in_app", "blueprint_version", "frame_version",
+// The answer to a window of the person also has the tabs of the project and the facts of its status bar that the app
+// words (PageProject), with one version for all of them.
+//
+//   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
+//    "tabs"?: [{"id", "name", "refusal"?, "original"?, "unsaved"?, "unread"?, "loss"?}], "workspace"?, "allow_all"?,
+//    "device"?, "link"?: {"text", "note"?, "tone"}, "agent"?: {"text", "note"?, "tone"}, "tabs_busy"?: true,
+//    "save"?: {"id", "name", "state", "copy"?: true, "error"?},
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -21,13 +27,19 @@
 //                              "fields": [{"name", "type", "offset"}], "at"?: version}],
 //               "kept_values": [{"source", "step", "tensor"}], "run_state": state | null,
 //               "progress": progress | null, "load": {"state", "shaders": [done, total] | null},
-//               "notices": {panel: {"command", "code", "message", "where"}}}}
+//               "notices": {panel: {"command", "code", "message", "where"}},
+//               "late"?: {panel: {"step", "age_ms"}}, "app_evaluates"?: true,
+//               "program_entities": {scene: {path: own path}}}}
 //
-// Everything here is written field by field and read back to the same values. Nothing here throws.
+// Everything here is written field by field and read back to the same values, except the time in "late", which a reader
+// has in its own clock. Nothing here throws.
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
+#include <core/session/late_panel.h>
+#include <core/session/page_tab.h>
 #include <core/session/panel_data.h>
+#include <core/session/program_host.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
 #include <core/session/shown_panel.h>
@@ -70,9 +82,10 @@ struct SnapshotKeptValue {
     TensorData value;
 };
 
-// The refusal of the last command that a piece of a panel sent, as the app's panel shows it.
+// The refusal of the last command that a piece of a panel sent, or else of a program that the panel
+// reads, as the app's panel shows it.
 struct SnapshotNotice {
-    std::string command;
+    std::string command;                 // the name of the command, or "Program <id>"
     Error error;
 };
 
@@ -115,7 +128,19 @@ struct PageFrame {
     std::string load_state;
     std::string load_reason;
     std::optional<caliper::LoadUnits> load_shaders;
+    // The run bar of the app window, absent while the app shows no run and in a session without the app. Only the
+    // person's windows get its readings. A viewer gets the state, the step and the rate, but none of its readings.
+    std::optional<RunReadout> readout;
     std::map<std::string, SnapshotNotice> notices;
+    // Empty in the normal flow of a run. On the wire each entry has its step and the age of the data in the moment of
+    // the answer, because the two machines have their own clocks, and a reader counts on from there. Only the person's
+    // windows get it.
+    LatePanels late;
+    // The app window draws the panels of this instrument, thus its pieces run the evaluations that the states of the
+    // instrument ask for. The controls of a page that only write a state are of use then. Only the person's windows get
+    // it, because a viewer writes no state of the session.
+    bool app_evaluates = false;
+    ProgramEntities program_entities;    // the entities that a live scene panel hides or gives another path
 };
 
 // The shown panel `panel` of the frame, or null when the frame has none for it.
@@ -129,7 +154,7 @@ nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& r
 
 struct PageSnapshot {
     std::string instrument;
-    bool open_in_app = false;
+    bool displayed = false;
     std::string blueprint_version;
     std::string frame_version;
     std::uint64_t completed = 0;   // FrameSnapshot::completed
@@ -138,6 +163,10 @@ struct PageSnapshot {
     std::vector<SnapshotPiece> pieces;
     // The frame part: present when the page's version differs.
     std::optional<PageFrame> frame;
+    // The project: present when the page's version differs. A viewer gets no project and no version, and a session
+    // without the app has none.
+    std::shared_ptr<const PageProject> project;
+    std::string tabs_version;
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);

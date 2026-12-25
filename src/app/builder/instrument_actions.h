@@ -30,15 +30,17 @@ public:
         scan_.reset();
     }
     ProjectTabs tabs;
+    // Reads the marks of the tabs for this frame and gives the list to the session. The frame loop calls it one time in
+    // each frame, before the session publishes the frame. `page_drawn` says that the app window draws the page of the open
+    // instrument, thus the person sees its data. `project` has the parts that the caller knows: the link, the agent and
+    // what the tabs and the question about unsaved changes wait for.
+    void mark_tabs(AppSession& app, bool page_drawn, caliper_builder::PageProject project);
     void bind(LandingScreen::Context& ctx, AppSession& app, SavePrompt& prompt);
     // A file action on a saved instrument, from Instruments' Inspector or a
     // project tab's menu: Open as Copy asks "Save changes to <name>?" first,
     // the others open their dialog (draw()).
     void act(LandingScreen::FileAction action, const std::string& id, SavePrompt& prompt);
-    // The workspace's saved instruments with their marks, as last read (one
-    // list is started when none was read yet); null before the first list or
-    // when it did not read.
-    const LandingScreen::SavedRows* saved_rows(AppSession& app);
+    void act(caliper_ui::TabAction action, const std::string& id, SavePrompt& prompt);
     std::optional<bool> original(AppSession& app, const std::string& id);
     // ⌘S of the builder: the Save dialog for an instrument that was never
     // saved, Save as Copy for an original, else `save`. True when the save is
@@ -60,6 +62,10 @@ public:
 
 private:
     using Action = LandingScreen::FileAction;
+    // The workspace's saved instruments with their marks, as last read (one
+    // list is started when none was read yet); null before the first list or
+    // when it did not read.
+    const LandingScreen::SavedRows* saved_rows(AppSession& app);
     bool refresh(AppSession& app);
     bool name_in_use(const std::string& id, bool new_manifest) const;
     std::string available_save_id(const std::string& title) const;

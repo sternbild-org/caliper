@@ -195,6 +195,15 @@ class _Waiting(Exception):
     a module's output before its first forward pass."""
 
 
+class _ProgramsFull(RuntimeError):
+    """No place is free for one more program. ``clearing`` is true when a removed program still holds a
+    place, which becomes free when its output is clear."""
+
+    def __init__(self, text: str, clearing: bool):
+        super().__init__(text)
+        self.clearing = clearing
+
+
 class _OutputRemoval:
     """An output address without tensors, resource frames, or a retired program reference."""
     __slots__ = ("id", "kind", "runs", "scene", "output")

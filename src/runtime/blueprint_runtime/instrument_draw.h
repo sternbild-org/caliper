@@ -14,10 +14,10 @@ enum class InstrumentDraw { instrument, loading_cover, terminal_cover };
 
 class ViewLoading;
 
-// The app also draws the demo readout, accepts input in the Builder canvas
-// and records the load durations. The browser draws the runtime directly.
+// Both windows draw the run bar from the readout. The app also accepts input in
+// the Builder canvas and records the load durations. The browser draws the runtime directly.
 struct InstrumentWindow {
-    const RunReadout* readout = nullptr;
+    const caliper_builder::RunReadout* readout = nullptr;
     const InstrumentGuide* guide = nullptr;
     bool building = false;
     std::function<void(const ImRect&, const ViewLoading&)> content;

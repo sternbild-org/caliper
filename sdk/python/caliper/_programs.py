@@ -95,7 +95,6 @@ from ._programs_cadence import (
     _clear_over_budget_warnings,
     _every_ok,
     _floor_due,
-    _last_single_step,
     _mark,
     _marks,
     _median,
@@ -879,6 +878,14 @@ def views(ring) -> None:
                 _STATE["marks"].clear()
         _VIEWS["ring"] = ring
         _set_active()
+
+
+def hold_views() -> None:
+    """The run holds at its next checkpoint: the views of the present step take their snapshots. Called
+    on the thread that changed the run state."""
+    ring = _VIEWS["ring"]
+    if ring is not None:
+        ring.hold_views()
 
 
 def views_closed(ring) -> None:

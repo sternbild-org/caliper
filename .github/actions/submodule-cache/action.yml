@@ -31,7 +31,7 @@ runs:
       run: echo "SUBMODULE_CACHE_HIT=${{ steps.restore.outputs.cache-hit }}" >> "$GITHUB_ENV"
     - if: >-
         ${{ inputs.mode == 'save' && env.SUBMODULE_CACHE_HIT != 'true' &&
-            github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+            github.ref == 'refs/heads/main' && github.event_name == 'push' }}
       uses: actions/cache/save@v6
       with:
         path: .git/modules

@@ -84,7 +84,8 @@ const blueprint::Piece* inline_piece(const blueprint::Blueprint& s, const bluepr
 
 }  // namespace
 
-CommandOutput resource_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const StepHistory& history) {
+CommandOutput resource_command(const CommandContext& context, const blueprint::Blueprint& blueprint,
+                               const StepHistorySource& history) {
     const json& args = context.invocation.args;
     const std::string id = args.value("id", std::string());
     const std::string resource = args.value("resource", std::string());

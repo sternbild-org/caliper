@@ -60,7 +60,7 @@ Give related marks the same key space and row key. Source-bound marks use their 
 
 Use `state.set` for a shared parameter and `cursor.set` for a shared step. A source transform can slice data with `{ state = "selected_digit" }`. Live companion panels read accepted updates on their next eligible draw. Offscreen gesture replay checks the visible result in the frame of the input event. See [Complete Frames](../development/piece-interfaces.md#complete-frames).
 
-The native check does not establish browser parity. In Caliper Web, `ctx.viewer_only` is true and `cmd.run` sends no commands. Thus an instrument that needs `run.eval` needs Caliper App. Check browser behavior separately before you promise it.
+The native check does not establish browser parity. In Caliper Web, `ctx.viewer_only` is true and `cmd.run` sends no commands. Thus an instrument that needs `run.eval` needs Caliper App. The browser page of the person can still start an evaluation: a control writes a state, and the piece of the app window acts on it while `ctx.app_evaluates` is true ([Complete Frames](../development/piece-interfaces.md#complete-frames)). Check browser behavior separately before you promise it.
 
 A piece reads `ctx.run_state` to see the run state: `none` (attached, before the first step), `running`, `pausing`, `paused`, `stepping` or `finished`. The field is nil when no script is attached, and the field is nil after the run's script exits or fails. In Caliper Web the field is also nil when the panel's instrument is not the open document. Do not treat nil as `none`.
 

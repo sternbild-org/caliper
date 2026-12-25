@@ -104,6 +104,9 @@ public:
     void reply_capture(uint64_t ticket, uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
         if (server_) server_->reply_capture(ticket, w, h, std::move(rgba));
     }
+    void return_capture(uint64_t ticket) {
+        if (server_) server_->return_capture(ticket);
+    }
     void reply_audio(uint64_t ticket, caliper_api::AudioClip clip) {
         if (server_) server_->reply_audio(ticket, std::move(clip));
     }
@@ -147,6 +150,8 @@ public:
         if (server_) server_->end_session(why);
     }
     bool browser_session_open() const { return server_ && server_->session_open(); }
+    // CommandSource::connection of the present browser session, or empty without one.
+    std::string browser_connection() const { return server_ ? server_->browser_connection() : std::string(); }
     // Whether browser_link() can give a link of `instrument` once the API runs:
     // false, with the reason, for a build with no browser viewer or an id that
     // is not a workspace's instrument id: a lower-case letter, then at most 63

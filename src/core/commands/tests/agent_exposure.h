@@ -11,8 +11,8 @@
 
 namespace caliper_builder::exposure_test {
 
-inline constexpr std::array<std::string_view, 13> kAgentExcludedCommands{
-    "annotation.pick", "app.detach",
+inline constexpr std::array<std::string_view, 15> kAgentExcludedCommands{
+    "annotation.pick", "app.decide_save", "app.detach", "app.open_tab",
     "approval.decide", "chat.answer", "chat.cancel", "chat.get", "chat.send", "history.redo", "history.undo", "page.snapshot",
     "provenance.approve", "selection.input", "session.close",
 };

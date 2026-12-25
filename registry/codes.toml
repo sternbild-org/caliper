@@ -1703,7 +1703,6 @@ status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandInvalidArgs\b' },
     { file = "src/app/api/api_server.cpp", pattern = '\bcaliper_codes::kCommandInvalidArgs\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kCommandInvalidArgs\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bCOMMAND_INVALID_ARGS\b' },
 ]
 
@@ -1870,7 +1869,6 @@ source = "src/core/session/control_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/control_edit.cpp", pattern = '\bcaliper_codes::kControlNotClosable\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kControlNotClosable\b' },
 ]
 
 [entries."control.not_found"]
@@ -1879,8 +1877,6 @@ source = "src/core/session/control_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/control_edit.cpp", pattern = '\bcaliper_codes::kControlNotFound\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kControlNotFound\b' },
-    { file = "web/src/blueprint/page.ts", pattern = '\bCONTROL_NOT_FOUND\b' },
 ]
 
 [entries."control.not_settable"]
@@ -2606,7 +2602,6 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutLocked\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kLayoutLocked\b' },
 ]
 
 [entries."layout.same_panel"]
@@ -3126,7 +3121,6 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kPanelNotClosable\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kPanelNotClosable\b' },
 ]
 
 [entries."panel.not_found"]
@@ -3136,8 +3130,6 @@ status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kPanelNotFound\b' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.cpp", pattern = '\bcaliper_codes::kPanelNotFound\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kPanelNotFound\b' },
-    { file = "web/src/blueprint/page.ts", pattern = '\bPANEL_NOT_FOUND\b' },
 ]
 
 [entries."panel.render_failed"]

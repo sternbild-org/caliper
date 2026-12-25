@@ -243,6 +243,32 @@ bool operator==(const Blueprint& a, const Blueprint& b) {
            a.states == b.states && a.provenance == b.provenance && a.x == b.x;
 }
 
+const std::string& Blueprint::script_id(const std::string& id) const {
+    const auto it = script_ids.find(id);
+    return it == script_ids.end() ? id : it->second;
+}
+
+std::optional<std::string> Blueprint::program_of(const std::string& name) const {
+    for (const auto& [id, own] : script_ids)
+        if (own == name) return id;
+    if (script_ids.count(name)) return std::nullopt;
+    return name;
+}
+
+std::string Blueprint::read_catalog(const Source& root) const {
+    if (!root.evaluation_catalog.empty()) return root.evaluation_catalog;
+    if (!root.catalog || script_ids.empty() || root.catalog->rfind(kProgramCatalogPrefix, 0) != 0)
+        return root.catalog.value_or(std::string());
+    return std::string(kProgramCatalogPrefix) + script_id(root.catalog->substr(kProgramCatalogPrefix.size()));
+}
+
+std::string Blueprint::with_own_ids(std::string text) const {
+    for (const auto& [id, name] : script_ids)
+        for (std::size_t at = 0; (at = text.find(name, at)) != std::string::npos; at += id.size())
+            text.replace(at, name.size(), id);
+    return text;
+}
+
 std::int64_t required_version(const Blueprint& /*blueprint*/) { return kFormatVersion; }
 
 Error Diagnostic::to_error() const {

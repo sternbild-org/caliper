@@ -1154,7 +1154,7 @@ TEST_CASE("ui_piece: pool_and_channel_detail shows the active share of a channel
     HeadlessUiContext ui;
     const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
     std::ifstream file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-                       "examples/mnist/pieces/pool_and_channel_detail/5/ui.luau");
+                       "examples/mnist/pieces/pool_and_channel_detail/6/ui.luau");
     caliper_ui::UiPanelHost host;
     host.set_piece("detail", "sha256:detail", std::string(std::istreambuf_iterator<char>(file), {}));
     REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);

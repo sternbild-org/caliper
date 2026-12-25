@@ -797,6 +797,12 @@ int64_t ControlsState::current_step() const {
     return step_n_;
 }
 
+StepState ControlsState::step_state() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return {step_n_, state_ == CALIPER_NET_RUN_PAUSING ||
+                         (state_ == CALIPER_NET_RUN_STEPPING && steps_left_ <= 1)};
+}
+
 bool ControlsState::apply_pending_locked() {
     if (pending_count_ == 0) return false;
     for (auto& [name, p] : params_) {
@@ -947,12 +953,16 @@ void ControlsState::wait_while_paused() {
     }
 }
 
-void ControlsState::step(std::optional<int64_t> step_number, const std::function<void()>& after_step) {
+void ControlsState::begin_step(std::optional<int64_t> step_number) {
+    std::lock_guard<std::mutex> lk(mu_);
+    step_n_ = step_number.has_value() ? *step_number : (step_n_ + 1);
+}
+
+void ControlsState::checkpoint(const std::function<void()>& at_end) {
     bool publish = false;
     bool should_pause = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
-        step_n_ = step_number.has_value() ? *step_number : (step_n_ + 1);
         const auto now = std::chrono::steady_clock::now();
         if (state_ == CALIPER_NET_RUN_NONE) {
             state_ = CALIPER_NET_RUN_RUNNING;
@@ -978,7 +988,7 @@ void ControlsState::step(std::optional<int64_t> step_number, const std::function
         should_pause = (state_ == CALIPER_NET_RUN_PAUSING);
     }
     if (should_pause) wait_while_paused();
-    if (after_step) after_step();
+    if (at_end) at_end();
 }
 
 void ControlsState::flush_step_if_due(bool force) {

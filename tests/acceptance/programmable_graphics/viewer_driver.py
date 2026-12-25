@@ -9,7 +9,8 @@ and uses the link from the hidden app's file hook. In the module's frame task, t
 from each program panel's background. Each program must run, and each panel must hold pixels of its program.
 
 Then the app opens another blueprint, and the page of the saved dashboard must say that the app does not have it open: the
-banner, and the state of each panel. The session mode follows the new instrument in the same browser tab.
+banner, and the state of each panel. The session mode has one instrument for both windows: the page presses a tab and the
+app window follows, and then the app window presses a tab and the page follows.
 
 Waits on events and published state only. Exit 0 passes, 77 reports no supported GPU, and 1 fails.
 Set CALIPER_REQUIRE_GPU=1 to fail when a prerequisite is missing.
@@ -289,16 +290,16 @@ def run(a):
     projects = a.projects.split(",")
     link_file = work / "browser-link"
     if a.session:
-        # The first project also checks the tab replacement. Run it last
+        # The first project also changes the tab from each window. Run it last
         # because a new Open in Browser action ends the previous session.
         projects = projects[1:] + projects[:1]
         gates = [work / f"open-browser-{i}" for i in range(len(projects))]
         steps = ["patience event", "setup dismiss"]
         for gate in gates:
             steps.extend((f"wait-file {gate}", "page blueprint", "press page:browser"))
-        tab_gate = work / "open-replacement-tab"
-        steps.extend((f"wait-file {tab_gate}", "press tab:viewer_replacement",
-                      "tab viewer_replacement", f"touch {work / 'replacement-selected'}"))
+        tab_gate, followed, opened = (work / name for name in ("press-app-tab", "app-tab-followed", "app-tab-opened"))
+        steps.extend(("tab viewer_replacement", f"touch {followed}", f"wait-file {tab_gate}", "press tab:viewer_check",
+                      "tab viewer_check", f"touch {opened}"))
         app_env.update(CALIPER_TEST_OPEN_URL=str(link_file), CALIPER_TEST_BLUEPRINT_UI="; ".join(steps))
     procs, c, result = [], None, {}
     readers, alog = [], None
@@ -346,11 +347,17 @@ def run(a):
                               work / f"browser-{project}.log", a.session, work) as page:
                 result[project] = check_programs(project, page_result(page, project, "programs", c))
                 if keep_open:
-                    r.step("the open browser session follows the replacement instrument")
-                    tab_gate.touch()
-                    wait_for_marker(handoffs, work / "replacement-selected")
+                    r.step("a tab of the page opens its instrument in the app window")
                     send(page, "viewer_replacement")
                     result["replacement"] = page_result(page, project, "replacement", c)
+                    wait_for_marker(handoffs, followed)
+                    if (shown := r.call("blueprint_get", {})["id"]) != "viewer_replacement":
+                        raise Fail(f"the app has {shown} open after the press of another tab in the page")
+                    r.step("the page follows a tab of the app window")
+                    tab_gate.touch()
+                    wait_for_marker(handoffs, opened)
+                    send(page, saved_id)
+                    result["followed"] = page_result(page, project, "app window", c)
         if not a.session:
             r.step("a saved dashboard that the app does not have open says so")
             r.call("blueprint_new", {"title": "Elsewhere"})

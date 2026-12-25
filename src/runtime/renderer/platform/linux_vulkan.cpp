@@ -282,9 +282,8 @@ struct Rendering {
             if (rebuild) return false;
         }
         // Hidden and minimized surfaces need not make forward progress. Give
-        // the host back its event loop if no image is currently available.
-        const auto result = d.vk.vkAcquireNextImageKHR(d.device, targets.swapchain, 0,
-                                                       next().acquired, VK_NULL_HANDLE, &image_index);
+        // the host back its event loop if no image arrives in one tick.
+        const auto result = targets.acquire(next().acquired, &image_index);
         if (result == VK_NOT_READY || result == VK_TIMEOUT) return false;
         rebuild = result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR;
         if (result == VK_ERROR_OUT_OF_DATE_KHR) return false;
@@ -612,7 +611,7 @@ public:
         if (capture_ == WindowCapture::None) return WindowCapture::None;
         if (capture_ == WindowCapture::Failed) return std::exchange(capture_, WindowCapture::None);
         auto& read = r_->readback;
-        if (!read.serial) return WindowCapture::Pending;
+        if (!read.serial) return WindowCapture::Armed;
         try {
             if (read.serial > r_->completed &&
                 !r_->retire(r_->frames[(read.serial - 1) % r_->frames.size()], false))

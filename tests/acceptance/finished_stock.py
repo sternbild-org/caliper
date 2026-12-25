@@ -541,16 +541,21 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
             def final_decision_boundary_ready():
                 data = s.call("panel_data", {"panel": panel}).get("data") or {}
                 tensor = data.get("tensors", {}).get("eval_result")
-                return (data.get("states", {}).get("flip_alpha", -1) >= -.25
-                        and tensor is not None and tensor.get("shape") == [1, 795])
+                # The instrument keeps the results of the visit before this one, thus the stored scan and the reply
+                # must both name the final step.
+                scan = data.get("states", {}).get("flip_scan") or []
+                return (len(scan) > 1 and scan[1].split()[0] == "400"
+                        and tensor is not None and tensor.get("shape") == [1, 795]
+                        and tensor_value(data, "eval_result")[1][0] == 400)
             s.until("Decision Boundary sweep and live scores", final_decision_boundary_ready)
         spatial = None
         if name == "spatial_robustness":
             s.call("cursor_set", {"live": True})
             spatial = wait_spatial_measurements(s, 400)
         if name == "digit_occlusion":
-            s.until(f"{name} complete scan", lambda: s.call("state_get", {"ids": ["completed"]})
-                    ["states"][0]["value"] == 23 * 23)
+            # As above, a complete scan of the visit before is still in the states.
+            s.until(f"{name} complete scan", lambda: {item["id"]: item["value"] for item in s.call(
+                "state_get", {"ids": ["completed", "score_step"]})["states"]} == {"completed": 23 * 23, "score_step": 400})
         if name == "class_separation":
             def final_accuracy_ready():
                 cursor = s.call("cursor_get", {})
@@ -599,7 +604,9 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
             if not np.array_equal(loss_steps, batch_steps) or not np.isfinite(loss_vals).all():
                 raise Fail(f"Class Separation final loss is incomplete: {loss_steps[:5]}..{loss_steps[-5:]}, {loss_vals[-5:]}")
             traj_steps = final_values["trajectory_x"][1]
-            if not np.array_equal(traj_steps, [0, 1, *range(2, 401, 2)]):
+            # The step of the early pause has a probe too when the pause came before the views of that step.
+            held = {history_step}.intersection(traj_steps.astype(int).tolist())
+            if not np.array_equal(traj_steps, sorted({0, 1, *range(2, 401, 2), *held})):
                 raise Fail(f"Class Separation final digit trace is incomplete: {traj_steps[:5]}..{traj_steps[-5:]}")
         elif spatial is not None:
             landscape = s.call("panel_data", {"panel": "landscape"})["data"]
@@ -906,13 +913,13 @@ def main(args) -> dict:
             if instrument == "spatial_robustness":
                 s.call("cursor_set", {"live": True})
         s.call("instrument_open", {"id": "class_separation"})
-        seen = {"wanted": history_step - 1}
+        seen = {"wanted": history_step}
 
         def reopened_history():
             values = values_snapshot(s, "class_separation")
             steps = values["accuracy_x"][1]
             seen["steps"] = steps[-10:].tolist()
-            return values if steps.size and int(steps[-1]) == history_step - 1 else None
+            return values if steps.size and int(steps[-1]) == history_step else None
 
         early_values["class_separation"] = s.until("reopened Class Separation reaches the pause", reopened_history,
                                                    seen=seen)

@@ -6,6 +6,9 @@
 // app's blueprint_url (the API file) and the test checks that the three panels drew
 // and that the page's link opens nothing else.
 //
+// The second test opens the page of the person and answers the question about a new
+// instrument there. The steps of the app window come from CALIPER_TEST_BLUEPRINT_UI.
+//
 // It needs the built app in CALIPER_BIN and a Python with pyarrow in
 // CALIPER_PYTHON (for the Parquet file), and is skipped without them. With
 // CALIPER_BLUEPRINT_E2E_DATA naming a folder that holds run42_metrics.parquet and
@@ -23,9 +26,12 @@ import {
   CALIPER_COMMAND_RESULTS,
   CALIPER_COMMAND_SCRIPT,
   CALIPER_DATA_DIR,
+  CALIPER_TEST_BLUEPRINT_UI,
+  CALIPER_TEST_OPEN_URL,
   CALIPER_WINDOW_SIZE,
 } from '../../sdk/js/env.gen.js';
-import { PAGE_CANVAS, pageState, settled, shownPanels, type Json } from './blueprint-mock.js';
+import { PAGE_CANVAS, pageState, readStateFromStart, saveQuestion, settled, shownPanels, type Json } from './blueprint-mock.js';
+import { inUnits } from './page-units.js';
 import { REPO, WEB } from '../../tests/support/browser/util.js';
 
 const BIN = process.env.CALIPER_BIN ?? '';
@@ -60,7 +66,32 @@ function writeData(dir: string): void {
 
 interface App { proc: ChildProcess; blueprintUrl: string; root: string; log: string[] }
 
-async function startApp(root: string): Promise<App> {
+/** The first answer of `read` that is not undefined, asked again after each change in the folders. Fails when the app exits. */
+function untilFiles<T>(proc: ChildProcess, log: string[], folders: string[], read: () => T | undefined): Promise<T> {
+  let cleanup = () => {};
+  return new Promise<T>((resolve, reject) => {
+    const check = () => {
+      if (proc.exitCode !== null || proc.signalCode !== null)
+        return reject(new Error(`the app exited with ${proc.exitCode}\n${log.join('')}`));
+      try {
+        const value = read();
+        if (value !== undefined) resolve(value);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    const watchers = folders.map((folder) => fs.watch(folder, check));
+    proc.once('exit', check);
+    cleanup = () => {
+      for (const watcher of watchers) watcher.close();
+      proc.off('exit', check);
+    };
+    check();
+  }).finally(() => cleanup());
+}
+
+/** Starts the app, and with `open` its window shows the saved instrument. */
+async function startApp(root: string, env: Record<string, string> = {}, open = false): Promise<App> {
   const data = DATA || path.join(root, 'data');
   if (!DATA) writeData(data);
   const ws = path.join(root, 'workspace');
@@ -72,6 +103,7 @@ async function startApp(root: string): Promise<App> {
     { name: 'blueprint.new', args: {} },
     { name: 'blueprint.set_text', args: { text: fixture } },
     { name: 'instrument.save', args: { id: 'run42-dashboard', overwrite: true } },
+    ...(open ? [{ name: 'instrument.open', args: { id: 'run42-dashboard' } }] : []),
   ].map((l) => JSON.stringify(l)).join('\n') + '\n';
   fs.writeFileSync(path.join(root, 'build.jsonl'), script);
   const results = path.join(root, 'results.jsonl');
@@ -83,6 +115,7 @@ async function startApp(root: string): Promise<App> {
       [CALIPER_WINDOW_SIZE]: '1280x800',
       [CALIPER_COMMAND_SCRIPT]: path.join(root, 'build.jsonl'),
       [CALIPER_COMMAND_RESULTS]: results,
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -90,32 +123,17 @@ async function startApp(root: string): Promise<App> {
   proc.stdout!.on('data', (b) => log.push(String(b)));
   proc.stderr!.on('data', (b) => log.push(String(b)));
   const apiFile = path.join(dataDir, 'api.json');
-  let cleanup = () => {};
-  const blueprintUrl = await new Promise<string>((resolve, reject) => {
-    const exited = () => reject(new Error(`the app exited with ${proc.exitCode}\n${log.join('')}`));
-    const check = () => {
-      if (proc.exitCode !== null || proc.signalCode !== null) return exited();
-      if (!fs.existsSync(results) || !fs.existsSync(apiFile)) return;
-      // A partial JSON line can precede the write of the final newline.
-      const output = fs.readFileSync(results, 'utf8');
-      if (!output.endsWith('\n') || !output.includes('"done"')) return;
-      try {
-        const url = JSON.parse(fs.readFileSync(apiFile, 'utf8')).blueprint_url;
-        if (url) resolve(url);
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) reject(error);
-      }
-    };
-    const resultsWatcher = fs.watch(root, check);
-    const apiWatcher = fs.watch(dataDir, check);
-    proc.once('exit', exited);
-    cleanup = () => {
-      resultsWatcher.close();
-      apiWatcher.close();
-      proc.off('exit', exited);
-    };
-    check();
-  }).finally(() => cleanup());
+  const blueprintUrl = await untilFiles<string>(proc, log, [root, dataDir], () => {
+    if (!fs.existsSync(results) || !fs.existsSync(apiFile)) return;
+    // A partial JSON line can precede the write of the final newline.
+    const output = fs.readFileSync(results, 'utf8');
+    if (!output.endsWith('\n') || !output.includes('"done"')) return;
+    try {
+      return JSON.parse(fs.readFileSync(apiFile, 'utf8')).blueprint_url || undefined;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  });
   expect(blueprintUrl, log.join('')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v0\/blueprint\?token=[A-Za-z0-9_-]{22,}$/);
   const lines = fs.readFileSync(results, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   expect(lines.at(-1), JSON.stringify(lines)).toMatchObject({ done: true, failed: 0 });
@@ -130,15 +148,21 @@ function stopApp(app: App): Promise<void> {
   });
 }
 
-test('a saved instrument opens in the browser from the running app', async ({ page }) => {
-  const root = path.join(WEB, 'test-results', `blueprint-e2e-${process.pid}`);
+function emptyRoot(name: string): string {
+  const root = path.join(WEB, 'test-results', `${name}-${process.pid}`);
   fs.rmSync(root, { recursive: true, force: true });
   fs.mkdirSync(root, { recursive: true });
+  return root;
+}
+
+test('a saved instrument opens in the browser from the running app', async ({ page }) => {
+  const root = emptyRoot('blueprint-e2e');
   const app = await startApp(root);
   try {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize({ width: 1440, height: 900 });
+    await readStateFromStart(page);
     await page.goto(`${app.blueprintUrl}&instrument=run42-dashboard`);
     const s = await settled(page, 3);
     expect(s.status).toBe('connected');
@@ -151,11 +175,13 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
     ]);
     expect(panels[0].title).toBe('Loss and accuracy');
     expect(panels[2].title).toBe('run42_metrics');
-    const [, , w, h] = s.page.area;
-    const split = Math.round((h - 1) * 0.65);
-    expect(w).toBe(1440);
-    expect(s.page.layout.map((p: Json) => p.rect)).toEqual([
-      { x: 0, y: 0, w: 720, h: split }, { x: 721, y: 0, w: 719, h: split },
+    const { area: [, top, w, areaHeight], layout } = inUnits(s.page);
+    // blueprint_layout.cpp rounds the edges of the area to whole units.
+    const h = Math.round(top + areaHeight) - top;
+    const half = Math.round((w - 1) / 2), split = Math.round((h - 1) * 0.65);
+    expect(w * s.page.unit).toBeCloseTo(1440);
+    expect(layout.map((p: Json) => p.rect)).toEqual([
+      { x: 0, y: 0, w: half, h: split }, { x: half + 1, y: 0, w: w - half - 1, h: split },
       { x: 0, y: split + 1, w, h: h - split - 1 },
     ]);
     if (!DATA) {
@@ -181,13 +207,72 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
       for (const [w, h] of [[2560, 1440], [1440, 900]]) {
         await page.setViewportSize({ width: w, height: h });
         await expect.poll(() => page.locator(PAGE_CANVAS).boundingBox()).toMatchObject({ x: 0, y: 0, width: w, height: h });
-        await expect.poll(async () => (await pageState(page)).page.area[2]).toBe(w);
+        await expect.poll(async () => (await pageState(page)).page.area[2]).toBeCloseTo(w);
         await settled(page, 3);
         await page.screenshot({ path: path.join(SHOTS, `web-dashboard-${w}x${h}.png`) });
       }
     }
     expect(errors).toEqual([]);
     expect(shownPanels(await pageState(page)).map((p) => p.state)).toEqual([null, null, null]);
+  } finally {
+    await stopApp(app);
+  }
+  expect(app.proc.exitCode, app.log.join('')).toBe(0);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('the page saves a new instrument, and the app window asks for its name', async ({ page }) => {
+  const root = emptyRoot('blueprint-e2e-save');
+  const at = (name: string) => path.join(root, name);
+  const go = (name: string) => fs.writeFileSync(at(name), '');
+  const dialog = (n: number, ...answer: string[]) =>
+    [`wait-file ${at(`new-${n}`)}`, 'key f3', 'dialog Save Instrument', `touch ${at(`asks-${n}`)}`, `wait-file ${at(`answer-${n}`)}`, ...answer];
+  const app = await startApp(root, {
+    [CALIPER_TEST_OPEN_URL]: at('link'),
+    [CALIPER_TEST_BLUEPRINT_UI]: ['patience event', 'setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
+      ...dialog(1, 'key cmd+a', 'type Named', 'key enter'), ...dialog(2, 'key escape')].join(';'),
+  }, true);
+  const file = (name: string) => untilFiles(app.proc, app.log, [root], () => fs.existsSync(at(name)) || undefined);
+  const shows = (title: string) => page.waitForFunction((title) =>
+    (window as any).caliperBlueprint.debugState().title === title, title, { timeout: 0 });
+  const press = async (item: string) => {
+    const { x, y, w, h } = (await pageState(page)).page.bars[item];
+    await page.mouse.click(x + w / 2, y + h / 2);
+  };
+  const saveInPage = async (n: number) => {
+    go(`new-${n}`);
+    await shows('Untitled');
+    await saveQuestion(page);
+    await press('tab:run42-dashboard');
+    await saveQuestion(page, 'asking');
+    await press('save:save');
+    await file(`asks-${n}`);
+    await saveQuestion(page, 'naming');
+    expect((await pageState(page)).page.bars['save:save']).toBeUndefined();
+  };
+  try {
+    go('open');
+    const link = await untilFiles(app.proc, app.log, [root], () => {
+      const text = fs.existsSync(at('link')) ? fs.readFileSync(at('link'), 'utf8') : '';
+      return text.endsWith('\n') ? text.trim() : undefined;
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await readStateFromStart(page);
+    await page.goto(link);
+    await settled(page, 3);
+
+    // The app window gets the name, and the page then opens the tab that the person pressed.
+    await saveInPage(1);
+    go('answer-1');
+    await shows('Run 42');
+    expect(fs.existsSync(path.join(root, 'workspace', 'instruments', 'named', 'named.blueprint.toml'))).toBe(true);
+
+    // Without a name nothing is saved, and the new instrument stays open in both windows.
+    await saveInPage(2);
+    go('answer-2');
+    await saveQuestion(page);
+    expect((await pageState(page)).title).toBe('Untitled');
+    expect((await pageState(page)).page.bars['tab:named']).toBeDefined();
   } finally {
     await stopApp(app);
   }

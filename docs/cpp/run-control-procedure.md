@@ -69,10 +69,10 @@ A program can also pause itself at the next checkpoint when it detects an anomal
 if (!std::isfinite(loss)) {
     session.pause();
 }
-session.step(iter);
+session.step();
 ```
 
-A route holds a pause without an elapsed limit by default. An explicit `session.set_release_grace_ms(ms)` call sets the grace in milliseconds for controller absence. Negative values become zero. Do not call `session.step()` manually if you also passed an optimizer to `caliper::watch(model, optimizer)`, because the watch callback calls `step()` automatically.
+A route holds a pause without an elapsed limit by default. An explicit `session.set_release_grace_ms(ms)` call sets the grace in milliseconds for controller absence. Negative values become zero. Do not call `session.step()` manually if you also passed an optimizer to `caliper::watch(model, optimizer)`, because the watch callback runs the checkpoint automatically.
 
 ## Linked Item Spaces
 

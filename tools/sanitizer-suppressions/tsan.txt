@@ -1,24 +1,19 @@
 # ThreadSanitizer suppressions for the Caliper sanitizer gate (tools/sanitize.sh).
+
+# Completion Block of the ImGui Metal Backend
 #
-# Metal dispatches -addCompletedHandler: blocks through MTLDispatchListApply on a GCD worker
-# thread after -[MTLCommandBuffer commit] finishes on the GPU. Because Metal.framework is not
-# instrumented by TSan, TSan observes no happens-before edge between copying the Objective-C
-# completion block on the submitting thread and invoking that block on the completion thread.
+# Metal has no ThreadSanitizer instrumentation, thus the runtime does not see that the completion
+# block of a command buffer runs after the commit. The blocks of MetalBackend::track,
+# MetalBackend::~MetalBackend, MetalRenderer::copy_for_capture and MetalRenderer::stats_gpu_time
+# state this order with metal_tsan_release and metal_tsan_acquire (src/compute/gfx/metal_backend.h).
+# They need no entry. Give a new block the same two calls instead of an entry. An entry matches by
+# function name, thus the runtime reads the symbols of the program first. The completion block waits
+# for them, and each thread that waits for its command buffer waits too (issues #380 and #399).
 #
-# Stack evidence captured from unsuppressed TSan runs of caliper_gfx_tests and caliper_producer_tests:
-#   Submitting thread (write to 56-byte heap block before -[MTLCommandBuffer commit]):
-#     #0 __copy_helper_block_... shared_ptr.h:447
-#     #1 _call_copy_helpers_excp (libsystem_blocks.dylib)
-#     #2 MetalBackend::on_submit metal_backend.mm:902 (or MetalBackend::on_read_texture metal_backend.mm:938)
-#   GCD completion worker thread (read after GPU completion):
-#     #0 operator-> shared_ptr.h:581
-#     #1 invocation function for block in caliper_gfx::(anonymous namespace)::MetalBackend::track(unsigned long long, id<MTLCommandBuffer>) metal_backend.mm:833
-#     #2 MTLDispatchListApply (Metal)
+# This entry stays because its block is in third_party/imgui, which Caliper does not change. The
+# block has its own lock (@synchronized(sharedMetalContext.bufferCacheLock)).
 #
-# Additional stack evidence captured in CI run 48217327060 (job 148008497982, tsan.61188 in
-# caliper_live_tests) for the fifth -addCompletedHandler: block in ImGui_ImplMetal_RenderDrawData
-# (third_party/imgui/backends/imgui_impl_metal.mm:315-322, synchronized internally via
-# @synchronized(sharedMetalContext.bufferCacheLock)):
+# CI evidence: run 48217327060, job 148008497982, tsan.61188 in caliper_live_tests.
 #   Submitting thread (write before -[MTLCommandBuffer commit] and -waitUntilCompleted):
 #     #0 -[MetalContext setBufferCacheLock:] imgui_impl_metal.mm
 #     #1 -[MetalContext init] imgui_impl_metal.mm:705
@@ -28,18 +23,6 @@
 #     #0 -[MetalContext bufferCacheLock] imgui_impl_metal.mm:94
 #     #1 invocation function for block in ImGui_ImplMetal_RenderDrawData(ImDrawData*, id<MTLCommandBuffer>, id<MTLRenderCommandEncoder>) imgui_impl_metal.mm:317
 #     #2 MTLDispatchListApply (Metal)
-#
-# Narrowed from race:MTLDispatchListApply to the five -addCompletedHandler: block invocation
-# wrappers so only this uninstrumented Metal.framework hand-off is suppressed:
-#   - MetalBackend::track at src/compute/gfx/metal_backend.mm:831
-#   - MetalBackend::~MetalBackend at src/compute/gfx/metal_backend.mm:288
-#   - MetalRenderer::copy_for_capture at src/runtime/renderer/platform/metal_renderer_mac.mm:520
-#   - MetalRenderer::stats_gpu_time at src/runtime/renderer/platform/metal_renderer_mac.mm:782
-#   - ImGui_ImplMetal_RenderDrawData at third_party/imgui/backends/imgui_impl_metal.mm:315
-race:invocation function for block in caliper_gfx::*MetalBackend::track*
-race:invocation function for block in caliper_gfx::*MetalBackend::~MetalBackend*
-race:invocation function for block in caliper_host::*MetalRenderer::copy_for_capture*
-race:invocation function for block in caliper_host::*MetalRenderer::stats_gpu_time*
 race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 
 # Stale Shadow of Released Memory

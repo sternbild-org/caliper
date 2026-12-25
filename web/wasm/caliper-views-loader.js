@@ -21,9 +21,10 @@
 //     feed,         // 'page': scene programs; 'ui': Luau UI piece; 'frames': wire v3 frames from the page (no WebSocket);
 //                   // 'session': the app's own runtime draws the instrument page from page.snapshot answers
 //     instrument,   // feed 'session': the saved instrument of the page's address; '' for the one open in the app
+//     onPageDraw,   // feed 'session': (covered, tabs) => {}, a draw reached the canvas; `tabs`: the tab row is above the cover
 //     onStopped,    // feed 'session': (message) => {}, the module's frame stopped with an error
 //     onPageCommand, // feed 'session': (ticket, name, argsJson, contextJson) => {}, a command of the person's
-//                   // control, which the page sends to the app; given, the page is the person's own window,
+//                   // tab or control, which the page sends to the app; given, the page is the person's own page,
 //                   // and handle.pageReply(ticket, envelopeText, completed) gives back each answer
 //     onFrame,      // feed 'frames': (bytes, handle) => {}, outgoing wire v3 frames from the viewer
 //     onUiState,    // feed 'ui': (id, value, panel) => {}, local state writes emitted by a UI piece
@@ -224,8 +225,8 @@ export async function mountCaliperViews(container, options = {}) {
         ready();
       },
       onPageFailure,
-      onPageDraw: (covered) => {
-        if (!destroyed && readiness !== 'failed') onPageDraw?.(covered);
+      onPageDraw: (covered, tabs) => {
+        if (!destroyed && readiness !== 'failed') onPageDraw?.(covered, tabs);
       },
       onPageCommand: (ticket, name, argsJson, contextJson) => {
         if (!destroyed && readiness !== 'failed') onPageCommand?.(ticket, name, argsJson, contextJson);
@@ -400,16 +401,6 @@ export async function mountCaliperViews(container, options = {}) {
     pageStats() {
       if (destroyed || feed !== 'session') return null;
       return readPageJson(module, module._caliper_views_page_stats());
-    },
-    // feed 'session': a layout action on this page. No command goes to the app.
-    pageAction(action) {
-      if (destroyed || feed !== 'session') return { ok: false };
-      const ptr = module.stringToNewUTF8(JSON.stringify(action));
-      try {
-        return readPageJson(module, module._caliper_views_page_action(ptr)) ?? { ok: false };
-      } finally {
-        module._free(ptr);
-      }
     },
     // Blocks local input, including a gesture that already holds pointer capture.
     setPageInputEnabled(enabled) {

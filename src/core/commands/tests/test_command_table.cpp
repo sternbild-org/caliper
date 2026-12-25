@@ -109,6 +109,11 @@ TEST_CASE("every schema is closed, lists its required properties and describes e
     CHECK(cb::check_closed_command_schema(get->result, "result").where == "result.json");
 }
 
+TEST_CASE("takes_instrument() names the commands that have the argument instrument") {
+    for (const auto& d : cb::command_table())
+        CHECK_MESSAGE(cb::takes_instrument(d.name) == d.args.at("properties").contains("instrument"), d.name);
+}
+
 TEST_CASE("every command has a unique one-sentence brief within the length limit") {
     std::set<std::string> briefs;
     for (const auto& d : cb::command_table()) {
@@ -153,7 +158,7 @@ TEST_CASE("the flags follow the design page") {
                                 "annotation.remove", "camera.save", "piece.save", "piece.copy", "piece.update",
                                 "piece.remove", "provenance.approve"});
     CHECK(names_where([](const CommandDescriptor& d) { return d.frame_thread; }) ==
-          std::set<std::string>{"app.instruments", "app.launch", "app.detach", "app.stop_instrument", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
+          std::set<std::string>{"app.instruments", "app.launch", "app.detach", "app.stop_instrument", "app.open_tab", "app.decide_save", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
                                 "blueprint.validate", "blueprint.check", "source.add", "source.patch", "source.remove", "panel.create",
                                 "panel.patch", "panel.remove", "panel.render", "panel.data", "layout.place", "layout.set", "layout.lock",
                                 "preview.begin", "preview.diff", "preview.commit", "preview.discard",
