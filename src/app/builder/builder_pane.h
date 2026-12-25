@@ -149,6 +149,20 @@ struct PaneBindingChoice {
     std::string message;     // why it does not fit, from the validator
 };
 
+class BuilderBindings {
+public:
+    static std::vector<PaneBindingRow> rows(const caliper_builder::blueprint::Panel* panel);
+    static nlohmann::json value(const caliper_builder::blueprint::Panel& panel, const std::string& slot,
+                                size_t index, const std::string& binding);
+    const std::vector<PaneBindingChoice>& choices(const std::string& focus, const std::string& slot, size_t index,
+        const caliper_builder::blueprint::Panel* panel, const caliper_builder::blueprint::Blueprint* open,
+        const std::map<std::string, PaneShape>& shapes, const BuilderPort& port);
+    void clear() { choices_.clear(); }
+
+private:
+    std::map<std::string, std::vector<PaneBindingChoice>> choices_;
+};
+
 class BuilderPane {
 public:
     struct Options {
@@ -533,7 +547,7 @@ private:
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     std::map<std::string, PanePlan> primitive_plans_;
-    std::map<std::string, std::vector<PaneBindingChoice>> choices_;
+    BuilderBindings bindings_;
     std::optional<std::vector<PaneShape>> shapes_;
     std::string transform_note_;
     size_t transform_note_step_ = 0;

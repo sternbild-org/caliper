@@ -91,7 +91,7 @@ void BuilderPane::end_gesture() { gesture_.end(); }
 
 void BuilderPane::invalidate_caches() {
     primitive_plans_.clear();
-    choices_.clear();
+    bindings_.clear();
     shapes_.reset();
 }
 
@@ -225,7 +225,7 @@ void BuilderPane::select(const std::string& key, const std::string& column) {
 }
 
 void BuilderPane::focus_panel(const std::string& id) {
-    if (id != selection_.panel()) choices_.clear();
+    if (id != selection_.panel()) bindings_.clear();
     selection_.focus_panel(id);
     shapes_.reset();
 }
@@ -678,9 +678,8 @@ bool BuilderPane::set_primitive(Primitive prim) {
     return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", patch}})}));
 }
 
-std::vector<PaneBindingRow> BuilderPane::binding_rows() const {
+std::vector<PaneBindingRow> BuilderBindings::rows(const blueprint::Panel* p) {
     std::vector<PaneBindingRow> rows;
-    const blueprint::Panel* p = panel();
     if (!p) return rows;
     for (const auto& slot : pane_slots(p->primitive)) {
         const auto it = p->bind.find(slot.name);
@@ -695,13 +694,36 @@ std::vector<PaneBindingRow> BuilderPane::binding_rows() const {
     return rows;
 }
 
-const std::vector<PaneBindingChoice>& BuilderPane::binding_choices(const std::string& slot, size_t index) {
-    const std::string k = selection_.panel() + "|" + slot + "|" + std::to_string(index);
+json BuilderBindings::value(const blueprint::Panel& panel, const std::string& slot, size_t index,
+                            const std::string& binding) {
+    const bool list = slot_takes_list(panel.primitive, slot);
+    const auto it = panel.bind.find(slot);
+    std::vector<std::string> bound = it == panel.bind.end() ? std::vector<std::string>{} : it->second.bindings;
+    json value;
+    if (!list) {
+        value = binding.empty() ? json(nullptr) : json(binding);
+    } else {
+        if (binding.empty()) {
+            if (index < bound.size()) bound.erase(bound.begin() + (std::ptrdiff_t)index);
+        } else if (index < bound.size()) {
+            bound[index] = binding;
+        } else {
+            bound.push_back(binding);
+        }
+        const bool was_list = it != panel.bind.end() && it->second.list;
+        value = bound.empty() ? json(nullptr) : bound.size() == 1 && !was_list ? json(bound.front()) : json(bound);
+    }
+    return value;
+}
+
+const std::vector<PaneBindingChoice>& BuilderBindings::choices(
+    const std::string& focus, const std::string& slot, size_t index, const blueprint::Panel* p,
+    const blueprint::Blueprint* open, const std::map<std::string, PaneShape>& shapes, const BuilderPort& port) {
+    const std::string k = focus + "|" + slot + "|" + std::to_string(index);
     auto it = choices_.find(k);
     if (it != choices_.end()) return it->second;
     std::vector<PaneBindingChoice> out;
-    const blueprint::Panel* p = panel();
-    if (p && open_) {
+    if (p && open) {
         const bool list = slot_takes_list(p->primitive, slot);
         const auto bound_it = p->bind.find(slot);
         std::vector<std::string> bound = bound_it == p->bind.end() ? std::vector<std::string>{} : bound_it->second.bindings;
@@ -721,14 +743,15 @@ const std::vector<PaneBindingChoice>& BuilderPane::binding_choices(const std::st
             return json(next);
         };
         auto check = [&](PaneBindingChoice c) {
-            PanePlan plan = simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"bind", {{slot, value_for(c.binding)}}}}}})});
+            auto patch = invocation("panel.patch", {{"id", p->id}, {"patch", {{"bind", {{slot, value_for(c.binding)}}}}}});
+            PanePlan plan = builder_plan::simulate({std::move(patch)}, open, port);
             c.fits = !plan.refusal;
             c.message = plan.refusal.message;
             out.push_back(std::move(c));
         };
-        for (const auto& src : open_->blueprint.sources) {
-            const auto sh = blueprint_shapes_.find(src.id);
-            const bool tabular = sh != blueprint_shapes_.end() && sh->second.tabular;
+        for (const auto& src : open->sources) {
+            const auto sh = shapes.find(src.id);
+            const bool tabular = sh != shapes.end() && sh->second.tabular;
             check({src.id, src.id, "", false, ""});
             if (tabular)
                 for (const auto& c : sh->second.columns) check({src.id + "." + c.name, src.id, c.name, false, ""});
@@ -737,6 +760,15 @@ const std::vector<PaneBindingChoice>& BuilderPane::binding_choices(const std::st
         if (index < bound.size()) check({"", "", "", false, ""});
     }
     return choices_.emplace(k, std::move(out)).first->second;
+}
+
+std::vector<PaneBindingRow> BuilderPane::binding_rows() const {
+    return BuilderBindings::rows(panel());
+}
+
+const std::vector<PaneBindingChoice>& BuilderPane::binding_choices(const std::string& slot, size_t index) {
+    return bindings_.choices(selection_.panel(), slot, index, panel(), open_ ? &open_->blueprint : nullptr,
+                             blueprint_shapes_, *port_);
 }
 
 bool BuilderPane::set_binding(const std::string& slot, size_t index, const std::string& binding) {
@@ -748,23 +780,7 @@ bool BuilderPane::set_binding(const std::string& slot, size_t index, const std::
         if (!c.fits) return refuse(Error(caliper_codes::kBlueprintSlotMismatch, c.message, "bind." + slot));
         break;
     }
-    const bool list = slot_takes_list(p->primitive, slot);
-    const auto it = p->bind.find(slot);
-    std::vector<std::string> bound = it == p->bind.end() ? std::vector<std::string>{} : it->second.bindings;
-    json value;
-    if (!list) {
-        value = binding.empty() ? json(nullptr) : json(binding);
-    } else {
-        if (binding.empty()) {
-            if (index < bound.size()) bound.erase(bound.begin() + (std::ptrdiff_t)index);
-        } else if (index < bound.size()) {
-            bound[index] = binding;
-        } else {
-            bound.push_back(binding);
-        }
-        const bool was_list = it != p->bind.end() && it->second.list;
-        value = bound.empty() ? json(nullptr) : bound.size() == 1 && !was_list ? json(bound.front()) : json(bound);
-    }
+    const auto value = BuilderBindings::value(*p, slot, index, binding);
     return run_plan(simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"bind", {{slot, value}}}}}})}));
 }
 
