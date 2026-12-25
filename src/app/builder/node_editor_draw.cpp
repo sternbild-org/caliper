@@ -221,15 +221,6 @@ bool mode_button(const BlueprintLook& look, const char* id, const ImRect& r, con
     return enabled && clicked;
 }
 
-std::string pane_focus_to_node_key(const std::string& focus_panel, const std::string& focus_source) {
-    if (!focus_panel.empty()) return "panel:" + focus_panel;
-    if (!focus_source.empty()) {
-        if (focus_source.rfind("blueprint:", 0) == 0) return "source:" + focus_source.substr(sizeof "blueprint:" - 1);
-        return "catalog:" + focus_source;
-    }
-    return {};
-}
-
 bool is_deletable_node(const GraphNode& node) {
     if (node.category == NodeCategory::catalog) return false;
     if (node.category == NodeCategory::state &&
@@ -512,6 +503,62 @@ NodeEditorState::~NodeEditorState() {
     else ImNodes::SetCurrentContext(nullptr);
 }
 
+std::string NodeEditorSelection::focus_key(const std::string& focus_panel, const std::string& focus_source) {
+    if (!focus_panel.empty()) return "panel:" + focus_panel;
+    if (!focus_source.empty()) {
+        if (focus_source.rfind("blueprint:", 0) == 0) return "source:" + focus_source.substr(sizeof "blueprint:" - 1);
+        return "catalog:" + focus_source;
+    }
+    return {};
+}
+
+void NodeEditorSelection::reset(bool switched_doc) {
+    clear_focus();
+    if (switched_doc) pending_select_node.clear();
+    request_clear();
+}
+
+void NodeEditorSelection::refresh(const NodeGraphModel& model) {
+    if (!selected_node_key.empty() && !model.find_node(selected_node_key)) {
+        last_selected_node_id = 0;
+        selected_node_key.clear();
+        synced_pane_focus.clear();
+        pending_selection_clear = true;
+    }
+    selected_node_keys.erase(
+        std::remove_if(selected_node_keys.begin(), selected_node_keys.end(),
+                       [&](const std::string& k) { return !model.find_node(k); }),
+        selected_node_keys.end());
+    selected_link_keys.clear();
+}
+
+void NodeEditorSelection::request_clear() {
+    pending_selection_clear = true;
+    begin_snapshot();
+}
+
+void NodeEditorSelection::added(const std::string& key) {
+    last_selected_node_id = 0;  // The next selection sync gives focus to the new node.
+    selected_node_key = key;
+    pending_select_node.clear();
+}
+
+void NodeEditorSelection::select(int id, const GraphNode* node) {
+    last_selected_node_id = id;
+    if (node) selected_node_key = node->key;
+    else if (id == 0) selected_node_key.clear();
+}
+
+void NodeEditorSelection::clear_focus() {
+    select(0, nullptr);
+    synced_pane_focus.clear();
+}
+
+void NodeEditorSelection::begin_snapshot() {
+    selected_node_keys.clear();
+    selected_link_keys.clear();
+}
+
 void NodeEditorState::reset_view() {
     layout_applied = false;
     needs_fit = true;
@@ -546,29 +593,13 @@ void NodeEditorState::ensure_projected(const caliper_builder::blueprint::Bluepri
         needs_fit = true;
         user_modified_view = false;
         dragging_nodes = false;
-        last_selected_node_id = 0;
-        selected_node_key.clear();
-        selected_node_keys.clear();
-        selected_link_keys.clear();
-        synced_pane_focus.clear();
-        if (switched_doc) pending_select_node.clear();
-        pending_selection_clear = true;
+        selection.reset(switched_doc);
     } else if (doc_changed) {
         // Same document updated (edit, drag commit, Undo, Redo, Auto Layout, or Agent):
         // re-apply node positions from layout immediately while keeping camera pan.
         layout_applied = false;
         dragging_nodes = false;
-        if (!selected_node_key.empty() && !model.find_node(selected_node_key)) {
-            last_selected_node_id = 0;
-            selected_node_key.clear();
-            synced_pane_focus.clear();
-            pending_selection_clear = true;
-        }
-        selected_node_keys.erase(
-            std::remove_if(selected_node_keys.begin(), selected_node_keys.end(),
-                           [&](const std::string& k) { return !model.find_node(k); }),
-            selected_node_keys.end());
-        selected_link_keys.clear();
+        selection.refresh(model);
     } else if (pieces_changed && !user_modified_view) {
         layout_applied = false;
         needs_fit = true;
@@ -714,24 +745,18 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
             state.cached_text.clear();
             state.cached_document_id = ~std::uint64_t(0);
             state.cached_open_id.clear();
-            state.last_selected_node_id = 0;
-            state.selected_node_key.clear();
-            state.selected_node_keys.clear();
-            state.selected_link_keys.clear();
-            state.synced_pane_focus.clear();
-            state.pending_select_node.clear();
+            state.selection.reset(true);
             state.baseline_grid_pos.clear();
             state.layout_applied = false;
             state.needs_fit = true;
             state.user_modified_view = false;
             state.has_fitted_pan = false;
             state.dragging_nodes = false;
-            state.pending_selection_clear = true;
             if (state.ctx && state.editor) {
                 ImNodesFrameScope scope(state.ctx, state.editor);
                 ImNodes::ClearNodeSelection();
                 ImNodes::ClearLinkSelection();
-                state.pending_selection_clear = false;
+                state.selection.cleared();
             }
         }
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -758,10 +783,10 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
     ImNodesFrameScope scope(state.ctx, state.editor);
     apply_sternbild_imnodes_style(look);
 
-    if (state.pending_selection_clear) {
+    if (state.selection.needs_clear()) {
         ImNodes::ClearNodeSelection();
         ImNodes::ClearLinkSelection();
-        state.pending_selection_clear = false;
+        state.selection.cleared();
     }
 
     const float s = safe_text_scale(look.text_scale);
@@ -1814,19 +1839,17 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
         // ---- Pending post-add selection
         // Keep pending_select_node across frames until the newly added node projects
         // into state.model (or the open document switches).
-        if (!state.pending_select_node.empty()) {
-            if (const GraphNode* added = state.model.find_node(state.pending_select_node)) {
+        if (!state.selection.pending().empty()) {
+            if (const GraphNode* added = state.model.find_node(state.selection.pending())) {
                 ImNodes::ClearNodeSelection();
                 ImNodes::ClearLinkSelection();
                 ImNodes::SelectNode(added->imnodes_id);
-                state.last_selected_node_id = 0;  // let selection sync below focus the new node
-                state.selected_node_key = added->key;
-                state.pending_select_node.clear();
+                state.selection.added(added->key);
             }
         }
 
         // ---- Selection sync: graph click -> BuilderPane focus, and external focus -> graph selection
-        const std::string ext_focus_key = pane_focus_to_node_key(current_focus_panel, current_focus_source);
+        const std::string ext_focus_key = NodeEditorSelection::focus_key(current_focus_panel, current_focus_source);
         const int sel_count = ImNodes::NumSelectedNodes();
         int sel_id = 0;
         if (sel_count == 1) {
@@ -1837,70 +1860,65 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
             !any_popup && !live_control_interacted && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && node_hovered;
         if (clicked_node) sel_id = hovered_node_id;
 
-        if (sel_id != 0 && (sel_id != state.last_selected_node_id || clicked_node)) {
-            state.last_selected_node_id = sel_id;
-            if (const GraphNode* node = state.model.find_node_by_id(sel_id)) {
-                state.selected_node_key = node->key;
+        if (sel_id != 0 && (sel_id != state.selection.last_id() || clicked_node)) {
+            const auto* node = state.model.find_node_by_id(sel_id);
+            state.selection.select(sel_id, node);
+            if (node) {
                 if (node->category == NodeCategory::panel && callbacks.focus_panel) {
                     callbacks.focus_panel(node->blueprint_id);
-                    state.synced_pane_focus = "panel:" + node->blueprint_id;
+                    state.selection.sync_focus("panel:" + node->blueprint_id);
                 } else if (node->category == NodeCategory::entity && !node->parent_panel_id.empty() &&
                            callbacks.focus_panel) {
                     callbacks.focus_panel(node->parent_panel_id);
-                    state.synced_pane_focus = "panel:" + node->parent_panel_id;
+                    state.selection.sync_focus("panel:" + node->parent_panel_id);
                 } else if (node->category == NodeCategory::source && callbacks.focus_source) {
                     callbacks.focus_source("blueprint:" + node->blueprint_id);
-                    state.synced_pane_focus = "source:" + node->blueprint_id;
+                    state.selection.sync_focus("source:" + node->blueprint_id);
                 } else if (node->category == NodeCategory::catalog && callbacks.focus_source) {
                     callbacks.focus_source(node->blueprint_id);
-                    state.synced_pane_focus = "catalog:" + node->blueprint_id;
+                    state.selection.sync_focus("catalog:" + node->blueprint_id);
                 } else if (callbacks.clear_focus) {
                     callbacks.clear_focus();
-                    state.synced_pane_focus.clear();
+                    state.selection.sync_focus({});
                 }
             }
         } else if (!any_popup && !live_control_interacted && sel_count == 0 &&
                    ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImNodes::IsEditorHovered() && !node_hovered &&
                    !link_hovered && !pin_hovered) {
-            state.last_selected_node_id = 0;
-            state.selected_node_key.clear();
-            state.synced_pane_focus.clear();
+            state.selection.clear_focus();
             if (callbacks.clear_focus) callbacks.clear_focus();
-        } else if (ext_focus_key != state.synced_pane_focus) {
-            state.synced_pane_focus = ext_focus_key;
+        } else if (ext_focus_key != state.selection.focus()) {
+            state.selection.sync_focus(ext_focus_key);
             ImNodes::ClearNodeSelection();
             if (!ext_focus_key.empty()) {
                 if (const GraphNode* node = state.model.find_node(ext_focus_key)) {
                     ImNodes::SelectNode(node->imnodes_id);
-                    state.last_selected_node_id = node->imnodes_id;
-                    state.selected_node_key = node->key;
+                    state.selection.select(node->imnodes_id, node);
                 }
             } else {
-                state.last_selected_node_id = 0;
-                state.selected_node_key.clear();
+                state.selection.select(0, nullptr);
             }
         }
 
         // Snapshot selected nodes and links for BuilderPane::keys() (Delete / Backspace).
-        state.selected_node_keys.clear();
+        state.selection.begin_snapshot();
         const int cur_sel_nodes = ImNodes::NumSelectedNodes();
         if (cur_sel_nodes > 0) {
             std::vector<int> ids(static_cast<size_t>(cur_sel_nodes), 0);
             ImNodes::GetSelectedNodes(ids.data());
             for (int id : ids) {
                 if (const GraphNode* n = state.model.find_node_by_id(id)) {
-                    state.selected_node_keys.push_back(n->key);
+                    state.selection.add_node(n->key);
                 }
             }
         }
-        state.selected_link_keys.clear();
         const int cur_sel_links = ImNodes::NumSelectedLinks();
         if (cur_sel_links > 0) {
             std::vector<int> ids(static_cast<size_t>(cur_sel_links), 0);
             ImNodes::GetSelectedLinks(ids.data());
             for (int id : ids) {
                 if (const GraphEdge* e = state.model.find_edge_by_id(id)) {
-                    state.selected_link_keys.push_back(e->key);
+                    state.selection.add_link(e->key);
                 }
             }
         }

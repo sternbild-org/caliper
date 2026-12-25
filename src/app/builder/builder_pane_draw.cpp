@@ -91,7 +91,7 @@ BuilderPane::~BuilderPane() = default;
 
 const std::string& BuilderPane::selected_graph_node() const {
     static const std::string kEmpty;
-    return draw_ ? draw_->graph.selected_node_key : kEmpty;
+    return draw_ ? draw_->graph.selection.node() : kEmpty;
 }
 
 void BuilderPane::set_graph_mode(bool on) {

@@ -20,7 +20,7 @@ bool BuilderPane::run_graph_plan(NodeEditPlan plan, const std::string& merge) {
     pp.focus_source = std::move(plan.focus_source);
     const bool ok = run_plan(std::move(pp), merge);
     if (auto* graph = graph_state(); ok && !plan.select_node.empty() && graph) {
-        graph->pending_select_node = plan.select_node;
+        graph->selection.request_node(plan.select_node);
     }
     return ok;
 }
@@ -83,9 +83,7 @@ bool BuilderPane::graph_delete_nodes(const std::vector<std::string>& node_keys) 
     NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, selection_.panel()});
     const bool ok = run_graph_plan(planner.plan_delete_nodes(node_keys));
     if (auto* graph = graph_state(); ok && graph) {
-        graph->pending_selection_clear = true;
-        graph->selected_node_keys.clear();
-        graph->selected_link_keys.clear();
+        graph->selection.request_clear();
     }
     return ok;
 }
@@ -99,7 +97,7 @@ bool BuilderPane::graph_delete_selection() {
     NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, selection_.panel()});
 
     std::vector<GraphEdge> selected_edges;
-    for (const auto& lkey : graph->selected_link_keys) {
+    for (const auto& lkey : graph->selection.links()) {
         for (const auto& e : model.edges) {
             if (e.key == lkey) {
                 selected_edges.push_back(e);
@@ -107,7 +105,7 @@ bool BuilderPane::graph_delete_selection() {
             }
         }
     }
-    const std::vector<std::string> selected_nodes = graph->selected_node_keys;
+    const std::vector<std::string> selected_nodes = graph->selection.nodes();
 
     bool ok = false;
     if (!selected_edges.empty() && selected_nodes.empty()) {
@@ -118,9 +116,7 @@ bool BuilderPane::graph_delete_selection() {
         return false;
     }
     if (ok) {
-        graph->pending_selection_clear = true;
-        graph->selected_node_keys.clear();
-        graph->selected_link_keys.clear();
+        graph->selection.request_clear();
     }
     return ok;
 }

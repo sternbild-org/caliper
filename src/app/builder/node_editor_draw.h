@@ -27,6 +27,40 @@ namespace caliper_host {
 class BuilderItems;
 struct BlueprintLook;
 
+class NodeEditorSelection {
+public:
+    const std::string& node() const { return selected_node_key; }
+    const std::vector<std::string>& nodes() const { return selected_node_keys; }
+    const std::vector<std::string>& links() const { return selected_link_keys; }
+    const std::string& pending() const { return pending_select_node; }
+    const std::string& focus() const { return synced_pane_focus; }
+    int last_id() const { return last_selected_node_id; }
+    bool needs_clear() const { return pending_selection_clear; }
+
+    static std::string focus_key(const std::string& panel, const std::string& source);
+    void reset(bool switched_doc);
+    void refresh(const NodeGraphModel& model);
+    void request_clear();
+    void cleared() { pending_selection_clear = false; }
+    void request_node(const std::string& key) { pending_select_node = key; }
+    void added(const std::string& key);
+    void select(int id, const GraphNode* node);
+    void sync_focus(const std::string& focus) { synced_pane_focus = focus; }
+    void clear_focus();
+    void begin_snapshot();
+    void add_node(const std::string& key) { selected_node_keys.push_back(key); }
+    void add_link(const std::string& key) { selected_link_keys.push_back(key); }
+
+private:
+    bool pending_selection_clear = false;
+    int last_selected_node_id = 0;
+    std::string selected_node_key;
+    std::vector<std::string> selected_node_keys;
+    std::vector<std::string> selected_link_keys;
+    std::string synced_pane_focus;
+    std::string pending_select_node;
+};
+
 // Owned by BuilderPane::Draw: lazily creates imnodes contexts on first graph
 // draw and destroys them cleanly in ~NodeEditorState().
 struct NodeEditorState {
@@ -43,16 +77,11 @@ struct NodeEditorState {
 
     bool layout_applied = false;
     bool needs_fit = true;
-    bool pending_selection_clear = false;
+    NodeEditorSelection selection;
     bool user_modified_view = false;
     bool has_fitted_pan = false;
     float fitted_pan_x = 0.0f;
     float fitted_pan_y = 0.0f;
-    int last_selected_node_id = 0;
-    std::string selected_node_key;
-    std::vector<std::string> selected_node_keys;
-    std::vector<std::string> selected_link_keys;
-    std::string synced_pane_focus;
 
     // Drag tracking: records grid-space coordinates applied to imnodes so pure
     // click selection emits zero commands while mouse release after a >0.5 px
@@ -66,7 +95,6 @@ struct NodeEditorState {
     float add_popup_y = 0.0f;
     std::string context_node_key;
     int context_link_id = 0;
-    std::string pending_select_node;
     std::size_t live_active_wire_count = 0;
 
     NodeEditorState() = default;
