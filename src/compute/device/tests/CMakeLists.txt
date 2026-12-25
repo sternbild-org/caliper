@@ -42,3 +42,13 @@ function(adapter_tests target registry)
 endfunction()
 adapter_tests(caliper_device_tests caliper_device)
 adapter_tests(${device_target} ${device_target})
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The case supplies its own driver symbols, thus it needs no device.
+    add_executable(caliper_device_refusal_tests ../cuda/tests/platform/test_activation_refusal_linux.cpp)
+    target_link_libraries(caliper_device_refusal_tests PRIVATE caliper_device caliper_test_support)
+    add_test(NAME caliper_device_refusal_tests COMMAND caliper_device_refusal_tests)
+    set_tests_properties(caliper_device_refusal_tests PROPERTIES LABELS device TIMEOUT 0)
+    add_dependencies(caliper_device_tests caliper_device_refusal_tests)
+    caliper_headless_test(caliper_device_refusal_tests)
+endif()

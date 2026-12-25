@@ -251,6 +251,13 @@ add_test(NAME test_ui_audio COMMAND caliper_ui_tests --test-suite=ui_audio)
 set_tests_properties(test_ui_audio PROPERTIES LABELS "ui;audio" TIMEOUT 0 RUN_SERIAL TRUE)
 caliper_headless_test(caliper_ui_tests TESTS caliper_ui_tests test_ui_audio)
 
+# The browser draws a panel in slices on the display thread. This program links that worker selection
+# and its own frame clock, thus a case can suspend a script at a selected frame.
+caliper_module_tests(ui_sliced SOURCES
+    ../src/runtime/interface_engine/platform/worker_web.cpp
+    ../src/runtime/interface_engine/tests/test_ui_sliced.cpp
+    LIBS caliper_ui_imgui)
+
 # 2,000-frame soak test across all MNIST exemplar UI pieces: verifies zero refusals
 # and flat post-GC Luau VM heap after warmup.
 add_executable(caliper_ui_soak_tests support/test_main.cpp ../src/runtime/interface_engine/tests/test_ui_soak.cpp)

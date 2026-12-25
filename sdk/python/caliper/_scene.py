@@ -24,10 +24,13 @@ A call, on the thread that makes it:
   transform given as tensors, all on the arrays' own device; the default
   data view's budget samples points and segments by stride; and each array is
   copied with ``non_blocking=True`` into pinned host memory, after which one
-  a framework event is recorded. The network thread (caliper/_net_scene.py)
-  reads the copies once the event has completed. Nothing here waits for the
-  device: there is no ``.item()``, ``.cpu()`` of a device tensor, ``.numpy()``,
-  ``.tolist()`` or ``synchronize()``.
+  framework event for each device is recorded. The network thread
+  (caliper/_net_scene.py) reads the copies once the events have completed.
+
+Nothing here waits for a device that Caliper has an adapter for, Metal or CUDA:
+there is no ``.item()``, ``.cpu()`` of a device tensor, ``.numpy()``,
+``.tolist()`` or ``synchronize()``. A tensor of another device goes to host
+memory at the call, and that copy waits.
 
 Cameras, entity transforms, the class table and clears are small: the
 producer keeps them whether or not anything is attached, and a later viewer
@@ -50,7 +53,7 @@ from typing import Any
 
 from . import _wire
 from ._colors_gen import CATEGORICAL_PALETTE, LIVE_COLORMAPS
-from ._convert import check_range, cmap_index
+from ._convert import _upload, check_range, cmap_index
 
 __all__ = ["scene", "Scene", "SceneState", "Batch", "Transform", "Classes", "Clear", "SCENES",
            "forget"]
@@ -92,11 +95,12 @@ def _torch():
 class Batch:
     """One SCENE_UPDATE: a snapshot of one primitive of one entity, or a
     camera (no arrays). ``tensors`` holds the wire arrays in host memory
-    (pinned for a device source, written by queued copies); ``stats`` the
-    device-computed pieces of the stats array ([values (2,) or None, bounds
-    (2 * D,) or None, D], or [range (2,), None, 0] for a depth image, or None);
-    ``cast`` the numpy dtypes some arrays take on the host once copied. The
-    network thread reads them once ``ready()`` and fills ``arrays``."""
+    (pinned for a device source, written by queued copies, which end with
+    ``events``); ``stats`` the device-computed pieces of the stats array
+    ([values (2,) or None, bounds (2 * D,) or None, D], or [range (2,), None, 0]
+    for a depth image, or None); ``cast`` the numpy dtypes some arrays take on
+    the host once copied. The network thread reads them once ``ready()`` and
+    fills ``arrays``."""
     scene: str
     path: str
     part: str
@@ -107,7 +111,7 @@ class Batch:
     tensors: dict
     stats: list | None
     axes: list | None = None
-    event: Any = None
+    events: tuple = ()
     nbytes: int = 0
     cast: dict = field(default_factory=dict)
     arrays: dict | None = None            # name -> numpy, once finished (network thread)
@@ -116,26 +120,26 @@ class Batch:
     packed: Any = None                    # the piece form's resources, packed once (caliper._scene_pieces)
 
     def ready(self) -> bool:
-        return self.event is None or self.event.query()
+        return all(e.query() for e in self.events)
 
 
 @dataclass(eq=False)
 class Transform:
     """One entity transform: ``matrix`` is the 4 x 4 matrix stored
     column-major, (16,) f32 in host memory (pinned and written by a queued
-    copy when it was composed on a device); ``values`` the numpy copy once
-    finished."""
+    copy, which ends with ``events``, when it was composed on a device);
+    ``values`` the numpy copy once finished."""
     scene: str
     path: str
     seq: int
     stamp_ns: int
     static: bool
     matrix: Any
-    event: Any = None
+    events: tuple = ()
     values: Any = None
 
     def ready(self) -> bool:
-        return self.event is None or self.event.query()
+        return all(e.query() for e in self.events)
 
 
 @dataclass(eq=False)
@@ -433,7 +437,7 @@ def _array(x, what: str, kind: str):
         elif isinstance(x, (list, tuple)):
             try:
                 t = torch.as_tensor(x, dtype=torch.float32 if kind == "float" else
-                                    torch.int32 if kind == "int" else None)
+                                    torch.int32 if kind == "int" else None, device=_device.HOST)
                 if kind == "color" and not t.dtype.is_floating_point:
                     if t.numel() and (int(t.min()) < 0 or int(t.max()) > 255):
                         raise ValueError("integer colour components are 0 to 255")
@@ -452,9 +456,8 @@ def _array(x, what: str, kind: str):
     elif kind == "int" and (t.dtype.is_floating_point or t.dtype.is_complex or
                             t.dtype == torch.bool):
         raise ValueError(f"{what} must hold integers, got {t.dtype}")
-    dev = _device.tensor(t)
-    if not dev.host and not dev.capabilities.object_buffer:
-        t = t.to(_device.HOST)                      # macOS: any other device goes through the host
+    if not _device.of(t.device).host and not _device.queues_copies(t.device):
+        t = t.to(_device.HOST)                      # no event marks the end of a queued copy
     return t
 
 
@@ -864,7 +867,7 @@ class Scene:
                 total = low = None
                 # host data: the sum is checked here; a device tensor's once its copy is done
                 # (_net_scene.finish drops the batch then)
-                if _device.tensor(sl).host and s_count:
+                if _device.of(sl.device).host and s_count:
                     total, low = int(sl.sum()), int(sl.min())
             if s_count > _wire.MAX_BATCH_ITEMS:
                 raise ValueError(f"{s_count} strips, more than {_wire.MAX_BATCH_ITEMS} in a batch")
@@ -1418,12 +1421,12 @@ class Scene:
         if matrix is not None and (translation is not None or rotation is not None or
                                    scale is not None):
             raise ValueError("matrix excludes translation, rotation and scale")
-        m, event = _compose(d, translation, rotation, scale, matrix)
+        m, events = _compose(d, translation, rotation, scale, matrix)
         _live(st)
         if path not in st.entities and len(st.entities) >= _wire.MAX_ENTITIES:
             raise ValueError(f"scene {st.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
         st.entities.add(path)
-        tr = Transform(st.name, path, st.next_seq(), time.monotonic_ns(), static, m, event)
+        tr = Transform(st.name, path, st.next_seq(), time.monotonic_ns(), static, m, events)
         st.transforms[path] = tr
         for sr in _watching(st):
             sr.queue(tr)
@@ -1573,29 +1576,62 @@ def _admit(st: SceneState, path: str, part: str) -> None:
     st.kinds.setdefault(path, set()).add(part)
 
 
+def _keep(t):
+    """Reserve the memory of a caller's tensor until the current stream has read it. The caller can
+    release a tensor of another stream after the call."""
+    if isinstance(t, (_TORCH or _torch()).Tensor) and _device.uses_stream(t.device):
+        t.record_stream(_device.backend(t.device).current_stream(t.device))
+
+
+def _together(a, b):
+    """Two arrays on one device for a calculation. An array in host memory goes to the device of the
+    other array."""
+    device = b.device if _device.of(a.device).host else a.device
+    return tuple(t if t.device == device else _upload(t, device) for t in (a, b))
+
+
+def _to_host(arrays: dict):
+    """Queue a copy of each array into host memory, pinned for a device source. Returns the copies and
+    one event for each device, which marks the end of its copies."""
+    torch = _TORCH or _torch()
+    host: dict = {}
+    devices: dict = {}
+    for name, t in arrays.items():
+        queued = not _device.of(t.device).host
+        out = torch.empty(t.shape, dtype=t.dtype, device=_device.HOST, pin_memory=queued)
+        host[name] = out.copy_(t, non_blocking=queued)
+        if queued:
+            devices[t.device] = None
+    return host, tuple(_device.mark(d) for d in devices)
+
+
 def _compose(d: int, translation, rotation, scale, matrix):
     """The column-major 4 x 4 matrix of an entity transform as (16,) f32, on
-    the host for numbers and arrays, on the device for a tensor (a pinned copy
-    and an event). Returns (matrix, event or None)."""
+    the host for numbers and arrays, on the device for a tensor (a pinned
+    copy). Returns the matrix and the events that mark the end of its copy."""
     torch = _TORCH or _torch()
-    given = [x for x in (translation, rotation, scale, matrix) if x is not None]
-    dev = next((x.device for x in given if isinstance(x, torch.Tensor) and
-                not _device.tensor(x).host), None)
-    if dev is not None and not _device.uses_buffer(dev):
-        dev = None                                   # macOS: other devices go through the host
-    target = dev if dev is not None else torch.device(_device.HOST)
+    given = [x for x in (translation, rotation, scale, matrix) if isinstance(x, torch.Tensor)]
+    host = torch.device(_device.HOST)
+    target = next((x.device for x in given if _device.queues_copies(x.device)), host)
+    for x in given:
+        _keep(x)
+
+    def place(t):
+        if t.device == target:
+            return t
+        return t.to(host) if target == host else _upload(t, target)
 
     def vec(x, what, sizes):
         if isinstance(x, torch.Tensor):
             t = (x.detach() if x.requires_grad else x)
             if t.dtype not in _float_dtypes() and (t.dtype.is_complex or t.dtype == torch.bool):
                 raise ValueError(f"{what} must hold numbers, got {t.dtype}")
-            t = t.to(device=target, dtype=torch.float32)
+            t = t.to(torch.float32)
         else:
             if _real(x):
                 x = [x]
             try:
-                t = torch.as_tensor(x, dtype=torch.float32, device=target)
+                t = torch.as_tensor(x, dtype=torch.float32, device=host)
             except (TypeError, ValueError, RuntimeError) as e:
                 raise TypeError(f"{what} must be numbers, an array or a tensor: {e}") from None
         if t.ndim > 1:
@@ -1603,15 +1639,15 @@ def _compose(d: int, translation, rotation, scale, matrix):
         if t.ndim != 1 or t.shape[0] not in sizes:
             raise ValueError(f"{what} must be {' or '.join(map(str, sizes))} numbers, got shape "
                              f"{tuple(t.shape)}")
-        return t
+        return place(t)
 
     if matrix is not None:
         if isinstance(matrix, torch.Tensor):
             m = matrix.detach() if matrix.requires_grad else matrix
-            m = m.to(device=target, dtype=torch.float32)
+            m = place(m.to(torch.float32))
         else:
             try:
-                m = torch.as_tensor(matrix, dtype=torch.float32)
+                m = torch.as_tensor(matrix, dtype=torch.float32, device=host)
             except (TypeError, ValueError, RuntimeError) as e:
                 raise TypeError(f"matrix must be a (4, 4) array or tensor: {e}") from None
         if tuple(m.shape) != (4, 4):
@@ -1649,13 +1685,8 @@ def _compose(d: int, translation, rotation, scale, matrix):
         if t is not None:
             out[:d, 3] = t
         out = out.t().reshape(16)
-    if _device.tensor(out).host:
-        return out.contiguous().clone(), None
-    host = torch.empty(16, dtype=torch.float32, pin_memory=True)
-    host.copy_(out, non_blocking=True)
-    event = _device.backend(out.device).Event()
-    event.record()
-    return host, event
+    copies, events = _to_host({"matrix": out})
+    return copies["matrix"], events
 
 
 @dataclass(eq=False)
@@ -1849,6 +1880,8 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
         b.arrays = {"pixels": np.frombuffer(spec.encoded, np.uint8)}
         return b
     pos = spec.positions
+    for t in (pos, spec.colors, spec.values, spec.half_sizes, spec.corners, *spec.extra.values()):
+        _keep(t)
     sample = None                       # the default budget's stride: (count, size, per segment)
     if pos is not None:
         n = pos.shape[0]
@@ -1875,7 +1908,7 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
 
     def intg(t):
         if isinstance(t, (list, tuple)):
-            return torch.tensor(t, dtype=i32)
+            return torch.tensor(t, dtype=i32, device=_device.HOST)
         return t if t.dtype == i32 else t.to(i32)
 
     bounds_src = []
@@ -1888,6 +1921,7 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
         else:
             centers, half = flt(spec.positions), flt(spec.half_sizes)
         arrays["centers"], arrays["half_sizes"] = centers, half
+        centers, half = _together(centers, half)
         reach = half.abs()
         if "rotations" in spec.extra:               # a rotated box: its bounding sphere
             reach = torch.linalg.vector_norm(half, dim=1, keepdim=True).expand_as(half)
@@ -1914,7 +1948,8 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
             arrays[name] = rows(flt(t)) if name == "radii" else flt(t)
         elif name == "vectors":
             arrays[name] = flt(t)
-            bounds_src.append(arrays["origins"] + arrays[name])
+            origins, vectors = _together(arrays["origins"], arrays[name])
+            bounds_src = [origins, origins + vectors]
         elif name in ("normals", "uvs"):
             arrays[name] = flt(t)
         elif name == "class_ids":
@@ -1952,25 +1987,11 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
     else:
         stats = [None, None, st.dims_at(path)]
     nbytes = sum(t.numel() * t.element_size() for t in arrays.values())
-    # The copies into host memory: pinned and non-blocking from a device.
-    host = {}
-    shared_event = False
-    for name, t in list(arrays.items()) + [("_bounds", bounds), ("_vrange", vrange)]:
-        if t is None:
-            continue
-        source = _device.tensor(t)
-        dev = not source.host
-        shared_event = shared_event or source.capabilities.object_buffer
-        out = torch.empty(t.shape, dtype=t.dtype, pin_memory=dev)
-        out.copy_(t, non_blocking=dev)
-        host[name] = out
-    event = None
-    if shared_event:
-        event = _device.buffer_event()
-        event.record()
+    host, events = _to_host({k: t for k, t in (*arrays.items(), ("_bounds", bounds), ("_vrange", vrange))
+                             if t is not None})
     if stats is not None:
         stats[0], stats[1] = host.get("_vrange"), host.get("_bounds")
     st.seq += 1
     return Batch(st.name, path, spec.part, st.seq, time.monotonic_ns(), static, params,
-                 {k: v for k, v in host.items() if not k.startswith("_")}, stats, axes, event,
+                 {k: v for k, v in host.items() if not k.startswith("_")}, stats, axes, events,
                  nbytes, cast)
