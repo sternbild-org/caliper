@@ -2,6 +2,7 @@
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_reader.h"
 #include "protocol/net/ws_exchange.h"
 #include "protocol/net/ws_output.h"
 #include "protocol/net/ws_poll.h"
@@ -11,7 +12,6 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <cstring>
 
 #include "caliper_net_sockets.h"
 
@@ -151,121 +151,6 @@ bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err) {
     *out = u;
     return true;
 }
-
-class WsReader {
-public:
-    WsReader(bool server, const Options& options) : server_(server), opt_(options) {}
-
-    // A zero opcode and no error mean that the next read continues this frame or message.
-    struct Result {
-        uint8_t op = 0;
-        Bytes payload;
-        uint16_t error = 0;
-        std::string reason;
-    };
-
-    Result read(const uint8_t*& p, size_t& n, bool open) {
-        if (!in_payload_) {
-            const size_t want = hdr_need_ - hdr_have_;
-            const size_t take = std::min(want, n);
-            std::memcpy(hdr_ + hdr_have_, p, take);
-            hdr_have_ += take;
-            p += take;
-            n -= take;
-            if (hdr_have_ < hdr_need_) return {};
-            return parse_header(open);
-        }
-        const size_t take = (size_t)std::min<uint64_t>(payload_left_, n);
-        Bytes& dst = cur_op_ >= 0x8 ? ctrl_ : msg_;
-        const size_t at = dst.size();
-        dst.insert(dst.end(), p, p + take);
-        if (masked_) ws_frame::apply_mask(dst.data() + at, take, mask_, mask_pos_);
-        mask_pos_ += take;
-        payload_left_ -= take;
-        p += take;
-        n -= take;
-        if (payload_left_ == 0) return end_frame(open);
-        return {};
-    }
-
-private:
-    Result parse_header(bool open) {
-        const size_t need = ws_frame::header_size(hdr_);
-        if (hdr_need_ < need) {
-            hdr_need_ = need;
-            return {};
-        }
-        const auto header = ws_frame::decode_header(hdr_);
-        const auto [fin, op, masked, len, pos] = header;
-        hdr_have_ = 0;
-        hdr_need_ = 2;
-        if (const auto error = ws_frame::header_error(hdr_, header, server_); !error.empty()) {
-            return {0, {}, kCloseProtocolError, error};
-        }
-        const bool control = op >= 0x8;
-        if (!control && op == 0) {
-            if (msg_op_ == 0) { return {0, {}, kCloseProtocolError, "a continuation without a message"}; }
-        } else if (!control) {
-            if (msg_op_ != 0) { return {0, {}, kCloseProtocolError, "a new message inside a fragmented one"}; }
-        }
-        if (!control) {
-            if (len > opt_.max_message_bytes || msg_.size() + len > opt_.max_message_bytes) {
-                return {0, {}, kCloseTooBig, "message larger than " + std::to_string(opt_.max_message_bytes) + " bytes"};
-            }
-            if (op != 0) {
-                msg_op_ = op;
-                msg_.clear();
-                if (fin) msg_.reserve((size_t)len);
-            }
-        } else {
-            ctrl_.clear();
-        }
-        masked_ = masked;
-        if (masked) std::memcpy(mask_, hdr_ + pos, 4);
-        mask_pos_ = 0;
-        cur_op_ = op;
-        cur_fin_ = fin;
-        payload_left_ = len;
-        in_payload_ = true;
-        if (len == 0) return end_frame(open);
-        return {};
-    }
-
-    Result end_frame(bool open) {
-        in_payload_ = false;
-        Result result;
-        if (cur_op_ >= 0x8) {
-            result.op = cur_op_;
-            result.payload.swap(ctrl_);
-            return result;
-        }
-        if (!cur_fin_) return {};
-        const uint8_t mop = msg_op_;
-        msg_op_ = 0;
-        if (!open) {
-            msg_.clear();
-            return {};
-        }
-        result.op = mop;
-        result.payload.swap(msg_);
-        return result;
-    }
-
-    bool server_;
-    const Options& opt_;
-    uint8_t hdr_[14] = {};
-    size_t hdr_have_ = 0, hdr_need_ = 2;
-    bool in_payload_ = false;
-    uint64_t payload_left_ = 0;
-    bool masked_ = false;
-    uint8_t mask_[4] = {};
-    size_t mask_pos_ = 0;
-    uint8_t cur_op_ = 0;
-    bool cur_fin_ = false;
-    uint8_t msg_op_ = 0;   // opcode of the message being reassembled, 0 = none
-    Bytes msg_;
-    Bytes ctrl_;
-};
 
 // ---- one connection ---------------------------------------------------------------
 
