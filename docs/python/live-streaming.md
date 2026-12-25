@@ -113,7 +113,7 @@ Local shared-memory sessions operate on macOS with Metal on Apple silicon. On Li
 
 | Limit | Value |
 |---|---|
-| Platform | macOS with Metal on Apple silicon. Linux with Vulkan and CUDA for Caliper Py and Caliper App (no standalone `caliper-viewer`) |
+| Platform | macOS with Metal on Apple silicon. Linux for local sessions in Caliper Py without Vulkan or CUDA. Linux with Vulkan and CUDA for attach in Caliper App (no standalone `caliper-viewer`) |
 | Viewers per Local Session | 1 |
 | Slots per View | 3, or 1 for a series |
 | Default Rate Limit | 60 Hz |
