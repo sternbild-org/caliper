@@ -949,10 +949,10 @@ copies = [
 
 [entries."blueprint.lint_broken_link"]
 summary = "A replayed gesture changed linked state, pick, or cursor data, but no linked sibling panel updated its pixels in that frame."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check_result.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kBlueprintLintBrokenLink\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check_result.cpp", pattern = '\bcaliper_codes::kBlueprintLintBrokenLink\b' },
 ]
 
 [entries."blueprint.lint_empty_render"]
@@ -3397,19 +3397,19 @@ copies = [
 
 [entries."piece.ui_lint_text_clipped"]
 summary = "Rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check_result.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextClipped\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check_result.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextClipped\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintTextClipped\b' },
 ]
 
 [entries."piece.ui_lint_text_overlap"]
 summary = "Two distinct rendered text items in a UI panel collide with overlapping bounding boxes."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check_result.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextOverlap\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check_result.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextOverlap\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintTextOverlap\b' },
 ]
 
