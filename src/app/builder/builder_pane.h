@@ -83,6 +83,7 @@
 #include "app/builder/builder_graph.h"
 #include "app/builder/builder_graph_live.h"
 #include "app/builder/builder_canvas_input.h"
+#include "app/builder/node_editor_draw.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -111,6 +112,26 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderGraphView {
+public:
+    const NodeEditorSelection& selection() const { return state_.selection; }
+    void request_node(const std::string& key) { state_.selection.request_node(key); }
+    void request_clear() { state_.selection.request_clear(); }
+    void reset_view() { state_.reset_view(); }
+    void leave();
+    void open_add(const BuilderItems& items);
+    NodeEditorBarResult bar(const BlueprintRect& canvas, const BlueprintLook& look, bool graph_mode,
+                            const caliper_builder::OpenBlueprint* open, const nlohmann::json& pieces,
+                            std::uint64_t revision, const BuilderPort& port, BuilderItems& items);
+    void draw(const BlueprintRect& rect, const BlueprintLook& look, const caliper_builder::OpenBlueprint* open,
+              const nlohmann::json& pieces, std::uint64_t revision, const BuilderSelection& focus,
+              const NodeEditorCallbacks& callbacks, BuilderItems& items);
+
+private:
+    NodeEditorState state_;
+    NodeEditorLiveSnapshot live_;
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -118,7 +139,6 @@ struct BlueprintLook;
 struct GraphEdge;
 struct NodeAddRequest;
 struct NodeEditPlan;
-struct NodeEditorState;
 
 // ---- what the pane shows ----------------------------------------------------------------
 
@@ -403,7 +423,7 @@ private:
     friend struct Draw;
     void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, PageCapture* capture);
     void draw_graph(const BlueprintRect& rect);
-    NodeEditorState* graph_state();
+    BuilderGraphView* graph_view();
     BuilderGraph graph_edits() const;
     bool run_graph_plan(GraphEdit edit, const std::string& merge = {});
     void draw_sources(const BlueprintRect& rect);

@@ -28,8 +28,8 @@ namespace caliper_host {
 class BuilderItems;
 struct BlueprintLook;
 
-// Owned by BuilderPane::Draw: lazily creates imnodes contexts on first graph
-// draw and destroys them cleanly in ~NodeEditorState().
+// BuilderGraphView owns the editor. The first graph draw creates the imnodes
+// contexts. The destructor releases them.
 struct NodeEditorState {
     ImNodesContext* ctx = nullptr;
     ImNodesEditorContext* editor = nullptr;

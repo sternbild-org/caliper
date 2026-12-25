@@ -89,9 +89,9 @@ bool BuilderPane::run_graph_plan(GraphEdit edit, const std::string& merge) {
     pp.focus_panel = std::move(plan.focus_panel);
     pp.focus_source = std::move(plan.focus_source);
     const bool ok = run_plan(std::move(pp), merge);
-    if (auto* graph = graph_state(); ok && graph) {
-        if (!plan.select_node.empty()) graph->selection.request_node(plan.select_node);
-        if (edit.view == GraphEdit::View::clear_selection) graph->selection.request_clear();
+    if (auto* graph = graph_view(); ok && graph) {
+        if (!plan.select_node.empty()) graph->request_node(plan.select_node);
+        if (edit.view == GraphEdit::View::clear_selection) graph->request_clear();
         if (edit.view == GraphEdit::View::reset) graph->reset_view();
     }
     return ok;
@@ -128,9 +128,9 @@ bool BuilderPane::graph_delete_nodes(const std::vector<std::string>& node_keys) 
 
 bool BuilderPane::graph_delete_selection() {
     if (blocked()) return false;
-    auto* graph = graph_state();
+    auto* graph = graph_view();
     if (!graph) return false;
-    auto edit = graph_edits().delete_selection(graph->selection);
+    auto edit = graph_edits().delete_selection(graph->selection());
     return edit && run_graph_plan(std::move(*edit));
 }
 

@@ -62,8 +62,7 @@ struct BuilderPane::Draw {
     BuilderFields fields;
     std::string popup;   // the binding row whose choices are open
     float strip_px = 0.0f;
-    NodeEditorState graph;
-    NodeEditorLiveSnapshot live_snapshot;
+    BuilderGraphView graph;
 
     const std::string& item(const std::string& name, const ImRect& r) {
         return items.put(name, sr(r));
@@ -82,16 +81,13 @@ BuilderPane::~BuilderPane() = default;
 
 const std::string& BuilderPane::selected_graph_node() const {
     static const std::string kEmpty;
-    return draw_ ? draw_->graph.selection.node() : kEmpty;
+    return draw_ ? draw_->graph.selection().node() : kEmpty;
 }
 
 void BuilderPane::set_graph_mode(bool on) {
     if (!on) {
         graph_mode_ = false;
-        if (draw_) {
-            draw_->graph.dragging_nodes = false;
-            draw_->graph.layout_applied = false;
-        }
+        if (draw_) draw_->graph.leave();
         return;
     }
     if (!node_editor_enabled()) return;
@@ -329,32 +325,11 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     BlueprintRect canvas = L.canvas;
     const bool graph_enabled = node_editor_enabled();
     if (graph_enabled) {
-        size_t node_count = 0;
-        size_t edge_count = 0;
-        const bool has_saved_layout = open_ && blueprint_has_node_editor_layout(open_->blueprint);
-        if (graph_mode() && port_->ready()) {
-            d.live_snapshot = port_->live_snapshot();
-        } else {
-            d.live_snapshot = NodeEditorLiveSnapshot{};
-        }
-        if (graph_mode() && open_) {
-            d.graph.ensure_projected(open_->blueprint, open_->text, &pieces_, pieces_revision_, look.text_scale,
-                                     open_->document_id, open_->id.value_or(""));
-            node_count = d.graph.model.nodes.size();
-            edge_count = d.graph.model.edges.size();
-        }
-        const NodeEditorBarResult bar =
-            draw_node_editor_mode_bar(L.canvas, look, graph_mode(), node_count, edge_count, d.items, has_saved_layout,
-                                      d.live_snapshot.attached ? &d.live_snapshot : nullptr);
+        const auto bar = d.graph.bar(L.canvas, look, graph_mode(), open_ ? &*open_ : nullptr,
+                                     pieces_, pieces_revision_, *port_, d.items);
         if (bar.set_graph_mode) set_graph_mode(bar.next_graph_mode);
         if (bar.reset_view) d.graph.reset_view();
-        if (bar.open_add_menu) {
-            d.graph.open_add_popup_next = true;
-            if (const auto* rect = d.items.find("graph:add")) {
-                d.graph.add_popup_x = rect->x;
-                d.graph.add_popup_y = rect->bottom() + 2.0f;
-            }
-        }
+        if (bar.open_add_menu) d.graph.open_add(d.items);
         if (bar.auto_layout) graph_auto_layout();
         canvas = bar.body;
     }
@@ -530,6 +505,51 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     }
 }
 
+void BuilderGraphView::leave() {
+    state_.dragging_nodes = false;
+    state_.layout_applied = false;
+}
+
+void BuilderGraphView::open_add(const BuilderItems& items) {
+    state_.open_add_popup_next = true;
+    if (const auto* rect = items.find("graph:add")) {
+        state_.add_popup_x = rect->x;
+        state_.add_popup_y = rect->bottom() + 2.0f;
+    }
+}
+
+NodeEditorBarResult BuilderGraphView::bar(const BlueprintRect& canvas, const BlueprintLook& look, bool graph_mode,
+                                          const caliper_builder::OpenBlueprint* open, const nlohmann::json& pieces,
+                                          std::uint64_t revision, const BuilderPort& port, BuilderItems& items) {
+    size_t node_count = 0;
+    size_t edge_count = 0;
+    const bool has_saved_layout = open && blueprint_has_node_editor_layout(open->blueprint);
+    if (graph_mode && port.ready()) {
+        live_ = port.live_snapshot();
+    } else {
+        live_ = NodeEditorLiveSnapshot{};
+    }
+    if (graph_mode && open) {
+        state_.ensure_projected(open->blueprint, open->text, &pieces, revision, look.text_scale,
+                                open->document_id, open->id.value_or(""));
+        node_count = state_.model.nodes.size();
+        edge_count = state_.model.edges.size();
+    }
+    return draw_node_editor_mode_bar(canvas, look, graph_mode, node_count, edge_count, items, has_saved_layout,
+                                     live_.attached ? &live_ : nullptr);
+}
+
+void BuilderGraphView::draw(const BlueprintRect& rect, const BlueprintLook& look, const caliper_builder::OpenBlueprint* open,
+                            const nlohmann::json& pieces, std::uint64_t revision, const BuilderSelection& focus,
+                            const NodeEditorCallbacks& callbacks, BuilderItems& items) {
+    const auto* bp = open ? &open->blueprint : nullptr;
+    const std::string text = open ? open->text : std::string();
+    const std::uint64_t doc_id = open ? open->document_id : 0;
+    const std::string open_id = open ? open->id.value_or("") : std::string();
+    draw_node_editor_graph(state_, bp, text, &pieces, revision, rect, look, focus.panel(), focus.source(),
+                           callbacks, items, doc_id, open_id, live_.attached ? &live_ : nullptr);
+}
+
 void BuilderPane::draw_graph(const BlueprintRect& rect) {
     Draw& d = *draw_;
     NodeEditorCallbacks cb;
@@ -558,15 +578,10 @@ void BuilderPane::draw_graph(const BlueprintRect& rect) {
             cb.catalog_ids.push_back(r.catalog);
         }
     }
-    const blueprint::Blueprint* bp = open_ ? &open_->blueprint : nullptr;
-    const std::string text = open_ ? open_->text : std::string();
-    const std::uint64_t doc_id = open_ ? open_->document_id : 0;
-    const std::string open_id = open_ ? open_->id.value_or("") : std::string();
-    draw_node_editor_graph(d.graph, bp, text, &pieces_, pieces_revision_, rect, d.look, selection_.panel(), selection_.source(),
-                           cb, d.items, doc_id, open_id, d.live_snapshot.attached ? &d.live_snapshot : nullptr);
+    d.graph.draw(rect, d.look, open_ ? &*open_ : nullptr, pieces_, pieces_revision_, selection_, cb, d.items);
 }
 
-NodeEditorState* BuilderPane::graph_state() {
+BuilderGraphView* BuilderPane::graph_view() {
     return draw_ ? &draw_->graph : nullptr;
 }
 
