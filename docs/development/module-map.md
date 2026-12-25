@@ -121,6 +121,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_inspector.cpp` draws panel, source and blueprint properties. It owns the hooks for inline prompts and sends property edits through the pane.
 
+`builder_text_strip.cpp` draws the blueprint text and its diagnostics. The pane handles edit gestures and clears the scroll request after the strip uses it.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
