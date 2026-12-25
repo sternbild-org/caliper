@@ -17,7 +17,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+
   identity:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     runs-on: ubuntu-latest  # Git and isolated Python suffice to inspect both public trees.
     # The merge ref can contain a synthetic commit. Use the event endpoints for history.
     env:

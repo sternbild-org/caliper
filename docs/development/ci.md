@@ -4,13 +4,15 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 
 ## Workflows
 
+The merge queue tests a commit before it reaches `main`. Interpretability, Shaders and WGSL Library also run in the queue. Each uses its push paths to select the tests of a merge group. On a push, the test jobs run only if the commit lacks a passed merge group. [Cache Transfer](#cache-transfer) describes the work on a verified push. Deploy Pages keeps its own triggers and deployment checks.
+
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
 | Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender and the CPU build. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
-| `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, plus merge groups and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
+| `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, plus merge groups and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel in the queue, on a fallback push or on request. |
 | Shaders | `.github/workflows/shaders.yml` | Pull requests and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) in the checkout. |
 | Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
@@ -29,9 +31,11 @@ GitHub checks identity, layout, boundaries, unused code and native scope on ever
 
 All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on each draft revision. Unused Code also checks each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job compares three results of one run. A merge group checks the combined revision.
 
-Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. Their push events use the path filters in the workflow files. Unused Code calls the same checker directly and also checks pushes to `main`.
+Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. The push filters still select fallback jobs. Unused Code calls the same checker directly on reviews, merge groups and fallback pushes.
 
-Each scope check reads `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A failed Git comparison selects the native jobs. A missing base, a missing script or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change.
+Interpretability, Shaders and WGSL Library use the push paths of each workflow for the merge group. GitHub has no path filter for `merge_group`. Thus the scope job compares the group base with the combined tree. The comparison includes both paths of a rename. The wheel job takes the views from its own run after the browser checks pass.
+
+Each native scope check reads `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A failed Git comparison selects the native jobs. A missing base, a missing script or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -61,7 +65,7 @@ The first layout check reports each missing or extra layer folder under `src/`. 
 
 ## Merge Run Workflows
 
-[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A pull request, a merge group and a push to `main` start the same jobs of Build and Sanitizers. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
+[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A merge group runs the Build and Sanitizers jobs of a ready pull request. A push to `main` repeats them only without a passed group. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
 
 [Time Limits](#time-limits) gives the rule for the time limits of jobs and steps.
 
@@ -147,7 +151,7 @@ The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-t
 
 ## Sanitizer Workflow
 
-The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs `scope` and the two Linux jobs. The two shards of the `asan-all` job run AddressSanitizer and UndefinedBehaviorSanitizer on macOS. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and fallback pushes to `main` outside documentation paths. A draft runs `scope` and the two Linux jobs. The two shards of the `asan-all` job run AddressSanitizer and UndefinedBehaviorSanitizer on macOS. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
 
 The `linux-asan` and `linux-tsan` jobs run on `ubuntu-24.04-arm`. They use Clang and the `release-notorch` preset. The first job runs AddressSanitizer and UndefinedBehaviorSanitizer. The second runs ThreadSanitizer. Both use the same `linux-dependencies` action as the Linux job in Build. Both jobs build `caliper_headless_tests` and run the CTest entries with the `headless` label. Each binary must report at least one doctest case. The Mac suppression file does not apply to Linux.
 
@@ -213,7 +217,7 @@ Each `sources` job uses `native-sources` and reads the CMake File API after conf
 
 The Linux configuration includes the CUDA tests. A second configuration covers the targets without Vulkan and Secret Service. Windows enables the builder to include its child process code. These jobs need no GPU because they inspect target membership without a build.
 
-The `unused-scope` job uses the scope checker of [Workflow Selection and Merging](#workflow-selection-and-merging) for pull requests, merge groups and pushes to `main`.
+The `unused-scope` job uses the scope checker of [Workflow Selection and Merging](#workflow-selection-and-merging) for pull requests, merge groups and fallback pushes to `main`.
 A docs-only change skips the `sources` and `membership` jobs, and thus it uses no macOS or Windows runner.
 The `unused` job runs Vulture and Knip for every change because the documentation folders also contain Python files.
 
@@ -250,7 +254,7 @@ The `site-build` action prepares the generated pages. Deploy Pages uses the same
 
 ## Source Boundaries
 
-The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request, merge group and push to `main`.
+The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request, merge group and fallback push to `main`.
 It checks the proposed tree because two changes can introduce a violation together.
 Run the commands from the repository root in a Python environment.
 
@@ -263,7 +267,7 @@ Run the commands from the repository root in a Python environment.
 
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
 The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
-After a push to `main`, the job saves the unpacked Python files in the cache for pull requests and merge groups.
+On a cache miss, the queue supplies the verified Python files to `main` for the next restore.
 The installer verifies the checksum on every run, even when the cache supplies the files.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
@@ -322,6 +326,16 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 `tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The `macos-long` job selects it for the WebAssembly memory test and the fixed heatmaps. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
+## Cache Transfer
+
+On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/queue_run.py`. The tool reads GitHub Actions runs for the full commit ID and the `merge_group` event. One group must have successful results for Build, Sanitizers, Identity, Boundaries and Layout. These workflows supply the eight required checks. A failure in an optional workflow such as `web.yml` or `unused.yml` does not invalidate those results.
+
+If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the run history. A pull request, a manual run and an earlier commit cannot supply a queue result.
+
+On a cache miss, the queue job packs the cache files in tar format before upload. Tar preserves executable permissions, links and hidden files. The artifact lasts one day because only the push after the merge needs it. A source archive still requires a change to the set of downloads.
+
+Layout starts the transfer once because it runs on every push to `main`. The transfer waits for any optional jobs that still run and reads the artifacts from the selected group. It uses one job per distinct key on the platform of the producer. Each job restores the files and calls `actions/cache/save` with the original path list and key. The path list and archive format determine the cache version. A transfer error does not start another build.
+
 ## Caches
 
 **LibTorch.** `actions/cache` stores `~/.cache/caliper/libtorch` under a key with `LIBTORCH_VERSION` from `build.yml`. Both `LIBTORCH_VERSION` and `PYTORCH_VERSION` in `cmake/Dependencies.cmake` track the `libtorch` entry in `registry/versions.toml`, and `tools/registry.py` checks both copies.
@@ -338,13 +352,13 @@ Build, Sanitizers and the wheel job request a save after the last successful com
 
 The shards of `asan-all` build the same objects and read one archive, and the shards of `tsan-all` do the same. Only the shard `main` of each job requests the save, because one key can have one archive.
 
-The `macos-debug` job has its own archive and saves it after the debug build. Thus a failed debug build does not prevent the save of the release objects. A new archive name has no archive until the first successful build on `main`. Each build before that compiles every object. For `macos-debug` this took 32 minutes in run 51662765477.
+The `macos-debug` job has its own archive and saves it after the debug build. Thus a failed debug build does not prevent the save of the release objects. A new archive name has no archive until the first save on `main`. Each build before that compiles every object. For `macos-debug` this took 32 minutes in run 51662765477.
 
-The `macos-release` job builds the Python modules before its save, and the `windows` job builds the SDK instrument. The Windows step also runs the fixture test. The `macos-long` job builds no Python modules, thus it saves no archive. An archive without these objects would make the next push compile them again.
+The `macos-release` job builds the Python modules before its save, and the `windows` job builds the SDK instrument. The Windows step also runs the fixture test. The `macos-long` job builds no Python modules. Thus only `macos-release` supplies the shared compiler archive. Without these objects the next build must compile them again.
 
-The repository keeps one archive name for each set of objects. Each push to `main` that changes native files saves these archives:
+The repository keeps one archive name for each set of objects. Each native job supplies its archive for a save on `main`.
 
-| Archive Name | Saved By | Read By |
+| Archive Name | Producer | Read By |
 |---|---|---|
 | `macos-build` | `macos-release` | `macos-release`, `macos-long` |
 | `macos-debug` | `macos-debug` | `macos-debug` |
@@ -360,7 +374,7 @@ The archives `tsan-blueprint` of an older job have no reader. A restore takes on
 
 **Docs packages.** `.github/workflows/docs.yml` and `.github/workflows/pages.yml` use the `pip-cache` action with the documentation extra, Python version, platform and `pyproject.toml` hash. When the pinned docs packages do not change, the install step reads them from the cache.
 
-**Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure and after success. Other branches can read caches from the default branch. Thus only trusted pushes to `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
+**Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure and after success. Other branches can read caches from the default branch. Thus only trusted pushes to `main` can save a compiler archive. Merge groups supply artifacts for [Cache Transfer](#cache-transfer). Pull requests and manual runs supply no cache files to other runs.
 
 **Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos-debug` job needs the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB, which is more than 2 GiB, thus the limit is 3 GiB. All jobs use this limit.
 
@@ -397,7 +411,7 @@ The build jobs keep these archives in one folder for the whole job. The local ac
 
 A complete cache with the same pins avoids a second download of those archives. Every configure in the job unpacks the same archives, including the second build folder, the Python extensions, the WebAssembly build, and the wheel. A job makes a download although the store has source caches in these cases:
 
-- No cache has the name of the workflow and the job. A new or renamed job has this case until its first successful run on a push to `main`. The Release job always has it, because a run for a tag or by hand saves no cache.
+- No cache has the name of the workflow and the job. A new or renamed job has this case until the first save on `main`. The Release job always has it, because a run for a tag or by hand saves no cache.
 - A pin is different from the pins of the last saved cache of the job. Then the job restores that cache and downloads only the changed archives.
 - GitHub removed the cache, because no job read it for seven days or because the store was above its limit (see [Caches](#caches)).
 

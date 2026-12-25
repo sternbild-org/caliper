@@ -14,7 +14,18 @@ permissions:
   contents: read
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+
   boundaries:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     # The checks need Git and the linters, with no product build or GPU.
     runs-on: ubuntu-latest
     env:
@@ -33,12 +44,19 @@ jobs:
           python-version: '3.12'
       # Cache only the sources that the installer verifies. Its content pins
       # both the Chromium tag and the checksum.
-      - uses: actions/cache@v6
+      - id: checkdeps
+        uses: ./.github/actions/main-cache
         with:
           path: .venv/checkdeps/*.py
           key: checkdeps-${{ hashFiles('tools/boundaries/includes/install.sh') }}
       - name: Install and Verify Chromium checkdeps
         run: sh tools/boundaries/includes/install.sh
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.checkdeps.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.checkdeps.outputs.handoff-key }}
+          path: ${{ steps.checkdeps.outputs.path }}
       - name: Check Includes
         run: python -m tools.boundaries.check includes
       - name: Check Caliper Py Imports
