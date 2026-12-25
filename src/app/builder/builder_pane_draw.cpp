@@ -889,7 +889,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                 ImGui::InvisibleButton("##row", v2(piece ? std::max(1.0f, w - row) : w, row));
                 const bool hovered = ImGui::IsItemHovered();
                 if (piece && !piece_commands_.pending() && hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
-                    piece_menu_pin_ = r->piece;
+                    piece_dialog_.select(r->piece);
                     open_piece_menu = true;
                 }
                 // Only pointer input starts a drag or targets the disclosure.
@@ -939,7 +939,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     ImGui::PushID(r->key.c_str());
                     if (caliper_ui::pressed(d.item("actions:" + r->key, button),
                             button_at(L, "##actions", button, "…", !piece_commands_.pending(), false, nullptr, "Piece actions"))) {
-                        piece_menu_pin_ = r->piece;
+                        piece_dialog_.select(r->piece);
                         open_piece_menu = true;
                     }
                     ImGui::PopID();
