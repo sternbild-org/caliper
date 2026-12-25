@@ -1,28 +1,21 @@
 """Unit tests for tools/check_test_design.py across all five test design scans."""
 
-from collections import Counter
 import unittest
 
 from tools import check_test_design as scan
+from tools import git_base
 
 
-class FileGrowth(unittest.TestCase):
-    def test_removal_in_other_file_or_other_form_does_not_hide_addition(self):
-        base = {
-            "sleep_for": Counter({"tests/a.cpp": 2}),
-            "time.sleep": Counter({"tests/a.py": 1}),
-        }
-        now = {
-            "sleep_for": Counter({"tests/a.cpp": 1, "tests/b.cpp": 1}),
-            "time.sleep": Counter({"tests/a.py": 0}),
-            "asyncio.sleep": Counter({"tests/a.py": 1}),
-        }
+class Growth(unittest.TestCase):
+    def test_moved_case_passes_and_added_case_names_its_file(self):
+        def snapshot(files):
+            return scan.count([(path, "void f() { sleep_for(d); }\n" * uses) for path, uses in files.items()])["time"]
+
+        base = snapshot({"tests/a.cpp": 3})
+        self.assertEqual(list(git_base.growth(snapshot({"tests/a.cpp": 1, "tests/b.cpp": 2}), base)), [])
         self.assertEqual(
-            list(scan.file_growth(now, base)),
-            [
-                ("tests/a.py", "asyncio.sleep", 1, 0),
-                ("tests/b.cpp", "sleep_for", 1, 0),
-            ],
+            list(git_base.growth(snapshot({"tests/a.cpp": 3, "tests/b.cpp": 1}), base)),
+            [("sleep_for", 4, 3, ["tests/b.cpp"])],
         )
 
 
@@ -36,9 +29,9 @@ class ControlSteps(unittest.TestCase):
 
         old = snapshot("click", "bar:save")
         new = snapshot("click", "bar:undo")
-        change, = scan.file_growth(new, old)
-        self.assertEqual(change, (path, "click bar:undo", 1, 0))
-        self.assertEqual(list(scan.file_growth(snapshot("press", "bar:undo"), old)), [])
+        change, = git_base.growth(new, old)
+        self.assertEqual(change, ("click bar:undo", 1, 0, [path]))
+        self.assertEqual(list(git_base.growth(snapshot("press", "bar:undo"), old)), [])
 
     def test_native_fragments_and_interface_scope(self):
         source = '''

@@ -292,7 +292,7 @@ The message names each new condition and the files that gained a use.
 The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
 `--list` shows the files that still hold conditions.
 
-The [test design check](testing.md#design-checks) runs five scans against the base commit and compares counts by file and form. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
+The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. As in the platform check, a move or a split passes. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
 
 ## Documentation Checks
 

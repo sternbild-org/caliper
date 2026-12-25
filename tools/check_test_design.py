@@ -591,16 +591,6 @@ def count(texts):
     return cases
 
 
-def file_growth(now, then):
-    """Yield (path, form, current, base) for every (path, form) whose count rose."""
-    pairs = sorted({(path, form) for form, files in now.items() for path in files})
-    for path, form in pairs:
-        current = now[form][path]
-        base = then.get(form, Counter())[path]
-        if current > base:
-            yield path, form, current, base
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="base commit (default: merge base with origin/main)")
@@ -632,8 +622,10 @@ def main():
         total = sum(files.total() for files in counts.values())
         paths = {path for files in counts.values() for path in files}
         print(f"{check}: {total} cases in {len(paths)} files")
-        for path, form, current, base in file_growth(counts, then[check]):
-            errors.append(f"{check}: {path}: {form}: {current} uses, {base} at {commit[:12]}")
+        for form, current, base, paths in git_base.growth(counts, then[check]):
+            errors.append(
+                f"{check}: {form}: {current} uses, {base} at {commit[:12]}. More uses in: {', '.join(paths)}"
+            )
     if errors:
         raise SystemExit("\n".join(errors))
 
