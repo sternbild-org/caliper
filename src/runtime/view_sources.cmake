@@ -16,6 +16,7 @@ set(CALIPER_SCENE_VIEW_SOURCES
     ${_runtime_dir}/live/scene_legacy.cpp
     ${_runtime_dir}/live/scene_piece_form.cpp)
 set(CALIPER_UI_SCENE_SOURCES
+    ${_runtime_dir}/live/viewport_key_masks.cpp
     ${_runtime_dir}/live/viewport_projection.cpp
     ${_runtime_dir}/live/viewport_overlays.cpp
     ${_runtime_dir}/live/scene_digest.cpp
