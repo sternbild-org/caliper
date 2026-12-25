@@ -82,14 +82,21 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Retry scan | A workflow or the test setup adds an option that runs a failed test again until it passes | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
+| Raw read scan | A test file outside `tests/support/` reads page state directly, uses a fixed frame loop, uses an untimed wait helper or runs a driver wait step | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos-release` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
+The `boundaries` job runs all five test scans on pull requests, merge groups and pushes to `main`. Install Ruff from `[project.optional-dependencies].docs` in `pyproject.toml` and run `npm ci --prefix tools/boundaries/web --ignore-scripts`. Run `python -m tools.check_test_design` from the repository root. The default base is the merge base with `origin/main`, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form.
+
+Each scan counts every form per file at the base commit and in the checkout. A higher count for a file and form fails the check. A removal in another file or of another form does not offset a new case. Each failure line names the scan, the file, the form and both counts.
+
+The time scan uses Ruff rule `TID251` for Python sleeps and Playwright rule `no-wait-for-timeout` for browser waits. It also checks numeric timeouts, timers, C++ waits and non-zero Playwright configuration limits. The retry scan checks workflow options, test setup, Python markers and Playwright configuration. The interface driver check runs outside `tests/interface/`, and the raw read scan runs outside `tests/support/`. The raw read scan uses Playwright rule `prefer-web-first-assertions`, direct page reads, C++ frame loops, untimed wait helpers and driver wait steps.
+
+The skip scan checks Python and C++ tests for a skip message or skip exception with a zero exit. `tools/ctest_summary.py` fails when a CTest pass prints a suite skip marker, runs zero doctest cases or leaves every test not run. The sanitizer jobs fail on a JUnit file in which every test skips. The `macos-release` acceptance steps accept only a pass or the [no-GPU report](#local-real-model-gate). `web/check-results.mjs` fails a Playwright run when zero tests pass.
 
 ### Old Tests
 
 An old test can fail by its own check with no relation to a change. Such a failure does not stop that change, because a pull request has one result. The contributor records the test and its failure line and runs the job again one time. The fault then gets its own pull request directly after the change. That pull request fixes the cause in the product, or it rewrites the test under this design. No person or agent runs a job again and again until it passes. A sanitizer report is different, and the rule in [Test Rules](#test-rules) holds for it.
 
-Older tests carry time limits. The Playwright configuration stops a test after 60 seconds, and some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
+Older tests carry time limits. The Playwright configuration in `tests/support/browser/playwright.ts` sets `timeout: 0` and `expect: { timeout: 0 }`, while some native waits still scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
 
 ## Test Rules
 
