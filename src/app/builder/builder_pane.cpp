@@ -199,9 +199,9 @@ void BuilderPane::reread() {
     open_ = std::move(next);
     if (!changed) return;
     // The strip follows a change of the same blueprint to its last changed line.
-    text_follow_ = open_ && !before.empty() && open_->id == id_before
-                       ? pane_text_follow_line(before, open_->text)
-                       : -1;
+    draft_.follow(open_ && !before.empty() && open_->id == id_before
+                      ? pane_text_follow_line(before, open_->text)
+                      : -1);
     invalidate_caches();
     blueprint_shapes_ = open_ ? pane_source_shapes(open_->blueprint, port_->resolver()) : std::map<std::string, PaneShape>{};
     rebuild_rows();
@@ -211,10 +211,7 @@ void BuilderPane::reread() {
         selection_.focus_source({});
     if (selection_.row().rfind("blueprint:", 0) == 0 && !find_source(selection_.row())) selection_.select({}, {});
     // An applied draft follows the open blueprint; a pending one is kept.
-    if (editing_ && !draft_pending_) {
-        draft_ = open_ ? open_->text : std::string();
-        diagnostics_.clear();
-    }
+    if (editing() && !draft_pending()) draft_.refresh(open_ ? open_->text : std::string());
 }
 
 void BuilderPane::rebuild_rows() {
@@ -1068,57 +1065,77 @@ bool BuilderPane::set_ratio(const std::string& path, double ratio) {
 
 // ---- the blueprint text ----------------------------------------------------------------------
 
-void BuilderPane::set_editing(bool on) {
-    if (on == editing_) return;
-    editing_ = on;
-    end_gesture();
-    draft_ = open_ ? open_->text : std::string();
+void BuilderDraft::start(bool editing, std::string text) {
+    editing_ = editing;
     draft_pending_ = false;
+    refresh(std::move(text));
+}
+
+void BuilderDraft::set_text(std::string text) {
+    draft_ = std::move(text);
+}
+
+void BuilderDraft::refresh(std::string text) {
+    set_text(std::move(text));
     diagnostics_.clear();
 }
 
-const std::string& BuilderPane::text() const {
-    static const std::string none;
-    if (editing_) return draft_;
-    return open_ ? open_->text : none;
-}
-
-bool BuilderPane::set_draft(std::string text) {
-    if (!editing_) set_editing(true);
-    draft_ = std::move(text);
-    if (!port_->ready()) {
-        draft_pending_ = true;
-        return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running; the change waits until it is done.", ""));
-    }
-    const cb::BlueprintTextCheck check = cb::check_blueprint_text(caliper_ui::luau_checks(), draft_, port_->resolver());
+caliper_builder::BlueprintTextCheck BuilderDraft::validate(const caliper_builder::blueprint::SourceResolver& resolver) {
+    auto check = caliper_builder::check_blueprint_text(caliper_ui::luau_checks(), draft_, resolver);
     diagnostics_.clear();
     if (check.error) {
         for (const auto& d : check.diagnostics)
             if (d.is_error()) diagnostics_.push_back(d);
         if (diagnostics_.empty()) {
-            blueprint::Diagnostic d;
+            caliper_builder::blueprint::Diagnostic d;
             d.code = check.error.code;
             d.message = check.error.message;
             diagnostics_.push_back(d);
         }
         draft_pending_ = true;
+    } else {
+        draft_pending_ = false;
+    }
+    return check;
+}
+
+void BuilderPane::set_editing(bool on) {
+    if (on == editing()) return;
+    draft_.start(on, open_ ? open_->text : std::string());
+    end_gesture();
+}
+
+const std::string& BuilderPane::text() const {
+    static const std::string none;
+    if (editing()) return draft_.text();
+    return open_ ? open_->text : none;
+}
+
+bool BuilderPane::set_draft(std::string text) {
+    if (!editing()) set_editing(true);
+    draft_.set_text(std::move(text));
+    if (!port_->ready()) {
+        draft_.defer();
+        return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running; the change waits until it is done.", ""));
+    }
+    const auto check = draft_.validate(port_->resolver());
+    if (check.error) {
         error_ = check.error;
         return false;
     }
-    draft_pending_ = false;
     if (open_ && check.blueprint == open_->blueprint) {
         error_ = {};
         return true;   // the same blueprint, written another way
     }
     const bool own = in_gesture();
     if (!own) begin_gesture("text");
-    PanePlan plan = simulate({invocation("blueprint.set_text", {{"text", draft_}})});
+    PanePlan plan = simulate({invocation("blueprint.set_text", {{"text", draft_.text()}})});
     // The draft stays as typed while the person types; reread() keeps it,
     // since it is applied.
-    const std::string typed = draft_;
+    const std::string typed = draft_.text();
     const bool ok = run_plan(std::move(plan), "text");
     if (!own) end_gesture();
-    draft_ = typed;
+    draft_.set_text(typed);
     return ok;
 }
 
@@ -1132,7 +1149,7 @@ bool BuilderPane::move_history(const char* name) {
     // The submitted future carries the end, and the session owns the claim in the meantime.
     if (port_->history_job_open()) return refuse(Error(caliper_codes::kBuilderBusy, "An undo or a redo is running.", ""));
     end_gesture();
-    if (editing_ && draft_pending_) set_editing(false);
+    if (draft_pending()) set_editing(false);
     auto inv = invocation(name, json::object());
     inv.origin = origin_;
     return submit_input(std::move(inv), true);
@@ -1163,7 +1180,7 @@ bool BuilderPane::finish_inputs() {
         if (!changed) continue;
         reread();
         if (plan) finish_plan(*plan);
-        if (editing_ && !draft_pending_) draft_ = open_ ? open_->text : std::string();
+        if (editing() && !draft_pending()) draft_.set_text(open_ ? open_->text : std::string());
     }
     return ok;
 }

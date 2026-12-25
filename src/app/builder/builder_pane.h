@@ -82,6 +82,7 @@
 
 #include <core/commands/command.h>
 #include <core/error.h>
+#include <core/session/blueprint_edit.h>
 #include <core/session/session.h>
 #include <core/blueprint/blueprint.h>
 
@@ -102,6 +103,29 @@
 struct ImRect;
 
 namespace caliper_host {
+
+class BuilderDraft {
+public:
+    bool editing() const { return editing_; }
+    bool pending() const { return editing_ && draft_pending_; }
+    const std::string& text() const { return draft_; }
+    const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return diagnostics_; }
+    int follow_line() const { return text_follow_; }
+
+    void start(bool editing, std::string text);
+    void set_text(std::string text);
+    void refresh(std::string text);
+    void defer() { draft_pending_ = true; }
+    caliper_builder::BlueprintTextCheck validate(const caliper_builder::blueprint::SourceResolver& resolver);
+    void follow(int line) { text_follow_ = line; }
+
+private:
+    bool editing_ = false;
+    int text_follow_ = -1;   // text_follow_line()
+    std::string draft_;
+    bool draft_pending_ = false;
+    std::vector<caliper_builder::blueprint::Diagnostic> diagnostics_;
+};
 
 class PageCapture;
 
@@ -337,21 +361,21 @@ public:
     bool in_gesture() const { return gesture_.active(); }
 
     // ---- the blueprint text
-    bool editing() const { return editing_; }
+    bool editing() const { return draft_.editing(); }
     void set_editing(bool on);
     // The draft while editing, else the open blueprint's canonical text.
     const std::string& text() const;
     // A new draft: validated, and applied by blueprint.set_text when it validates.
     bool set_draft(std::string text);
     // The draft's diagnostics, located at their lines; empty when it applies.
-    const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return diagnostics_; }
+    const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return draft_.diagnostics(); }
     // The draft does not validate, so it is not applied.
-    bool draft_pending() const { return editing_ && draft_pending_; }
+    bool draft_pending() const { return draft_.pending(); }
     // The line, 0-based, that the read-only strip brings into view at its
     // next draw: the last line that changed when the open blueprint's text last
     // changed (pane_text_follow_line()), or -1. Another blueprint opened is not a
     // change to follow.
-    int text_follow_line() const { return text_follow_; }
+    int text_follow_line() const { return draft_.follow_line(); }
 
     // ---- history and saving
     bool undo();
@@ -513,11 +537,7 @@ private:
 
     BuilderGesture gesture_;
 
-    bool editing_ = false;
-    int text_follow_ = -1;   // text_follow_line()
-    std::string draft_;
-    bool draft_pending_ = false;
-    std::vector<caliper_builder::blueprint::Diagnostic> diagnostics_;
+    BuilderDraft draft_;
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
     BuilderSave save_;
