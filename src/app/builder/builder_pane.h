@@ -81,6 +81,7 @@
 #include "app/builder/builder_drop.h"
 #include "app/builder/builder_properties.h"
 #include "app/builder/builder_graph.h"
+#include "app/builder/builder_graph_live.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -108,16 +109,6 @@
 struct ImRect;
 
 namespace caliper_host {
-
-struct GraphLiveCommand {
-    caliper_builder::CommandInvocation command;
-    caliper_builder::Error refusal;
-
-    static GraphLiveCommand state(const std::string& id, const nlohmann::json& value);
-    static GraphLiveCommand control(const std::string& id, const nlohmann::json& value);
-    static GraphLiveCommand trigger(const caliper_builder::blueprint::Blueprint& open,
-                                    const std::string& control_id, const BuilderPort& port);
-};
 
 class PageCapture;
 

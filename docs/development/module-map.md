@@ -111,6 +111,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_graph.cpp` plans graph edits and returns requests for the selection and view. The pane submits the plan and applies each request on success.
 
+`builder_graph_live.cpp` converts graph input into live commands. A trigger uses the attachment and run state of one snapshot.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
