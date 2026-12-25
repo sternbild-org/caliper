@@ -218,11 +218,14 @@ export class SocketClient implements StreamClient {
     const waiting = this.setWaiting.get(name);
     const since = performance.now() - (this.setTimes.get(name) ?? -Infinity);
     if (!waiting && since >= gap) {
-      this.setTimes.set(name, performance.now());
-      return this.sendControl(req, onReply);
+      const id = this.sendControl(req, onReply);
+      if (id !== null) this.setTimes.set(name, performance.now());
+      return id;
     }
+    const pending: ControlRequest = { ...req };
+    encode({ ...pending, type: 'control', request_id: 0 });
     if (waiting) {
-      waiting.req = req;
+      waiting.req = pending;
       if (onReply) waiting.callbacks.push(onReply);
       return 0;
     }
@@ -231,13 +234,12 @@ export class SocketClient implements StreamClient {
       const w = this.setWaiting.get(name);
       this.setWaiting.delete(name);
       if (!w) return;
-      this.setTimes.set(name, performance.now());
       const notify = w.callbacks.length ? (reply: ControlReplyMsg) => this.notifyControlCallbacks(w.callbacks, reply) : undefined;
-      if (this.sendControl(w.req, notify) === null && notify) {
-        notify(this.closedControlReply(0, w.req.op, w.req.name));
-      }
+      const id = this.sendControl(w.req, notify);
+      if (id !== null) this.setTimes.set(name, performance.now());
+      else if (notify) notify(this.closedControlReply(0, w.req.op, w.req.name));
     }, gap - since);
-    this.setWaiting.set(name, { req, callbacks, timer });
+    this.setWaiting.set(name, { req: pending, callbacks, timer });
     return 0;
   }
 

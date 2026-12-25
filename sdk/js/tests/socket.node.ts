@@ -1117,3 +1117,100 @@ test('Socket Ends Unsent Coalesced Parameter Edits With the Same Error on Discon
   }
   assert.deepEqual(closingCalls.map((list) => list.length), [1, 1, 1]);
 });
+
+test('Socket Refuses an Invalid Parameter Value Before Replacing a Waiting Edit', async (t) => {
+  const timers = withFakeTimers(t);
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { client, peer } = connected(t);
+  const gap = 1000 / LIMITS_31.controlRateHz;
+  const isInvalidValue = (error: unknown) => (
+    error instanceof MessageError
+    && error.code === 'bad_request'
+    && /invalid parameter value/.test(error.message)
+  );
+  const before = peer.sent.length;
+
+  const first = sendControl(client, { op: 'set', name: 'lr', value: 0.01 });
+  assert.equal(peer.sent.length, before + 1);
+  assert.equal(timers.timeouts.size, 0);
+  const firstSent = peer.sent.at(-1);
+  if (firstSent?.type !== 'control') assert.fail('Expected first set control');
+  peer.receive({
+    type: 'control_reply', request_id: firstSent.request_id, op: 'set', name: 'lr', status: 'ok', value: 0.01,
+  });
+  const firstReply = await first;
+  assert.equal(firstReply?.status, 'ok');
+  assert.equal(firstReply?.value, 0.01);
+
+  now += gap / 4;
+  const waitingCalls: ControlReplyMsg[] = [];
+  let waitingReply: ControlReplyMsg | null | undefined;
+  const waitingReq = { op: 'set' as const, name: 'lr', value: 0.02 };
+  void sendControl(client, waitingReq, (r) => waitingCalls.push(r)).then((r) => { waitingReply = r; });
+  waitingReq.value = Number.NaN;
+  assert.equal(peer.sent.length, before + 1);
+  assert.equal(timers.timeouts.size, 1);
+
+  now += gap / 4;
+  let invalidCalls = 0;
+  assert.throws(
+    () => client.control({ op: 'set', name: 'lr', value: Number.NaN }, () => invalidCalls++),
+    isInvalidValue,
+  );
+  await assert.rejects(
+    sendControl(client, { op: 'set', name: 'lr', value: Number.POSITIVE_INFINITY }, () => invalidCalls++),
+    isInvalidValue,
+  );
+  assert.equal(invalidCalls, 0);
+  assert.equal(timers.timeouts.size, 1);
+  assert.equal(peer.sent.length, before + 1);
+
+  now = 1000 + gap;
+  timers.fireNextTimeout();
+  assert.equal(peer.sent.length, before + 2);
+  const waitingSent = peer.sent.at(-1);
+  if (waitingSent?.type !== 'control') assert.fail('Expected waiting set control');
+  assert.equal(waitingSent.op, 'set');
+  assert.equal(waitingSent.name, 'lr');
+  assert.equal(waitingSent.value, 0.02);
+
+  const okReply: ControlReplyMsg = {
+    type: 'control_reply', request_id: waitingSent.request_id, op: 'set', name: 'lr', status: 'ok', value: 0.02,
+  };
+  peer.receive(okReply);
+  await Promise.resolve();
+  assert.equal(waitingReply?.status, 'ok');
+  assert.equal(waitingReply?.value, 0.02);
+  assert.equal(waitingReply?.request_id, waitingSent.request_id);
+  assert.equal(waitingCalls.length, 1);
+  assert.equal(waitingCalls[0]?.value, 0.02);
+  assert.equal(invalidCalls, 0);
+
+  // An invalid first waiting edit inside the delay throws and starts no timer.
+  now += gap / 4;
+  assert.throws(
+    () => client.control({ op: 'set', name: 'lr', value: Number.NaN }, () => invalidCalls++),
+    isInvalidValue,
+  );
+  assert.equal(timers.timeouts.size, 0);
+  assert.equal(invalidCalls, 0);
+
+  // A refused direct edit does not record a send time or throttle the next valid edit.
+  assert.throws(
+    () => client.control({ op: 'set', name: 'beta', value: Number.NaN }, () => invalidCalls++),
+    isInvalidValue,
+  );
+  const betaId = client.control({ op: 'set', name: 'beta', value: 0.5 });
+  assert.ok(betaId !== null && betaId > 0);
+  assert.equal(peer.sent.length, before + 3);
+  assert.equal(timers.timeouts.size, 0);
+  assert.equal(invalidCalls, 0);
+
+  // A closing socket returns null before encoding and matches the direct path.
+  peer.holdClose = true;
+  peer.close(1006);
+  assert.equal(client.control({ op: 'set', name: 'lr', value: Number.NaN }, () => invalidCalls++), null);
+  assert.equal(invalidCalls, 0);
+  peer.finishClose(1006);
+});
