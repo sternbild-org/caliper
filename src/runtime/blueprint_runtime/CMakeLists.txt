@@ -22,6 +22,7 @@ add_library(caliper_blueprint_runtime STATIC
     ${CALIPER_PAGE_SOURCES}
     stroke_evidence.cpp
     blueprint_session_source.cpp
+    blueprint_source_diagnosis.cpp
     blueprint_offscreen.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -77,6 +78,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_stroke_evidence.cpp
         tests/test_blueprint_draw.cpp
         tests/test_panel_frame_model.cpp
+        tests/test_blueprint_source_diagnosis.cpp
         tests/test_panel_render.cpp
         tests/test_blueprint_shot.cpp
         tests/test_blueprint_pixels.cpp

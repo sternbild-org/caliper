@@ -46,9 +46,9 @@ The module compiles the native app's view code unchanged, so the views in the br
 | `src/compute/gfx/core.cpp`, `src/compute/gfx/webgpu_backend.cpp` | Compiled: the graphics layer's core (validation, the uniform arena, frames, serials and readback) and its WebGPU backend on the standard `webgpu.h` |
 | `metal_renderer_mac.mm`, `vulkan_renderer_win.cpp` | Not compiled. `src/runtime/renderer/webgpu_renderer.cpp` draws instead |
 | Dear ImGui, ImPlot, `imgui_impl_wgpu` | Compiled unchanged with ImPlot3D. The text editor is not compiled |
-| `src/runtime/blueprint_runtime/*.cpp` but `blueprint_session_source.cpp` and `blueprint_offscreen.cpp` | Compiled unchanged into `caliper_page_runtime`: the app's blueprint runtime, which draws the instrument page of `src/page_runtime.cpp` (feed `session`), with its layout, controls, transport, annotations and the mirror of the session (`blueprint_mirror.cpp`) |
+| `CALIPER_PAGE_SOURCES` in `src/runtime/view_sources.cmake` | Compiled unchanged into `caliper_page_runtime`: the app's blueprint runtime, which draws the instrument page of `src/page_runtime.cpp` (feed `session`), with its layout, controls, transport, annotations and the mirror of the session (`blueprint_mirror.cpp`) |
 | The builder sources that the runtime calls (`values.cpp`, `history.cpp`, `resolve_served.cpp`, `panel_snapshot.cpp`, `page_snapshot.cpp`, `piece_library.cpp` and others) | Compiled unchanged into the same static library, so that the linker takes only what the runtime reaches |
-| `blueprint_session_source.cpp`, `blueprint_offscreen.cpp` | Not compiled: the runtime's only uses of the builder session and of the workspace folder, and the Metal canvas. `src/page_runtime.cpp` gives the module's own workspace pieces, which the page's snapshots carry |
+| Native sources in `src/runtime/blueprint_runtime/CMakeLists.txt` outside `CALIPER_PAGE_SOURCES` | The module excludes the session source, native captures and offscreen checks. `src/page_runtime.cpp` gives the module's own workspace pieces, which the page's snapshots carry |
 
 The module has no GLFW: the renderer draws on the canvas's WebGPU surface, and `src/web_input.cpp` feeds ImGui from the canvas's own listeners.
 
