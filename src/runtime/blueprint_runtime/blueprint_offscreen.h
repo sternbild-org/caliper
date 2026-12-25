@@ -185,6 +185,25 @@ struct BlueprintCheckResult {
     std::vector<std::string> overlapping_text;
     std::vector<BlueprintCheckLint> lint;
     bool ok() const { return error.empty(); }
+
+    void fail(std::string reason);
+    void set_fixture(std::string_view name, int w, int h);
+    void include_primary(const BlueprintCheckResult& primary);
+    void merge(BlueprintCheckResult check, int w, int h);
+    // Return true if the panel has a slow frame at rest.
+    bool add_panel(PanelCheckResult panel);
+    void add_control(ControlCheckResult control);
+    void record_control_guards(const std::map<std::string, caliper_ui::UiGuardEntry>& usage);
+    void record_control_heap(std::uint64_t peak, std::size_t heap, std::optional<std::size_t> baseline);
+
+    void begin_replay(std::size_t steps);
+    void record_heap_warning(const std::string& id);
+    void record_heap_growth(const std::string& id, std::int64_t growth);
+    double record_replay_panel(const std::string& id, const caliper_ui::UiPanelDrawOutput& output);
+    void record_slow_frame(const std::string& id, double worst_ms, double frame_cap);
+    void record_replay_frame(double frame_ms);
+    void broken_link(std::size_t step, const std::string& reason);
+    void add_step(GestureReplayStepResult step);
 };
 
 // What the app's SessionHost::render_panel() calls.
