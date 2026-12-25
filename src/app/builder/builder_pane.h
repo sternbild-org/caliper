@@ -75,6 +75,7 @@
 #include "app/builder/builder_pane_pieces.h"
 #include "app/builder/builder_piece_dialog.h"
 #include "app/builder/builder_save.h"
+#include "app/builder/builder_draft.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -82,7 +83,6 @@
 
 #include <core/commands/command.h>
 #include <core/error.h>
-#include <core/session/blueprint_edit.h>
 #include <core/session/session.h>
 #include <core/blueprint/blueprint.h>
 
@@ -103,29 +103,6 @@
 struct ImRect;
 
 namespace caliper_host {
-
-class BuilderDraft {
-public:
-    bool editing() const { return editing_; }
-    bool pending() const { return editing_ && draft_pending_; }
-    const std::string& text() const { return draft_; }
-    const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return diagnostics_; }
-    int follow_line() const { return text_follow_; }
-
-    void start(bool editing, std::string text);
-    void set_text(std::string text);
-    void refresh(std::string text);
-    void defer() { draft_pending_ = true; }
-    caliper_builder::BlueprintTextCheck validate(const caliper_builder::blueprint::SourceResolver& resolver);
-    void follow(int line) { text_follow_ = line; }
-
-private:
-    bool editing_ = false;
-    int text_follow_ = -1;   // text_follow_line()
-    std::string draft_;
-    bool draft_pending_ = false;
-    std::vector<caliper_builder::blueprint::Diagnostic> diagnostics_;
-};
 
 class PageCapture;
 
