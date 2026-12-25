@@ -68,9 +68,6 @@ struct BuilderPane::Draw {
     bool dividing = false;
     std::string divider;
     double divider_ratio = -1.0;
-    // Drop plans for the hit under the pointer, by key.
-    std::map<std::string, PanePlan> plans;
-    std::string plans_text;
     std::string popup;   // the binding row whose choices are open
     float strip_px = 0.0f;
     bool canvas_hovered = false;
@@ -321,11 +318,6 @@ std::string payload_label(const BuilderPane& pane, const DragPayload& d) {
     return {};
 }
 
-std::string plan_key(const DragPayload& d, const DropHit& h) {
-    return std::to_string((int)d.kind) + "|" + d.source + "|" + d.column + "|" + blueprint::to_string(d.primitive) + "|" +
-           d.panel + "|" + std::to_string((int)h.zone) + "|" + h.panel + "|" + h.where + "|" + std::to_string(h.slot);
-}
-
 }  // namespace
 
 void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus,
@@ -343,10 +335,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     d.m = BuilderPaneMetrics::for_text_scale(look.text_scale);
     d.items.clear_body();
     update();
-    if (open_ && open_->text != d.plans_text) {
-        d.plans.clear();
-        d.plans_text = open_->text;
-    }
+    if (open_) drop_.refresh(open_->text);
     if (open_) runtime.set_blueprint(open_->blueprint);
     // An empty canvas says how to start in build mode (canvas_hint()).
     runtime.set_empty_hint(canvas_hint());
@@ -561,10 +550,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         // Where a drop lands.
         if (drag_.kind != DragPayload::Kind::none && hit_.zone != DropZone::none) {
             const bool source = drag_.kind == DragPayload::Kind::source || drag_.kind == DragPayload::Kind::column;
-            const std::string k = plan_key(drag_, hit_);
-            auto it = d.plans.find(k);
-            if (it == d.plans.end()) it = d.plans.emplace(k, plan_drop(drag_, hit_)).first;
-            const PanePlan& plan = it->second;
+            const PanePlan& plan = drop_.preview(drop_planner(), drag_, hit_);
             // A source over a panel: its slots as rows, the ones it fits in
             // parchment, the hovered one outlined.
             if (source && !hit_.panel.empty() && (hit_.zone == DropZone::slot || hit_.zone == DropZone::centre ||
@@ -577,10 +563,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
                         DropHit sh = hit_;
                         sh.zone = DropZone::slot;
                         sh.slot = (int)i;
-                        const std::string sk = plan_key(drag_, sh);
-                        auto si = d.plans.find(sk);
-                        if (si == d.plans.end()) si = d.plans.emplace(sk, plan_drop(drag_, sh)).first;
-                        const bool fits = !si->second.refusal;
+                        const bool fits = !drop_.preview(drop_planner(), drag_, sh).refusal;
                         const bool on = hit_.zone == DropZone::slot && hit_.slot == (int)i;
                         const ImRect r = rr(rows[i]);
                         d.item("slot:" + std::string(slots[i].name), r);
@@ -614,9 +597,8 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             if (plan.refusal && !plan.refusal.message.empty() && hit_.zone != DropZone::slot)
                 ImGui::SetTooltip("%s", plan.refusal.message.c_str());
             if (hit_.zone == DropZone::slot) {
-                DropHit sh = hit_;
-                auto si = d.plans.find(plan_key(drag_, sh));
-                if (si != d.plans.end() && si->second.refusal) ImGui::SetTooltip("%s", si->second.refusal.message.c_str());
+                const auto* slot = drop_.find(drag_, hit_);
+                if (slot && slot->refusal) ImGui::SetTooltip("%s", slot->refusal.message.c_str());
             }
         }
         // An empty canvas shows the runtime's own state, "No panels", with
@@ -729,12 +711,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                            v2(head.Max.x - std::round(6.0f * s), head.Min.y + std::round(3.0f * s) + h));
             const PanePlan* plan = nullptr;
             if (!selection_.row().empty()) {
-                // Kept with the primitives' plans until the blueprint or the selection change.
-                const std::string k = "add|" + selection_.row() + "|" + selection_.column() + "|" + selection_.panel();
-                auto it = primitive_plans_.find(k);
-                if (it == primitive_plans_.end())
-                    it = primitive_plans_.emplace(k, plan_new_panel(selection_.row(), selection_.column(), std::nullopt, DropHit{})).first;
-                plan = &it->second;
+                plan = &drop_.add(drop_planner(), std::nullopt);
             }
             const bool ok = plan && !plan->refusal;
             const char* detail = plan && plan->refusal ? plan->refusal.message.c_str() : nullptr;

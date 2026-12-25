@@ -62,7 +62,7 @@ void BuilderPane::begin_gesture(const std::string& what) { gesture_.begin(what);
 void BuilderPane::end_gesture() { gesture_.end(); }
 
 void BuilderPane::invalidate_caches() {
-    primitive_plans_.clear();
+    drop_.clear_primitives();
     bindings_.clear();
     transforms_.reset_shapes();
 }
@@ -191,7 +191,7 @@ void BuilderPane::rebuild_rows() {
 }
 
 void BuilderPane::select(const std::string& key, const std::string& column) {
-    if (key != selection_.row() || column != selection_.column()) primitive_plans_.clear();
+    if (key != selection_.row() || column != selection_.column()) drop_.clear_primitives();
     selection_.select(key, column);
     if (!key.empty() && key.rfind("piece:", 0) != 0) focus_source(key);
 }
@@ -300,9 +300,9 @@ void BuilderPane::finish_plan(const PanePlan& plan) {
 
 // ---- making panels ----------------------------------------------------------------------
 
-BuilderPane::Resolved BuilderPane::resolve_row(const std::string& key) const {
+DropPlanner::Resolved DropPlanner::resolve_row(const std::string& key) const {
     Resolved out;
-    const PaneSource* row = find_source(key);
+    const PaneSource* row = sources_.find_source(key);
     if (!row) {
         out.error = Error(caliper_codes::kBuilderNoSource, "Select a source first.", "");
         return out;
@@ -318,15 +318,15 @@ BuilderPane::Resolved BuilderPane::resolve_row(const std::string& key) const {
     }
     // A catalog source that the blueprint does not read yet: added in the same gesture.
     const auto* pending = selection_.proposed_id(key);
-    out.id = pending ? *pending : pane_source_id(row->name, open_ ? open_->blueprint : blueprint::Blueprint{});
+    out.id = pending ? *pending : pane_source_id(row->name, open_ ? *open_ : blueprint::Blueprint{});
     out.add = invocation("source.add", {{"id", out.id}, {"catalog", row->catalog}});
     out.shape = row->shape;
     return out;
 }
 
-PanePlan BuilderPane::plan_new_panel(const std::string& key, const std::string& column,
+PanePlan DropPlanner::plan_new_panel(const std::string& key, const std::string& column,
                                      std::optional<Primitive> primitive, const DropHit& hit) const {
-    if (const PaneSource* row = key.empty() ? nullptr : find_source(key);
+    if (const PaneSource* row = key.empty() ? nullptr : sources_.find_source(key);
         row && row->group == PaneSource::Group::piece)
         return plan_piece(*row, primitive, hit);
     PanePlan plan;
@@ -334,7 +334,7 @@ PanePlan BuilderPane::plan_new_panel(const std::string& key, const std::string& 
         plan.refusal = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", "");
         return plan;
     }
-    const blueprint::Blueprint& s = open_->blueprint;
+    const blueprint::Blueprint& s = *open_;
     std::vector<CommandInvocation> cmds;
     json create;
     Primitive p = primitive.value_or(Primitive::series);
@@ -396,7 +396,7 @@ PanePlan BuilderPane::plan_new_panel(const std::string& key, const std::string& 
     return plan;
 }
 
-PanePlan BuilderPane::plan_piece(const PaneSource& row, std::optional<Primitive> primitive, const DropHit& hit) const {
+PanePlan DropPlanner::plan_piece(const PaneSource& row, std::optional<Primitive> primitive, const DropHit& hit) const {
     PanePlan plan;
     if (!open_) {
         plan.refusal = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", "");
@@ -418,7 +418,7 @@ PanePlan BuilderPane::plan_piece(const PaneSource& row, std::optional<Primitive>
                              "A piece makes no panel; drag it onto a scene panel, or focus one and use Add.", "panel");
         return plan;
     }
-    const blueprint::Blueprint& s = open_->blueprint;
+    const blueprint::Blueprint& s = *open_;
     json create = {{"id", pane_program_id(row.piece.value("name", std::string("program")), s)}, {"piece", row.piece}};
     std::string panel;
     if (row.draws) {
@@ -440,40 +440,20 @@ PanePlan BuilderPane::plan_piece(const PaneSource& row, std::optional<Primitive>
     return plan;
 }
 
-const PanePlan& BuilderPane::primitive_plan(Primitive p) {
-    const std::string k = std::string(blueprint::to_string(p)) + "|" + selection_.row() + "|" + selection_.column() + "|" +
-                          selection_.panel();
-    auto it = primitive_plans_.find(k);
-    if (it == primitive_plans_.end())
-        it = primitive_plans_.emplace(k, plan_new_panel(selection_.row(), selection_.column(), p, DropHit{})).first;
-    return it->second;
-}
-
-bool BuilderPane::add_primitive(Primitive p) {
-    if (blocked()) return false;
-    return run_plan(plan_new_panel(selection_.row(), selection_.column(), p, DropHit{}));
-}
-
-bool BuilderPane::add_selected() {
-    if (blocked()) return false;
-    if (selection_.row().empty()) return refuse(Error(caliper_codes::kBuilderNoSource, "Select a source first.", ""));
-    return run_plan(plan_new_panel(selection_.row(), selection_.column(), std::nullopt, DropHit{}));
-}
-
-std::vector<PaneSlot> BuilderPane::drop_slots(const std::string& panel_id) const {
+std::vector<PaneSlot> DropPlanner::drop_slots(const std::string& panel_id) const {
     if (!open_) return {};
-    const blueprint::Panel* p = open_->blueprint.find_panel(panel_id);
+    const blueprint::Panel* p = open_->find_panel(panel_id);
     if (!p) return {};
     return pane_slots(p->primitive);
 }
 
-PanePlan BuilderPane::plan_drop(const DragPayload& payload, const DropHit& hit) {
+PanePlan DropPlanner::plan_drop(const DragPayload& payload, const DropHit& hit) const {
     PanePlan plan;
     if (!open_) {
         plan.refusal = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", "");
         return plan;
     }
-    const blueprint::Blueprint& s = open_->blueprint;
+    const blueprint::Blueprint& s = *open_;
     if (hit.zone == DropZone::none) {
         plan.refusal = Error(caliper_codes::kBuilderNoTarget, "Nothing to drop on there.", "");
         return plan;
@@ -545,6 +525,80 @@ PanePlan BuilderPane::plan_drop(const DragPayload& payload, const DropHit& hit) 
         }
     }
     return plan;
+}
+
+PanePlan DropPlanner::simulate(std::vector<CommandInvocation> commands) const {
+    return builder_plan::simulate(std::move(commands), open_, port_);
+}
+
+PanePlan DropPlanner::add(std::optional<Primitive> primitive) const {
+    return plan_new_panel(selection_.row(), selection_.column(), primitive, DropHit{});
+}
+
+std::string DropPlanner::add_key(std::optional<Primitive> primitive) const {
+    return (primitive ? std::string(blueprint::to_string(*primitive)) : "add") + "|" +
+           selection_.row() + "|" + selection_.column() + "|" + selection_.panel();
+}
+
+namespace {
+
+std::string plan_key(const DragPayload& d, const DropHit& h) {
+    return std::to_string((int)d.kind) + "|" + d.source + "|" + d.column + "|" + blueprint::to_string(d.primitive) + "|" +
+           d.panel + "|" + std::to_string((int)h.zone) + "|" + h.panel + "|" + h.where + "|" + std::to_string(h.slot);
+}
+
+}  // namespace
+
+void BuilderDrop::refresh(const std::string& text) {
+    if (text == plans_text_) return;
+    plans_.clear();
+    plans_text_ = text;
+}
+
+const PanePlan& BuilderDrop::add(const DropPlanner& planner, std::optional<Primitive> primitive) {
+    const auto key = planner.add_key(primitive);
+    auto it = primitive_plans_.find(key);
+    if (it == primitive_plans_.end()) it = primitive_plans_.emplace(key, planner.add(primitive)).first;
+    return it->second;
+}
+
+const PanePlan& BuilderDrop::preview(const DropPlanner& planner, const DragPayload& payload, const DropHit& hit) {
+    const auto key = plan_key(payload, hit);
+    auto it = plans_.find(key);
+    if (it == plans_.end()) it = plans_.emplace(key, planner.plan_drop(payload, hit)).first;
+    return it->second;
+}
+
+const PanePlan* BuilderDrop::find(const DragPayload& payload, const DropHit& hit) const {
+    const auto it = plans_.find(plan_key(payload, hit));
+    return it == plans_.end() ? nullptr : &it->second;
+}
+
+DropPlanner BuilderPane::drop_planner() const {
+    return {open_ ? &open_->blueprint : nullptr, *port_, sources_, selection_, blueprint_shapes_};
+}
+
+const PanePlan& BuilderPane::primitive_plan(Primitive p) {
+    return drop_.add(drop_planner(), p);
+}
+
+bool BuilderPane::add_primitive(Primitive p) {
+    if (blocked()) return false;
+    return run_plan(drop_planner().add(p));
+}
+
+bool BuilderPane::add_selected() {
+    if (blocked()) return false;
+    if (selection_.row().empty()) return refuse(Error(caliper_codes::kBuilderNoSource, "Select a source first.", ""));
+    return run_plan(drop_planner().add(std::nullopt));
+}
+
+std::vector<PaneSlot> BuilderPane::drop_slots(const std::string& panel_id) const {
+    return drop_planner().drop_slots(panel_id);
+}
+
+PanePlan BuilderPane::plan_drop(const DragPayload& payload, const DropHit& hit) {
+    return drop_planner().plan_drop(payload, hit);
 }
 
 bool BuilderPane::drop(const DragPayload& payload, const DropHit& hit) {
@@ -719,7 +773,7 @@ bool BuilderPane::set_source_id(const std::string& id) {
     if (open_ && open_->blueprint.find_source(id))
         return refuse(Error(caliper_codes::kSourceExists, "The blueprint already has a source " + id + "; choose another id.", ""));
     selection_.propose(r->key, id);
-    primitive_plans_.clear();
+    drop_.clear_primitives();
     error_ = {};
     return true;
 }
