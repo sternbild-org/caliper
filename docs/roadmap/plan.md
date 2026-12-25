@@ -128,7 +128,7 @@ The rows of a table stand in the order of the work. A component that uses the co
 
 ##### Done
 
-The split of these inputs is complete, and each file in the second column exists on `main`. Each component of `ui_vector.cpp` has a test file with its name. The tests of the other inputs exercise the same modules with the same fixtures as before.
+The split of these inputs is complete. Each component of `ui_vector.cpp` has a test file with its name. The tests of the other inputs exercise the same modules with the same fixtures as before.
 
 | Input | Files Now |
 |---|---|
@@ -145,7 +145,7 @@ The read of `ui_vector.cpp` named seven components. One of them, the draw list c
 
 ##### Components
 
-The word Any in the column Thread means that calls from different threads share no state. The word Caller means the thread that calls the component.
+The mark (done) identifies a complete row. The word Any in the column Thread means that calls from different threads share no state. The word Caller means the thread that calls the component.
 
 The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
@@ -427,19 +427,19 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Context Estimate | `_context_estimate.py`, `test_context_estimate.py` | Immutable request size | Any | Move |
-| Provider Errors | `_provider_errors.py`, `test_provider_errors.py` | None | Any | Move |
-| Turn History | `_turn_history.py`, `test_turn_history.py` | None | Any | Move |
-| Turn Usage | `_turn_usage.py`, `test_turn_usage.py` | Request counts, token totals and entries for each request | Event loop | Owner First |
-| Session State | `_session_state.py`, `test_session_state.py` | Settings, history, turn number, review mode, strict mode and inline chat options | Event loop | Owner First |
-| Request Context | `_request_context.py`, `test_request_context.py` | Pending size and last measured prompt | Event loop | Owner First |
-| Pane Events | `_pane_events.py`, `test_pane_events.py` | Reported and open calls, request visibility and reply text flag | Event loop | Owner First |
-| Model Request | `_model_request.py`, `test_model_request.py` | Decision for each attempt. The request borrows the session and provider. | Event loop | Owner First |
-| Tool Result | `_tool_result.py`, `test_tool_result.py` | None. The pane closes each call. | Event loop | Move |
-| Tool Review | `_tool_review.py`, `test_tool_review.py` | Review reply and original text for each approval | Event loop | Owner First |
-| Inline Chat Turn | `_inline_turn.py`, `test_inline_turn.py` | Edit names, transfer to side chat and limit result | Event loop | Owner First |
-| Agent Graph | `_agent_graph.py`, `test_agent_graph.py` | None. The sidecar keeps the graph cache and banner setting. | Caller | Move |
-| Prompt Turn | `loop.py`, `test_loop.py` | Active task, graph run, cancellation request and command group | Event loop | Center |
+| Context Estimate | `_context_estimate.py`, `test_context_estimate.py` (done) | Immutable request size | Any | Move |
+| Provider Errors | `_provider_errors.py`, `test_provider_errors.py` (done) | None | Any | Move |
+| Turn History | `_turn_history.py`, `test_turn_history.py` (done) | None | Any | Move |
+| Turn Usage | `_turn_usage.py`, `test_turn_usage.py` (done) | Request counts, token totals and entries for each request | Event loop | Owner First |
+| Session State | `_session_state.py`, `test_session_state.py` (done) | Settings, history, turn number, review mode, strict mode and inline chat options | Event loop | Owner First |
+| Request Context | `_request_context.py`, `test_request_context.py` (done) | Pending size and last measured prompt | Event loop | Owner First |
+| Pane Events | `_pane_events.py`, `test_pane_events.py` (done) | Reported and open calls, request visibility and reply text flag | Event loop | Owner First |
+| Model Request | `_model_request.py`, `test_model_request.py` (done) | Decision for each attempt. The request borrows the session and provider. | Event loop | Owner First |
+| Tool Result | `_tool_result.py`, `test_tool_result.py` (done) | None. The pane closes each call. | Event loop | Move |
+| Tool Review | `_tool_review.py`, `test_tool_review.py` (done) | Review reply and original text for each approval | Event loop | Owner First |
+| Inline Chat Turn | `_inline_turn.py`, `test_inline_turn.py` (done) | Edit names, transfer to side chat and limit result | Event loop | Owner First |
+| Agent Graph | `_agent_graph.py`, `test_agent_graph.py` (done) | None. The sidecar keeps the graph cache and banner setting. | Caller | Move |
+| Prompt Turn | `loop.py`, `test_loop.py` (done) | Active task, graph run, cancellation request and command group | Event loop | Center |
 
 Package code and tests import each internal name directly from its module. Each name in the documentation or in a public import stays available from its present module. `TurnRunner` stays in `loop.py`.
 
@@ -473,38 +473,38 @@ The suffix `_win` applies to the source file. The common headers omit the suffix
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Builder Port | `builder_port` | Default version counter | Caller | Move |
-| Session Builder Port | `session_builder_port` | Session reference and callbacks for availability, version and dimension names | Frame | Move |
-| Source List | `builder_sources` | Rows, filter, expanded keys, run limit switch and visible items | Frame | Move |
-| Edit Simulation | `builder_plan` | None. The simulation uses a copy of the blueprint. | Caller | Move |
-| Option Value | `builder_option_value` | None | Any | Move |
-| Pane Controls | `builder_controls` | None | Frame | Move |
-| Text Fields | `builder_fields` | Text buffer for each field with focus | Frame | Move |
-| Gesture | `builder_gesture` | Group prefix, count, current group and merge name | Frame | Move |
-| Item Rectangles | `builder_items` | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
+| Builder Port | `builder_port` (done) | Default version counter | Caller | Move |
+| Session Builder Port | `session_builder_port` (done) | Session reference and callbacks for availability, version and dimension names | Frame | Move |
+| Source List | `builder_sources` (done) | Rows, filter, expanded keys, run limit switch and visible items | Frame | Move |
+| Edit Simulation | `builder_plan` (done) | None. The simulation uses a copy of the blueprint. | Caller | Move |
+| Option Value | `builder_option_value` (done) | None | Any | Move |
+| Pane Controls | `builder_controls` (done) | None | Frame | Move |
+| Text Fields | `builder_fields` (done) | Text buffer for each field with focus | Frame | Move |
+| Gesture | `builder_gesture` (done) | Group prefix, count, current group and merge name | Frame | Move |
+| Item Rectangles | `builder_items` (done) | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
 | Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
-| Pane Selection | `builder_selection` | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
+| Pane Selection | `builder_selection` (done) | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
 | Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
-| Piece Commands | `builder_pane_pieces` | Request and result until the dialog takes the result | Frame | Owner First |
-| Piece Dialog | `builder_piece_dialog` | Pin, action, fork name, editable files and manifest | Frame | Owner First |
-| Piece Dialog View | `builder_piece_dialog_draw` | None. The view returns each action to the dialog. | Frame | Owner First |
+| Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
+| Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
+| Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |
 | File Import | `builder_import` | Reply, new sources, loader names and refusals | Frame | Owner First |
-| Instrument Save | `builder_save` | Copy offer and pending reply for one document | Frame | Owner First |
-| Text Draft | `builder_draft` | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
-| Panel Bindings | `builder_bindings` | Choices for each panel slot and index | Frame | Owner First |
-| Source Transforms | `builder_transforms` | Intermediate shapes and note for the step that the editor clamps | Frame | Owner First |
-| Drop Planner | `builder_drop` | Plans for Add, each primitive and each drop target | Frame | Owner First |
-| Property Edits | `builder_properties` | Edit plan and request for a change of focus | Frame | Owner First |
-| Graph Selection | `node_editor_selection` | Selected keys, last node, focus link and next selection | Frame | Owner First |
-| Graph Edits | `builder_graph` | One pane edit with a selection or view request | Frame | Owner First |
-| Live Graph Commands | `builder_graph_live` | One live command from a control or state and a frame snapshot | Frame | Owner First |
-| Canvas Input | `builder_canvas_input` | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
-| Graph View | `builder_graph_view` | Node editor instance and live snapshot for one frame | Frame | Owner First |
+| Instrument Save | `builder_save` (done) | Copy offer and pending reply for one document | Frame | Owner First |
+| Text Draft | `builder_draft` (done) | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
+| Panel Bindings | `builder_bindings` (done) | Choices for each panel slot and index | Frame | Owner First |
+| Source Transforms | `builder_transforms` (done) | Intermediate shapes and note for the step that the editor clamps | Frame | Owner First |
+| Drop Planner | `builder_drop` (done) | Plans for Add, each primitive and each drop target | Frame | Owner First |
+| Property Edits | `builder_properties` (done) | Edit plan and request for a change of focus | Frame | Owner First |
+| Graph Selection | `node_editor_selection` (done) | Selected keys, last node, focus link and next selection | Frame | Owner First |
+| Graph Edits | `builder_graph` (done) | One pane edit with a selection or view request | Frame | Owner First |
+| Live Graph Commands | `builder_graph_live` (done) | One live command from a control or state and a frame snapshot | Frame | Owner First |
+| Canvas Input | `builder_canvas_input` (done) | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
+| Graph View | `builder_graph_view` (done) | Node editor instance and live snapshot for one frame | Frame | Owner First |
 | Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
-| Palette | `builder_palette` | None. The palette returns the choice and pointer input. | Frame | Owner First |
-| Property Inspector | `builder_inspector` | Prompt hooks | Frame | Owner First |
-| Text Strip | `builder_text_strip` | None. The strip reports edits and scroll requests. | Frame | Owner First |
-| Pane View | `builder_pane_draw` | Metrics, look, layout rule and chat callback | Frame | Owner First |
+| Palette | `builder_palette` (done) | None. The palette returns the choice and pointer input. | Frame | Owner First |
+| Property Inspector | `builder_inspector` (done) | Prompt hooks | Frame | Owner First |
+| Text Strip | `builder_text_strip` (done) | None. The strip reports edits and scroll requests. | Frame | Owner First |
+| Pane View | `builder_pane_draw` (done) | Metrics, look, layout rule and chat callback | Frame | Owner First |
 | Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
 
 This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
