@@ -4,6 +4,7 @@
 // Properties, the blueprint text strip and the canvas's overlays, with the mouse
 // and the keys turned into the pane's gestures.
 #include "app/pages/page_capture.h"
+#include "app/builder/builder_option_value.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/builder_port.h"
 #include "app/builder/node_editor_draw.h"
@@ -35,6 +36,8 @@ namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
 using nlohmann::json;
 using blueprint::Primitive;
+using builder_option::fmt_number;
+using builder_option::parse_int;
 
 namespace {
 
@@ -78,29 +81,6 @@ int grow(ImGuiInputTextCallbackData* data) {
         data->Buf = s->data();
     }
     return 0;
-}
-
-std::string fmt_number(double v) {
-    char buf[64];
-    if (std::fabs(v - std::round(v)) < 1e-12 && std::fabs(v) < 1e15) std::snprintf(buf, sizeof buf, "%.0f", v);
-    else std::snprintf(buf, sizeof buf, "%.6g", v);
-    return buf;
-}
-
-bool parse_number(const std::string& s, double* out) {
-    if (s.empty()) return false;
-    char* end = nullptr;
-    const double v = std::strtod(s.c_str(), &end);
-    if (!end || *end != '\0' || !std::isfinite(v)) return false;
-    *out = v;
-    return true;
-}
-
-bool parse_int(const std::string& s, int64_t* out) {
-    double v = 0;
-    if (!parse_number(s, &v) || std::fabs(v - std::round(v)) > 1e-9) return false;
-    *out = (int64_t)std::llround(v);
-    return true;
 }
 
 }  // namespace
@@ -1561,10 +1541,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
     for (const PaneOption& o : opts) {
         const std::string oname = o.name;
         const float option_top = ImGui::GetCursorScreenPos().y;
-        const json current = [&]() -> json {
-            const json all = blueprint::to_json(p).value("options", json::object());
-            return all.contains(oname) ? all[oname] : json(nullptr);
-        }();
+        const json current = builder_option::value(p, oname);
         switch (o.kind) {
             case PaneOptionKind::text: {
                 const ImRect r = rows.next();
@@ -1638,33 +1615,7 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
             case PaneOptionKind::range: {
                 const ImRect r = rows.next();
                 const ImRect v = rows.label(r, o.label);
-                // The data's extent as the placeholder of each end.
-                double lo = 0.0, hi = 1.0;
-                bool data_known = false;
-                if (prepared && prepared->state.ready()) {
-                    if (p.primitive == Primitive::heatmap || p.primitive == Primitive::image) {
-                        lo = prepared->grid.vmin;
-                        hi = prepared->grid.vmax;
-                        data_known = true;
-                    } else if (p.primitive == Primitive::histogram) {
-                        lo = prepared->histogram.lo;
-                        hi = prepared->histogram.hi;
-                        data_known = true;
-                    } else if (p.primitive == Primitive::series) {
-                        bool any = false;
-                        for (const auto& line : prepared->series.lines) {
-                            const auto& vals = oname == "x_range" ? line.x : line.y;
-                            for (double x : vals) {
-                                if (!any) lo = hi = x, any = true;
-                                lo = std::min(lo, x);
-                                hi = std::max(hi, x);
-                            }
-                        }
-                        data_known = any;
-                    }
-                }
-                const bool set = current.is_array() && current.size() == 2;
-                const double a = set ? current[0].get<double>() : lo, b = set ? current[1].get<double>() : hi;
+                const auto [lo, hi, data_known, set, a, b] = builder_option::range(p, oname, prepared, current);
                 const float gap = std::round(10.0f * s);
                 const float half = std::floor((v.GetWidth() - gap) * 0.5f);
                 const ImRect ra(v.Min, v2(v.Min.x + half, v.Max.y)), rb(v2(v.Min.x + half + gap, v.Min.y), v.Max);
@@ -1672,22 +1623,16 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                         "##opt." + oname + ".min." + pid, ra, set ? fmt_number(a) : std::string(),
                                             data_known ? fmt_number(lo) : "min", true, false, ImGuiInputTextFlags_AutoSelectAll);
                 if (fa.activated) begin_gesture("option." + oname + "." + pid);
-                double na = 0;
                 if (fa.changed) {
-                    if (fa.value.empty() && !set) {
-                    } else if (fa.value.empty()) set_option(oname, nullptr);
-                    else if (parse_number(fa.value, &na) && na < b) set_option(oname, json::array({na, b}));
+                    if (auto next = builder_option::minimum(fa.value, set, b)) set_option(oname, *next);
                 }
                 if (fa.deactivated) end_gesture();
                 const Field fb = text_field(d.bufs, L, d.item("option:" + oname + ":max", rb),
                         "##opt." + oname + ".max." + pid, rb, set ? fmt_number(b) : std::string(),
                                             data_known ? fmt_number(hi) : "max", true, false, ImGuiInputTextFlags_AutoSelectAll);
                 if (fb.activated) begin_gesture("option." + oname + "." + pid);
-                double nb = 0;
                 if (fb.changed) {
-                    if (fb.value.empty() && !set) {
-                    } else if (fb.value.empty()) set_option(oname, nullptr);
-                    else if (parse_number(fb.value, &nb) && a < nb) set_option(oname, json::array({a, nb}));
+                    if (auto next = builder_option::maximum(fb.value, set, a)) set_option(oname, *next);
                 }
                 if (fb.deactivated) end_gesture();
                 break;
@@ -1699,39 +1644,22 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                                            current.is_number() ? fmt_number(current.get<double>()) : std::string(), "64", true, false,
                                            ImGuiInputTextFlags_AutoSelectAll);
                 if (f.activated) begin_gesture("option.bins." + pid);
-                int64_t n = 0;
                 if (f.changed) {
-                    if (f.value.empty()) set_option(oname, nullptr);
-                    else if (parse_int(f.value, &n) && n >= 1 && n <= 65536) set_option(oname, n);
+                    if (auto next = builder_option::bins(f.value)) set_option(oname, *next);
                 }
                 if (f.deactivated) end_gesture();
                 break;
             }
             case PaneOptionKind::columns: {
-                // One row per column of the bound table, on when shown.
-                std::vector<std::string> all;
-                const auto rb = p.bind.find("rows");
-                if (rb != p.bind.end() && !rb->second.bindings.empty()) {
-                    const auto sh = blueprint_shapes_.find(rb->second.bindings.front());
-                    if (sh != blueprint_shapes_.end())
-                        for (const auto& c : sh->second.columns) all.push_back(c.name);
-                }
-                std::vector<std::string> shown;
-                if (current.is_array())
-                    for (const auto& c : current) shown.push_back(c.get<std::string>());
+                const auto columns = builder_option::columns(p, blueprint_shapes_, current);
+                const auto& all = columns.all;
                 for (size_t i = 0; i < all.size(); ++i) {
                     const ImRect r = rows.next();
                     const ImRect v = rows.label(r, i == 0 ? o.label : "");
-                    const bool on = shown.empty() || std::find(shown.begin(), shown.end(), all[i]) != shown.end();
+                    const bool on = columns.visible(all[i]);
                     if (caliper_ui::pressed(d.item("option:columns:" + all[i], ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
                             flag_box(L, ("##col." + all[i]).c_str(), v, on))) {
-                        std::vector<std::string> next;
-                        for (const auto& c : all) {
-                            const bool was = shown.empty() || std::find(shown.begin(), shown.end(), c) != shown.end();
-                            if (c == all[i] ? !on : was) next.push_back(c);
-                        }
-                        if (next.size() == all.size()) set_option(oname, nullptr);
-                        else if (!next.empty()) set_option(oname, next);
+                        if (auto next = columns.toggle(all[i], on)) set_option(oname, *next);
                     }
                     put(rows.dl, L.mono, L.mono_size, v2(v.Min.x + std::round(22.0f * s), v.Min.y + (v.GetHeight() - d.mono_h()) * 0.5f),
                          on ? L.text : L.faint, all[i]);
