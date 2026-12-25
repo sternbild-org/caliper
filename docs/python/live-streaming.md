@@ -109,15 +109,15 @@ Caliper App or Caliper Viewer is the primary local mode. Because the viewer runs
 
 ## Limits
 
-Local shared-memory sessions operate on macOS with Metal on Apple silicon. On Linux, Caliper Py can produce a local session, and a CUDA device that reports both pageable-memory attributes writes its slots without a host copy. Linux has no local viewer. Windows has no shared-memory path.
+Local shared-memory sessions operate on macOS with Metal on Apple silicon. On Linux, Caliper Py can produce a local session, and a CUDA device that reports both pageable-memory attributes writes its slots without a host copy. On Linux, Caliper App attaches to local sessions with Vulkan and CUDA, while Linux has no standalone `caliper-viewer` executable. Windows has no shared-memory path.
 
 | Limit | Value |
 |---|---|
-| Platform | macOS with Metal on Apple silicon. Linux for the Caliper Py producer |
+| Platform | macOS with Metal on Apple silicon. Linux with Vulkan and CUDA for Caliper Py and Caliper App (no standalone `caliper-viewer`) |
 | Viewers per Local Session | 1 |
 | Slots per View | 3, or 1 for a series |
 | Default Rate Limit | 60 Hz |
-| Verified Torch Version | 2.14.1 |
+| Verified Torch Version | 2.15.0 |
 | Throughput Kept | 98.3 to 99.5 % in own window, 98.1 to 99.4 % in attach mode |
 
 The throughput numbers compare 60 Hz live streaming against a commit-matched control on one machine ([Platform and Memory](../development/platform-and-memory.md#live-streaming)).
@@ -126,7 +126,7 @@ A local session accepts one viewer at a time because slot claims track one reade
 
 A heatmap, image or points view holds the claim on the slot that it shows. A points view also holds the slot before it while the viewer still draws that buffer. With 3 slots, a points ring fills more often than other kinds and updates near 50 times per second.
 
-PyTorch does not formally document `torch.from_dlpack` on a foreign `kDLMetal` buffer. Caliper verifies this path on PyTorch 2.14.1, and `remove()` and `close()` wait for pending slot events before releasing any segment buffer.
+PyTorch does not formally document `torch.from_dlpack` on a foreign `kDLMetal` buffer. Caliper verifies this path on PyTorch 2.15.0, and `remove()` and `close()` wait for active slot events before they release any segment buffer.
 
 Shape and layout checks run when Caliper builds a snapshot. An invalid tensor shape thus raises only when a viewer attaches. In `caliper.run()`, the worker thread cannot register signal handlers with `signal.signal`, and Ctrl-C arrives between Python bytecodes.
 
