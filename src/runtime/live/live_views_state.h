@@ -18,6 +18,7 @@
 #include "runtime/embed/embed_core.h"
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
+#include "runtime/live/live_points_box.h"
 #include "runtime/live/camera_drag.h"        // CameraPress
 #include "runtime/scene/camera.h"            // ViewCamera, which a press keeps
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
@@ -210,9 +211,7 @@ struct View {
     // the box's tick labels last frame (tests).
     bool        auto_rotate = false;
     bool        depth_cues = true;
-    float       box[6] = {};
-    bool        have_box = false;
-    uint64_t    box_for = ~0ull;
+    PointsBox   points_box;
     std::string box_labels;
     bool        dirty = true;                 // redraw the render target this frame
     // hover cache
