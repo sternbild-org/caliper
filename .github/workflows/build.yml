@@ -52,13 +52,14 @@ jobs:
       - id: decide
         uses: ./.github/actions/native-scope
 
-  macos:
+  # The release build and each test of the Mac lane. The debug build runs beside it in macos-debug.
+  macos-release:
     permissions:
       contents: read
       actions: read  # Download the PR views from the Browser views run.
     needs: scope
     # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
-    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    if: &native-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: macos-15  # Run 50759850279 drew Metal fixtures on this Apple Silicon image.
     steps:
       - if: needs.scope.result != 'success'
@@ -72,7 +73,8 @@ jobs:
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
-      # The job ID macos would also select the archives of macos-package, which have no debug objects.
+      # The archives on main have the name macos-build. With the job ID as the name, the first builds would
+      # find no archive and compile each object again.
       - id: sccache
         uses: ./.github/actions/compiler-cache
         with:
@@ -109,18 +111,9 @@ jobs:
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
           -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_TEST_PYTHON"
-      # The checks use the release binaries. Keep them available if Debug or another check fails.
+      # The checks use the release binaries. Each check runs after this build, also when an earlier check fails.
       - id: build
         run: cmake --build --preset release --parallel
-      # Arrow adds -Werror by default only in Debug. CMake needs a separate
-      # cache launcher for each language, including Objective-C++ for Metal.
-      - name: Build Debug Preset
-        id: debug
-        run: |
-          cmake --preset debug \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-          cmake --build --preset debug
       # Every binary must say macOS 14.0 as its minimum (cmake/CaliperMacOSTarget.cmake).
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
         run: >-
@@ -243,13 +236,11 @@ jobs:
             cp "$built" sdk/python/caliper/
           done
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
-      # Both presets write to this archive, so a failed build of either leaves it incomplete.
-      # The Python modules add the last objects. The nightly lane does not build them, so its archive would
-      # take their objects from the next push.
+      # The Python modules add the last objects of this archive. The nightly lane does not build them, so its
+      # archive would take their objects from the next push.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
       - uses: ./.github/actions/save-compiler-cache
-        if: >-
-          ${{ !cancelled() && !inputs.nightly && steps.debug.outcome == 'success' && steps.pymods.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.nightly && steps.pymods.outcome == 'success' }}
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # Cache the torchvision MNIST dataset across runs before the example and acceptance suites so CI
@@ -671,6 +662,75 @@ jobs:
         with:
           mode: save
 
+  # Arrow adds -Werror by default only in Debug, so the release build cannot prove that this preset compiles.
+  # No test reads its folder. Thus the job needs only the build tools and runs beside the tests.
+  macos-debug:
+    needs: scope
+    if: *native-check
+    runs-on: macos-15  # The compiler and the Metal tools of macos-release.
+    steps:
+      - if: needs.scope.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # The generators of the build run with the version of macos-release.
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: restore
+      - run: brew install ninja
+      - uses: ./.github/actions/main-cache
+        with:
+          path: ~/.cache/caliper/libtorch
+          key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
+      - id: sccache
+        uses: ./.github/actions/compiler-cache
+      # Each build directory has its own Cargo target. The lock file fixes the crate set.
+      - uses: ./.github/actions/main-cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            cmake-build-debug/caliper-wgsl/source/cargo-target
+          key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+      # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
+      - name: Build Debug Preset
+        run: |
+          cmake --preset debug \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          cmake --build --preset debug
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+
+  # The ruleset of main requires the check macos. This job joins the results of the two Mac jobs, thus the
+  # ruleset does not name the jobs that build and test. The nightly lane has no required check.
+  macos:
+    # Branch protection counts a skipped job as passed. A skipped job whose name is an expression keeps the
+    # text of the expression as its name. Thus a draft leaves the required check macos without a result, and
+    # the pull request cannot merge before the native checks of the ready revision end.
+    name: ${{ github.event.pull_request.draft && 'macos-draft' || 'macos' }}
+    needs: [scope, macos-release, macos-debug]
+    if: ${{ !cancelled() && !inputs.nightly && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
+    steps:
+      - name: Require the release and the debug job
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.scope.outputs.native }}
+          RELEASE: ${{ needs.macos-release.result }}
+          DEBUG: ${{ needs.macos-debug.result }}
+        # Only a positive docs-only result skips both jobs.
+        run: |
+          case "$SCOPE/$NATIVE/$RELEASE/$DEBUG" in
+            success/true/success/success|success/false/skipped/skipped) ;;
+            *) exit 1 ;;
+          esac
+
   # Clean-prefix installation needs a separate machine from the developer build.
   macos-package:
     if: inputs.nightly
@@ -695,8 +755,7 @@ jobs:
 
   windows:
     needs: scope
-    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
-    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    if: *native-check
     runs-on: windows-latest  # MSVC and x64 LibTorch require a Windows host.
     defaults:
       run:
