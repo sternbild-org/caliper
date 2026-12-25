@@ -91,7 +91,7 @@ Other tools can read this output. Thus the token in the viewer link is not the s
 
 | Token | Place | Right |
 |---|---|---|
-| Watch token | The printed viewer link | A viewer receives the views and can select. It gets `forbidden` for each control, also with `--allow-control`. The hub refuses a producer. |
+| Watch token | The printed viewer link | A viewer receives the views and can select. The hub answers its controls as without `--allow-control`, also when the hub started with that option. It refuses a producer. |
 | Session token | The hub file, or the file of `--token-file` | A producer can stream. A viewer can also control the scripts when the hub started with `--allow-control`. |
 
 With `--allow-control`, the third line names the file of the link that can control:
