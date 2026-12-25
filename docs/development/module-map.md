@@ -109,6 +109,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `node_editor_selection.cpp` keeps the node and link keys and tracks focus across graph updates. The view applies selection requests to ImNodes.
 
+`builder_graph.cpp` plans graph edits and returns requests for the selection and view. The pane submits the plan and applies each request on success.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
