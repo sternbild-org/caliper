@@ -13,6 +13,7 @@
 #include "../../../../tests/support/library_host.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/work_area.h"
 
 #include <core/blueprint/format.h>
 #include <core/commands/queue.h>
@@ -517,9 +518,14 @@ TEST_CASE("approval cards: the strip shows why an approved command did not run u
     };
     io.AddMousePosEvent(20.0f, 20.0f);   // a press outside the strip counts too
 
+    // The strip opens when a card waited for the open delay.
+    const auto open_strip = [&] {
+        draw();
+        draw(2 * JobsTrayPresence::kOpenDelay);
+        REQUIRE(strip.shown_waiting() == 1);
+    };
     auto call = r.submit("panel.patch", y_log_patch(false));
-    for (int i = 0; i < 6; ++i) draw();
-    REQUIRE(strip.shown_waiting() == 1);
+    open_strip();
     ok(*r.s, "panel.patch", y_log_patch(false));   // the shown change no longer applies
     REQUIRE(r.cards->approve(r.only().id));
 
@@ -552,7 +558,7 @@ TEST_CASE("approval cards: the strip shows why an approved command did not run u
 
     // An approved card has nothing to read. It goes as before, and a press does not close it earlier.
     auto good = r.submit("panel.patch", y_log_patch(true));
-    for (int i = 0; i < 6; ++i) draw();
+    open_strip();
     REQUIRE(r.cards->approve(r.only().id));
     draw();
     REQUIRE(r.only().state == ApprovalState::approved);
