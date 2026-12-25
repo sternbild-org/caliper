@@ -234,7 +234,7 @@ struct Event {
 };
 
 class Conn;   // ws.cpp
-class Waker;  // ws.cpp
+class Waker;  // ws_poll.h
 
 // The server side: listens, accepts many connections, answers HTTP requests,
 // upgrades to WebSocket, and keeps a send queue per connection.
