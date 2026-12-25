@@ -21,7 +21,7 @@ namespace {
 const std::vector<std::string>& interactive_commands() {
     static const std::vector<std::string> names = {
         "state.create",  "state.patch",   "state.remove",   "state.set",         "state.get",  "control.set",
-        "annotation.pick", "selection.input", "selection.set", "selection.get", "entity.set",      "entity.remove", "annotation.set",
+        "annotation.pick", "selection.input", "stroke.input", "selection.set", "selection.get", "entity.set",      "entity.remove", "annotation.set",
         "annotation.remove", "cursor.get", "cursor.set",    "cursor.step",       "camera.get", "camera.set",
         "camera.save"};
     return names;

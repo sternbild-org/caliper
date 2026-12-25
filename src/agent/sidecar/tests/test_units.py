@@ -60,7 +60,7 @@ def test_commands_not_for_agents_are_offered_in_no_session_and_never_sent(calipe
     closed = not_for_agents(commands)
     assert closed == {"history.undo", "history.redo", "approval.decide", "chat.get", "chat.send", "chat.cancel",
                       "chat.answer", "page.snapshot", "provenance.approve", "app.detach", "app.open_tab", "app.decide_save", "session.close",
-                      "annotation.pick", "selection.input"}
+                      "annotation.pick", "selection.input", "stroke.input"}
     assert not offered_to_the_model(by_name["history.undo"]) and offered_to_the_model(by_name["history.list"])
     assert not offered_to_the_model(by_name["approval.decide"])
     # A general session, one narrowed to the history group, and a widget whose

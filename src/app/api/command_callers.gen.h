@@ -14,7 +14,7 @@ inline constexpr std::array<const char*, 6> kViewerCommands{{
     "page.snapshot",
 }};
 
-inline constexpr std::array<const char*, 33> kSessionCommands{{
+inline constexpr std::array<const char*, 34> kSessionCommands{{
     "app.detach",
     "blueprint.get",
     "panel.data",
@@ -48,6 +48,7 @@ inline constexpr std::array<const char*, 33> kSessionCommands{{
     "selection.input",
     "app.open_tab",
     "app.decide_save",
+    "stroke.input",
 }};
 
 }  // namespace caliper_api

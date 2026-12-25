@@ -65,6 +65,7 @@ capture = { title = "Frame Capture Commands", summary = "Frame capture commands 
 control = { title = "Blueprint Control Commands", summary = "Blueprint control commands create, patch, remove, and set interactive controls on the active blueprint." }
 state = { title = "State Variable Commands", summary = "State variable commands define and update shared state values across panels, controls, and programs." }
 selection = { title = "Selection Commands", summary = "Selection commands read and set linked entity or program item selections." }
+stroke = { title = "Pen Input Commands", summary = "The pen input command gives what the person draws on a browser page to the pad of the app window." }
 entity = { title = "Scene Entity Commands", summary = "Scene entity commands add, update, and remove 3D scene entities on scene panels." }
 annotation = { title = "Annotation Commands", summary = "Annotation commands add, update, and remove labels, thresholds, bands, and markers on panels." }
 cursor = { title = "Step Cursor Commands", summary = "Step cursor commands read and move the step history cursor across recorded snapshots." }
@@ -3888,7 +3889,8 @@ summary = """\
     versions you have as known_blueprint and known_frame. The response omits each part that did not change. With \
     follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for \
     session close. With known_completed too, it also answers after each later command, without the frame part when \
-    the frame is equal. In a window of the person, known_tabs does the same for the project. Omit cursor_step to \
+    the frame is equal. In a window of the person, known_tabs does the same for the project, and known_ink for the \
+    ink on the pad of Stroke Evidence. Omit cursor_step to \
     use the app cursor. An integer reads at the page's held step. Null follows \
     the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of \
     the browser session that names itself with window. Such a page selects its instrument with instrument, and \
@@ -3905,6 +3907,7 @@ args = '''
     "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument that no window shows answers at once."},
     "known_completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The completed field of your last answer. With follow, the request also answers when the session completed a later command."},
     "known_tabs": {"type": "string", "maxLength": 64, "description": "The version of the project that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the project has another version. A viewer gets no project, and this argument changes nothing for it."},
+    "known_ink": {"type": "string", "maxLength": 64, "description": "The version of the ink that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the ink has another version. A viewer gets no ink, and this argument changes nothing for it."},
     "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
       "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
 result = '''
@@ -3941,6 +3944,27 @@ result = '''
         "state": {"type": "string", "enum": ["waiting", "asking", "saving", "naming"], "description": "waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument."},
         "copy": {"type": "boolean", "description": "True when the instrument is a bundled original, thus Save makes a copy."},
         "error": {"type": "string", "description": "Why the last save failed."}}},
+    "ink_version": {"type": "string", "description": "The version of the ink: 16 hex digits. It is absent for a viewer, and while the app window does not show the pad of Stroke Evidence of this instrument."},
+    "ink": {"type": "object", "additionalProperties": false, "required": ["panel", "pixels", "writable", "updating", "missing", "connected", "taken"],
+      "description": "The ink on the pad of Stroke Evidence, present when known_ink differs.",
+      "properties": {
+        "panel": {"type": "string", "description": "The panel of the pad."},
+        "pixels": {"type": "object", "additionalProperties": false, "required": ["dtype", "shape", "base64"],
+          "description": "The cells of the pad. A cell is 0 without ink and 1 with full ink.",
+          "properties": {
+            "dtype": {"type": "string", "enum": ["f32"], "description": "The type of a cell."},
+            "shape": {"type": "array", "items": {"type": "integer"}, "description": "The rows and the columns: 28 and 28."},
+            "base64": {"type": "string", "description": "The little-endian bytes of the cells."}}},
+        "writable": {"type": "boolean", "description": "Whether the pad takes ink now."},
+        "updating": {"type": "boolean", "description": "Whether the shown result waits for a newer one."},
+        "missing": {"type": "boolean", "description": "Whether the step of the cursor has no result."},
+        "connected": {"type": "boolean", "description": "Whether a model is connected that can evaluate the ink."},
+        "taken": {"type": "object", "description": "For each page that sent stroke.input, by its window ID, the part of its input that the ink has.",
+          "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["gesture", "points", "open"],
+            "properties": {
+              "gesture": {"type": "integer", "description": "The newest gesture. Each earlier one is complete."},
+              "points": {"type": "integer", "description": "The points of that gesture in the ink."},
+              "open": {"type": "boolean", "description": "Whether the gesture can get more points."}}}}}},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {
@@ -4076,3 +4100,32 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["question"],
   "properties": {"question": {"type": "string", "description": "The identity of the answered question."}}}'''
 examples = ['''{"question": "1", "decision": "save"}''']
+
+[[commands]]
+name = "stroke.input"
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Gives the pen input of a browser page to the pad of the app window."
+summary = """\
+    Gives the next points of a pen gesture on the pad of Stroke Evidence, the end of the gesture, or a press of \
+    Clear, Center or a stamp. The pad of the app window paints the input in its next draw, in the order of the \
+    commands. The part ink of page.snapshot then says how much of the input the ink has."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["window", "panel", "gesture", "action"],
+  "properties": {
+    "window": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The ID that the page gives itself. Each page has its own gestures."},
+    "panel": {"$use": "id", "description": "The panel of the pad."},
+    "gesture": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The number of the gesture or of the button press in this page. It grows, and input for a closed gesture changes nothing."},
+    "action": {"type": "string", "enum": ["ink", "release", "cancel", "clear", "center", "stamp"], "description": "What the person did. A cancel removes the gesture. The last three are button presses."},
+    "erase": {"type": "boolean", "description": "Whether the points of ink erase."},
+    "radius": {"type": "number", "minimum": 0, "description": "The radius of the brush in cells, for ink."},
+    "points": {"type": "array", "minItems": 1, "description": "The next points of the gesture in cells, x and y, for ink.",
+      "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 28}}},
+    "digit": {"type": "integer", "minimum": 0, "maximum": 9, "description": "The digit of a stamp."},
+    "instrument": {"$use": "acting_instrument"}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
+examples = ['''{"window": "w1", "panel": "draw_pad", "gesture": 2, "action": "ink", "radius": 1.95, "points": [[13.25, 7.5], [13.4, 8.1]]}''']
