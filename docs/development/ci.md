@@ -336,6 +336,8 @@ On a cache miss, the queue job packs the cache files in tar format before upload
 
 The cache handoff is optional. If the pack, upload or cleanup step fails, the job issues one warning with the cache key. The failure does not change the test result. The push saves the available archives and skips each absent archive without a rebuild. The next queue run with a cache miss supplies the archive.
 
+The producer calls `tools/queue_cache.py` with `python` on Windows and `python3` on macOS and Linux. The transfer job uses `python` on all platforms after `actions/setup-python` selects Python 3.12.
+
 Layout starts the transfer once because it runs on every push to `main`. The transfer waits for any optional jobs that still run and reads the artifacts from the selected group. It uses one job per distinct key on the platform of the producer. Each job restores the files and calls `actions/cache/save` with the original path list and key. The path list and archive format determine the cache version. A transfer error does not start another build.
 
 ## Caches

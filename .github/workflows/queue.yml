@@ -98,7 +98,8 @@ jobs:
         with:
           python-version: '3.12'
       - id: restore
-        run: python3 tools/queue_cache.py unpack
+        # The setup-python v7 usage guide puts python on PATH on Windows, macOS and Linux.
+        run: python tools/queue_cache.py unpack
       # Keep the original key, path list and v6 archive format of the restore actions.
       - uses: actions/cache/save@v6
         with:

@@ -23,7 +23,8 @@ runs:
       shell: bash
       env:
         CACHE_PATHS: ${{ inputs.path }}
-      run: python3 tools/queue_cache.py pack
+      # The Windows image README lists no python3 alias. Follow Build's python on Windows and python3 on macOS and Linux.
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/queue_cache.py pack
     # GitHub upload-artifact requires distinct names for jobs, shards and attempts in the same run.
     - id: upload
       if: ${{ !cancelled() && github.event_name == 'merge_group' && steps.pack.outcome == 'success' }}
@@ -39,7 +40,8 @@ runs:
       if: ${{ !cancelled() && github.event_name == 'merge_group' }}
       continue-on-error: true  # As in Sanitizers, the optional copy cannot decide the job result.
       shell: bash
-      run: rm -rf "$RUNNER_TEMP/queue-cache"
+      # As in source-cache, give Bash forward slashes even when RUNNER_TEMP contains Windows separators.
+      run: rm -rf "${RUNNER_TEMP//\\//}/queue-cache"
     # Sanitizers reads outcome before continue-on-error. Report all failures for this key together.
     - name: Warn about a failed cache handoff
       if: >-
