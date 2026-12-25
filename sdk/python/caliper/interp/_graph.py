@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import _device
+from .._trace_defaults_gen import TRACE_EDGE_THRESHOLD, TRACE_NODE_THRESHOLD
 
 from dataclasses import dataclass, field
 import json
@@ -19,10 +20,6 @@ LARGE_EDGE_CAP = 262144
 TOKEN_CAP = 32
 KINDS = {"token": 0, "feature": 1, "error": 2, "logit": 3}
 
-DEFAULT_NODE_THRESHOLD = 0.7
-DEFAULT_EDGE_THRESHOLD = 0.9
-SHOW_MORE_NODE_THRESHOLD = 0.78
-SHOW_MORE_EDGE_THRESHOLD = 0.93
 LAYOUT_PAIR_BUDGET = 50_000_000
 
 
@@ -46,22 +43,16 @@ def _validated_threshold(value, name: str) -> float:
 
 def resolve_pruning_thresholds(
     *,
-    show_more: bool = False,
     node_threshold: float | None = None,
     edge_threshold: float | None = None,
 ) -> tuple[float, float]:
     """Return validated ``(node_threshold, edge_threshold)`` for ``prune_graph``.
 
-    Uses published profile thresholds (``0.7`` node, ``0.9`` edge) by
-    default and relaxes them when ``show_more=True`` (``0.78`` node, ``0.93``
-    edge) unless explicit thresholds are provided.
+    Uses the attribution trace defaults from ``registry/commands.toml``
+    unless the caller supplies explicit thresholds.
     """
-    if type(show_more) is not bool:
-        raise ValueError("show_more must be a boolean")
-    default_node = SHOW_MORE_NODE_THRESHOLD if show_more else DEFAULT_NODE_THRESHOLD
-    default_edge = SHOW_MORE_EDGE_THRESHOLD if show_more else DEFAULT_EDGE_THRESHOLD
-    eff_node = default_node if node_threshold is None else _validated_threshold(node_threshold, "node_threshold")
-    eff_edge = default_edge if edge_threshold is None else _validated_threshold(edge_threshold, "edge_threshold")
+    eff_node = TRACE_NODE_THRESHOLD if node_threshold is None else _validated_threshold(node_threshold, "node_threshold")
+    eff_edge = TRACE_EDGE_THRESHOLD if edge_threshold is None else _validated_threshold(edge_threshold, "edge_threshold")
     return eff_node, eff_edge
 
 
@@ -137,7 +128,6 @@ class Graph:
         max_edges: int = LARGE_EDGE_CAP,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
-        show_more: bool = False,
         feature_labels: dict[tuple[int, int], str] | None = None,
         settings: dict | None = None,
         memory=None,
@@ -146,7 +136,6 @@ class Graph:
         bounded_integer(max_nodes, "max_nodes", 1, LARGE_NODE_CAP)
         bounded_integer(max_edges, "max_edges", 0, LARGE_EDGE_CAP)
         eff_node_threshold, eff_edge_threshold = resolve_pruning_thresholds(
-            show_more=show_more,
             node_threshold=node_threshold,
             edge_threshold=edge_threshold,
         )
@@ -179,7 +168,6 @@ class Graph:
             merged_settings = {
                 "node_threshold": eff_node_threshold,
                 "edge_threshold": eff_edge_threshold,
-                "show_more": bool(show_more),
             }
             if settings is not None:
                 merged_settings.update(settings)
@@ -511,7 +499,6 @@ class Tracer:
         desired_logit_prob: float = 0.95,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
-        show_more: bool = False,
         batch_size: int | None = None,
         update_interval: int = 8,
     ) -> Graph:
@@ -519,7 +506,6 @@ class Tracer:
         from ._publish import _publication_scope
 
         eff_node_threshold, eff_edge_threshold = resolve_pruning_thresholds(
-            show_more=show_more,
             node_threshold=node_threshold,
             edge_threshold=edge_threshold,
         )
@@ -536,7 +522,6 @@ class Tracer:
                 float(desired_logit_prob),
                 eff_node_threshold,
                 eff_edge_threshold,
-                bool(show_more),
                 batch_size,
                 update_interval,
                 label_id,
@@ -559,7 +544,6 @@ class Tracer:
                 desired_logit_prob=desired_logit_prob,
                 node_threshold=eff_node_threshold,
                 edge_threshold=eff_edge_threshold,
-                show_more=bool(show_more),
                 batch_size=batch_size,
                 update_interval=update_interval,
                 trace_id=trace_id,

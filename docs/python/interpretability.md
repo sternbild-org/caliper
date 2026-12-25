@@ -76,7 +76,7 @@ graph = tracer.trace("The capital of France is")
 caliper.step()
 ```
 
-Prompts accept up to 32 tokens including BOS, and `show_more=True` relaxes pruning thresholds from `(0.7, 0.9)` to `(0.78, 0.93)`. Calling `caliper.step()` once after a standalone trace lets derive programs and `attribution_graph@1` consume the published `live:trace.*` tensors.
+Prompts accept up to 32 tokens with BOS. By default, pruning uses `node_threshold=0.8` and `edge_threshold=0.98` from the attribution trace command in `registry/commands.toml`. Pass explicit `node_threshold` and `edge_threshold` values to request a different graph. Call `caliper.step()` once after a standalone trace, and derive programs and `attribution_graph@1` read the published `live:trace.*` tensors.
 
 ## Clean Versus Steered Outputs
 
