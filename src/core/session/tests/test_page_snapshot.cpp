@@ -49,6 +49,17 @@ primitive = "table"
 bind = { rows = "metrics" }
 )toml";
 
+// kInstrument with an empty scene panel for the programs of a test.
+blueprint::Blueprint instrument_with_scene() {
+    blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
+    REQUIRE(parsed.ok());
+    blueprint::Panel world;
+    world.id = "world";
+    world.primitive = blueprint::Primitive::scene;
+    parsed.blueprint.panels.push_back(std::move(world));
+    return std::move(parsed.blueprint);
+}
+
 // kInstrument with its chart on a source of the run, thus the chart waits for data.
 std::string live_instrument() {
     std::string text = kInstrument;
@@ -74,13 +85,7 @@ struct Fixture {
         ok(*s, "instrument.save", {{"id", "run42"}});
     }
     void add_points_programs(std::initializer_list<const char*> ids) {
-        blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
-        REQUIRE(parsed.ok());
-        blueprint::Panel world;
-        world.id = "world";
-        world.primitive = blueprint::Primitive::scene;
-        parsed.blueprint.panels.push_back(std::move(world));
-
+        blueprint::Blueprint with_points = instrument_with_scene();
         const blueprint::Piece* points = PieceLibrary::builtin().find("points", 1);
         REQUIRE(points);
         for (const char* id : ids) {
@@ -89,9 +94,9 @@ struct Fixture {
             program.panel = "world";
             program.piece = blueprint::PieceRef{points->name, points->version, points->hash, blueprint::PieceFrom::library};
             program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
-            parsed.blueprint.programs.push_back(std::move(program));
+            with_points.programs.push_back(std::move(program));
         }
-        ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
+        ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(with_points)}});
     }
     void finish_reads() {
         while (s->has_command_jobs()) {
@@ -546,19 +551,14 @@ TEST_CASE("page.snapshot keeps the blueprint version of a client whose instrumen
     const std::string folder = f.ws + "/pieces/own_points/1";
     write_text(folder + "/piece.toml", blueprint::piece_to_toml(piece));
     for (const auto& [name, text] : piece.files) write_text(folder + "/" + name, text);
-    blueprint::ParseResult parsed = blueprint::parse_toml(kInstrument);
-    REQUIRE(parsed.ok());
-    blueprint::Panel world;
-    world.id = "world";
-    world.primitive = blueprint::Primitive::scene;
-    parsed.blueprint.panels.push_back(std::move(world));
+    blueprint::Blueprint with_piece = instrument_with_scene();
     blueprint::Program program;
     program.id = "scene";
     program.panel = "world";
     program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::workspace};
     program.bind = {{"positions", "live:emb.act"}, {"values", "live:emb.val"}};
-    parsed.blueprint.programs.push_back(std::move(program));
-    ok(*f.s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
+    with_piece.programs.push_back(std::move(program));
+    ok(*f.s, "blueprint.set_text", {{"text", blueprint::to_toml(with_piece)}});
     ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
 
     PageTab tab;
