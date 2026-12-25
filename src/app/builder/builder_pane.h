@@ -407,11 +407,9 @@ private:
     BuilderGraphView* graph_view();
     BuilderGraph graph_edits() const;
     bool run_graph_plan(GraphEdit edit, const std::string& merge = {});
-    void draw_sources(const BlueprintRect& rect);
     void draw_piece_actions();
     bool run_piece_command(const char* name, nlohmann::json args);
     BuilderPieceDialog piece_dialog_;
-    void draw_primitives(const BlueprintRect& rect);
     void draw_properties(const BlueprintRect& rect, BlueprintRuntime& runtime);
     void draw_panel_properties(Rows& rows, const caliper_builder::blueprint::Panel& panel, BlueprintRuntime& runtime);
     void draw_source_properties(Rows& rows);
