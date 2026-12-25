@@ -99,11 +99,15 @@ import pytest
 async def test_bad():
     time.sleep(1)
     await asyncio.sleep(0.5)
+    queue.get(timeout=5)
+    queue.get(timeout=0)
 """
         path = "tests/commands/test_sample.py"
         cases = scan.count([(path, source)])
         self.assertEqual(cases["time"]["time.sleep"][path], 1)
         self.assertEqual(cases["time"]["asyncio.sleep"][path], 1)
+        self.assertEqual(cases["time"]["timeout=5"][path], 1)
+        self.assertNotIn("timeout=0", cases["time"])
         self.assertEqual(cases["retry"]["pytest.mark.flaky"][path], 1)
         self.assertEqual(cases["retry"]["reruns=2"][path], 1)
 
@@ -120,12 +124,19 @@ void f() {
         return s.ready();
     }, std::chrono::seconds(15));
     cv.wait_for(lock, caliper_test::scaled_wait(ms));
+    runner.wait_for(state_is("failed"), 60000);
+    result.wait_for(std::chrono::seconds(0));
+    result.wait_for(0ms);
+    clock.wait_for(1);
 }
 """
         found = list(scan.native_cases(source))
         self.assertIn(("time", "sleep_for"), found)
         self.assertEqual(found.count(("time", "scaled_wait")), 3)
-        self.assertIn(("time", "wait_until std::chrono::seconds(15)"), found)
+        self.assertEqual(
+            [form for _, form in found if form.startswith("wait_")],
+            ["wait_until std::chrono::seconds(15)", "wait_for 60000"],
+        )
 
     def test_playwright_config_requires_literal_zero(self):
         zero_cfg = "export const browserConfig = { timeout: 0, expect: { timeout: 0 }, retries: 0 };\n"

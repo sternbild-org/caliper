@@ -159,6 +159,11 @@ def number(node):
     return isinstance(node, ast.Constant) and type(node.value) in (int, float)
 
 
+def limit(node):
+    # Zero reads without a wait or turns a limit off.
+    return number(node) and node.value != 0
+
+
 def successful_exit(node):
     if isinstance(node, ast.Return):
         return node.value is None or (isinstance(node.value, ast.Constant) and node.value.value in (None, 0))
@@ -217,12 +222,12 @@ def python_cases(name, source):
             value = None
         if value in DRIVERS:
             yield "driver", value
-        if isinstance(node, ast.keyword) and node.arg and number(node.value):
+        if isinstance(node, ast.keyword) and node.arg and limit(node.value):
             if node.arg.endswith(("timeout", "timeout_s", "timeout_ms", "limit_s")):
                 yield "time", f"{node.arg}={node.value.value}"
-            if node.arg == "reruns" and node.value.value > 0:
+            if node.arg == "reruns":
                 yield "retry", f"reruns={node.value.value}"
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and number(node.right):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and limit(node.right):
             if isinstance(node.left, ast.Call) and ast.unparse(node.left.func).split(".")[-1] in (
                 "monotonic",
                 "perf_counter",
@@ -237,13 +242,13 @@ def python_cases(name, source):
             yield "time", method
         if method in {"wait", "join", "result", "acquire", "settimeout", "communicate", "wait_for", "alarm"}:
             index = 1 if method in {"acquire", "wait_for", "communicate"} else 0
-            if len(node.args) > index and number(node.args[index]):
+            if len(node.args) > index and limit(node.args[index]):
                 yield "time", f"{method}({node.args[index].value})"
         if method == "add_argument" and node.args and isinstance(node.args[0], ast.Constant):
             if not str(node.args[0].value).endswith(("-limit-s", "-timeout", "-timeout-s")):
                 continue
             for arg in node.keywords:
-                if arg.arg == "default" and number(arg.value):
+                if arg.arg == "default" and limit(arg.value):
                     yield "time", f"{node.args[0].value}={arg.value.value}"
 
 
@@ -257,7 +262,9 @@ BARE_SKIP = re.compile(
 
 # Match durations in waits, not timestamps in the data of a test.
 SLEEP = re.compile(r"\b(sleep_for|sleep_until|sleep|usleep|nanosleep|Sleep)\s*\(")
-DURATION = r"(?:(?:std::)?chrono::)?(?:(?:nano|micro|milli)?seconds|minutes|hours)\s*[{(]\s*[\d.']+\s*[})]|[\d.']+(?:ns|us|ms|s|min|h)\b"
+# A duration of zero waits for nothing. It reads whether a result is there, and it is no limit.
+VALUE = r"[\d.']*[1-9][\d.']*"
+DURATION = rf"(?:(?:std::)?chrono::)?(?:(?:nano|micro|milli)?seconds|minutes|hours)\s*[{{(]\s*{VALUE}\s*[}})]|\b{VALUE}(?:ns|us|ms|s|min|h)\b"
 DURATION_RE = re.compile(DURATION)
 WAIT_CALL = re.compile(r"\b(wait_for|wait_until|try_\w+_for)\s*\(")
 DEADLINE = re.compile(r"\bnow\s*\(\s*\)\s*\+\s*(" + DURATION + r")")
@@ -467,6 +474,11 @@ def native_cases(source):
             continue
         call = match.group(1)
         args = split_top_level(code[match.end() : close_paren], ",")
+        # A second argument that is a plain number is a limit in milliseconds. One number alone can
+        # be a count of events or a time, thus it is no case.
+        for arg in args[1:]:
+            if re.fullmatch(r"\s*[1-9]\d*\s*", arg):
+                yield "time", f"{call} {arg.strip()}"
         for arg in args:
             duration = DURATION_RE.search(arg)
             if duration:
