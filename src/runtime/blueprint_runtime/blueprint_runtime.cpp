@@ -6,6 +6,7 @@
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
 #include "runtime/blueprint_runtime/asked_values.h"
+#include "runtime/blueprint_runtime/page_pen.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #endif
@@ -2927,6 +2928,7 @@ struct BlueprintRuntime::UiPanelStates {
     stroke::History::Submit submit_evaluation;
     bool checked_stroke = false;
     std::string stroke_attachment;
+    std::shared_ptr<const caliper_builder::StrokeInputs> stroke_inputs;
 #endif
     std::vector<ForeignPieceApproval> pending_foreign_approvals;
     using CommandRefusal = std::pair<std::string, caliper_builder::Error>;
@@ -4187,6 +4189,10 @@ void BlueprintRuntime::set_evaluations(std::shared_ptr<const caliper_builder::Ev
     ui_states_->submit_evaluation = std::move(submit);
 }
 
+void BlueprintRuntime::set_stroke_inputs(std::shared_ptr<const caliper_builder::StrokeInputs> inputs) {
+    ui_states_->stroke_inputs = std::move(inputs);
+}
+
 stroke::Controller* BlueprintRuntime::stroke_controller() {
     return ui_states_->stroke ? &*ui_states_->stroke : nullptr;
 }
@@ -4735,6 +4741,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         if (pen && pen->bindings.programs.count(panel_id) && pen->bindings.programs.at(panel_id) == prog.id)
             pen->prepare(input, false, values_);
 #endif
+        if (page_pen_ && page_pen_->on(panel_id)) page_pen_->prepare(input);
         return input;
     };
     // Piece output describes the input frame. The next drain applies its edits in order.
@@ -4976,10 +4983,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             }
         }
         // A scan can request evaluation before it publishes its completed frame.
-        if (!input.viewer_only && out.error.ok()) {
+        if (out.error.ok()) {
             for (const auto& cmd : out.commands) {
+                if (cmd.name == PagePen::kCommand) {
+                    if (page_pen_ && page_pen_->on(panel_id))
+                        for (auto& args : page_pen_->intake(cmd.args)) submit(panel_id, "stroke.input", std::move(args));
+                    continue;
+                }
 #if CALIPER_WITH_BUILDER
-                if (cmd.name == "stroke.edit") continue;
                 if (cmd.name == "run.eval" && pen && pen->bindings.combined && pen->bindings.programs.count(panel_id))
                     continue;
 #endif
@@ -5558,6 +5569,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     if (ui_states_->stroke) {
         pen = &*ui_states_->stroke;
         pen->bind(ui_states_->evaluations, instruments.asked_cursor);
+        pen->take_input(ui_states_->stroke_inputs);
         const auto stopped = [&](const auto& id) {
             const auto* host = ui_panel_host(id);
             return host && host->stopped();

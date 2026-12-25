@@ -252,6 +252,7 @@ struct BlueprintPage::Impl {
     std::shared_ptr<const cb::PageBlueprint> document;
     std::shared_ptr<const cb::FrameSnapshot> frame;
     bool drew_draft = false;                // the last frame drew the Builder's draft and not the displayed instrument
+    std::string pad_instrument;             // the displayed instrument of the last frame, empty for a draft and a file
 
     std::string title;
     std::string instrument_id;
@@ -1069,6 +1070,8 @@ struct BlueprintPage::Impl {
                         change.apply(ses->history());
                     });
                 });
+            runtime->set_stroke_inputs(snapshot && !draft_page ? snapshot->stroke_inputs : nullptr);
+            pad_instrument = snapshot && !draft_page && snapshot->blueprint ? snapshot->blueprint->instrument : std::string();
             // The page routes ⌘K and Escape (blueprint_key_action); the surface
             // takes Enter on its card and polls its agent.
             const bool recovering = restore_loading && !building();
@@ -1728,6 +1731,14 @@ std::string BlueprintPage::scene_panel_at(float x, float y) const { return impl_
 
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return impl_->runtime.get(); }
 
+std::optional<cb::PageInk> BlueprintPage::page_ink() const {
+    const auto* pen = draws_panels() && impl_->runtime ? std::as_const(*impl_->runtime).stroke_controller() : nullptr;
+    if (!pen || !pen->bindings.pages || impl_->pad_instrument.empty()) return std::nullopt;
+    auto ink = pen->page_ink();
+    ink.instrument = impl_->pad_instrument;
+    return ink;
+}
+
 bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
 
 std::string BlueprintPage::source_frame_json() const {
@@ -2013,6 +2024,7 @@ bool BlueprintPage::scene_ready(const std::string&) { return false; }
 bool BlueprintPage::scene_probe(const std::string&, ScenePanelProbe*) { return false; }
 std::string BlueprintPage::scene_panel_at(float, float) const { return {}; }
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return nullptr; }
+std::optional<caliper_builder::PageInk> BlueprintPage::page_ink() const { return std::nullopt; }
 std::string BlueprintPage::source_frame_json() const { return "{}"; }
 bool BlueprintPage::item_rect(const std::string&, float*) const { return false; }
 bool BlueprintPage::layout_settled(const SavePrompt*) const { return false; }

@@ -277,6 +277,58 @@ async function readTab(page, id, verify) {
   return facts;
 }
 
+// Draws a 7 on the pad of Stroke Evidence with the mouse. The result has the evaluation of the complete ink that the page got.
+async function drawOnPad(page, verify, captures) {
+  const sent = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/v0/commands/stroke.input')) sent.push(request.postDataJSON());
+  });
+  // The app window paints the ink and evaluates it. Its ink is complete when it has each point of the closed stroke and
+  // no evaluation runs. The evaluation of the last frame part then belongs to this ink.
+  const complete = new Promise((resolve) => {
+    let ink = null;
+    let evaluations = new Set();
+    page.on('response', async (response) => {
+      if (!response.url().endsWith('/v0/commands/page.snapshot')) return;
+      const { result } = await response.json().catch(() => ({}));
+      if (result?.frame)
+        evaluations = new Set([...JSON.stringify(result.frame).matchAll(/"evaluation_id":"([0-9a-f]+)"/g)].map(([, id]) => id));
+      ink = result?.ink ?? ink;
+      const points = sent.flatMap((input) => input.points ?? []).length;
+      const taken = ink?.taken[sent[0]?.window];
+      if (sent.at(-1)?.action === 'release' && taken && !taken.open && taken.points === points && !ink.updating && evaluations.size === 1)
+        resolve({ evaluation: [...evaluations][0], points });
+    });
+  });
+  const shown = await verify(page.waitForFunction(() => {
+    const s = window.caliperBlueprint.debugState().page;
+    const clear = s.uiPieces?.draw_pad?.widgets.find((widget) => widget.label === 'Clear');
+    return !s.covered && s.uiPieces.draw_pad.published && clear && { panel: s.panels.draw_pad.contentRect, clear: clear.rect };
+  }, null, { timeout: 0 }));
+  const { panel, clear } = await shown.jsonValue();
+  const canvas = await page.locator('#canvas').boundingBox();
+  // The pad is between the prediction and the buttons, in the middle of the panel.
+  const [x, y] = [canvas.x + panel.x + panel.w / 2, canvas.y + (panel.y + 46 + clear[1]) / 2];
+  const size = Math.min(panel.w, clear[1] - panel.y - 46);
+  const at = (cx, cy) => [x + cx * size, y + cy * size];
+  await page.mouse.move(...at(-0.2, -0.25));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.2, -0.25), { steps: 6 });
+  await page.mouse.move(...at(-0.05, 0.3), { steps: 10 });
+  const early = sent.find((input) => input.action !== 'ink');
+  if (early) throw new Error(`The page ended the stroke with ${early.action} while the button was down`);
+  await page.mouse.up();
+  const result = await verify(complete);
+  const frames = await page.evaluate(() => window.caliperBlueprint.debugState().page.uiPieces.draw_pad.frames);
+  await page.mouse.move(...at(0, -0.6));   // off the pad: the picture has no ring of the brush, and the pad draws again
+  await verify(page.waitForFunction((from) => {
+    const s = window.caliperBlueprint.debugState();
+    return s.status === 'connected' && !s.page.covered && s.page.uiPieces.draw_pad.frames > from;
+  }, frames, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-pen.png'), timeout: 0 });
+  return { ...result, actions: sent.map((input) => input.action) };
+}
+
 function watchSession(page) {
   const exchangeStatus = [];
   const otherCommands = new Set();
@@ -696,19 +748,27 @@ function waitForStoppedPage(page) {
 async function readOnlyPad(page, instrument, captures, writes, verify) {
   if (instrument !== 'stroke_evidence') throw new Error('The read-only link did not name Stroke Evidence');
   const readPad = ({ before, confirm }) => {
+    // The rule of displayed_ui_step (blueprint_runtime.cpp): the draw shows a new picture or the last complete one again.
+    // A script over a guard limit also keeps its last picture, and its error has a code.
+    const showsPicture = (piece) => piece?.code === '' && (piece.published || piece.keptLastGoodFrame);
     const read = (canvas, s) => {
       const drawing = document.querySelector('#drawing');
       const area = s?.page.panels?.draw_pad?.contentRect;
       if (s?.page.instrument !== 'stroke_evidence' || !s.displayed || s.status !== 'connected' ||
           s.answer !== 'ok' || s.disconnected || s.replacing || s.page.covered || drawing?.inert !== false ||
-          drawing.classList.contains('quiet') || !s.page.uiPieces?.draw_pad?.published || !area?.w || !area.h) return;
+          drawing.classList.contains('quiet') || !area?.w || !area.h) return;
+      if (!showsPicture(s.page.uiPieces?.draw_pad)) return;
       const { workspaceGeneration, run } = s.page;
       if (before && (workspaceGeneration !== before.workspaceGeneration || run !== before.run)) {
         throw new Error('The read-only display changed runs or workspaces during the click');
       }
       const { act_mode: mode } = s.page.states;
       if (before && mode !== 'signed') return;
-      const choice = s.page.uiPieces.conv_layers?.widgets.find((widget) => widget.kind === 'segmented' && widget.label === '##act');
+      // Each panel comes when its own draw is complete, and the maps of a drawn digit need more time than the pad. A draw of
+      // the last picture lists no control of the piece, thus the choice needs a new picture.
+      const maps = s.page.uiPieces.conv_layers;
+      if (!before && !maps?.published) return;
+      const choice = maps?.widgets.find((widget) => widget.kind === 'segmented' && widget.label === '##act');
       const bounds = canvas.getBoundingClientRect();
       const region = { x: bounds.x + area.x, y: bounds.y + area.y, w: area.w, h: area.h };
       return { mode, choice: choice?.rect, run, workspaceGeneration, region };
@@ -805,13 +865,19 @@ async function main() {
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
       emit(await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures));
-      // Each message names an instrument and the window whose tab opens it. The other window follows.
+      // Each message names an instrument and the window whose tab opens it, and the other window follows. One message asks
+      // for a stroke on the pad.
       for (let next = (await verify(messages.next())).value; next !== 'end'; next = (await verify(messages.next())).value) {
-        const { id, by } = JSON.parse(next);
+        const { id, by, draw } = JSON.parse(next);
+        if (draw) {
+          result = await drawOnPad(page, verify, captures);
+          emit(result);
+          continue;
+        }
         if (by === 'page') await pressTab(page, id);
         result = await readTab(page, id, verify);
         // The scripts of the pieces can write a state.
-        result.session = await verify(verifySession(id, true, ['app.open_tab', 'state.set']));
+        result.session = await verify(verifySession(id, true, ['app.open_tab', 'state.set', 'stroke.input']));
         await page.screenshot({ path: path.join(captures, `browser-tab-${id}.png`), timeout: 0 });
         emit(result);
       }

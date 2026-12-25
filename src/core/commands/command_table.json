@@ -25192,6 +25192,11 @@
             "maxLength": 64,
             "type": "string"
           },
+          "known_ink": {
+            "description": "The version of the ink that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the ink has another version. A viewer gets no ink, and this argument changes nothing for it.",
+            "maxLength": 64,
+            "type": "string"
+          },
           "known_tabs": {
             "description": "The version of the project that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the project has another version. A viewer gets no project, and this argument changes nothing for it.",
             "maxLength": 64,
@@ -25356,6 +25361,103 @@
             "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open.",
             "type": "string"
           },
+          "ink": {
+            "additionalProperties": false,
+            "description": "The ink on the pad of Stroke Evidence, present when known_ink differs.",
+            "properties": {
+              "connected": {
+                "description": "Whether a model is connected that can evaluate the ink.",
+                "type": "boolean"
+              },
+              "missing": {
+                "description": "Whether the step of the cursor has no result.",
+                "type": "boolean"
+              },
+              "panel": {
+                "description": "The panel of the pad.",
+                "type": "string"
+              },
+              "pixels": {
+                "additionalProperties": false,
+                "description": "The cells of the pad. A cell is 0 without ink and 1 with full ink.",
+                "properties": {
+                  "base64": {
+                    "description": "The little-endian bytes of the cells.",
+                    "type": "string"
+                  },
+                  "dtype": {
+                    "description": "The type of a cell.",
+                    "enum": [
+                      "f32"
+                    ],
+                    "type": "string"
+                  },
+                  "shape": {
+                    "description": "The rows and the columns: 28 and 28.",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "base64"
+                ],
+                "type": "object"
+              },
+              "taken": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "gesture": {
+                      "description": "The newest gesture. Each earlier one is complete.",
+                      "type": "integer"
+                    },
+                    "open": {
+                      "description": "Whether the gesture can get more points.",
+                      "type": "boolean"
+                    },
+                    "points": {
+                      "description": "The points of that gesture in the ink.",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "gesture",
+                    "points",
+                    "open"
+                  ],
+                  "type": "object"
+                },
+                "description": "For each page that sent stroke.input, by its window ID, the part of its input that the ink has.",
+                "type": "object"
+              },
+              "updating": {
+                "description": "Whether the shown result waits for a newer one.",
+                "type": "boolean"
+              },
+              "writable": {
+                "description": "Whether the pad takes ink now.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "panel",
+              "pixels",
+              "writable",
+              "updating",
+              "missing",
+              "connected",
+              "taken"
+            ],
+            "type": "object"
+          },
+          "ink_version": {
+            "description": "The version of the ink: 16 hex digits. It is absent for a viewer, and while the app window does not show the pad of Stroke Evidence of this instrument.",
+            "type": "string"
+          },
           "instrument": {
             "description": "The open instrument's id; empty for an unsaved blueprint.",
             "type": "string"
@@ -25496,7 +25598,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. In a window of the person, known_tabs does the same for the project. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of the browser session that names itself with window. Such a page selects its instrument with instrument, and the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project."
+      "summary": "Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. In a window of the person, known_tabs does the same for the project, and known_ink for the ink on the pad of Stroke Evidence. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of the browser session that names itself with window. Such a page selects its instrument with instrument, and the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project."
     },
     {
       "agents": false,
@@ -25771,6 +25873,120 @@
         "type": "object"
       },
       "summary": "Answers the open question of the app about unsaved changes, as the buttons of the question do. The save field of page.snapshot gives the question. An answer to a question that ended changes nothing. Only the app window and its browser session have this command."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What the person did. A cancel removes the gesture. The last three are button presses.",
+            "enum": [
+              "ink",
+              "release",
+              "cancel",
+              "clear",
+              "center",
+              "stamp"
+            ],
+            "type": "string"
+          },
+          "digit": {
+            "description": "The digit of a stamp.",
+            "maximum": 9,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "erase": {
+            "description": "Whether the points of ink erase.",
+            "type": "boolean"
+          },
+          "gesture": {
+            "description": "The number of the gesture or of the button press in this page. It grows, and input for a closed gesture changes nothing.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "panel": {
+            "description": "The panel of the pad.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "points": {
+            "description": "The next points of the gesture in cells, x and y, for ink.",
+            "items": {
+              "items": {
+                "maximum": 28,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "radius": {
+            "description": "The radius of the brush in cells, for ink.",
+            "minimum": 0,
+            "type": "number"
+          },
+          "window": {
+            "description": "The ID that the page gives itself. Each page has its own gestures.",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window",
+          "panel",
+          "gesture",
+          "action"
+        ],
+        "type": "object"
+      },
+      "brief": "Gives the pen input of a browser page to the pad of the app window.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "action": "ink",
+          "gesture": 2,
+          "panel": "draw_pad",
+          "points": [
+            [
+              13.25,
+              7.5
+            ],
+            [
+              13.4,
+              8.1
+            ]
+          ],
+          "radius": 1.95,
+          "window": "w1"
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "stroke.input",
+      "result": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Gives the next points of a pen gesture on the pad of Stroke Evidence, the end of the gesture, or a press of Clear, Center or a stamp. The pad of the app window paints the input in its next draw, in the order of the commands. The part ink of page.snapshot then says how much of the input the ink has."
     }
   ],
   "version": 0
