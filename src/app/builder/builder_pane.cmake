@@ -39,6 +39,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_gesture.cpp
     ${_pane_dir}/builder_items.cpp
     ${_pane_dir}/builder_selection.cpp
+    ${_pane_dir}/builder_piece_dialog.cpp
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
     ${_pane_dir}/builder_graph.cpp
@@ -94,6 +95,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_items.cpp
         ${_pane_dir}/tests/test_builder_selection.cpp
         ${_pane_dir}/tests/test_builder_pane_pieces.cpp
+        ${_pane_dir}/tests/test_builder_piece_dialog.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)

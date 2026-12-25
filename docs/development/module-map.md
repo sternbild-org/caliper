@@ -91,6 +91,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_pane_pieces.cpp` submits piece commands and reports a source or a workspace change to the dialog.
 
+`builder_piece_dialog.cpp` keeps the pin, fork name, manifest and source files for the active piece action.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
