@@ -1340,14 +1340,15 @@ source = "src/app/builder/builder_pane.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kBuilderNoSource\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kBuilderNoSource\b' },
 ]
 
 [entries."builder.no_target"]
 summary = "A drag-and-drop gesture in the builder pane ends without a valid drop target."
-source = "src/app/builder/builder_pane.cpp"
+source = "src/app/builder/builder_drop.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kBuilderNoTarget\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kBuilderNoTarget\b' },
 ]
 
 [entries."builder.nothing"]
@@ -1356,6 +1357,7 @@ source = "src/app/builder/builder_pane.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kBuilderNothing\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kBuilderNothing\b' },
 ]
 
 # --- bundle.* ---
@@ -2605,6 +2607,7 @@ status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
     { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
 ]
 
 [entries."layout.locked"]
@@ -2622,7 +2625,7 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutSamePanel\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLayoutSamePanel\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kLayoutSamePanel\b' },
 ]
 
 # --- loader.* ---
@@ -3231,7 +3234,7 @@ source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
     { file = "sdk/python/caliper/_programs_pieces.py", pattern = '\bPIECE_BAD_BINDING\b' },
 ]
@@ -3692,7 +3695,7 @@ source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
     { file = "src/compute/programs/sandbox.h", pattern = '\bcaliper_codes::kProgramBadTarget\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kProgramBadTarget\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kProgramBadTarget\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '\bPROGRAM_BAD_TARGET\b' },
 ]
 

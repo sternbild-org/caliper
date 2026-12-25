@@ -217,7 +217,7 @@ Codes under `builder.*` originate from `src/app/builder/builder_pane.cpp`.
 | `builder.busy` | `src/app/builder/builder_pane.cpp` | The builder pane refuses an action while an asynchronous loader job remains active. |
 | `builder.draft` | `src/app/builder/builder_pane.cpp` | The builder pane blocks a gesture because the text editor holds unvalidated draft edits. |
 | `builder.no_source` | `src/app/builder/builder_pane.cpp` | A builder pane action requires a selected source, but no source is active. |
-| `builder.no_target` | `src/app/builder/builder_pane.cpp` | A drag-and-drop gesture in the builder pane ends without a valid drop target. |
+| `builder.no_target` | `src/app/builder/builder_drop.cpp` | A drag-and-drop gesture in the builder pane ends without a valid drop target. |
 | `builder.nothing` | `src/app/builder/builder_pane.cpp` | A builder pane gesture or inspector edit produces no blueprint changes. |
 
 ### Widget Context Bundles

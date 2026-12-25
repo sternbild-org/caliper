@@ -103,6 +103,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_transforms.cpp` computes intermediate shapes, edits transform steps and records the range when a slice index needs a clamp.
 
+`builder_drop.cpp` plans additions and drops. It keeps primitive choices until the selection changes and target previews until the text changes.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
