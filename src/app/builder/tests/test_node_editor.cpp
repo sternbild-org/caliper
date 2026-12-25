@@ -4,6 +4,7 @@
 // x.node_editor saved coordinate overrides, and headless ImGui rendering with
 // item_rect() registration and node-click focus sync.
 #include "runtime/interface_engine/luau_checks.h"
+#include "app/builder/builder_items.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/builder_port.h"
 #include "app/builder/session_builder_port.h"

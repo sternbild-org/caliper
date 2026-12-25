@@ -85,6 +85,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_gesture.cpp` assigns one undo group to each gesture and a merge key to each value within the gesture.
 
+`builder_items.cpp` records the item rectangles for the page bar, pane and graph. Each draw pass clears its own items.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
