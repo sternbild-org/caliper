@@ -19,12 +19,15 @@ runs:
     # GitHub merge_group runs on a temporary ref. A pull request must never supply shared files.
     - id: pack
       if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+      continue-on-error: true  # As in Sanitizers, a missing artifact must not fail the checks.
       shell: bash
       env:
         CACHE_PATHS: ${{ inputs.path }}
       run: python3 tools/queue_cache.py pack
     # GitHub upload-artifact requires distinct names for jobs, shards and attempts in the same run.
-    - if: ${{ !cancelled() && github.event_name == 'merge_group' && steps.pack.outcome == 'success' }}
+    - id: upload
+      if: ${{ !cancelled() && github.event_name == 'merge_group' && steps.pack.outcome == 'success' }}
+      continue-on-error: true  # In Sanitizers run 50714332830 the upload failed after both suites passed.
       uses: actions/upload-artifact@v7  # Match the cross-run views handoff in web.yml.
       with:
         name: queue-cache-${{ runner.os }}-${{ runner.arch }}_${{ github.run_attempt }}_${{ github.job }}-${{ env.SHARD }}_${{ inputs.key }}
@@ -32,6 +35,17 @@ runs:
         retention-days: 1  # The next push consumes the handoff, as in web.yml. GitHub permits one day at minimum.
         if-no-files-found: error  # As in web.yml, the consumer needs a complete artifact.
     # A job can supply several archives. Release each staged copy before the next save.
-    - if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+    - id: cleanup
+      if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+      continue-on-error: true  # As in Sanitizers, the optional copy cannot decide the job result.
       shell: bash
       run: rm -rf "$RUNNER_TEMP/queue-cache"
+    # Sanitizers reads outcome before continue-on-error. Report all failures for this key together.
+    - name: Warn about a failed cache handoff
+      if: >-
+        ${{ !cancelled() && (steps.pack.outcome == 'failure' || steps.upload.outcome == 'failure' ||
+            steps.cleanup.outcome == 'failure') }}
+      shell: bash
+      env:
+        CACHE_KEY: ${{ inputs.key }}
+      run: echo "::warning title=Queue cache::Cache handoff failed for $CACHE_KEY. See the job log."
