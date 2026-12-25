@@ -666,7 +666,10 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
         const long pid = caliper::platform::process_id();
         hub_text = caliper_net::hub_file_text(hub.port(), hub.token(), pid);
         if (!caliper_net::write_hub_file(ctx.hub_file, hub_text, &why)) {
-            err << "caliper: " << why << "; producers must be given the hub's address\n";
+            // Without a token file, the full token is then in no place that a producer can read.
+            if (watch.empty()) err << "caliper: " << why << "; producers must be given the hub's address\n";
+            else err << "caliper: " << why << ". No producer can connect without the hub file. "
+                        "Start the hub with --token-file <file>.\n";
             hub_text.clear();
         }
     }
@@ -679,8 +682,11 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
     if (!hub_text.empty()) out << " (address and token in " << ctx.hub_file << ")";
     out << "\n";
     if (!cl.assets_dir.empty()) out << "serving the viewer page from " << cl.assets_dir << "\n";
-    out << (cl.allow_control ? "controls are forwarded to the scripts (--allow-control)\n"
-                             : "controls are not forwarded; start with --allow-control to allow them\n");
+    // The line names the place of the full token, because only a viewer with that token can control.
+    if (!cl.allow_control) out << "controls are not forwarded; start with --allow-control to allow them\n";
+    else if (!hub_text.empty()) out << "controls from the link in " << ctx.hub_file << " are forwarded to the scripts (--allow-control)\n";
+    else if (watch.empty()) out << "controls from a link with the token in " << cl.token_file << " are forwarded to the scripts (--allow-control)\n";
+    else out << "controls are not forwarded, because no hub file holds the link that can control\n";
     out << "stop with Ctrl-C" << std::endl;
 
     hub.run();

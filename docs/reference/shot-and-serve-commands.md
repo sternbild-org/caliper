@@ -94,6 +94,12 @@ Other tools can read this output. Thus the token in the viewer link is not the s
 | Watch token | The printed viewer link | A viewer receives the views and can select. It gets `forbidden` for each control, also with `--allow-control`. The hub refuses a producer. |
 | Session token | The hub file, or the file of `--token-file` | A producer can stream. A viewer can also control the scripts when the hub started with `--allow-control`. |
 
+With `--allow-control`, the third line names the file of the link that can control:
+
+```text
+controls from the link in <hub file> are forwarded to the scripts (--allow-control)
+```
+
 To control a script through the hub, open the link `url` of the hub file, or send it to `caliper --url -` ([Stream Attachment](../python/stream-links.md#stream-attachment)). For a producer on another computer, copy the session token from the hub file or the token file over a private path, such as `ssh`. Do not print it into a log.
 
 With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
@@ -102,7 +108,7 @@ With `--token-file`, no token goes to standard output. The `viewers` line then g
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 ```
 
-The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
+The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. Without `--token-file`, no producer can then connect and no viewer can control a script, because no file has the session token. Start the hub again with `--token-file`. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
 | Key | Value |
 |---|---|

@@ -70,6 +70,44 @@ TEST_CASE("cli: a signal that answers the ready line of serve stops it and remov
     }
 }
 
+TEST_CASE("cli: with --allow-control, serve names the file of the link that can control, or says that there is none") {
+    TempDir t("serve-control-line");
+    const std::string token_file = t.str("token");
+    std::ofstream(token_file) << "cli_serve_token-0123456789abcdef\n";
+    fs::permissions(token_file, fs::perms::owner_read | fs::perms::owner_write);
+    const std::string written = t.str("hub.json");
+    const std::string unwritten = token_file + "/hub.json";   // no folder has this name
+    struct Case {
+        std::string hub_file;
+        bool own_token;
+        std::string controls;
+        std::string warning;   // the end of the error line, after the reason of the failed write
+    };
+    const Case cases[] = {
+        {written, false, "controls from the link in " + written + " are forwarded to the scripts (--allow-control)\n", ""},
+        {written, true, "controls from the link in " + written + " are forwarded to the scripts (--allow-control)\n", ""},
+        {unwritten, true, "controls from a link with the token in " + token_file + " are forwarded to the scripts (--allow-control)\n",
+         "; producers must be given the hub's address\n"},
+        {unwritten, false, "controls are not forwarded, because no hub file holds the link that can control\n",
+         ". No producer can connect without the hub file. Start the hub with --token-file <file>.\n"},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.controls);
+        std::vector<const char*> args = {"serve", "--port", "0", "--allow-control"};
+        if (c.own_token) args.insert(args.end(), {"--token-file", token_file.c_str()});
+        CliContext ctx;
+        ctx.hub_file = c.hub_file;
+        SignalAtLine text("stop with Ctrl-C", SIGTERM);
+        std::ostream out(&text);
+        std::ostringstream err;
+        CHECK(run_serve(parse(args), ctx, out, err) == 0);
+        // A failure message never holds the output, which has a token.
+        CHECK(text.str().find("\n" + c.controls + "stop with Ctrl-C\n") != std::string::npos);
+        CHECK(err.str().empty() == c.warning.empty());
+        CHECK(err.str().find(c.warning) != std::string::npos);
+    }
+}
+
 namespace {
 
 // A client that says HELLO and collects what the hub sends.
