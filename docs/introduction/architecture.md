@@ -42,7 +42,7 @@ The `caliper` target depends on no instrument. A build with tests or `CALIPER_BU
 
 ## Frame Loop
 
-Caliper App owns the GLFW window, rendering backend, ImGui, ImPlot, and ImPlot3D contexts, and frame clock. In each frame, the app starts the ImGui frame, runs the active instrument with GPU results from background jobs, and swaps buffers. Instruments written in C++ never create windows and never call graphics backends directly. Metal on macOS and Vulkan on Windows serve as native backends with no fallback renderer. When neither backend starts, the app refuses with the renderer name and failure cause ([No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer)).
+Caliper App owns the GLFW window, rendering backend, ImGui, ImPlot, and ImPlot3D contexts, and frame clock. In each frame, the app starts the ImGui frame, runs the active instrument with GPU results from background jobs, and swaps buffers. Instruments written in C++ never create windows and never call graphics backends directly. Metal on macOS and Vulkan on Windows and Linux builds with `CALIPER_WITH_VULKAN` serve as native backends with no fallback renderer. When neither backend starts, the app refuses with the renderer name and failure cause ([No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer)).
 
 The frame thread performs no I/O, as [Threads and Data Flow](../development/system-architecture.md#threads-and-data-flow) states. The cost of I/O changes with the machine and grows with session age. Thus a call that runs fast on one machine freezes the window on another.
 
@@ -62,7 +62,7 @@ Four rules hold across Caliper App, Caliper SDK, and every instrument.
 
 ### Instrument ABI
 
-Instruments written in C++ call Caliper through Instrument ABI. They invoke plain C functions with optional [C++ Sugar](../instruments/cpp-sugar.md) and pass no C++ types across the boundary. On macOS, Caliper App loads each library in a separate instrument host. `caliper shot`, Windows, and embed hosts keep in-process loading. The contract stays stable across compilers and standard libraries. The Mac process boundary keeps a native instrument crash from stopping the app. [Trust Model](../instruments/trust-model.md) describes the fault rules. Users who want custom visuals without native binaries author instruments as TOML blueprints and WGSL [Pieces](../agents/pieces.md).
+Instruments written in C++ call Caliper through Instrument ABI. They invoke plain C functions with optional [C++ Sugar](../instruments/cpp-sugar.md) and pass no C++ types across the boundary. On macOS and Linux builds with `CALIPER_WITH_VULKAN`, Caliper App loads each library in a separate instrument host. `caliper shot`, Windows, and embed hosts keep in-process loading. The contract stays stable across compilers and standard libraries. That process boundary isolates a native instrument crash from Caliper App. [Trust Model](../instruments/trust-model.md) describes the fault rules. Users who want custom visuals without native binaries author instruments as TOML blueprints and WGSL [Pieces](../agents/pieces.md).
 
 ### No ML Framework in Caliper App
 
