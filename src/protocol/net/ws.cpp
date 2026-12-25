@@ -152,6 +152,121 @@ bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err) {
     return true;
 }
 
+class WsReader {
+public:
+    WsReader(bool server, const Options& options) : server_(server), opt_(options) {}
+
+    // A zero opcode and no error mean that the next read continues this frame or message.
+    struct Result {
+        uint8_t op = 0;
+        Bytes payload;
+        uint16_t error = 0;
+        std::string reason;
+    };
+
+    Result read(const uint8_t*& p, size_t& n, bool open) {
+        if (!in_payload_) {
+            const size_t want = hdr_need_ - hdr_have_;
+            const size_t take = std::min(want, n);
+            std::memcpy(hdr_ + hdr_have_, p, take);
+            hdr_have_ += take;
+            p += take;
+            n -= take;
+            if (hdr_have_ < hdr_need_) return {};
+            return parse_header(open);
+        }
+        const size_t take = (size_t)std::min<uint64_t>(payload_left_, n);
+        Bytes& dst = cur_op_ >= 0x8 ? ctrl_ : msg_;
+        const size_t at = dst.size();
+        dst.insert(dst.end(), p, p + take);
+        if (masked_) ws_frame::apply_mask(dst.data() + at, take, mask_, mask_pos_);
+        mask_pos_ += take;
+        payload_left_ -= take;
+        p += take;
+        n -= take;
+        if (payload_left_ == 0) return end_frame(open);
+        return {};
+    }
+
+private:
+    Result parse_header(bool open) {
+        const size_t need = ws_frame::header_size(hdr_);
+        if (hdr_need_ < need) {
+            hdr_need_ = need;
+            return {};
+        }
+        const auto header = ws_frame::decode_header(hdr_);
+        const auto [fin, op, masked, len, pos] = header;
+        hdr_have_ = 0;
+        hdr_need_ = 2;
+        if (const auto error = ws_frame::header_error(hdr_, header, server_); !error.empty()) {
+            return {0, {}, kCloseProtocolError, error};
+        }
+        const bool control = op >= 0x8;
+        if (!control && op == 0) {
+            if (msg_op_ == 0) { return {0, {}, kCloseProtocolError, "a continuation without a message"}; }
+        } else if (!control) {
+            if (msg_op_ != 0) { return {0, {}, kCloseProtocolError, "a new message inside a fragmented one"}; }
+        }
+        if (!control) {
+            if (len > opt_.max_message_bytes || msg_.size() + len > opt_.max_message_bytes) {
+                return {0, {}, kCloseTooBig, "message larger than " + std::to_string(opt_.max_message_bytes) + " bytes"};
+            }
+            if (op != 0) {
+                msg_op_ = op;
+                msg_.clear();
+                if (fin) msg_.reserve((size_t)len);
+            }
+        } else {
+            ctrl_.clear();
+        }
+        masked_ = masked;
+        if (masked) std::memcpy(mask_, hdr_ + pos, 4);
+        mask_pos_ = 0;
+        cur_op_ = op;
+        cur_fin_ = fin;
+        payload_left_ = len;
+        in_payload_ = true;
+        if (len == 0) return end_frame(open);
+        return {};
+    }
+
+    Result end_frame(bool open) {
+        in_payload_ = false;
+        Result result;
+        if (cur_op_ >= 0x8) {
+            result.op = cur_op_;
+            result.payload.swap(ctrl_);
+            return result;
+        }
+        if (!cur_fin_) return {};
+        const uint8_t mop = msg_op_;
+        msg_op_ = 0;
+        if (!open) {
+            msg_.clear();
+            return {};
+        }
+        result.op = mop;
+        result.payload.swap(msg_);
+        return result;
+    }
+
+    bool server_;
+    const Options& opt_;
+    uint8_t hdr_[14] = {};
+    size_t hdr_have_ = 0, hdr_need_ = 2;
+    bool in_payload_ = false;
+    uint64_t payload_left_ = 0;
+    bool masked_ = false;
+    uint8_t mask_[4] = {};
+    size_t mask_pos_ = 0;
+    uint8_t cur_op_ = 0;
+    bool cur_fin_ = false;
+    uint8_t msg_op_ = 0;   // opcode of the message being reassembled, 0 = none
+    Bytes msg_;
+    Bytes ctrl_;
+};
+
 // ---- one connection ---------------------------------------------------------------
 
 class Conn {
@@ -171,8 +286,8 @@ public:
     };
 
     Conn(ConnId id, sock_t fd, Role role, const Options& opt)
-        : id_(id), fd_(fd), role_(role), opt_(opt), output_(role == Role::Client, opt),
-          peer_close_timeout_ms_(opt.close_timeout_ms) {
+        : id_(id), fd_(fd), role_(role), opt_(opt), reader_(role == Role::Server, opt),
+          output_(role == Role::Client, opt), peer_close_timeout_ms_(opt.close_timeout_ms) {
         last_input_ms_ = monotonic_ms();
     }
     ~Conn() { drop_socket(); }
@@ -610,98 +725,22 @@ private:
     // message (or control) buffer, unmasked on the way.
     void feed(const uint8_t* p, size_t n, std::vector<Event>& ev) {
         while (n > 0 && (phase_ == Phase::Open || phase_ == Phase::Closing)) {
-            if (!in_payload_) {
-                const size_t want = hdr_need_ - hdr_have_;
-                const size_t take = std::min(want, n);
-                std::memcpy(hdr_ + hdr_have_, p, take);
-                hdr_have_ += take;
-                p += take;
-                n -= take;
-                if (hdr_have_ < hdr_need_) continue;
-                if (!parse_header(ev)) return;
-                continue;
+            auto result = reader_.read(p, n, phase_ == Phase::Open);
+            if (result.error) {
+                fail(result.error, result.reason, ev);
+                return;
             }
-            const size_t take = (size_t)std::min<uint64_t>(payload_left_, n);
-            Bytes& dst = cur_op_ >= 0x8 ? ctrl_ : msg_;
-            const size_t at = dst.size();
-            dst.insert(dst.end(), p, p + take);
-            if (masked_) ws_frame::apply_mask(dst.data() + at, take, mask_, mask_pos_);
-            mask_pos_ += take;
-            payload_left_ -= take;
-            p += take;
-            n -= take;
-            if (payload_left_ == 0) end_frame(ev);
-        }
-    }
-
-    // Parses the header bytes gathered so far. Asks for more (hdr_need_) while
-    // the extended length or the key are missing. False when the connection failed.
-    bool parse_header(std::vector<Event>& ev) {
-        const size_t need = ws_frame::header_size(hdr_);
-        if (hdr_need_ < need) {
-            hdr_need_ = need;
-            return true;
-        }
-        const auto header = ws_frame::decode_header(hdr_);
-        const auto [fin, op, masked, len, pos] = header;
-        hdr_have_ = 0;
-        hdr_need_ = 2;
-        if (const auto error = ws_frame::header_error(hdr_, header, role_ == Role::Server); !error.empty()) {
-            fail(kCloseProtocolError, error, ev);
-            return false;
-        }
-        const bool control = op >= 0x8;
-        if (!control && op == 0) {
-            if (msg_op_ == 0) { fail(kCloseProtocolError, "a continuation without a message", ev); return false; }
-        } else if (!control) {
-            if (msg_op_ != 0) { fail(kCloseProtocolError, "a new message inside a fragmented one", ev); return false; }
-        }
-        if (!control) {
-            if (len > opt_.max_message_bytes || msg_.size() + len > opt_.max_message_bytes) {
-                fail(kCloseTooBig, "message larger than " + std::to_string(opt_.max_message_bytes) + " bytes", ev);
-                return false;
+            if (result.op >= 0x8) {
+                on_control(result.op, result.payload, ev);
+            } else if (result.op) {
+                Event e;
+                e.type = Event::Type::Message;
+                e.conn = id_;
+                e.binary = result.op == 2;
+                e.data.swap(result.payload);
+                ev.push_back(std::move(e));
             }
-            if (op != 0) {
-                msg_op_ = op;
-                msg_.clear();
-                if (fin) msg_.reserve((size_t)len);
-            }
-        } else {
-            ctrl_.clear();
         }
-        masked_ = masked;
-        if (masked) std::memcpy(mask_, hdr_ + pos, 4);
-        mask_pos_ = 0;
-        cur_op_ = op;
-        cur_fin_ = fin;
-        payload_left_ = len;
-        in_payload_ = true;
-        if (len == 0) end_frame(ev);
-        return phase_ != Phase::Dead;
-    }
-
-    void end_frame(std::vector<Event>& ev) {
-        in_payload_ = false;
-        const uint8_t op = cur_op_;
-        if (op >= 0x8) {
-            Bytes c;
-            c.swap(ctrl_);
-            on_control(op, c, ev);
-            return;
-        }
-        if (!cur_fin_) return;   // more fragments follow
-        const uint8_t mop = msg_op_;
-        msg_op_ = 0;
-        if (phase_ != Phase::Open) {   // data after our close: ignored
-            msg_.clear();
-            return;
-        }
-        Event e;
-        e.type = Event::Type::Message;
-        e.conn = id_;
-        e.binary = mop == 2;
-        e.data.swap(msg_);
-        ev.push_back(std::move(e));
     }
 
     void on_control(uint8_t op, const Bytes& payload, std::vector<Event>& ev) {
@@ -770,20 +809,7 @@ private:
 
     WsExchange exchange_;
 
-    // frame parser
-    uint8_t hdr_[14] = {};
-    size_t hdr_have_ = 0, hdr_need_ = 2;
-    bool in_payload_ = false;
-    uint64_t payload_left_ = 0;
-    bool masked_ = false;
-    uint8_t mask_[4] = {};
-    size_t mask_pos_ = 0;
-    uint8_t cur_op_ = 0;
-    bool cur_fin_ = false;
-    uint8_t msg_op_ = 0;   // opcode of the message being reassembled, 0 = none
-    Bytes msg_;
-    Bytes ctrl_;
-
+    WsReader reader_;
     WsOutput output_;
 
     bool reading_ = false;   // inside read_some()
