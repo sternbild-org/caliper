@@ -73,6 +73,8 @@ inline const char* profile(const char* adapter, const std::string& build) {
     if (adapter && std::strcmp(adapter, "Apple Paravirtual device") == 0 &&
         (build == "24H232" || build == "24H241"))
         return "metal-paravirtual-24H232";
+    if (adapter && std::strcmp(adapter, "NVIDIA GB10") == 0 && build == "580.159.03")
+        return "vulkan-nvidia-gb10-580.159.03";
     return "";
 }
 
