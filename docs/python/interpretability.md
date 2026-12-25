@@ -27,7 +27,7 @@ print(backend.dictionary.metadata)
 
 `backend.dictionary` returns a `DictionaryView` with uniform `metadata`, `encode(layer, x)`, and lazy `decoder_vectors(layer, ids)`. By default, `caliper.interp` selects `cuda` on Linux and other machines when CUDA is available. The backend defaults `TRANSFORMERLENS_ALLOW_MPS` to `1` and preserves an explicit value. For pretrained models it selects MPS if CUDA is unavailable and MPS is available. Otherwise it falls back to CPU if neither GPU is available. The offline fixture defaults to CPU.
 
-`MemoryGuard` enforces [memory budgets](../development/platform-and-memory.md#interpretability-memory-budgets) for the index, traces and sweeps. The native device adapter reports whether the GPU and CPU share physical memory. On integrated CUDA devices, the guard reserves 20 percent of available RAM for the OS and other host work. The rest covers process RSS and CUDA allocations together. The cgroup limit `memory.max` applies before this calculation.
+`MemoryGuard` enforces [memory budgets](../development/platform-and-memory.md#interpretability-memory-budgets) for the index, traces and sweeps. The native device adapter reports whether the GPU and CPU share physical memory. On integrated CUDA devices, the guard reserves 20 percent of physical RAM for the OS and other host work. The rest covers process RSS and CUDA allocations together. The cgroup limit `memory.max` applies before this calculation.
 
 ## Feature Examples and Indexes
 
