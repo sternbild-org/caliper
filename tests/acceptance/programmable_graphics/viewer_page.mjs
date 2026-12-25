@@ -301,15 +301,16 @@ function watchSession(page) {
   return async (instrument, displayed, writes = []) => {
     const facts = await page.evaluate(() => {
       const s = window.caliperBlueprint.debugState();
+      const address = new URLSearchParams(location.search);
       return {
-        linkRemoved: !new URLSearchParams(location.search).has('token'),
+        linkRemoved: !address.has('token') && !address.has('instrument'),
         connected: s.status === 'connected' && s.answer === 'ok',
         instrument: s.instrument,
         displayed: s.displayed,
       };
     });
     if (exchangeStatus.length !== 1 || exchangeStatus[0] !== 200 || !facts.linkRemoved || !snapshots) {
-      throw new Error('Open in Browser did not exchange the launch code for a live browser session');
+      throw new Error('Open in Browser did not exchange its link for a live browser session with a clean address');
     }
     if (!facts.connected || facts.instrument !== instrument || facts.displayed !== displayed) {
       throw new Error('The browser session did not stay connected to the requested instrument');
