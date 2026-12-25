@@ -157,7 +157,7 @@ The Mac jobs set `CALIPER_SANITIZER_PLATFORM_ONLY=ON`. CMake excludes portable t
 
 Mac shards divide the suites of each sanitizer to shorten the run. In one job, ThreadSanitizer took 3948 seconds in the median of eight runs. AddressSanitizer took 2967 seconds in the merge queue run of December 24, 2026. The `main` shard runs the CPU tests and the other GPU tests. The `blueprint` shard runs the serial `blueprint_runtime` tests. ThreadSanitizer has a third shard, `stress`.
 
-The shards are the matrix entries of the jobs `asan-all` and `tsan-all`. The shards of one job build the same objects, and one job ID gives them the same archives. A failed shard does not stop the other shards, thus one run reports the findings of each.
+The shards are the matrix entries of the jobs `asan-all` and `tsan-all`. The shards of one job build the same objects and read the same archives. A failed shard does not stop the other shards, thus one run reports the findings of each.
 
 The required checks `asan` and `tsan` run no suite. The `asan` job reads the joint result of the `asan-all` shards and the result of `linux-asan`. The `tsan` job reads the joint result of the `tsan-all` shards and the result of `linux-tsan`. A required check passes if each of these jobs passes. It also passes if the scope job excludes the change and each of these jobs skips. A canceled run gives no result.
 
@@ -332,11 +332,11 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 **Compiled objects.** [sccache](https://github.com/mozilla/sccache) stores objects on the runner. The compiler, flags and preprocessed source determine which objects it can reuse. The action `.github/actions/compiler-cache` restores one archive for the `sccache` version, operating system, architecture, build configuration and commit. If the exact key is absent, the action looks for the latest archive that matches all fields except the commit.
 
-The build configuration defaults to the job ID. The `macos-release` job uses `macos-build` because the archives on `main` have this name. With the job ID as the name, its first builds find no archive. The `macos-long` job reads the same archives. The `linux` job uses `linux-build` because the `linux-` prefix also matches `linux-asan` and `linux-tsan`. The release build cannot reuse their instrumented objects.
+The build configuration defaults to the job ID. The `macos-release` job uses `macos-build` because the archives on `main` have this name. With the job ID as the name, its first builds find no archive. The `macos-long` job reads the same archives. For the same reason, the shards of `tsan-all` use the name `tsan-main`. The `linux` job uses `linux-build` because the `linux-` prefix also matches `linux-asan` and `linux-tsan`. The release build cannot reuse their instrumented objects.
 
 Build, Sanitizers and the wheel job request a save after the last successful compile step. The package action also requests a save before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
 
-The shards of `asan-all` request a save of the same key on `main`, and the shards of `tsan-all` do the same with their key. The first save stores the archive. A later save step of this key passes and gives no annotation. Its log has the line `Failed to save: Unable to reserve cache with key`. The shards hold the same objects, thus their order does not matter.
+The shards of `asan-all` build the same objects and read one archive, and the shards of `tsan-all` do the same. Only the shard `main` of each job requests the save, because one key can have one archive.
 
 The `macos-debug` job has its own archive and saves it after the debug build. Thus a failed debug build does not prevent the save of the release objects. A new archive name has no archive until the first successful build on `main`. Each build before that compiles every object. For `macos-debug` this took 32 minutes in run 51662765477.
 
@@ -351,12 +351,12 @@ The repository keeps one archive name for each set of objects. Each push to `mai
 | `macos-package` | `macos-package` | `macos-package`, Release |
 | `windows` | `windows` | `windows` |
 | `linux-build` | `linux` | `linux` |
-| `asan-all` | The first shard that ends its build | Both shards |
-| `tsan-all` | The first shard that ends its build | The three shards |
+| `asan-all` | `asan-all (main)` | Both shards of `asan-all` |
+| `tsan-main` | `tsan-all (main)` | The three shards of `tsan-all` |
 | `linux-asan`, `linux-tsan` | The job with this name | The job with this name |
 | `wheel` | `wheel` | `wheel` |
 
-The archives `tsan-main` and `tsan-blueprint` of the older jobs have no reader. A restore takes only the newest archive of a name. Thus the older archives of each name also have no reader, except for a new run of an old commit. At the limit, GitHub removes the entries with the oldest use first, thus these entries go first.
+The archives `tsan-blueprint` of an older job have no reader. A restore takes only the newest archive of a name. Thus the older archives of each name also have no reader, except for a new run of an old commit. At the limit, GitHub removes the entries with the oldest use first, thus these entries go first.
 
 **Docs packages.** `.github/workflows/docs.yml` and `.github/workflows/pages.yml` use the `pip-cache` action with the documentation extra, Python version, platform and `pyproject.toml` hash. When the pinned docs packages do not change, the install step reads them from the cache.
 

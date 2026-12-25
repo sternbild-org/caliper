@@ -73,6 +73,8 @@ jobs:
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: ${{ env.ARCHIVE }}  # Empty for ASan: the archive has the name of the job.
       - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
@@ -94,8 +96,10 @@ jobs:
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
-      # Save after compilation because later test failures leave valid objects.
-      - uses: ./.github/actions/save-compiler-cache
+      # Save after compilation because later test failures leave valid objects. The shards build the same
+      # objects under one key, thus one shard saves them.
+      - if: env.SHARD == 'main'
+        uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # sanitize.sh exits with the status of ctest, which is non-zero when a test fails. The check after it
@@ -297,6 +301,7 @@ jobs:
     runs-on: macos-15
     env:
       SANITIZER: tsan
+      ARCHIVE: tsan-main  # The archives on main have this name. A new name has no objects for the first builds.
       SHARD: ${{ matrix.shard }}
       GPU_STEP: *gpu-step
       GPU_PART: *gpu-part
