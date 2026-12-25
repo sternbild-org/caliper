@@ -67,3 +67,7 @@ if(TARGET caliper_builder_session)
     target_compile_definitions(caliper_shown_programs_tests PRIVATE
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-shown-programs")
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_graphics_tests AND TARGET caliper_draw_host)
+    include(tests/interface/gfx/picture_tests.cmake)
+endif()
