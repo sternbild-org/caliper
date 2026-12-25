@@ -969,7 +969,8 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
 
 class _Reader(threading.Thread):
     """A viewer with ``resources`` on a thread of its own: it keeps the program and step of each
-    RESOURCE and the close code of a connection that the server closed."""
+    RESOURCE and how its connection ended. The code alone does not name the cause, because the
+    sender uses one code for more than one cause, thus the text also has the reason of the sender."""
 
     def __init__(self, url):
         super().__init__(daemon=True)
@@ -1000,7 +1001,7 @@ class _Reader(threading.Thread):
     def wait_for(self, condition):
         with self.progress:
             self.progress.wait_for(lambda: self.done or condition())
-            assert not self.done, f"resource stream ended with {self.closed}"
+            assert not self.done, f"resource stream ended: {self.closed}"
 
     async def _read(self):
         from websockets.asyncio.client import connect
@@ -1027,7 +1028,7 @@ class _Reader(threading.Thread):
                     with self.progress:
                         self.progress.notify_all()
         except ConnectionClosed as e:
-            self.closed = e.rcvd.code if e.rcvd is not None else -1
+            self.closed = str(e)
 
 
 def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watching, monkeypatch):
