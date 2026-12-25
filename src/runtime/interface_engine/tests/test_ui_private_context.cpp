@@ -6,6 +6,7 @@
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_input.h"
+#include "runtime/interface_engine/ui_live.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
@@ -2534,6 +2535,125 @@ return { draw = function(_ctx: UiContext) ui.button("Step " .. tostring(cursor.g
     }
 }
 
+TEST_CASE("ui_piece: a panel draws the data of a later step while a step back waits") {
+    using namespace caliper_ui;
+    for (const auto mode : {UiPanelHost::Mode::Synchronous, UiPanelHost::Mode::Live}) {
+        CAPTURE(mode == UiPanelHost::Mode::Live);
+        PanelSurface surface;
+        UiPanelHost host{mode};
+        host.set_piece("back", "back", R"luau(
+local draws = 0
+return { draw = function(_ctx: UiContext)
+  draws += 1
+  state.set("drawn", { cursor.get().step, draws })
+  ui.button("Step")
+end }
+)luau", {});
+        UiFrameInput input;
+        // The slot keeps the data of a later step until the data of the cursor is there.
+        const auto reply = [&](std::int64_t cursor, std::int64_t data) {
+            input.cursor = {cursor, 1, 9, /*live=*/false};
+            input.cursor.has_history = true;
+            input.bound_sources = {{"value", "value", cursor == data ? caliper::SourceState::ready
+                                                                     : caliper::SourceState::pending, data}};
+            input.step = data;
+            ++input.source_revision;
+        };
+        const auto draw = [&] {
+            surface.begin({3, 3}, false);
+            ++input.frame;
+            auto out = host.draw({12, 12}, {300, 250}, input, sternbild_ui_look());
+            surface.end();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            // A draw of the kept data does not hide that the data of the cursor is complete.
+            if (input.bound_sources.front().state == caliper::SourceState::ready) REQUIRE(out.source_gate.complete());
+            return out;
+        };
+        // Each complete draw writes the step that its script read.
+        const auto draw_step = [&](std::int64_t step) {
+            draw_live_until(draw, [&](const auto& out) {
+                return std::any_of(out.state_writes.begin(), out.state_writes.end(),
+                                   [&](const auto& write) { return write.id == "drawn" && write.value.at(0) == step; });
+            });
+        };
+        reply(3, 3);
+        draw_step(3);
+        // A draw is at work when the data of step 2 arrives.
+        reply(2, 3);
+        draw();
+        reply(2, 2);
+        draw_step(2);
+        // The controls of the frame of step 2 work while step 1 waits.
+        reply(1, 2);
+        draw_step(2);
+        draw_step(2);
+        reply(1, 1);
+        draw_step(1);
+    }
+}
+
+TEST_CASE("ui_piece: a panel shows its waiting state alone when its data is gone") {
+    using namespace caliper_ui;
+    enum class Panel { Page, Live, Linked };
+    for (const auto panel : {Panel::Page, Panel::Live, Panel::Linked}) {
+        CAPTURE(static_cast<int>(panel));
+        PanelSurface surface;
+        UiPanelHost host{panel == Panel::Page ? UiPanelHost::Mode::Synchronous : UiPanelHost::Mode::Live};
+        host.set_piece("gone", "gone", R"luau(
+return { draw = function(_ctx: UiContext)
+  ui.button("Step " .. tostring(cursor.get().step))
+  canvas.begin("mark", 60, 40)
+  canvas.rect_filled(0, 0, 50, 30, 0xFF228844)
+  canvas.finish()
+end }
+)luau", {});
+        const auto look = sternbild_ui_look();
+        UiFrameInput input;
+        const auto reply = [&](std::int64_t step, caliper::SourceState state) {
+            input.cursor = {step, 1, 9, /*live=*/false};
+            input.bound_sources = {{"value", "value", state,
+                                    state == caliper::SourceState::ready ? std::optional(step) : std::nullopt}};
+            ++input.source_revision;
+        };
+        std::uint64_t pair = 0;  // The revision that a linked panel shows.
+        const auto draw = [&] {
+            surface.begin({3, 3}, false);
+            ++input.frame;
+            UiPanelDrawOutput out;
+            if (panel == Panel::Linked) {
+                UiLivePanel::Placement place;
+                place.current = pair;
+                out = UiLivePanel::draw_linked(host, {12, 12}, {300, 250}, input, look, place);
+                if (place.ready(input.source_revision)) pair = input.source_revision;
+                place.stage(pair);
+                place.commit(out, input);
+            } else {
+                out = host.draw({12, 12}, {300, 250}, input, look);
+            }
+            surface.end();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            return out;
+        };
+        const auto shows = [](std::int64_t step) { return [step](const auto& out) { return out.shown_step == step; }; };
+        reply(2, caliper::SourceState::ready);
+        draw_live_until(draw, shows(2));
+        CHECK(drew_color(0xFF228844u));
+        // A detach takes the data away, and no draw runs.
+        reply(2, caliper::SourceState::unavailable);
+        const auto gone = draw_live_until(draw, [](const auto& out) { return !out.running; });
+        CHECK(gone.empty_state);
+        CHECK_FALSE(gone.kept_last_good_frame);
+        CHECK_FALSE(gone.shown_step.has_value());
+        CHECK(gone.widgets.empty());
+        CHECK_FALSE(drew_color(0xFF228844u));
+        // The next run draws its first frame.
+        reply(1, caliper::SourceState::ready);
+        const auto back = draw_live_until(draw, shows(1));
+        CHECK_FALSE(back.empty_state);
+        CHECK(back.widgets.front().label == "Step 1");
+    }
+}
+
 TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound body") {
     using namespace caliper_ui;
     PanelSurface surface;
@@ -2567,6 +2687,7 @@ TEST_CASE("ui_piece: a live nested scrollbar preserves the last complete bound b
     CHECK(refused.source_gate.missing == "View Frame Cache Unavailable");
     CHECK_FALSE(refused.published);
     CHECK(refused.kept_last_good_frame);
+    CHECK_FALSE(refused.empty_state);
     CHECK(refused.shown_step == 1);
     CHECK(drew_color(look.text));
 }

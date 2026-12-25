@@ -493,7 +493,7 @@ end }`;
     expect(aligned.states.drawn_step).toBe(2);
     sources[1].state = 'unavailable';
     ++panel.generation;
-    const empty = await waitGate('empty', 2, 2);
+    const empty = await waitGate('empty', 2, null);
     expect(empty.keptLastGoodFrame).toBe(false);
     expect(empty.partialFrame).toBe(false);
 
