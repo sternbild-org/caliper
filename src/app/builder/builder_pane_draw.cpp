@@ -56,6 +56,26 @@ using builder_option::parse_int;
 
 // ---- the ImGui side's state ---------------------------------------------------------------
 
+struct BuilderTextStrip {
+    struct Actions {
+        std::function<void(bool)> set_editing;
+        std::function<void()> begin_edit;
+        std::function<void(const std::string&)> set_draft;
+        std::function<void()> end_edit;
+        std::function<const std::string&()> text;
+        std::function<void()> finish_scroll;
+    };
+
+    const BuilderDraft& draft;
+    const std::optional<caliper_builder::OpenBlueprint>& open;
+    const BlueprintLook& look;
+    const BuilderPaneMetrics& metrics;
+    BuilderItems& items;
+    BuilderFields& fields;
+
+    void draw(const BlueprintRect& rect, const Actions& actions) const;
+};
+
 struct BuilderPane::Draw {
     BlueprintLook look;
     BuilderPaneMetrics m;
@@ -505,7 +525,16 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         d.item("chat", rr(L.chat_rect));
         chat_draw_(L.chat_rect);
     }
-    if (L.strip) draw_text_strip(L.strip_rect);
+    if (L.strip) {
+        const BuilderTextStrip strip_view{draft_, open_, d.look, d.m, d.items, d.fields};
+        strip_view.draw(L.strip_rect, {
+            [this](bool on) { set_editing(on); },
+            [this] { begin_gesture("text"); },
+            [this](const std::string& value) { set_draft(value); },
+            [this] { end_gesture(); },
+            [this]() -> const std::string& { return text(); },
+            [this] { draft_.follow(-1); }});
+    }
 
     // ---- what is dragged, by the pointer.
     if (dragging().kind != DragPayload::Kind::none) {
@@ -557,9 +586,11 @@ BuilderGraphView* BuilderPane::graph_view() {
 
 // ---- the blueprint text --------------------------------------------------------------------------
 
-void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
-    Draw& d = *draw_;
-    const BlueprintLook& L = d.look;
+void BuilderTextStrip::draw(const BlueprintRect& rect, const Actions& actions) const {
+    const BlueprintLook& L = look;
+    const auto item = [&](const std::string& key, const ImRect& bounds) -> const std::string& {
+        return items.put(key, sr(bounds));
+    };
     const float s = L.text_scale;
     ImGui::SetCursorScreenPos(v2(rect.x, rect.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, v2(0, 0));
@@ -568,39 +599,39 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
     if (ImGui::BeginChild("##builder.text", v2(rect.w, rect.h), ImGuiChildFlags_None,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        const ImRect head(v2(rect.x, rect.y), v2(rect.right(), rect.y + d.m.header));
+        const ImRect head(v2(rect.x, rect.y), v2(rect.right(), rect.y + metrics.header));
         std::string sub;
-        if (open_) sub = open_->path.value_or("unsaved");
-        if (draft_pending())
-            sub = std::to_string(diagnostics().size()) + (diagnostics().size() == 1 ? " error" : " errors");
+        if (open) sub = open->path.value_or("unsaved");
+        if (draft.pending())
+            sub = std::to_string(draft.diagnostics().size()) + (draft.diagnostics().size() == 1 ? " error" : " errors");
         header_strip(L, dl, head, "Blueprint text", sub);
         {
-            const std::string label = editing() ? "Done" : "Edit";
-            const float w = button_width(L, label), h = std::round(d.m.header - 6.0f * s);
+            const std::string label = draft.editing() ? "Done" : "Edit";
+            const float w = button_width(L, label), h = std::round(metrics.header - 6.0f * s);
             const ImRect b(v2(head.Max.x - std::round(6.0f * s) - w, head.Min.y + std::round(3.0f * s)),
                            v2(head.Max.x - std::round(6.0f * s), head.Min.y + std::round(3.0f * s) + h));
-            if (caliper_ui::pressed(d.item("text:edit", b),
-                    button_at(L, "##text.edit", b, label, open_.has_value(), editing(), editing() ? "Esc" : nullptr), open_.has_value())) set_editing(!editing());
+            if (caliper_ui::pressed(item("text:edit", b),
+                    button_at(L, "##text.edit", b, label, open.has_value(), draft.editing(), draft.editing() ? "Esc" : nullptr), open.has_value())) actions.set_editing(!draft.editing());
         }
         const float gutter = std::round(extent(L.mono, L.mono_size, "000").x + 18.0f * s);
         const ImRect body(v2(rect.x, head.Max.y), v2(rect.right(), rect.bottom()));
         const float line_h = std::round(extent(L.mono, L.mono_size, "Ag").y + 2.0f * s);
         std::map<int, const blueprint::Diagnostic*> marks;
-        for (const auto& g : diagnostics())
+        for (const auto& g : draft.diagnostics())
             if (g.line > 0 && !marks.count(g.line)) marks[g.line] = &g;
-        d.item("text:body", body);
+        item("text:body", body);
         float scroll_y = 0.0f;
         const float top_pad = std::round(4.0f * s);
-        if (editing()) {
+        if (draft.editing()) {
             // The draft in an editor; the gutter's numbers follow its scroll.
             const ImRect ed(v2(body.Min.x + gutter, body.Min.y + top_pad), v2(body.Max.x - std::round(4.0f * s), body.Max.y));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, v2(0.0f, 0.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, v2(0.0f, 2.0f * s));
-            const Field f = d.fields.text_field(L, "text:body", "##text.draft", ed, draft_.text(), "", true, true);
+            const Field f = fields.text_field(L, "text:body", "##text.draft", ed, draft.text(), "", true, true);
             ImGui::PopStyleVar(2);
-            if (f.activated) begin_gesture("text");
-            if (f.changed) set_draft(f.value);
-            if (f.deactivated) end_gesture();
+            if (f.activated) actions.begin_edit();
+            if (f.changed) actions.set_draft(f.value);
+            if (f.deactivated) actions.end_edit();
             // The editor's own window, for its scroll.
             const ImGuiID id = ImGui::GetID("##text.draft");
             char name[512];
@@ -611,7 +642,7 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
             const float lh = extent(L.mono, L.mono_size, "Ag").y + 2.0f * s;
             ImGui::PushClipRect(body.Min, body.Max, true);
             int lines = 1;
-            for (char c : draft_.text())
+            for (char c : draft.text())
                 if (c == '\n') ++lines;
             for (int i = 0; i < lines; ++i) {
                 const float y = ed.Min.y + (float)i * lh - scroll_y;
@@ -638,7 +669,7 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
             ImGui::SetCursorScreenPos(body.Min);
             if (ImGui::BeginChild("##text.view", body.GetSize(), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground)) {
                 ImDrawList* vdl = ImGui::GetWindowDrawList();
-                const std::string& t = text();
+                const std::string& t = actions.text();
                 std::vector<std::pair<size_t, size_t>> lines;
                 size_t at = 0;
                 while (at <= t.size()) {
@@ -677,12 +708,12 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
                 }
                 // The last change comes into view: a line below the view ends
                 // it with two lines after, one above starts it.
-                if (text_follow_line() >= 0) {
-                    const float y = top_pad + (float)text_follow_line() * line_h;
+                if (draft.follow_line() >= 0) {
+                    const float y = top_pad + (float)draft.follow_line() * line_h;
                     const float top = ImGui::GetScrollY(), view = ImGui::GetWindowHeight();
                     if (y < top) ImGui::SetScrollY(std::max(0.0f, y - line_h));
                     else if (y + line_h > top + view) ImGui::SetScrollY(y + 3.0f * line_h - view);
-                    draft_.follow(-1);
+                    actions.finish_scroll();
                 }
             }
             ImGui::EndChild();

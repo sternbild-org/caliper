@@ -405,7 +405,6 @@ private:
     void draw_piece_actions();
     bool run_piece_command(const char* name, nlohmann::json args);
     BuilderPieceDialog piece_dialog_;
-    void draw_text_strip(const BlueprintRect& rect);
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
     void finish_plan(const PanePlan& plan);
