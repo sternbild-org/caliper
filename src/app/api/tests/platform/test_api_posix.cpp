@@ -961,7 +961,7 @@ const std::string kAsset = "api_asset_token-0123456789abcdefghi";     // its ass
 // The commands of the app's own instrument page, Runs panel, project tabs and
 // review cards, which the browser session runs as the person does in the app.
 const std::vector<std::string> kPersonUiCommands = {
-    "app.detach",
+    "app.detach", "app.open_tab", "app.decide_save",
     "cursor.get", "cursor.set", "cursor.step", "run.state", "run.pause", "run.set_param", "run.action",
     "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data",
     "run.eval", "run.list", "run.start", "run.fork", "run.stop", "instrument.list", "instrument.open",

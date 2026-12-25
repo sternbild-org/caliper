@@ -270,3 +270,45 @@ TEST_CASE("scene panel: a live scene panel's include and exclude leave entities 
     CHECK(shown("drop/two"));
     CHECK(shown("drop/two/kept"));
 }
+
+TEST_CASE("scene panel: a live scene panel draws the entity of its own program and gives it the path of the blueprint" *
+          doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = blueprint_test::canvas();
+    if (!c) return;
+    OwnedView o = make_view(c, "+z");
+    caliper_live_views::SceneView& v = *o.view;
+    std::vector<float> a, b, d;
+    REQUIRE(add_cluster(v, "shapes/near", 0, 0, 0, &a));                 // of another instrument
+    REQUIRE(add_cluster(v, "shapes/near-0123456789ab", 2, 0, 0, &b));    // of this instrument
+    REQUIRE(add_cluster(v, "mesh", 4, 0, 0, &d));                        // of the script
+    const auto shown = [&](const char* path) { return v.tree().drawable(v.tree().find(path)); };
+    caliper_live_views::SceneRectState state;
+    caliper_live_views::SceneRectOptions opt;
+    const auto draw = [&] {
+        blueprint_test::render(400, 300, [&](const ImRect& area) {
+            caliper_live_views::draw_scene_view_in_rect(v, 1.0f, "##programs", area.Min, area.GetSize(), opt, state, nullptr);
+        });
+    };
+    opt.program_paths = {{"shapes/near", ""}, {"shapes/near-0123456789ab", "shapes/near"}};
+    draw();
+    CHECK_FALSE(shown("shapes/near"));
+    CHECK(shown("shapes/near-0123456789ab"));
+    CHECK(shown("mesh"));
+    // The include and the exclude name the paths of the blueprint.
+    opt.include = {"shapes/near"};
+    draw();
+    CHECK_FALSE(shown("shapes/near"));
+    CHECK(shown("shapes/near-0123456789ab"));
+    CHECK_FALSE(shown("mesh"));
+    opt.include.clear();
+    opt.exclude = {"shapes/near"};
+    draw();
+    CHECK_FALSE(shown("shapes/near-0123456789ab"));
+    CHECK(shown("mesh"));
+    // A page without another instrument draws each entity as the script names it.
+    opt.exclude.clear();
+    opt.program_paths.clear();
+    draw();
+    CHECK(shown("shapes/near"));
+    CHECK(shown("shapes/near-0123456789ab"));
+}

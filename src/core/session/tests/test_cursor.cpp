@@ -51,7 +51,8 @@ struct Fixture {
         CommandDescriptor d;
         d.name = name;
         CommandContext ctx{inv, d};
-        InteractiveContext ic{blueprint, true, values, history, &events, nullptr, nullptr, {}};
+        InstrumentHistory reader(history, {});
+        InteractiveContext ic{blueprint, true, values, reader, &events, nullptr, nullptr, {}};
         CommandOutput out = cursor_command(ctx, ic);
         if (out.error) return CommandResult::failure({}, std::move(out.error));
         return CommandResult::success({}, std::move(out.result));

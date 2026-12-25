@@ -117,18 +117,18 @@ class SimRing:
     def step_tick(self, step, now):
         pass
 
-    def wants_pass(self, now):
-        return now - self.last >= _net_ring.PASS_SLACK * self.interval
+    def wants_pass(self, now, whole=False):
+        return whole or now - self.last >= _net_ring.PASS_SLACK * self.interval
 
-    def open_pass(self, step):
-        self.gate_open = True
+    def open_pass(self, step, whole=False):
+        self.gate_open, self.gate_whole = True, whole
         self.gate_step = step
         self.gate_cost = 0.0
 
     def hooks(self, step):
         """The view calls of one step: snapshots only while the gate is open, after the look at
         the marks that the ring's first call of a pass makes."""
-        if self.gate_open and self.sim.t - self.last >= self.interval / 2:
+        if self.gate_open and (self.gate_whole or self.sim.t - self.last >= self.interval / 2):
             self.sim.t += self.snap_s
             self.gate_cost += self.snap_s
             self.sim.queued += self.snap_gpu
@@ -660,6 +660,41 @@ def test_the_gate_holds_snapshots_back_between_passes(monkeypatch):
     assert not r.gate_open and r.pending
     r.step_tick(2, time.perf_counter())
     assert not r.due("v", r.default_interval, time.perf_counter())
+
+
+def test_a_whole_pass_takes_each_view_once_whatever_its_rate(monkeypatch):
+    import time
+
+    import torch
+    from caliper import _controls as C
+    monkeypatch.setattr(P, "views", lambda ring: None)
+    r, plan = _subscribed_ring()
+    r.changed()
+    r.views["v"].groups["k"].interval = 1e6              # the rate of the subscription allows one snapshot
+    args = (torch.ones(4, 4), 0, None, None, False)
+
+    def take():
+        return r.take_call("v", plan, time.perf_counter(), args)
+
+    r.step_tick(1, time.perf_counter())
+    r.open_pass(2)
+    assert take()
+    r.close_pass(2, time.perf_counter())
+    r.open_pass(3)
+    assert not take()
+    r.close_pass(3, time.perf_counter())
+    r.open_pass(4, whole=True)
+    assert take() and not take()
+    r.close_pass(4, time.perf_counter())
+    # A pause during step 5 ends the wait of the view calls, and the next call opens the gate.
+    r.step_tick(4, time.perf_counter())
+    assert r.next_due > time.perf_counter()
+    monkeypatch.setattr(C.CONTROLS, "state", C.RUN_PAUSING)
+    r.hold_views()
+    assert r.next_due == 0.0
+    assert take() and not take()
+    r.close_pass(5, time.perf_counter())
+    assert not r.gate_open and not r.gate_whole
 
 
 def test_a_closed_ring_leaves_the_cadence():

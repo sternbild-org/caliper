@@ -114,6 +114,13 @@ column = '''
   "properties": {
     "name": {"type": "string", "description": "The column's name."},
     "type": {"type": "string", "description": "The column's DuckDB type, such as BIGINT, DOUBLE or VARCHAR."}}}'''
+status_item = '''
+{
+  "type": "object", "additionalProperties": false, "required": ["text", "tone"],
+  "properties": {
+    "text": {"type": "string", "description": "What the status bar says."},
+    "note": {"type": "string", "description": "The tooltip of the item. It is absent for an item without one."},
+    "tone": {"type": "string", "enum": ["off", "idle", "starting", "ready", "working", "active", "asking", "warning", "error"], "description": "How the item stands, which its colors show."}}}'''
 origin = '''
 {
   "type": "object", "additionalProperties": false, "required": [],
@@ -608,7 +615,7 @@ intervention_spec = '''{"type": "object", "additionalProperties": false, "requir
   "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}}}'''
 intervention = '''{"type": "object", "additionalProperties": false, "required": ["point", "op", "from_step", "until_step", "since_step", "state"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The first step, or null for the next step."}, "until_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The exclusive end step, or null until cleared."}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 16384}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
   "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}, "required": ["source"], "additionalProperties": false}],
-  "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}, "since_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step the script applied it at, or null while it is pending."}, "state": {"type": "string", "enum": ["pending", "active", "ended"], "description": "pending until the script's next step, active, or ended after until_step."}, "error": {"type": "string", "description": "The execution refusal, when present.", "maxLength": 1024}, "error_code": {"type": "string", "description": "The structured refusal code, when present.", "maxLength": 63}}}'''
+  "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}, "since_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The first step whose data has the intervention, or null while it is pending."}, "state": {"type": "string", "enum": ["pending", "active", "ended"], "description": "pending until the script's next step, active, or ended after until_step."}, "error": {"type": "string", "description": "The execution refusal, when present.", "maxLength": 1024}, "error_code": {"type": "string", "description": "The structured refusal code, when present.", "maxLength": 63}}}'''
 # Pieces of the instrument commands (design/instrument-interface.md, Commands).
 orbit = '''
 {
@@ -653,6 +660,7 @@ warnings = '''{"type": "array", "items": {"$use": "diagnostic"}, "description": 
 diff = '''{"type": "string", "description": "The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change."}'''
 applied = '''{"type": "boolean", "description": "Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run."}'''
 preview_id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64, "description": "The preview's id, from preview.begin."}'''
+acting_instrument = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64, "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent."}'''
 dry_run = '''{"type": "boolean", "default": false, "description": "Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent."}'''
 loader_outputs = '''{"type": "array", "items": {"type": "string"}}'''
 # The side chat's state (docs/agents/side-chat.md).
@@ -2460,7 +2468,8 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "value"],
   "properties": {
     "id": {"$use": "id", "description": "The state variable's id."},
-    "value": {"description": "The new value, a JSON value of the variable's type."}}}'''
+    "value": {"description": "The new value, a JSON value of the variable's type."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["value", "previous"],
   "properties": {
@@ -2482,7 +2491,8 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "ids": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"$use": "id"}, "description": "Only these state variables; every variable when absent."}}}'''
+    "ids": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"$use": "id"}, "description": "Only these state variables; every variable when absent."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["states"],
   "properties": {
@@ -2514,7 +2524,8 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "value"],
   "properties": {
     "id": {"$use": "id", "description": "The control's id in the open blueprint."},
-    "value": {"description": "The new numeric value for a slider control."}}}'''
+    "value": {"description": "The new numeric value for a slider control."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["value"],
   "properties": {
@@ -2542,7 +2553,8 @@ args = '''
     "index": {"type": "integer", "minimum": 0, "description": "The item's index in the entity."},
     "program": {"$use": "id", "description": "A program of the panel whose item to pick, in place of an entity."},
     "item": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "The element of the program's item map to pick, at the cursor."},
-    "clear": {"type": "boolean", "description": "Whether to clear the selection of the panel; false when absent."}}}'''
+    "clear": {"type": "boolean", "description": "Whether to clear the selection of the panel; false when absent."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["fields"],
   "properties": {
@@ -2563,7 +2575,8 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel's id in the open blueprint."}}}'''
+    "panel": {"$use": "id", "description": "The panel's id in the open blueprint."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["fields"],
   "properties": {
@@ -2685,6 +2698,10 @@ brief = "Returns the step history cursor position, playback state, and retained 
 summary = """\
     Returns the cursor, which chooses the step that the panels show, and each source's first and last kept step, \
     the number of kept steps, the number of requested steps and the bytes. It changes nothing."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": [],
+  "properties": {
+    "instrument": {"$use": "id", "description": "The saved instrument whose kept steps give the range. The one of the app window when absent."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["cursor", "sources"],
   "properties": {
@@ -2711,7 +2728,8 @@ args = '''
     "step": {"type": "integer", "description": "The step to show."},
     "live": {"type": "boolean", "description": "Whether the cursor follows the newest step."},
     "playing": {"type": "boolean", "description": "Whether the cursor plays forward."},
-    "speed": {"type": "number", "minimum": 0.1, "maximum": 1000, "description": "The play speed in steps per second, from 0.1 to 1000."}}}'''
+    "speed": {"type": "number", "minimum": 0.1, "maximum": 1000, "description": "The play speed in steps per second, from 0.1 to 1000."},
+    "instrument": {"$use": "id", "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["cursor"],
   "properties": {
@@ -2733,7 +2751,8 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["count"],
   "properties": {
-    "count": {"type": "integer", "minimum": -1000, "maximum": 1000, "description": "How many kept steps to move, from -1000 to 1000 and not 0."}}}'''
+    "count": {"type": "integer", "minimum": -1000, "maximum": 1000, "description": "How many kept steps to move, from -1000 to 1000 and not 0."},
+    "instrument": {"$use": "id", "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["cursor"],
   "properties": {
@@ -2835,7 +2854,7 @@ result = '''
     "control": {"type": "boolean", "description": "Whether the app may pause the run, set its parameters and run its actions."},
     "why_not": {"type": "string", "description": "When control is false, the reason in one sentence, such as a stream started without control."},
     "state": {"$use": "run_state_name"},
-    "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The script's step, the count of its caliper.step() calls, or null before the first."},
+    "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the script's last report, which is the step of its newest data at that time, or null before the first. A running script does not report at each step. readout.step in the frame of page.snapshot holds the step that the bars of the app show."},
     "steps_left": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "While stepping, the steps left before the run pauses again; null otherwise."},
     "params": {"type": "array", "maxItems": 64, "items": {"$use": "run_param"}, "description": "The parameters the script registered, in its order."},
     "actions": {"type": "array", "maxItems": 64, "items": {"$use": "run_action"}, "description": "The actions the script registered, in its order."}}}'''
@@ -3039,7 +3058,8 @@ summary = """\
     a newer request replaces only the waiting request of its own key."""
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"values": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 4194304}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
   "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID that supplies the evaluation tensor."}}, "required": ["source"], "additionalProperties": false}],
-  "description": "Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {\"source\": \"<slot>\"} reference, or a binary float32 buffer from cmd.run."}, "source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1, "maximum": 4194304}, "description": "Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or [len(values)]."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model evaluation."}, "reply": {"type": "string", "enum": ["full", "scores"], "default": "full", "description": "full publishes the input, the output, the scores and each module activation; scores publishes only the view eval.reply of shape [rows, 2 + classes]: the tag, the model step (-1 before the first step) and the log-probabilities of each row, with no module hooks."}, "tag": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "With reply scores, a number copied into column 0 of each row of eval.reply and into the result, which names the request that a reply answers; 0 when absent."}, "key": {"type": "string", "maxLength": 52, "description": "With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.<key>, and a newer request replaces only the waiting request of the same key. A view name, [A-Za-z0-9_][A-Za-z0-9_.-]*, of 1 to 52 bytes, so that eval.reply.<key> fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply."}, "expand": {"type": "object", "additionalProperties": false, "required": [], "properties": {"occlude": {"type": "object", "additionalProperties": false, "required": ["size", "stride", "fill"], "properties": {"size": {"type": "integer", "minimum": 1, "description": "The side of the square in pixels, at most the input height and width."}, "stride": {"type": "integer", "minimum": 1, "description": "The step between square origins in pixels."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of the covered square."}}, "description": "Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel."}, "affine": {"type": "object", "additionalProperties": false, "required": ["dx", "dy", "angles", "fill"], "properties": {"dx": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves right."}, "dy": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves down."}, "angles": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Rotations about the center in degrees; positive turns counterclockwise as displayed."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input."}}, "description": "Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others."}}, "description": "With reply scores and a [1, C, H, W] input, one of occlude or affine, which builds the evaluated batch on the model device; the batch holds at most 4,194,304 values, and a scores reply at most 4,096 rows."}}}'''
+  "description": "Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {\"source\": \"<slot>\"} reference, or a binary float32 buffer from cmd.run."}, "source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1, "maximum": 4194304}, "description": "Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or [len(values)]."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model evaluation."}, "reply": {"type": "string", "enum": ["full", "scores"], "default": "full", "description": "full publishes the input, the output, the scores and each module activation; scores publishes only the view eval.reply of shape [rows, 2 + classes]: the tag, the model step (-1 before the first step) and the log-probabilities of each row, with no module hooks."}, "tag": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "With reply scores, a number copied into column 0 of each row of eval.reply and into the result, which names the request that a reply answers; 0 when absent."}, "key": {"type": "string", "maxLength": 52, "description": "With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.<key>, and a newer request replaces only the waiting request of the same key. A view name, [A-Za-z0-9_][A-Za-z0-9_.-]*, of 1 to 52 bytes, so that eval.reply.<key> fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply."}, "expand": {"type": "object", "additionalProperties": false, "required": [], "properties": {"occlude": {"type": "object", "additionalProperties": false, "required": ["size", "stride", "fill"], "properties": {"size": {"type": "integer", "minimum": 1, "description": "The side of the square in pixels, at most the input height and width."}, "stride": {"type": "integer", "minimum": 1, "description": "The step between square origins in pixels."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of the covered square."}}, "description": "Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel."}, "affine": {"type": "object", "additionalProperties": false, "required": ["dx", "dy", "angles", "fill"], "properties": {"dx": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves right."}, "dy": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves down."}, "angles": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Rotations about the center in degrees; positive turns counterclockwise as displayed."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input."}}, "description": "Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others."}}, "description": "With reply scores and a [1, C, H, W] input, one of occlude or affine, which builds the evaluated batch on the model device; the batch holds at most 4,194,304 values, and a scores reply at most 4,096 rows."},
+    "instrument": {"$use": "id", "description": "The shown instrument whose sources a source name reads. The open blueprint when absent."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded evaluation summary, or null while pending."}}}'''
 examples = ['''{"shape": [1, 1, 2, 2], "values": [0.0, 0.5, 0.5, 1.0]}''']
 
@@ -3860,37 +3880,67 @@ frame_thread = true
 agents = false
 brief = "Reads the instrument snapshot used by Caliper Web."
 summary = """\
-    Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open \
+    Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its \
     blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its \
     states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the \
     cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each \
     panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the \
     versions you have as known_blueprint and known_frame. The response omits each part that did not change. With \
-    follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for \
+    follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for \
     session close. With known_completed too, it also answers after each later command, without the frame part when \
-    the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows \
-    the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, \
-    open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, \
-    without values, picks, cursor, resources or run. It changes nothing."""
+    the frame is equal. In a window of the person, known_tabs does the same for the project. Omit cursor_step to \
+    use the app cursor. An integer reads at the page's held step. Null follows \
+    the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of \
+    the browser session that names itself with window. Such a page selects its instrument with instrument, and \
+    the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument \
+    that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as \
+    panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "instrument": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it."},
+    "instrument": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The saved instrument the page shows; the one of the app window when absent. A saved instrument that no window shows is read as panel.data reads it."},
+    "window": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The ID that a page of the browser session gives itself. The page then is a window that shows instrument until its waiting request closes, it names another instrument, or the browser session ends. Another caller has no window, and this argument changes nothing for it."},
     "known_blueprint": {"type": "string", "maxLength": 64, "description": "The version of the blueprint part you have, from an earlier answer."},
     "known_frame": {"type": "string", "maxLength": 64, "description": "The version of the frame part you have, from an earlier answer."},
-    "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once."},
+    "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument that no window shows answers at once."},
     "known_completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The completed field of your last answer. With follow, the request also answers when the session completed a later command."},
+    "known_tabs": {"type": "string", "maxLength": 64, "description": "The version of the project that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the project has another version. A viewer gets no project, and this argument changes nothing for it."},
     "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
       "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false,
-  "required": ["instrument", "open_in_app", "blueprint_version", "frame_version", "completed"],
+  "required": ["instrument", "displayed", "blueprint_version", "frame_version", "completed"],
   "properties": {
     "instrument": {"type": "string", "description": "The open instrument's id; empty for an unsaved blueprint."},
-    "open_in_app": {"type": "boolean", "description": "Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument."},
+    "displayed": {"type": "boolean", "description": "Whether a window shows the instrument asked for. When false, the frame holds only the panels' data, as panel.data reads a saved instrument."},
     "blueprint_version": {"type": "string", "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open."},
     "frame_version": {"type": "string", "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open."},
     "completed": {"type": "integer", "minimum": 0, "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number."},
+    "tabs_version": {"type": "string", "description": "The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project."},
+    "tabs": {"type": "array", "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["id", "name"],
+        "properties": {
+          "id": {"type": "string", "description": "The ID of the saved instrument."},
+          "name": {"type": "string", "description": "Its name in the tab."},
+          "refusal": {"type": "string", "description": "Why the instrument does not open. It is absent for one that opens."},
+          "original": {"type": "boolean", "description": "True for a bundled original."},
+          "unsaved": {"type": "boolean", "description": "True while the instrument has unsaved changes."},
+          "unread": {"type": "boolean", "description": "True while its live sources have data that the app window did not show yet. Each window marks the tab with a dot."},
+          "loss": {"type": "string", "description": "The snapshots that its live sources lost. It is absent without a loss."}}}},
+    "workspace": {"type": "string", "description": "The name of the project folder, present with tabs."},
+    "allow_all": {"type": "string", "description": "For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command."},
+    "device": {"type": "string", "description": "The accelerator of the computer that runs the app, present with tabs."},
+    "link": {"$use": "status_item", "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs."},
+    "agent": {"$use": "status_item", "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent."},
+    "tabs_busy": {"type": "boolean", "description": "True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise."},
+    "save": {"type": "object", "additionalProperties": false, "required": ["id", "name", "state"],
+      "description": "The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question.",
+      "properties": {
+        "id": {"type": "string", "description": "The identity of the question, which app.decide_save takes."},
+        "name": {"type": "string", "description": "The name of the instrument, empty while the question waits for the workspace to open."},
+        "state": {"type": "string", "enum": ["waiting", "asking", "saving", "naming"], "description": "waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument."},
+        "copy": {"type": "boolean", "description": "True when the instrument is a bundled original, thus Save makes a copy."},
+        "error": {"type": "string", "description": "Why the last save failed."}}},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {
@@ -3904,8 +3954,8 @@ result = '''
               "files": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The piece's files by name."},
               "error": {"type": "object", "description": "Why the folder's version cannot be read, as the app finds it; the piece is then left out."}}}}}},
     "frame": {"type": "object", "additionalProperties": true,
-      "required": ["catalog_revision", "panels", "states", "controls", "picks", "run", "cursor", "kept_steps", "resources", "kept_values", "run_state", "progress", "load", "notices"],
-      "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. notices: the refusal of the last command that a piece of each panel sent."}}}'''
+      "required": ["catalog_revision", "panels", "states", "controls", "picks", "run", "cursor", "kept_steps", "resources", "kept_values", "run_state", "progress", "load", "notices", "program_entities"],
+      "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state: the last report of the attached script, as run.state gives it, null without one. progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. readout: what the run bar of the app window shows, the state of the run, its newest step, its rate in steps per second while it makes steps and, for the built-in MNIST demo, the batch accuracy and the loss, each with the step of its measurement. It is absent without a run in the app window, and a viewer gets no accuracy and no loss. notices: for each panel, the refusal of the last command that its piece sent, or else the reason why the script refused a program that it reads, with the program in command. late: for each panel whose live source is behind the run, the step of its newest data and age_ms, the milliseconds since that data arrived. It is absent when no panel is late, and for a viewer. program_entities: for each live scene, the entities of GPU programs that a panel does not take under their path in the script. The key is the path in the script. A value with text is the path that the entity has in the blueprint of this instrument. An empty value marks an entity that a program of another shown instrument draws, and no panel of this instrument draws it."}}}'''
 examples = ['''{"instrument": "grand_tour", "known_blueprint": "0f3a9c2e41b7d855"}''']
 
 # session
@@ -3954,7 +4004,8 @@ args = '''
     "panel": {"$use": "id", "description": "The panel that contains the annotation."},
     "id": {"$use": "id", "description": "The annotation that the person clicked."},
     "x": {"type": "number", "description": "The horizontal position in data units."},
-    "y": {"type": "number", "description": "The vertical position in data units."}}}'''
+    "y": {"type": "number", "description": "The vertical position in data units."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 examples = ['''{"panel": "loss", "id": "peak", "x": 5, "y": 1.25}''']
 
@@ -3975,6 +4026,53 @@ args = '''
     "panel": {"$use": "id", "description": "The panel that received the input."},
     "kind": {"type": "string", "enum": ["pick", "select"], "description": "The type of selection event."},
     "view": {"type": "string", "description": "The name of the stream."},
-    "fields": {"description": "The event fields from the displayed frame."}}}'''
+    "fields": {"description": "The event fields from the displayed frame."},
+    "instrument": {"$use": "acting_instrument"}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 examples = ['''{"panel": "world", "kind": "pick", "fields": {"entity": "terrain", "index": 3}}''']
+
+[[commands]]
+name = "app.open_tab"
+# The tab row is a control of the person, thus no agent has this command. An agent opens an instrument with instrument.open.
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Presses the tab of an instrument in the app window."
+summary = """\
+    Does what a press on the tab of the instrument in the app window does. If the open instrument has unsaved \
+    changes, the app asks about them first. The instrument then opens as instrument.open opens it. Only the app \
+    window and its browser session have this command."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["id"],
+  "properties": {"id": {"$use": "id", "description": "The instrument of the tab."}}}'''
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["id"],
+  "properties": {"id": {"type": "string", "description": "The instrument that opens after the question."}}}'''
+examples = ['''{"id": "decision_boundary"}''']
+
+[[commands]]
+name = "app.decide_save"
+# Only the person decides about unsaved changes, thus no agent has this command.
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Answers the question about unsaved changes."
+summary = """\
+    Answers the open question of the app about unsaved changes, as the buttons of the question do. The save field \
+    of page.snapshot gives the question. An answer to a question that ended changes nothing. Only the app window and \
+    its browser session have this command."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["question", "decision"],
+  "properties": {
+    "question": {"type": "string", "minLength": 1, "description": "The identity of the question."},
+    "decision": {"type": "string", "enum": ["save", "dont_save", "cancel"], "description": "save saves the changes first. dont_save continues without them. cancel keeps the instrument open."}}}'''
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["question"],
+  "properties": {"question": {"type": "string", "description": "The identity of the answered question."}}}'''
+examples = ['''{"question": "1", "decision": "save"}''']

@@ -1792,12 +1792,13 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
         if (dl) {
             const ImU32 fill = selected ? mark : (hovered ? plate_hover : plate);
             const ImU32 ink = selected ? ground : text_col;
-            dl->AddRectFilled(p_min, p_max, fill);
-            dl->AddRect(p_min, p_max, rule_faint, 0.0f, 1.0f);
+            // GetColorU32 applies the alpha of a disabled block, as for each other control.
+            dl->AddRectFilled(p_min, p_max, ImGui::GetColorU32(fill));
+            dl->AddRect(p_min, p_max, ImGui::GetColorU32(rule_faint), 0.0f, 1.0f);
             const ImVec2 text_pos(
                 p_min.x + std::floor((seg_w - text_sz.x) * 0.5f),
                 p_min.y + std::floor((h - text_sz.y) * 0.5f));
-            dl->AddText(font, font_size, text_pos, ink, item_raw, item_end);
+            dl->AddText(font, font_size, text_pos, ImGui::GetColorU32(ink), item_raw, item_end);
         }
 
         ImGui::PopID();

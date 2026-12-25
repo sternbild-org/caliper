@@ -71,6 +71,7 @@
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
 #include "app/builder/node_editor_live.h"
+#include "runtime/ui/window_bars.h"
 
 #include <core/commands/command.h>
 #include <core/error.h>
@@ -523,9 +524,8 @@ public:
     static float compact_bar_width();
     void clear_page_bar_items();
     void page_bar(float max_width, bool in_popup = false);
-    // In a status bar: the code of the last refusal or failure in build mode, with its message in a tooltip. False
-    // when there is none.
-    bool error_status_item() const;
+    // For a status bar: the code of the last refusal or failure in build mode, with its message in a tooltip.
+    std::optional<caliper_ui::StatusItem> error_status_item() const;
 
     // Editing keys and Escape for the current builder interaction.
     bool keys(bool escape);

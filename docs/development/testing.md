@@ -190,10 +190,10 @@ Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in 
 
 ### Offscreen Suites with the NVIDIA Driver
 
-The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu` and `caliper_alive_hub_restart` draw offscreen. These commands run them in the two sanitizer builds:
+The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu`, `caliper_alive_hub_restart` and `caliper_alive_run_step` draw offscreen. These commands run them in the two sanitizer builds:
 
 ```sh
-suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart)$'
+suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart|caliper_alive_run_step)$'
 export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1 CALIPER_REQUIRE_GPU=1
 for kind in asan tsan; do
     cmake --build "cmake-build-$kind" --target caliper_builder_pane_tests caliper_alive_tests
@@ -288,7 +288,7 @@ The MNIST agent driver holds the model weights fixed for the three probe reads. 
 
 The `caliper_cli_tests` target checks instrument search, setup, demo management and command options. Process tests also use the app executable.
 
-The command suites have separate executables. The `builder_piece_layouts` suite checks library layouts with the blueprint parser and the program compiler. The `builder_command_server` suite links the command server and the Caliper MCP client. The `caliper_live_wire_tests` suite checks live programs with the hub.
+The command suites have separate executables. The `builder_piece_layouts` suite checks library layouts with the blueprint parser and the program compiler. The `builder_command_server` suite links the command server and the Caliper MCP client. The `caliper_live_wire_tests` suite checks live programs with the hub. The `caliper_shown_programs_tests` suite checks the programs of all instruments that the app window and a browser window show, with a link in place of the script.
 
 The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It checks source locations and the full set of lint warnings. The compiler requires an explicit provider for each session and blueprint check.
 
@@ -431,6 +431,7 @@ These tests need a native window, because it is what they test:
 - `sdk/python/tests/test_window_real.py` presents frames in a visible window. The variable `CALIPER_TEST_NO_WINDOW=1` skips it.
 - `caliper_cpp_embed_tests` presents frames in the view of a host window, which is the window mode of the Caliper C++ view part.
 - `caliper_mouse_latency_tests` sends native mouse events to a hidden window. It sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`), thus it has no Dock icon and no menu bar.
+- `caliper_occluded_window_tests` draws into a native window that never comes on the screen. The window reports the state that the test sets. The test checks that the renderer asks for a drawable only while the window is visible, and that a capture always returns the present frame.
 
 Caliper App also uses the background activation policy with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). Its hidden window is a native window. On macOS the app needs a login at the screen, and without one it stops at once with a message. The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/platform/test_api_posix.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. CTest skips the entry if the machine has no GPU.
 
@@ -520,7 +521,7 @@ An entry that needs the renderer of the hidden app checks the startup message fo
 | `caliper_app_session`, `caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
 | `caliper_app_route` | The route of an outside agent against the real app, started with `--hidden --api --api-port 0 --api-token-file <file> --workspace`. It imports a Parquet file and a safetensors file, builds, saves and opens the three-panel instrument, and captures a non-blank frame through Caliper API. Then it runs `caliper-mcp` and `caliper shot --launch` against the app. |
 | `caliper_side_by_side_runs` | Two hidden apps side by side, each with its own data folder, workspace and managed run of `src/core/runner/tests/stand_in_run.py`. The first run stops and its app closes while the second run continues, and the second run ends at its own stop. The entry runs on macOS and Linux with the Python of `caliper_runner`. |
-| `caliper_app_live_entropy` and five `caliper_app_live_*` entries | The case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`, macOS), and the landing screen and live page of the hidden app. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, Home from the live page, dropped files, and a capture of the live page. |
+| `caliper_app_live_entropy` and five `caliper_app_live_*` entries | The case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`, macOS), and the landing screen and live page of the hidden app. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, a second session of one hub, Home from the live page, dropped files, and a capture of the live page. |
 | `caliper_app_save_new`, `caliper_app_save_dialog`, `caliper_app_save_open`, `caliper_app_save_close` | Save, discard and cancellation before a new instrument, a tab change or a window close. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
 | `caliper_app_restore` | A second app process opens the project. The client checks the unsaved edits and both history stacks through undo and redo. |
 | `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
@@ -670,9 +671,9 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 `caliper_browser_session_acceptance` uses the dashboard viewer driver with `--session`. It starts the hidden app and a live MNIST run on the selected GPU. It uses the app Open in Browser action for each Chromium project, `webgpu` and `swiftshader`. `CALIPER_TEST_OPEN_URL` supplies each link to the driver.
 
-The test checks one successful launch code exchange and removal of the token from the page address. It checks successful `page.snapshot` reads from origin `ui` and requires the page to send no other command. Each project must draw both programs and show at least 500 non-background pixels in each scene panel.
+The test checks one successful launch code exchange and removal of the token from the page address. It checks successful `page.snapshot` reads from origin `ui`. It requires the page to send no other command. Each project must draw both programs and show at least 500 non-background pixels in each scene panel.
 
-The final project keeps the same browser tab open while the app opens another blueprint. The test checks the saved dashboard banner and panel states, then requires another successful snapshot in the same session. The driver and browser verifier are `tests/acceptance/programmable_graphics/viewer_driver.py` and `tests/acceptance/programmable_graphics/viewer_page.mjs`.
+The final project presses another tab of the page. The test requires the cover until the instrument is complete and another successful snapshot in the same session. It also requires that the app window shows the same tab. Then the app window presses its first tab, and the page must follow. The driver and browser verifier are `tests/acceptance/programmable_graphics/viewer_driver.py` and `tests/acceptance/programmable_graphics/viewer_page.mjs`.
 
 The entry has the same prerequisites as [Dashboard Viewer Acceptance](#dashboard-viewer-acceptance). It has the labels `programmable_graphics` and `acceptance`. It uses the `gpu` and `mnist` resource locks and sets `TIMEOUT 0`.
 
@@ -680,6 +681,12 @@ The entry has the same prerequisites as [Dashboard Viewer Acceptance](#dashboard
 CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
   -R '^caliper_browser_session_acceptance$' --no-tests=error --output-on-failure -V
 ```
+
+### Browser Run Again Acceptance
+
+`caliper_browser_run_again_acceptance` (`tests/acceptance/demo_run_again.py --browser`) uses the MNIST demo of the app and the page of **Open in browser**. The page stays open while the app starts a second run with **Run Again**. The page keeps its cover until the first complete frame of that run. In each frame of the run, the step in the run bar of the page is not below the newest kept step. Each answer to the page with newer data also has a newer version of the tab, and the age of a panel belongs to a step that the panel shows. The trail of the probe ends at the step of its logits.
+
+Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps.
 
 ## Instrument Building Acceptance
 

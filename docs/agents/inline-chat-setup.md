@@ -30,6 +30,8 @@ In Settings, click the percentage next to **Interface Size** and select 83%, 91%
 
 On macOS, use **Zoom In**, **Zoom Out**, and **Actual Size** in the **View** menu. Press **⌘+** or **⌘=** to increase the size. Press **⌘−** to decrease it. Select **Reset** or press **⌘0** to return to 100%. On Windows and Linux, use **Ctrl++**, **Ctrl+=**, **Ctrl+-**, and **Ctrl+0**.
 
+Interface Size applies to the app window only. The instrument page of the browser always draws at the default size of 100%, and the zoom of the browser changes the size there.
+
 You can edit `settings.json` by hand or from a script. To set the size to 110%, save this JSON object.
 
 ```json

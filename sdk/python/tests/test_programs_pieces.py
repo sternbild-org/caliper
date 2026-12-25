@@ -197,10 +197,11 @@ class FakeControls:
 def _train(model, opt, steps, first=0):
     x = torch.randn(256, 64, device=next(model.parameters()).device)
     for i in range(first, first + steps):
+        caliper._CTL.begin_step(i)
         loss = model(x)
         opt.zero_grad()
         loss.backward()
-        caliper.step(i)            # the checkpoint of watch(model, optimizer): before the update
+        caliper._before_step()     # the checkpoint of watch(model, optimizer): before the update
         opt.step()
 
 

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "runtime/catalog_providers/live_catalog.h"
+#include "runtime/live/live_attach.h"
 #include "compute/live/live_source.h"
 
 #include <caliper/live_net.h>
@@ -63,7 +64,6 @@ struct Fixture {
     StepHistory history;
     Recorder events;
     std::optional<std::int64_t> run_step;
-    bool finished = false;
     std::shared_ptr<LiveCatalog> catalog;
     std::uint64_t clock = 1;
     Fixture(const std::string& depth = "") {
@@ -75,11 +75,32 @@ struct Fixture {
         o.history = &history;
         o.events = &events;
         o.run_step = [this] { return run_step; };
-        o.run_held = [this] { return finished; };
         o.clock = [this] { return clock; };
         catalog = std::make_shared<LiveCatalog>(o);
     }
+    void connect(caliper_live::Retention& sink, const std::string& link) {
+        catalog->connect(sink, caliper_live::stream_run(link, {}), link);
+    }
+    std::vector<std::int64_t> kept() const {
+        std::vector<std::int64_t> steps;
+        for (const auto& entry : history.window("act", 0, 100)) steps.push_back(entry.first);
+        return steps;
+    }
 };
+
+// One value of the view `act` arrives on a connection.
+void arrive(caliper_live::Retention& sink, std::int64_t step) {
+    float value = float(step);
+    caliper_live::Snapshot snapshot;
+    snapshot.host_base = &value;
+    snapshot.kind = CALIPER_LIVE_KIND_HEATMAP;
+    snapshot.dtype = CALIPER_DT_F32;
+    snapshot.ndim = 2;
+    snapshot.shape[0] = snapshot.shape[1] = 1;
+    snapshot.step = step;
+    snapshot.copied_bytes = sizeof value;
+    sink.snapshot("act", snapshot);
+}
 
 }  // namespace
 
@@ -105,6 +126,114 @@ TEST_CASE("scene messages keep one generation through the frame and change it on
     CHECK(second != first);
     f.catalog->apply(true, "run", {scene});
     CHECK(sources.generation("live:model") == second);
+}
+
+TEST_CASE("live catalog: each session behind a stream link is a run of its own") {
+    Fixture f;
+    DataSources sources;
+    sources.set(CatalogKind::live, f.catalog);
+    const std::string hub = "ws://127.0.0.1:7340/v3/stream?token=private";
+    // Whether the model evaluates for a command that names this run.
+    const auto evaluates = [&](const std::string& run) {
+        CommandInvocation inv;
+        inv.name = "run.eval";
+        inv.source_panel = "pad";
+        inv.evaluation_owner = "stroke";
+        inv.evaluation_attachment = "session/9";
+        inv.evaluation_run = run;
+        inv.evaluation_id = std::string(32, 'a');
+        inv.args = {{"reply", "full"}, {"expand", {{"occlude", {{"size", 3}, {"stride", 1}, {"fill", 0}}}}}};
+        return watch_evaluation(&sources, inv) != nullptr;
+    };
+    const std::vector<std::int64_t> first_steps{1, 2};
+
+    caliper_live::Retention sink, next;
+    caliper_live::Retention* second = &sink;
+    f.connect(sink, hub + "&session=first");
+    sink.session("first", {}, {});
+    const auto first_run = f.history.run();
+    arrive(sink, 1);
+    arrive(sink, 2);
+    REQUIRE(f.kept() == first_steps);
+    CHECK(first_run.find("private") == std::string::npos);
+
+    SUBCASE("another link selects the second session of the hub") {
+        sink.close();
+        second = &next;
+        f.connect(next, hub + "&session=second");
+    }
+    SUBCASE("a second script answers behind the same address") {}
+    second->session("second", {}, {});
+    second->evaluation({caliper_live::EvaluationEvent::Connection, 9, {}, 0, 0, true});
+    CHECK(f.history.run() != first_run);
+    CHECK(f.kept().empty());
+    CHECK(evaluates(f.history.run()));
+    CHECK_FALSE(evaluates(first_run));
+    arrive(*second, 2);
+    CHECK(f.kept() == std::vector<std::int64_t>{2});
+
+    // The first session answers again after a lost connection, and its run goes on.
+    second->session("first", {}, {});
+    CHECK(f.history.run() == first_run);
+    CHECK(f.kept() == first_steps);
+    arrive(*second, 3);
+    CHECK(f.kept() == std::vector<std::int64_t>{1, 2, 3});
+}
+
+TEST_CASE("live catalog: the shown session stays at a new attachment until the server names another one") {
+    Fixture f;
+    DataSources sources;
+    sources.set(CatalogKind::live, f.catalog);
+    const std::string address = "ws://127.0.0.1:7340/v3/stream", link = address + "?token=private";
+    const std::vector<std::int64_t> steps{1, 2};
+
+    caliper_live::Retention sink, next;
+    f.connect(sink, link);
+    CHECK(f.history.run() == address);
+    sink.session("first", {}, {});
+    const auto shown = f.history.run();
+    arrive(sink, 1);
+    arrive(sink, 2);
+    CursorState held = f.history.cursor();
+    held.live = false;
+    held.step = 1;
+    f.history.set_cursor(held);
+    const auto epoch = f.history.epoch();
+    sink.close();
+
+    SUBCASE("the same session answers") {
+        f.connect(next, link);
+        CHECK(f.history.run() == shown);
+        CHECK(f.kept() == steps);
+        next.session("first", {}, {});
+        CHECK(f.history.epoch() == epoch);
+        CHECK(f.kept() == steps);
+        CHECK(f.history.cursor().step == 1);
+        CHECK_FALSE(f.history.cursor().live);
+        arrive(next, 3);
+        CHECK(f.kept() == std::vector<std::int64_t>{1, 2, 3});
+    }
+    SUBCASE("another session answers") {
+        f.connect(next, link + "&session=second");
+        CHECK(f.history.run() == shown);
+        next.session("second", {}, {});
+        CHECK(f.history.run() == address + "?session=second");
+        CHECK(f.kept().empty());
+    }
+    SUBCASE("another address has another run at once") {
+        const std::string other = "ws://127.0.0.1:7341/v3/stream";
+        f.connect(next, other + "?token=private");
+        CHECK(f.history.run() == other);
+        CHECK(f.kept().empty());
+    }
+    SUBCASE("the server names no session, for example a hub that no script uses") {
+        f.connect(next, link);
+        // No view and no value comes on such a connection. The app goes on with the steps that it showed before.
+        f.catalog->apply(true, {}, {});
+        CHECK(f.history.run() == shown);
+        CHECK(f.kept() == steps);
+        CHECK(f.history.cursor().step == 1);
+    }
 }
 
 TEST_CASE("live evaluation: receipt and control have independent, scoped outcomes") {
@@ -303,24 +432,15 @@ TEST_CASE("an unchanged live series refills a missing history step") {
     kept = f.history.at("act", 1);
     REQUIRE(kept);
     CHECK(kept->second.element(0) == 2);
-    f.history.clear();
-    f.run_step = 2;
-    f.finished = true;
-    series.step.reset();
-    f.catalog->apply(true, "s1", {series});
-    kept = f.history.at("act", 2);
-    REQUIRE(kept);
-    CHECK(kept->second.element(0) == 2);
 }
 
-TEST_CASE("a finished run keeps the stamp of an unchanged series") {
+TEST_CASE("an unchanged series keeps its stamp when the step of the run goes up") {
     Fixture f("history = 2\n");
     const std::vector<float> values{1, 2};
     auto series = frame("act", 1, values, 350);
     series.kind = CALIPER_LIVE_KIND_SERIES;
     f.catalog->apply(true, "s1", {series});
     f.run_step = 400;
-    f.finished = true;
     f.catalog->apply(true, "s1", {series});
     CHECK(f.catalog->step("live:act") == 350);
     const ServedData served = f.catalog->read("live:act", {});
@@ -329,7 +449,7 @@ TEST_CASE("a finished run keeps the stamp of an unchanged series") {
     CHECK(f.history.kept_steps() == std::vector<std::int64_t>{350});
 }
 
-TEST_CASE("a held run does not re-stamp an older unstamped frame") {
+TEST_CASE("an unstamped frame keeps the step of its arrival") {
     for (const std::uint32_t kind : {CALIPER_LIVE_KIND_SERIES, CALIPER_LIVE_KIND_HISTOGRAM}) {
         CAPTURE(kind);
         Fixture f("history = 2\n");
@@ -339,67 +459,12 @@ TEST_CASE("a held run does not re-stamp an older unstamped frame") {
         f.run_step = 350;
         f.catalog->apply(true, "s1", {view});
         f.run_step = 400;
-        f.finished = true;
         f.catalog->apply(true, "s1", {view});
         CHECK(f.catalog->step("live:act") == 350);
         const ServedData served = f.catalog->read("live:act", {});
         REQUIRE(served.error.ok());
         CHECK(served.step == 350);
         CHECK(f.history.kept_steps() == std::vector<std::int64_t>{350});
-    }
-}
-
-TEST_CASE("a held series adds its aligned checkpoint without changing the copy stamp") {
-    Fixture f("history = 2\n");
-    const std::vector<float> values(161, 0.25f);
-    auto series = frame("act", 1, values, 160);
-    series.kind = CALIPER_LIVE_KIND_SERIES;
-    f.catalog->apply(true, "s1", {series});
-    f.run_step = 161;
-    f.finished = true;
-    f.catalog->apply(true, "s1", {series});
-    CHECK(f.catalog->step("live:act") == 160);
-    const ServedData served = f.catalog->read("live:act", {});
-    REQUIRE(served.error.ok());
-    CHECK(served.step == 160);
-    CHECK(f.history.kept_steps() == std::vector<std::int64_t>{160, 161});
-    const auto kept = f.history.at("act", 161);
-    REQUIRE(kept);
-    CHECK(kept->second.element(0) == doctest::Approx(0.25));
-}
-
-TEST_CASE("a delayed full series backfills the held step without re-stamping its copy") {
-    Fixture f("history = 2\n");
-    const std::vector<float> values(400, 0.75f);
-    auto series = frame("act", 1, values, std::nullopt);
-    series.kind = CALIPER_LIVE_KIND_SERIES;
-    f.run_step = 325;
-    f.catalog->apply(true, "s1", {series});
-    f.run_step = 400;
-    f.finished = true;
-    f.catalog->apply(true, "s1", {series});
-    CHECK(f.catalog->step("live:act") == 325);
-    const ServedData served = f.catalog->read("live:act", {});
-    REQUIRE(served.error.ok());
-    CHECK(served.step == 325);
-    const auto kept = f.history.at("act", 400);
-    REQUIRE(kept);
-    CHECK(kept->first == 400);
-    CHECK(kept->second.element(0) == doctest::Approx(0.75));
-}
-
-TEST_CASE("series length does not backfill an unrelated producer-stamped step") {
-    for (const std::int64_t stamp : {325, 401}) {
-        CAPTURE(stamp);
-        Fixture f("history = 2\n");
-        const std::vector<float> values(400, 0.75f);
-        auto series = frame("act", 1, values, stamp);
-        series.kind = CALIPER_LIVE_KIND_SERIES;
-        f.catalog->apply(true, "s1", {series});
-        f.run_step = 400;
-        f.finished = true;
-        f.catalog->apply(true, "s1", {series});
-        CHECK(f.history.window("act", 400, 400).empty());
     }
 }
 
@@ -680,10 +745,8 @@ TEST_CASE("an evaluation source without history reads the newest reply of its ru
     const blueprint::Blueprint& bp = parsed.blueprint;
 
     StepHistory history;
-    bool held_run = false;
     LiveCatalog::Options options;
     options.history = &history;
-    options.run_held = [&] { return held_run; };
     auto catalog = std::make_shared<LiveCatalog>(options);
     DataSources sources;
     sources.set(CatalogKind::live, catalog);
@@ -715,15 +778,12 @@ TEST_CASE("an evaluation source without history reads the newest reply of its ru
     CHECK(panel.tag("accuracy") == 30.0f);
 
     // On pause the run answers at once, at the step it holds.
-    held_run = true;
     run.answer(4);
     CHECK(panel.tag("eval_reply") == 4.0f);
     CHECK(panel.tag("eval_recorded") == 1.0f);
 
     // After the run finished, its views keep their last copies.
-    held_run = false;
     run.train(60);
-    held_run = true;
     run.answer(5);
     run.state.ended = true;
     catalog->apply(true, run.session, {}, run.state);
@@ -803,7 +863,6 @@ TEST_CASE("a series with per-value step stamps keeps each value at its own step 
 
     // When the run finishes at step 10 (after optimizer.step()), the stamped series stays at 0..9.
     f.run_step = 10;
-    f.finished = true;
     f.catalog->apply(true, "s1", {s2});
     CHECK(f.history.window("act", 0, 100).size() == 10);
     CHECK(f.history.window("act", 10, 10).empty());
@@ -970,7 +1029,6 @@ TEST_CASE("an instrument opened after the run ended receives the series from its
     Fixture f;
     const std::vector<float> values{5, 4, 3, 2, 1};
     const auto ended = stamped_series("loss", 1, values, {0, 1, 2, 3, 4});
-    f.finished = true;
     f.catalog->apply(true, "run", {ended}, {false, true, {}});
     f.history.configure(series_blueprint("loss", "live:loss", 4096));
     f.catalog->apply(true, "run", {ended}, {false, true, {}});
@@ -1176,6 +1234,28 @@ TEST_CASE("probe columns supplement ordinary logits without a replay barrier") {
         CHECK(catalog.step(id) == 7);
         CHECK(catalog.read(id, {}).tensor.element(0) == 7);
         CHECK(kept_steps_of(history, "probe") == std::vector<std::int64_t>{0, 7});
+    }
+    SUBCASE("the received data has the step of the copy, and each step counts one time") {
+        const auto received = [&](std::int64_t step, std::uint64_t count) {
+            const auto data = catalog.received(name);
+            REQUIRE(data);
+            CHECK(data->step == step);
+            CHECK(data->step == catalog.step(id));
+            CHECK(data->count == count);
+        };
+        ordinary(7);
+        received(7, 1);
+        // The columns bring step 9 before the poll has its snapshot. The view has no update yet.
+        for (int c = 0; c < 10; ++c) send(c, 0, {9, 9}, {9, 9});
+        const std::vector<float> values(20, 7.f);
+        auto same = frame(name, 8, values, 7);
+        same.shape = {2, 10};
+        catalog.apply(true, "session", {same});
+        received(9, 2);
+        ordinary(9);
+        received(9, 2);
+        ordinary(10);
+        received(10, 3);
     }
     SUBCASE("a rejected batch stays rejected across a smaller chunk of the same offer") {
         send(0, 0, {0, 0, 1, 1, 2, 2}, {0, 0, 1, 1, 2, 2});

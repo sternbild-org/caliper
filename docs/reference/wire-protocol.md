@@ -95,7 +95,7 @@ The workspace name excludes the local path because every command client can read
 | `job` | `where` | Location of the command error, if known. Only the submitter of the command and the person receive it. |
 | `app` | `page` | Page on display. Values are `landing`, `instrument`, `live`, `blueprint`. |
 | `app` | `workspace` | Workspace name without the local path. |
-| `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
+| `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument. |
 | `app` | `attached` | True while a live source is attached, even before it sends its session ID. |
 | `app` | `attachment` | Attachment ID, or an empty string when absent. |
 | `app` | `run` | ID of the managed run of the attachment. Empty without a managed run. |
@@ -253,7 +253,7 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 - Series values merge into one pending SERIES message per subscription, and no value is dropped. A message that would exceed 262,144 values is split.
 - Control messages, which are every type but SNAPSHOT and SERIES, go in order and before pending data. Among pending data, series go before snapshots, and subscriptions take turns.
 - A newer CONTROLS replaces an unsent older one. A newer SELECTION of an item space replaces an unsent older one of the same space.
-- A producer sends at most `max_rate` messages per second for each subscription.
+- A producer sends at most `max_rate` messages per second for each subscription. The data of a step at which the run holds goes out at once.
 - A hub applies the same rules on each viewer connection, so one slow viewer does not slow the others or the producer.
 
 ## Resource Limits

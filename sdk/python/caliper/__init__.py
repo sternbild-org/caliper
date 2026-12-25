@@ -1799,6 +1799,11 @@ def step(step=None) -> None:
     the actions they asked for in the order they asked, and waits while a viewer has paused the
     run.
 
+    The checkpoint belongs to the step whose data the script sent before the call. The next step
+    begins when the call returns. Thus a run that waits here shows the step of its newest data, and
+    an evaluation that it answers here has the step of the weights. A run is at step 0 before its
+    first call returns.
+
     A waiting `step()` returns in these cases:
 
     - A viewer resumes the run or asks for a number of single steps.
@@ -1809,9 +1814,12 @@ def step(step=None) -> None:
     While it waits, it still sets values and runs actions as they arrive. Ctrl-C, or the
     interrupt of a notebook, ends the wait with `KeyboardInterrupt`, and the run is no longer
     paused afterward. Right before it waits, it sends the snapshots and series values of the step
-    where it paused. The run state goes to each viewer after them, so a view that reads `paused`
-    already shows that step ([What a viewer may rely
-    on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)).
+    where it paused. The step that ends in a wait takes one snapshot of each view that the script
+    calls in it, whatever the rate of the view. The run state goes to each viewer after them, so a
+    view that reads `paused` already shows that step ([What a viewer may rely
+    on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)). A pause
+    can also arrive after the views of the step. Each of them then shows its newest snapshot at or
+    before that step.
 
     With nothing waiting, a call only counts the step and reads one flag. While the run runs and
     a server is open, the first call after each second also sends the step number to the viewers.
@@ -1820,9 +1828,18 @@ def step(step=None) -> None:
     effect at once. They cannot pause the run, and actions wait for the first checkpoint.
 
     Args:
-        step (int | None): The number of the step, which viewers show where the run paused.
-            `None` counts the calls.
+        step (int | None): The number of the step that begins when the call returns, thus the data
+            after the call has it. `None` adds 1 to the present number.
     """
+    _before_step(step)
+    _CTL.begin_step(step)
+
+
+def _before_step(step=None) -> None:
+    """The checkpoint at the end of the present step: the controls, the wait of a paused run and the
+    GPU programs. The count stays, thus each of them has the step of the data that the script sent.
+    ``Controls.begin_step`` counts when the script goes on. ``step`` is the number that the script
+    gives to the next step."""
     c = _CTL
     service = c.intervention_service
     if service is not None and service.executor.preparing_source:
@@ -1832,15 +1849,14 @@ def step(step=None) -> None:
         actions_before = c.counters["actions_run"]
         interp_service = c.interpretation_service
         had_work = c.busy and (
-            c.state == _controls.RUN_PAUSING
-            or (c.state == _controls.RUN_STEPPING and c.steps_left <= 1)
+            c.holds_next()
             or bool(c.queue)
             or (interp_service is not None and interp_service.pending)
         )
-        c.step(step)
+        c.before_step(step)
         control_work = had_work or c.counters["actions_run"] != actions_before
     else:
-        c.step(step)
+        c.before_step(step)
     if _programs.ACTIVE:                                       # GPU programs (caliper._programs)
         _programs.at_step(c.n, control_work=control_work)
 

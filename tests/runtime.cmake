@@ -57,3 +57,13 @@ caliper_module_tests(live_wire KEEP_MAC SOURCES tests/commands/test_net_wire_32.
 if(NOT WIN32)
     target_sources(caliper_live_wire_tests PRIVATE tests/commands/platform/test_live_wire_posix.cpp)
 endif()
+
+# The programs of all shown instruments. A session, the program host of the
+# app and a link in place of the script need no graphics backend.
+if(TARGET caliper_builder_session)
+    caliper_module_tests(shown_programs SOURCES tests/commands/test_shown_programs.cpp
+        LIBS caliper_builder_session caliper_net caliper::sdk)
+    target_include_directories(caliper_shown_programs_tests PRIVATE tests)
+    target_compile_definitions(caliper_shown_programs_tests PRIVATE
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-shown-programs")
+endif()

@@ -59,6 +59,7 @@ These pages use each term below with one meaning. `tools/registry.py` generates 
 | Run | One process of a script that streams to Caliper, whether Caliper started it or a person attached it. |
 | Service | A named, immutable C function table that Caliper App provides through `get_service("caliper.x.vN")`. The [Service Catalog](../instruments/services/service-catalog.md) lists all services. |
 | Session | The state of one open workspace in Caliper App. |
+| Shown instrument | An instrument that the app window or a page of the browser session shows. The session keeps its steps and publishes its page with each frame. |
 | Shown panel | A panel in a frame snapshot. It waits for data, shows complete data or an explicit state, or holds the last complete data during an update. |
 | Stream | A named series of tensor values, such as `loss`, that a script publishes. |
 | Sugar | The header-only C++ layer in `caliper.hpp` over Instrument ABI. It turns a class and the `CALIPER_INSTRUMENT` macro into the descriptor, and it catches exceptions at the contract edge. It is optional. See [C++ Sugar](../instruments/cpp-sugar.md). |
