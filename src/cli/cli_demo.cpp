@@ -96,8 +96,29 @@ std::string build_caliper_package_spec(const std::string& bundled_wheel,
     return base;
 }
 
-std::vector<std::pair<std::string, std::string>> build_uv_env(const std::string& runtime_dir,
-                                                              const fs::path& demo_dir) {
+class DemoEnvironment {
+public:
+    DemoEnvironment(const fs::path& folder, const std::string& runtime, const std::string& uv,
+                    const std::string& managed, const std::string& wheel)
+        : demo_dir(folder), venv_dir(folder / "venv"), demo_python(venv_dir / "bin" / "python"),
+          runtime_dir(runtime), uv_exe(uv), managed_python(managed), bundled_wheel(wheel) {}
+
+    const fs::path& python() const { return demo_python; }
+    std::vector<std::pair<std::string, std::string>> variables() const;
+    bool create(const DemoSpec& demo, const DemoInstallOptions& opts, std::ostream& out, std::ostream& err) const;
+    bool install_packages(const DemoSpec& demo, const DemoInstallOptions& opts, std::ostream& out, std::ostream& err) const;
+
+private:
+    fs::path demo_dir;
+    fs::path venv_dir;
+    fs::path demo_python;
+    std::string runtime_dir;
+    std::string uv_exe;
+    std::string managed_python;
+    std::string bundled_wheel;
+};
+
+std::vector<std::pair<std::string, std::string>> DemoEnvironment::variables() const {
     std::vector<std::pair<std::string, std::string>> env;
     const char* existing_py_dir = std::getenv("UV_PYTHON_INSTALL_DIR");
     if ((!existing_py_dir || !*existing_py_dir) && !runtime_dir.empty()) {
@@ -106,6 +127,74 @@ std::vector<std::pair<std::string, std::string>> build_uv_env(const std::string&
     env.emplace_back("HF_HOME", (demo_dir / "models" / "hf").string());
     env.emplace_back("TORCH_HOME", (demo_dir / "models" / "torch").string());
     return env;
+}
+
+bool DemoEnvironment::create(const DemoSpec& demo, const DemoInstallOptions& opts,
+                             std::ostream& out, std::ostream& err) const {
+    std::error_code ec;
+    std::string captured;
+    const std::string requested_py = demo.python_version.empty() ? std::string("3.12") : demo.python_version;
+    const std::string py_arg =
+        (!managed_python.empty() && requested_py == "3.12") ? managed_python : requested_py;
+    const int venv_rc = tool_runner()->run_demo_tool(
+        {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
+        "",
+        variables(),
+        {},
+        opts,
+        out,
+        err,
+        &captured);
+    if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
+        if (demo_cancelled(opts)) return false;
+        if (opts.json_output && !captured.empty()) err << captured;
+        err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
+        return false;
+    }
+    return true;
+}
+
+bool DemoEnvironment::install_packages(const DemoSpec& demo, const DemoInstallOptions& opts,
+                                       std::ostream& out, std::ostream& err) const {
+    if (demo_cancelled(opts)) {
+        err << "caliper: cancelled\n";
+        return false;
+    }
+    // uv does not compile bytecode by default; pip does. The app starts its agents with
+    // PYTHONDONTWRITEBYTECODE, so without this option they import these packages from source at every start.
+    const std::vector<std::string> pip_prefix = {uv_exe, "pip", "install", "--python", demo_python.string(),
+                                                 "--compile-bytecode"};
+    std::vector<std::string> pip_argv = pip_prefix;
+    const std::string caliper_spec = build_caliper_package_spec(bundled_wheel, opts.exe_dir, demo.python_features);
+    if (!caliper_spec.empty()) {
+        pip_argv.push_back(caliper_spec);
+    }
+    for (const std::string& arg : demo.install_args) {
+        pip_argv.push_back(arg);
+    }
+    if (pip_argv.size() == pip_prefix.size()) {
+        // Nothing to install.
+        return true;
+    }
+    emit_progress(opts, "Installing packages for " + demo.title + "...");
+    const auto uv_env = variables();
+    std::string captured;
+    const int rc = tool_runner()->run_demo_tool(
+        pip_argv,
+        (demo_dir / "repo").string(),
+        uv_env,
+        {},
+        opts,
+        out,
+        err,
+        &captured);
+    if (rc != 0) {
+        if (demo_cancelled(opts)) return false;
+        if (opts.json_output && !captured.empty()) err << captured;
+        err << "caliper: uv pip install failed for demo '" << demo.id << "' with exit status " << rc << "\n";
+        return false;
+    }
+    return true;
 }
 
 bool all_downloads_eager(const DemoSpec& demo) {
@@ -118,14 +207,13 @@ bool all_downloads_eager(const DemoSpec& demo) {
 
 bool download_demo_models(const DemoSpec& demo,
                           const fs::path& demo_dir,
-                          const fs::path& demo_python,
-                          const std::string& runtime_dir,
+                          const DemoEnvironment& environment,
                           const DemoInstallOptions& opts,
                           std::ostream& out,
                           std::ostream& err) {
     const fs::path repo_dir = demo_dir / "repo";
     const fs::path models_dir = demo_dir / "models";
-    const auto uv_env = build_uv_env(runtime_dir, demo_dir);
+    const auto uv_env = environment.variables();
 
     for (const DemoDownloadSpec& dl : demo.downloads) {
         if (demo_cancelled(opts)) {
@@ -182,7 +270,7 @@ bool download_demo_models(const DemoSpec& demo,
                 "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])";
             std::string captured;
             const int rc = tool_runner()->run_demo_tool(
-                {demo_python.string(), "-c", kHfCode, dl.source_repo, dst.string()},
+                {environment.python().string(), "-c", kHfCode, dl.source_repo, dst.string()},
                 repo_dir.string(),
                 uv_env,
                 {},
@@ -201,56 +289,6 @@ bool download_demo_models(const DemoSpec& demo,
             err << "caliper: unsupported download kind '" << dl.kind << "' in demo '" << demo.id << "'\n";
             return false;
         }
-    }
-    return true;
-}
-
-bool install_demo_packages(const DemoSpec& demo,
-                           const fs::path& demo_dir,
-                           const fs::path& demo_python,
-                           const std::string& runtime_dir,
-                           const std::string& uv_exe,
-                           const std::string& bundled_wheel,
-                           const DemoInstallOptions& opts,
-                           std::ostream& out,
-                           std::ostream& err) {
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return false;
-    }
-    // uv does not compile bytecode by default; pip does. The app starts its agents with
-    // PYTHONDONTWRITEBYTECODE, so without this option they import these packages from source at every start.
-    const std::vector<std::string> pip_prefix = {uv_exe, "pip", "install", "--python", demo_python.string(),
-                                                 "--compile-bytecode"};
-    std::vector<std::string> pip_argv = pip_prefix;
-    const std::string caliper_spec = build_caliper_package_spec(bundled_wheel, opts.exe_dir, demo.python_features);
-    if (!caliper_spec.empty()) {
-        pip_argv.push_back(caliper_spec);
-    }
-    for (const std::string& arg : demo.install_args) {
-        pip_argv.push_back(arg);
-    }
-    if (pip_argv.size() == pip_prefix.size()) {
-        // Nothing to install.
-        return true;
-    }
-    emit_progress(opts, "Installing packages for " + demo.title + "...");
-    const auto uv_env = build_uv_env(runtime_dir, demo_dir);
-    std::string captured;
-    const int rc = tool_runner()->run_demo_tool(
-        pip_argv,
-        (demo_dir / "repo").string(),
-        uv_env,
-        {},
-        opts,
-        out,
-        err,
-        &captured);
-    if (rc != 0) {
-        if (demo_cancelled(opts)) return false;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: uv pip install failed for demo '" << demo.id << "' with exit status " << rc << "\n";
-        return false;
     }
     return true;
 }
@@ -281,8 +319,7 @@ bool update_single_demo(const DemoStatus& st,
     }
 
     const fs::path demo_dir(st.demo_dir);
-    const fs::path venv_dir = demo_dir / "venv";
-    const fs::path demo_python = venv_dir / "bin" / "python";
+    const DemoEnvironment environment(demo_dir, runtime_dir, uv_exe, managed_python, bundled_wheel);
 
     const DemoReceipt prev = DemoReceipt::read(demo_dir);
     const std::vector<std::string> combined_licenses = compute_combined_licenses(demo);
@@ -306,37 +343,15 @@ bool update_single_demo(const DemoStatus& st,
     DemoCheckout checkout(git_exe, demo_dir);
     if (!checkout.prepare(DemoCheckout::Mode::Update, demo, opts, out, err)) return false;
     const auto& actual_commit = checkout.revision();
-    std::string captured;
-    if (!fs::is_regular_file(demo_python, ec)) {
+    if (!fs::is_regular_file(environment.python(), ec)) {
         emit_progress(opts, "Creating Python environment...");
-        const std::string requested_py = demo.python_version.empty() ? std::string("3.12") : demo.python_version;
-        const std::string py_arg =
-            (!managed_python.empty() && requested_py == "3.12") ? managed_python : requested_py;
-        captured.clear();
-        const int venv_rc = tool_runner()->run_demo_tool(
-            {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
-            "",
-            build_uv_env(runtime_dir, demo_dir),
-            {},
-            opts,
-            out,
-            err,
-            &captured);
-        if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
-            if (demo_cancelled(opts)) return false;
-            if (opts.json_output && !captured.empty()) err << captured;
-            err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
-            return false;
-        }
+        if (!environment.create(demo, opts, out, err)) return false;
     }
-
-    if (!install_demo_packages(demo, demo_dir, demo_python, runtime_dir, uv_exe, bundled_wheel, opts, out, err)) {
-        return false;
-    }
+    if (!environment.install_packages(demo, opts, out, err)) return false;
 
     const bool should_download_models = !opts.no_models && !demo.downloads.empty();
     if (should_download_models) {
-        if (!download_demo_models(demo, demo_dir, demo_python, runtime_dir, opts, out, err)) {
+        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
             return false;
         }
     }
@@ -646,39 +661,14 @@ int install_demo(const std::string& id_or_example_id,
     DemoCheckout checkout(git_exe, demo_dir);
     if (!checkout.prepare(DemoCheckout::Mode::Install, demo, opts, out, err)) return 1;
     const auto& actual_commit = checkout.revision();
-    std::string captured;
-
-    const fs::path venv_dir = demo_dir / "venv";
-    const fs::path demo_python = venv_dir / "bin" / "python";
-    const std::string requested_py = demo.python_version.empty() ? std::string("3.12") : demo.python_version;
-    const std::string py_arg =
-        (!managed_python.empty() && requested_py == "3.12") ? managed_python : requested_py;
-
+    const DemoEnvironment environment(demo_dir, runtime_dir, uv_exe, managed_python, bundled_wheel);
     emit_progress(opts, "Creating Python environment...");
-    captured.clear();
-    const int venv_rc = tool_runner()->run_demo_tool(
-        {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
-        "",
-        build_uv_env(runtime_dir, demo_dir),
-        {},
-        opts,
-        out,
-        err,
-        &captured);
-    if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
-        if (demo_cancelled(opts)) return 1;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
-        return 1;
-    }
-
-    if (!install_demo_packages(demo, demo_dir, demo_python, runtime_dir, uv_exe, bundled_wheel, opts, out, err)) {
-        return 1;
-    }
+    if (!environment.create(demo, opts, out, err)) return 1;
+    if (!environment.install_packages(demo, opts, out, err)) return 1;
 
     const bool run_downloads = !opts.no_models && !demo.downloads.empty();
     if (run_downloads) {
-        if (!download_demo_models(demo, demo_dir, demo_python, runtime_dir, opts, out, err)) {
+        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
             return 1;
         }
     }
