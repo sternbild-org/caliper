@@ -1310,8 +1310,8 @@ int l_ui_image(lua_State* state) {
             disp_h);
         if (inp.hover_pick.has_value() || inp.pick.has_value()) {
             self->ingest_mark_pick(UiSourceMarkPick{inp.hover_pick, inp.pick}, req.selectable);
-            if (const auto it = self->working_key_spaces.find(req.key_space);
-                it != self->working_key_spaces.end()) {
+            if (const auto it = self->picks.key_spaces().find(req.key_space);
+                it != self->picks.key_spaces().end()) {
                 if (inp.hover_pick.has_value() && it->second.hovered.has_value())
                     inp.hover_pick = it->second.hovered;
                 if (inp.pick.has_value() && req.selectable && it->second.selection.has_value())
@@ -1346,7 +1346,7 @@ int l_ui_image(lua_State* state) {
     if (inp.hover_pick.has_value() || inp.pick.has_value()) {
         self->ingest_mark_pick(UiSourceMarkPick{inp.hover_pick, inp.pick}, img.opts.selectable);
         const std::string sp = img.opts.key_space.empty() ? std::string("default") : img.opts.key_space;
-        if (const auto it = self->working_key_spaces.find(sp); it != self->working_key_spaces.end()) {
+        if (const auto it = self->picks.key_spaces().find(sp); it != self->picks.key_spaces().end()) {
             if (inp.hover_pick.has_value() && it->second.hovered.has_value())
                 inp.hover_pick = it->second.hovered;
             if (inp.pick.has_value() && img.opts.selectable && it->second.selection.has_value())

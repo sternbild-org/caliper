@@ -6201,14 +6201,14 @@ int l_scene_finish(lua_State* state) {
         self->ingest_mark_pick(mp, /*selectable=*/true);
         if (inp.hover_pick.has_value()) {
             const std::string sp = self->resolve_key_space(inp.hover_pick->space.value_or(""), "default");
-            auto it = self->working_key_spaces.find(sp);
-            if (it != self->working_key_spaces.end() && it->second.hovered.has_value())
+            auto it = self->picks.key_spaces().find(sp);
+            if (it != self->picks.key_spaces().end() && it->second.hovered.has_value())
                 inp.hover_pick = it->second.hovered;
         }
         if (inp.pick.has_value()) {
             const std::string sp = self->resolve_key_space(inp.pick->space.value_or(""), "default");
-            auto it = self->working_key_spaces.find(sp);
-            if (it != self->working_key_spaces.end() && it->second.selection.has_value())
+            auto it = self->picks.key_spaces().find(sp);
+            if (it != self->picks.key_spaces().end() && it->second.selection.has_value())
                 inp.pick = it->second.selection;
         }
     }

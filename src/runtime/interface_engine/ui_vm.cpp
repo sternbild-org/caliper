@@ -1172,7 +1172,7 @@ int l_picks_selection(lua_State* state) {
         if (resolved != raw) self->record_key_space_read(raw);
         self->active_backend->area_link_read(UiLinkReadKind::selection, resolved);
 
-        if (const auto it = self->working_key_spaces.find(resolved); it != self->working_key_spaces.end()) {
+        if (const auto it = self->picks.key_spaces().find(resolved); it != self->picks.key_spaces().end()) {
             if (it->second.selection.has_value()) {
                 push_pick_data_table_ex(state, *it->second.selection, /*ensure_keys=*/true);
                 return 1;
@@ -1181,7 +1181,7 @@ int l_picks_selection(lua_State* state) {
             return 1;
         }
         if (resolved != raw) {
-            if (const auto it = self->working_key_spaces.find(raw); it != self->working_key_spaces.end()) {
+            if (const auto it = self->picks.key_spaces().find(raw); it != self->picks.key_spaces().end()) {
                 if (it->second.selection.has_value()) {
                     push_pick_data_table_ex(state, *it->second.selection, /*ensure_keys=*/true);
                     return 1;
@@ -1190,16 +1190,16 @@ int l_picks_selection(lua_State* state) {
                 return 1;
             }
         }
-        if (self->cleared_all_selections ||
-            self->cleared_selection_spaces.count(resolved) > 0 ||
-            self->cleared_selection_spaces.count(raw) > 0) {
+        if (self->picks.all_selections_cleared() ||
+            self->picks.selection_cleared(resolved) ||
+            self->picks.selection_cleared(raw)) {
             lua_pushnil(state);
             return 1;
         }
         // Lookup by panel ID across key spaces (latest selection emitted by that panel).
         const UiPickData* by_panel = nullptr;
         std::uint64_t best_seq = 0;
-        for (const auto& [sp, snap] : self->working_key_spaces) {
+        for (const auto& [sp, snap] : self->picks.key_spaces()) {
             (void)sp;
             if (snap.selection.has_value() && snap.selection->panel == raw) {
                 if (!by_panel || snap.selection_seq >= best_seq) {
@@ -1213,20 +1213,20 @@ int l_picks_selection(lua_State* state) {
             return 1;
         }
         // Fallback to legacy per-panel selection map when that selection's space is not managed/cleared.
-        if (self->working_panel_selections.is_object()) {
-            const auto it = self->working_panel_selections.find(raw);
-            if (it != self->working_panel_selections.end() && it->is_object()) {
+        if (self->picks.panel_selections().is_object()) {
+            const auto it = self->picks.panel_selections().find(raw);
+            if (it != self->picks.panel_selections().end() && it->is_object()) {
                 UiPickData pk = ui_pick_data_from_json(*it);
                 if (!pk.panel.has_value())
                     pk.panel = raw;
                 const std::string leg_space = (pk.space.has_value() && !pk.space->empty())
                     ? self->resolve_key_space(*pk.space, *pk.space)
                     : std::string("default");
-                if (self->working_key_spaces.count(leg_space) == 0 &&
-                    self->cleared_selection_spaces.count(leg_space) == 0 &&
+                if (self->picks.key_spaces().count(leg_space) == 0 &&
+                    !self->picks.selection_cleared(leg_space) &&
                     (!pk.space.has_value() ||
-                     (self->working_key_spaces.count(*pk.space) == 0 &&
-                      self->cleared_selection_spaces.count(*pk.space) == 0))) {
+                     (self->picks.key_spaces().count(*pk.space) == 0 &&
+                      !self->picks.selection_cleared(*pk.space)))) {
                     normalize_ui_pick_data(pk, "default");
                     push_pick_data_table_ex(state, pk, /*ensure_keys=*/true);
                     return 1;
@@ -1240,7 +1240,7 @@ int l_picks_selection(lua_State* state) {
     // Argument is nil: return latest active selection across key spaces, else legacy current panel.
     const UiPickData* latest = nullptr;
     std::uint64_t best_seq = 0;
-    for (const auto& [sp, snap] : self->working_key_spaces) {
+    for (const auto& [sp, snap] : self->picks.key_spaces()) {
         (void)sp;
         if (snap.selection.has_value()) {
             if (!latest || snap.selection_seq >= best_seq) {
@@ -1253,20 +1253,20 @@ int l_picks_selection(lua_State* state) {
         push_pick_data_table_ex(state, *latest, /*ensure_keys=*/true);
         return 1;
     }
-    if (!self->cleared_all_selections && self->working_panel_selections.is_object()) {
-        const auto it = self->working_panel_selections.find(self->active_input->panel_id);
-        if (it != self->working_panel_selections.end() && it->is_object()) {
+    if (!self->picks.all_selections_cleared() && self->picks.panel_selections().is_object()) {
+        const auto it = self->picks.panel_selections().find(self->active_input->panel_id);
+        if (it != self->picks.panel_selections().end() && it->is_object()) {
             UiPickData pk = ui_pick_data_from_json(*it);
             if (!pk.panel.has_value())
                 pk.panel = self->active_input->panel_id;
             const std::string leg_space = (pk.space.has_value() && !pk.space->empty())
                 ? self->resolve_key_space(*pk.space, *pk.space)
                 : std::string("default");
-            if (self->working_key_spaces.count(leg_space) == 0 &&
-                self->cleared_selection_spaces.count(leg_space) == 0 &&
+            if (self->picks.key_spaces().count(leg_space) == 0 &&
+                !self->picks.selection_cleared(leg_space) &&
                 (!pk.space.has_value() ||
-                 (self->working_key_spaces.count(*pk.space) == 0 &&
-                  self->cleared_selection_spaces.count(*pk.space) == 0))) {
+                 (self->picks.key_spaces().count(*pk.space) == 0 &&
+                  !self->picks.selection_cleared(*pk.space)))) {
                 normalize_ui_pick_data(pk, "default");
                 push_pick_data_table_ex(state, pk, /*ensure_keys=*/true);
                 return 1;
@@ -1291,7 +1291,7 @@ int l_picks_hovered(lua_State* state) {
         const std::string resolved = self->resolve_key_space(raw, raw);
         self->active_backend->area_link_read(UiLinkReadKind::hover, resolved);
 
-        if (const auto it = self->working_key_spaces.find(resolved); it != self->working_key_spaces.end()) {
+        if (const auto it = self->picks.key_spaces().find(resolved); it != self->picks.key_spaces().end()) {
             if (it->second.hovered.has_value()) {
                 push_pick_data_table_ex(state, *it->second.hovered, /*ensure_keys=*/false);
                 return 1;
@@ -1300,7 +1300,7 @@ int l_picks_hovered(lua_State* state) {
             return 1;
         }
         if (resolved != raw) {
-            if (const auto it = self->working_key_spaces.find(raw); it != self->working_key_spaces.end()) {
+            if (const auto it = self->picks.key_spaces().find(raw); it != self->picks.key_spaces().end()) {
                 if (it->second.hovered.has_value()) {
                     push_pick_data_table_ex(state, *it->second.hovered, /*ensure_keys=*/false);
                     return 1;
@@ -1309,15 +1309,15 @@ int l_picks_hovered(lua_State* state) {
                 return 1;
             }
         }
-        if (self->cleared_all_hovers ||
-            self->cleared_hover_spaces.count(resolved) > 0 ||
-            self->cleared_hover_spaces.count(raw) > 0) {
+        if (self->picks.all_hovers_cleared() ||
+            self->picks.hover_cleared(resolved) ||
+            self->picks.hover_cleared(raw)) {
             lua_pushnil(state);
             return 1;
         }
         const UiPickData* by_panel = nullptr;
         std::uint64_t best_seq = 0;
-        for (const auto& [sp, snap] : self->working_key_spaces) {
+        for (const auto& [sp, snap] : self->picks.key_spaces()) {
             (void)sp;
             if (snap.hovered.has_value() && snap.hovered->panel == raw) {
                 if (!by_panel || snap.hover_seq >= best_seq) {
@@ -1330,16 +1330,16 @@ int l_picks_hovered(lua_State* state) {
             push_pick_data_table_ex(state, *by_panel, /*ensure_keys=*/false);
             return 1;
         }
-        if (self->working_legacy_hovered.is_object()) {
-            UiPickData pk = ui_pick_data_from_json(self->working_legacy_hovered);
+        if (self->picks.legacy_hovered().is_object()) {
+            UiPickData pk = ui_pick_data_from_json(self->picks.legacy_hovered());
             const std::string leg_space = (pk.space.has_value() && !pk.space->empty())
                 ? self->resolve_key_space(*pk.space, *pk.space)
                 : std::string("default");
-            if (self->working_key_spaces.count(leg_space) == 0 &&
-                self->cleared_hover_spaces.count(leg_space) == 0 &&
+            if (self->picks.key_spaces().count(leg_space) == 0 &&
+                !self->picks.hover_cleared(leg_space) &&
                 (!pk.space.has_value() ||
-                 (self->working_key_spaces.count(*pk.space) == 0 &&
-                  self->cleared_hover_spaces.count(*pk.space) == 0))) {
+                 (self->picks.key_spaces().count(*pk.space) == 0 &&
+                  !self->picks.hover_cleared(*pk.space)))) {
                 normalize_ui_pick_data(pk, "default");
                 if (pk.space == resolved || pk.space == raw || pk.panel == raw || pk.entity == raw ||
                     raw == self->active_input->panel_id) {
@@ -1354,7 +1354,7 @@ int l_picks_hovered(lua_State* state) {
 
     const UiPickData* latest = nullptr;
     std::uint64_t best_seq = 0;
-    for (const auto& [sp, snap] : self->working_key_spaces) {
+    for (const auto& [sp, snap] : self->picks.key_spaces()) {
         (void)sp;
         if (snap.hovered.has_value()) {
             if (!latest || snap.hover_seq >= best_seq) {
@@ -1367,16 +1367,16 @@ int l_picks_hovered(lua_State* state) {
         push_pick_data_table_ex(state, *latest, /*ensure_keys=*/false);
         return 1;
     }
-    if (!self->cleared_all_hovers && self->working_legacy_hovered.is_object()) {
-        UiPickData pk = ui_pick_data_from_json(self->working_legacy_hovered);
+    if (!self->picks.all_hovers_cleared() && self->picks.legacy_hovered().is_object()) {
+        UiPickData pk = ui_pick_data_from_json(self->picks.legacy_hovered());
         const std::string leg_space = (pk.space.has_value() && !pk.space->empty())
             ? self->resolve_key_space(*pk.space, *pk.space)
             : std::string("default");
-        if (self->working_key_spaces.count(leg_space) == 0 &&
-            self->cleared_hover_spaces.count(leg_space) == 0 &&
+        if (self->picks.key_spaces().count(leg_space) == 0 &&
+            !self->picks.hover_cleared(leg_space) &&
             (!pk.space.has_value() ||
-             (self->working_key_spaces.count(*pk.space) == 0 &&
-              self->cleared_hover_spaces.count(*pk.space) == 0))) {
+             (self->picks.key_spaces().count(*pk.space) == 0 &&
+              !self->picks.hover_cleared(*pk.space)))) {
             normalize_ui_pick_data(pk, "default");
             push_pick_data_table_ex(state, pk, /*ensure_keys=*/false);
             return 1;
@@ -1396,12 +1396,12 @@ int l_picks_select(lua_State* state) {
     parse_pick_target_arg(state, self, "picks.select", &do_clear, &space, &pick);
 
     if (do_clear) {
-        self->apply_local_pick_write(UiPickWrite{true, nlohmann::json::object(), space});
+        self->picks.apply_pick(self->active_input, self->active_backend, UiPickWrite{true, nlohmann::json::object(), space});
         return 0;
     }
     if (pick.key.has_value() && pick.keys.empty())
         pick.keys.push_back(*pick.key);
-    self->apply_local_pick_write(UiPickWrite{false, ui_pick_data_to_json(pick), space});
+    self->picks.apply_pick(self->active_input, self->active_backend, UiPickWrite{false, ui_pick_data_to_json(pick), space});
     return 0;
 }
 
@@ -1415,10 +1415,10 @@ int l_picks_hover(lua_State* state) {
     parse_pick_target_arg(state, self, "picks.hover", &do_clear, &space, &pick);
 
     if (do_clear) {
-        self->apply_local_hover_write(UiHoverWrite{true, space, std::nullopt, /*explicit_write=*/true});
+        self->picks.apply_hover(self->active_input, self->active_backend, UiHoverWrite{true, space, std::nullopt, /*explicit_write=*/true});
         return 0;
     }
-    self->apply_local_hover_write(UiHoverWrite{false, space, std::move(pick), /*explicit_write=*/true});
+    self->picks.apply_hover(self->active_input, self->active_backend, UiHoverWrite{false, space, std::move(pick), /*explicit_write=*/true});
     return 0;
 }
 
@@ -1439,10 +1439,10 @@ std::shared_ptr<const caliper_pick::MaskSnapshot> read_mask(lua_State* state, in
     }
     const UiKeySpaceSnapshot* selected = nullptr;
     if (!space.empty()) {
-        const auto it = self->working_key_spaces.find(space);
-        if (it != self->working_key_spaces.end()) selected = &it->second;
+        const auto it = self->picks.key_spaces().find(space);
+        if (it != self->picks.key_spaces().end()) selected = &it->second;
     } else {
-        for (const auto& [name, snapshot] : self->working_key_spaces)
+        for (const auto& [name, snapshot] : self->picks.key_spaces())
             if (!selected || snapshot.selection_seq > selected->selection_seq) selected = &snapshot;
     }
     if (!selected) return {};
@@ -1512,7 +1512,7 @@ int l_picks_is_selected(lua_State* state) {
         const auto key = UiPickKey::from_string(std::string(raw, size));
         std::string space = lua_isnoneornil(state, 2) ? "" : lua_tostring(state, 2);
         space = self->resolve_key_space(space, space);
-        for (const auto& [name, snapshot] : self->working_key_spaces)
+        for (const auto& [name, snapshot] : self->picks.key_spaces())
             if (space.empty() || name == space) selected = selected || snapshot.is_key_selected(key);
     } else luaL_error(state, "picks.is_selected key must be a number or string");
     lua_pushboolean(state, selected);
@@ -1540,12 +1540,12 @@ int l_picks_version(lua_State* state) {
         self->active_backend->area_link_read(UiLinkReadKind::selection, resolved);
         self->active_backend->area_link_read(UiLinkReadKind::hover, resolved);
 
-        if (const auto it = self->working_key_spaces.find(resolved); it != self->working_key_spaces.end()) {
+        if (const auto it = self->picks.key_spaces().find(resolved); it != self->picks.key_spaces().end()) {
             lua_pushnumber(state, static_cast<double>(it->second.version));
             return 1;
         }
         if (resolved != raw) {
-            if (const auto it = self->working_key_spaces.find(raw); it != self->working_key_spaces.end()) {
+            if (const auto it = self->picks.key_spaces().find(raw); it != self->picks.key_spaces().end()) {
                 lua_pushnumber(state, static_cast<double>(it->second.version));
                 return 1;
             }
@@ -1554,7 +1554,7 @@ int l_picks_version(lua_State* state) {
         return 1;
     }
 
-    lua_pushnumber(state, static_cast<double>(self->working_picks_global_version));
+    lua_pushnumber(state, static_cast<double>(self->picks.version()));
     return 1;
 }
 
@@ -2298,21 +2298,7 @@ void UiVm::Impl::close() {
     state_reads.clear();
     param_reads.clear();
     key_space_reads.clear();
-    pending_pick_write.reset();
-    pending_pick_writes.clear();
-    pending_hover_pick.reset();
-    pending_hover_writes.clear();
-    working_panel_selections = nlohmann::json::object();
-    working_legacy_hovered = nullptr;
-    working_key_spaces.clear();
-    working_prior_implicit_hovers.clear();
-    active_implicit_hover_runs.clear();
-    cleared_selection_spaces.clear();
-    cleared_hover_spaces.clear();
-    cleared_all_selections = false;
-    cleared_all_hovers = false;
-    working_picks_global_version = 0;
-    working_picks_next_seq = 0;
+    picks.reset();
     pending_commands.clear();
     missing_sources.clear();
     empty_sources.clear();
@@ -2348,7 +2334,58 @@ void UiVm::Impl::record_nan_source(std::string label) {
     append_unique_bounded(nan_sources, std::move(label));
 }
 
-std::string UiVm::Impl::resolve_key_space(std::string_view raw, std::string_view fallback) const {
+void UiPickWrites::clear_pending() {
+    pending_pick_write.reset();
+    pending_pick_writes.clear();
+    pending_hover_pick.reset();
+    pending_hover_writes.clear();
+}
+
+void UiPickWrites::reset() {
+    clear_pending();
+    working_panel_selections = nlohmann::json::object();
+    working_legacy_hovered = nullptr;
+    working_key_spaces.clear();
+    working_prior_implicit_hovers.clear();
+    active_implicit_hover_runs.clear();
+    cleared_selection_spaces.clear();
+    cleared_hover_spaces.clear();
+    cleared_all_selections = false;
+    cleared_all_hovers = false;
+    working_picks_global_version = 0;
+    working_picks_next_seq = 0;
+}
+
+void UiPickWrites::begin_frame(const UiFrameInput& input) {
+    working_panel_selections =
+        input.selections.is_object() ? input.selections : nlohmann::json::object();
+    working_legacy_hovered = input.hovered;
+    working_key_spaces = input.key_spaces;
+    working_prior_implicit_hovers = input.prior_implicit_hovers;
+    active_implicit_hover_runs.clear();
+    cleared_selection_spaces.clear();
+    cleared_hover_spaces.clear();
+    cleared_all_selections = false;
+    cleared_all_hovers = false;
+    working_picks_global_version = input.picks_global_version;
+    working_picks_next_seq = input.picks_next_seq;
+}
+
+void UiPickWrites::finish_frame(UiFrameResult& out) {
+    out.pick_write = std::move(pending_pick_write);
+    out.pick_writes = std::move(pending_pick_writes);
+    out.hover_pick = std::move(pending_hover_pick);
+    out.hover_writes = std::move(pending_hover_writes);
+}
+
+void UiPickWrites::notify_scene(
+    UiBackend& backend, const std::vector<UiStateWrite>& states, const std::vector<UiCursorWrite>& cursors) {
+    backend.scene_pre_render_ex(states, pending_pick_writes, pending_hover_writes, cursors);
+    active_implicit_hover_runs.clear();
+}
+
+std::string UiPickWrites::resolve_key_space(
+    const UiFrameInput* active_input, std::string_view raw, std::string_view fallback) {
     if (raw.empty())
         return std::string(fallback);
     if (active_input) {
@@ -2364,12 +2401,12 @@ std::string UiVm::Impl::resolve_key_space(std::string_view raw, std::string_view
     return std::string(raw);
 }
 
-void UiVm::Impl::apply_local_pick_write(UiPickWrite w) {
+void UiPickWrites::apply_pick(const UiFrameInput* active_input, UiBackend* active_backend, UiPickWrite w) {
     const auto before_version = working_picks_global_version;
     const auto record_changed_area = [&] {
         if (active_backend && before_version != working_picks_global_version) active_backend->area_link_write();
     };
-    const std::string resolved_space = w.space.empty() ? std::string() : resolve_key_space(w.space, w.space);
+    const std::string resolved_space = w.space.empty() ? std::string() : resolve_key_space(active_input, w.space, w.space);
     w.space = resolved_space;
     if (w.clear) {
         if (resolved_space.empty()) {
@@ -2413,7 +2450,7 @@ void UiVm::Impl::apply_local_pick_write(UiPickWrite w) {
                         continue;
                     const UiPickData lpk = ui_pick_data_from_json(val);
                     const std::string lsp = (lpk.space.has_value() && !lpk.space->empty())
-                        ? resolve_key_space(*lpk.space, *lpk.space)
+                        ? resolve_key_space(active_input, *lpk.space, *lpk.space)
                         : std::string("default");
                     if (lsp == resolved_space || lpk.space == resolved_space)
                         to_erase.push_back(pid);
@@ -2457,12 +2494,12 @@ void UiVm::Impl::apply_local_pick_write(UiPickWrite w) {
     record_changed_area();
 }
 
-void UiVm::Impl::apply_local_hover_write(UiHoverWrite w) {
+void UiPickWrites::apply_hover(const UiFrameInput* active_input, UiBackend* active_backend, UiHoverWrite w) {
     const auto before_version = working_picks_global_version;
     const auto record_changed_area = [&] {
         if (active_backend && before_version != working_picks_global_version) active_backend->area_link_write();
     };
-    const std::string resolved_space = w.space.empty() ? std::string() : resolve_key_space(w.space, w.space);
+    const std::string resolved_space = w.space.empty() ? std::string() : resolve_key_space(active_input, w.space, w.space);
     w.space = resolved_space;
     if (w.clear || !w.pick.has_value()) {
         w.clear = true;
@@ -2517,7 +2554,7 @@ void UiVm::Impl::apply_local_hover_write(UiHoverWrite w) {
             if (working_legacy_hovered.is_object()) {
                 const UiPickData lpk = ui_pick_data_from_json(working_legacy_hovered);
                 const std::string lsp = (lpk.space.has_value() && !lpk.space->empty())
-                    ? resolve_key_space(*lpk.space, *lpk.space)
+                    ? resolve_key_space(active_input, *lpk.space, *lpk.space)
                     : std::string("default");
                 if (lsp == resolved_space || lpk.space == resolved_space) {
                     working_legacy_hovered = nullptr;
@@ -2626,27 +2663,36 @@ void UiVm::Impl::apply_local_hover_write(UiHoverWrite w) {
     record_changed_area();
 }
 
-void UiVm::Impl::ingest_mark_pick(const UiSourceMarkPick& mp, bool selectable) {
+void UiPickWrites::ingest_mark_pick(
+    const UiFrameInput* active_input, UiBackend* active_backend, const UiSourceMarkPick& mp, bool selectable) {
     if (mp.hover_pick.has_value()) {
         UiPickData hp = *mp.hover_pick;
-        const std::string sp = resolve_key_space(hp.space.value_or(""), "default");
+        const std::string sp = resolve_key_space(active_input, hp.space.value_or(""), "default");
         hp.space = sp;
         if (active_input && !hp.panel.has_value())
             hp.panel = active_input->panel_id;
         normalize_ui_pick_data(hp, sp);
-        apply_local_hover_write(UiHoverWrite{false, sp, std::move(hp), /*explicit_write=*/false});
+        apply_hover(active_input, active_backend, UiHoverWrite{false, sp, std::move(hp), /*explicit_write=*/false});
     }
     if (mp.click_pick.has_value() && selectable) {
         UiPickData cp = *mp.click_pick;
-        const std::string sp = resolve_key_space(cp.space.value_or(""), "default");
+        const std::string sp = resolve_key_space(active_input, cp.space.value_or(""), "default");
         cp.space = sp;
         if (active_input && !cp.panel.has_value())
             cp.panel = active_input->panel_id;
         normalize_ui_pick_data(cp, sp);
         if (cp.key.has_value() && cp.keys.empty())
             cp.keys.push_back(*cp.key);
-        apply_local_pick_write(UiPickWrite{false, ui_pick_data_to_json(cp), sp, cp.gpu_origin});
+        apply_pick(active_input, active_backend, UiPickWrite{false, ui_pick_data_to_json(cp), sp, cp.gpu_origin});
     }
+}
+
+std::string UiVm::Impl::resolve_key_space(std::string_view raw, std::string_view fallback) const {
+    return UiPickWrites::resolve_key_space(active_input, raw, fallback);
+}
+
+void UiVm::Impl::ingest_mark_pick(const UiSourceMarkPick& mp, bool selectable) {
+    picks.ingest_mark_pick(active_input, active_backend, mp, selectable);
 }
 
 void UiVm::Impl::ingest_backend_mark_pick(bool selectable) {
@@ -2892,8 +2938,7 @@ void UiVm::Impl::notify_scene_pre_render() {
         return;
     std::vector<UiCursorWrite> cws;
     cursor.append_write(cws);
-    active_backend->scene_pre_render_ex(state_writes, pending_pick_writes, pending_hover_writes, cws);
-    active_implicit_hover_runs.clear();
+    picks.notify_scene(*active_backend, state_writes, cws);
 }
 
 void UiVm::Impl::consume_command(lua_State* state) {
@@ -3247,32 +3292,18 @@ void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
     impl_->state_reads.clear();
     impl_->param_reads.clear();
     impl_->key_space_reads.clear();
-    impl_->pending_pick_write.reset();
-    impl_->pending_pick_writes.clear();
-    impl_->pending_hover_pick.reset();
-    impl_->pending_hover_writes.clear();
+    impl_->picks.clear_pending();
     impl_->pending_commands.clear();
     impl_->pending_scan.reset();
     impl_->missing_sources.clear();
     impl_->empty_sources.clear();
     impl_->nan_sources.clear();
     impl_->working_states = input.states.is_object() ? input.states : nlohmann::json::object();
-    impl_->working_panel_selections =
-        input.selections.is_object() ? input.selections : nlohmann::json::object();
-    impl_->working_legacy_hovered = input.hovered;
-    impl_->working_key_spaces = input.key_spaces;
-    impl_->working_prior_implicit_hovers = input.prior_implicit_hovers;
-    impl_->active_implicit_hover_runs.clear();
-    impl_->cleared_selection_spaces.clear();
-    impl_->cleared_hover_spaces.clear();
-    impl_->cleared_all_selections = false;
-    impl_->cleared_all_hovers = false;
-    impl_->working_picks_global_version = input.picks_global_version;
-    impl_->working_picks_next_seq = input.picks_next_seq;
+    impl_->picks.begin_frame(input);
     impl_->active_input = &input;
     impl_->active_backend = &backend;
     impl_->anim.begin_frame(static_cast<double>(input.dt));
-    backend.set_key_space_view(&impl_->working_key_spaces);
+    backend.set_key_space_view(&impl_->picks.key_spaces());
     impl_->frame_start = caliper_ui::UiClock::now();
 }
 
@@ -3577,10 +3608,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     out.state_reads = std::move(impl_->state_reads);
     out.param_reads = std::move(impl_->param_reads);
     out.key_space_reads = std::move(impl_->key_space_reads);
-    out.pick_write = std::move(impl_->pending_pick_write);
-    out.pick_writes = std::move(impl_->pending_pick_writes);
-    out.hover_pick = std::move(impl_->pending_hover_pick);
-    out.hover_writes = std::move(impl_->pending_hover_writes);
+    impl_->picks.finish_frame(out);
     out.cursor_writes.clear();
     impl_->cursor.append_write(out.cursor_writes);
     out.audio_actions = audio_frame.take_actions();
