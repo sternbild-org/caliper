@@ -115,6 +115,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_canvas_input.cpp` tracks claimed areas, pointer presses, drags and divider gestures. The pane applies the resulting edits.
 
+`builder_graph_view.cpp` owns the node editor and shares one live snapshot between the mode bar and graph.
+
 ### Node Editor Module
 
 In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.

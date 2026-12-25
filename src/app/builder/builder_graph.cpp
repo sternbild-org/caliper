@@ -2,7 +2,7 @@
 #include "app/builder/builder_graph.h"
 
 #include "app/builder/builder_pane.h"
-#include "app/builder/node_editor_draw.h"
+#include "app/builder/builder_graph_view.h"
 #include "app/builder/node_editor_edit.h"
 #include "protocol/caliper_codes.gen.h"
 
