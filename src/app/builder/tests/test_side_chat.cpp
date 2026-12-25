@@ -144,15 +144,22 @@ TEST_CASE("side chat: a mode that was not saved shows its error") {
     Fixture f("chat-mode");
     SideChat::Hooks hooks;
     caliper_builder::Error held("command.busy", "Another process holds the permissions file.");
-    hooks.set_permission_mode = [&](const std::string&) { return held; };
+    hooks.set_permission_mode = [&](const std::string&) {
+        std::promise<caliper_builder::CommandResult> answer;
+        answer.set_value(held ? caliper_builder::CommandResult::failure({}, held)
+                              : caliper_builder::CommandResult::success({}, json::object()));
+        return answer.get_future();
+    };
     SideChat chat(f.options(), std::move(hooks));
     chat.set_allow_all(true);
+    chat.update();
     REQUIRE(chat.items().size() == 1);
     CHECK(chat.items().back().kind == K::notice);
     CHECK(chat.items().back().detail == held.code);
     CHECK(chat.items().back().lines == std::vector<std::string>{held.message});
     held = {};
     chat.set_allow_all(true);
+    chat.update();
     CHECK(chat.items().size() == 1);
 }
 

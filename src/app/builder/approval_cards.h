@@ -223,7 +223,8 @@ public:
     // The person's decision (CommandQueue::approve() and deny()).
     virtual std::future<caliper_builder::CommandResult> decide(const std::string& id, bool approve) = 0;
     // A rule for the parked command, for this session or saved (Session::allow_always()).
-    virtual caliper_builder::Error allow_always(const caliper_builder::CommandInvocation& parked, bool saved) = 0;
+    virtual std::future<caliper_builder::CommandResult> allow_always(
+        const ApprovalCard& card, bool saved, std::function<void(const caliper_builder::Error&)> recorded) = 0;
 };
 
 // The in-process form: the app's session.
@@ -235,7 +236,8 @@ public:
     ApprovalCard card(const caliper_builder::PendingApproval& approval) override;
     std::optional<caliper_builder::CommandResult> outcome(const std::string& id) override;
     std::future<caliper_builder::CommandResult> decide(const std::string& id, bool approve) override;
-    caliper_builder::Error allow_always(const caliper_builder::CommandInvocation& parked, bool saved) override;
+    std::future<caliper_builder::CommandResult> allow_always(
+        const ApprovalCard& card, bool saved, std::function<void(const caliper_builder::Error&)> recorded) override;
 
 private:
     caliper_builder::Session& session_;

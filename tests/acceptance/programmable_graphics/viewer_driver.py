@@ -34,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from platforms.desktop import BrowserLog, NoGpu, check_gpu, check_renderer
+sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
@@ -307,9 +309,9 @@ def run(a):
     transcript = open(work / "transcript.jsonl", "w")
     try:
         alog = (work / "app.log").open("wb")
-        # The API announces startup after it writes api.json. Its announcement contains credentials.
-        # Discard stdout and use stderr for API refusals and the Open in Browser handoff.
-        app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"], env=app_env,
+        # The API announces startup on stdout after it writes api.json.
+        # API refusals and the Open in Browser handoff come on stderr.
+        app = subprocess.Popen([a.app, "--hidden", *api_args(work / "api-token")], env=app_env,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         procs.append(app)
         api_outcome = Event()

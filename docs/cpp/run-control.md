@@ -83,7 +83,7 @@ Control rules match Caliper Py across every transport:
 | Transport | Default Control Policy | Configuration |
 |---|---|---|
 | `open_local()` | View-only (no control channel) | Add `serve()` or `connect()` |
-| `serve()` | Allowed for loopback clients with token | Set `ServeOptions::control = false` |
+| `serve()` | Allowed for a loopback client with the control token. Denied (`forbidden`) for a client with the watch token | [Give the control token](stream-links.md#rights-of-a-link) to the viewer, or set `ServeOptions::control = false` to deny every client |
 | `connect()` to `caliper serve` | Denied (`forbidden`) by hub default | Start hub with `caliper serve --allow-control` |
 
 Linked selection never mutates model state. As a result, viewers can select items even when control mutations are disabled.

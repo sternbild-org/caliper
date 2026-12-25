@@ -26,6 +26,13 @@ std::string launched_json(const std::string& id, const std::string& version, boo
     return j.dump();
 }
 
+std::optional<std::string> started_library(const InstrumentEntry& entry, bool on_page) {
+    const bool already_open = on_page && entry.status == InstrumentStatus::Active;
+    const bool can_start = entry.status == InstrumentStatus::Ready || entry.process_fault;
+    if (entry.manifest.kind == InstrumentKind::Blueprint || already_open || !can_start) return std::nullopt;
+    return entry.dylib_path;
+}
+
 LaunchOutcome launch_library(const InstrumentLoader& loader, int index, bool on_page,
                              const std::function<std::optional<bool>()>& open_page) {
     const InstrumentEntry& entry = loader.at(index);
@@ -33,7 +40,7 @@ LaunchOutcome launch_library(const InstrumentLoader& loader, int index, bool on_
     const auto& version = entry.manifest.version;
     const bool already_open = on_page && entry.status == InstrumentStatus::Active;
     if (!already_open) {
-        if (entry.status != InstrumentStatus::Ready && !entry.process_fault) {
+        if (!started_library(entry, on_page)) {
             return {409, id + " cannot be launched (" + instrument_status_word(entry.status) + "): " + entry.status_text,
                     entry.refusal_code.empty() ? caliper_codes::kAppLaunchRefused : entry.refusal_code};
         }

@@ -346,7 +346,7 @@ CommandOutput start(const CommandContext& context, ModelRunner& runner, const st
         if (!req.reviewed_interpreter || !context.approved_digest)
             return CommandOutput::fail(Error(caliper_codes::kHistoryConflict,
                                              "The reviewed Python interpreter is unavailable. Review the run again."));
-        req.reviewed_interpreter_identity = *context.approved_digest;
+        req.reviewed_identity = *context.approved_digest;
     }
     RunEntry entry;
     if (Error e = runner.start(req, &entry)) return CommandOutput::fail(std::move(e));
@@ -548,6 +548,21 @@ std::string run_interpreter_source_text(const std::string& source) {
     if (source == "managed") return "Caliper chose its managed Python.";
     if (source == "path") return "The PATH lookup for python3 chose it.";
     return {};
+}
+
+std::string run_start_identity(const std::string& interpreter, const std::string& script) {
+    std::string out;
+    for (const std::string& path : {interpreter, script}) {
+        const std::string identity = run_interpreter_identity(path);
+        if (!path.empty() && identity.empty()) return {};
+        out += identity + "\n";
+    }
+    return out;
+}
+
+std::string run_script_path(const json& args, const std::string& workspace) {
+    RunStartRequest request;
+    return start_source(args, workspace, &request) ? std::string() : request.script_path;
 }
 
 std::optional<RunInterpreter> run_review_interpreter(const json& review) {

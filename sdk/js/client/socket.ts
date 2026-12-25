@@ -4,7 +4,7 @@
 import { hasAudioQueryFlag } from './audio.js';
 import { decode, encode, MessageError, WireError } from '../protocol/codec.js';
 import {
-  CAP, CAP_AUDIO, CAP_SCENES, CLOSE, KIND_AUDIO, LIMITS, LIMITS_31, type ControlMsg, type ControlReplyMsg, type ControlsMsg, type DataView, type Message, type SelectionMsg,
+  CAP, CAP_AUDIO, CAP_SCENES, CLOSE, KIND_AUDIO, LIMITS, LIMITS_31, TOKEN_PARAM, type ControlMsg, type ControlReplyMsg, type ControlsMsg, type DataView, type Message, type SelectionMsg,
   type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
 import {
@@ -40,6 +40,8 @@ const FINAL_CODES = new Set<number>([
 interface SocketClientOptions {
   /** Explicitly opt in (true) or out (false) of wire capability "audio". */
   audio?: boolean;
+  /** The control token of the run. It takes the place of the token in src, and src keeps the link that it had. */
+  controlToken?: string;
 }
 
 export class SocketClient implements StreamClient {
@@ -57,7 +59,9 @@ export class SocketClient implements StreamClient {
   private readonly setTimes = new Map<string, number>();
   private readonly setWaiting = new Map<string, { req: ControlRequest; onReply?: (r: ControlReplyMsg) => void; timer: ReturnType<typeof setTimeout> }>();
 
-  private ws: WebSocket | null = null;
+  // The address of the socket holds the token, thus only this class reads the socket.
+  #ws: WebSocket | null = null;
+  readonly #controlToken: string | null;
   private readonly listeners = new Set<StreamListener>();
   private readonly subs = new Map<number, Sub>();
   private nextSub = 1;
@@ -94,6 +98,7 @@ export class SocketClient implements StreamClient {
       /* a relative or malformed src fails in connect() */
     }
     this.wantSession = s;
+    this.#controlToken = options?.controlToken ?? null;
     const pageHasAudio = typeof window !== 'undefined' && typeof window.location?.search === 'string'
       ? hasAudioQueryFlag(window.location.search)
       : false;
@@ -118,7 +123,7 @@ export class SocketClient implements StreamClient {
   }
 
   connect(): void {
-    if (this.ws || this.retryTimer || this.closedByUs || this.ended) return;
+    if (this.#ws || this.retryTimer || this.closedByUs || this.ended) return;
     this.open();
   }
 
@@ -132,7 +137,7 @@ export class SocketClient implements StreamClient {
       this.open();
       return;
     }
-    if (!this.ws) {
+    if (!this.#ws) {
       this._nextRetryDelayMs = null;
       emit(this.listeners, 'onStatus', this.state);
       this.open();
@@ -142,15 +147,15 @@ export class SocketClient implements StreamClient {
   close(): void {
     this.closedByUs = true;
     this.stopTimers();
-    if (this.ws && this.ws.readyState <= WebSocket.OPEN) {
+    if (this.#ws && this.#ws.readyState <= WebSocket.OPEN) {
       try {
-        if (this.ws.readyState === WebSocket.OPEN) this.send({ type: 'bye', reason: 'normal', message: '' });
-        this.ws.close(CLOSE.normal);
+        if (this.#ws.readyState === WebSocket.OPEN) this.send({ type: 'bye', reason: 'normal', message: '' });
+        this.#ws.close(CLOSE.normal);
       } catch {
         /* already closing */
       }
     }
-    this.ws = null;
+    this.#ws = null;
     this.setState('ended');
     this.failControlReplies();
   }
@@ -235,7 +240,7 @@ export class SocketClient implements StreamClient {
 
   private canControl(req: ControlRequest): boolean {
     if (!this.ready || this.state !== 'open' || this.ended || this.session?.state === 'ended' || this.session?.state === 'lost'
-      || this.ws?.readyState !== WebSocket.OPEN
+      || this.#ws?.readyState !== WebSocket.OPEN
       || (this.hub && (!this.attached || this.session?.id !== this.attached))) return false;
     if (req.op === 'interpret' && (!this.capabilities.includes(CAP.interpretation)
       || (this.hub && !this.session?.capabilities?.includes(CAP.interpretation)))) return false;
@@ -283,6 +288,13 @@ export class SocketClient implements StreamClient {
 
   // --- connection -----------------------------------------------------------
 
+  private address(): string {
+    if (this.#controlToken === null) return this.src;
+    const url = new URL(this.src);
+    url.searchParams.set(TOKEN_PARAM, this.#controlToken);
+    return url.href;
+  }
+
   private open(): void {
     this.stopTimers();
     this.ready = false;
@@ -301,7 +313,7 @@ export class SocketClient implements StreamClient {
     for (const s of this.subs.values()) s.sent = false;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.src);
+      ws = new WebSocket(this.address());
     } catch (e) {
       console.error('caliper-view: cannot open', e);
       this.ended = true;
@@ -309,9 +321,9 @@ export class SocketClient implements StreamClient {
       return;
     }
     ws.binaryType = 'arraybuffer';
-    this.ws = ws;
+    this.#ws = ws;
     ws.onopen = () => {
-      if (ws !== this.ws) return;
+      if (ws !== this.#ws) return;
       const wasReconnecting = this.retries > 0;
       this.retries = 0;
       this._nextRetryDelayMs = null;
@@ -334,7 +346,7 @@ export class SocketClient implements StreamClient {
       if (wasReconnecting) emit(this.listeners, 'onStatus', this.state);
     };
     ws.onmessage = (ev) => {
-      if (ws !== this.ws || ws.readyState !== WebSocket.OPEN) return;
+      if (ws !== this.#ws || ws.readyState !== WebSocket.OPEN) return;
       if (!(ev.data instanceof ArrayBuffer)) {
         ws.close(CLOSE.unsupportedData);
         return;
@@ -342,8 +354,8 @@ export class SocketClient implements StreamClient {
       this.receive(ev.data);
     };
     ws.onclose = (ev) => {
-      if (ws !== this.ws) return;
-      this.ws = null;
+      if (ws !== this.#ws) return;
+      this.#ws = null;
       this.ready = false;
       this.stopTimers();
       if (this.closedByUs) return;
@@ -376,7 +388,7 @@ export class SocketClient implements StreamClient {
   private startTimers(): void {
     this.stopTimers();
     this.timer = setInterval(() => {
-      const ws = this.ws;
+      const ws = this.#ws;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const now = performance.now();
       // The browser reports bytes still queued. Locate the end of each tracked
@@ -423,7 +435,7 @@ export class SocketClient implements StreamClient {
   }
 
   private send(msg: Message): number | null {
-    const ws = this.ws;
+    const ws = this.#ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return null;
     const frame = encode(msg) as Uint8Array<ArrayBuffer>;
     ws.send(frame);
@@ -467,7 +479,7 @@ export class SocketClient implements StreamClient {
     } catch (e) {
       if (e instanceof WireError) {
         console.error('caliper-view:', e.message);
-        this.ws?.close(e.closeCode);
+        this.#ws?.close(e.closeCode);
       } else if (e instanceof MessageError) {
         console.warn('caliper-view:', e.message);
         this.send({ type: 'error', code: e.code, message: e.message, fatal: false, in_reply_to: e.messageType || undefined });
@@ -573,7 +585,7 @@ export class SocketClient implements StreamClient {
         break;
       case 'pong': {
         const ping = this.ping;
-        if (ping && msg.nonce === ping.nonce && this.ws && this.bytesQueued - this.ws.bufferedAmount >= ping.end) {
+        if (ping && msg.nonce === ping.nonce && this.#ws && this.bytesQueued - this.#ws.bufferedAmount >= ping.end) {
           if (ping.deadline === null) this.nextPingAt = performance.now() + LIMITS.pingIntervalMs;
           this.ping = null;
         }

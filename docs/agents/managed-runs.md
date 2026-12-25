@@ -28,7 +28,9 @@ If a script removes its watch or calls `caliper.close()`, call `caliper.finish()
 
 ## Fork
 
-Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows no approval card, and starts no run.
+Caliper cannot fork a run. `run.fork` refuses every call, shows no approval card, and starts no run. No permission mode and no rule enables it. The permission to start a run with `run.start` does not include a fork.
+
+The refusal has the code `run.fork_unavailable`. For an agent in the mode Read only, it has the code `command.denied`, because the mode refuses each change first.
 
 ## Stop
 
@@ -36,11 +38,15 @@ Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows
 
 ## Review Cards
 
-A managed run executes Python code on your computer. In Ask and Accept edits modes, `run.start` returns an [approval ID](run-control-and-events.md#approval-events) at once. The script starts only after you approve the card. No rule of a session and no saved rule removes this card. The mode Allow all runs it without a card. The mode Read only refuses it. `run.fork` refuses with `run.fork_unavailable` and shows no card. The card shows the script, the arguments, the parameters, and the Python interpreter path and source. Caliper checks the selection and the executable’s file metadata at approval and immediately before launch. If either check detects a change or cannot verify the file, the run needs a new review. Caliper then passes the reviewed path to the operating system. `run.stop` is a `run` command as in [Run Control and Events](run-control-and-events.md#approval-rules): it asks the origins `agent` and `mcp`, and a rule can allow it.
+A managed run executes Python code on your computer. In Ask and Accept edits modes, `run.start` returns an [approval ID](run-control-and-events.md#approval-events) at once. The script starts only after you approve the card. No rule of a session and no saved rule removes this card. The mode Allow all runs it without a card. The mode Read only refuses it. `run.fork` shows no card, because Caliper [cannot fork a run](#fork). The card shows the script, the arguments, the parameters, and the Python interpreter path and source. Your approval holds for this request, for the Python and for the script file. Caliper checks the choice of the Python and the file metadata of the Python and the script at approval and immediately before launch. If either check detects a change or cannot verify a file, the run needs a new review. Caliper then passes the reviewed path to the operating system. `run.stop` is a `run` command as in [Run Control and Events](run-control-and-events.md#approval-rules): it asks the origins `agent` and `mcp`, and a rule can allow it.
 
 ## Logs and Files
 
-The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the link file and the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file.
+The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file.
+
+The link file holds the stream link with the right to control the run. It is in the folder `run-links/` of the [app-data folder](../reference/folders-and-environment.md) and not in the workspace, because other tools can read a workspace. Only you can enter this folder, and Caliper removes the file when the run ends. No other name gives this link. The link in `server.url` gives the [right to watch](../python/stream-links.md#rights-of-a-link). In a managed run, `caliper.serve()` and the MNIST example print no link. Do not print `server.url` in your own script, because `run.logs` returns each line of the output, and each reader of that link can watch the run.
+
+The app sees each exit of a managed run, also a crash. After the process ends, the app does not connect to the link again, because another process can listen on the same port. The page keeps the last frames of the run.
 
 ## Two Runs in One Panel
 

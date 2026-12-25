@@ -97,6 +97,7 @@ A call can also ask for a snapshot of the [pending approvals, jobs and app state
 | `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `end`, `command`, `result`, `code`, `where` |
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
 | `session` | The session ended. It is the last event of the session | `end`, `reason` |
+| `window` | The local window applies an action. A permission change reports only `window.permissions`. | `command`, `link` |
 <!-- END generated event kinds -->
 
 A terminal `run` event with `change` equal to `runner` includes `end`. A successful exit gives `normal`. An error gives `error`, and a signal from outside the runner gives `lost`. If the runner must terminate the process after `run.stop`, the event gives `cancelled`. A workspace close that stops the run gives `shutdown`. The field `exit_code` retains the process result.

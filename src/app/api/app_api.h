@@ -7,9 +7,11 @@
 // start() takes the person's session token (origin api) from --api-token-file,
 // or makes a random one, and makes a second token for outside agents (origin
 // mcp). It listens on 127.0.0.1 at --api-port (7341 without it, 0 for any free
-// port), writes the API file and prints one line with the address, the
-// person's token (or, with --api-token-file, the name of its file, never the
-// token) and the API file. The API
+// port), writes the API file and prints one line with the address and the API
+// file. A token goes to the output only when a person asked for the API and gave
+// no --api-token-file: the line then holds the person's token. With the option,
+// it names the token's file. When the app starts the API itself (the side chat,
+// Open in browser), it names no token. The API
 // file tells programs on this machine where the API is: api.json in the
 // app-data folder, written as the hub file of `caliper serve` is (owner only,
 // mode 0600, through a temporary file) and removed by stop() when it still
@@ -18,8 +20,9 @@
 // commands sent with it are reviewed in the app, and the person's own token is
 // in no file. blueprint_url is the browser viewer of blueprint-based instruments with the
 // viewer token (api_server.h, THE BLUEPRINT PAGE), which only reads; a saved
-// instrument opens at blueprint_url + "&instrument=<id>", and start() prints
-// that line too. Open in Browser gives a link of its own (browser_link()).
+// instrument opens at blueprint_url + "&instrument=<id>". start() prints that link
+// beside the person's token, and otherwise the name of the API file, which holds
+// it. Open in Browser gives a link of its own (browser_link()).
 //
 // An agent the app starts (the side chat's agent, the widget agent's
 // sidecar) gets a token of its own, origin agent, in an API file of its own
@@ -80,12 +83,15 @@ public:
     AppApi(const AppApi&) = delete;
     AppApi& operator=(const AppApi&) = delete;
 
+    // Who asked for the API: a person (--api or CALIPER_API=1), or a feature of the app.
+    enum class StartedBy { person, app };
+
     // Starts the API (see above). capture_unavailable is the reason
     // GET /v0/capture.png answers 501 when the app cannot read its frame back,
     // "" when it can. data_folder is the app-data folder of the API file.
     // False with *err when it cannot listen.
     bool start(const CommandLine& cl, const std::string& capture_unavailable,
-               const std::string& data_folder, std::ostream& out, std::string* err);
+               const std::string& data_folder, StartedBy by, std::ostream& out, std::string* err);
     // Stops the API and removes the API file.
     void stop();
     bool running() const { return server_ != nullptr; }

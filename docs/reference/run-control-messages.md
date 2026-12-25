@@ -86,7 +86,7 @@ A viewer sends CONTROL only when all three of these hold:
 
 A viewer that may not control still shows the run state, the parameters and the actions, but it does not let a person change them. A selection is not a control, and every viewer may select. These rules apply to each server:
 
-- **`caliper.serve()`** in Caliper Py accepts CONTROL from every connection that holds the session token. A server option makes it refuse every CONTROL. Its WELCOME then sets `control` false, and it answers a CONTROL `forbidden`.
+- **The server of a run**, `caliper.serve()` in Caliper Py and `Session::serve()` in Caliper C++, accepts CONTROL only from a connection with its [control token](wire-protocol.md#roles-and-terms). To a connection with its watch token, WELCOME sets `control` false. The server answers each CONTROL of that connection `forbidden`, except an `interpret` request that only reads. It answers a PROGRAM with the ERROR `forbidden`. A server option makes it refuse the CONTROL of every connection.
 - **The hub**, `caliper serve` of Caliper CLI, forwards no control unless it starts with `--allow-control`, which is off by default. Without the option, its WELCOME sets `control` false to viewers and to producers, and the hub answers every CONTROL itself with `forbidden`.
 - **The Caliper API hub**, in Caliper App, accepts the user session token and agent tokens ([Caliper API](../agents/http-api.md#command-origin)). A viewer connected with an agent token only watches. Its WELCOME sets `control` false, and the hub answers its CONTROL with `forbidden`, even with `--allow-control`. The hub refuses a HELLO of a producer on an agent token, as `caliper.serve()` refuses producers. A viewer connected with the session token may control as with `caliper serve`.
 

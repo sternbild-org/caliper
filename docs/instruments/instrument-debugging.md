@@ -24,7 +24,7 @@ During a resize, the app shows the loading bar until it has a complete frame at 
 
 When you return Home, the Inspector shows `CLOSING` until the child finishes cleanup. The app also waits for cleanup when you quit. If you switch workspaces during cleanup, the Inspector still lists the closing process. Select **Stop** there if cleanup stalls.
 
-The `app.stop_instrument` command stops the process for the specified manifest ID. The first stop closes the frame socket for writes. This asks the child to run its cleanup. A second stop during cleanup kills the child if it still runs. If its page is open, the app shows the fault card. If you view another page, that page stays open. The command uses the run permission and has no undo step. The `app.launch` command can restart the instrument after a process fault. It reports `PENDING` until the first complete frame arrives.
+The `app.stop_instrument` command stops the process for the specified manifest ID. The first stop closes the frame socket for writes. This asks the child to run its cleanup. A second stop during cleanup kills the child if it still runs. If its page is open, the app shows the fault card. If you view another page, that page stays open. The command uses the run permission and has no undo step. The `app.launch` command can restart the instrument after a process fault. From an agent, this launch [waits for your card](../agents/http-api.md#post-v0instrumentsidlaunch), because it starts the library again. It reports `PENDING` until the first complete frame arrives.
 
 ## Debugger Attachment
 

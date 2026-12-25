@@ -2,6 +2,7 @@
 #include "protocol/env_gen.h"
 
 #include "blueprint_test_workspace.h"
+#include "support/api_start.h"
 #include "support/blueprint_app.h"
 #include "support/gpu_skip.h"
 
@@ -41,7 +42,7 @@ TEST_CASE("agent settings app: a model change revokes agent access until the nex
     // prompt can start an agent with the new model.
     const std::string files = "files " + data + " api-agent- ";
     acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--api", "--api-port", "0", "--workspace", ws};
+    o.argv = caliper_test::with_api(root, {exe, "--hidden", "--workspace", ws});
     o.env = {{caliper_env::kDataDir, data},
              {caliper_env::kUserInstrumentsDir, root + "/apps"},
              {caliper_env::kAutolaunch, "local.run42-dashboard"},

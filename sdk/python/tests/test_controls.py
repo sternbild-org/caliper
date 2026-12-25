@@ -1357,7 +1357,10 @@ def test_the_script_sets_a_selection(ctl, routes):
 # ---------------------------------------------------------------------------
 @pytest.fixture
 def server(monkeypatch):
-    srv = types.SimpleNamespace(port=40123, token="tok/en")
+    panels = []                                      # what the server gives the right to control
+    port = types.SimpleNamespace(add_panel=panels.append)
+    srv = types.SimpleNamespace(port=40123, token="tok/en", panels=panels,
+                                producer=types.SimpleNamespace(controls=port))
     monkeypatch.setattr(caliper, "_server", srv, raising=False)
     return srv
 
@@ -1372,6 +1375,7 @@ def test_controls_panel_without_its_module(server, monkeypatch, tmp_path):
     assert set(panel.keys) - set(anywidget.AnyWidget().keys) == {"src", "height"}
     assert panel.src == "ws://127.0.0.1:40123/v3/stream?token=tok%2Fen" and panel.height == 160
     assert "is not in this build" in panel._esm
+    assert server.panels == [panel]
 
 
 @needs_anywidget

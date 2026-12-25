@@ -518,7 +518,7 @@ TEST_CASE("run controls: disconnect releases the last upstream route and retains
     session.disconnect();
     if (keep_listener) {
         wire::Welcome welcome;
-        REQUIRE(local_viewer.connect(session.stream_url(), &welcome));
+        REQUIRE(local_viewer.connect(caliper::detail::control_stream_url(session), &welcome));
         REQUIRE(welcome.control.value_or(false));
         wire::Controls retained;
         REQUIRE(local_viewer.wait_for<wire::Controls>(&retained, [](const wire::Controls& controls) {
@@ -565,7 +565,7 @@ TEST_CASE("run controls: sender separates earlier series delivery from later app
     identity.script = "series";
     identity.pid = 1;
     identity.start_unix_ms = 1;
-    caliper_net::NetSender sender(0, token, identity.to_json().dump(), "{}", {}, 1,
+    caliper_net::NetSender sender(0, token, "", identity.to_json().dump(), "{}", {}, 1,
                                  CALIPER_NET_SERIES_RETAIN_MIN, CALIPER_NET_HANDSHAKE_TIMEOUT_MS,
                                  CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
     caliper_test::TestViewer viewer;
@@ -597,6 +597,94 @@ TEST_CASE("run controls: sender separates earlier series delivery from later app
     REQUIRE(viewer.wait_for<wire::Series>(&second));
     CHECK(second.start == 1);
     CHECK(second.total == 2);
+}
+
+TEST_CASE("run controls: the token of a connection decides whether it can control the run") {
+    const std::string watch = "watch-token", control = "control-token";
+    wire::Identity identity;
+    identity.id = "clp-two-tokens";
+    identity.script = "tokens";
+    identity.pid = 1;
+    identity.start_unix_ms = 1;
+    const auto make = [&](const std::string& control_token) {
+        auto sender = std::make_unique<caliper_net::NetSender>(
+            0, watch, control_token, identity.to_json().dump(), "{}",
+            std::vector<std::tuple<std::string, std::string, std::string>>{}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
+            CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
+        sender->enable_controls(true);
+        return sender;
+    };
+    const auto url = [](const caliper_net::NetSender& sender, const std::string& token) {
+        return "ws://127.0.0.1:" + std::to_string(sender.port()) + CALIPER_NET_PATH + "?" + CALIPER_NET_TOKEN_PARAM +
+               "=" + token;
+    };
+    const auto attached = [](caliper_net::NetSender& sender) {
+        for (;;)
+            for (const auto& event : sender.wait_control(-1))
+                if (event.kind == "attached") return event.conn;
+    };
+    const auto sender = make(control);
+    caliper_test::TestViewer watcher, controller;
+    wire::Welcome welcome;
+    REQUIRE(watcher.connect(url(*sender, watch), &welcome));
+    CHECK(welcome.control == std::optional<bool>(false));
+    CHECK_FALSE(sender->peer_may_control(attached(*sender)));
+    REQUIRE(controller.connect(url(*sender, control), &welcome));
+    CHECK(welcome.control == std::optional<bool>(true));
+    CHECK(sender->peer_may_control(attached(*sender)));
+    CHECK(sender->controllers_count() == 1);
+
+    // A sender without a control token admits nobody with an empty one.
+    const auto read_only = make("");
+    for (const std::string& token : {std::string(), control, watch + control}) {
+        caliper_test::TestViewer refused;
+        CHECK_FALSE(refused.connect(url(*read_only, token)));
+    }
+}
+
+TEST_CASE("run controls: the public link of serve() only watches, and its control link controls the run") {
+    Run sess;
+    caliper::ServeOptions sopts;
+    sopts.port = 0;
+    sopts.control_token = "control-token-of-the-host";
+    sess.serve(sopts);
+    REQUIRE(sess.serving());
+
+    auto x = sess.param("x", 1.0);
+
+    const auto set_x = [](caliper_test::TestViewer& viewer) {
+        wire::Control c;
+        c.request_id = 1;
+        c.op = CALIPER_NET_OP_SET;
+        c.name = "x";
+        c.value = Json(2.0);
+        REQUIRE(viewer.send(c));
+        wire::ControlReply reply;
+        REQUIRE(viewer.wait_for<wire::ControlReply>(&reply, [](const wire::ControlReply& r) { return r.request_id == 1; }));
+        return reply;
+    };
+    caliper_test::TestViewer watcher, controller;
+    wire::Welcome welcome;
+    REQUIRE(watcher.connect(sess.stream_url(), &welcome));
+    CHECK(welcome.control == std::optional<bool>(false));
+    const wire::ControlReply refused = set_x(watcher);
+    CHECK(refused.status == CALIPER_NET_STATUS_ERROR);
+    CHECK(refused.error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(x.value() == doctest::Approx(1.0));
+    wire::Program program;
+    program.request_id = 2;
+    program.op = CALIPER_NET_PROGRAM_REMOVE;
+    program.id = "none";
+    REQUIRE(watcher.send(program));
+    wire::Error error;
+    REQUIRE(watcher.wait_for<wire::Error>(&error));
+    CHECK(error.code == CALIPER_NET_ERR_FORBIDDEN);
+
+    REQUIRE(controller.connect("ws://127.0.0.1:" + std::to_string(sess.port()) + CALIPER_NET_PATH +
+                                   "?token=" + sopts.control_token, &welcome));
+    CHECK(welcome.control == std::optional<bool>(true));
+    CHECK(set_x(controller).status == CALIPER_NET_STATUS_OK);
+    CHECK(x.value() == doctest::Approx(2.0));
 }
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
@@ -763,7 +851,7 @@ TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/ste
     sess.series(1.0, "loss", loss_opts);
 
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
     wire::Controls init_ctl;
     REQUIRE(viewer.wait_for<wire::Controls>(&init_ctl));
     CHECK(caliper_test::controls_run_state(init_ctl) == CALIPER_NET_RUN_NONE);
@@ -1003,7 +1091,7 @@ TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/ste
         // A controller can reconnect while the server route retains the pause.
         viewer.close();
         wire::Welcome reconnect_welcome;
-        REQUIRE(reconnected_viewer.connect(sess.stream_url(), &reconnect_welcome));
+        REQUIRE(reconnected_viewer.connect(caliper::detail::control_stream_url(sess), &reconnect_welcome));
         REQUIRE(reconnect_welcome.control.value_or(false));
         wire::Views reconnect_views;
         REQUIRE(reconnected_viewer.wait_for<wire::Views>(&reconnect_views));
@@ -1035,7 +1123,7 @@ TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/ste
         auto p = ro.param("x", 1.0);
         caliper_test::TestViewer v2;
         wire::Welcome w;
-        REQUIRE(v2.connect(ro.stream_url(), &w));
+        REQUIRE(v2.connect(caliper::detail::control_stream_url(ro), &w));
         CHECK(w.control.value_or(true) == false);
 
         wire::Control c;
@@ -1427,7 +1515,7 @@ TEST_CASE("run controls: a held run has the step of its newest data") {
     so.port = 0;
     sess.serve(so);
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
 
     const std::array<float, 4> pixels{1, 2, 3, 4};
     caliper::ShowOptions picture;

@@ -1,10 +1,10 @@
 #include "commands/cli_support.h"
 #include "stdin_link.h"
 #include <arpa/inet.h>
+#include <csignal>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -33,6 +33,43 @@ TEST_CASE("cli: serve refuses a token file it cannot use, before it listens") {
     CHECK(err3.str().find("not a folder") != std::string::npos);
     CHECK(out.str().empty());
 }
+namespace {
+
+// The output of a command. It raises a signal when the command flushes a text with `line`, which is
+// the first time at which a reader of the line can send one.
+struct SignalAtLine : std::stringbuf {
+    std::string line;
+    int signal;
+    bool sent = false;
+    SignalAtLine(std::string text, int number) : line(std::move(text)), signal(number) {}
+    int sync() override {
+        if (!sent && str().find(line) != std::string::npos) {
+            sent = true;
+            std::raise(signal);
+        }
+        return 0;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("cli: a signal that answers the ready line of serve stops it and removes its hub file") {
+    for (const int signal : {SIGTERM, SIGINT}) {
+        CAPTURE(signal);
+        TempDir t("serve-early-stop");
+        CliContext ctx;
+        ctx.hub_file = t.str("hub.json");
+        SignalAtLine text("stop with Ctrl-C", signal);
+        std::ostream out(&text);
+        std::ostringstream err;
+        CHECK(run_serve(parse({"serve", "--port", "0"}), ctx, out, err) == 0);
+        CHECK(text.sent);
+        // A failure message never holds the output, which has a token.
+        CHECK(text.str().find("hub stopped") != std::string::npos);
+        CHECK_FALSE(fs::exists(ctx.hub_file));
+    }
+}
+
 namespace {
 
 // A client that says HELLO and collects what the hub sends.
@@ -106,13 +143,13 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     Proc p;
     REQUIRE(p.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")}, {"CALIPER_HUB_FILE=" + hub_file}));
     REQUIRE_MESSAGE(p.read_until("stop with Ctrl-C"), p.text);
-    // viewers   http://127.0.0.1:<port>/?token=<token>
+    // viewers   http://127.0.0.1:<port>/ (the link is url in <hub file>)
     const std::string tag = "viewers   http://127.0.0.1:";
     const size_t at = p.text.find(tag);
     REQUIRE(at != std::string::npos);
     const int port = std::atoi(p.text.c_str() + at + tag.size());
     REQUIRE(port > 0);
-    CHECK(p.text.find("http://127.0.0.1:" + std::to_string(port) + "/?token=" + token + "\n") != std::string::npos);
+    CHECK(p.text.find(tag + std::to_string(port) + "/ (the link is url in " + hub_file + ")\n") != std::string::npos);
     CHECK(p.text.find("producers ws://127.0.0.1:" + std::to_string(port) + "/v3/stream") != std::string::npos);
     // The hub file: owner only, with the address and the token.
     REQUIRE(fs::exists(hub_file));
@@ -121,6 +158,7 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     const std::string hub_text((std::istreambuf_iterator<char>(hf)), std::istreambuf_iterator<char>());
     CHECK(hub_text.find("\"token\":\"" + token + "\"") != std::string::npos);
     CHECK(hub_text.find("\"port\":" + std::to_string(port)) != std::string::npos);
+    CHECK(hub_text.find("\"url\":\"http://127.0.0.1:" + std::to_string(port) + "/?token=" + token + "\"") != std::string::npos);
 
     const std::string url = "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token;
     std::string err;
@@ -155,7 +193,7 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     CHECK(producer.code == CALIPER_NET_CLOSE_GOING_AWAY);
     CHECK(p.wait() == 0);
     CHECK(p.text.find("hub stopped") != std::string::npos);
-    CHECK(p.text.find(token, p.text.find("producers")) == std::string::npos);   // the log never repeats it
+    CHECK(p.text.find(token) == std::string::npos);   // the token of a file goes to no output
 
     // Nothing left: no hub file, nothing listening on the port.
     CHECK_FALSE(fs::exists(hub_file));
@@ -176,4 +214,39 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     CHECK(q.wait() == 1);
     CHECK(q.text.find("chmod 600") != std::string::npos);
     CHECK_FALSE(fs::exists(hub_file));
+
+    // Without a hub file, the viewers line names the token file.
+    fs::permissions(t.str("token"), fs::perms::owner_read | fs::perms::owner_write);
+    Proc r;
+    REQUIRE(r.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")},
+                    {"CALIPER_HUB_FILE=" + t.str("token") + "/hub.json"}));   // no folder has this name
+    REQUIRE_MESSAGE(r.read_until("stop with Ctrl-C"), r.text);
+    CHECK(r.text.find("/ (the token is in " + t.str("token") + ")\n") != std::string::npos);
+    r.stop();
+    CHECK(r.wait() == 0);
+    CHECK(r.text.find(token) == std::string::npos);
+}
+
+TEST_CASE("cli: caliper serve runs as a process without a token file and prints the viewer link once") {
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    if (!exe || !*exe) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_serve");
+        return;
+    }
+    TempDir t("serve-own-token");
+    Proc p;
+    REQUIRE(p.start(exe, {"serve", "--port", "0"}, {"CALIPER_HUB_FILE=" + t.str("hub.json")}));
+    // A failure message never holds the output of this process, which has a token.
+    REQUIRE(p.read_until("stop with Ctrl-C"));
+    std::ifstream file(t.str("hub.json"));
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    caliper_net::Json hub;
+    std::string error;
+    REQUIRE(caliper_net::Json::parse(text.data(), text.size(), &hub, &error));
+    REQUIRE((hub.find("token") && hub.find("url")));
+    const std::string token = hub.find("token")->as_string();
+    CHECK(p.text.find("viewers   " + hub.find("url")->as_string() + "\n") != std::string::npos);
+    p.stop();
+    CHECK(p.wait() == 0);
+    CHECK(p.text.find(token, p.text.find(token) + 1) == std::string::npos);
 }

@@ -31,6 +31,7 @@ from agent_instrument import Fail, Mcp, ROOT, Session
 from platforms.desktop import AppLog, NoGpu, check_gpu
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from mnist_exemplars import decode_values
+from api_start import api_args
 from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -197,7 +198,7 @@ class AppHarness:
             CALIPER_WINDOW_SIZE: "1440x900",
             CALIPER_TEST_APPROVALS: str(self.approvals),
         })
-        cmd = [app_exe, "--hidden", "--api", "--api-port", "0", "--workspace", str(workspace)]
+        cmd = [app_exe, "--hidden", *api_args(self.root / "api-token"), "--workspace", str(workspace)]
         self.app = subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.log = AppLog(self.app, self.root)
         self.mcp: Mcp | None = None

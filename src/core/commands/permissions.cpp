@@ -70,7 +70,7 @@ bool never_a_rule(std::string_view command) {
 
 bool rule_runs_code(std::string_view command) {
     static constexpr std::string_view kCode[] = {"loader.run", "loader.create", "loader.update", "run.start",
-                                                 "run.fork"};
+                                                 "run.fork",   "app.launch"};
     return std::find(std::begin(kCode), std::end(kCode), command) != std::end(kCode);
 }
 
@@ -157,7 +157,7 @@ PermissionVerdict decide_agent_permission(const CommandDescriptor& d, const Comm
         v.allowed_by = "accept_edits";
         return v;
     }
-    if (!c.python && (c.session_rule || c.saved_rule)) {
+    if (!c.runs_code && (c.session_rule || c.saved_rule)) {
         v.decision = ApprovalDecision::allow;
         v.allowed_by = c.session_rule ? "session_rule" : "saved_rule";
     }
@@ -296,7 +296,7 @@ AgentPermissionsRead read_agent_permissions(const std::string& path, long owner)
                     fault("Ignored " + where + ", whose agent is not an agent id.");
                     continue;
                 }
-                // A rule for a command that can run Python code stays in the
+                // A rule for a command that can start code stays in the
                 // file, so that a save keeps it, and never applies.
                 if (rule_runs_code(rule.command)) {
                     if (std::find(out.file.rules.begin(), out.file.rules.end(), rule) == out.file.rules.end())

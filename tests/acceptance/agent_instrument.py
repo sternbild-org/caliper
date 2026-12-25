@@ -45,6 +45,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -742,7 +743,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, trai
     log = None
     try:
         app = subprocess.Popen(
-            [a.app, "--hidden", "--api", "--api-port", "0"],
+            [a.app, "--hidden", *api_args(work / "api-token")],
             env={**env, CALIPER_TEST_APPROVALS: str(approvals)},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )

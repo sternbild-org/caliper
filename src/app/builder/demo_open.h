@@ -35,10 +35,19 @@ void open_demo_document(SavePrompt& prompt, const BuiltInDemo& demo, const std::
 bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
                          caliper_builder::blueprint::Blueprint* capture, std::string* error);
 
+// The script, its shipped digest and the arguments at the press of the run control. The command queue starts the
+// run later, and start_demo_run() compares them with the current demo before it starts a child.
+struct DemoRunProof {
+    std::string script, digest;
+    std::vector<std::string> args;
+};
+DemoRunProof demo_run_proof(const BuiltInDemo& demo, const std::string& workspace);
+
 // Starts the run of the built-in demo at the press of the run control in the page bar (demo_run_choice()), with
 // no card, because the press is the person's own. The open of a demo starts no run. The run starts only when all
 // of these hold:
 //   - the demo is built in (an installed demo starts no run here);
+//   - the demo has the script, the digest and the arguments of `proof`;
 //   - the workspace copy of the run script has the same bytes as the app's own copy (shipped_run_script_unchanged);
 //   - no run of the demo is live (starting, running or paused).
 // The start passes RunStartRequest::shipped, with the script and the arguments of the app's demo.toml. A run that
@@ -47,7 +56,7 @@ bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
 // DemoScriptCheck::notice() tells the pages to say so. A refused start sets `error`. `started_id` names only a
 // newly created child. `selected_id` names the run that the press uses, including an existing compatible run.
 void start_demo_run(const BuiltInDemo& demo, const std::string& workspace,
-                    caliper_builder::ModelRunner& runner, std::string* error = nullptr,
+                    caliper_builder::ModelRunner& runner, const DemoRunProof& proof, std::string* error = nullptr,
                     std::string* started_id = nullptr, std::string* selected_id = nullptr);
 
 // True when the built-in demo's run script in `workspace` is a regular file inside it with the same bytes

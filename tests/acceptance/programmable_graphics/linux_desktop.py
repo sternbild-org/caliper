@@ -13,7 +13,6 @@ import math
 import os
 import queue
 import re
-import secrets
 import struct
 import subprocess
 import sys
@@ -24,6 +23,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from platforms.desktop import NoGpu, check_gpu, check_renderer
+sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
+from api_start import api_args
 
 
 # Saved tab ids and instrument manifest ids from examples/mnist/instruments.
@@ -54,9 +55,6 @@ class NativeLog:
         try:
             with output, path.open("w") as log:
                 for line in output:
-                    # Omit the browser link because it carries a token.
-                    if line.startswith("[api] Instruments in a browser"):
-                        continue
                     log.write(line)
                     log.flush()
                     line = line.rstrip("\n")
@@ -337,29 +335,25 @@ def main():
         print(f"Linux desktop acceptance skipped: {error}")
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else 77
     print(f"Acceptance files are in {work}", flush=True)
-    token = secrets.token_urlsafe()
-    with tempfile.NamedTemporaryFile(mode="w", dir=work) as token_file:
-        token_file.write(token + "\n")
-        token_file.flush()
-        proc = subprocess.Popen([str(app), "--api", "--api-port", "0", "--api-token-file", token_file.name],
-                                cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, errors="replace")
-        native = NativeLog(proc.stdout, work / "caliper.log")
-        try:
-            native.wait("renderer ready")
-            native.wait("api ready")
-            api = DesktopApi(data / "api.json", proc.pid, token)
-            run = drive(api, native, workspace, manifest["run"], labels, captures, device)
-        except Exception as error:
-            print(f"Linux desktop acceptance failed: {error}", file=sys.stderr, flush=True)
-            return 1
-        finally:
-            if proc.poll() is None:
-                print("Close the Caliper window with its normal Close button.", flush=True)
-            status = proc.wait()
-            native.reader.join()
-        if status:
-            raise Failure(f"Caliper exited with status {status}")
+    token_file = work / "api-token"
+    proc = subprocess.Popen([str(app), *api_args(token_file)], cwd=work, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, errors="replace")
+    native = NativeLog(proc.stdout, work / "caliper.log")
+    try:
+        native.wait("renderer ready")
+        native.wait("api ready")
+        api = DesktopApi(data / "api.json", proc.pid, token_file.read_text().strip())
+        run = drive(api, native, workspace, manifest["run"], labels, captures, device)
+    except Exception as error:
+        print(f"Linux desktop acceptance failed: {error}", file=sys.stderr, flush=True)
+        return 1
+    finally:
+        if proc.poll() is None:
+            print("Close the Caliper window with its normal Close button.", flush=True)
+        status = proc.wait()
+        native.reader.join()
+    if status:
+        raise Failure(f"Caliper exited with status {status}")
     (work / "result.json").write_text(json.dumps({"run": run, "captures": sorted(p.name for p in captures.iterdir())},
                                                 indent=2) + "\n")
     print(f"Linux desktop MNIST acceptance passed. Captures are in {captures}", flush=True)

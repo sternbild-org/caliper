@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from process_end import end_processes
 SKIP = 77
 
@@ -240,7 +241,7 @@ def run(a):
     result = {}
     log = None
     try:
-        app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"],
+        app = subprocess.Popen([a.app, "--hidden", *api_args(work / "api-token")],
                                env=dict(env, CALIPER_TEST_APPROVALS=str(decisions)),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)

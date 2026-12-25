@@ -251,14 +251,15 @@ jobs:
       # on a GPU-less hosted macos-15 runner:
       #   - gpu: offscreen Metal canvas suites (test_image_rgba.py, test_kinds_offscreen.py,
       #     test_ramp_reference.py, test_show_cpu.py, test_show_mps.py, test_window_transport.py),
-      #     hidden-app Metal scene suites (test_scene_app.py, test_scene_events.py,
-      #     test_scene_pieces_app.py, which the CTest entries caliper_scene_*_py run), and the 3 offscreen-canvas cases in test_watch.py. Caliper has
+      #     hidden-app suites (test_scene_app.py, test_scene_events.py, test_scene_pieces_app.py,
+      #     test_stream_list_app.py, which the CTest entries caliper_scene_*_py and caliper_stream_list_app_py
+      #     run), and the 3 offscreen-canvas cases in test_watch.py. Caliper has
       #     no fallback renderer, so offscreen Metal and hidden-app drawing fail without a Metal device.
       #   - window: test_window_real.py (opens a real GLFW/AppKit window; needs window server + Metal).
       #   - notebook: test_widget.py::test_widget_draws_in_jupyterlab
       #     (requires JupyterLab, ipykernel, Python Playwright Chromium, and WebGPU Metal mode; browser
       #     views and WebAssembly rendering are covered on SwiftShader and Canvas 2D in web.yml).
-      # Within the remaining 35 suites, individual MPS device cases, the 2 Metal viewer cases of
+      # Within the remaining 35 suites, individual MPS device cases, the 3 Metal viewer cases of
       # test_live_run.py, test_assets.py::test_the_package_ships_the_wasm_views (enforced in web.yml),
       # and the CALIPER_WATCH_TIMING benchmark in test_watch.py skip with explicit reasons on a GPU-less runner.
       - if: *python-ready
@@ -286,6 +287,7 @@ jobs:
         name: Canonical MNIST example
         env:
           CALIPER_DATA_DIR: ${{ runner.temp }}/mnist-example-data
+          CALIPER_RUN_LINK_FILE: ${{ runner.temp }}/mnist-example-link   # the output of this step is a log
         run: |
           set -euo pipefail
           mkdir -p "$CALIPER_DATA_DIR"

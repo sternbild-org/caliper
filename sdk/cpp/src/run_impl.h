@@ -130,7 +130,7 @@ struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
     bool serving() const;
     uint16_t port() const;
     std::string url() const;
-    std::string stream_url() const;
+    std::string stream_url(bool control) const;   // with the control token, or the watch token
     std::string token() const;
     std::string session_id() const;
     int attached() const;
@@ -306,7 +306,8 @@ private:
     std::string session_id_;
     std::string script_ = "caliper-cpp";
     uint64_t start_unix_ms_ = 0;
-    std::string token_;
+    std::string token_;                  // of a connection that watches the run
+    std::string control_token_;          // of a connection that can also control it
     bool allow_control_ = true;
     bool programs_enabled_ = true;
     bool interventions_enabled_ = false;

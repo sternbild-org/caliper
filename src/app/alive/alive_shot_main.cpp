@@ -372,7 +372,7 @@ ConnectionPillModel make_reconnecting_pill() {
     in.producer_alive = false;
     in.pending = true;
     in.ended = false;
-    in.endpoint = "ws://100.64.0.12:8765/live?token=secret";
+    in.endpoint = "ws://192.0.2.12:8765/live?token=secret";
     in.on_apple_host = false;
     return evaluate_connection_pill(in);
 }

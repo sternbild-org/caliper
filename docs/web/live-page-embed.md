@@ -8,7 +8,7 @@ A custom HTML page can display live views and session controls directly from `ca
 
 ## Script Import and Elements
 
-Load `caliper-view.js` as an ES module from the stream server or from your own static asset folder. That module registers `<caliper-view>` and `<caliper-controls>` automatically.
+Load `caliper-view.js` as an ES module from the stream server or from your own static asset folder. That module registers `<caliper-view>` and `<caliper-controls>` automatically. The token of the link that `caliper.serve()` prints lets the page watch. For the controls, use the token of the [control link](../python/stream-links.md#rights-of-a-link).
 
 ```html
 <!doctype html>

@@ -53,9 +53,12 @@
 #include <core/error.h>
 #endif
 
+#include <core/session/page_ink.h>
+
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -322,6 +325,8 @@ public:
     // The page draws the panels of the open blueprint and sends the commands of their pieces. The graph of build mode
     // draws no panel, and the page drops the commands of a file from outside the workspace.
     bool draws_panels() const;
+    // The ink on the pad of Stroke Evidence that the last frame drew, for the browser pages. None without such a pad.
+    std::optional<caliper_builder::PageInk> page_ink() const;
     void set_build_mode(bool on);
     // Files dropped on the window: build mode on, then data.import of the
     // paths from the ui origin through the builder pane, which selects the

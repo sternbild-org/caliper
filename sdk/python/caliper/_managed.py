@@ -7,7 +7,7 @@ is Caliper-specific:
 |---|---|
 | ``CALIPER_RUN_ID`` | The run's id, unique in the workspace |
 | ``CALIPER_RUN_DIR`` | An existing folder for the run's files; a managed run is one where it is set |
-| ``CALIPER_RUN_LINK_FILE`` | The file that receives the stream link of ``caliper.serve()`` |
+| ``CALIPER_RUN_LINK_FILE`` | The file that receives the stream link of ``caliper.serve()``, also of a run that no app manages |
 | ``CALIPER_RUN_PARAMS`` | Optional JSON object of parameter name to value |
 | ``CALIPER_RUN_RESUME`` | Optional checkpoint file to load before the first step (a fork) |
 | ``CALIPER_RUN_PARENT`` | Optional id of the parent run (a fork) |
@@ -33,7 +33,8 @@ things, in this order:
    for a fork from a past step (``KeptCheckpoints``), and a fork with
    ``CALIPER_RUN_INTERVENTIONS`` applies them at the first forward pass of the model, thus before
    its first step. Last, write the link file, so that the app that attaches finds the parameters
-   and the actions there.
+   and the actions there. The link goes nowhere else: ``caliper.serve()`` prints none in a managed
+   run, because the output of the run is a log that agents read (``run.logs``).
 
 ``caliper.checkpoint`` writes ``<run dir>/checkpoint-<step>.pt`` at the checkpoint where it runs,
 before the weights change, and returns the path. The file is a ``torch.save`` dict with the keys
@@ -455,7 +456,7 @@ class ManagedRun:
         if self.interventions or self._restored_interventions is not NONE:
             self._first = model.register_forward_pre_hook(self._intervene_on_forward)
             handle._handles.append(self._first)
-        self.write_link(pkg.serve().url)
+        self.write_link(pkg.serve()._control_url)
 
     def write_link(self, url: str) -> None:
         """Write ``url`` into the link file atomically, as the only content, without a newline."""

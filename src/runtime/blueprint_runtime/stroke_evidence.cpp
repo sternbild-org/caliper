@@ -62,7 +62,7 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         return program.piece && program.piece->name == "digit_draw_pad" && program.piece->version > 5;
     });
     std::map<std::string, Piece> pieces{
-        {"digit_draw_pad", {combined ? Versions{6, 7, 8} : Versions{5}, {"eval_input", "eval_probs"}}},
+        {"digit_draw_pad", {combined ? Versions{6, 7, 8, 9} : Versions{5}, {"eval_input", "eval_probs"}}},
         {"stroke_evidence", {combined ? Versions{3, 4, 5} : Versions{2}, {"eval_reply"}}},
         {"conv_layer_maps", {combined ? Versions{4, 5} : Versions{3}, {"eval_conv1", "eval_conv2", "eval_probs"}}},
         {"pool_and_channel_detail", {combined ? Versions{4, 5, 6} : Versions{3},
@@ -85,7 +85,10 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
             ref.from != cb::blueprint::PieceFrom::workspace ||
             !std::count(piece->second.versions.begin(), piece->second.versions.end(), ref.version) ||
             !result.programs.emplace(panel->id, program.id).second) return {};
-        if (ref.name == "digit_draw_pad") result.pad = panel->id;
+        if (ref.name == "digit_draw_pad") {
+            result.pad = panel->id;
+            result.pages = ref.version > 8;
+        }
         if (ref.name == "stroke_evidence") result.evidence = panel->id;
         piece->second.slots.push_back("eval_result");
         for (const auto& slot : piece->second.slots) {
@@ -331,6 +334,17 @@ std::vector<float> buffer_pixels(const UiCommandCall& command, const char* key, 
     return values;
 }
 
+json stroke_input_props(const cb::StrokeInput& input) {
+    json o = {{"serial", input.serial}, {"window", input.window}, {"gesture", input.gesture}, {"action", input.action},
+              {"begins", input.begins()}, {"erase", input.erase}, {"radius", input.radius}, {"digit", input.digit},
+              {"points", json::array()}};
+    for (const auto& [x, y] : input.points) {
+        o["points"].push_back(x);
+        o["points"].push_back(y);
+    }
+    return o;
+}
+
 bool echoes(const UiCommandCall& command, const Full& full) {
     const auto& input = full.slots.at("eval_input");
     const auto& bytes = *command.buffers.at("values");
@@ -424,6 +438,7 @@ void Controller::adopt(std::optional<Ink> ink) {
     has_ink_ = std::any_of(pixels_.begin(), pixels_.end(), [](float v) { return v > 0; });
     square_ = ink->square;
     revision_ = 1;
+    input_serial_ = ink->serial;
     restored_ = std::move(ink);
 }
 
@@ -435,7 +450,7 @@ std::optional<Ink> Controller::ink() const {
     if (!bindings.combined || !revision_) return {};
     if (restored_) return restored_;   // no draw read it yet
     const bool answered = ink_answered();
-    return Ink{pixels_, square_, answered ? live_->full->id : std::string{}, live_ && !answered};
+    return Ink{pixels_, square_, answered ? live_->full->id : std::string{}, live_ && !answered, input_serial_};
 }
 
 void Controller::restore(cb::DataSources* sources) {
@@ -733,8 +748,7 @@ bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool
     cursor_ = cursor;
     if (moved) {
         ++epoch_;
-        gesture_ = 0;
-        backup_.clear();
+        close_strokes();
         child_.reset();
     }
     writable_ = writable;
@@ -750,8 +764,7 @@ bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool
         // The stopped host retains its own body. The group can show a
         // historical pair here, independently of the last live result.
         replace();
-        gesture_ = 0;
-        backup_.clear();
+        close_strokes();
         ++epoch_;
     }
     if (!pad_stopped && pad_stopped_)
@@ -793,7 +806,8 @@ bool Controller::same_cursor() const {
 
 void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStore* store) const {
     const auto& pair = previous ? shown_ : next_;
-    const bool request = writable_ && input.can_evaluate && !input.viewer_only && cursor_.live && !pad_stopped_;
+    const bool takes_ink = writable_ && input.can_evaluate && !input.viewer_only && !pad_stopped_;
+    const bool request = takes_ink && cursor_.live;
     input.source_revision = previous ? current : wanted;
     input.cursor.live = cursor_.live;
     auto& pen = input.props["stroke"];
@@ -817,8 +831,18 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
             pen["connected"] = connected_;
             pen["square"] = square_;
             pen["submitted"] = submitted_;
-            pen["gesture"] = gesture_;
-            if (gesture_) pen["backup"] = backup_;
+            pen["gesture"] = gesture();
+            if (bindings.pages) {
+                pen["serial"] = input_serial_;
+                pen["rasters"] = rasters_;
+                pen["strokes"] = json::array();
+                for (const auto& s : strokes_)
+                    pen["strokes"].push_back({{"window", s.window}, {"gesture", s.gesture}, {"x", s.x}, {"y", s.y}});
+                pen["input"] = json::array();
+                if (input_ && takes_ink)
+                    for (const auto& item : *input_)
+                        if (item.serial > input_serial_) pen["input"].push_back(stroke_input_props(item));
+            } else if (!strokes_.empty()) pen["backup"] = rasters_.front();
             if (!revision_ && live_ && pen.at("request_full") == true) {
                 std::vector<float> values(784);
                 const auto& input = live_->full->slots.at("eval_input");
@@ -836,6 +860,97 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
             pen["work"] = {{"id", work_->id}, {"size", square_}, {"values", values}};
         }
     }
+}
+
+std::uint64_t Controller::gesture() const {
+    for (const auto& stroke : strokes_)
+        if (stroke.window.empty()) return stroke.gesture;
+    return 0;
+}
+
+void Controller::close_strokes() {
+    strokes_.clear();
+    rasters_.clear();
+}
+
+cb::PageInk Controller::page_ink() const {
+    cb::PageInk ink;
+    ink.panel = bindings.pad;
+    ink.pixels = pixels_;
+    ink.writable = writable_ && !pad_stopped_;
+    ink.updating = updating() || missing_;
+    ink.missing = missing_;
+    ink.connected = connected_;
+    ink.serial = input_serial_;
+    for (const auto& stroke : strokes_)
+        if (!stroke.window.empty()) ink.open.insert(stroke.window);
+    return ink;
+}
+
+std::optional<Controller::Edit> Controller::read_edit(const UiCommandCall& command) const {
+    const auto& args = command.args;
+    const auto number = [](const json& o, const char* key) { return o.contains(key) && o.at(key).is_number(); };
+    if (!args.contains("revision") || args.at("revision") != revision_ + 1 || !args.contains("replaced") ||
+        !args.at("replaced").is_boolean() || !args.contains("strokes") || !number(args, "serial")) return {};
+    Edit edit;
+    // A cancel, a button and a stamp replace the drawing, thus an evaluation of the ink before them is of no use.
+    edit.action = args.at("replaced").get<bool>() ? "cancel" : "ink";
+    edit.serial = args.at("serial").get<std::uint64_t>();
+    if (edit.serial < input_serial_) return {};
+    // An empty Luau table is an object here.
+    const auto& strokes = args.at("strokes");
+    if (!strokes.empty() && !strokes.is_array()) return {};
+    for (const auto& s : strokes) {
+        if (!s.is_object() || !s.contains("window") || !s.at("window").is_string() || !number(s, "gesture") ||
+            !number(s, "x") || !number(s, "y")) return {};
+        edit.strokes.push_back({s.at("window").get<std::string>(), s.at("gesture").get<std::uint64_t>(),
+                                s.at("x").get<double>(), s.at("y").get<double>()});
+    }
+    // The app window and one page can draw at the same time (Session::Impl::stroke_input).
+    if (edit.strokes.size() > 2) return {};
+    const std::size_t rasters = std::size_t(1) << edit.strokes.size();
+    const auto raw = command.buffers.find("raw");
+    if (command.buffers.size() != 1 || raw == command.buffers.end() || !raw->second ||
+        raw->second->size() != rasters * 784 * sizeof(float)) return {};
+    for (std::size_t i = 0; i < rasters; ++i) {
+        std::vector<float> values(784);
+        std::memcpy(values.data(), raw->second->data() + i * 784 * sizeof(float), 784 * sizeof(float));
+        if (!std::all_of(values.begin(), values.end(), [](float v) { return v >= 0 && v <= 1; })) return {};
+        if (i) edit.rasters.push_back(std::move(values));
+        else edit.pixels = std::move(values);
+    }
+    return edit;
+}
+
+std::optional<Controller::Edit> Controller::read_gesture_edit(const UiCommandCall& command) const {
+    const auto& args = command.args;
+    if (!args.contains("revision") || args.at("revision") != revision_ + 1 ||
+        !args.contains("action") || !args.at("action").is_string() ||
+        !args.contains("gesture") || !args.at("gesture").is_number_integer() || args.at("gesture") < 0)
+        return {};
+    Edit edit;
+    edit.serial = input_serial_;
+    edit.action = args.at("action").get<std::string>();
+    const auto& action = edit.action;
+    const bool button = action == "stamp" || action == "clear" || action == "center";
+    if (!button && action != "ink" && action != "release" && action != "cancel") return {};
+    if (button != (args.at("gesture") == 0)) return {};
+    edit.pixels = buffer_pixels(command, "raw", bindings.combined ? 2 : 1);
+    const auto& raw = edit.pixels;
+    if (raw.empty() || std::any_of(raw.begin(), raw.end(), [](float v) { return v < 0 || v > 1; })) return {};
+    if (action == "clear" && std::any_of(raw.begin(), raw.end(), [](float v) { return v != 0; })) return {};
+    if (!bindings.combined) return edit;
+    const auto number = args.at("gesture").get<std::uint64_t>();
+    auto backup = buffer_pixels(command, "backup", 2);
+    if (backup.empty() || std::any_of(backup.begin(), backup.end(), [](float v) { return v < 0 || v > 1; })) return {};
+    const auto open = gesture();
+    if (!button && ((open && (number != open || backup != rasters_.front())) || (!open && backup != pixels_) ||
+                    (action == "cancel" && raw != backup))) return {};
+    if (action == "ink") {
+        edit.strokes.push_back({{}, number});
+        edit.rasters.push_back(std::move(backup));
+    }
+    return edit;
 }
 
 bool Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store,
@@ -867,29 +982,12 @@ bool Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
         if (!writable || pen.at("revision") != revision_) return false;
         for (const auto& command : commands) {
             if (command.name != "stroke.edit") continue;
-            const auto& args = command.args;
-            if (!args.contains("revision") || args.at("revision") != revision_ + 1 ||
-                !args.contains("action") || !args.at("action").is_string() ||
-                !args.contains("gesture") || !args.at("gesture").is_number_integer() || args.at("gesture") < 0)
-                return false;
-            const auto action = args.at("action").get<std::string>();
-            const bool button = action == "stamp" || action == "clear" || action == "center";
-            if (!button && action != "ink" && action != "release" && action != "cancel") return false;
-            if (button != (args.at("gesture") == 0)) return false;
-            auto raw = buffer_pixels(command, "raw", bindings.combined ? 2 : 1);
-            if (raw.empty() || std::any_of(raw.begin(), raw.end(), [](float v) { return v < 0 || v > 1; })) return false;
-            if (action == "clear" && std::any_of(raw.begin(), raw.end(), [](float v) { return v != 0; })) return false;
-            const auto gesture = args.at("gesture").get<std::uint64_t>();
-            std::vector<float> backup;
-            if (bindings.combined) {
-                backup = buffer_pixels(command, "backup", 2);
-                if (backup.empty() || std::any_of(backup.begin(), backup.end(),
-                        [](float v) { return v < 0 || v > 1; })) return false;
-                if (!button && ((gesture_ && (gesture != gesture_ || backup != backup_)) ||
-                    (!gesture_ && backup != pixels_) || (action == "cancel" && raw != backup))) return false;
-            }
+            auto edit = bindings.pages ? read_edit(command) : read_gesture_edit(command);
+            if (!edit) return false;
             if (!cursor_.live) {
-                if (cursor.size() != 1) return false;
+                // Input for a gesture that the cursor move closed paints nothing, thus the cursor stays.
+                edit->late = bindings.pages && cursor.empty() && edit->pixels == pixels_ && edit->strokes.empty();
+                if (!edit->late && cursor.size() != 1) return false;
                 follow = std::move(cursor);
             }
             const bool reset = std::any_of(changes.begin(), changes.end(),
@@ -900,8 +998,9 @@ bool Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                 invalidated = true;
                 return false;
             }
-            if (!bindings.combined && action == "release" && raw == pixels_ && cursor_.live) return false;
-            edit_ = Edit{std::move(raw), action, reset, {}, gesture, std::move(backup)};
+            if (!bindings.combined && edit->action == "release" && edit->pixels == pixels_ && cursor_.live) return false;
+            edit->reset_stamp = reset;
+            edit_ = std::move(edit);
             taken = true;
             break;
         }
@@ -968,6 +1067,12 @@ bool Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
 
 void Controller::accept_input(bool followed) {
     if (!edit_) return;
+    if (edit_->late) {
+        ++revision_;
+        input_serial_ = edit_->serial;
+        edit_.reset();
+        return;
+    }
     if (!cursor_.live && !followed) {
         if (bindings.combined) ++epoch_;
         return;
@@ -982,13 +1087,14 @@ void Controller::accept_input(bool followed) {
     if (edit.reset_stamp) writes.push_back({"stamp_digit", -1});
     ++revision_;
     if (bindings.combined) {
-        gesture_ = edit.action == "ink" ? edit.gesture : 0;
-        if (gesture_) backup_ = std::move(edit.backup);
-        else backup_.clear();
+        strokes_ = std::move(edit.strokes);
+        rasters_ = std::move(edit.rasters);
+        input_serial_ = edit.serial;
         if (caliper_load::file) trace("pen.edit", std::to_string(revision_));
         // A release acknowledges the gesture even when the last dab did
         // not change a pixel. Keep the exact intent already in the lane.
-        if (edit.action == "release" && edit.pixels == pixels_) {
+        // The input of a page can also end with the same pixels.
+        if ((edit.action == "release" || (bindings.pages && edit.action == "ink")) && edit.pixels == pixels_) {
             if (live_revision_ == revision_ - 1) live_revision_ = revision_;
             edit_.reset();
             return;
@@ -1018,8 +1124,7 @@ void Controller::accept_input(bool followed) {
 void Controller::fail(const std::string& panel) {
     if (panel == bindings.pad) {
         ++epoch_;
-        gesture_ = 0;
-        backup_.clear();
+        close_strokes();
         edit_.reset();
         follow.clear();
     }

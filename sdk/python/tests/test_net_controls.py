@@ -82,8 +82,8 @@ class Viewer:
     """A viewer that announces ``caps``; it keeps every message it decodes. The connection ends
     at the VIEWS that confirms the attachment (net_helpers.confirm_attachment)."""
 
-    def __init__(self, server, caps=CAPS):
-        self.url = server.stream_url
+    def __init__(self, server, caps=CAPS, url=None):
+        self.url = url or server._control_stream_url
         self.caps = caps
         self.inbox: list = []
         self.seen: list = []                    # every message, in order
@@ -245,6 +245,59 @@ def test_a_read_only_server(make_server, ctl):
                 assert r.status == "error" and r.error["code"] == w.ERR_FORBIDDEN
     run(go())
     assert p.value == 2e-3 and ctl.state == "running"
+
+
+def test_a_watch_connection_changes_nothing_in_the_run(make_server, ctl, monkeypatch):
+    """The token of a connection decides its right, thus one server has both kinds of viewer."""
+    asked = []
+
+    class Service:                                          # an interpretation service that keeps each method it gets
+        pending, failure = False, None
+
+        def submit(self, metadata, reply, *, acknowledge=None):
+            asked.append(metadata["method"])
+            return "ok", {"state": "idle"}
+
+        def step(self, step=None):
+            return 0
+
+    monkeypatch.setattr(ctl, "interpretation_service", Service())
+    server = make_server()
+    p = caliper.param("lr", 2e-3)
+    ran = []
+    caliper.action("save", lambda: ran.append(1))
+    space = caliper.items("test")
+    caliper.step()
+    requests = {
+        w.OP_PAUSE: {}, w.OP_RESUME: {}, w.OP_STEP: {"count": 1},
+        w.OP_SET: {"name": "lr", "value": 0.5}, w.OP_RUN: {"name": "save"},
+        w.OP_INTERVENE: {"intervene": {"clear_all": True}},
+        w.OP_INTERPRET: {"interpretation": {"version": 1, "method": "trace.validate", "params": {}}},
+    }
+    assert set(requests) == set(w.OPS)                      # a new operation needs its guard
+
+    async def go():
+        caps = CAPS + [w.CAP_INTERPRETATION]
+        async with Viewer(server, caps, url=server.stream_url) as watcher, Viewer(server, caps) as controller:
+            assert watcher.welcome.control is False and controller.welcome.control is True
+            for op, kw in requests.items():
+                r = await watcher.control(op, **kw)
+                assert (r.status, r.error["code"]) == ("error", w.ERR_FORBIDDEN), op
+            assert p.value == 2e-3 and ctl.state == "running" and not ran and not asked
+            # A method that only reads needs no control.
+            r = await watcher.control(w.OP_INTERPRET, interpretation={"version": 1, "method": "trace.status", "params": {}})
+            assert r.status == "ok" and asked == ["trace.status"]
+            # Both viewers see the change that the controller makes and the selection of the watcher.
+            z = torch.randn(8, 2)
+            with Loop(body=lambda i: caliper.points(z, name="embedding", items="test")):
+                assert (await controller.control(w.OP_SET, name="lr", value=0.25)).status == "ok"
+                await watcher.state(lambda m: m.params[0]["value"] == 0.25)
+                await views_entry(watcher, "embedding")
+                await watcher.send(w.Event("embedding", "select", {"indices": [0], "row_ids": [0],
+                                                                   "space": "test", "items": [3, 7]}))
+                await controller.expect(w.Selection, lambda m: m.items == [3, 7])
+                assert space.selection == [3, 7]
+    run(go())
 
 
 # ---------------------------------------------------------------------------

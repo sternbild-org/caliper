@@ -40,6 +40,8 @@ test = [
     "pytest-xdist>=3.8.0",
     "jsonschema",
     "anywidget",
+    # test_controls_panel.py runs a cell in a kernel while a page connects.
+    "ipykernel",
     # The documentation reference tests use the same anchor generator as MkDocs.
     "Markdown",
     "pyyaml",

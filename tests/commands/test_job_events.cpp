@@ -3,6 +3,7 @@
 // holds no session pointer. The command registry checks every result schema.
 #include "core/events_json.gen.h"
 #include "core/commands/command_table.h"
+#include "core/commands/journal.h"
 #include "core/jobs/job_system.h"
 #include "core/workspace/workspace_files.h"
 #include "core/session/tests/helpers.h"
@@ -181,6 +182,28 @@ struct Bench {
 
 }  // namespace
 
+TEST_CASE("the Jobs tray clears finished command jobs on the drain and reports the removal") {
+    Bench bench("clear-command-jobs");
+    auto& session = *bench.session;
+    const auto receipt = bench.start(Bench::reader(CommandOrigin::ui), "data.query", {{"sql", "SELECT 1"}});
+    REQUIRE(session.follow_job(receipt).ok);
+    const auto id = receipt.result().at("job").get<std::uint64_t>();
+    const auto cursor = bench.ring->latest();
+    session.request_clear_finished_jobs();
+    REQUIRE(session.publish_frame()->jobs->size() == 1);
+    const auto events = bench.read({{"cursor", cursor}, {"kinds", {"job", "window"}}, {"follow", true}},
+                                   Bench::reader(CommandOrigin::api, "", "observer")).at("events");
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].at("job") == id);
+    CHECK(events[0].at("state") == "removed");
+    CHECK(events[1].at("command") == "window.clear_jobs");
+    CHECK(session.publish_frame()->jobs->empty());
+    const auto journal = read_journal(session.workspace() + "/journal/commands.jsonl");
+    REQUIRE_FALSE(journal.events.empty());
+    CHECK(journal.events.back().name == "window.clear_jobs");
+    CHECK(journal.events.back().ok);
+}
+
 TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job end") {
     Bench bench("query-end");
     const json page{{"sql", "SELECT 42 AS answer"}};
@@ -226,7 +249,8 @@ TEST_CASE("the queue follower and the event record share the query result") {
     queue.drain();
     const auto held = events.get();
     REQUIRE(held.deferred);
-    bench.session->clear_finished_jobs();
+    bench.session->request_clear_finished_jobs();
+    queue.drain();
     CHECK(bench.session->publish_frame()->jobs->empty());
     CHECK(held_jobs->front().state == JobState::Done);
     const auto wire = json::parse(command_result_text(held));

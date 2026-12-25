@@ -76,13 +76,15 @@ viewer: http://127.0.0.1:<port>/?token=<token>
 stream: ws://127.0.0.1:<port>/v3/stream?token=<token>
 ```
 
-The server listens on `127.0.0.1` only and creates a random session token for each run. Static files serve without the token, while the WebSocket stream requires the token in its URL query.
+The server listens on `127.0.0.1` only and makes new random tokens for each run. Static files serve without a token, while the WebSocket stream requires a token in its URL query. The printed links give the [right to watch](../python/stream-links.md#rights-of-a-link).
 
 ## Built-In Viewer Page
 
 Open the printed `viewer` link in a browser on the same machine. The viewer page (`index.html`) reads the token from its URL and opens one shared WebSocket to `/v3/stream`. It then adds one `<caliper-view>` plate for each published view.
 
-Because the script calls `caliper.step()` and registers `gain` with `caliper.param()`, the page also renders `<caliper-controls>` above the grid. Drag the `gain` slider to change the heatmap amplitude, or click Pause and Step to control the loop.
+Because the script calls `caliper.step()` and registers `gain` with `caliper.param()`, the page also renders `<caliper-controls>` above the grid. It shows the state of the run and the value of `gain`. The controls are disabled, because the printed link only watches.
+
+To control the script, select it in **Sessions** of Caliper App. You can also use a browser with the control link. The script writes this link into a private file in the folder `streams/` of the [Caliper data folder](../reference/folders-and-environment.md). Read the token at the end of the key `stream_url`, and use it in the place of `<token>` in the `viewer` link. Then drag the `gain` slider to change the heatmap amplitude, or click Pause and Step to control the loop.
 
 ## Remote Linux Streams
 
@@ -96,7 +98,7 @@ Keep the SSH terminal open and paste the printed `http://127.0.0.1:<port>/?token
 
 ## Custom Page Check
 
-You can place the same live views inside your own HTML page. Save the file below as `custom.html` and replace `<port>` and `<token>` with values from your script output:
+You can place the same live views inside your own HTML page. Save the file below as `custom.html` and replace `<port>` and `<token>` with values from your script output. With the token of the control link, the page also controls the script:
 
 ```html
 <!doctype html>

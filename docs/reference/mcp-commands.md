@@ -39,7 +39,7 @@ Each other command from them gets the HTTP status 403.
 | Caller | Commands |
 |---|---|
 | Viewer token | [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.list`](#instrumentlist), [`capture.frame`](#captureframe), [`events.wait`](#eventswait), [`page.snapshot`](#pagesnapshot) |
-| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`capture.frame`](#captureframe), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot), [`annotation.pick`](#annotationpick), [`selection.input`](#selectioninput), [`app.open_tab`](#appopen_tab), [`app.decide_save`](#appdecide_save) |
+| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`capture.frame`](#captureframe), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot), [`annotation.pick`](#annotationpick), [`selection.input`](#selectioninput), [`app.open_tab`](#appopen_tab), [`app.decide_save`](#appdecide_save), [`stroke.input`](#strokeinput) |
 
 ## Common Refusal Codes
 
@@ -49,7 +49,7 @@ Each section lists the codes in the command summary. Other failures are possible
 
 ## Group Summary
 
-The command table defines 119 commands across 34 groups: 104 MCP tools for agents and 15 session-only commands.
+The command table defines 120 commands across 35 groups: 104 MCP tools for agents and 16 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -69,6 +69,7 @@ The command table defines 119 commands across 34 groups: 104 MCP tools for agent
 | Blueprint Control Commands | `control.*` | 4 | `change`, `edit` |
 | State Variable Commands | `state.*` | 5 | `change`, `edit`, `read` |
 | Selection Commands | `selection.*` | 2 | `change`, `read` |
+| Pen Input Commands | `stroke.*` | 0 | `change` |
 | Scene Entity Commands | `entity.*` | 2 | `edit` |
 | Annotation Commands | `annotation.*` | 2 | `change`, `edit` |
 | Step Cursor Commands | `cursor.*` | 3 | `change`, `read` |
@@ -158,17 +159,17 @@ The reply supplies the result directly.
 
 ### `app.launch`
 
-Opens an instrument page or reports PENDING_APPROVAL for a blueprint review. The MCP tool is `app_launch`.
+Opens an instrument page or returns an approval ID at once. The MCP tool is `app_launch`.
 
 **Effect** `change`
 
-**Flags** `frame-thread`
+**Flags** `frame-thread`, `approval`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens an instrument by its manifest id. A launch that starts the native code of an instrument library follows the rule of run.start: the modes Ask and Accept edits need the person's card, which no rule removes. Read only refuses the launch, and Allow all runs it at once. An instrument that is already open starts no code and needs no card. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page.
 
 **Parameters**
 
@@ -179,6 +180,8 @@ Opens an instrument by its manifest id. An attached live session stays attached.
 **Result**
 
 The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
@@ -3173,6 +3176,10 @@ The reply supplies the result directly.
 |---|---|---|---|
 | `$.fields` | Required | any value | The pick fields as an object, or null when the panel has no selection. |
 
+## Pen Input Commands
+
+The pen input command gives what the person draws on a browser page to the pad of the app window.
+
 ## Scene Entity Commands
 
 Scene entity commands add, update, and remove 3D scene entities on scene panels.
@@ -4078,8 +4085,8 @@ Returns the events that came after a cursor: picks and selections in the app's v
 | `$.job` | Optional | integer, minimum `1` | Positive ID from the command receipt. Omit for all jobs. |
 | `$.snapshot` | Optional | boolean | Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor. |
 | `$.follow` | Optional | boolean | Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately. |
-| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, minItems `1`, maxItems `13` | Only these kinds. Omit for all kinds. |
-| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"` |  |
+| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"`, minItems `1`, maxItems `14` | Only these kinds. Omit for all kinds. |
+| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"` |  |
 | `$.panels` | Optional | list of string, minItems `1`, maxItems `64` | Only events of these panels or controls; events of every panel and of none when absent. |
 | `$.panels[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
 | `$.timeout_s` | Optional | number, minimum `0`, maximum `60`, default `10` | How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once. |
@@ -4094,7 +4101,7 @@ The reply supplies the result directly.
 | `$.events` | Required | list of object | Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete. |
 | `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
 | `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |
-| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"` | What happened. |
+| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"` | What happened. |
 | `$.events[*].panel` | Required | string or null | Panel or control ID, or null outside a panel. |
 | `$.events[*].view` | Required | string or null | Stream name for a pick or selection, or null. |
 | `$.events[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"`, `"viewer"`, `"script"` | Source of the event. The app reports host state as ui. |
@@ -4125,7 +4132,7 @@ The reply supplies the result directly.
 | `$.events[*].text` | Optional | string | run with change action: the text the action returned, or its error message. |
 | `$.events[*].attached` | Optional | boolean | True while a live source is attached, even before it sends its session ID. |
 | `$.events[*].script` | Optional | string | run with change attach: the attached script's name. |
-| `$.events[*].command` | Optional | string | Blueprint, approval or job command, such as panel.create. |
+| `$.events[*].command` | Optional | string | Blueprint, approval, job or local window action, such as panel.create or window.permissions. |
 | `$.events[*].event` | Optional | one of `"do"`, `"undo"`, `"redo"` | blueprint: whether the command was done, undone or redone. |
 | `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument. |
 | `$.events[*].approval` | Optional | string | approval: the approval's id. |
@@ -4155,6 +4162,7 @@ The reply supplies the result directly.
 | `$.events[*].page` | Optional | one of `"landing"`, `"instrument"`, `"live"`, `"blueprint"` | Page on display. |
 | `$.events[*].workspace` | Optional | string | Workspace name without the local path. |
 | `$.events[*].attachment` | Optional | string | Attachment ID, or an empty string when absent. |
+| `$.events[*].link` | Optional | string | Stream link without user information, query or fragment. Only for a local stream request. |
 | `$.events[*].entity` | Optional | string | pick: the entity path of the item picked. |
 | `$.events[*].primitive` | Optional | string | pick: the scene part of the item, such as points or boxes. |
 | `$.events[*].entities` | Optional | list of object, maxItems `256` | select: the items selected by entity; empty when the selection was cleared. |
@@ -6173,7 +6181,7 @@ Reads the instrument snapshot used by Caliper Web. The MCP server omits this com
 
 **Summary**
 
-Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. In a window of the person, known_tabs does the same for the project. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of the browser session that names itself with window. Such a page selects its instrument with instrument, and the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project.
+Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. In a window of the person, known_tabs does the same for the project, and known_ink for the ink on the pad of Stroke Evidence. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of the browser session that names itself with window. Such a page selects its instrument with instrument, and the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project.
 
 **Parameters**
 
@@ -6186,6 +6194,7 @@ Returns what Caliper Web's instrument page draws, for the instrument that a wind
 | `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument that no window shows answers at once. |
 | `$.known_completed` | Optional | integer, minimum `0`, maximum `9007199254740991` | The completed field of your last answer. With follow, the request also answers when the session completed a later command. |
 | `$.known_tabs` | Optional | string, maxLength `64` | The version of the project that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the project has another version. A viewer gets no project, and this argument changes nothing for it. |
+| `$.known_ink` | Optional | string, maxLength `64` | The version of the ink that you have, from an earlier answer, or an empty string for none. With follow, the request also answers when the ink has another version. A viewer gets no ink, and this argument changes nothing for it. |
 | `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this page's held step. Null follows the latest publication. Omit to use the app cursor. |
 
 **Result**
@@ -6226,6 +6235,22 @@ The reply supplies the result directly.
 | `$.save.state` | Required | one of `"waiting"`, `"asking"`, `"saving"`, `"naming"` | waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument. |
 | `$.save.copy` | Optional | boolean | True when the instrument is a bundled original, thus Save makes a copy. |
 | `$.save.error` | Optional | string | Why the last save failed. |
+| `$.ink_version` | Optional | string | The version of the ink: 16 hex digits. It is absent for a viewer, and while the app window does not show the pad of Stroke Evidence of this instrument. |
+| `$.ink` | Optional | object | The ink on the pad of Stroke Evidence, present when known_ink differs. |
+| `$.ink.panel` | Required | string | The panel of the pad. |
+| `$.ink.pixels` | Required | object | The cells of the pad. A cell is 0 without ink and 1 with full ink. |
+| `$.ink.pixels.dtype` | Required | one of `"f32"` | The type of a cell. |
+| `$.ink.pixels.shape` | Required | list of integer | The rows and the columns: 28 and 28. |
+| `$.ink.pixels.base64` | Required | string | The little-endian bytes of the cells. |
+| `$.ink.writable` | Required | boolean | Whether the pad takes ink now. |
+| `$.ink.updating` | Required | boolean | Whether the shown result waits for a newer one. |
+| `$.ink.missing` | Required | boolean | Whether the step of the cursor has no result. |
+| `$.ink.connected` | Required | boolean | Whether a model is connected that can evaluate the ink. |
+| `$.ink.taken` | Required | object | For each page that sent stroke.input, by its window ID, the part of its input that the ink has. |
+| `$.ink.taken.*` | Optional | object |  |
+| `$.ink.taken.*.gesture` | Required | integer | The newest gesture. Each earlier one is complete. |
+| `$.ink.taken.*.points` | Required | integer | The points of that gesture in the ink. |
+| `$.ink.taken.*.open` | Required | boolean | Whether the gesture can get more points. |
 | `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |
 | `$.blueprint.text` | Required | string | The open blueprint as canonical JSON text. |
 | `$.blueprint.pieces` | Required | list of object | The workspace pieces that its programs pin, as their folders hold them. |
@@ -6401,3 +6426,39 @@ The reply supplies the result directly.
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.question` | Required | string | The identity of the answered question. |
+
+### `stroke.input`
+
+Gives the pen input of a browser page to the pad of the app window. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Callers** Person, Browser session
+
+**Summary**
+
+Gives the next points of a pen gesture on the pad of Stroke Evidence, the end of the gesture, or a press of Clear, Center or a stamp. The pad of the app window paints the input in its next draw, in the order of the commands. The part ink of page.snapshot then says how much of the input the ink has.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.window` | Required | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The ID that the page gives itself. Each page has its own gestures. |
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel of the pad. |
+| `$.gesture` | Required | integer, minimum `1`, maximum `9007199254740991` | The number of the gesture or of the button press in this page. It grows, and input for a closed gesture changes nothing. |
+| `$.action` | Required | one of `"ink"`, `"release"`, `"cancel"`, `"clear"`, `"center"`, `"stamp"` | What the person did. A cancel removes the gesture. The last three are button presses. |
+| `$.erase` | Optional | boolean | Whether the points of ink erase. |
+| `$.radius` | Optional | number, minimum `0` | The radius of the brush in cells, for ink. |
+| `$.points` | Optional | list of list of number, minItems `1` | The next points of the gesture in cells, x and y, for ink. |
+| `$.points[*]` | Each item | list of number, minItems `2`, maxItems `2` |  |
+| `$.points[*][*]` | Each item | number, minimum `0`, maximum `28` |  |
+| `$.digit` | Optional | integer, minimum `0`, maximum `9` | The digit of a stamp. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+No fields.

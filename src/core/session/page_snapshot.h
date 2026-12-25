@@ -13,12 +13,16 @@
 //     the panels' notices.
 //
 // The answer to a window of the person also has the tabs of the project and the facts of its status bar that the app
-// words (PageProject), with one version for all of them.
+// words (PageProject), with one version for all of them. When the app window shows the pad of Stroke Evidence, that
+// answer also has the ink of the pad (PageInk), again with its own version: it changes many times in a second, and it is
+// small beside a frame.
 //
 //   {"instrument", "displayed", "blueprint_version", "frame_version", "completed", "tabs_version"?,
 //    "tabs"?: [{"id", "name", "refusal"?, "original"?, "unsaved"?, "unread"?, "loss"?}], "workspace"?, "allow_all"?,
 //    "device"?, "link"?: {"text", "note"?, "tone"}, "agent"?: {"text", "note"?, "tone"}, "tabs_busy"?: true,
-//    "save"?: {"id", "name", "state", "copy"?: true, "error"?},
+//    "save"?: {"id", "name", "state", "copy"?: true, "error"?}, "ink_version"?,
+//    "ink"?: {"panel", "pixels", "writable", "updating", "missing", "connected",
+//             "taken": {"<window>": {"gesture", "points", "open"}}},
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -37,6 +41,7 @@
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
 #include <core/session/late_panel.h>
+#include <core/session/page_ink.h>
 #include <core/session/page_tab.h>
 #include <core/session/panel_data.h>
 #include <core/session/program_host.h>
@@ -167,6 +172,10 @@ struct PageSnapshot {
     // without the app has none.
     std::shared_ptr<const PageProject> project;
     std::string tabs_version;
+    // The ink of the pad: present when the page's version differs. Both are absent for a viewer, and while the app window
+    // does not show the pad of this instrument.
+    std::shared_ptr<const PageInk> ink;
+    std::string ink_version;
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);

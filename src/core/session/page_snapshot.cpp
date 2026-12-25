@@ -8,7 +8,7 @@
 #include "core/session/snapshot_reader.h"
 
 #include <array>
-
+#include <cstring>
 #include <utility>
 
 namespace caliper_builder {
@@ -618,6 +618,46 @@ bool status_from(Reader& r, const json& value, const char* key, const std::strin
     return true;
 }
 
+json ink_json(const PageInk& ink) {
+    auto pixels = TensorData::allocate(DType::f32, {kInkCells, kInkCells});
+    std::memcpy(pixels.tensor.mutable_data(), ink.pixels.data(), ink.pixels.size() * sizeof(float));
+    json taken = json::object();
+    for (const auto& [window, part] : ink.taken)
+        taken[window] = {{"gesture", part.gesture}, {"points", part.points}, {"open", part.open}};
+    return {{"panel", ink.panel}, {"pixels", tensor_snapshot_json(pixels.tensor)}, {"writable", ink.writable},
+            {"updating", ink.updating}, {"missing", ink.missing}, {"connected", ink.connected}, {"taken", std::move(taken)}};
+}
+
+bool ink_from(Reader& r, const json& o, const std::string& path, PageInk* ink) {
+    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!r.str(o, "panel", path, &ink->panel) || !r.boolean(o, "writable", path, &ink->writable) ||
+        !r.boolean(o, "updating", path, &ink->updating) || !r.boolean(o, "missing", path, &ink->missing) ||
+        !r.boolean(o, "connected", path, &ink->connected))
+        return false;
+    TensorData pixels;
+    std::string why;
+    const json* tensor = r.field(o, "pixels", path);
+    if (!tensor) return false;
+    if (!tensor_from_snapshot_json(*tensor, &pixels, &why)) return r.fail(path + ".pixels", why);
+    if (pixels.dtype() != DType::f32 || pixels.shape() != std::vector<std::int64_t>{kInkCells, kInkCells})
+        return r.fail(path + ".pixels", "not the cells of a pad");
+    ink->pixels.resize(pixels.numel());
+    std::memcpy(ink->pixels.data(), pixels.data(), pixels.nbytes());
+    if (!std::all_of(ink->pixels.begin(), ink->pixels.end(), [](float v) { return v >= 0 && v <= 1; }))
+        return r.fail(path + ".pixels", "a cell is not from 0 to 1");
+    const json* taken = r.object(o, "taken", path);
+    if (!taken) return false;
+    for (auto it = taken->begin(); it != taken->end(); ++it) {
+        const std::string tp = path + ".taken." + it.key();
+        auto& part = ink->taken[it.key()];
+        if (!it->is_object()) return r.fail(tp, "not an object");
+        if (!r.integer(*it, "gesture", tp, &part.gesture) || !r.integer(*it, "points", tp, &part.points) ||
+            !r.boolean(*it, "open", tp, &part.open))
+            return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 json page_snapshot_json(const PageSnapshot& s) {
@@ -641,6 +681,8 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
         if (s.project->tabs_busy) o["tabs_busy"] = true;
         if (s.project->save) o["save"] = save_json(*s.project->save);
     }
+    if (!s.ink_version.empty()) o["ink_version"] = s.ink_version;
+    if (s.ink) o["ink"] = ink_json(*s.ink);
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
     return o;
@@ -700,6 +742,12 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                 (!value.contains("tabs_busy") || r.boolean(value, "tabs_busy", path, &project.tabs_busy)) &&
                 save_from(r, value, path, &project.save))
                 s.project = std::make_shared<const PageProject>(std::move(project));
+        }
+        if (value.contains("ink_version")) r.str(value, "ink_version", path, &s.ink_version);
+        if (const auto i = value.find("ink"); r.why.empty() && i != value.end()) {
+            PageInk ink;
+            ink.instrument = s.instrument;
+            if (ink_from(r, *i, path + ".ink", &ink)) s.ink = std::make_shared<const PageInk>(std::move(ink));
         }
         if (const auto f = value.find("frame"); r.why.empty() && f != value.end() && !f->is_null()) {
             PageFrame frame;

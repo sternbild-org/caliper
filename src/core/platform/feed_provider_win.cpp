@@ -71,10 +71,12 @@ bool nvml_sym(HMODULE dll, const char* name, Fn* out) {
 // The single machine provider (one per process — one host, one sensor set).
 // ---------------------------------------------------------------------------
 struct Provider {
+    ~Provider() { shutdown(); }
+    void shutdown();
+
     FeedStore*        store = nullptr;
     std::thread       th;
     std::atomic<bool> stop{false};
-    bool              running = false;   // lifecycle-thread only (no data race)
 
     // Which signals proved readable at start() → which channels exist.
     bool has_cpu = false, has_mem = false, has_power = false;
@@ -89,7 +91,13 @@ struct Provider {
     bool warned_cpu = false, warned_mem = false, warned_power = false;
     bool warned_gpu = false, warned_gpu_temp = false, warned_gpu_power = false;
 };
-Provider g_prov;
+
+// First use follows construction of the host store. At exit the provider
+// must join the sampler before the store releases its channels.
+Provider& provider() {
+    static Provider instance;
+    return instance;
+}
 
 // --- samplers: each returns false on a read failure (skip the tick) ---
 
@@ -108,6 +116,7 @@ bool read_cpu_times(uint64_t* idle, uint64_t* kernel, uint64_t* user) {
 
 // CPU utilization % from the delta since the previous tick.
 bool sample_cpu(float* out) {
+    auto& g_prov = provider();
     uint64_t idle, kernel, user;
     if (!read_cpu_times(&idle, &kernel, &user)) return false;
     uint64_t di = idle - g_prov.prev_idle;
@@ -147,6 +156,7 @@ bool sample_power(float* out) {
 // --- NVML samplers (all skip-on-fail; see the probe notes on the Nvml block) ---
 
 bool sample_gpu_util(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.nvml.dev) return false;
     NvmlUtilization u;
     if (g_prov.nvml.utilization(g_prov.nvml.dev, &u) != 0) return false;
@@ -155,6 +165,7 @@ bool sample_gpu_util(float* out) {
 }
 
 bool sample_gpu_temp(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.nvml.dev) return false;
     unsigned int c = 0;
     if (g_prov.nvml.temperature(g_prov.nvml.dev, kNvmlTempGpu, &c) != 0)
@@ -164,6 +175,7 @@ bool sample_gpu_temp(float* out) {
 }
 
 bool sample_gpu_power(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.nvml.dev) return false;
     unsigned int mw = 0;
     if (g_prov.nvml.power_usage(g_prov.nvml.dev, &mw) != 0) return false;
@@ -189,7 +201,7 @@ bool probe_nvml(bool (*sampler)(float*)) {
 }
 
 void nvml_close() {
-    Nvml& n = g_prov.nvml;
+    Nvml& n = provider().nvml;
     if (n.inited && n.shutdown) n.shutdown();
     if (n.dll) FreeLibrary(n.dll);
     n = Nvml{};
@@ -198,7 +210,7 @@ void nvml_close() {
 // Load + init NVML and cache the device-0 handle and power junk bound.
 // Any failure → nvml_close() → all GPU channels absent (fail-closed).
 bool nvml_open() {
-    Nvml& n = g_prov.nvml;
+    Nvml& n = provider().nvml;
     n.dll = LoadLibraryA("nvml.dll");   // installed to System32 by the driver
     if (!n.dll) return false;
     bool ok = nvml_sym(n.dll, "nvmlInit_v2", &n.init) &&
@@ -231,6 +243,7 @@ void warn_once(bool* latch, const char* channel) {
 // single shared timestamp per tick; a read failure skips only that channel
 // (stale = visible via timestamps), never a faked value.
 void sample_loop() {
+    auto& g_prov = provider();
     while (!g_prov.stop.load(std::memory_order_relaxed)) {
         const int64_t t = now_ns();
         float v;
@@ -268,7 +281,8 @@ void sample_loop() {
 }  // namespace
 
 void feed_provider_start(FeedStore& store) {
-    if (g_prov.running) return;   // already live (idempotent)
+    auto& g_prov = provider();
+    if (g_prov.th.joinable()) return;   // already live
     g_prov.store = &store;
     g_prov.stop.store(false, std::memory_order_relaxed);
 
@@ -318,21 +332,23 @@ void feed_provider_start(FeedStore& store) {
                  g_prov.has_gpu, g_prov.has_gpu_temp, g_prov.has_gpu_power,
                  g_prov.has_power);
 
-    g_prov.running = true;
     g_prov.th = std::thread(sample_loop);
 }
 
-void feed_provider_stop() {
-    if (!g_prov.running) return;
-    g_prov.stop.store(true, std::memory_order_relaxed);
-    if (g_prov.th.joinable()) g_prov.th.join();
-    g_prov.running = false;
+void Provider::shutdown() {
+    if (!th.joinable()) return;
+    stop.store(true, std::memory_order_relaxed);
+    th.join();
 
     // Close the NVML session so the next start re-opens cleanly (embed cycling).
     nvml_close();
     // Re-arm the one-shot warn latches for the next run.
-    g_prov.warned_cpu = g_prov.warned_mem = g_prov.warned_power = false;
-    g_prov.warned_gpu = g_prov.warned_gpu_temp = g_prov.warned_gpu_power = false;
+    warned_cpu = warned_mem = warned_power = false;
+    warned_gpu = warned_gpu_temp = warned_gpu_power = false;
+}
+
+void feed_provider_stop() {
+    provider().shutdown();
 }
 
 }  // namespace caliper_host

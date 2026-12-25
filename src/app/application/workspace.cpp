@@ -17,6 +17,7 @@
 #include "core/jobs/job_system.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "protocol/platform/process.h"
 #include "runtime/instrument_host/host_services.h"
@@ -133,7 +134,7 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         }
     };
     jobs_tray_.clear_commands = [this] {
-        if (auto* s = session_->session()) s->clear_finished_jobs();
+        if (auto* s = session_->session()) s->request_clear_finished_jobs();
     };
     // The library's and the workspace's pieces that the programs pin. The
     // host checks the hash against the pin itself, thus the lookup takes
@@ -200,9 +201,12 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
             cb::Session* s = session_->session();
             const auto m = cb::agent_mode_from_name(mode);
             if (!s || !m) return;
-            const cb::Error e = s->set_agent_mode(who_of(who), *m);
-            landing_.log(e ? "mode not set" : (who == "mcp" ? "mcp mode" : "side chat mode"), cb::agent_mode_label(*m),
-                         e ? e.code : "");
+            s->submit_window_action(cb::Session::WindowAction::set_mode, [this, s, principal = who_of(who), mode = *m] {
+                const auto e = s->set_agent_mode(principal, mode);
+                const auto label = principal == cb::AgentPrincipal::mcp ? "mcp mode" : "side chat mode";
+                landing_.log(e ? "mode not set" : label, cb::agent_mode_label(mode), e.code);
+                return e;
+            });
         };
         ph.rules = [permissions]() {
             std::vector<std::pair<std::string, std::string>> out;
@@ -215,8 +219,13 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
             return s ? caliper_host::permission_save_note(*s) : std::string();
         };
         ph.revoke = [this](const std::string& agent, const std::string& command) {
-            if (cb::Session* s = session_->session(); s && s->revoke_agent_rule({agent, command}))
-                landing_.log("rule revoked", command, agent);
+            if (auto* s = session_->session())
+                s->submit_window_action(cb::Session::WindowAction::remove_rule, [this, s, agent, command] {
+                    const auto e = s->revoke_agent_rule({agent, command});
+                    // After a failed save the rule stays removed in this session, and Settings shows the error.
+                    if (e.code != caliper_codes::kPermissionsChanged) landing_.log("rule revoked", command, e ? e.code : agent);
+                    return e;
+                });
         };
         agent_settings_.set_permissions(std::move(ph));
         // Every page's status bar says so while Allow all is on, saved
@@ -268,6 +277,7 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
 #endif
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
+    h.started_library = [this](const std::string& id) { return started_library(id); };
     if (!renderer_->window_capture_supported())
         h.capture_unavailable = caliper_host::WindowCaptures::unsupported(renderer_->name());
     h.request_capture = [this](caliper_api::CaptureContent content) {
@@ -473,7 +483,7 @@ void CaliperApp::show_project_workspace() {
 void CaliperApp::show_open_workspace() {
     if (session_->session() &&
         caliper_host::BlueprintPage::has_open_blueprint(*session_))
-        open_blueprint_page();
+        show_current_blueprint();
     else show_project_workspace();
 }
 
@@ -483,7 +493,7 @@ void CaliperApp::resume_project_instrument() {
     std::string id;
     caliper_host::SavePrompt::state(*session_, &id);
     if (!id.empty() && workspace_blueprint_entry(id) < 0) open_first_instrument();
-    else open_blueprint_page();
+    else show_current_blueprint();
 }
 
 // The project's first instrument tab, or its workspace page with no
@@ -494,12 +504,10 @@ void CaliperApp::open_first_instrument() {
     first = caliper_builder::first_available(save_prompt_.instruments.tabs.list());
 #endif
     if (first.empty()) {
-        open_blueprint_page();
+        show_current_blueprint();
         return;
     }
-    pending_blueprint_open_ = first;
-    pending_blueprint_source_ = {"ui"};
-    pending_mnist_script_open_ = false;
+    request_blueprint_open(first, {"ui"});
 }
 
 // Keep the current workspace and its providers alive through the last
@@ -517,6 +525,7 @@ void CaliperApp::after_workspace_close(std::function<void()> open) {
 void CaliperApp::switch_workspace(const std::string& new_workspace, const std::string& from) {
 #if CALIPER_WITH_BUILDER
     save_prompt_.instruments.reset();
+    demo_run_request_ = {};
     demo_launch_run_id_.clear();
     demo_launch_without_child_.reset();
     pending_mnist_script_run_ = false;

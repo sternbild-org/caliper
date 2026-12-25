@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -656,8 +657,7 @@ std::string SideChat::permission_word() const { return hooks_.permission_mode ? 
 std::string SideChat::permission_note() const { return hooks_.permission_note ? hooks_.permission_note() : std::string(); }
 
 void SideChat::set_permission_mode(const std::string& mode) {
-    if (!hooks_.set_permission_mode) return;
-    if (const Error failed = hooks_.set_permission_mode(mode)) notice("MODE NOT SAVED", failed);
+    if (hooks_.set_permission_mode) mode_change_ = hooks_.set_permission_mode(mode);
 }
 
 void SideChat::cycle_permission_mode() {
@@ -820,6 +820,8 @@ Error SideChat::answer_item(std::uint64_t serial, const std::string& option_id, 
 
 void SideChat::update() {
     finish_start();
+    if (mode_change_.valid() && mode_change_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready)
+        if (const auto change = mode_change_.get(); !change.ok) notice("MODE NOT SAVED", change.error);
     if (undo_.valid() && undo_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const auto result = undo_.get();
         if (result.ok) mark_undone(undo_seqs_);

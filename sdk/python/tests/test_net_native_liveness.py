@@ -243,7 +243,7 @@ def test_native_heartbeats_and_replies_survive_blocked_control_handler(monkeypat
 
 @pytest.mark.parametrize("local", [False, True], ids=["hub-close", "producer-pong-timeout"])
 def test_native_reconnect_after_close_or_pong_timeout(local):
-    nio = nio_module.Server(-1, "t" * 32, json.dumps(IDENTITY), "{}", [], 4, 16,
+    nio = nio_module.Server(-1, "t" * 32, "c" * 32, json.dumps(IDENTITY), "{}", [], 4, 16,
                             1000, 100, 300)
 
     async def check():
@@ -333,7 +333,7 @@ async def gil_probe_viewer(url):
 @pytest.mark.skipif(not posix_processes, reason="The GIL probe uses POSIX waitpid.")
 @pytest.mark.parametrize("upstream", [False, True], ids=["direct-viewer", "hub"])
 def test_native_heartbeats_do_not_need_the_gil(upstream):
-    nio = nio_module.Server(-1 if upstream else 0, "t" * 32, json.dumps(IDENTITY), "{}", [], 4, 16,
+    nio = nio_module.Server(-1 if upstream else 0, "t" * 32, "c" * 32, json.dumps(IDENTITY), "{}", [], 4, 16,
                             1000, 100, 500)
     nio.enable_controls(True)
     args = ["--gil-probe"] if upstream else [

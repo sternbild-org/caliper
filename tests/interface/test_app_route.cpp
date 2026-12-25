@@ -15,6 +15,7 @@
 
 #include "mcp_child.h"
 #include "parquet_writer.h"
+#include "../support/api_start.h"
 #include "../support/app_renderer.h"
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
@@ -36,7 +37,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <set>
 #include <sstream>
 #include <string>
@@ -101,19 +101,6 @@ Http http(uint16_t port, const std::string& method, const std::string& target, c
     out.status = std::atoi(raw.c_str() + raw.find(' ') + 1);
     out.body = raw.substr(head_end + 4);
     return out;
-}
-
-// The person's own session token, written to `path` with mode 0600 for
-// --api-token-file: 32 characters of base64url, as caliper_net::random_token()
-// makes them. The app never prints it and writes it to no file.
-std::string write_token_file(const std::string& path) {
-    static const char kBase64Url[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::random_device rd;
-    std::string token;
-    for (int i = 0; i < 32; i++) token += kBase64Url[rd() % 64];
-    std::ofstream(path) << token << "\n";
-    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write);
-    return token;
 }
 
 // POST /v0/commands/{name} with `token`, whose origin the command runs from;
@@ -241,9 +228,8 @@ TEST_CASE("app route: an agent builds, opens, renders and captures a dashboard i
     write_attention(ws + "/data/attn.safetensors");
     fs::create_directories(t.str("user-instruments"));
 
-    const std::string token = write_token_file(t.str("api-token"));
     Proc p;
-    REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0", "--api-token-file", t.str("api-token"), "--workspace", ws},
+    REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--workspace", ws}),
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=800x500"}));
     const bool served = p.read_until("[api] Instruments in a browser");   // after the start line of the API
@@ -254,6 +240,7 @@ TEST_CASE("app route: an agent builds, opens, renders and captures a dashboard i
     const uint16_t port = api["port"].get<uint16_t>();
     // The person's own scripting takes the token of the token file, whose
     // commands are not reviewed; the API file's is an outside agent's.
+    const std::string token = caliper_test::api_token(t.path);
     REQUIRE(api["token"].get<std::string>() != token);
 
     // The command table, and the landing screen as the frame shows it.
@@ -409,9 +396,8 @@ TEST_CASE("app route: the API file's token is an outside agent's, mcp, so its bl
         std::ofstream d(t.str("decisions.txt"));
         d << "deny panel.create mcp\ndeny panel.create mcp\n";
     }
-    const std::string person = write_token_file(t.str("api-token"));
     Proc p;
-    REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0", "--api-token-file", t.str("api-token"), "--workspace", ws},
+    REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--workspace", ws}),
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", "CALIPER_TEST_APPROVALS=" + t.str("decisions.txt")}));
     const bool served = p.read_until("[api] Instruments in a browser");   // after the start line of the API
@@ -422,6 +408,7 @@ TEST_CASE("app route: the API file's token is an outside agent's, mcp, so its bl
     const uint16_t port = api["port"].get<uint16_t>();
     const std::string file_token = api["token"].get<std::string>();
     // The person's token is in no file Caliper writes.
+    const std::string person = caliper_test::api_token(t.path);
     CHECK(file_token != person);
     for (const auto& e : fs::recursive_directory_iterator(data)) {
         if (!e.is_regular_file()) continue;
@@ -554,9 +541,7 @@ struct RunHost {
         fs::create_directories(t.path / "user-instruments");
         fs::copy_file(CALIPER_RUNNER_STAND_IN, t.path / "ws/scripts/train.py");
         std::ofstream(t.str("decisions.txt")) << "approve run.start mcp\napprove run.stop mcp\n";
-        write_token_file(t.str("api-token"));
-        REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0", "--api-token-file", t.str("api-token"),
-                              "--workspace", t.str("ws")},
+        REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--workspace", t.str("ws")}),
                         {"CALIPER_DATA_DIR=" + t.str("data"), "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                          "CALIPER_TEST_APPROVALS=" + t.str("decisions.txt"),
                          "CALIPER_RUN_PYTHON=" CALIPER_RUNNER_TEST_PYTHON, "PYTHONPATH=" CALIPER_RUNNER_PYTHONPATH}));
