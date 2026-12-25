@@ -35,7 +35,7 @@ bool BuilderPane::graph_connect(const std::string& from_node, const std::string&
         if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty())
             cat_ids.push_back(r.catalog);
     NodeEditPlanner planner(
-        NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, std::move(cat_ids), focus_panel_});
+        NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, std::move(cat_ids), selection_.panel()});
     return run_graph_plan(planner.plan_connect(from_node, from_port, to_node, to_port));
 }
 
@@ -43,7 +43,7 @@ bool BuilderPane::graph_disconnect(const GraphEdge& edge) {
     if (blocked()) return false;
     const NodeGraphModel model =
         build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
+    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, selection_.panel()});
     return run_graph_plan(planner.plan_disconnect(edge));
 }
 
@@ -56,7 +56,7 @@ bool BuilderPane::graph_disconnect(const std::string& from_node, const std::stri
         if (edge.from_node == from_node && edge.from_port == from_port && edge.to_node == to_node &&
             edge.to_port == to_port) {
             NodeEditPlanner planner(
-                NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
+                NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, selection_.panel()});
             return run_graph_plan(planner.plan_disconnect(edge));
         }
     }
@@ -72,7 +72,7 @@ bool BuilderPane::graph_add_node(const NodeAddRequest& req) {
         if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty())
             cat_ids.push_back(r.catalog);
     NodeEditPlanner planner(
-        NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, std::move(cat_ids), focus_panel_});
+        NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, std::move(cat_ids), selection_.panel()});
     return run_graph_plan(planner.plan_add_node(req));
 }
 
@@ -80,7 +80,7 @@ bool BuilderPane::graph_delete_nodes(const std::vector<std::string>& node_keys) 
     if (blocked()) return false;
     const NodeGraphModel model =
         build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
+    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, selection_.panel()});
     const bool ok = run_graph_plan(planner.plan_delete_nodes(node_keys));
     if (auto* graph = graph_state(); ok && graph) {
         graph->pending_selection_clear = true;
@@ -96,7 +96,7 @@ bool BuilderPane::graph_delete_selection() {
     if (!graph) return false;
     const NodeGraphModel model =
         build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
+    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, selection_.panel()});
 
     std::vector<GraphEdge> selected_edges;
     for (const auto& lkey : graph->selected_link_keys) {

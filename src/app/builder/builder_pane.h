@@ -99,6 +99,31 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderSelection {
+public:
+    const std::string& row() const { return selected_; }
+    const std::string& column() const { return selected_column_; }
+    const std::string& panel() const { return focus_panel_; }
+    const std::string& source() const { return focus_source_; }
+    const std::string& page_focus() const { return synced_focus_; }
+    const std::string& sync_page() { return synced_focus_ = focus_panel_; }
+    void select(const std::string& key, const std::string& column);
+    void focus_panel(const std::string& id);
+    void focus_source(const std::string& key);
+    void clear_focus();
+    const std::string* proposed_id(const std::string& key) const;
+    void propose(const std::string& key, const std::string& id);
+    void added(const std::string& catalog, const std::string& id);
+    void renamed(const std::string& old, const std::string& id);
+    void replaced(const std::string& old, const std::string& id);
+
+private:
+    std::string selected_, selected_column_;
+    std::string focus_panel_, focus_source_;
+    std::string synced_focus_;   // the page's focus as draw() last left it
+    std::map<std::string, std::string> pending_ids_;   // a catalog row's id before it is added
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -210,8 +235,8 @@ public:
     // The selection: one row, or one column of a tabular row. Selecting a
     // row focuses it in Properties; a piece row keeps the focus, so that Add
     // puts the piece into the focused scene panel.
-    const std::string& selected() const { return selected_; }
-    const std::string& selected_column() const { return selected_column_; }
+    const std::string& selected() const { return selection_.row(); }
+    const std::string& selected_column() const { return selection_.column(); }
     void select(const std::string& key, const std::string& column = {});
     bool show_piece_source(const nlohmann::json& pin);
     const nlohmann::json& piece_source() const { return piece_dialog_source_; }
@@ -243,8 +268,8 @@ public:
     bool open_file_prompt();
 
     // ---- the focus: one panel of the canvas, or one source
-    const std::string& focused_panel() const { return focus_panel_; }
-    const std::string& focused_source() const { return focus_source_; }   // a row's key
+    const std::string& focused_panel() const { return selection_.panel(); }
+    const std::string& focused_source() const { return selection_.source(); }   // a row's key
     void focus_panel(const std::string& id);
     void focus_source(const std::string& key);
     void clear_focus();
@@ -502,7 +527,7 @@ private:
     nlohmann::json pieces_;                              // Last successful piece.list result.
     std::uint64_t pieces_revision_ = 0;
     BuilderSources sources_;
-    std::string selected_, selected_column_;
+    BuilderSelection selection_;
     std::vector<std::string> fresh_;
     std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
     WidgetHooks widget_;
@@ -511,9 +536,6 @@ private:
     bool finish_inputs();
     bool save_current();
     std::function<bool(const std::string&, std::function<void()>)> save_copy_;
-    std::string focus_panel_, focus_source_;
-    std::string synced_focus_;   // the page's focus as draw() last left it
-    std::map<std::string, std::string> pending_ids_;   // a catalog row's id before it is added
 
     BuilderGesture gesture_;
 

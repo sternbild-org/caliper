@@ -133,7 +133,7 @@ void BuilderPane::update() {
         invalidate_caches();
         if (open_) blueprint_shapes_ = pane_source_shapes(open_->blueprint, port_->resolver());
         rebuild_rows();
-        if (!fresh_.empty() && selected_.empty()) select(fresh_.front());
+        if (!fresh_.empty() && selection_.row().empty()) select(fresh_.front());
     }
     const uint64_t v = port_->version();
     if (v != seen_version_) {
@@ -154,13 +154,13 @@ std::string BuilderPane::fresh_loader(const std::string& catalog) const {
 }
 
 bool BuilderPane::open_file_prompt() {
-    if (!widget_.open_file || !selected_column_.empty()) return false;
-    const std::string loader = fresh_loader(selected_);
+    if (!widget_.open_file || !selection_.column().empty()) return false;
+    const std::string loader = fresh_loader(selection_.row());
     if (loader.empty()) return false;
     std::vector<std::string> catalog;
     for (const auto& [c, l] : fresh_loaders_)
         if (l == loader) catalog.push_back(c);
-    widget_.open_file(loader, catalog, "source:" + selected_);
+    widget_.open_file(loader, catalog, "source:" + selection_.row());
     return true;
 }
 
@@ -208,10 +208,10 @@ void BuilderPane::reread() {
     blueprint_shapes_ = open_ ? pane_source_shapes(open_->blueprint, port_->resolver()) : std::map<std::string, PaneShape>{};
     rebuild_rows();
     // The focus follows what is still there.
-    if (!focus_panel_.empty() && (!open_ || !open_->blueprint.find_panel(focus_panel_))) focus_panel_.clear();
-    if (focus_source_.rfind("blueprint:", 0) == 0 && (!open_ || !open_->blueprint.find_source(focus_source_.substr(sizeof "blueprint:" - 1))))
-        focus_source_.clear();
-    if (selected_.rfind("blueprint:", 0) == 0 && !find_source(selected_)) selected_.clear(), selected_column_.clear();
+    if (!selection_.panel().empty() && (!open_ || !open_->blueprint.find_panel(selection_.panel()))) selection_.focus_panel({});
+    if (selection_.source().rfind("blueprint:", 0) == 0 && (!open_ || !open_->blueprint.find_source(selection_.source().substr(sizeof "blueprint:" - 1))))
+        selection_.focus_source({});
+    if (selection_.row().rfind("blueprint:", 0) == 0 && !find_source(selection_.row())) selection_.select({}, {});
     // An applied draft follows the open blueprint; a pending one is kept.
     if (editing_ && !draft_pending_) {
         draft_ = open_ ? open_->text : std::string();
@@ -223,42 +223,82 @@ void BuilderPane::rebuild_rows() {
     sources_.rebuild(open_ ? &open_->blueprint : nullptr, blueprint_shapes_, catalog_.get(), pieces_);
 }
 
-void BuilderPane::select(const std::string& key, const std::string& column) {
-    if (key != selected_ || column != selected_column_) primitive_plans_.clear();
+void BuilderSelection::select(const std::string& key, const std::string& column) {
     selected_ = key;
     selected_column_ = column;
+}
+
+void BuilderSelection::focus_panel(const std::string& id) {
+    focus_panel_ = id;
+    if (!id.empty()) focus_source_.clear();
+}
+
+void BuilderSelection::focus_source(const std::string& key) {
+    focus_source_ = key;
+    if (!key.empty()) focus_panel_.clear();
+}
+
+void BuilderSelection::clear_focus() {
+    focus_panel_.clear();
+    focus_source_.clear();
+}
+
+const std::string* BuilderSelection::proposed_id(const std::string& key) const {
+    const auto it = pending_ids_.find(key);
+    return it == pending_ids_.end() ? nullptr : &it->second;
+}
+
+void BuilderSelection::propose(const std::string& key, const std::string& id) {
+    pending_ids_[key] = id;
+}
+
+void BuilderSelection::added(const std::string& catalog, const std::string& id) {
+    pending_ids_.erase(catalog);
+    renamed(catalog, id);
+    if (focus_source_ == catalog) focus_source_ = "blueprint:" + id;
+}
+
+void BuilderSelection::renamed(const std::string& old, const std::string& id) {
+    if (selected_ == old) selected_ = "blueprint:" + id;
+}
+
+void BuilderSelection::replaced(const std::string& old, const std::string& id) {
+    pending_ids_.erase(old);
+    if (selected_ == old) select("blueprint:" + id, {});
+}
+
+void BuilderPane::select(const std::string& key, const std::string& column) {
+    if (key != selection_.row() || column != selection_.column()) primitive_plans_.clear();
+    selection_.select(key, column);
     if (!key.empty() && key.rfind("piece:", 0) != 0) focus_source(key);
 }
 
 void BuilderPane::focus_panel(const std::string& id) {
-    if (id != focus_panel_) choices_.clear();
-    focus_panel_ = id;
-    if (!id.empty()) focus_source_.clear();
+    if (id != selection_.panel()) choices_.clear();
+    selection_.focus_panel(id);
     shapes_.reset();
 }
 
 void BuilderPane::focus_source(const std::string& key) {
-    if (key != focus_source_) transform_note_.clear();
-    focus_source_ = key;
-    if (!key.empty()) focus_panel_.clear();
+    if (key != selection_.source()) transform_note_.clear();
+    selection_.focus_source(key);
     shapes_.reset();
 }
 
 void BuilderPane::clear_focus() {
-    focus_panel_.clear();
-    focus_source_.clear();
+    selection_.clear_focus();
     shapes_.reset();
 }
 
 const blueprint::Panel* BuilderPane::panel() const {
-    if (!open_ || focus_panel_.empty()) return nullptr;
-    return open_->blueprint.find_panel(focus_panel_);
+    if (!open_ || selection_.panel().empty()) return nullptr;
+    return open_->blueprint.find_panel(selection_.panel());
 }
 
 const blueprint::Source* BuilderPane::blueprint_source() const {
-    if (!open_ || focus_source_.empty()) return nullptr;
-    if (focus_source_.rfind("blueprint:", 0) == 0) return open_->blueprint.find_source(focus_source_.substr(sizeof "blueprint:" - 1));
-    const PaneSource* r = find_source(focus_source_);
+    if (!open_ || selection_.source().empty()) return nullptr;
+    if (selection_.source().rfind("blueprint:", 0) == 0) return open_->blueprint.find_source(selection_.source().substr(sizeof "blueprint:" - 1));
+    const PaneSource* r = find_source(selection_.source());
     if (r && !r->blueprint_id.empty()) return open_->blueprint.find_source(r->blueprint_id);
     return nullptr;
 }
@@ -329,9 +369,7 @@ void BuilderPane::finish_plan(const PanePlan& plan) {
     for (const auto& c : plan.commands) {
         if (c.name != "source.add" || !c.args.contains("catalog")) continue;
         const std::string catalog = c.args["catalog"].get<std::string>(), id = c.args["id"].get<std::string>();
-        pending_ids_.erase(catalog);
-        if (selected_ == catalog) selected_ = "blueprint:" + id;
-        if (focus_source_ == catalog) focus_source_ = "blueprint:" + id;
+        selection_.added(catalog, id);
     }
     if (!plan.focus_panel.empty()) focus_panel(plan.focus_panel);
     if (!plan.focus_source.empty()) focus_source(plan.focus_source);
@@ -356,9 +394,8 @@ BuilderPane::Resolved BuilderPane::resolve_row(const std::string& key) const {
         return out;
     }
     // A catalog source that the blueprint does not read yet: added in the same gesture.
-    const auto pending = pending_ids_.find(key);
-    out.id = pending != pending_ids_.end() ? pending->second
-                                            : pane_source_id(row->name, open_ ? open_->blueprint : blueprint::Blueprint{});
+    const auto* pending = selection_.proposed_id(key);
+    out.id = pending ? *pending : pane_source_id(row->name, open_ ? open_->blueprint : blueprint::Blueprint{});
     out.add = invocation("source.add", {{"id", out.id}, {"catalog", row->catalog}});
     out.shape = row->shape;
     return out;
@@ -417,9 +454,9 @@ PanePlan BuilderPane::plan_new_panel(const std::string& key, const std::string& 
         }
     } else if (hit.zone == DropZone::root && hit.where != "beside") {
         after_layout = pane_place_at_root(root, id, hit.where);
-    } else if (hit.zone == DropZone::none && !focus_panel_.empty() && s.find_panel(focus_panel_)) {
+    } else if (hit.zone == DropZone::none && !selection_.panel().empty() && s.find_panel(selection_.panel())) {
         // An Add without a drop: beside the focused panel.
-        create["place"] = {{"target", focus_panel_}, {"where", "beside"}};
+        create["place"] = {{"target", selection_.panel()}, {"where", "beside"}};
     }
     cmds.push_back(invocation("panel.create", create));
     plan = simulate(cmds);
@@ -463,7 +500,7 @@ PanePlan BuilderPane::plan_piece(const PaneSource& row, std::optional<Primitive>
     std::string panel;
     if (row.draws) {
         if (hit.zone == DropZone::centre || hit.zone == DropZone::slot) panel = hit.panel;
-        else if (hit.zone == DropZone::none) panel = focus_panel_;
+        else if (hit.zone == DropZone::none) panel = selection_.panel();
         if (panel.empty()) {
             plan.refusal = Error(caliper_codes::kProgramBadTarget,
                                  hit.zone == DropZone::none
@@ -481,23 +518,23 @@ PanePlan BuilderPane::plan_piece(const PaneSource& row, std::optional<Primitive>
 }
 
 const PanePlan& BuilderPane::primitive_plan(Primitive p) {
-    const std::string k = std::string(blueprint::to_string(p)) + "|" + selected_ + "|" + selected_column_ + "|" +
-                          focus_panel_;
+    const std::string k = std::string(blueprint::to_string(p)) + "|" + selection_.row() + "|" + selection_.column() + "|" +
+                          selection_.panel();
     auto it = primitive_plans_.find(k);
     if (it == primitive_plans_.end())
-        it = primitive_plans_.emplace(k, plan_new_panel(selected_, selected_column_, p, DropHit{})).first;
+        it = primitive_plans_.emplace(k, plan_new_panel(selection_.row(), selection_.column(), p, DropHit{})).first;
     return it->second;
 }
 
 bool BuilderPane::add_primitive(Primitive p) {
     if (blocked()) return false;
-    return run_plan(plan_new_panel(selected_, selected_column_, p, DropHit{}));
+    return run_plan(plan_new_panel(selection_.row(), selection_.column(), p, DropHit{}));
 }
 
 bool BuilderPane::add_selected() {
     if (blocked()) return false;
-    if (selected_.empty()) return refuse(Error(caliper_codes::kBuilderNoSource, "Select a source first.", ""));
-    return run_plan(plan_new_panel(selected_, selected_column_, std::nullopt, DropHit{}));
+    if (selection_.row().empty()) return refuse(Error(caliper_codes::kBuilderNoSource, "Select a source first.", ""));
+    return run_plan(plan_new_panel(selection_.row(), selection_.column(), std::nullopt, DropHit{}));
 }
 
 std::vector<PaneSlot> BuilderPane::drop_slots(const std::string& panel_id) const {
@@ -556,7 +593,7 @@ PanePlan BuilderPane::plan_drop(const DragPayload& payload, const DropHit& hit) 
             return plan;
         }
         case DragPayload::Kind::primitive:
-            return plan_new_panel(selected_, selected_column_, payload.primitive, hit);
+            return plan_new_panel(selection_.row(), selection_.column(), payload.primitive, hit);
         case DragPayload::Kind::panel: {
             const std::string& moved = payload.panel;
             std::vector<CommandInvocation> cmds;
@@ -708,7 +745,7 @@ std::vector<PaneBindingRow> BuilderPane::binding_rows() const {
 }
 
 const std::vector<PaneBindingChoice>& BuilderPane::binding_choices(const std::string& slot, size_t index) {
-    const std::string k = focus_panel_ + "|" + slot + "|" + std::to_string(index);
+    const std::string k = selection_.panel() + "|" + slot + "|" + std::to_string(index);
     auto it = choices_.find(k);
     if (it != choices_.end()) return it->second;
     std::vector<PaneBindingChoice> out;
@@ -794,10 +831,10 @@ bool BuilderPane::set_option(const std::string& name, const json& value) {
 
 std::string BuilderPane::source_id() const {
     if (const blueprint::Source* s = blueprint_source()) return s->id;
-    const PaneSource* r = find_source(focus_source_);
+    const PaneSource* r = find_source(selection_.source());
     if (!r) return {};
-    const auto it = pending_ids_.find(r->key);
-    return it != pending_ids_.end() ? it->second : pane_source_id(r->name, open_ ? open_->blueprint : blueprint::Blueprint{});
+    if (const auto* pending = selection_.proposed_id(r->key)) return *pending;
+    return pane_source_id(r->name, open_ ? open_->blueprint : blueprint::Blueprint{});
 }
 
 bool BuilderPane::set_source_id(const std::string& id) {
@@ -808,10 +845,10 @@ bool BuilderPane::set_source_id(const std::string& id) {
         plan.focus_source = "blueprint:" + id;
         const std::string old = "blueprint:" + s->id;
         const bool ok = run_plan(std::move(plan));
-        if (ok && selected_ == old) selected_ = "blueprint:" + id;
+        if (ok) selection_.renamed(old, id);
         return ok;
     }
-    const PaneSource* r = find_source(focus_source_);
+    const PaneSource* r = find_source(selection_.source());
     if (!r) return refuse(Error(caliper_codes::kSourceNotFound, "No source is focused.", ""));
     if (!pane_valid_id(id)) {
         blueprint::Blueprint trial = open_ ? open_->blueprint : blueprint::Blueprint{};
@@ -826,7 +863,7 @@ bool BuilderPane::set_source_id(const std::string& id) {
     }
     if (open_ && open_->blueprint.find_source(id))
         return refuse(Error(caliper_codes::kSourceExists, "The blueprint already has a source " + id + "; choose another id.", ""));
-    pending_ids_[r->key] = id;
+    selection_.propose(r->key, id);
     primitive_plans_.clear();
     error_ = {};
     return true;
@@ -838,7 +875,7 @@ std::vector<PaneShape> BuilderPane::transform_shapes() {
     if (const blueprint::Source* s = blueprint_source()) {
         out = pane_transform_shapes(open_->blueprint, s->id, port_->resolver());
         if (s->catalog) pane_name_dims(out, s->transforms, port_->dim_names(*s->catalog));
-    } else if (const PaneSource* r = find_source(focus_source_)) {
+    } else if (const PaneSource* r = find_source(selection_.source())) {
         out.push_back(r->shape);
     }
     shapes_ = out;
@@ -870,17 +907,14 @@ bool BuilderPane::add_transform(blueprint::TransformOp op) {
         return run_plan(std::move(plan));
     }
     // A catalog source not in the blueprint: its first transform adds it.
-    const PaneSource* r = find_source(focus_source_);
+    const PaneSource* r = find_source(selection_.source());
     if (!r || r->catalog.empty()) return refuse(Error(caliper_codes::kSourceNotFound, "No source is focused.", ""));
     const std::string id = source_id();
     PanePlan plan = simulate({invocation("source.add", {{"id", id}, {"catalog", r->catalog}, {"transform", json::array({t})}})});
     plan.focus_source = "blueprint:" + id;
     const std::string was = r->key;
     const bool ok = run_plan(std::move(plan));
-    if (ok) {
-        pending_ids_.erase(was);
-        if (selected_ == was) selected_ = "blueprint:" + id, selected_column_.clear();
-    }
+    if (ok) selection_.replaced(was, id);
     return ok;
 }
 
@@ -1038,7 +1072,7 @@ bool BuilderPane::remove_panel(const std::string& id) {
     origin_ = build_ ? CommandOrigin::builder : CommandOrigin::ui;
     const bool ok = run_plan(simulate({invocation("panel.remove", {{"id", id}})}));
     origin_ = before;
-    if (ok && focus_panel_ == id) focus_panel_.clear();
+    if (ok && selection_.panel() == id) selection_.focus_panel({});
     return ok;
 }
 

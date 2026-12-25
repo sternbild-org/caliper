@@ -263,7 +263,7 @@ bool BuilderPane::keys(bool escape) {
     if (!typing && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) redo();
     else if (!typing && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) undo();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) save();
-    if (!typing && !graph_mode() && !focus_panel_.empty() &&
+    if (!typing && !graph_mode() && !selection_.panel().empty() &&
         (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)))
         remove_focused();
     if (!typing && graph_mode() &&
@@ -280,8 +280,8 @@ bool BuilderPane::keys(bool escape) {
         set_editing(false);
         return true;
     }
-    if (!focus_source_.empty()) {
-        focus_source_.clear();
+    if (!selection_.source().empty()) {
+        selection_.focus_source({});
         return true;
     }
     return false;   // the page gives up a panel's focus, then goes Home
@@ -330,9 +330,9 @@ std::string plan_key(const DragPayload& d, const DropHit& h) {
 
 void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus,
                        PageCapture* capture) {
-    if (focus && *focus != synced_focus_) focus_panel(*focus);   // the page changed it
+    if (focus && *focus != selection_.page_focus()) focus_panel(*focus);   // the page changed it
     draw_body(area, runtime, look, capture);
-    if (focus) *focus = synced_focus_ = focus_panel_;
+    if (focus) *focus = selection_.sync_page();
 }
 
 void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look,
@@ -416,8 +416,8 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         if (s.children == 2) d.item("divider:" + s.path, rr(s.divider));
     d.item("canvas", rr(canvas));
     // Focus follows a panel that went away.
-    if (!focus_panel_.empty() && !lay.find(focus_panel_)) {
-        if (!open_ || !open_->blueprint.find_panel(focus_panel_)) focus_panel_.clear();
+    if (!selection_.panel().empty() && !lay.find(selection_.panel())) {
+        if (!open_ || !open_->blueprint.find_panel(selection_.panel())) selection_.focus_panel({});
     }
 
     // ---- the canvas's input: focus, a strip's drag, a divider's drag.
@@ -522,7 +522,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         ImDrawList* ol = ImGui::GetWindowDrawList();
         const float s = look.text_scale;
         // The focused panel's frame.
-        if (const BlueprintLayoutPanel* fp = focus_panel_.empty() ? nullptr : lay.find(focus_panel_))
+        if (const BlueprintLayoutPanel* fp = selection_.panel().empty() ? nullptr : lay.find(selection_.panel()))
             ol->AddRect(v2(fp->rect.x, fp->rect.y), v2(fp->rect.right(), fp->rect.bottom()), look.accent, 0.0f, 0, 1.0f);
         // A strip that can be dragged, under the pointer.
         if (!header.empty() && drag_.kind == DragPayload::Kind::none && !d.dividing) {
@@ -683,7 +683,7 @@ void BuilderPane::draw_graph(const BlueprintRect& rect) {
     const std::string text = open_ ? open_->text : std::string();
     const std::uint64_t doc_id = open_ ? open_->document_id : 0;
     const std::string open_id = open_ ? open_->id.value_or("") : std::string();
-    draw_node_editor_graph(d.graph, bp, text, &pieces_, pieces_revision_, rect, d.look, focus_panel_, focus_source_,
+    draw_node_editor_graph(d.graph, bp, text, &pieces_, pieces_revision_, rect, d.look, selection_.panel(), selection_.source(),
                            cb, d.items, doc_id, open_id, d.live_snapshot.attached ? &d.live_snapshot : nullptr);
 }
 
@@ -728,12 +728,12 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
             const ImRect b(v2(head.Max.x - std::round(6.0f * s) - w, head.Min.y + std::round(3.0f * s)),
                            v2(head.Max.x - std::round(6.0f * s), head.Min.y + std::round(3.0f * s) + h));
             const PanePlan* plan = nullptr;
-            if (!selected_.empty()) {
+            if (!selection_.row().empty()) {
                 // Kept with the primitives' plans until the blueprint or the selection change.
-                const std::string k = "add|" + selected_ + "|" + selected_column_ + "|" + focus_panel_;
+                const std::string k = "add|" + selection_.row() + "|" + selection_.column() + "|" + selection_.panel();
                 auto it = primitive_plans_.find(k);
                 if (it == primitive_plans_.end())
-                    it = primitive_plans_.emplace(k, plan_new_panel(selected_, selected_column_, std::nullopt, DropHit{})).first;
+                    it = primitive_plans_.emplace(k, plan_new_panel(selection_.row(), selection_.column(), std::nullopt, DropHit{})).first;
                 plan = &it->second;
             }
             const bool ok = plan && !plan->refusal;
@@ -855,7 +855,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                 const PaneSource* r = item.source;
                 const bool tabular = r->shape.tabular && !r->shape.columns.empty();
                 const bool open = tabular && expanded(r->key);
-                const bool sel = selected_ == r->key && selected_column_.empty();
+                const bool sel = selection_.row() == r->key && selection_.column().empty();
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const ImRect rowr(p, v2(p.x + w, p.y + row));
                 // A closed row scrolled out of sight takes its space only, so
@@ -960,7 +960,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     for (const auto& c : r->shape.columns) {
                         const ImVec2 cp = ImGui::GetCursorScreenPos();
                         const ImRect cr(cp, v2(cp.x + w, cp.y + row));
-                        const bool csel = selected_ == r->key && selected_column_ == c.name;
+                        const bool csel = selection_.row() == r->key && selection_.column() == c.name;
                         ImGui::PushID((r->key + "." + c.name).c_str());
                         ImGui::InvisibleButton("##col", cr.GetSize());
                         const bool ch = ImGui::IsItemHovered();
@@ -1025,8 +1025,8 @@ void BuilderPane::draw_primitives(const BlueprintRect& rect) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImRect head(v2(rect.x, rect.y), v2(rect.right(), rect.y + d.m.header));
         std::string sub;
-        if (const PaneSource* r = find_source(selected_))
-            sub = selected_column_.empty() ? r->name : r->name + "." + selected_column_;
+        if (const PaneSource* r = find_source(selection_.row()))
+            sub = selection_.column().empty() ? r->name : r->name + "." + selection_.column();
         header_strip(L, dl, head, "Primitives", sub);
         const float pad = d.m.pad, row = d.m.row;
         float y = head.Max.y + std::round(pad * 0.5f);
@@ -1169,8 +1169,8 @@ void BuilderPane::draw_properties(const BlueprintRect& rect, BlueprintRuntime& r
             dl->AddRectFilled(t.Min, v2(t.Max.x, t.Min.y + 1.0f), L.accent);
             dl->AddRectFilled(v2(t.Max.x, t.Min.y), v2(t.Max.x + 1.0f, t.Max.y), L.rule);
             put(dl, L.ui, L.ui_size, v2(t.Min.x + pad, t.Min.y + (bar.GetHeight() - ts.y) * 0.5f), L.text, tab);
-            std::string what = !focus_panel_.empty() ? focus_panel_
-                               : !focus_source_.empty() ? source_id()
+            std::string what = !selection_.panel().empty() ? selection_.panel()
+                               : !selection_.source().empty() ? source_id()
                                : open_ ? open_->id.value_or(open_->blueprint.instrument.title.value_or("blueprint"))
                                        : "";
             const float right = bar.Max.x - std::round(8.0f * s);
@@ -1184,7 +1184,7 @@ void BuilderPane::draw_properties(const BlueprintRect& rect, BlueprintRuntime& r
             Rows rows{L, d.m, rect.x, rect.right() - (ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f),
                       std::round(std::min(rect.w * 0.36f, 8.0f * d.m.line)), ImGui::GetWindowDrawList()};
             if (const blueprint::Panel* p = panel()) draw_panel_properties(rows, *p, runtime);
-            else if (!focus_source_.empty()) draw_source_properties(rows);
+            else if (!selection_.source().empty()) draw_source_properties(rows);
             else draw_blueprint_properties(rows);
             ImGui::Dummy(v2(1.0f, d.m.pad));
         }
@@ -1497,7 +1497,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
     if (const blueprint::Source* x = blueprint_source()) src_copy = *x;
     const blueprint::Source* src = src_copy ? &*src_copy : nullptr;
     std::optional<PaneSource> row_copy;
-    if (const PaneSource* x = find_source(focus_source_)) row_copy = *x;
+    if (const PaneSource* x = find_source(selection_.source())) row_copy = *x;
     const PaneSource* row = row_copy ? &*row_copy : nullptr;
     rows.section("Source");
     {
@@ -1505,7 +1505,7 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         const ImRect v = rows.label(r, "Id");
         const std::string id = source_id();
         const Field f = d.fields.text_field(L, d.item("prop:source.id", v),
-                "##src.id." + focus_source_, v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
+                "##src.id." + selection_.source(), v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
         if ((f.entered || f.deactivated) && f.value != id && !f.value.empty()) set_source_id(f.value);
     }
     const std::string reads = src ? (src->catalog ? *src->catalog : src->from ? "from " + *src->from : std::string("sql"))
