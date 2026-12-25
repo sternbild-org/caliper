@@ -61,6 +61,29 @@ json transform_json(const blueprint::Transform& t) {
 // The constructor and the destructor are in builder_pane_draw.cpp, where
 // the ImGui side's state is a complete type.
 
+void BuilderPieceCommands::submit(BuilderPort& port, caliper_builder::CommandInvocation command) {
+    reading_ = command.name == "piece.show";
+    source_ready_ = changed_ = false;
+    reply_ = port.submit(std::move(command));
+}
+
+std::optional<caliper_builder::CommandResult> BuilderPieceCommands::finish() {
+    if (!reply_ || reply_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return std::nullopt;
+    auto reply = reply_->get();
+    reply_.reset();
+    if (reply.ok) {
+        if (reading_) source_ready_ = true;
+        else changed_ = true;
+    }
+    return reply;
+}
+
+bool BuilderPieceCommands::take_source() {
+    if (!source_ready_) return false;
+    source_ready_ = false;
+    return true;
+}
+
 void BuilderPane::set_build_mode(bool on) {
     build_ = on;
     if (!on) {

@@ -12,18 +12,16 @@ using nlohmann::json;
 namespace bp = caliper_builder::blueprint;
 
 bool BuilderPane::run_piece_command(const char* name, json args) {
-    if (blocked() || piece_reply_) return false;
+    if (blocked() || piece_commands_.pending()) return false;
     caliper_builder::CommandInvocation command;
     command.name = name;
     command.args = std::move(args);
     command.origin = origin_;
     if (command.name == "piece.remove") command.group = next_group();
     record_sent(command);
-    reading_piece_ = command.name == "piece.show";
-    source_ready_ = piece_changed_ = false;
     error_ = {};
-    piece_reply_ = port_->submit(std::move(command));
-    if (!finish_piece_command()) return piece_reply_.has_value();
+    piece_commands_.submit(*port_, std::move(command));
+    if (!finish_piece_command()) return piece_commands_.pending();
     update();
     return true;
 }
@@ -49,17 +47,11 @@ bool BuilderPane::remove_piece(const json& pin) {
 }
 
 bool BuilderPane::finish_piece_command() {
-    if (!piece_reply_ || piece_reply_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    auto reply = piece_reply_->get();
-    piece_reply_.reset();
-    if (!reply.ok) return refuse(std::move(reply.error));
-    if (reading_piece_) {
-        piece_dialog_source_ = std::move(reply.result().at("piece"));
-        source_ready_ = true;
-    } else {
-        pieces_dirty_ = true;
-        piece_changed_ = true;
-    }
+    auto reply = piece_commands_.finish();
+    if (!reply) return false;
+    if (!reply->ok) return refuse(std::move(reply->error));
+    if (piece_commands_.reading()) piece_dialog_source_ = std::move(reply->result().at("piece"));
+    else pieces_dirty_ = true;
     return true;
 }
 
@@ -84,7 +76,7 @@ void BuilderPane::draw_piece_actions() {
     }
     const auto title = titles[static_cast<int>(piece_action_)];
     if (chosen) {
-        piece_changed_ = false;
+        piece_commands_.clear_change();
         if (piece_action_ == PieceAction::source || piece_action_ == PieceAction::version) {
             show_piece_source(piece_menu_pin_);
             chosen = false;
@@ -95,8 +87,7 @@ void BuilderPane::draw_piece_actions() {
             std::snprintf(piece_fork_name_, sizeof piece_fork_name_, "%s", proposed.c_str());
         }
     }
-    if (source_ready_) {
-        source_ready_ = false;
+    if (piece_commands_.take_source()) {
         const auto parsed = bp::piece_from_json_value(piece_dialog_source_);
         piece_dialog_manifest_ = bp::piece_to_toml(parsed.piece);
         chosen = true;
@@ -109,7 +100,7 @@ void BuilderPane::draw_piece_actions() {
     const auto& pin = piece_menu_pin_;
     ImGui::Text("%s @ %u (%s)", pin.at("name").get_ref<const std::string&>().c_str(),
                 pin.at("version").get<unsigned>(), pin.at("from").get_ref<const std::string&>().c_str());
-    ImGui::BeginDisabled(piece_reply_.has_value());
+    ImGui::BeginDisabled(piece_commands_.pending());
     if (piece_action_ == PieceAction::fork) {
         caliper_ui::ControlPress::item("piece:name", "Workspace name", [&](auto id) {
             return ImGui::InputText(id, piece_fork_name_, sizeof piece_fork_name_);
@@ -167,7 +158,7 @@ void BuilderPane::draw_piece_actions() {
         ImGui::TextWrapped("%s", error_.message.c_str());
         piece_item("piece:refusal");
     }
-    if (caliper_ui::pressed("piece:close", ImGui::Button(piece_action_ == PieceAction::source ? "Close" : "Cancel")) || piece_changed_)
+    if (caliper_ui::pressed("piece:close", ImGui::Button(piece_action_ == PieceAction::source ? "Close" : "Cancel")) || piece_commands_.changed())
         ImGui::CloseCurrentPopup();
     piece_item("piece:close");
     ImGui::EndDisabled();

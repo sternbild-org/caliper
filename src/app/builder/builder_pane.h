@@ -100,6 +100,21 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderPieceCommands {
+public:
+    void submit(BuilderPort& port, caliper_builder::CommandInvocation command);
+    bool pending() const { return reply_.has_value(); }
+    std::optional<caliper_builder::CommandResult> finish();
+    bool take_source();
+    bool reading() const { return reading_; }
+    bool changed() const { return changed_; }
+    void clear_change() { changed_ = false; }
+
+private:
+    bool reading_ = false, source_ready_ = false, changed_ = false;
+    std::optional<std::future<caliper_builder::CommandResult>> reply_;
+};
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -497,9 +512,9 @@ private:
     uint64_t seen_version_ = ~uint64_t(0);
     uint64_t seen_piece_files_ = ~uint64_t(0);
     std::shared_ptr<const caliper_builder::FrameCatalog> catalog_;
-    bool pieces_dirty_ = true, piece_changed_ = false;
-    bool reading_piece_ = false, source_ready_ = false;
-    std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_reply_;
+    bool pieces_dirty_ = true;
+    std::optional<std::future<caliper_builder::CommandResult>> piece_list_;
+    BuilderPieceCommands piece_commands_;
     nlohmann::json pieces_;                              // Last successful piece.list result.
     std::uint64_t pieces_revision_ = 0;
     BuilderSources sources_;
