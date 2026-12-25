@@ -4,7 +4,7 @@
 // and `caliper demo` CLI entry point, shared with the app settings surface.
 // ============================================================================
 #include "cli/demo_catalog.h"
-
+#include "cli/demo_report.h"
 #include "cli/demo_status.h"
 
 #include <atomic>
@@ -19,9 +19,6 @@ namespace caliper_host {
 
 struct CommandLine;
 struct CliContext;
-
-// Formats a download size for display (for example: "0 B", "67 MB", "~14.5 GB").
-std::string format_demo_size(std::uint64_t bytes, bool estimate);
 
 struct DemoInstallOptions {
     bool accept_license = false;
