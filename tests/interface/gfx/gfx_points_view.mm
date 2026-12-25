@@ -575,7 +575,7 @@ void capture_named(const std::string& name, int W, int H, const std::vector<uint
     CHECK(stbi_write_png(path.c_str(), W, H, 4, rgba.data(), W * 4) != 0);
 }
 
-TEST_CASE("gfx/Metal points view: points@1 matches the saved scene references" * doctest::test_suite("nightly")) {
+TEST_CASE("gfx/Metal points view: points@1 matches the saved scene references" * doctest::test_suite("long")) {
     {
         Core probe;
         if (!probe.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU");

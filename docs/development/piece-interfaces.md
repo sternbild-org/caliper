@@ -1131,12 +1131,12 @@ The `tests/support/gallery/` folder stores reference PNG files at `960x600` and 
 
 Four bad-data furniture fixtures under `tests/support/gallery/furniture/` cover empty, NaN, constant, and oversized data at `960x600`.
 
-The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_nightly`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The tests change the range and the camera. The peak Luau heap must stay smaller than one copy of the input tensor. The gallery manifest permits a pixel difference of at most `0.5%`.
+The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_long`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The tests change the range and the camera. The peak Luau heap must stay smaller than one copy of the input tensor. The gallery manifest permits a pixel difference of at most `0.5%`.
 
-Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and nightly suites.
+Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and long suites.
 
 ```sh
-CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|nightly)$'
+CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|long)$'
 ```
 
 ## Native and WebAssembly Builds
