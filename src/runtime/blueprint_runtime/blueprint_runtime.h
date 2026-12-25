@@ -547,6 +547,8 @@ public:
     // The native coordinator commits a group only after every replay is in place.
     void set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
                          std::function<void(caliper_builder::EvaluationChange)> submit);
+    // The pen input of the browser pages that the published ink does not have yet (FrameSnapshot::stroke_inputs).
+    void set_stroke_inputs(std::shared_ptr<const caliper_builder::StrokeInputs> inputs);
     // The page admits only the controller's current request. Frame probes
     // borrow the actual installed replay for this display frame.
     stroke::Controller* stroke_controller();

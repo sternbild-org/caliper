@@ -6,6 +6,7 @@
 #include <core/commands/command.h>
 #include <core/session/history.h>
 #include <core/session/intervene_commands.h>
+#include <core/session/page_ink.h>
 #include <core/session/resolve.h>
 
 #include <map>
@@ -22,6 +23,7 @@ struct Bindings {
     using Lane = caliper_builder::AcceptedEvaluations::Lane;
     Lane full, scores;
     bool combined = false;
+    bool pages = false;  // the pad paints the pen input of the browser pages too
     std::string owner;   // the evaluation owner of the blueprint: one workspace and one instrument
     std::string pad, evidence;
     std::map<std::string, std::string> programs;
@@ -107,6 +109,13 @@ struct Request {
     Receipt receipt;
 };
 
+// An open stroke on the pad, from its first point to its release or cancel.
+struct Stroke {
+    std::string window;   // the browser page that draws it, empty for the app window
+    std::uint64_t gesture = 0;
+    double x = 0, y = 0;  // the last point, in cells
+};
+
 // The drawing of one instrument. A controller ends at each attachment, each new run and each change of
 // the open blueprint, thus the runtime keeps the drawing and gives it to the next controller.
 struct Ink {
@@ -114,6 +123,7 @@ struct Ink {
     int square = 6;
     std::string result;   // the accepted evaluation of these pixels at this square, or empty
     bool earlier = false; // the drawing waits for its result and shows the one of an earlier edit
+    std::uint64_t serial = 0;   // the last input of a browser page that the pixels have
 };
 
 class Controller {
@@ -125,6 +135,10 @@ public:
               std::optional<caliper_builder::CursorState> asked = {}) {
         history_.bind(std::move(frame), std::move(asked));
     }
+    // The pen input of the browser pages, in its order. The pad paints what the ink does not have yet.
+    void take_input(std::shared_ptr<const caliper_builder::StrokeInputs> input) { input_ = std::move(input); }
+    // The ink for the browser pages. The caller names the instrument.
+    caliper_builder::PageInk page_ink() const;
     ~Controller();
     const Bindings bindings;
     // `run_step` is the step that the attached run states, and none before its first step.
@@ -147,7 +161,8 @@ public:
     caliper_builder::Error notice() const;
     const std::string& problem() const { return problem_; }
     std::uint64_t revision() const { return revision_; }
-    std::uint64_t gesture() const { return gesture_; }
+    // The open gesture of the app window, or 0.
+    std::uint64_t gesture() const;
     std::uint64_t submitted() const { return submitted_; }
     const std::vector<float>& pixels() const { return pixels_; }
     std::optional<std::uint64_t> waiting_revision() const;
@@ -197,9 +212,15 @@ private:
         std::string action;
         bool reset_stamp;
         std::optional<caliper_ui::UiCommandCall> intent;
-        std::uint64_t gesture = 0;
-        std::vector<float> backup{};
+        std::vector<Stroke> strokes{};
+        std::vector<std::vector<float>> rasters{};
+        std::uint64_t serial = 0;
+        bool late = false;   // only input for closed gestures, while the cursor is held
     };
+    // Reads the edit of a pad that paints the input of the pages too, and that of an earlier pad with one gesture.
+    std::optional<Edit> read_edit(const caliper_ui::UiCommandCall& command) const;
+    std::optional<Edit> read_gesture_edit(const caliper_ui::UiCommandCall& command) const;
+    void close_strokes();
     void poll(std::optional<Flight>& flight, caliper_builder::DataSources* sources, float dt);
     void poll_live(caliper_builder::DataSources* sources);
     void retire_full();
@@ -222,8 +243,15 @@ private:
     std::optional<Flight> full_, scores_;
     std::optional<caliper_ui::UiCommandCall> waiting_, child_;
     std::optional<Edit> edit_;
-    std::vector<float> pixels_ = std::vector<float>(784), backup_;
-    std::uint64_t gesture_ = 0, submitted_ = 0, live_revision_ = 0;
+    std::vector<float> pixels_ = std::vector<float>(784);
+    // The open strokes, and for each group of them the ink as it is without that group, which a cancel needs: raster i
+    // leaves out stroke k when bit k of i + 1 is set. With one raster for each stroke, two cancels would bring back a
+    // part of the first stroke.
+    std::vector<Stroke> strokes_;
+    std::vector<std::vector<float>> rasters_;
+    std::shared_ptr<const caliper_builder::StrokeInputs> input_;
+    std::uint64_t input_serial_ = 0;   // the last input of a page that the ink has
+    std::uint64_t submitted_ = 0, live_revision_ = 0;
     std::optional<caliper_builder::EvaluationRoute> blocked_;
     std::string problem_;
     caliper_builder::CursorState cursor_;
