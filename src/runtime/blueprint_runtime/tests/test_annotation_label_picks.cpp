@@ -1,5 +1,4 @@
-// Headless plot input on the frame thread. Each subcase owns its contexts
-// and checks the command outbox after a click on the drawn text.
+// Headless plot input and the command outbox run on the same frame thread.
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "support/headless_landing_ui.h"
 
@@ -11,12 +10,13 @@
 TEST_CASE("only label and marker text takes a pick in a 2-D plot") {
     namespace cb = caliper_builder;
     using Kind = cb::blueprint::AnnotationKind;
-    HeadlessLandingUi ui;
+    struct PlotUi : HeadlessLandingUi {
+        ~PlotUi() { sternbild::release_fonts(); }
+    } ui;
     std::unique_ptr<ImPlotContext, decltype(&ImPlot::DestroyContext)> plot(ImPlot::CreateContext(), ImPlot::DestroyContext);
     cb::blueprint::Blueprint bp;
     auto& panel = bp.panels.emplace_back();
     panel.id = "plot";
-    panel.primitive = cb::blueprint::Primitive::series;
     auto& mark = panel.annotations.emplace_back();
     mark.id = "peak";
     mark.text.emplace().format = "A";
