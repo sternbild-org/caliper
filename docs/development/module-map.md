@@ -215,7 +215,7 @@ It uses the interpretation limits, the parameter name limit and the intervention
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
 `_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`. It also finds the run-time compiler of GPU programs that PyTorch installs.
 
-Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
+Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The views and the producer share the versioned tensor layout in `dlpack_import.h`. The view consumes the capsule, and the producer retains it. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 
