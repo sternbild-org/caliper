@@ -872,6 +872,8 @@ Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, th
 
 `RunControls` keeps at most one `run.eval` request in flight on the wire for each requester. A request without a key is one requester, and each `key` of a scores request is another requester ([Requests by Key](#requests-by-key)). While the request of a requester waits for a reply, newer calls of that requester overwrite its single pending slot. When the reply arrives, the transport dispatches the newest pending input of that requester immediately. Rapid pointer drags thus stay responsive and never trigger `interpret.busy`.
 
+If the connection closes during a scan, Caliper App keeps the last complete result and each unanswered evaluation. When the same session announces `interpretation` on the new connection, the app sends each unanswered request again. The input and tag stay the same. A different session receives none of these requests.
+
 A tensor snapshot exposes `generation`, the version of its served source. Zero means that the source has no version. A native instrument binds its own evaluation results through the usual `live:eval.*` names. The app keeps those results with the instrument that sends the request.
 
 A native `cmd.run("run.eval", args)` call returns the ID of the new request. Call `sources.evaluation_id(slot)` to read the ID of a ready tensor. Compare the IDs before you display a result for new input. All tensors in one full reply carry the same ID. A held cursor reads that complete record at its retained step.

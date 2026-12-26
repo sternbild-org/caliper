@@ -428,12 +428,14 @@ public:
         std::shared_ptr<const std::vector<uint8_t>> section_bytes,
         std::string* err) override {
         Outgoing o;
+        bool evaluation = false;
         {
             std::lock_guard<std::mutex> g(mu_);
             const ControlAccess a = access_locked();
             const Json* method = op == CALIPER_NET_OP_INTERPRET ? value.find("method") : nullptr;
             o.connection = connection_;
             const auto* params = method && method->as_string() == "run.eval" ? value.find("params") : nullptr;
+            evaluation = params != nullptr;
             if (params && full_occlusion(*params)) {
                 const auto* id = params->find("eval_id");
                 const auto* key = params->find("key");
@@ -520,6 +522,17 @@ public:
             reservations_.emplace(id, Reservation{o.connection, o.eval_id, watch});
             if (enqueue(std::move(o))) return id;
             reservations_.erase(id);
+        } else if (evaluation) {
+            // The encoded frame owns the tag, evaluation ID and any binary input.
+            // Publish it with the queue entry before the receiver can read a reply.
+            std::lock_guard<std::mutex> g(mu_);
+            if (!attached_ || connection_ != o.connection) {
+                if (err) *err = "The run connection closed.";
+                return 0;
+            }
+            evaluations_.emplace(id, Evaluation{o.connection, o.encoded_control});
+            if (enqueue(std::move(o))) return id;
+            evaluations_.erase(id);
         } else if (enqueue(std::move(o))) return id;
         if (err) *err = "too many controls wait to be sent";
         return 0;
@@ -806,12 +819,13 @@ private:
 
     // Network thread. No lookup or subscription state can cross an attachment,
     // even when the next connection advertises identical session metadata.
-    void retire_connection() {
+    void retire_connection(bool reconnect = false) {
         {
             std::lock_guard<std::mutex> g(mu_);
             attached_ = false;
+            resume_evaluations_ = reconnect && !evaluations_.empty();
         }
-        end_controls();
+        end_controls(reconnect);
         {
             std::lock_guard<std::mutex> g(mu_);
             connection_ = 0;
@@ -843,6 +857,12 @@ private:
             std::lock_guard<std::mutex> g(mu_);
             if (!r.connection) r.connection = connection_;
             r.controls_version = controls_.version;
+            if (const auto eval = evaluations_.find(r.request_id); eval != evaluations_.end()) {
+                if (r.connection != eval->second.connection) return;
+                if (r.status != CALIPER_NET_STATUS_QUEUED) evaluations_.erase(eval);
+            } else if (!r.request_id && r.op == CALIPER_NET_OP_INTERPRET && r.status == CALIPER_NET_STATUS_ERROR) {
+                evaluations_.clear();
+            }
             const auto it = reservations_.find(r.request_id);
             if (it != reservations_.end()) {
                 auto& slot = it->second;
@@ -875,7 +895,7 @@ private:
         if (watch) watch->finish(success, message);
     }
 
-    void end_controls() {
+    void end_controls(bool reconnect = false) {
         ControlReply closed;
         closed.op = CALIPER_NET_OP_INTERPRET;
         closed.status = CALIPER_NET_STATUS_ERROR;
@@ -893,6 +913,8 @@ private:
             closed.request_id = id;
             push_reply(closed);
         }
+        // A watched evaluation belongs to its socket. A scan belongs to the run.
+        if (reconnect) return;
         closed.request_id = 0;
         push_reply(std::move(closed));
     }
@@ -1019,7 +1041,7 @@ private:
             }
             bool attached_this_time = false;
             const bool final = run_connection(&attached_this_time);
-            retire_connection();
+            retire_connection(!final && !stop_);
             if (stop_ || final) break;
             if (attached_this_time) backoff = kBackoffFirstMs;
             // Wait before the next attempt; wake() (the destructor) ends the wait.
@@ -1536,11 +1558,33 @@ private:
             out.swap(outbox_);
         }
         const bool ready = welcomed_ && !session_id_.empty() && client_->state() == Client::State::Open;
+        if (ready && resume_evaluations_) {
+            std::lock_guard<std::mutex> g(mu_);
+            if (attached_ && !ended_ && has_cap(session_caps_, CALIPER_NET_CAP_INTERPRETATION)) {
+                resume_evaluations_ = false;
+                // Each new socket gets each unanswered evaluation once, ahead of
+                // later controls. The same wire ID still names its reply.
+                for (auto it = evaluations_.rbegin(); it != evaluations_.rend(); ++it) {
+                    auto& eval = it->second;
+                    if (eval.connection == connection_) continue;
+                    eval.connection = connection_;
+                    auto& next = out.emplace_front();
+                    next.connection = connection_;
+                    next.control.request_id = it->first;
+                    next.control.op = CALIPER_NET_OP_INTERPRET;
+                    next.encoded_control = eval.bytes;
+                }
+            }
+        }
         for (Outgoing& o : out) {
             switch (o.kind) {
                 case Outgoing::Kind::Control: {
                     const auto watch = o.watch.lock();
                     const bool current = ready && o.connection == control_connection();
+                    if (!current) {
+                        std::lock_guard<std::mutex> g(mu_);
+                        if (evaluations_.count(o.control.request_id)) break;   // queued on the previous socket
+                    }
                     const bool supported = o.eval_id.empty() || supports_full_occlusion();
                     bool issue = current && supported;
                     if (issue && !o.eval_id.empty()) {
@@ -1745,6 +1789,7 @@ private:
 
     void remember_identity(const wire::Identity& id) {
         std::lock_guard<std::mutex> g(mu_);
+        if (label_ != id.id || pid_ != (int32_t)id.pid || start_ms_ != id.start_unix_ms) evaluations_.clear();
         label_ = id.id;
         script_ = id.script;
         pid_ = (int32_t)id.pid;
@@ -1841,6 +1886,7 @@ private:
     // session or none (wire protocol 3.1).
     void forget_session_state() {
         std::lock_guard<std::mutex> g(mu_);
+        evaluations_.clear();
         cadences_.clear();
         have_controls_ = false;
         const uint64_t version = controls_.version + 1;
@@ -2318,6 +2364,11 @@ private:
     ScenePieceInbox scene_inbox_;           // scene programs' versions until their update (network thread)
     std::atomic<uint64_t> resource_parts_refused_{0};
     Controls controls_ CALIPER_GUARDED_BY(mu_);
+    struct Evaluation {
+        uint64_t connection;
+        SharedBytes bytes;
+    };
+    std::map<uint32_t, Evaluation> evaluations_ CALIPER_GUARDED_BY(mu_);
     struct Reservation {
         uint64_t connection;
         std::string id;
@@ -2346,6 +2397,7 @@ private:
     Json sessions_json_ = Json::array();   // the same list as sent, for the capabilities
     std::string session_id_;        // attached on this connection ("" = not attached)
     std::string bye_reason_;
+    bool resume_evaluations_ = false;
     bool welcomed_ = false, attach_sent_ = false, session_seen_on_connection_ = false;
     uint32_t next_sub_ = 1, next_request_ = 1;
     caliper_net::PeerHeartbeat heartbeat_;
