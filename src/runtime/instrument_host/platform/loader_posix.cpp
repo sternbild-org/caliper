@@ -21,16 +21,12 @@ std::string lib_error() {
 }
 
 struct StampLock::State {
-    State(const fs::path& lock_path, Mode mode) {
+    explicit State(const fs::path& lock_path) {
         const std::string path = lock_path.string();
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-        if (fd_ < 0 && mode == Mode::Shared && (errno == EACCES || errno == EROFS)) {
-            fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-        }
         if (fd_ >= 0) {
-            const int op = mode == Mode::Exclusive ? LOCK_EX : LOCK_SH;
             int rc;
-            do rc = ::flock(fd_, op); while (rc != 0 && errno == EINTR);
+            do rc = ::flock(fd_, LOCK_EX); while (rc != 0 && errno == EINTR);
             locked_ = rc == 0;
         }
     }
@@ -44,8 +40,9 @@ struct StampLock::State {
     bool locked_ = false;
 };
 
+// A rename publishes the whole stamp, thus a reader needs no lock and never waits for a writer.
 StampLock::StampLock(const fs::path& dir, Mode mode)
-    : state_(std::make_unique<State>(dir / ".caliper-data.lock", mode)) {}
+    : state_(mode == Mode::Exclusive ? std::make_unique<State>(dir / ".caliper-data.lock") : nullptr) {}
 StampLock::~StampLock() = default;
 
 toml::table read_stamp(const fs::path& stamp) {

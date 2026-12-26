@@ -120,8 +120,8 @@ bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema) {
     const fs::path stamp = dir / kDataStampName;
     // Two processes (or threads) raising the stamp at once would each read
     // the old value and the later rename would win, possibly with the lower
-    // schema. Readers and writers also serialize under the same locks so a
-    // reader never holds the stamp open across a replacement on Windows. Each
+    // schema. On Windows a reader takes the same locks, so that it never holds
+    // the stamp open across a replacement. Each
     // write goes through a temporary file of its own (process id and a
     // counter), and the stamp is read back after the rename in case the lock
     // is not honoured, as on some network file systems.

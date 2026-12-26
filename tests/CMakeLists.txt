@@ -194,7 +194,8 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
     # A second process holds a file lock while a headless session needs it (commands/platform/test_held_locks_posix.cpp).
     add_executable(caliper_lock_holder support/builder/lock_holder.cpp)
-    target_link_libraries(caliper_lock_holder PRIVATE caliper_builder_commands caliper_workspace_files)
+    target_link_libraries(caliper_lock_holder PRIVATE caliper_builder_commands caliper_host_lib caliper_workspace_files
+        tomlplusplus::tomlplusplus)
     add_executable(caliper_held_locks_tests commands/platform/test_held_locks_posix.cpp)
     target_include_directories(caliper_held_locks_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(caliper_held_locks_tests PRIVATE caliper_builder_test_main caliper_host_lib caliper_builder_session

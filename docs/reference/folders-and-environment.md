@@ -22,7 +22,7 @@ When a test or hidden run requests the OS default path, Caliper Py raises `calip
 
 A visible app, the core of an embedding host and `caliper shot` are not test runs by themselves. Without `CALIPER_DATA_DIR`, `shot` keeps its stores and `api.json` in a temporary folder. It only reads the user instruments folder, so you can take a shot of your own instruments.
 
-Caliper App creates the folder on first use. When `list` or `check` reads a schema stamp, it can create `.caliper-data.lock` in an existing data folder. `caliper install` writes to the user instruments folder. Its source check can also create the schema lock. See [Caliper CLI](cli.md).
+Caliper App creates the folder on first use. On Windows, `list` or `check` can create `.caliper-data.lock` in an existing data folder when it reads a schema stamp. `caliper install` writes to the user instruments folder. On Windows, its source check can also create the schema lock. See [Caliper CLI](cli.md).
 
 The folder holds these items:
 

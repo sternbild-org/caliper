@@ -10,8 +10,9 @@ void* lib_open(const char* path);
 void* lib_sym(void* handle, const char* name);
 std::string lib_error();
 
-// A shared or exclusive lock on <data_dir>/.caliper-data.lock, held until
-// destruction. The OS drops it when the process ends, so a crash never leaves
+// The lock on <data_dir>/.caliper-data.lock, held until destruction. Only
+// Windows locks a shared reader, because an open stamp can stop its replacement
+// there. The OS drops the lock when the process ends, so a crash never leaves
 // the folder locked. The lock file stays in the folder: removing it while
 // another process waits on it would let a third one take a second lock.
 class StampLock {
