@@ -3356,7 +3356,7 @@ def test_native_listen_after_close_fails_at_once():
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(monkeypatch, native):
+def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(monkeypatch, request, native):
     # Each read of this thread clock is one second later than the last one, thus each item that
     # counts for the shared cadence adds one second to ring.publish_s.
     from caliper import _net_controls, _net_native, _net_scene, _scene
@@ -3364,6 +3364,7 @@ def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(
     clock = iter(range(1000))
     monkeypatch.setattr(time, "thread_time", lambda: next(clock))
     ring = _net._DeliveryRing(None, wake=lambda: None)
+    request.addfinalizer(ring.close)        # else the shared cadence gates the passes of later tests for its views
     transport = _net.NetTransport()
     if native:
         nio = types.SimpleNamespace(
