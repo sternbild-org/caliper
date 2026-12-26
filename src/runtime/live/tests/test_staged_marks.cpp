@@ -1,7 +1,9 @@
 // Points and lines can share a path. Only the current frame lends their source.
 #include "runtime/live/staged_marks.h"
 
+#include "caliper/live_net.h"
 #include "compute/gfx/recording_backend.h"
+#include "protocol/net/wire.h"
 #include "runtime/live/live_scene.h"
 
 #include <doctest/doctest.h>
@@ -13,6 +15,10 @@ namespace caliper_live_views {
 TEST_CASE("a viewport releases source data and clears only the absent part of a path") {
     caliper_gfx::RecordingBackend backend;
     SceneView view(backend, nullptr);
+    caliper_net::wire::SceneView description;
+    description.space = CALIPER_NET_SPACE_2D;
+    description.up = "+y";
+    view.describe(description);
     StagedMarks marks;
     const float rows[][2] = {{1, 2}, {4, 5}};
     caliper_ui::UiSceneSourcePoints points;
