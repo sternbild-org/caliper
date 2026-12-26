@@ -2,7 +2,7 @@
 // The descriptor table: each command with its summary, its argument and
 // result schemas, an example of its arguments and its flags, as data with no
 // handlers. registry/commands.toml is the source of the table, and
-// tools/registry.py writes from it the rows that this module compiles
+// tools/registry/registry.py writes from it the rows that this module compiles
 // (command_rows.gen.h) and the JSON form (command_table.json), which the
 // Python sidecar reads. A test keeps the two equal. A registry adds the table
 // with CommandRegistry::add_all(command_table()), and the handlers are bound

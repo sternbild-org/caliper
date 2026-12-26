@@ -32,7 +32,7 @@ try:
 except ImportError:
     NATIVE = False
 MODES = ["python", pytest.param("native", marks=pytest.mark.skipif(
-    not NATIVE, reason="caliper._netio is not built (python tools/build_netio.py)"))]
+    not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)"))]
 CAPS = [w.CAP_CONTROLS, w.CAP_SELECTION]
 
 

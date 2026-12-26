@@ -1,5 +1,5 @@
 # Canonical registry of Caliper version numbers and protocol epochs.
-# tools/registry.py generates cmake/caliper_versions.gen.cmake,
+# tools/registry/registry.py generates cmake/caliper_versions.gen.cmake,
 # src/protocol/caliper_versions.gen.h, sdk/python/caliper/_versions_gen.py,
 # sdk/js/versions.gen.ts, the table in
 # docs/development/compatibility-and-epochs.md, and checks every listed copy.

@@ -1,4 +1,4 @@
-"""Tests for tools/check_api_reference.py and the header parser of docs-theme/hooks/c_reference.py."""
+"""Tests for tools/docs/check_api_reference.py and the header parser of docs-theme/hooks/c_reference.py."""
 
 import shutil
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "docs"))
 
 import check_api_reference as chk  # noqa: E402
 

@@ -1,4 +1,4 @@
-"""Unit tests for tools/registry_offerings.py, offerings.toml, and names.toml site interfaces."""
+"""Unit tests for tools/registry/registry_offerings.py, offerings.toml, and names.toml site interfaces."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO_ROOT = HERE.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+if str(HERE / "registry") not in sys.path:
+    sys.path.insert(0, str(HERE / "registry"))
 
 import registry_offerings
 

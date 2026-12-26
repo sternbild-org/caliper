@@ -13,7 +13,7 @@ from typing import Any
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = SITE_DIR.parent
-SCRIPTS_DIR = REPO_ROOT / "tools"
+SCRIPTS_DIR = REPO_ROOT / "tools" / "registry"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 if str(SITE_DIR) not in sys.path:

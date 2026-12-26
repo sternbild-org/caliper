@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CHECK_MACOS_MIN = REPO_ROOT / "tools" / "check_macos_min.py"
+CHECK_MACOS_MIN = REPO_ROOT / "tools" / "ci" / "check_macos_min.py"
 
 FORBIDDEN_BUILD_PATHS = (b"/" + b"Users/", b"." + b"worktrees", b"cmake-build")
 GPU_UNAVAILABLE_MARKERS = (
