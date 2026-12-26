@@ -1569,11 +1569,15 @@ return { draw = draw }
     });
     return { frames, stop: () => cancelAnimationFrame(pending) };
   });
-  const slider = await page.evaluate(() => {
-    const [x, y, w, h] = (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.widgets
-      .find((widget: Json) => widget.label === '##step').rect;
-    return { x, y: y + h / 2, w };
-  });
+  // The page lists the widgets of a complete draw only. A script that does not finish in one display frame lists none.
+  let place: number[] = [];
+  await expect.poll(async () => {
+    const { widgets } = (await facts(page, true)).uiPieces.scrub;
+    place = widgets.find((widget: Json) => widget.label === '##step')?.rect ?? [];
+    return place.length;
+  }, { message: 'the page lists the step slider' }).toBe(4);
+  const [x, y, w, h] = place;
+  const slider = { x, y: y + h / 2, w };
   const { unit } = (await pageState(page)).page;
   const at = sliderPlace(slider, unit, retainedSteps.length);
   // The page reads a press and the next move in two script frames, and a frame that started before them can end after them.

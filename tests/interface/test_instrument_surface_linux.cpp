@@ -446,7 +446,7 @@ TEST_CASE("instrument surface: the child ends when the app ends") {
         Fd app_socket(frames[0]), child_socket(frames[1]);
         REQUIRE(pipe2(pipe_fds, O_CLOEXEC) == 0);
         Fd helper_input(pipe_fds[0]), helper_release(pipe_fds[1]);
-        auto server = service::Server::start(app_socket.fd);
+        auto server = service::Server::start(app_socket.fd, "ai.caliperapp.hello-world");
         REQUIRE(server);
 
         // The helper starts the child in the background with the frame socket
@@ -543,7 +543,7 @@ TEST_CASE("instrument process: app close at the first startup service request") 
         int frames[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, frames) == 0);
         Fd app_socket(frames[0]), child_socket(frames[1]);
-        auto server = service::Server::start(app_socket.fd);
+        auto server = service::Server::start(app_socket.fd, "ai.caliperapp.hello-world");
         REQUIRE(server);
 
         const std::string host = CALIPER_TEST_INSTRUMENT_HOST;

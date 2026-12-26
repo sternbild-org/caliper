@@ -254,6 +254,9 @@ if(BUILD_TESTS)
         add_dependencies(caliper_builder_subprocess_tests caliper_acp_test_child)
         target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
             CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            target_sources(caliper_builder_subprocess_tests PRIVATE platform/tests/test_fd_io_linux.cpp)
+        endif()
     endif()
 endif()
 

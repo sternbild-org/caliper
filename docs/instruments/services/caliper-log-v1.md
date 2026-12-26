@@ -24,4 +24,4 @@ The service has these rules:
 
 ## Instrument Process
 
-Any instrument thread can queue a line for the app log. A worker sends queued lines to the app with their original severity. If the queue fills, the instrument process counts the dropped lines and sends a warning when it can.
+Any instrument thread can queue a line for the app log. A worker sends queued lines to the app with their original severity. The app writes the manifest ID of the instrument before the text of each line, as in `[ai.caliperapp.hello-world] hello_world.on_init`. If the queue fills, the instrument process counts the dropped lines and sends a warning when it can.
