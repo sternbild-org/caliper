@@ -21,7 +21,7 @@ concurrency:
 
 # libtorch is resolved by cmake/Dependencies.cmake at configure time into the
 # shared cache (~/.cache/caliper/libtorch) when TorchConfig.cmake is absent.
-# LIBTORCH_VERSION matches registry/versions.toml (checked by tools/registry.py)
+# LIBTORCH_VERSION matches registry/versions.toml (checked by tools/registry/registry.py)
 # so a version bump misses stale archives instead of reusing them.
 #
 # Each build restores one local sccache archive from main. The compiler, flags and
@@ -119,7 +119,7 @@ jobs:
       # Every binary must say macOS 14.0 as its minimum (cmake/CaliperMacOSTarget.cmake).
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
-          python3 tools/check_macos_min.py 14.0
+          python3 tools/ci/check_macos_min.py 14.0
           cmake-build-release/caliper cmake-build-release/caliper-viewer
           cmake-build-release/libcaliper_embed.dylib
           cmake-build-release/cpp/libcaliper_cpp.dylib
@@ -152,7 +152,7 @@ jobs:
       # examples/embed_host that the install tests built.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
-          python3 tools/check_macos_min.py 14.0
+          python3 tools/ci/check_macos_min.py 14.0
           "$RUNNER_TEMP"/instruments/build/*/instruments/*.dylib
           "$RUNNER_TEMP/sdk-probe/hello_world-build/instruments/libhello_world.dylib"
           "$RUNNER_TEMP/embed-probe/embed_host-build/embed_host"
@@ -197,7 +197,7 @@ jobs:
         env:
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
         run: |
-          "$RUNNER_TEMP/acceptance-py/bin/python" tools/build_netio.py
+          "$RUNNER_TEMP/acceptance-py/bin/python" tools/package/build_netio.py
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
       # Build the Python extension modules (_producer, _native and _live) in a second folder with
       # CALIPER_WITH_TORCH=OFF so they carry no LibTorch alongside Python's own torch. That folder
@@ -393,7 +393,7 @@ jobs:
         if: ${{ !cancelled() && steps.restore-pr-views.outcome == 'success' && steps.restore-pr-views.outputs.found == 'true' }}
         continue-on-error: true
         run: |
-          PYTHONPATH=tools python3 -B - <<'PY'
+          PYTHONPATH=tools/package python3 -B - <<'PY'
           import hashlib
           import json
           import os
@@ -448,7 +448,7 @@ jobs:
           test -s cmake-build-release/tests/interp_pieces/out/frames.bin
           test -s cmake-build-release/tests/interp_pieces/out/plan.json
           if [ "$PR_VIEWS_OUTCOME" != success ]; then
-            python3 tools/build_wasm.py --build-dir "$RUNNER_TEMP/draw-parity-wasm" \
+            python3 tools/package/build_wasm.py --build-dir "$RUNNER_TEMP/draw-parity-wasm" \
               --out "$RUNNER_TEMP/draw-parity-views"
           fi
           npm ci
@@ -486,7 +486,7 @@ jobs:
       - &mac-ctest-summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
-        run: python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+        run: python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
         env:
@@ -494,7 +494,7 @@ jobs:
           CALIPER_AGENT_OFFLINE: '1'
           HF_HUB_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
-        run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/check_reach.py record cmake-build-release'
+        run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/check_reach.py record cmake-build-release'
       - &inventory
         uses: actions/upload-artifact@v7
         with:
@@ -765,7 +765,7 @@ jobs:
         env: *long-cases-env
         run: npx playwright test --project=webgpu --grep @long --reporter=list,./check-results.mjs test/wasm.spec.ts
       - *mac-ctest-summary
-      - run: python3 tools/check_reach.py record cmake-build-release
+      - run: python3 tools/ci/check_reach.py record cmake-build-release
       - *inventory
       - uses: ./.github/actions/native-sources
         with:
@@ -878,10 +878,10 @@ jobs:
           key: ${{ steps.sccache.outputs.save-key }}
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
-        run: python tools/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
+        run: python tools/ci/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
-        run: python tools/check_reach.py record cmake-build-release
+        run: python tools/ci/check_reach.py record cmake-build-release
       - uses: actions/upload-artifact@v7
         with:
           name: inventory-${{ github.job }}
@@ -965,7 +965,7 @@ jobs:
         run: |
           sudo apt-get install -y python3-pip
           # The offline CLI demos build a local environment with the installer's uv version.
-          uv_version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
+          uv_version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/package/install.sh)
           python3 -m pip install --target "$RUNNER_TEMP/cli-tools" "uv==$uv_version"
       # The linux prefix also matches linux-asan and linux-tsan. Their
       # instrumented objects cannot serve the release build.
@@ -1020,13 +1020,13 @@ jobs:
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
           # The kernels of the program set run on the processor, under the sanitizers of the system compiler.
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/wgsl.xml" -V -L '^wgsl$'
-          python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+          python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
       - uses: ./.github/actions/native-sources
         with:
           mode: save
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
-        run: python3 tools/check_reach.py record build/linux
+        run: python3 tools/ci/check_reach.py record build/linux
       - uses: actions/upload-artifact@v7
         with:
           name: inventory-${{ github.job }}
@@ -1047,4 +1047,4 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/inventories
       - name: Reach of Checks
-        run: python3 tools/check_reach.py report "$RUNNER_TEMP/inventories" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 tools/ci/check_reach.py report "$RUNNER_TEMP/inventories" >> "$GITHUB_STEP_SUMMARY"

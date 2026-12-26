@@ -26,7 +26,7 @@ Serve four asset groups from your web root over `https://` or loopback `http://`
 
 1. `web/docs-embed/caliper-replay.js` (registers `<caliper-replay>` and `<caliper-view>`).
 2. Your `.calrec` file, such as `examples/mnist/recording/recording.calrec`.
-3. The three WebAssembly files (`caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`), built with `python3 tools/build_wasm.py` or fetched with `python3 tools/fetch_wasm.py`.
+3. The three WebAssembly files (`caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`), built with `python3 tools/package/build_wasm.py` or fetched with `python3 tools/package/fetch_wasm.py`.
 4. A fallback screenshot PNG, such as `web/docs-embed/mnist-fallback.png`.
 
 Add the module script and element to your HTML page:

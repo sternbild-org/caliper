@@ -570,7 +570,7 @@ endif()
 # CALIPER_WITH_TORCH=OFF the whole category is skipped (no download, no
 # find_package(Torch)) and TORCH_LIBRARIES stays empty.
 #
-# Single version pin (checked against registry/versions.toml by tools/registry.py).
+# Single version pin (checked against registry/versions.toml by tools/registry/registry.py).
 set(PYTORCH_VERSION "2.5.1")
 
 # Cache variables for LibTorch resolution (each also reads its environment
