@@ -633,7 +633,10 @@ if(TARGET caliper)
         if(TARGET caliper-viewer)
             list(APPEND _api_env "CALIPER_TEST_VIEWER_EXE=$<TARGET_FILE:caliper-viewer>")
             add_executable(caliper_viewer_log_tests interface/test_viewer_log.cpp)
-            target_link_libraries(caliper_viewer_log_tests PRIVATE caliper_test_support caliper_net)
+            set_source_files_properties(interface/test_viewer_log.cpp PROPERTIES
+                COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+            target_link_libraries(caliper_viewer_log_tests PRIVATE caliper_test_support caliper_net
+                "-framework Metal" "-framework Foundation")
             add_test(NAME caliper_viewer_log COMMAND caliper_viewer_log_tests)
             set_tests_properties(caliper_viewer_log PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
