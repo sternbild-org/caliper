@@ -22,21 +22,23 @@ if(NOT MSVC)
 endif()
 
 if(BUILD_TESTS)
-    # Headless; the case that reads a real core's live views needs an offscreen
-    # canvas and is counted as skipped without one (gpu_skip.h, exit 77).
+    # The case that reads a real core's live views needs an offscreen canvas. Its entry
+    # counts as skipped without one (gpu_skip.h, exit 77). Each other case is headless.
     add_executable(caliper_catalog_providers_tests tests/test_catalog_providers.cpp tests/test_live_catalog_steps.cpp
         tests/test_live_catalog_restart.cpp tests/test_live_catalog_audio.cpp)
     target_include_directories(caliper_catalog_providers_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(caliper_catalog_providers_tests PRIVATE caliper_catalog_providers caliper_test_support
         caliper_test_run_marker)
     set_target_properties(caliper_catalog_providers_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-    add_test(NAME caliper_catalog_providers_tests COMMAND caliper_catalog_providers_tests)
+    add_test(NAME caliper_catalog_providers_tests COMMAND caliper_catalog_providers_tests --test-suite-exclude=gpu)
+    add_test(NAME caliper_catalog_providers_tests_gpu COMMAND caliper_catalog_providers_tests --test-suite=gpu)
     # The embed core's stores go to a work folder, never the user's app-data.
-    set_tests_properties(caliper_catalog_providers_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_catalog_providers_tests PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_catalog_providers_tests")
-    add_test(NAME caliper_live_catalog_audio_tests COMMAND caliper_catalog_providers_tests --test-suite=audio)
-    set_tests_properties(caliper_live_catalog_audio_tests PROPERTIES TIMEOUT 0 ENVIRONMENT
-        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_live_catalog_audio_tests")
+    set_tests_properties(caliper_catalog_providers_tests_gpu PROPERTIES LABELS gpu TIMEOUT 0 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK gpu ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_catalog_providers_tests_gpu")
+    caliper_headless_test(caliper_catalog_providers_tests KEEP_PROGRAM)
 endif()
 
 # What a live panel costs per snapshot and per frame (bench/bench_live_entropy.cpp):
