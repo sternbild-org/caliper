@@ -8,7 +8,8 @@
 # (src/core/commands/schema.h). {"$use": "<name>"} puts a fragment in that
 # place, and {"$patch": "<name>"} puts its merge patch there. The other keys
 # of that object are laid over the fragment. ${versions.<entry>} takes the
-# value of an entry of registry/versions.toml.
+# value of an entry of registry/versions.toml. ${limits.<entry>} takes the
+# value of an active fixed limit from registry/limits.toml.
 #
 # Keys of a row:
 #   name, brief, summary, result, examples   Each row states them.
@@ -3510,10 +3511,12 @@ destructive = false
 frame_thread = true
 brief = "Schedules an intervention on a model probe point."
 summary = """\
-    Sets one intervention on a point of the attached model, applied at the script's next step through the module \
-    hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, \
-    or from from_step until until_step. The result says it is pending; a run event of change intervene reports \
-    the step the script applied it at. intervene.points lists the points."""
+    Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. \
+    Steer stays reserved. The script applies the intervention through module hooks at its next step or at from_step if that step comes later. \
+    The intervention ends on intervene.clear or before the script executes until_step. \
+    The script ends all pending and active interventions after ${limits.py_programs_linger_s} seconds without a connection that can control the run. \
+    For a run that Caliper App starts, the model runner stays connected as a controller. The result reports a pending intervention. \
+    A run event of change intervene reports the step when the script applies it. intervene.points lists the points."""
 args = '''{"$use": "intervention_spec"}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["point", "op", "pending"],

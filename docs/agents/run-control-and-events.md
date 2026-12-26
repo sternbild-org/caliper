@@ -57,7 +57,13 @@ An intervention changes a point of the model at a step boundary during a trainin
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
-`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
+`intervene.set` answers at once. The script applies the intervention at its next step or at `from_step` if that step comes later. The intervention ends when the script processes `intervene.clear` or reaches `until_step`. The intervention does not apply to `until_step` itself.
+
+Caliper Py also ends all pending and active interventions if it detects no controller for 5 seconds. A controller is a connection that can control the run. The [interval](../reference/limits.md#progress-watchdogs-and-waits) starts when the script first detects no controllers. If a controller returns, the script resets the interval.
+
+If you start a script and the app is its only controller, the interventions end after this interval when you disconnect the app. If the app starts a [managed run](managed-runs.md), the model runner keeps a separate connection. Thus the interventions stay in effect when the app detaches from that run.
+
+A `run` event of change `intervene` reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
 
 [Model Interventions](../reference/refusal-codes.md#model-interventions) lists the codes of these commands. The codes of the run commands also apply.
 
