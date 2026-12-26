@@ -70,27 +70,6 @@ std::uint8_t to_u8_channel(double v, bool is_float_dtype) {
     return static_cast<std::uint8_t>(std::clamp(std::lround(scaled), 0l, 255l));
 }
 
-caliper_net::Json unpack_color_json(std::uint32_t c) {
-    caliper_net::Json arr = caliper_net::Json::array();
-    arr.push(caliper_net::Json(static_cast<std::int64_t>(c & 0xffu)));
-    arr.push(caliper_net::Json(static_cast<std::int64_t>((c >> 8) & 0xffu)));
-    arr.push(caliper_net::Json(static_cast<std::int64_t>((c >> 16) & 0xffu)));
-    arr.push(caliper_net::Json(static_cast<std::int64_t>((c >> 24) & 0xffu)));
-    return arr;
-}
-
-std::vector<std::uint8_t> unpack_color_bytes(const std::uint32_t* colors, std::size_t n) {
-    std::vector<std::uint8_t> out(n * 4);
-    for (std::size_t i = 0; i < n; ++i) {
-        const std::uint32_t c = colors[i];
-        out[i * 4 + 0] = static_cast<std::uint8_t>(c & 0xffu);
-        out[i * 4 + 1] = static_cast<std::uint8_t>((c >> 8) & 0xffu);
-        out[i * 4 + 2] = static_cast<std::uint8_t>((c >> 16) & 0xffu);
-        out[i * 4 + 3] = static_cast<std::uint8_t>((c >> 24) & 0xffu);
-    }
-    return out;
-}
-
 #if defined(CALIPER_HAVE_DRAW)
 class FilteredDrawFeed final : public caliper_draw::DrawFeed {
 public:
@@ -185,6 +164,77 @@ caliper_scene::ViewCamera build_initial_camera(
 
 }  // namespace
 
+struct StagedMarkKey {
+    std::string path;
+    bool is_lines = false;
+    bool operator<(const StagedMarkKey& o) const {
+        if (path != o.path) return path < o.path;
+        return is_lines < o.is_lines;
+    }
+};
+
+struct StagedMarkPart {
+    std::string entity;
+    std::string key_space;
+    std::optional<caliper_ui::UiPickKey> single_key;
+    std::vector<caliper_ui::UiPickKey> keys;
+    bool is_lines = false;
+    bool strip = false;
+    bool is_source = false;
+    bool auto_highlight = true;
+    bool selectable = true;
+    float size_px = 5.0f;
+    std::size_t count = 0;
+
+    // Script-drawn geometry (when !is_source).
+    std::vector<std::array<float, 3>> positions;
+
+    // The frame lends this source until the viewport closes.
+    caliper_ui::UiRawSource source;
+    std::size_t ncols = 0;
+    std::size_t x_col = 0;
+    std::size_t y_col = 1;
+    bool has_z = false;
+    std::size_t z_col = 2;
+
+    std::array<double, 3> read_pos(std::size_t idx) const;
+    bool is_segment_keyed() const;
+    caliper_ui::UiPickKey key_for(std::size_t idx) const;
+};
+
+class StagedMarks {
+public:
+    void reset_paths();
+    void begin_frame();
+    void clear_stale(SceneView& view);
+    void release_sources();
+
+    void stage_points(
+        SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+        std::string_view part_id, const caliper_ui::UiScenePoints& pts);
+    void stage_lines(
+        SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+        std::string_view part_id, const caliper_ui::UiSceneLines& lines);
+    void stage_points_source(
+        SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+        std::string_view part_id, const caliper_ui::UiSceneSourcePoints& pts);
+    void stage_lines_source(
+        SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+        std::string_view part_id, const caliper_ui::UiSceneSourceLines& lines);
+
+    const auto& parts() const { return staged_marks; }
+    const auto& part_paths() const { return path_to_part; }
+    const auto& source_paths() const { return path_to_source; }
+
+private:
+    std::uint64_t next_seq = 0;
+    std::map<StagedMarkKey, std::uint64_t> part_digests;
+    std::map<StagedMarkKey, StagedMarkPart> staged_marks;
+    std::map<std::string, std::string> path_to_part;
+    std::map<std::string, std::string> path_to_source;
+    std::set<StagedMarkKey> emitted_this_frame;
+};
+
 struct UiSceneHost::Impl {
     struct ViewportKey {
         std::string panel_id;
@@ -195,65 +245,7 @@ struct UiSceneHost::Impl {
         }
     };
 
-    struct PartKey {
-        std::string path;
-        bool is_lines = false;
-        bool operator<(const PartKey& o) const {
-            if (path != o.path) return path < o.path;
-            return is_lines < o.is_lines;
-        }
-    };
-
     enum class PickKind { None, Click, Hover };
-
-    struct StagedMarkPart {
-        std::string entity;
-        std::string key_space;
-        std::optional<caliper_ui::UiPickKey> single_key;
-        std::vector<caliper_ui::UiPickKey> keys;
-        bool is_lines = false;
-        bool strip = false;
-        bool is_source = false;
-        bool auto_highlight = true;
-        bool selectable = true;
-        float size_px = 5.0f;
-        std::size_t count = 0;
-
-        // Script-drawn geometry (when !is_source).
-        std::vector<std::array<float, 3>> positions;
-
-        // Source-bound geometry (valid for the current frame; cleared at finish_viewport end).
-        caliper_ui::UiRawSource source;
-        std::size_t ncols = 0;
-        std::size_t x_col = 0;
-        std::size_t y_col = 1;
-        bool has_z = false;
-        std::size_t z_col = 2;
-
-        std::array<double, 3> read_pos(std::size_t idx) const {
-            if (!is_source) {
-                if (idx >= positions.size())
-                    return {0.0, 0.0, 0.0};
-                return {positions[idx][0], positions[idx][1], positions[idx][2]};
-            }
-            const double px = read_source_cell(source, idx, x_col, ncols);
-            const double py = read_source_cell(source, idx, y_col, ncols);
-            const double pz = has_z ? read_source_cell(source, idx, z_col, ncols) : 0.0;
-            return {px, py, pz};
-        }
-
-        bool is_segment_keyed() const {
-            return is_lines && !strip && !keys.empty() && count >= 2u && keys.size() == (count / 2u);
-        }
-
-        caliper_ui::UiPickKey key_for(std::size_t idx) const {
-            if (idx < keys.size())
-                return keys[idx];
-            if (single_key.has_value())
-                return *single_key;
-            return caliper_ui::UiPickKey::from_int(static_cast<std::int64_t>(idx));
-        }
-    };
 
     struct ViewportEntry {
         std::unique_ptr<SceneView> owned_view;
@@ -262,20 +254,14 @@ struct UiSceneHost::Impl {
         std::string up_applied;
         bool camera_initialized = false;
         caliper_scene::ViewCamera initial_camera = caliper_scene::PanZoom{};
-        std::uint64_t next_seq = 0;
 
         // Interactive camera drag state.
         bool drag_down = false;
         int drag_button = 0;
         CameraPress<SceneCameraState> press;
 
-        // Cached Luau staged batches (owned viewports only).
-        std::map<PartKey, std::uint64_t> part_digests;
-        std::map<PartKey, StagedMarkPart> staged_marks;
-        std::map<std::string, std::string> path_to_part;
-        std::map<std::string, std::string> path_to_source;
+        StagedMarks marks;
         ProgramPaths program_paths;          // of the borrowed live scene
-        std::set<PartKey> emitted_this_frame;
 
 #if defined(CALIPER_HAVE_DRAW)
         FilteredDrawFeed filtered_feed;
@@ -692,18 +678,18 @@ struct UiSceneHost::Impl {
         caliper_ui::UiPickData out;
         const std::string raw_path = view.tree().path(hit.entity);
         const bool is_lines = (hit.primitive == caliper_scene::Primitive::Lines);
-        const auto mit = vp.staged_marks.find(PartKey{raw_path, is_lines});
-        if (mit != vp.staged_marks.end() && out_selectable) {
+        const auto mit = vp.marks.parts().find(StagedMarkKey{raw_path, is_lines});
+        if (mit != vp.marks.parts().end() && out_selectable) {
             *out_selectable = mit->second.selectable;
         }
-        if (mit != vp.staged_marks.end() && !mit->second.key_space.empty()) {
+        if (mit != vp.marks.parts().end() && !mit->second.key_space.empty()) {
             out.entity = mit->second.entity;
             out.space = mit->second.key_space;
-        } else if (const auto sit = vp.path_to_source.find(raw_path);
-                   sit != vp.path_to_source.end() && !sit->second.empty()) {
+        } else if (const auto sit = vp.marks.source_paths().find(raw_path);
+                   sit != vp.marks.source_paths().end() && !sit->second.empty()) {
             out.entity = sit->second;
             out.space = sit->second;
-        } else if (const auto it = vp.path_to_part.find(raw_path); it != vp.path_to_part.end()) {
+        } else if (const auto it = vp.marks.part_paths().find(raw_path); it != vp.marks.part_paths().end()) {
             out.entity = it->second;
         } else if (raw_path.rfind("luau/", 0) == 0) {
             out.entity = raw_path.substr(5);
@@ -723,7 +709,7 @@ struct UiSceneHost::Impl {
                 ? static_cast<std::int64_t>(hit.pixel[1]) * b->image_width + hit.pixel[0]
                 : 0;
         }
-        if (mit != vp.staged_marks.end() && !mit->second.key_space.empty()) {
+        if (mit != vp.marks.parts().end() && !mit->second.key_space.empty()) {
             if (mit->second.is_segment_keyed() && idx >= 0) {
                 const std::int64_t seg = idx / 2;
                 out.index = seg;
@@ -930,7 +916,7 @@ struct UiSceneHost::Impl {
             vp.frame_click_pick.reset();
             return true;
         }
-        if (vp.staged_marks.empty())
+        if (vp.marks.parts().empty())
             return false;
 #if defined(CALIPER_HAVE_DRAW)
         if (!view.draw_runtimes().empty())
@@ -938,7 +924,7 @@ struct UiSceneHost::Impl {
 #endif
         std::size_t total_items = 0;
         bool has_keyed_part = false;
-        for (const auto& [pk, part] : vp.staged_marks) {
+        for (const auto& [pk, part] : vp.marks.parts()) {
             (void)pk;
             if (part.key_space.empty() || part.count == 0)
                 continue;
@@ -993,7 +979,7 @@ struct UiSceneHost::Impl {
         std::size_t best_idx = 0;
         std::array<double, 3> best_pos{0.0, 0.0, 0.0};
 
-        for (const auto& [pk, part] : vp.staged_marks) {
+        for (const auto& [pk, part] : vp.marks.parts()) {
             (void)pk;
             if (part.key_space.empty() || part.count == 0)
                 continue;
@@ -1083,7 +1069,7 @@ struct UiSceneHost::Impl {
         const caliper_ui::UiLookColors& look,
         const std::optional<caliper_ui::UiPickData>& just_hovered,
         const std::optional<caliper_ui::UiPickData>& just_clicked) const {
-        if (!dl || vp.staged_marks.empty())
+        if (!dl || vp.marks.parts().empty())
             return;
 
         caliper_scene::Mat4 clip;
@@ -1134,7 +1120,7 @@ struct UiSceneHost::Impl {
             }
         };
 
-        for (const auto& kv : vp.staged_marks) {
+        for (const auto& kv : vp.marks.parts()) {
             const StagedMarkPart& part = kv.second;
             if (!part.auto_highlight || part.key_space.empty() || part.count == 0)
                 continue;
@@ -1676,9 +1662,7 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
                     vp.owned_view = std::move(owned);
                     vp.described = false;
                     vp.camera_initialized = false;
-                    vp.part_digests.clear();
-                    vp.path_to_part.clear();
-                    vp.path_to_source.clear();
+                    vp.marks.reset_paths();
                 }
             }
         }
@@ -1754,9 +1738,7 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
                 vp.is_3d = want_3d;
                 vp.up_applied = want_up;
                 vp.camera_initialized = false;
-                vp.part_digests.clear();
-                vp.path_to_part.clear();
-                vp.path_to_source.clear();
+                vp.marks.reset_paths();
             }
 
             if (!vp.camera_initialized || opts.lock_view) {
@@ -1831,7 +1813,7 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
         vp.gesture_captured_this_frame = false;
     }
 
-    vp.emitted_this_frame.clear();
+    vp.marks.begin_frame();
 
     impl_->active = Impl::ActiveViewport{};
     impl_->active.open = true;
@@ -1867,32 +1849,213 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
     return res;
 }
 
-void UiSceneHost::stage_points(std::string_view part_id, const caliper_ui::UiScenePoints& pts) {
-    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
-        return;
-    Impl::ViewportEntry& vp = *impl_->active.entry;
-    SceneView& view = *impl_->active.view;
+namespace {
 
+caliper_net::Json unpack_color_json(std::uint32_t c) {
+    caliper_net::Json arr = caliper_net::Json::array();
+    arr.push(caliper_net::Json(static_cast<std::int64_t>(c & 0xffu)));
+    arr.push(caliper_net::Json(static_cast<std::int64_t>((c >> 8) & 0xffu)));
+    arr.push(caliper_net::Json(static_cast<std::int64_t>((c >> 16) & 0xffu)));
+    arr.push(caliper_net::Json(static_cast<std::int64_t>((c >> 24) & 0xffu)));
+    return arr;
+}
+
+std::vector<std::uint8_t> unpack_color_bytes(const std::uint32_t* colors, std::size_t n) {
+    std::vector<std::uint8_t> out(n * 4);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint32_t c = colors[i];
+        out[i * 4 + 0] = static_cast<std::uint8_t>(c & 0xffu);
+        out[i * 4 + 1] = static_cast<std::uint8_t>((c >> 8) & 0xffu);
+        out[i * 4 + 2] = static_cast<std::uint8_t>((c >> 16) & 0xffu);
+        out[i * 4 + 3] = static_cast<std::uint8_t>((c >> 24) & 0xffu);
+    }
+    return out;
+}
+
+// Hash the source identity and layout once per batch. A camera change does not change the data.
+void mix_source(
+    std::uint64_t& digest, const StagedMarkPart& part, bool has_color_col, std::size_t color_col) {
+    fnv1a_mix_bytes(digest, part.entity.data(), part.entity.size());
+    fnv1a_mix(digest, part.source.serial);
+    fnv1a_mix(digest, part.source.step);
+    const std::uintptr_t bytes_ptr = reinterpret_cast<std::uintptr_t>(part.source.data);
+    const std::uintptr_t rows_ptr = reinterpret_cast<std::uintptr_t>(part.source.table_rows);
+    fnv1a_mix(digest, bytes_ptr);
+    fnv1a_mix(digest, part.source.byte_len);
+    fnv1a_mix(digest, rows_ptr);
+    const std::uint8_t dt_u8 = static_cast<std::uint8_t>(part.source.dtype);
+    fnv1a_mix(digest, dt_u8);
+    fnv1a_mix(digest, part.source.row_stride);
+    fnv1a_mix(digest, part.count);
+    fnv1a_mix(digest, part.ncols);
+    fnv1a_mix(digest, part.x_col);
+    fnv1a_mix(digest, part.y_col);
+    fnv1a_mix(digest, part.has_z);
+    fnv1a_mix(digest, part.z_col);
+    fnv1a_mix(digest, has_color_col);
+    fnv1a_mix(digest, color_col);
+}
+
+template <class Mark>
+bool mix_colormap(std::uint64_t& digest, int cmap_id, const Mark& mark) {
+    fnv1a_mix(digest, cmap_id);
+    const bool explicit_cmap = !mark.colormap.empty() || mark.vmin.has_value() || mark.vmax.has_value();
+    fnv1a_mix(digest, explicit_cmap);
+    const bool has_vmin = mark.vmin.has_value();
+    const bool has_vmax = mark.vmax.has_value();
+    const double vmin_opt = mark.vmin.value_or(0.0);
+    const double vmax_opt = mark.vmax.value_or(0.0);
+    fnv1a_mix(digest, has_vmin);
+    fnv1a_mix(digest, vmin_opt);
+    fnv1a_mix(digest, has_vmax);
+    fnv1a_mix(digest, vmax_opt);
+    return explicit_cmap;
+}
+
+struct SourceBounds {
+    explicit SourceBounds(bool spatial) : is_3d(spatial) {}
+
+    void include(float px, float py, float pz) {
+        if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
+            if (px < min_x) min_x = px;
+            if (px > max_x) max_x = px;
+            if (py < min_y) min_y = py;
+            if (py > max_y) max_y = py;
+            if (is_3d) {
+                if (pz < min_z) min_z = pz;
+                if (pz > max_z) max_z = pz;
+            }
+        }
+    }
+
+    void add_stats(caliper_net::Json& params, float lo_val, float hi_val) const {
+        double resolved_lo = std::isfinite(lo_val) ? static_cast<double>(lo_val) : 0.0;
+        double resolved_hi = std::isfinite(hi_val) ? static_cast<double>(hi_val) : 1.0;
+        if (resolved_lo == resolved_hi) {
+            resolved_lo -= 0.5;
+            resolved_hi += 0.5;
+        }
+        if (std::isfinite(min_x) && std::isfinite(max_x) &&
+            std::isfinite(min_y) && std::isfinite(max_y) &&
+            std::isfinite(min_z) && std::isfinite(max_z)) {
+            caliper_net::Json stats = caliper_net::Json::array();
+            stats.push(caliper_net::Json(resolved_lo));
+            stats.push(caliper_net::Json(resolved_hi));
+            stats.push(caliper_net::Json(static_cast<double>(min_x)));
+            stats.push(caliper_net::Json(static_cast<double>(max_x)));
+            stats.push(caliper_net::Json(static_cast<double>(min_y)));
+            stats.push(caliper_net::Json(static_cast<double>(max_y)));
+            stats.push(caliper_net::Json(static_cast<double>(min_z)));
+            stats.push(caliper_net::Json(static_cast<double>(max_z)));
+            params.set("stats", std::move(stats));
+        }
+    }
+
+private:
+    bool is_3d;
+    float min_x = std::numeric_limits<float>::infinity();
+    float max_x = -std::numeric_limits<float>::infinity();
+    float min_y = std::numeric_limits<float>::infinity();
+    float max_y = -std::numeric_limits<float>::infinity();
+    float min_z = is_3d ? std::numeric_limits<float>::infinity() : 0.0f;
+    float max_z = is_3d ? -std::numeric_limits<float>::infinity() : 0.0f;
+};
+
+}  // namespace
+
+std::array<double, 3> StagedMarkPart::read_pos(std::size_t idx) const {
+    if (!is_source) {
+        if (idx >= positions.size())
+            return {0.0, 0.0, 0.0};
+        return {positions[idx][0], positions[idx][1], positions[idx][2]};
+    }
+    const double px = read_source_cell(source, idx, x_col, ncols);
+    const double py = read_source_cell(source, idx, y_col, ncols);
+    const double pz = has_z ? read_source_cell(source, idx, z_col, ncols) : 0.0;
+    return {px, py, pz};
+}
+
+bool StagedMarkPart::is_segment_keyed() const {
+    return is_lines && !strip && !keys.empty() && count >= 2u && keys.size() == (count / 2u);
+}
+
+caliper_ui::UiPickKey StagedMarkPart::key_for(std::size_t idx) const {
+    if (idx < keys.size())
+        return keys[idx];
+    if (single_key.has_value())
+        return *single_key;
+    return caliper_ui::UiPickKey::from_int(static_cast<std::int64_t>(idx));
+}
+
+void StagedMarks::reset_paths() {
+    part_digests.clear();
+    path_to_part.clear();
+    path_to_source.clear();
+}
+
+void StagedMarks::begin_frame() {
+    emitted_this_frame.clear();
+}
+
+void StagedMarks::clear_stale(SceneView& view) {
+    for (auto it = part_digests.begin(); it != part_digests.end();) {
+        if (emitted_this_frame.find(it->first) == emitted_this_frame.end()) {
+            caliper_net::wire::SceneClear c;
+            c.seq = ++next_seq;
+            c.path = it->first.path;
+            c.parts = std::vector<std::string>{
+                it->first.is_lines ? CALIPER_NET_PART_LINES : CALIPER_NET_PART_POINTS};
+            std::string why;
+            view.apply(c, &why);
+            const std::string cleared_path = it->first.path;
+            staged_marks.erase(it->first);
+            it = part_digests.erase(it);
+            const bool still_used =
+                part_digests.find(StagedMarkKey{cleared_path, false}) != part_digests.end() ||
+                part_digests.find(StagedMarkKey{cleared_path, true}) != part_digests.end();
+            if (!still_used) {
+                path_to_part.erase(cleared_path);
+                path_to_source.erase(cleared_path);
+            }
+        } else {
+            ++it;
+        }
+    }
+    for (auto mit = staged_marks.begin(); mit != staged_marks.end();) {
+        if (emitted_this_frame.find(mit->first) == emitted_this_frame.end())
+            mit = staged_marks.erase(mit);
+        else
+            ++mit;
+    }
+}
+
+void StagedMarks::release_sources() {
+    for (auto& [key, part] : staged_marks)
+        part.source = {};
+}
+
+void StagedMarks::stage_points(
+    SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+    std::string_view part_id, const caliper_ui::UiScenePoints& pts) {
     const std::string path = luau_part_entity_path(part_id);
-    const Impl::PartKey pkey{path, /*is_lines=*/false};
+    const StagedMarkKey pkey{path, /*is_lines=*/false};
 
     if (pts.count == 0 || !pts.xs || !pts.ys) {
         // Omitting from emitted_this_frame causes finish_viewport to clear any previous batch.
         return;
     }
 
-    vp.path_to_part[path] = std::string(part_id);
-    vp.path_to_source.erase(path);
-    vp.emitted_this_frame.insert(pkey);
+    path_to_part[path] = std::string(part_id);
+    path_to_source.erase(path);
+    emitted_this_frame.insert(pkey);
 
-    const bool is_3d = vp.is_3d;
     const std::uint32_t default_col =
-        impl_->active.look.flat_point ? impl_->active.look.flat_point : sternbild::col::flat_point;
+        look.flat_point ? look.flat_point : sternbild::col::flat_point;
     const std::uint32_t uniform_col = pts.color.value_or(default_col);
     const float size_px = std::clamp(pts.size.value_or(5.0f), 1.0f, 64.0f);
 
     if (!pts.key_space.empty()) {
-        Impl::StagedMarkPart& mp = vp.staged_marks[pkey];
+        StagedMarkPart& mp = staged_marks[pkey];
         mp.entity = std::string(part_id);
         mp.key_space = pts.key_space;
         mp.single_key = pts.key;
@@ -1910,7 +2073,7 @@ void UiSceneHost::stage_points(std::string_view part_id, const caliper_ui::UiSce
             mp.positions[i] = {pts.xs[i], pts.ys[i], (is_3d && pts.zs) ? pts.zs[i] : 0.0f};
         }
     } else {
-        vp.staged_marks.erase(pkey);
+        staged_marks.erase(pkey);
     }
 
     std::uint64_t digest = fnv1a_init();
@@ -1937,7 +2100,7 @@ void UiSceneHost::stage_points(std::string_view part_id, const caliper_ui::UiSce
     else
         fnv1a_mix(digest, size_px);
 
-    if (const auto it = vp.part_digests.find(pkey); it != vp.part_digests.end() && it->second == digest)
+    if (const auto it = part_digests.find(pkey); it != part_digests.end() && it->second == digest)
         return;
 
     const std::size_t comps = is_3d ? 3u : 2u;
@@ -1951,7 +2114,7 @@ void UiSceneHost::stage_points(std::string_view part_id, const caliper_ui::UiSce
 
     std::vector<std::uint8_t> col_bytes;
     caliper_net::wire::SceneUpdate u;
-    u.seq = ++vp.next_seq;
+    u.seq = ++next_seq;
     u.path = path;
     u.part = CALIPER_NET_PART_POINTS;
     u.params = caliper_net::Json::object();
@@ -1989,18 +2152,15 @@ void UiSceneHost::stage_points(std::string_view part_id, const caliper_ui::UiSce
         st.size_px = has_radii ? 0.0f : size_px;
         st.point_shape = caliper_scene::PointShape::Disc;
         view.set_style(path, st);
-        vp.part_digests[pkey] = digest;
+        part_digests[pkey] = digest;
     }
 }
 
-void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiSceneLines& lines) {
-    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
-        return;
-    Impl::ViewportEntry& vp = *impl_->active.entry;
-    SceneView& view = *impl_->active.view;
-
+void StagedMarks::stage_lines(
+    SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+    std::string_view part_id, const caliper_ui::UiSceneLines& lines) {
     const std::string path = luau_part_entity_path(part_id);
-    const Impl::PartKey pkey{path, /*is_lines=*/true};
+    const StagedMarkKey pkey{path, /*is_lines=*/true};
 
     std::size_t n = lines.count;
     if (!lines.strip)
@@ -2010,18 +2170,17 @@ void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiScen
         return;
     }
 
-    vp.path_to_part[path] = std::string(part_id);
-    vp.path_to_source.erase(path);
-    vp.emitted_this_frame.insert(pkey);
+    path_to_part[path] = std::string(part_id);
+    path_to_source.erase(path);
+    emitted_this_frame.insert(pkey);
 
-    const bool is_3d = vp.is_3d;
     const std::uint32_t default_col =
-        impl_->active.look.line ? impl_->active.look.line : sternbild::col::parchment;
+        look.line ? look.line : sternbild::col::parchment;
     const std::uint32_t uniform_col = lines.color.value_or(default_col);
     const double width_px = std::clamp(static_cast<double>(lines.width.value_or(2.0f)), 0.5, 128.0);
 
     if (!lines.key_space.empty()) {
-        Impl::StagedMarkPart& mp = vp.staged_marks[pkey];
+        StagedMarkPart& mp = staged_marks[pkey];
         mp.entity = std::string(part_id);
         mp.key_space = lines.key_space;
         mp.single_key = lines.key;
@@ -2042,7 +2201,7 @@ void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiScen
             mp.positions[i] = {lines.xs[i], lines.ys[i], (is_3d && lines.zs) ? lines.zs[i] : 0.0f};
         }
     } else {
-        vp.staged_marks.erase(pkey);
+        staged_marks.erase(pkey);
     }
 
     std::uint64_t digest = fnv1a_init();
@@ -2065,7 +2224,7 @@ void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiScen
     else
         fnv1a_mix(digest, uniform_col);
 
-    if (const auto it = vp.part_digests.find(pkey); it != vp.part_digests.end() && it->second == digest)
+    if (const auto it = part_digests.find(pkey); it != part_digests.end() && it->second == digest)
         return;
 
     const std::size_t comps = is_3d ? 3u : 2u;
@@ -2081,7 +2240,7 @@ void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiScen
     const std::int32_t strip_len = static_cast<std::int32_t>(n);
 
     caliper_net::wire::SceneUpdate u;
-    u.seq = ++vp.next_seq;
+    u.seq = ++next_seq;
     u.path = path;
     u.part = CALIPER_NET_PART_LINES;
     u.params = caliper_net::Json::object();
@@ -2118,19 +2277,14 @@ void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiScen
 
     std::string why;
     if (view.apply(u, &why))
-        vp.part_digests[pkey] = digest;
+        part_digests[pkey] = digest;
 }
 
-void UiSceneHost::stage_points_source(
-    std::string_view part_id,
-    const caliper_ui::UiSceneSourcePoints& pts) {
-    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
-        return;
-    Impl::ViewportEntry& vp = *impl_->active.entry;
-    SceneView& view = *impl_->active.view;
-
+void StagedMarks::stage_points_source(
+    SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+    std::string_view part_id, const caliper_ui::UiSceneSourcePoints& pts) {
     const std::string path = luau_part_entity_path(part_id);
-    const Impl::PartKey pkey{path, /*is_lines=*/false};
+    const StagedMarkKey pkey{path, /*is_lines=*/false};
 
     std::size_t nrows = 0;
     std::size_t ncols = 0;
@@ -2147,7 +2301,6 @@ void UiSceneHost::stage_points_source(
         return;
     }
 
-    const bool is_3d = vp.is_3d;
     bool has_z = false;
     std::size_t z_col = 0;
     if (is_3d) {
@@ -2190,80 +2343,49 @@ void UiSceneHost::stage_points_source(
         pts.source.source_id.empty() ? std::string(part_id) : pts.source.source_id;
     const std::string resolved_key_space =
         pts.key_space.empty() ? resolved_source : pts.key_space;
-    vp.path_to_part[path] = std::string(part_id);
-    vp.path_to_source[path] = resolved_key_space;
-    vp.emitted_this_frame.insert(pkey);
+    path_to_part[path] = std::string(part_id);
+    path_to_source[path] = resolved_key_space;
+    emitted_this_frame.insert(pkey);
 
     const std::uint32_t default_col =
-        impl_->active.look.flat_point ? impl_->active.look.flat_point : sternbild::col::flat_point;
+        look.flat_point ? look.flat_point : sternbild::col::flat_point;
     const std::uint32_t uniform_col = pts.color.value_or(default_col);
     const float size_px = std::clamp(pts.size.value_or(5.0f), 1.0f, 64.0f);
 
-    {
-        Impl::StagedMarkPart& mp = vp.staged_marks[pkey];
-        mp.entity = resolved_source;
-        mp.key_space = resolved_key_space;
-        mp.single_key = pts.key;
-        mp.keys.clear();
-        mp.is_lines = false;
-        mp.strip = false;
-        mp.is_source = true;
-        mp.auto_highlight = pts.auto_highlight;
-        mp.selectable = pts.selectable;
-        mp.size_px = size_px;
-        mp.count = n;
-        mp.positions.clear();
-        mp.source = pts.source;
-        mp.ncols = ncols;
-        mp.x_col = x_col;
-        mp.y_col = y_col;
-        mp.has_z = has_z;
-        mp.z_col = z_col;
-    }
+    StagedMarkPart& mp = staged_marks[pkey];
+    mp.entity = resolved_source;
+    mp.key_space = resolved_key_space;
+    mp.single_key = pts.key;
+    mp.keys.clear();
+    mp.is_lines = false;
+    mp.strip = false;
+    mp.is_source = true;
+    mp.auto_highlight = pts.auto_highlight;
+    mp.selectable = pts.selectable;
+    mp.size_px = size_px;
+    mp.count = n;
+    mp.positions.clear();
+    mp.source = pts.source;
+    mp.ncols = ncols;
+    mp.x_col = x_col;
+    mp.y_col = y_col;
+    mp.has_z = has_z;
+    mp.z_col = z_col;
     const int cmap_raw = pts.colormap.empty() ? 0 : caliper_ui::lookup_ui_colormap_id(pts.colormap);
     const int cmap_id = cmap_raw >= 0 ? cmap_raw : 0;
 
-    // O(1) metadata digest: avoids scanning 12+ MiB of floats on every 60 Hz camera orbit frame.
     std::uint64_t digest = fnv1a_init();
     const std::uint8_t tag = 3u;
     fnv1a_mix(digest, tag);
     fnv1a_mix(digest, is_3d);
-    fnv1a_mix_bytes(digest, resolved_source.data(), resolved_source.size());
-    fnv1a_mix(digest, pts.source.serial);
-    fnv1a_mix(digest, pts.source.step);
-    const std::uintptr_t bytes_ptr = reinterpret_cast<std::uintptr_t>(pts.source.data);
-    const std::uintptr_t rows_ptr = reinterpret_cast<std::uintptr_t>(pts.source.table_rows);
-    fnv1a_mix(digest, bytes_ptr);
-    fnv1a_mix(digest, pts.source.byte_len);
-    fnv1a_mix(digest, rows_ptr);
-    const std::uint8_t dt_u8 = static_cast<std::uint8_t>(pts.source.dtype);
-    fnv1a_mix(digest, dt_u8);
-    fnv1a_mix(digest, pts.source.row_stride);
-    fnv1a_mix(digest, n);
-    fnv1a_mix(digest, ncols);
-    fnv1a_mix(digest, x_col);
-    fnv1a_mix(digest, y_col);
-    fnv1a_mix(digest, has_z);
-    fnv1a_mix(digest, z_col);
-    fnv1a_mix(digest, has_color_col);
-    fnv1a_mix(digest, color_col);
+    mix_source(digest, mp, has_color_col, color_col);
     fnv1a_mix(digest, has_size_col);
     fnv1a_mix(digest, size_col);
     fnv1a_mix(digest, uniform_col);
     fnv1a_mix(digest, size_px);
-    fnv1a_mix(digest, cmap_id);
-    const bool explicit_cmap = !pts.colormap.empty() || pts.vmin.has_value() || pts.vmax.has_value();
-    fnv1a_mix(digest, explicit_cmap);
-    const bool has_vmin = pts.vmin.has_value();
-    const bool has_vmax = pts.vmax.has_value();
-    const double vmin_opt = pts.vmin.value_or(0.0);
-    const double vmax_opt = pts.vmax.value_or(0.0);
-    fnv1a_mix(digest, has_vmin);
-    fnv1a_mix(digest, vmin_opt);
-    fnv1a_mix(digest, has_vmax);
-    fnv1a_mix(digest, vmax_opt);
+    const bool explicit_cmap = mix_colormap(digest, cmap_id, pts);
 
-    if (const auto it = vp.part_digests.find(pkey); it != vp.part_digests.end() && it->second == digest)
+    if (const auto it = part_digests.find(pkey); it != part_digests.end() && it->second == digest)
         return;
 
     const std::size_t comps = is_3d ? 3u : 2u;
@@ -2298,12 +2420,7 @@ void UiSceneHost::stage_points_source(
     if (has_size_col)
         radii.resize(n);
 
-    float min_x = std::numeric_limits<float>::infinity();
-    float max_x = -std::numeric_limits<float>::infinity();
-    float min_y = std::numeric_limits<float>::infinity();
-    float max_y = -std::numeric_limits<float>::infinity();
-    float min_z = is_3d ? std::numeric_limits<float>::infinity() : 0.0f;
-    float max_z = is_3d ? -std::numeric_limits<float>::infinity() : 0.0f;
+    SourceBounds bounds(is_3d);
     float lo_val = std::numeric_limits<float>::infinity();
     float hi_val = -std::numeric_limits<float>::infinity();
 
@@ -2329,16 +2446,7 @@ void UiSceneHost::stage_points_source(
                 const float px = row[0];
                 const float py = row[1];
                 const float pz = is_3d ? row[2] : 0.0f;
-                if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
-                    if (px < min_x) min_x = px;
-                    if (px > max_x) max_x = px;
-                    if (py < min_y) min_y = py;
-                    if (py > max_y) max_y = py;
-                    if (is_3d) {
-                        if (pz < min_z) min_z = pz;
-                        if (pz > max_z) max_z = pz;
-                    }
-                }
+                bounds.include(px, py, pz);
                 if (color_mode == ColorMode::Values) {
                     const float cv = row[color_col];
                     vals[i] = cv;
@@ -2364,16 +2472,7 @@ void UiSceneHost::stage_points_source(
                 out_p[i * comps + 1] = py;
                 if (is_3d)
                     out_p[i * comps + 2] = pz;
-                if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
-                    if (px < min_x) min_x = px;
-                    if (px > max_x) max_x = px;
-                    if (py < min_y) min_y = py;
-                    if (py > max_y) max_y = py;
-                    if (is_3d) {
-                        if (pz < min_z) min_z = pz;
-                        if (pz > max_z) max_z = pz;
-                    }
-                }
+                bounds.include(px, py, pz);
                 if (color_mode == ColorMode::Values) {
                     const float cv = row[color_col];
                     vals[i] = cv;
@@ -2402,16 +2501,7 @@ void UiSceneHost::stage_points_source(
             pos[i * comps + 1] = py;
             if (is_3d)
                 pos[i * comps + 2] = pz;
-            if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
-                if (px < min_x) min_x = px;
-                if (px > max_x) max_x = px;
-                if (py < min_y) min_y = py;
-                if (py > max_y) max_y = py;
-                if (is_3d) {
-                    if (pz < min_z) min_z = pz;
-                    if (pz > max_z) max_z = pz;
-                }
-            }
+            bounds.include(px, py, pz);
             if (color_mode == ColorMode::Values) {
                 const float cv = static_cast<float>(read_source_cell(pts.source, i, color_col, ncols));
                 vals[i] = cv;
@@ -2459,7 +2549,7 @@ void UiSceneHost::stage_points_source(
     }
 
     caliper_net::wire::SceneUpdate u;
-    u.seq = ++vp.next_seq;
+    u.seq = ++next_seq;
     u.path = path;
     u.part = CALIPER_NET_PART_POINTS;
     u.params = caliper_net::Json::object();
@@ -2470,13 +2560,6 @@ void UiSceneHost::stage_points_source(
         {static_cast<std::int64_t>(n), static_cast<std::int64_t>(comps)},
         pos_ptr,
         pos_bytes));
-
-    double resolved_lo = std::isfinite(lo_val) ? static_cast<double>(lo_val) : 0.0;
-    double resolved_hi = std::isfinite(hi_val) ? static_cast<double>(hi_val) : 1.0;
-    if (resolved_lo == resolved_hi) {
-        resolved_lo -= 0.5;
-        resolved_hi += 0.5;
-    }
 
     if (color_mode == ColorMode::Values) {
         const double auto_lo = std::isfinite(lo_val) ? static_cast<double>(lo_val)
@@ -2530,20 +2613,7 @@ void UiSceneHost::stage_points_source(
             radii.size() * sizeof(float)));
     }
 
-    if (std::isfinite(min_x) && std::isfinite(max_x) &&
-        std::isfinite(min_y) && std::isfinite(max_y) &&
-        std::isfinite(min_z) && std::isfinite(max_z)) {
-        caliper_net::Json stats = caliper_net::Json::array();
-        stats.push(caliper_net::Json(resolved_lo));
-        stats.push(caliper_net::Json(resolved_hi));
-        stats.push(caliper_net::Json(static_cast<double>(min_x)));
-        stats.push(caliper_net::Json(static_cast<double>(max_x)));
-        stats.push(caliper_net::Json(static_cast<double>(min_y)));
-        stats.push(caliper_net::Json(static_cast<double>(max_y)));
-        stats.push(caliper_net::Json(static_cast<double>(min_z)));
-        stats.push(caliper_net::Json(static_cast<double>(max_z)));
-        u.params.set("stats", std::move(stats));
-    }
+    bounds.add_stats(u.params, lo_val, hi_val);
 
     std::string why;
     if (view.apply(u, &why)) {
@@ -2551,20 +2621,15 @@ void UiSceneHost::stage_points_source(
         st.size_px = has_size_col ? 0.0f : size_px;
         st.point_shape = caliper_scene::PointShape::Disc;
         view.set_style(path, st);
-        vp.part_digests[pkey] = digest;
+        part_digests[pkey] = digest;
     }
 }
 
-void UiSceneHost::stage_lines_source(
-    std::string_view part_id,
-    const caliper_ui::UiSceneSourceLines& lines) {
-    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
-        return;
-    Impl::ViewportEntry& vp = *impl_->active.entry;
-    SceneView& view = *impl_->active.view;
-
+void StagedMarks::stage_lines_source(
+    SceneView& view, bool is_3d, const caliper_ui::UiLookColors& look,
+    std::string_view part_id, const caliper_ui::UiSceneSourceLines& lines) {
     const std::string path = luau_part_entity_path(part_id);
-    const Impl::PartKey pkey{path, /*is_lines=*/true};
+    const StagedMarkKey pkey{path, /*is_lines=*/true};
 
     std::size_t nrows = 0;
     std::size_t ncols = 0;
@@ -2583,7 +2648,6 @@ void UiSceneHost::stage_lines_source(
         return;
     }
 
-    const bool is_3d = vp.is_3d;
     bool has_z = false;
     std::size_t z_col = 0;
     if (is_3d) {
@@ -2618,36 +2682,34 @@ void UiSceneHost::stage_lines_source(
         lines.source.source_id.empty() ? std::string(part_id) : lines.source.source_id;
     const std::string resolved_key_space =
         lines.key_space.empty() ? resolved_source : lines.key_space;
-    vp.path_to_part[path] = std::string(part_id);
-    vp.path_to_source[path] = resolved_key_space;
-    vp.emitted_this_frame.insert(pkey);
+    path_to_part[path] = std::string(part_id);
+    path_to_source[path] = resolved_key_space;
+    emitted_this_frame.insert(pkey);
 
     const std::uint32_t default_col =
-        impl_->active.look.line ? impl_->active.look.line : sternbild::col::parchment;
+        look.line ? look.line : sternbild::col::parchment;
     const std::uint32_t uniform_col = lines.color.value_or(default_col);
     const double width_px = std::clamp(static_cast<double>(lines.width.value_or(2.0f)), 0.5, 128.0);
 
-    {
-        Impl::StagedMarkPart& mp = vp.staged_marks[pkey];
-        mp.entity = resolved_source;
-        mp.key_space = resolved_key_space;
-        mp.single_key = lines.key;
-        mp.keys.clear();
-        mp.is_lines = true;
-        mp.strip = lines.strip;
-        mp.is_source = true;
-        mp.auto_highlight = lines.auto_highlight;
-        mp.selectable = lines.selectable;
-        mp.size_px = static_cast<float>(width_px);
-        mp.count = n;
-        mp.positions.clear();
-        mp.source = lines.source;
-        mp.ncols = ncols;
-        mp.x_col = x_col;
-        mp.y_col = y_col;
-        mp.has_z = has_z;
-        mp.z_col = z_col;
-    }
+    StagedMarkPart& mp = staged_marks[pkey];
+    mp.entity = resolved_source;
+    mp.key_space = resolved_key_space;
+    mp.single_key = lines.key;
+    mp.keys.clear();
+    mp.is_lines = true;
+    mp.strip = lines.strip;
+    mp.is_source = true;
+    mp.auto_highlight = lines.auto_highlight;
+    mp.selectable = lines.selectable;
+    mp.size_px = static_cast<float>(width_px);
+    mp.count = n;
+    mp.positions.clear();
+    mp.source = lines.source;
+    mp.ncols = ncols;
+    mp.x_col = x_col;
+    mp.y_col = y_col;
+    mp.has_z = has_z;
+    mp.z_col = z_col;
     const int cmap_raw = lines.colormap.empty() ? 0 : caliper_ui::lookup_ui_colormap_id(lines.colormap);
     const int cmap_id = cmap_raw >= 0 ? cmap_raw : 0;
 
@@ -2657,39 +2719,11 @@ void UiSceneHost::stage_lines_source(
     fnv1a_mix(digest, is_3d);
     fnv1a_mix(digest, lines.strip);
     fnv1a_mix(digest, width_px);
-    fnv1a_mix_bytes(digest, resolved_source.data(), resolved_source.size());
-    fnv1a_mix(digest, lines.source.serial);
-    fnv1a_mix(digest, lines.source.step);
-    const std::uintptr_t bytes_ptr = reinterpret_cast<std::uintptr_t>(lines.source.data);
-    const std::uintptr_t rows_ptr = reinterpret_cast<std::uintptr_t>(lines.source.table_rows);
-    fnv1a_mix(digest, bytes_ptr);
-    fnv1a_mix(digest, lines.source.byte_len);
-    fnv1a_mix(digest, rows_ptr);
-    const std::uint8_t dt_u8 = static_cast<std::uint8_t>(lines.source.dtype);
-    fnv1a_mix(digest, dt_u8);
-    fnv1a_mix(digest, lines.source.row_stride);
-    fnv1a_mix(digest, n);
-    fnv1a_mix(digest, ncols);
-    fnv1a_mix(digest, x_col);
-    fnv1a_mix(digest, y_col);
-    fnv1a_mix(digest, has_z);
-    fnv1a_mix(digest, z_col);
-    fnv1a_mix(digest, has_color_col);
-    fnv1a_mix(digest, color_col);
+    mix_source(digest, mp, has_color_col, color_col);
     fnv1a_mix(digest, uniform_col);
-    fnv1a_mix(digest, cmap_id);
-    const bool explicit_cmap = !lines.colormap.empty() || lines.vmin.has_value() || lines.vmax.has_value();
-    fnv1a_mix(digest, explicit_cmap);
-    const bool has_vmin = lines.vmin.has_value();
-    const bool has_vmax = lines.vmax.has_value();
-    const double vmin_opt = lines.vmin.value_or(0.0);
-    const double vmax_opt = lines.vmax.value_or(0.0);
-    fnv1a_mix(digest, has_vmin);
-    fnv1a_mix(digest, vmin_opt);
-    fnv1a_mix(digest, has_vmax);
-    fnv1a_mix(digest, vmax_opt);
+    const bool explicit_cmap = mix_colormap(digest, cmap_id, lines);
 
-    if (const auto it = vp.part_digests.find(pkey); it != vp.part_digests.end() && it->second == digest)
+    if (const auto it = part_digests.find(pkey); it != part_digests.end() && it->second == digest)
         return;
 
     const std::size_t comps = is_3d ? 3u : 2u;
@@ -2714,12 +2748,7 @@ void UiSceneHost::stage_lines_source(
     else if (color_mode == LineColorMode::PackedRgba)
         col_bytes.resize(n * 4u);
 
-    float min_x = std::numeric_limits<float>::infinity();
-    float max_x = -std::numeric_limits<float>::infinity();
-    float min_y = std::numeric_limits<float>::infinity();
-    float max_y = -std::numeric_limits<float>::infinity();
-    float min_z = is_3d ? std::numeric_limits<float>::infinity() : 0.0f;
-    float max_z = is_3d ? -std::numeric_limits<float>::infinity() : 0.0f;
+    SourceBounds bounds(is_3d);
     float lo_val = std::numeric_limits<float>::infinity();
     float hi_val = -std::numeric_limits<float>::infinity();
 
@@ -2744,16 +2773,7 @@ void UiSceneHost::stage_lines_source(
                 const float px = row[0];
                 const float py = row[1];
                 const float pz = is_3d ? row[2] : 0.0f;
-                if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
-                    if (px < min_x) min_x = px;
-                    if (px > max_x) max_x = px;
-                    if (py < min_y) min_y = py;
-                    if (py > max_y) max_y = py;
-                    if (is_3d) {
-                        if (pz < min_z) min_z = pz;
-                        if (pz > max_z) max_z = pz;
-                    }
-                }
+                bounds.include(px, py, pz);
                 if (color_mode == LineColorMode::Values) {
                     const float cv = row[color_col];
                     vals[i] = cv;
@@ -2776,16 +2796,7 @@ void UiSceneHost::stage_lines_source(
                 pos[i * comps + 1] = py;
                 if (is_3d)
                     pos[i * comps + 2] = pz;
-                if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
-                    if (px < min_x) min_x = px;
-                    if (px > max_x) max_x = px;
-                    if (py < min_y) min_y = py;
-                    if (py > max_y) max_y = py;
-                    if (is_3d) {
-                        if (pz < min_z) min_z = pz;
-                        if (pz > max_z) max_z = pz;
-                    }
-                }
+                bounds.include(px, py, pz);
                 if (color_mode == LineColorMode::Values) {
                     const float cv = row[color_col];
                     vals[i] = cv;
@@ -2808,16 +2819,7 @@ void UiSceneHost::stage_lines_source(
             pos[i * comps + 1] = py;
             if (is_3d)
                 pos[i * comps + 2] = pz;
-            if (std::isfinite(px) && std::isfinite(py) && (!is_3d || std::isfinite(pz))) {
-                if (px < min_x) min_x = px;
-                if (px > max_x) max_x = px;
-                if (py < min_y) min_y = py;
-                if (py > max_y) max_y = py;
-                if (is_3d) {
-                    if (pz < min_z) min_z = pz;
-                    if (pz > max_z) max_z = pz;
-                }
-            }
+            bounds.include(px, py, pz);
             if (color_mode == LineColorMode::Values) {
                 const float cv = static_cast<float>(read_source_cell(lines.source, i, color_col, ncols));
                 vals[i] = cv;
@@ -2837,7 +2839,7 @@ void UiSceneHost::stage_lines_source(
 
     const std::int32_t strip_len = static_cast<std::int32_t>(n);
     caliper_net::wire::SceneUpdate u;
-    u.seq = ++vp.next_seq;
+    u.seq = ++next_seq;
     u.path = path;
     u.part = CALIPER_NET_PART_LINES;
     u.params = caliper_net::Json::object();
@@ -2858,13 +2860,6 @@ void UiSceneHost::stage_lines_source(
             {1},
             &strip_len,
             sizeof(strip_len)));
-    }
-
-    double resolved_lo = std::isfinite(lo_val) ? static_cast<double>(lo_val) : 0.0;
-    double resolved_hi = std::isfinite(hi_val) ? static_cast<double>(hi_val) : 1.0;
-    if (resolved_lo == resolved_hi) {
-        resolved_lo -= 0.5;
-        resolved_hi += 0.5;
     }
 
     if (color_mode == LineColorMode::Values) {
@@ -2905,24 +2900,43 @@ void UiSceneHost::stage_lines_source(
         u.params.set("color", unpack_color_json(uniform_col));
     }
 
-    if (std::isfinite(min_x) && std::isfinite(max_x) &&
-        std::isfinite(min_y) && std::isfinite(max_y) &&
-        std::isfinite(min_z) && std::isfinite(max_z)) {
-        caliper_net::Json stats = caliper_net::Json::array();
-        stats.push(caliper_net::Json(resolved_lo));
-        stats.push(caliper_net::Json(resolved_hi));
-        stats.push(caliper_net::Json(static_cast<double>(min_x)));
-        stats.push(caliper_net::Json(static_cast<double>(max_x)));
-        stats.push(caliper_net::Json(static_cast<double>(min_y)));
-        stats.push(caliper_net::Json(static_cast<double>(max_y)));
-        stats.push(caliper_net::Json(static_cast<double>(min_z)));
-        stats.push(caliper_net::Json(static_cast<double>(max_z)));
-        u.params.set("stats", std::move(stats));
-    }
+    bounds.add_stats(u.params, lo_val, hi_val);
 
     std::string why;
     if (view.apply(u, &why))
-        vp.part_digests[pkey] = digest;
+        part_digests[pkey] = digest;
+}
+
+void UiSceneHost::stage_points(std::string_view part_id, const caliper_ui::UiScenePoints& pts) {
+    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
+        return;
+    Impl::ViewportEntry& vp = *impl_->active.entry;
+    vp.marks.stage_points(*impl_->active.view, vp.is_3d, impl_->active.look, part_id, pts);
+}
+
+void UiSceneHost::stage_lines(std::string_view part_id, const caliper_ui::UiSceneLines& lines) {
+    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
+        return;
+    Impl::ViewportEntry& vp = *impl_->active.entry;
+    vp.marks.stage_lines(*impl_->active.view, vp.is_3d, impl_->active.look, part_id, lines);
+}
+
+void UiSceneHost::stage_points_source(
+    std::string_view part_id,
+    const caliper_ui::UiSceneSourcePoints& pts) {
+    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
+        return;
+    Impl::ViewportEntry& vp = *impl_->active.entry;
+    vp.marks.stage_points_source(*impl_->active.view, vp.is_3d, impl_->active.look, part_id, pts);
+}
+
+void UiSceneHost::stage_lines_source(
+    std::string_view part_id,
+    const caliper_ui::UiSceneSourceLines& lines) {
+    if (!impl_->active.open || !impl_->active.entry || !impl_->active.view || impl_->active.borrowed)
+        return;
+    Impl::ViewportEntry& vp = *impl_->active.entry;
+    vp.marks.stage_lines_source(*impl_->active.view, vp.is_3d, impl_->active.look, part_id, lines);
 }
 
 UiSceneHost::ResolvedTexture UiSceneHost::resolve_source_texture(
@@ -3320,38 +3334,8 @@ caliper_ui::UiSceneInput UiSceneHost::finish_viewport(ImDrawList* dl) {
     bool used_gpu_pick = false;
 
     if (view) {
-        // Clear any stale Luau-staged parts that were not re-emitted this frame.
-        if (!impl_->active.borrowed) {
-            for (auto it = vp.part_digests.begin(); it != vp.part_digests.end();) {
-                if (vp.emitted_this_frame.find(it->first) == vp.emitted_this_frame.end()) {
-                    caliper_net::wire::SceneClear c;
-                    c.seq = ++vp.next_seq;
-                    c.path = it->first.path;
-                    c.parts = std::vector<std::string>{
-                        it->first.is_lines ? CALIPER_NET_PART_LINES : CALIPER_NET_PART_POINTS};
-                    std::string why;
-                    view->apply(c, &why);
-                    const std::string cleared_path = it->first.path;
-                    vp.staged_marks.erase(it->first);
-                    it = vp.part_digests.erase(it);
-                    const bool still_used =
-                        vp.part_digests.find(Impl::PartKey{cleared_path, false}) != vp.part_digests.end() ||
-                        vp.part_digests.find(Impl::PartKey{cleared_path, true}) != vp.part_digests.end();
-                    if (!still_used) {
-                        vp.path_to_part.erase(cleared_path);
-                        vp.path_to_source.erase(cleared_path);
-                    }
-                } else {
-                    ++it;
-                }
-            }
-            for (auto mit = vp.staged_marks.begin(); mit != vp.staged_marks.end();) {
-                if (vp.emitted_this_frame.find(mit->first) == vp.emitted_this_frame.end())
-                    mit = vp.staged_marks.erase(mit);
-                else
-                    ++mit;
-            }
-        }
+        if (!impl_->active.borrowed)
+            vp.marks.clear_stale(*view);
 
         if (impl_->before_draw_hook)
             impl_->before_draw_hook();
@@ -3373,19 +3357,19 @@ caliper_ui::UiSceneInput UiSceneHost::finish_viewport(ImDrawList* dl) {
         ensure_key_masks();
         if (key_masks() && &view->backend() == impl_->gfx) {
             const auto runtimes = view->draw_runtimes();
-            used_gpu_pick = !vp.staged_marks.empty() || std::any_of(runtimes.begin(), runtimes.end(),
+            used_gpu_pick = !vp.marks.parts().empty() || std::any_of(runtimes.begin(), runtimes.end(),
                 [](const auto* runtime) { return runtime->uses_key_mask(); });
             const auto numeric = [](const caliper_ui::UiPickKey& key) {
                 const auto value = key.as_int();
                 return value && *value >= 0 && *value < caliper_pick::kMaskKeysMax;
             };
-            for (const auto& [key, part] : vp.staged_marks)
+            for (const auto& [key, part] : vp.marks.parts())
                 if ((part.single_key && !numeric(*part.single_key)) ||
                     std::any_of(part.keys.begin(), part.keys.end(), [&](const auto& k) { return !numeric(k); }))
                     used_gpu_pick = false;
             impl_->mask_state.poll();
             std::map<std::pair<std::string, int>, SceneView::PickBinding> bindings;
-            for (const auto& [key, part] : vp.staged_marks) {
+            for (const auto& [key, part] : vp.marks.parts()) {
                 SceneView::PickBinding binding;
                 binding.space = part.key_space;
                 binding.highlight = part.auto_highlight;
@@ -3494,11 +3478,7 @@ caliper_ui::UiSceneInput UiSceneHost::finish_viewport(ImDrawList* dl) {
             }
         }
 
-        // Release transient per-frame source handles so no raw pointers outlive this frame.
-        for (auto& [pk, part] : vp.staged_marks) {
-            (void)pk;
-            part.source = caliper_ui::UiRawSource{};
-        }
+        vp.marks.release_sources();
 
         out.pick = vp.frame_click_pick;
         out.hover_pick = vp.hover_pick;
@@ -3526,10 +3506,7 @@ void UiSceneHost::abort_viewport() {
         vp.gesture_captured_this_frame = false;
         if (vp.last_region_gesture.has_value() && vp.last_region_gesture->active)
             vp.last_region_gesture.reset();
-        for (auto& [pk, part] : impl_->active.entry->staged_marks) {
-            (void)pk;
-            part.source = caliper_ui::UiRawSource{};
-        }
+        vp.marks.release_sources();
     }
     impl_->next_suppress_left_drag = false;
     impl_->restore_borrowed_view();
