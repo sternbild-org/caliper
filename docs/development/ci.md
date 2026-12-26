@@ -333,7 +333,7 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads GitHub Actions runs for the full commit ID and the `merge_group` event. One group must have successful results for Build, Sanitizers, Identity, Boundaries and Layout. These workflows supply eight of the nine required checks.
 
-The ninth check is the `views` job in Browser views. The tool checks the jobs of the same run because the wheel can fail after `views` passes. The `web-scope` job must succeed. Then `views` must pass or skip the build because the change affects only docs and the site. A failure in the wheel job or in Unused Code does not invalidate the required results.
+The ninth check is the `views` job in the Caliper JS workflow. The tool checks the jobs of the same run because the wheel can fail after `views` passes. The `web-scope` job must succeed. Then `views` must pass or skip the build because the change affects only docs and the site. A failure in the wheel job or in Unused Code does not invalidate the required results.
 
 If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the run history. A pull request, a manual run and an earlier commit cannot supply a queue result.
 
