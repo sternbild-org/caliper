@@ -122,44 +122,17 @@ nb::ndarray<nb::numpy, T> owned_array(std::vector<size_t> shape) {
     return nb::ndarray<nb::numpy, T>(buf, shape.size(), shape.data(), owner);
 }
 
-// ---------------------------------------------------------------------------
-// Core
-// ---------------------------------------------------------------------------
-class Core {
+// The main thread owns the window and its callbacks. Any thread can ask
+// the loop to stop. Core clears the handle before the last event pump.
+class EmbeddedWindow {
 public:
-    explicit Core(std::optional<std::string> data_dir)
-        : log_(std::getenv(caliper_env::kPyLog)) {
-        if (data_dir) data_dir_ = *data_dir;
-        CaliperCoreDesc d{};
-        d.struct_size = sizeof d;
-        d.renderer = CALIPER_RENDERER_DEFAULT;
-        d.data_dir = data_dir ? data_dir_.c_str() : nullptr;
-        d.instruments_dir = nullptr;
-        d.log_fn = &caliper_py::LogRing::receive;
-        d.crash_fn = nullptr;
-        d.userdata = &log_;
-        // Keep no binding on the creator. Another thread can own or close the canvas.
-        ScopedUiContexts contexts(UiContexts{});
-        @autoreleasepool {
-            core_ = caliper_core_create(&d);
-        }
-        if (!core_)
-            throw std::runtime_error(
-                "caliper_core_create failed (one live core per process; see log_lines()): " +
-                log_.last());
-        ui_contexts_ = UiContexts::current();
-    }
-    ~Core() { close(); }
+    EmbeddedWindow(CaliperCore* const& core, const UiContexts& ui, RenderOwner& owner,
+                   caliper_py::WindowProbes& probes)
+        : core_(core), ui_contexts_(ui), owner_(owner), probes_(probes) {}
 
-    Core(const Core&) = delete;
-    Core& operator=(const Core&) = delete;
-
-    // --- canvas ------------------------------------------------------------
     // activate=False keeps the script's terminal frontmost (no app activation,
     // no key focus); the window is still shown.
     void open_window(int width, int height, const std::string& title, bool activate) {
-        require_main_thread("open_window");
-        check_live();
         if (attached_) throw std::runtime_error("a canvas is already attached (one per core)");
         if (width <= 0 || height <= 0) throw std::invalid_argument("window size must be positive");
         @autoreleasepool {
@@ -224,7 +197,6 @@ public:
     }
 
     void open_offscreen(int width, int height) {
-        check_live();
         if (attached_) throw std::runtime_error("a canvas is already attached (one per core)");
         CaliperCanvasDesc c{};
         c.struct_size = sizeof c;
@@ -300,9 +272,218 @@ public:
         if (win_) glfwPostEmptyEvent();
     }
 
+    bool should_close() const { return win_ ? glfwWindowShouldClose(win_) != 0 : false; }
+
+    int64_t window_number() const {
+        if (!win_) return -1;
+        NSWindow* w = (NSWindow*)glfwGetCocoaWindow(win_);
+        return (int64_t)w.windowNumber;
+    }
+
+    void set_window_pos(int x, int y) {
+        if (!win_) return;
+        require_main_thread("set_window_pos");
+        glfwSetWindowPos(win_, x, y);
+    }
+
+    void post_probe(int kind) {
+        probes_.post_probe(win_, kind);
+    }
+
+    void close() {
+        probes_.stop_watching();
+        if (no_app_nap_activity_) {
+            [[NSProcessInfo processInfo] endActivity:no_app_nap_activity_];
+            no_app_nap_activity_ = nil;
+        }
+        if (win_) {
+            glfwDestroyWindow(win_);
+            win_ = nullptr;
+        }
+        if (glfw_inited_) {
+            // Pump once so AppKit actually removes the window from screen.
+            glfwPollEvents();
+            glfwTerminate();
+            glfw_inited_ = false;
+        }
+        attached_ = false;
+    }
+
+    bool attached() const { return attached_; }
+    bool is_offscreen() const { return offscreen_; }
+    bool has_window() const { return win_ != nullptr; }
+    int width() const { return width_; }
+    int height() const { return height_; }
+    float content_scale() const { return scale_; }
+
+private:
+    // Input from GLFW callbacks (main thread): straight into the core in the
+    // synchronous mode, queued for the render thread otherwise.
+    void send(CaliperInputEvent ev) {
+        if (!core_) return;
+        ev.struct_size = sizeof ev;
+        if (owner_.rendering()) {
+            owner_.enqueue_input(ev);
+            return;
+        }
+        ScopedUiContexts contexts(ui_contexts_);
+        caliper_core_event(core_, &ev);
+    }
+
+    static EmbeddedWindow* self(GLFWwindow* w) { return static_cast<EmbeddedWindow*>(glfwGetWindowUserPointer(w)); }
+
+    void install_callbacks() {
+        glfwSetCursorPosCallback(win_, [](GLFWwindow* w, double x, double y) {
+            EmbeddedWindow* c = self(w);
+            c->probes_.note_mouse_probe();
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_MOUSE_MOVE;
+            ev.x = (float)(x * c->scale_);
+            ev.y = (float)(y * c->scale_);
+            c->send(ev);
+        });
+        glfwSetMouseButtonCallback(win_, [](GLFWwindow* w, int button, int action, int) {
+            if (button > 2) return;
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_MOUSE_BUTTON;
+            ev.button = button;  // GLFW left/right/middle == 0/1/2
+            ev.down = action == GLFW_PRESS;
+            self(w)->send(ev);
+        });
+        glfwSetScrollCallback(win_, [](GLFWwindow* w, double dx, double dy) {
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_MOUSE_SCROLL;
+            ev.dx = (float)dx;
+            ev.dy = (float)dy;
+            self(w)->send(ev);
+        });
+        glfwSetKeyCallback(win_, [](GLFWwindow* w, int key, int, int action, int mods) {
+            if (action == GLFW_REPEAT) action = GLFW_PRESS;
+            const int k = caliper_py::glfw_to_imgui_key(key);
+            if (k == ImGuiKey_None) return;
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_KEY;
+            ev.key = k;
+            ev.down = action == GLFW_PRESS;
+            ev.mods = caliper_py::glfw_mods_to_caliper(mods);
+            self(w)->send(ev);
+        });
+        glfwSetCharCallback(win_, [](GLFWwindow* w, unsigned int cp) {
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_TEXT;
+            ev.codepoint = cp;
+            self(w)->send(ev);
+        });
+        glfwSetFramebufferSizeCallback(win_, [](GLFWwindow* w, int fw, int fh) {
+            EmbeddedWindow* c = self(w);
+            if (fw <= 0 || fh <= 0) return;  // minimized
+            c->width_ = fw;
+            c->height_ = fh;
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_RESIZE;
+            ev.width = fw;
+            ev.height = fh;
+            c->send(ev);
+        });
+        glfwSetWindowContentScaleCallback(win_, [](GLFWwindow* w, float sx, float) {
+            EmbeddedWindow* c = self(w);
+            if (sx <= 0) return;
+            c->scale_ = sx;
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_CONTENT_SCALE;
+            ev.scale = sx;
+            c->send(ev);
+        });
+        glfwSetWindowFocusCallback(win_, [](GLFWwindow* w, int focused) {
+            CaliperInputEvent ev{};
+            ev.type = CALIPER_EVENT_FOCUS;
+            ev.focused = focused;
+            self(w)->send(ev);
+        });
+        // Live resize: AppKit runs a nested loop while the user drags the
+        // corner; GLFW reports refresh requests from inside it, so render there
+        // to keep the canvas live during the drag. With the render thread
+        // running it repaints on its own; rendering here would race it.
+        glfwSetWindowRefreshCallback(win_, [](GLFWwindow* w) {
+            EmbeddedWindow* c = self(w);
+            if (c->core_ && !c->owner_.rendering()) {
+                @autoreleasepool {
+                    ScopedUiContexts contexts(c->ui_contexts_);
+                    caliper_core_frame(c->core_);
+                }
+            }
+        });
+    }
+
+    // Core owns these references until the window closes.
+    CaliperCore* const& core_;
+    const UiContexts& ui_contexts_;
+    RenderOwner& owner_;
+    caliper_py::WindowProbes& probes_;
+    GLFWwindow* win_ = nullptr;
+    bool glfw_inited_ = false;
+    bool attached_ = false;
+    bool offscreen_ = false;
+    int width_ = 0, height_ = 0;
+    float scale_ = 1.f;
+    std::atomic<bool> loop_stop_{false};
+    id<NSObject> no_app_nap_activity_ = nil;
+};
+
+// ---------------------------------------------------------------------------
+// Core
+// ---------------------------------------------------------------------------
+class Core {
+public:
+    explicit Core(std::optional<std::string> data_dir)
+        : log_(std::getenv(caliper_env::kPyLog)) {
+        if (data_dir) data_dir_ = *data_dir;
+        CaliperCoreDesc d{};
+        d.struct_size = sizeof d;
+        d.renderer = CALIPER_RENDERER_DEFAULT;
+        d.data_dir = data_dir ? data_dir_.c_str() : nullptr;
+        d.instruments_dir = nullptr;
+        d.log_fn = &caliper_py::LogRing::receive;
+        d.crash_fn = nullptr;
+        d.userdata = &log_;
+        // Keep no binding on the creator. Another thread can own or close the canvas.
+        ScopedUiContexts contexts(UiContexts{});
+        @autoreleasepool {
+            core_ = caliper_core_create(&d);
+        }
+        if (!core_)
+            throw std::runtime_error(
+                "caliper_core_create failed (one live core per process; see log_lines()): " +
+                log_.last());
+        ui_contexts_ = UiContexts::current();
+    }
+    ~Core() { close(); }
+
+    Core(const Core&) = delete;
+    Core& operator=(const Core&) = delete;
+
+    // --- canvas ------------------------------------------------------------
+    void open_window(int width, int height, const std::string& title, bool activate) {
+        require_main_thread("open_window");
+        check_live();
+        window_.open_window(width, height, title, activate);
+    }
+
+    void open_offscreen(int width, int height) {
+        check_live();
+        window_.open_offscreen(width, height);
+    }
+
+    void poll() { window_.poll(); }
+    void wait_events(double timeout) { window_.wait_events(timeout); }
+    bool run_event_loop(double signal_check, double timeout) {
+        return window_.run_event_loop(signal_check, timeout);
+    }
+    void stop_event_loop() { window_.stop_event_loop(); }
+
     double frame() {
         check_live();
-        if (!offscreen_ && !rendering()) require_main_thread("frame");
+        if (!is_offscreen() && !rendering()) require_main_thread("frame");
         const double t0 = now_ms();
         on_render_thread([&] {
             @autoreleasepool {
@@ -314,14 +495,14 @@ public:
         return now_ms() - t0;
     }
 
-    bool should_close() const { return win_ ? glfwWindowShouldClose(win_) != 0 : false; }
+    bool should_close() const { return window_.should_close(); }
 
     nb::ndarray<nb::numpy, uint8_t> read_pixels() {
         check_live();
-        if (!offscreen_) throw std::runtime_error("read_pixels needs an offscreen canvas");
-        auto arr = owned_array<uint8_t>({(size_t)height_, (size_t)width_, 4});
+        if (!is_offscreen()) throw std::runtime_error("read_pixels needs an offscreen canvas");
+        auto arr = owned_array<uint8_t>({(size_t)height(), (size_t)width(), 4});
         uint8_t* dst = arr.data();
-        const int stride = width_ * 4;
+        const int stride = width() * 4;
         std::string err;
         const int ok = on_render_thread([&] {
             int r;
@@ -346,7 +527,7 @@ public:
     void view_tensor(const std::string& name, nb::handle capsule, uint64_t byte_offset_extra,
                      int colormap, float vmin, float vmax, uint32_t flags) {
         check_live();
-        if (!offscreen_ && !rendering()) require_main_thread("view_tensor");
+        if (!is_offscreen() && !rendering()) require_main_thread("view_tensor");
         auto p = caliper_py::open_capsule(capsule, "view_tensor");
         int ok = 0;
         std::string err;
@@ -471,7 +652,7 @@ public:
             return;
         }
         // settle_sync can draw to retire a read. Send the whole update to the frame owner.
-        if (!offscreen_) require_main_thread("publish_live (window without a render thread)");
+        if (!is_offscreen()) require_main_thread("publish_live (window without a render thread)");
         std::string err;
         const bool applied = on_render_thread([&] {
             slots_.begin_sync(s);
@@ -667,14 +848,14 @@ public:
     // --- render thread ----------------------------------------------------------
     void start_render_thread(double fps, bool heartbeat) {
         check_live();
-        if (!attached_) throw std::runtime_error("start_render_thread: attach a canvas first");
+        if (!window_.attached()) throw std::runtime_error("start_render_thread: attach a canvas first");
         owner_.start_periodic(core_, ui_contexts_, fps, heartbeat);
     }
 
     bool rendering() const { return owner_.rendering(); }
     nb::dict render_stats(bool reset) { return owner_.render_stats(reset); }
 
-    void post_probe(int kind) { probes_.post_probe(win_, kind); }
+    void post_probe(int kind) { window_.post_probe(kind); }
 
     std::vector<std::tuple<int, uint64_t, uint64_t>> probe_results(bool reset) {
         return probes_.probe_results(reset);
@@ -682,17 +863,8 @@ public:
 
     std::vector<std::tuple<uint64_t, bool>> occlusion_log() { return probes_.occlusion_log(); }
 
-    int64_t window_number() const {
-        if (!win_) return -1;
-        NSWindow* w = (NSWindow*)glfwGetCocoaWindow(win_);
-        return (int64_t)w.windowNumber;
-    }
-
-    void set_window_pos(int x, int y) {
-        if (!win_) return;
-        require_main_thread("set_window_pos");
-        glfwSetWindowPos(win_, x, y);
-    }
+    int64_t window_number() const { return window_.window_number(); }
+    void set_window_pos(int x, int y) { window_.set_window_pos(x, y); }
 
     // --- teardown ----------------------------------------------------------
     void close() {
@@ -711,30 +883,15 @@ public:
             apply_.clear_locked();
             owner_.clear_input_locked();
         }
-        probes_.stop_watching();
-        if (no_app_nap_activity_) {
-            [[NSProcessInfo processInfo] endActivity:no_app_nap_activity_];
-            no_app_nap_activity_ = nil;
-        }
-        if (win_) {
-            glfwDestroyWindow(win_);
-            win_ = nullptr;
-        }
-        if (glfw_inited_) {
-            // Pump once so AppKit actually removes the window from screen.
-            glfwPollEvents();
-            glfwTerminate();
-            glfw_inited_ = false;
-        }
-        attached_ = false;
+        window_.close();
     }
 
     bool closed() const { return core_ == nullptr; }
-    bool is_offscreen() const { return offscreen_; }
-    bool has_window() const { return win_ != nullptr; }
-    int width() const { return width_; }
-    int height() const { return height_; }
-    float content_scale() const { return scale_; }
+    bool is_offscreen() const { return window_.is_offscreen(); }
+    bool has_window() const { return window_.has_window(); }
+    int width() const { return window_.width(); }
+    int height() const { return window_.height(); }
+    float content_scale() const { return window_.content_scale(); }
 
 private:
     static bool heatmap_route() {
@@ -752,7 +909,7 @@ private:
         check_live();  // A readback can span two tasks with a GIL release between them.
         if (owner_.is_current()) return f();
         if (!owner_.joinable()) {
-            if (!offscreen_) {
+            if (!is_offscreen()) {
                 ScopedUiContexts contexts(ui_contexts_);
                 return f();
             }
@@ -768,115 +925,10 @@ private:
         return fut.get();
     }
 
-    // Input from GLFW callbacks (main thread): straight into the core in the
-    // synchronous mode, queued for the render thread otherwise.
-    void send(CaliperInputEvent ev) {
-        if (!core_) return;
-        ev.struct_size = sizeof ev;
-        if (rendering()) {
-            owner_.enqueue_input(ev);
-            return;
-        }
-        ScopedUiContexts contexts(ui_contexts_);
-        caliper_core_event(core_, &ev);
-    }
-
-    static Core* self(GLFWwindow* w) { return static_cast<Core*>(glfwGetWindowUserPointer(w)); }
-
-    void install_callbacks() {
-        glfwSetCursorPosCallback(win_, [](GLFWwindow* w, double x, double y) {
-            Core* c = self(w);
-            c->probes_.note_mouse_probe();
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_MOUSE_MOVE;
-            ev.x = (float)(x * c->scale_);
-            ev.y = (float)(y * c->scale_);
-            c->send(ev);
-        });
-        glfwSetMouseButtonCallback(win_, [](GLFWwindow* w, int button, int action, int) {
-            if (button > 2) return;
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_MOUSE_BUTTON;
-            ev.button = button;  // GLFW left/right/middle == 0/1/2
-            ev.down = action == GLFW_PRESS;
-            self(w)->send(ev);
-        });
-        glfwSetScrollCallback(win_, [](GLFWwindow* w, double dx, double dy) {
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_MOUSE_SCROLL;
-            ev.dx = (float)dx;
-            ev.dy = (float)dy;
-            self(w)->send(ev);
-        });
-        glfwSetKeyCallback(win_, [](GLFWwindow* w, int key, int, int action, int mods) {
-            if (action == GLFW_REPEAT) action = GLFW_PRESS;
-            const int k = caliper_py::glfw_to_imgui_key(key);
-            if (k == ImGuiKey_None) return;
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_KEY;
-            ev.key = k;
-            ev.down = action == GLFW_PRESS;
-            ev.mods = caliper_py::glfw_mods_to_caliper(mods);
-            self(w)->send(ev);
-        });
-        glfwSetCharCallback(win_, [](GLFWwindow* w, unsigned int cp) {
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_TEXT;
-            ev.codepoint = cp;
-            self(w)->send(ev);
-        });
-        glfwSetFramebufferSizeCallback(win_, [](GLFWwindow* w, int fw, int fh) {
-            Core* c = self(w);
-            if (fw <= 0 || fh <= 0) return;  // minimized
-            c->width_ = fw;
-            c->height_ = fh;
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_RESIZE;
-            ev.width = fw;
-            ev.height = fh;
-            c->send(ev);
-        });
-        glfwSetWindowContentScaleCallback(win_, [](GLFWwindow* w, float sx, float) {
-            Core* c = self(w);
-            if (sx <= 0) return;
-            c->scale_ = sx;
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_CONTENT_SCALE;
-            ev.scale = sx;
-            c->send(ev);
-        });
-        glfwSetWindowFocusCallback(win_, [](GLFWwindow* w, int focused) {
-            CaliperInputEvent ev{};
-            ev.type = CALIPER_EVENT_FOCUS;
-            ev.focused = focused;
-            self(w)->send(ev);
-        });
-        // Live resize: AppKit runs a nested loop while the user drags the
-        // corner; GLFW reports refresh requests from inside it, so render there
-        // to keep the canvas live during the drag. With the render thread
-        // running it repaints on its own; rendering here would race it.
-        glfwSetWindowRefreshCallback(win_, [](GLFWwindow* w) {
-            Core* c = self(w);
-            if (c->core_ && !c->rendering()) {
-                @autoreleasepool {
-                    ScopedUiContexts contexts(c->ui_contexts_);
-                    caliper_core_frame(c->core_);
-                }
-            }
-        });
-    }
-
     CaliperCore* core_ = nullptr;
     UiContexts ui_contexts_;
-    GLFWwindow* win_ = nullptr;
-    bool glfw_inited_ = false;
-    bool attached_ = false;
-    bool offscreen_ = false;
-    int width_ = 0, height_ = 0;
-    float scale_ = 1.f;
     std::string data_dir_;
     caliper_py::LogRing log_;
-    std::atomic<bool> loop_stop_{false};
 
     std::mutex mu_;
     SnapshotSlots slots_{mu_};
@@ -884,7 +936,7 @@ private:
     RenderOwner owner_{mu_, log_, slots_, apply_};
 
     caliper_py::WindowProbes probes_;
-    id<NSObject> no_app_nap_activity_ = nil;
+    EmbeddedWindow window_{core_, ui_contexts_, owner_, probes_};
 };
 
 }  // namespace
