@@ -3563,7 +3563,7 @@ copies = [
 
 [limit.piece_ui_area_depth_max]
 summary = "Maximum nested ui.area regions permitted during one UI panel frame."
-source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_vm_widgets.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
+source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_layout_scope.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
 status = "active"
 class = "input_safety"
 value = 32

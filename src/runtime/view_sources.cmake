@@ -67,6 +67,7 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_canvas_path.cpp
     ${_engine}/ui_draw_scope.cpp
     ${_engine}/ui_plot_library.cpp
+    ${_engine}/ui_layout_scope.cpp
     ${_engine}/ui_pick_value.cpp
     ${_engine}/ui_number_format.cpp
     ${_engine}/ui_image_raster.cpp

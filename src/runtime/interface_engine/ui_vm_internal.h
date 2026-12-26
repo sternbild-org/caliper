@@ -5,6 +5,7 @@
 #include "runtime/interface_engine/ui_cursor_library.h"
 #include "runtime/interface_engine/ui_draw_scope.h"
 #include "runtime/interface_engine/ui_image_raster.h"
+#include "runtime/interface_engine/ui_layout_scope.h"
 #include "runtime/interface_engine/ui_number_format.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
 #include "runtime/interface_engine/ui_vm.h"
@@ -23,46 +24,6 @@
 #include <vector>
 
 namespace caliper_ui {
-
-class UiLayoutScope {
-public:
-    void check_nesting(lua_State* state) const;
-    void check_table(lua_State* state) const;
-    void check_tab_bar(lua_State* state) const;
-    void enter() { ++nesting_; }
-    void leave() { --nesting_; }
-    bool controls_match(const UiLayoutScope& entry) const;
-
-    bool table_open() const { return tables_ > 0; }
-    bool tab_bar_open() const { return tab_bars_ > 0; }
-    bool tab_item_open() const { return tab_items_ > 0; }
-    int area_depth() const { return areas_; }
-
-    void begin_table() { ++tables_; }
-    void begin_tab_bar() { ++tab_bars_; }
-    void begin_tab_item() { ++tab_items_; }
-    void begin_disabled() { ++disabled_; }
-    void begin_area() { ++areas_; }
-    void end_table(UiBackend& backend);
-    void end_tab_bar(UiBackend& backend);
-    void end_tab_item(UiBackend& backend);
-    void end_disabled(UiBackend& backend);
-    void end_area(UiBackend& backend);
-
-    void reset() { *this = {}; }
-    void abort(UiBackend& backend);
-    void finish(UiBackend& backend);
-
-private:
-    void finish_disabled(UiBackend& backend);
-
-    int tables_ = 0;
-    int tab_bars_ = 0;
-    int tab_items_ = 0;
-    int disabled_ = 0;
-    int areas_ = 0;
-    int nesting_ = 0;
-};
 
 struct MemoryBudget {
     std::size_t current_bytes = 0;
