@@ -2287,10 +2287,7 @@ void UiVm::Impl::close() {
     anim.clear();
     gestures.reset();
     pen_epoch = 0;
-    table_depth = 0;
-    tab_bar_depth = 0;
-    tab_item_depth = 0;
-    disabled_depth = 0;
+    layout.reset();
     commands_count = 0;
     cmd_array_values_max_used = 0;
     cmd_buffer_bytes_used = 0;
@@ -3215,11 +3212,7 @@ void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
         }
     }
     impl_->gestures.begin_frame();
-    impl_->table_depth = 0;
-    impl_->tab_bar_depth = 0;
-    impl_->tab_item_depth = 0;
-    impl_->disabled_depth = 0;
-    impl_->area_depth = 0;
+    impl_->layout.reset();
     impl_->state_writes.clear();
     impl_->state_reads.clear();
     impl_->param_reads.clear();
@@ -3406,14 +3399,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         if (impl_->draw.canvas_open()) {
             backend.canvas_unwind();
         }
-        while (impl_->disabled_depth > 0) {
-            backend.disabled_end();
-            --impl_->disabled_depth;
-        }
-        impl_->area_depth = 0;
-        impl_->table_depth = 0;
-        impl_->tab_bar_depth = 0;
-        impl_->tab_item_depth = 0;
+        impl_->layout.abort(backend);
         impl_->draw.reset_frame();
         impl_->path.reset();
         impl_->gestures.cancel_active_capture();
@@ -3462,22 +3448,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     }
     impl_->draw.publish_hits();
     impl_->gestures.end_frame();
-    while (impl_->tab_item_depth > 0) {
-        backend.end_tab_item();
-        --impl_->tab_item_depth;
-    }
-    while (impl_->tab_bar_depth > 0) {
-        backend.end_tab_bar();
-        --impl_->tab_bar_depth;
-    }
-    while (impl_->table_depth > 0) {
-        backend.end_table();
-        --impl_->table_depth;
-    }
-    while (impl_->disabled_depth > 0) {
-        backend.disabled_end();
-        --impl_->disabled_depth;
-    }
+    impl_->layout.finish(backend);
 
     // Implicit scope closure can also read GPU masks.
     backend.set_key_space_view(nullptr);
