@@ -412,8 +412,8 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 | Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
 | Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
-| Demo Checkout | `demo_checkout` | Repository and verified revision | Caller | Owner First |
-| Demo Environment | `demo_environment` | Interpreter and packages of one demo | Caller | Owner First |
+| Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
+| Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
 | Demo Downloads | `demo_downloads`, `demo_download.py` | Model files and result of each transfer | Caller and child process | Owner First |
 | Demo Status | `demo_status` | None | Caller | Move |
 | Demo Report | `demo_report` | None | Caller | Move |
