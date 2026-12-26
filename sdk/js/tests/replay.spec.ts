@@ -89,8 +89,8 @@ function concatFrames(msgs: Message[]): Buffer {
   return Buffer.concat(msgs.map((m) => Buffer.from(encode(m, PROTOCOL_MINOR_3_2))));
 }
 
-/** Builds a compact synthetic .calrec recording with either 1 step or multiple steps. */
-function syntheticRecording(steps: number[]): Buffer {
+/** Builds a compact synthetic .calrec recording with snapshots at `steps` and a loss that starts at `firstStep`. */
+function syntheticRecording(steps: number[], firstStep = steps[0]): Buffer {
   const views: ViewEntry[] = [
     { id: 1, name: 'loss', kind: KIND_IDS.series, sources: [] },
     { id: 2, name: 'filters', kind: KIND_IDS.heatmap, sources: [] },
@@ -104,8 +104,7 @@ function syntheticRecording(steps: number[]): Buffer {
     },
     { type: 'views', views, timelines: [{ name: 'step', kind: 'sequence' }, { name: 'time', kind: 'time' }] },
   ];
-  // One loss sample per step from the first to the last snapshot step, so the timeline holds those steps only.
-  const firstStep = steps[0];
+  // One loss sample per step from firstStep to the last snapshot step, so the timeline holds those steps only.
   const maxStep = steps[steps.length - 1];
   const nSeries = maxStep - firstStep + 1;
   const loss = new Float32Array(nSeries);
@@ -731,6 +730,40 @@ test('<caliper-view> takes a static recording src with a scrubber only when the 
       document.getElementById('multi')!.shadowRoot!.querySelector('.scrub-step')?.textContent ?? '',
     )).toBe('step 0 / 30');
     expect(errors).toEqual([]);
+  } finally {
+    site.close();
+  }
+});
+
+test('<caliper-view> shows no snapshot of a recording at a step before the first one', async ({ page }) => {
+  // The loss gives the timeline the steps 0 to 9, where the filters have no snapshot yet. A page without
+  // the WebAssembly views draws the element's own view, and the rule is the same for both.
+  const site = await startStaticSite({
+    '/index.html': {
+      type: 'text/html; charset=utf-8',
+      body: `<!doctype html><html><body style="margin:0;padding:12px;background:#181715">
+<script type="module" src="./caliper-view.js"></script>
+<caliper-view src="./rec.calrec" wasm-base="./wasm/" view="filters" height="240"></caliper-view>
+</body></html>`,
+    },
+    '/caliper-view.js': { type: 'text/javascript; charset=utf-8', body: fs.readFileSync(VIEW_BUNDLE) },
+    '/rec.calrec': { type: 'application/octet-stream', body: syntheticRecording([10, 30], 0) },
+    ...(WASM_FILES.every((f) => fs.existsSync(path.join(WASM_DIR, f))) ? wasmRoutes('/wasm') : {}),
+  });
+  try {
+    await page.goto(`${site.origin}/index.html`);
+    const view = page.locator('caliper-view');
+    const picture = view.locator('canvas:not(.overlay)');
+    const slider = view.getByRole('slider', { name: 'Replay step' });
+    const step = view.locator('.scrub-step');
+    await expect(step).toHaveText('step 30 / 30');
+    await expect(picture).toBeVisible();
+    await slider.fill('9');
+    await expect(step).toHaveText('step 9 / 30');
+    await expect(picture).toBeHidden();
+    await slider.fill('10');
+    await expect(step).toHaveText('step 10 / 30');
+    await expect(picture).toBeVisible();
   } finally {
     site.close();
   }
