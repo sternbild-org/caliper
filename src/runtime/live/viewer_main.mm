@@ -69,6 +69,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/ws.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/live_controls.h"
 #include "runtime/live/live_net_source.h"
 #include "runtime/live/stream_url.h"
 #include "core/names_gen.h"
@@ -81,6 +82,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -173,6 +175,16 @@ static std::string shown_text(const char* chosen, const char* fallback = "") {
     return net && !text.empty() ? net->display_text(text, fallback) : text;
 }
 static constexpr const char* kPrivateText = "(private)";   // in place of the name or the error of a view
+
+// Poll updates the controls. Both Viewer modes report the changes before the frame draws them.
+static void viewer_frame() {
+    caliper_core_live_poll(g_core);
+    if (auto* controls = caliper_live_controls(g_core)) {
+        for (const auto& line : controls->take_log())
+            std::fprintf(stderr, "[live] %s\n", shown_text(line.c_str(), "control update (private)").c_str());
+    }
+    caliper_core_frame(g_core);
+}
 
 static void print_stats(double t) {
     // Per-view counters first: the overall status call below resets the window.
@@ -589,8 +601,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 - (void)tick:(NSTimer*)t {
     if (!g_core) return;
     @autoreleasepool {
-        caliper_core_live_poll(g_core);
-        caliper_core_frame(g_core);
+        viewer_frame();
         [self updateTitle];
         dump_views();
     }
@@ -692,8 +703,10 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 // ---------------------------------------------------------------------------
 // headless mode
 // ---------------------------------------------------------------------------
-static volatile sig_atomic_t g_stop = 0;
-static void on_stop(int) { g_stop = 1; }
+static std::atomic<bool> g_stop{false};
+static_assert(decltype(g_stop)::is_always_lock_free);
+static void on_stop(int) { g_stop.store(true, std::memory_order_relaxed); }
+static bool stop_requested() { return g_stop.load(std::memory_order_relaxed); }
 
 static int run_headless() {
     signal(SIGTERM, on_stop);
@@ -719,10 +732,9 @@ static int run_headless() {
                      !g_opt.url.empty() ? url_display(g_opt.url).c_str() : g_opt.session.c_str());
         const double t0 = CACurrentMediaTime();
         double last_stats = t0;
-        while (!g_stop) {
+        while (!stop_requested()) {
             @autoreleasepool {
-                caliper_core_live_poll(g_core);
-                caliper_core_frame(g_core);
+                viewer_frame();
                 dump_views();
             }
             const double now = CACurrentMediaTime();

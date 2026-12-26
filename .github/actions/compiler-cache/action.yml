@@ -19,7 +19,9 @@ runs:
     - uses: mozilla-actions/sccache-action@v0.0.11
       with:
         version: v0.19.0
-    # Keep the preprocessed source in the object key, as with the remote backend.
+    # Direct mode compares the headers that an earlier compile read and skips the preprocessor. A header
+    # that a later commit adds, first on the include path or behind __has_include, then returns the old
+    # object. The merge queue decides on these builds, so the preprocessed source stays in each key.
     # At its limit, sccache removes the object with the oldest use, and the same build can need that object
     # later. Thus the limit must hold the restored objects and a full set of new ones. The macos-debug job needs
     # the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB,
