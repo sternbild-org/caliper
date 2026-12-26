@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "navigation"))
 
 import code_lookup as lookup
 
@@ -67,7 +67,7 @@ class CodeLookupTest(unittest.TestCase):
         (self.root / "other/.cache/clangd/index").mkdir(parents=True)
         (self.root / "other/compile_commands.json").write_text("[]")
         self.assertEqual(lookup.build_folder(self.root), self.root / "other")
-        with self.assertRaisesRegex(ValueError, "tools/code_lookup.py index"), lookup.session(self.root, "cpp", None):
+        with self.assertRaisesRegex(ValueError, "tools/navigation/code_lookup.py index"), lookup.session(self.root, "cpp", None):
             self.fail("An empty index cannot supply references")
 
     def test_typescript_opens_a_source_of_each_project(self):

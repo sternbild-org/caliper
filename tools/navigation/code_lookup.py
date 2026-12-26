@@ -226,7 +226,7 @@ def session(root, language, source, threads=None, *, diagnose=False):
             raise ValueError(f"{source.relative_to(root)} is not in {database.relative_to(root)}. "
                              "This configuration does not compile it.")
         if wait_for_index and threads is None and not any((build / ".cache/clangd/index").glob("*.idx")):
-            raise ValueError("Run python3 tools/code_lookup.py index to create the missing clangd index for this checkout.")
+            raise ValueError("Run python3 tools/navigation/code_lookup.py index to create the missing clangd index for this checkout.")
         command = ["clangd", "--background-index=false" if diagnose else "--background-index",
                    "--background-index-priority=low", "--log=error",
                    f"-j={threads or LOOKUP_THREADS}", f"--compile-commands-dir={build}",

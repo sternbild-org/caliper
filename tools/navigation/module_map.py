@@ -16,9 +16,12 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import check_doc_references as docs
-import check_layout as layout
 from code_lookup import build_folder, checkout
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.boundaries import check_layout as layout
+from tools.docs import check_doc_references as docs
 
 # Each npm workspace of the root package.json runs the tests that it holds.
 WORKSPACES = {Path("sdk/js"), Path("web")}
