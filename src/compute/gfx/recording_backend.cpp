@@ -84,9 +84,11 @@ void RecordingBackend::on_destroy(uint64_t handle) {
     ops_.push_back({OpKind::Destroy, kind, slot, 0, 0, Route::InPlace});
 }
 
-void RecordingBackend::on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool) {
+bool RecordingBackend::on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                                       Serial, std::string*) {
     std::memcpy(bytes(slot) + offset, data, size_t(size));
     ops_.push_back({OpKind::WriteBuffer, HandleKind::Buffer, slot, size, 0, Route::InPlace});
+    return true;
 }
 
 bool RecordingBackend::on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool, std::string*) {

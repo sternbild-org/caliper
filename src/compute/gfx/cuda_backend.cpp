@@ -75,12 +75,11 @@ protected:
         if (handle_kind(handle) == HandleKind::Pipeline) pipelines_[slot] = {};
     }
 
-    bool on_prepare_buffer_write(Serial, std::string*) override {
+    bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                         Serial, std::string*) override {
         finish();
-        return true;
-    }
-    void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool) override {
         std::memcpy(static_cast<uint8_t*>(on_mapped(slot)) + offset, data, size_t(size));
+        return true;
     }
     void* on_mapped(uint32_t slot) override {
         const auto& allocation = buffers_[slot].allocation;
