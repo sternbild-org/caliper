@@ -232,6 +232,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_theme_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_canvas_path.cpp
     ../src/runtime/interface_engine/tests/test_ui_draw_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plot_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_pick_value.cpp
     ../src/runtime/interface_engine/tests/test_ui_number_format.cpp
     ../src/runtime/interface_engine/tests/test_ui_image_raster.cpp

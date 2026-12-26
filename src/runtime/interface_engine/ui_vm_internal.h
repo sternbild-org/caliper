@@ -198,6 +198,12 @@ struct UiVm::Impl {
     UiDiagnostic classify_runtime_error(int rc, lua_State* err_state);
 };
 
+void register_mark_surface_px(
+    UiVm::Impl* self,
+    const UiMarkKey& key,
+    std::string_view key_space,
+    float px,
+    float py);
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs);
 void push_json_value(lua_State* L, const nlohmann::json& v, int depth = 0, bool freeze = false);
 void push_pick_key(lua_State* state, const UiPickKey& k);

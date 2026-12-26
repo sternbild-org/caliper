@@ -1855,6 +1855,27 @@ void push_json_value(lua_State* L, const nlohmann::json& v, int depth, bool free
     lua_pushnil(L);
 }
 
+void register_mark_surface_px(
+    UiVm::Impl* self,
+    const UiMarkKey& key,
+    std::string_view key_space,
+    float px,
+    float py) {
+    if (!self || !self->draw.active())
+        return;
+    if (!std::isfinite(px) || !std::isfinite(py))
+        return;
+    const std::string scope_key = self->draw.scope_key();
+    if (scope_key.empty())
+        return;
+    UiRegisteredMark mark;
+    mark.key = key;
+    mark.px = px;
+    mark.py = py;
+    mark.key_space = self->resolve_key_space(key_space, "default");
+    self->gestures.add_mark(scope_key, std::move(mark));
+}
+
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs) {
     lua_newtable(L);
     for (const luaL_Reg* f = funcs; f->name && f->func; ++f) {
