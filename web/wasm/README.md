@@ -265,7 +265,7 @@ WebGPU copies the complete depth texture before it extracts a pick window.
 
 ## In CI
 
-The Caliper JS workflow (`.github/workflows/web.yml`) runs for native merge groups and for pull requests that change module or package inputs. A push to `main` with those changes repeats the tests only if the commit lacks a passed merge group.
+The Caliper JS workflow (`.github/workflows/web.yml`) starts on each pull request and each merge group, and on a push to `main` that changes a source of the module or the web package. On a pull request and a merge group, its scope job skips the build for a change of only docs and the site. A push to `main` with those changes repeats the tests only if the commit lacks a passed merge group.
 
 The `views` job installs the pinned Emscripten version from the corresponding emsdk tag on macOS. It caches the emsdk folder, which includes the downloaded `emdawnwebgpu` port in `upstream/emscripten/cache`. It builds the module with `tools/package/build_wasm.py` and runs the checks above and the web package tests. It also compares the TypeScript bundle in the repository with a new build.
 
