@@ -9,8 +9,17 @@ import os
 import subprocess
 from collections import defaultdict
 
-# CI, Workflow Selection and Merging. Build owns macos/windows/linux and Sanitizers owns asan/tsan.
-REQUIRED = {"build", "sanitizers", "identity", "boundaries", "layout"}
+# The nine checks that the merge queue requires, by workflow (CI, Workflow Selection and Merging).
+REQUIRED = {
+    ".github/workflows/build.yml": ("macos", "windows", "linux"),
+    ".github/workflows/sanitizers.yml": ("asan", "tsan"),
+    ".github/workflows/identity.yml": ("identity",),
+    ".github/workflows/boundaries.yml": ("boundaries",),
+    ".github/workflows/layout.yml": ("layout",),
+    ".github/workflows/web.yml": ("views",),
+}
+# A change of only docs and the site skips these three jobs and the Mac builds.
+SCOPED = ("windows", "linux", "views")
 # The GitHub CLI can fail to run or return incomplete or invalid data.
 REQUEST_ERRORS = (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError)
 
@@ -23,41 +32,40 @@ def records(endpoint, field):
     return [row for page in json.loads(pages) for row in page[field]]
 
 
-def passed_group(runs, sha):
-    """Select a group by its required workflows. Browser views needs a separate job check."""
+def merge_groups(runs, sha):
+    """Split the runs of a commit by merge group. Results of different groups never combine."""
     groups = defaultdict(list)
     for run in runs:
         # GitHub Actions REST, List workflow runs. A pull request can name the same commit.
         if run["event"] == "merge_group" and run["head_sha"] == sha:
+            # GitHub merge_group uses one temporary branch for each group.
             groups[run["head_branch"]].append(run)
-
-    required = {f".github/workflows/{name}.yml" for name in REQUIRED}
-    for group in groups.values():
-        # GitHub merge_group uses a temporary branch. Never combine results from different groups.
-        passed = {run["path"] for run in group
-                  if run["status"] == "completed" and run["conclusion"] == "success"}
-        if required <= passed:
-            return group
-    return []
+    return groups.values()
 
 
-def views_passed(run):
-    # The wheel can fail or still run after views passes. Read the jobs of the latest attempt.
-    jobs = records(f'runs/{run["id"]}/jobs', "jobs")
-    results = {job["name"]: job["conclusion"] for job in jobs}
-    # Actions prefixes a reusable workflow job with the name of its caller.
-    scope = results.get("web-scope / scope", results.get("web-scope"))
-    return scope == "success" and results.get("views") in ("success", "skipped")
+def required_passed(group):
+    """Read the jobs and not the result of a run. Optional jobs such as reach and wheel can fail or still run."""
+    results = defaultdict(set)
+    for run in group:
+        if run["path"] in REQUIRED:
+            # GitHub Actions REST, List jobs for a workflow run. The default is the latest attempt of each job.
+            for job in records(f'runs/{run["id"]}/jobs', "jobs"):
+                # A set keeps each result. A second run of a workflow cannot hide the failure of the first.
+                results[run["path"], job["name"]].add(job["conclusion"])
+    # The macos check accepts a skipped Mac build only after an explicit docs-only result of the scope job.
+    # Thus a skipped job counts only if the Mac build of the same group skipped too.
+    scoped = results[".github/workflows/build.yml", "macos-release"]
+    if scoped not in ({"success"}, {"skipped"}):
+        return False
+    return all(results[workflow, name] == (scoped if name in SCOPED else {"success"})
+               for workflow, names in REQUIRED.items() for name in names)
 
 
 def lookup(sha):
     try:
         # GitHub Actions REST, List workflow runs for a repository. Filter by event and full commit ID.
         runs = records(f"runs?event=merge_group&head_sha={sha}", "workflow_runs")
-        group = passed_group(runs, sha)
-        if any(views_passed(run) for run in group if run["path"] == ".github/workflows/web.yml"):
-            return group
-        return []
+        return next((group for group in merge_groups(runs, sha) if required_passed(group)), [])
     except REQUEST_ERRORS:
         # Without evidence of a passed group, the push must run every selected job.
         print("::warning::Could not verify the merge group. Run all checks for this push.")
@@ -73,7 +81,7 @@ def archives(group):
     """List only handoffs from this group, once per immutable cache key."""
     by_key = {}
     for run in group:
-        # Optional jobs such as wheel can finish after the required checks. gh run watch waits for completion.
+        # Optional jobs such as reach and wheel can end after the required checks. gh run watch waits for the end.
         if run["status"] != "completed":
             subprocess.run(["gh", "run", "watch", str(run["id"])], check=True, stdout=subprocess.DEVNULL)
         for artifact in records(f'runs/{run["id"]}/artifacts', "artifacts"):

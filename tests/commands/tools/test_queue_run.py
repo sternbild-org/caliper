@@ -1,4 +1,4 @@
-"""Only the required results of one merge group can replace a push run."""
+"""Only the nine required checks of one merge group can replace a push run."""
 import subprocess
 import tempfile
 import unittest
@@ -8,96 +8,137 @@ from unittest.mock import patch
 
 from tools.ci import queue_run
 
-
-def group():
-    return [
-        dict(event="merge_group", head_sha="landed", head_branch="queue", path=f".github/workflows/{name}.yml",
-             id=run_id, status="completed", conclusion="success")
-        for run_id, name in enumerate(("build", "sanitizers", "identity", "boundaries", "layout", "web", "unused"))
-    ]
+ROOT = Path(__file__).resolve().parents[3]
+BUILD, WEB, UNUSED = (f".github/workflows/{name}.yml" for name in ("build", "web", "unused"))
 
 
 class QueueRunTest(unittest.TestCase):
-    def test_passed_group_returns_its_runs(self):
-        runs = group()
-        self.assertEqual(queue_run.passed_group(runs, "landed"), runs)
+    def setUp(self):
+        """A merge group of a native change whose jobs all passed."""
+        self.runs = [dict(event="merge_group", head_sha="landed", head_branch="queue", path=path, id=path,
+                          status="completed", conclusion="success") for path in (*queue_run.REQUIRED, UNUSED)]
+        self.jobs = {path: dict.fromkeys(names, "success") for path, names in queue_run.REQUIRED.items()}
+        self.jobs[BUILD].update({"macos-release": "success", "reach": "success"})
+        self.jobs[WEB]["wheel"] = "success"
+        self.artifacts = []
+        api = patch("tools.ci.queue_run.records", side_effect=self.records)
+        self.api = api.start()
+        self.addCleanup(api.stop)
+        output = patch("sys.stdout", new_callable=StringIO)
+        self.log = output.start()
+        self.addCleanup(output.stop)
 
-    def test_no_group_needs_the_full_run(self):
-        self.assertFalse(queue_run.passed_group([], "landed"))
+    def records(self, endpoint, field):
+        if field == "jobs":
+            path = endpoint.removeprefix("runs/").removesuffix("/jobs")
+            return [dict(name=name, conclusion=result) for name, result in self.jobs[path].items()]
+        return {"workflow_runs": self.runs, "artifacts": self.artifacts}[field]
 
-    def test_required_failure_needs_the_full_run(self):
-        for run in group():
-            if run["path"] in (".github/workflows/web.yml", ".github/workflows/unused.yml"):
-                continue
-            with self.subTest(workflow=run["path"]):
-                runs = group()
-                runs[run["id"]]["conclusion"] = "failure"
-                self.assertFalse(queue_run.passed_group(runs, "landed"))
+    def passed(self):
+        return bool(queue_run.lookup("landed"))
 
-    def test_incomplete_group_needs_the_full_run(self):
-        runs = group()
-        runs[1].update(status="in_progress", conclusion=None)
-        self.assertFalse(queue_run.passed_group(runs, "landed"))
+    def main(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "output"
+            with patch.dict("os.environ", GITHUB_SHA="landed", GITHUB_OUTPUT=str(output), PUBLISH_CACHES="true"):
+                queue_run.main()
+            return output.read_text().splitlines()
+
+    def test_passed_group_returns_all_its_runs(self):
+        self.assertEqual(queue_run.lookup("landed"), self.runs)
+
+    def test_each_required_check_must_pass(self):
+        for path, names in queue_run.REQUIRED.items():
+            for name in names:
+                # None is the conclusion of a job that waits or runs. A native change cannot skip a check.
+                for result in ("failure", "cancelled", "timed_out", "skipped", None):
+                    with self.subTest(check=name, result=result), patch.dict(self.jobs[path], {name: result}):
+                        self.assertFalse(self.passed())
+                with self.subTest(check=name, result="absent"), patch.dict(self.jobs[path]):
+                    del self.jobs[path][name]
+                    self.assertFalse(self.passed())
+
+    def test_each_required_workflow_must_run(self):
+        for path in queue_run.REQUIRED:
+            with self.subTest(workflow=path):
+                runs = [run for run in self.runs if run["path"] != path]
+                with patch.object(self, "runs", runs):
+                    self.assertFalse(self.passed())
+
+    def test_docs_change_skips_the_native_checks(self):
+        self.jobs[BUILD].update(dict.fromkeys(("macos-release", "windows", "linux", "reach"), "skipped"))
+        self.jobs[WEB].update(views="skipped", wheel="skipped")
+        self.assertTrue(self.passed())
+
+    def test_optional_job_does_not_repeat_the_required_checks(self):
+        for path, name in ((BUILD, "reach"), (WEB, "wheel")):
+            run = next(run for run in self.runs if run["path"] == path)
+            for status, result in (("completed", "failure"), ("in_progress", None)):
+                with self.subTest(job=name, result=result), patch.dict(self.jobs[path], {name: result}), \
+                        patch.dict(run, status=status, conclusion=result):
+                    self.assertTrue(self.passed())
 
     def test_only_one_group_on_the_landed_commit_counts(self):
         for other in (dict(head_sha="parent"), dict(head_branch="other"), dict(event="pull_request"),
                       dict(event="push"), dict(event="workflow_dispatch")):
-            with self.subTest(other=other):
-                runs = group()
-                runs[0].update(other)
-                self.assertFalse(queue_run.passed_group(runs, "landed"))
+            with self.subTest(other=other), patch.dict(self.runs[0], other):
+                self.assertFalse(self.passed())
 
-    def test_optional_failure_does_not_repeat_required_checks(self):
-        for workflow in ("web", "unused"):
-            with self.subTest(workflow=workflow):
-                runs = group()
-                failed = next(run for run in runs if run["path"].endswith(f"/{workflow}.yml"))
-                failed.update(conclusion="failure")
-                self.assertEqual(queue_run.passed_group(runs, "landed"), runs)
+    def test_second_run_cannot_hide_a_failure(self):
+        self.jobs["second"] = dict(self.jobs[BUILD], windows="failure")
+        self.runs.append(dict(self.runs[0], id="second"))
+        self.assertFalse(self.passed())
 
-    def test_pull_request_artifacts_cannot_enter_the_group(self):
-        runs = group()
-        other = [dict(run, event="pull_request") for run in runs]
-        self.assertEqual(queue_run.passed_group(other + runs, "landed"), runs)
+    def test_pull_request_runs_cannot_enter_the_group(self):
+        queue = list(self.runs)
+        self.runs[:0] = [dict(run, event="pull_request") for run in queue]
+        self.assertEqual(queue_run.lookup("landed"), queue)
 
-    @patch("tools.ci.queue_run.subprocess.check_output", return_value='[{"workflow_runs":[1]},{"workflow_runs":[2]}]')
-    def test_lookup_reads_every_page_for_the_hash(self, api):
-        self.assertEqual(queue_run.records("runs?event=merge_group&head_sha=landed", "workflow_runs"), [1, 2])
-        self.assertIn("--paginate", api.call_args.args[0])
+    def test_failed_request_selects_the_original_jobs(self):
+        failure = subprocess.CalledProcessError(1, ["gh", "api"])
+        for unavailable in ("workflow_runs", "jobs"):
+            def records(endpoint, field, unavailable=unavailable):
+                if field == unavailable:
+                    raise failure
+                return self.records(endpoint, field)
 
-    @patch("tools.ci.queue_run.records", side_effect=OSError)
-    def test_unavailable_run_history_needs_the_full_run(self, _records):
-        self.assertFalse(queue_run.lookup("landed"))
+            with self.subTest(unavailable=unavailable):
+                self.api.side_effect = records
+                self.assertEqual(self.main(), ["passed=false"])
+                self.assertIn("::warning::", self.log.getvalue())
 
-    @patch("tools.ci.queue_run.records")
-    def test_latest_artifact_per_key_uses_the_producer_platform(self, records):
+    def test_required_checks_exist_in_their_workflows(self):
+        for path, names in queue_run.REQUIRED.items():
+            jobs = (ROOT / path).read_text(encoding="utf-8").partition("\njobs:\n")[2].splitlines()
+            for name in (*names, "macos-release") if path == BUILD else names:
+                with self.subTest(workflow=path, job=name):
+                    self.assertIn(f"  {name}:", jobs)
+
+    def test_latest_artifact_per_key_uses_the_producer_platform(self):
         # GitHub retains artifacts of previous attempts and other steps of the same run.
-        records.return_value = [
+        self.artifacts = [
             dict(name="queue-cache-Linux-ARM64_2_linux-_linux-build", id=12),
             dict(name="queue-cache-Linux-ARM64_1_linux-_linux-build", id=11),
             dict(name="queue-cache-macOS-ARM64_1_macos-release-_macos-build", id=13),
             dict(name="inventory-macos-release", id=14),
         ]
-        selected = queue_run.archives([group()[0]])
+        selected = queue_run.archives(self.runs[:1])
         self.assertEqual([(row["runner"], row["artifact"]) for row in selected],
                          [("ubuntu-24.04-arm", 12), ("macos-15", 13)])
 
-    @patch("tools.ci.queue_run.records")
     @patch("tools.ci.queue_run.subprocess.run")
-    def test_failed_cache_watch_keeps_the_passed_group(self, watch, records):
-        runs = group()
-        web = next(run for run in runs if run["path"] == ".github/workflows/web.yml")
+    def test_failed_cache_watch_keeps_the_passed_group(self, watch):
+        web = next(run for run in self.runs if run["path"] == WEB)
         web.update(status="in_progress", conclusion=None)
-        jobs = [dict(name=name, conclusion="success") for name in ("web-scope / scope", "views")]
-        responses = {"workflow_runs": runs, "jobs": jobs, "artifacts": []}
-        records.side_effect = lambda endpoint, field: responses[field]
-        command = ["gh", "run", "watch", str(web["id"])]
+        command = ["gh", "run", "watch", WEB]
         watch.side_effect = subprocess.CalledProcessError(1, command)
+        self.assertEqual(self.main(), ["passed=true", "archives=[]"])
+        watch.assert_called_once_with(command, check=True, stdout=subprocess.DEVNULL)
+        self.assertIn("::warning::", self.log.getvalue())
 
-        with tempfile.TemporaryDirectory() as temp, patch("sys.stdout", new_callable=StringIO) as log:
-            output = Path(temp) / "output"
-            with patch.dict("os.environ", GITHUB_SHA="landed", GITHUB_OUTPUT=str(output), PUBLISH_CACHES="true"):
-                self.assertIsNone(queue_run.main())
-            watch.assert_called_once_with(command, check=True, stdout=subprocess.DEVNULL)
-            self.assertIn("::warning::", log.getvalue())
-            self.assertEqual(output.read_text().splitlines(), ["passed=true", "archives=[]"])
+
+class RecordsTest(unittest.TestCase):
+    @patch("tools.ci.queue_run.subprocess.check_output", return_value='[{"workflow_runs":[1]},{"workflow_runs":[2]}]')
+    def test_lookup_reads_every_page(self, api):
+        self.assertEqual(queue_run.records("runs?event=merge_group&head_sha=landed", "workflow_runs"), [1, 2])
+        self.assertIn("--paginate", api.call_args.args[0])

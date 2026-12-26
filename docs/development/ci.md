@@ -331,11 +331,11 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 ## Cache Transfer
 
-On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads GitHub Actions runs for the full commit ID and the `merge_group` event. One group must have successful results for Build, Sanitizers, Identity, Boundaries and Layout. These workflows supply eight of the nine required checks.
+On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads the GitHub Actions runs with the event `merge_group` and the full commit ID of the push. Then it reads the jobs of these runs. One group must have a successful result for each of the nine [required checks](#workflow-selection-and-merging).
 
-The ninth check is the `views` job in the Caliper JS workflow. The tool checks the jobs of the same run because the wheel can fail after `views` passes. The `web-scope` job must succeed. Then `views` must pass or skip the build because the change affects only docs and the site. A failure in the wheel job or in Unused Code does not invalidate the required results.
+A change of only docs and the site skips `windows`, `linux` and `views`. The tool accepts these skipped checks only if the `macos-release` job of the same group skipped too. The `macos` check accepts that skip only after an explicit result of the scope job. An optional job does not change the decision. For example, `reach` starts after the required checks of Build and can end after the merge. The `wheel` job and Unused Code can also fail or end later.
 
-If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the run history. A pull request, a manual run and an earlier commit cannot supply a queue result.
+If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the runs or their jobs. A pull request, a manual run and an earlier commit cannot supply a queue result.
 
 On a cache miss, the queue job packs the cache files in tar format before upload. Tar preserves executable permissions, links and hidden files. The artifact lasts one day because only the push after the merge needs it. A source archive still requires a change to the set of downloads.
 
