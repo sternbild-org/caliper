@@ -333,8 +333,8 @@ This input is the native module of Caliper Py. The tests of its components are P
 | Snapshot Slots | `snapshot_slots`, test `test_snapshot_slots.py` (done) | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
 | Snapshot Apply | `snapshot_apply`, test `test_snapshot_apply.py` (done) | Last value range of each panel and two fault counts | Any, guarded | Owner First |
 | Render Owner | `render_owner`, source file `render_owner_mac.mm`, test `test_render_owner.py` (done) | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
-| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, test `test_window_real.py` | Window, its size, its scale and the loop flag | Main | Owner First |
-| Native Core | `_native.mm`, tests `test_kinds_offscreen.py` and `test_show_cpu.py` | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
+| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, tests `test_embedded_window.py` and `test_window_real.py` (done) | Window, its size, its scale and the loop flag | Main | Owner First |
+| Native Core | `_native.mm`, tests `test_native_core.py`, `test_kinds_offscreen.py` and `test_show_cpu.py` (done) | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
 
 **`sdk/python/caliper/_scene.py`**
 
