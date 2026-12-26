@@ -58,6 +58,7 @@
 #include "shared_buffer.h"
 #include "window_probes.h"
 #include "snapshot_slots.h"
+#include "protocol/base/thread_safety.h"
 #include "protocol/env_gen.h"
 
 #include <pthread.h>
@@ -160,6 +161,180 @@ struct Samples {
 
 constexpr int kMaxStats = 8;
 
+// The core's last_error verbatim (it prefixes "<fn>('<name>'): "); a
+// generic message only when the core left it empty.
+std::string core_error(CaliperCore* core, const char* fn, const std::string& name) {
+    std::string e = caliper_core_last_error(core);
+    return e.empty() ? std::string(fn) + "('" + name + "') failed" : e;
+}
+
+// The frame thread applies complete snapshots. Readers and panel removal
+// share the lock with slot retirement and the rest of the frame statistics.
+class SnapshotApply {
+public:
+    SnapshotApply(std::mutex& mutex, bool heatmap_live_apply)
+        : mu_(mutex), heatmap_live_apply_(heatmap_live_apply) {}
+
+    bool heatmap_live_apply() const { return heatmap_live_apply_; }
+
+    bool apply(CaliperCore* core, const LiveSnap& s, SnapshotSlots& slots, std::string& err) {
+        // Pause accepts the snapshot but keeps the old display. Check earlier
+        // reads before the new apply can add a GPU read of its own.
+        const bool live = via_live_apply(s.kind);
+        const bool adopted = !(live && caliper_core_live_paused(core));
+        const bool retired = caliper_core_live_view_read_done(core, s.name.c_str()) == 1;
+        const bool ok = apply_live(core, s, err);
+        slots.after_apply(s, ok, adopted, retired, live);
+        return ok;
+    }
+
+    uint64_t unreadable_locked() const CALIPER_REQUIRES(mu_) { return stats_unreadable_; }
+    uint64_t nonfinite_locked() const CALIPER_REQUIRES(mu_) { return nonfinite_range_; }
+
+    void reset_counts_locked() CALIPER_REQUIRES(mu_) {
+        stats_unreadable_ = nonfinite_range_ = 0;
+    }
+
+    void forget_locked(const std::string& name) CALIPER_REQUIRES(mu_) {
+        last_range_.erase(name);
+    }
+
+    void clear_locked() CALIPER_REQUIRES(mu_) {
+        last_range_.clear();
+    }
+
+private:
+    bool via_live_apply(int32_t kind) const {
+        return heatmap_live_apply_ ||
+               (kind != CALIPER_LIVE_KIND_HEATMAP && kind != CALIPER_LIVE_KIND_IMAGE);
+    }
+
+    // Resolve the AUTO ends from the producer's stats (CPU side of the stats
+    // buffer): a non-finite range (NaN/inf in the tensor) keeps the view's last
+    // finite range, a constant one is widened. Writes the floats the core sees.
+    void resolve_stats(const LiveSnap& s, float* st, int* count, float* lo, float* hi) {
+        *count = 0;
+        *lo = s.vmin;
+        *hi = s.vmax;
+        if (s.stats && s.stats_count > 0) {
+            const float* p = static_cast<const float*>(s.stats->host_pointer);
+            if (p) {
+                *count = std::min(s.stats_count, kMaxStats);
+                std::memcpy(st, p, sizeof(float) * (size_t)*count);
+            }
+        }
+        const uint32_t autos = s.flags & (CALIPER_LIVE_APPLY_AUTO_VMIN | CALIPER_LIVE_APPLY_AUTO_VMAX);
+        if (!autos) return;
+        if (*count < 2) {
+            std::lock_guard<std::mutex> lk(mu_);
+            ++stats_unreadable_;
+        } else {
+            if (s.flags & CALIPER_LIVE_APPLY_AUTO_VMIN) *lo = st[0];
+            if (s.flags & CALIPER_LIVE_APPLY_AUTO_VMAX) *hi = st[1];
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!std::isfinite(*lo) || !std::isfinite(*hi) || *count < 2) {
+            auto it = last_range_.find(s.name);
+            if (it != last_range_.end()) { *lo = it->second.first; *hi = it->second.second; }
+            else {
+                *lo = std::isfinite(s.vmin) ? s.vmin : 0.0f;
+                *hi = std::isfinite(s.vmax) ? s.vmax : 1.0f;
+            }
+            ++nonfinite_range_;
+        }
+        if (*lo == *hi) { *lo -= 0.5f; *hi += 0.5f; }
+        if (*lo > *hi) std::swap(*lo, *hi);
+        last_range_[s.name] = {*lo, *hi};
+        if (*count < 2) *count = 2;
+        st[0] = *lo;
+        st[1] = *hi;
+    }
+
+    bool apply_live(CaliperCore* core, const LiveSnap& s, std::string& err) {
+        float st[kMaxStats] = {0};
+        int count = 0;
+        float lo = s.vmin, hi = s.vmax;
+        resolve_stats(s, st, &count, &lo, &hi);
+
+        CaliperTensor t{};
+        t.struct_size = sizeof t;
+        t.data = s.payload->data;
+        t.dtype = s.dtype;
+        t.ndim = s.ndim;
+        int64_t stride = 1;
+        for (int i = s.ndim - 1; i >= 0; --i) {
+            t.shape[i] = s.shape[i];
+            t.strides[i] = stride;
+            stride *= s.shape[i];
+        }
+        t.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
+        t.device_index = 0;
+        t.stream = nullptr;
+
+        if (!via_live_apply(s.kind)) {
+            // embed v1.2 route; WAIT_GPU: the read has retired when this returns.
+            // (CALIPER_LIVE_APPLY_WAIT_GPU is not a v1.2 flag: mapped below.)
+            CaliperViewDesc d{};
+            d.struct_size = sizeof d;
+            d.name = s.name.c_str();
+            d.tensor = &t;
+            d.byte_offset = 0;
+            d.colormap = s.colormap;
+            d.vmin = lo;
+            d.vmax = hi;
+            d.flags = (s.flags & CALIPER_LIVE_APPLY_RAW ? CALIPER_VIEW_FLAG_RAW : 0u) |
+                      CALIPER_VIEW_FLAG_WAIT_GPU;
+            if (!caliper_core_view_tensor(core, &d)) {
+                err = core_error(core, "view_tensor", s.name);
+                return false;
+            }
+            return true;
+        }
+
+        CaliperTensor a{};
+        if (s.aux) {
+            a.struct_size = sizeof a;
+            a.data = s.aux->data;
+            a.dtype = CALIPER_DT_F32;
+            a.ndim = 1;
+            a.shape[0] = s.aux_n;
+            a.strides[0] = 1;
+            a.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
+        }
+        CaliperLiveSnapshot snap{};
+        snap.struct_size = sizeof snap;
+        snap.name = s.name.c_str();
+        snap.kind = s.kind;
+        snap.data = &t;
+        snap.data_offset = 0;
+        snap.aux = s.aux ? &a : nullptr;
+        snap.aux_offset = 0;
+        snap.stats = count > 0 ? st : nullptr;
+        snap.stats_count = count;
+        snap.colormap = s.colormap;
+        snap.vmin = lo;
+        snap.vmax = hi;
+        snap.flags = s.flags & (CALIPER_LIVE_APPLY_RAW | CALIPER_LIVE_APPLY_AUTO_VMIN |
+                                CALIPER_LIVE_APPLY_AUTO_VMAX | CALIPER_LIVE_APPLY_WAIT_GPU);
+        snap.series_total = s.series_total;
+        snap.points_dims = s.points_dims;
+        snap.label_count = s.label_count;
+        snap.seq = s.seq;
+        snap.stamp_ns = s.stamp_ns;
+        if (!caliper_core_live_apply(core, &snap)) {
+            err = core_error(core, "live_apply", s.name);
+            return false;
+        }
+        return true;
+    }
+
+    std::mutex& mu_;
+    const bool heatmap_live_apply_;
+    std::map<std::string, std::pair<float, float>> last_range_ CALIPER_GUARDED_BY(mu_);
+    uint64_t stats_unreadable_ CALIPER_GUARDED_BY(mu_) = 0;
+    uint64_t nonfinite_range_ CALIPER_GUARDED_BY(mu_) = 0;
+};
+
 // ---------------------------------------------------------------------------
 // Core
 // ---------------------------------------------------------------------------
@@ -167,8 +342,6 @@ class Core {
 public:
     explicit Core(std::optional<std::string> data_dir)
         : log_(std::getenv(caliper_env::kPyLog)) {
-        const char* la = std::getenv(caliper_env::kPyLiveApply);
-        heatmap_live_apply_ = la && *la ? std::strcmp(la, "0") != 0 : kHeatmapImageViaLiveApply;
         if (data_dir) data_dir_ = *data_dir;
         CaliperCoreDesc d{};
         d.struct_size = sizeof d;
@@ -407,7 +580,7 @@ public:
                 @autoreleasepool {
                     r = caliper_core_view_tensor(core_, &d);
                 }
-                if (!r) err = core_error("view_tensor", name);
+                if (!r) err = core_error(core_, "view_tensor", name);
                 return r;
             });
         } catch (...) {
@@ -428,7 +601,7 @@ public:
         const int ok = on_render_thread([&] {
             const int r = caliper_core_view_info(core_, name.c_str(), &info);
             if (r) path = info.path ? info.path : "";   // valid until the next core call
-            else err = core_error("view_info", name);
+            else err = core_error(core_, "view_info", name);
             if (r) caliper_core_view_copies(core_, name.c_str(), &copies);
             return r;
         });
@@ -453,7 +626,7 @@ public:
         std::string err;
         const int ok = on_render_thread([&] {
             const int r = caliper_core_view_remove(core_, name.c_str());
-            if (!r) err = core_error("view_remove", name);
+            if (!r) err = core_error(core_, "view_remove", name);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -472,7 +645,7 @@ public:
         std::string err;
         if (!on_render_thread([&] {
                 const int r = caliper_core_view_info(core_, name.c_str(), &info);
-                if (!r) err = core_error("view_readback", name);
+                if (!r) err = core_error(core_, "view_readback", name);
                 return r;
             }))
             throw std::runtime_error(err);
@@ -484,7 +657,7 @@ public:
             @autoreleasepool {
                 r = caliper_core_view_readback(core_, name.c_str(), dst, bytes);
             }
-            if (!r) err = core_error("view_readback", name);
+            if (!r) err = core_error(core_, "view_readback", name);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -518,9 +691,7 @@ public:
             bool ok;
             @autoreleasepool {
                 slots_.settle_sync(core_, name, log_);
-                const bool adopted = adopts(s), retired = earlier_reads_retired(s);
-                ok = apply_live(s, err);
-                slots_.after_apply(s, ok, adopted, retired, via_live_apply(s.kind));
+                ok = apply_.apply(core_, s, slots_, err);
                 slots_.settle_prev_claims(core_);
             }
             if (ok) {
@@ -546,7 +717,7 @@ public:
     void forget(const std::string& name) {
         std::lock_guard<std::mutex> lk(mu_);
         slots_.forget_locked(name);
-        last_range_.erase(name);
+        apply_.forget_locked(name);
     }
 
     nb::dict live_view_info(const std::string& name) {
@@ -559,7 +730,7 @@ public:
         const int ok = on_render_thread([&] {
             const int r = caliper_core_live_view_info(core_, name.c_str(), &info);
             if (r) path = info.path ? info.path : "";
-            else err = core_error("live_view_info", name);
+            else err = core_error(core_, "live_view_info", name);
             if (r) caliper_core_view_copies(core_, name.c_str(), &copies);
             return r;
         });
@@ -638,7 +809,7 @@ public:
         std::string err;
         if (!on_render_thread([&] {
                 const int r = caliper_core_live_view_values(core_, name.c_str(), nullptr, 0, &count);
-                if (!r) err = core_error("live_view_values", name);
+                if (!r) err = core_error(core_, "live_view_values", name);
                 return r;
             }))
             throw std::runtime_error(err);
@@ -647,7 +818,7 @@ public:
         size_t got = 0;
         if (!on_render_thread([&] {
                 const int r = caliper_core_live_view_values(core_, name.c_str(), dst, count, &got);
-                if (!r) err = core_error("live_view_values", name);
+                if (!r) err = core_error(core_, "live_view_values", name);
                 return r;
             }))
             throw std::runtime_error(err);
@@ -666,7 +837,7 @@ public:
         std::string err;
         if (!on_render_thread([&] {
                 const int r = caliper_core_live_view_info(core_, name.c_str(), &info);
-                if (!r) err = core_error("live_view_readback", name);
+                if (!r) err = core_error(core_, "live_view_readback", name);
                 return r;
             }))
             throw std::runtime_error(err);
@@ -680,7 +851,7 @@ public:
             @autoreleasepool {
                 r = caliper_core_live_view_readback(core_, name.c_str(), dst, bytes);
             }
-            if (!r) err = core_error("live_view_readback", name);
+            if (!r) err = core_error(core_, "live_view_readback", name);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -704,7 +875,7 @@ public:
         return on_render_thread([&] { return caliper_core_live_paused(core_); }) != 0;
     }
 
-    bool heatmap_live_apply() const { return heatmap_live_apply_; }
+    bool heatmap_live_apply() const { return apply_.heatmap_live_apply(); }
 
     // --- render thread ----------------------------------------------------------
     void start_render_thread(double fps, bool heartbeat) {
@@ -735,20 +906,21 @@ public:
             d["drawn"] = counts.drawn;
             d["deferred_takes"] = counts.deferred_takes;
             d["errors"] = errors_;
-            d["stats_unreadable"] = stats_unreadable_;
-            d["nonfinite_range"] = nonfinite_range_;
+            d["stats_unreadable"] = apply_.unreadable_locked();
+            d["nonfinite_range"] = apply_.nonfinite_locked();
             d["queued"] = counts.queued;
             d["last_error"] = last_render_error_;
             d["max_frame_gap_ms"] = max_gap_ms_;
             d["events_applied"] = events_applied_;
-            d["heatmap_live_apply"] = heatmap_live_apply_;
+            d["heatmap_live_apply"] = apply_.heatmap_live_apply();
             lat = latency_ms_.v;
             tick = tick_ms_.v;
             gap = gap_ms_.v;
             if (reset) {
                 latency_ms_.v.clear(); tick_ms_.v.clear(); gap_ms_.v.clear();
                 max_gap_ms_ = 0; frames_ = 0;
-                errors_ = stats_unreadable_ = nonfinite_range_ = events_applied_ = 0;
+                errors_ = events_applied_ = 0;
+                apply_.reset_counts_locked();
                 slots_.reset_counts_locked();
             }
         }
@@ -792,7 +964,7 @@ public:
         {
             std::lock_guard<std::mutex> lk(mu_);
             slots_.clear_locked();
-            last_range_.clear();
+            apply_.clear_locked();
             input_q_.clear();
         }
         probes_.stop_watching();
@@ -821,15 +993,13 @@ public:
     float content_scale() const { return scale_; }
 
 private:
-    void check_live() const {
-        if (!core_) throw std::runtime_error("caliper core is closed");
+    static bool heatmap_route() {
+        const char* la = std::getenv(caliper_env::kPyLiveApply);
+        return  la && *la ? std::strcmp(la, "0") != 0 : kHeatmapImageViaLiveApply;
     }
 
-    // The core's last_error verbatim (it prefixes "<fn>('<name>'): "); a
-    // generic message only when the core left it empty.
-    std::string core_error(const char* fn, const std::string& name) const {
-        std::string e = caliper_core_last_error(core_);
-        return e.empty() ? std::string(fn) + "('" + name + "') failed" : e;
+    void check_live() const {
+        if (!core_) throw std::runtime_error("caliper core is closed");
     }
 
     // Python holds the GIL through startup and join. No caller can start a
@@ -892,143 +1062,6 @@ private:
         }
         ScopedUiContexts contexts(ui_contexts_);
         caliper_core_event(core_, &ev);
-    }
-
-    // --- applying a snapshot (frame thread) ---------------------------------------
-    bool via_live_apply(int32_t kind) const {
-        return heatmap_live_apply_ ||
-               (kind != CALIPER_LIVE_KIND_HEATMAP && kind != CALIPER_LIVE_KIND_IMAGE);
-    }
-
-    // Resolve the AUTO ends from the producer's stats (CPU side of the stats
-    // buffer): a non-finite range (NaN/inf in the tensor) keeps the view's last
-    // finite range, a constant one is widened. Writes the floats the core sees.
-    void resolve_stats(const LiveSnap& s, float* st, int* count, float* lo, float* hi) {
-        *count = 0;
-        *lo = s.vmin;
-        *hi = s.vmax;
-        if (s.stats && s.stats_count > 0) {
-            const float* p = static_cast<const float*>(s.stats->host_pointer);
-            if (p) {
-                *count = std::min(s.stats_count, kMaxStats);
-                std::memcpy(st, p, sizeof(float) * (size_t)*count);
-            }
-        }
-        const uint32_t autos = s.flags & (CALIPER_LIVE_APPLY_AUTO_VMIN | CALIPER_LIVE_APPLY_AUTO_VMAX);
-        if (!autos) return;
-        if (*count < 2) {
-            std::lock_guard<std::mutex> lk(mu_);
-            ++stats_unreadable_;
-        } else {
-            if (s.flags & CALIPER_LIVE_APPLY_AUTO_VMIN) *lo = st[0];
-            if (s.flags & CALIPER_LIVE_APPLY_AUTO_VMAX) *hi = st[1];
-        }
-        std::lock_guard<std::mutex> lk(mu_);
-        if (!std::isfinite(*lo) || !std::isfinite(*hi) || *count < 2) {
-            auto it = last_range_.find(s.name);
-            if (it != last_range_.end()) { *lo = it->second.first; *hi = it->second.second; }
-            else {
-                *lo = std::isfinite(s.vmin) ? s.vmin : 0.0f;
-                *hi = std::isfinite(s.vmax) ? s.vmax : 1.0f;
-            }
-            ++nonfinite_range_;
-        }
-        if (*lo == *hi) { *lo -= 0.5f; *hi += 0.5f; }
-        if (*lo > *hi) std::swap(*lo, *hi);
-        last_range_[s.name] = {*lo, *hi};
-        if (*count < 2) *count = 2;
-        st[0] = *lo;
-        st[1] = *hi;
-    }
-
-    bool apply_live(const LiveSnap& s, std::string& err) {
-        float st[kMaxStats] = {0};
-        int count = 0;
-        float lo = s.vmin, hi = s.vmax;
-        resolve_stats(s, st, &count, &lo, &hi);
-
-        CaliperTensor t{};
-        t.struct_size = sizeof t;
-        t.data = s.payload->data;
-        t.dtype = s.dtype;
-        t.ndim = s.ndim;
-        int64_t stride = 1;
-        for (int i = s.ndim - 1; i >= 0; --i) {
-            t.shape[i] = s.shape[i];
-            t.strides[i] = stride;
-            stride *= s.shape[i];
-        }
-        t.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
-        t.device_index = 0;
-        t.stream = nullptr;
-
-        if (!via_live_apply(s.kind)) {
-            // embed v1.2 route; WAIT_GPU: the read has retired when this returns.
-            // (CALIPER_LIVE_APPLY_WAIT_GPU is not a v1.2 flag: mapped below.)
-            CaliperViewDesc d{};
-            d.struct_size = sizeof d;
-            d.name = s.name.c_str();
-            d.tensor = &t;
-            d.byte_offset = 0;
-            d.colormap = s.colormap;
-            d.vmin = lo;
-            d.vmax = hi;
-            d.flags = (s.flags & CALIPER_LIVE_APPLY_RAW ? CALIPER_VIEW_FLAG_RAW : 0u) |
-                      CALIPER_VIEW_FLAG_WAIT_GPU;
-            if (!caliper_core_view_tensor(core_, &d)) {
-                err = core_error("view_tensor", s.name);
-                return false;
-            }
-            return true;
-        }
-
-        CaliperTensor a{};
-        if (s.aux) {
-            a.struct_size = sizeof a;
-            a.data = s.aux->data;
-            a.dtype = CALIPER_DT_F32;
-            a.ndim = 1;
-            a.shape[0] = s.aux_n;
-            a.strides[0] = 1;
-            a.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
-        }
-        CaliperLiveSnapshot snap{};
-        snap.struct_size = sizeof snap;
-        snap.name = s.name.c_str();
-        snap.kind = s.kind;
-        snap.data = &t;
-        snap.data_offset = 0;
-        snap.aux = s.aux ? &a : nullptr;
-        snap.aux_offset = 0;
-        snap.stats = count > 0 ? st : nullptr;
-        snap.stats_count = count;
-        snap.colormap = s.colormap;
-        snap.vmin = lo;
-        snap.vmax = hi;
-        snap.flags = s.flags & (CALIPER_LIVE_APPLY_RAW | CALIPER_LIVE_APPLY_AUTO_VMIN |
-                                CALIPER_LIVE_APPLY_AUTO_VMAX | CALIPER_LIVE_APPLY_WAIT_GPU);
-        snap.series_total = s.series_total;
-        snap.points_dims = s.points_dims;
-        snap.label_count = s.label_count;
-        snap.seq = s.seq;
-        snap.stamp_ns = s.stamp_ns;
-        if (!caliper_core_live_apply(core_, &snap)) {
-            err = core_error("live_apply", s.name);
-            return false;
-        }
-        return true;
-    }
-
-    // True when an apply of `s` now makes the view show it. A paused display accepts a snapshot of
-    // the typed route and drops it (caliper_core_live_apply), thus the view keeps what it shows.
-    // Frame thread, directly before apply_live().
-    bool adopts(const LiveSnap& s) const { return !(via_live_apply(s.kind) && caliper_core_live_paused(core_)); }
-
-    // True when the GPU reads of every earlier apply of this view retired. Frame thread, directly
-    // before apply_live(): the answer does not yet count the apply that follows. after_apply() uses
-    // it for heatmap and image views only.
-    bool earlier_reads_retired(const LiveSnap& s) const {
-        return caliper_core_live_view_read_done(core_, s.name.c_str()) == 1;
     }
 
     void record_error(const std::string& e) {
@@ -1107,9 +1140,7 @@ private:
                 std::vector<uint64_t> stamps;
                 for (auto& s : draw) {
                     std::string err;
-                    const bool adopted = adopts(s), retired = earlier_reads_retired(s);
-                    const bool ok = apply_live(s, err);
-                    slots_.after_apply(s, ok, adopted, retired, via_live_apply(s.kind));
+                    const bool ok = apply_.apply(core_, s, slots_, err);
                     if (ok) {
                         ++ok_count;
                         stamps.push_back(s.stamp_ns);
@@ -1232,7 +1263,6 @@ private:
     bool glfw_inited_ = false;
     bool attached_ = false;
     bool offscreen_ = false;
-    bool heatmap_live_apply_ = false;
     int width_ = 0, height_ = 0;
     float scale_ = 1.f;
     std::string data_dir_;
@@ -1250,15 +1280,15 @@ private:
     double fps_ = 60.0;
     bool heartbeat_ = false;
     SnapshotSlots slots_{mu_};
+    SnapshotApply apply_{mu_, heatmap_route()};
     std::vector<CaliperInputEvent> input_q_;
     std::deque<std::function<void()>> tasks_;
     uint64_t frames_ = 0, errors_ = 0;
-    uint64_t stats_unreadable_ = 0, nonfinite_range_ = 0, events_applied_ = 0;
+    uint64_t events_applied_ = 0;
     double max_gap_ms_ = 0.0;
     std::string last_render_error_;
     Samples latency_ms_, tick_ms_, gap_ms_;
     caliper_py::HeartbeatPanel heartbeat_panel_;
-    std::map<std::string, std::pair<float, float>> last_range_;
     uint64_t frames_seen_ = 0;
 
     caliper_py::WindowProbes probes_;
