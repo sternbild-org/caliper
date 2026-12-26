@@ -39,10 +39,10 @@ jobs:
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/check_doc_references.py
       - run: python tools/check_api_reference.py
-      # Boundaries installs the linters that test_boundaries.py imports, and runs that file on each pull request.
+      # Boundaries installs the linters that test_boundaries.py and test_check_test_design.py import, and runs both files on each pull request.
       # Python unittest can exit successfully when it finds no cases.
       - run: |
           set -o pipefail
-          git ls-files -z -- 'tests/commands/tools/test_*.py' ':!tests/commands/tools/test_boundaries.py' \
+          git ls-files -z -- 'tests/commands/tools/test_*.py' ':!tests/commands/tools/test_boundaries.py' ':!tests/commands/tools/test_check_test_design.py' \
             | xargs -0 -r python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
           grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"
