@@ -29,10 +29,9 @@ runs:
     - if: inputs.mode == 'restore'
       shell: bash
       run: echo "SUBMODULE_CACHE_HIT=${{ steps.restore.outputs.cache-hit }}" >> "$GITHUB_ENV"
-    - if: >-
-        ${{ inputs.mode == 'save' && env.SUBMODULE_CACHE_HIT != 'true' &&
-            github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-      uses: actions/cache/save@v6
+    # GitHub caches are immutable. Only a miss after successful submodule setup needs a save.
+    - if: inputs.mode == 'save' && env.SUBMODULE_CACHE_HIT != 'true'
+      uses: ./.github/actions/save-cache
       with:
         path: .git/modules
         key: submodules-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.hash }}

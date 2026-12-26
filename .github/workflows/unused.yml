@@ -15,9 +15,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+
   # A docs-only change cannot change which target holds a source file, thus it
   # needs no native runner. The checker that Build also calls holds the path rule.
   scope:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     name: unused-scope
     runs-on: ubuntu-latest
     outputs:
@@ -96,7 +107,8 @@ jobs:
           fi
       # The browser has a separate CMake project. Configure it once with
       # the compiler that produces the WebAssembly views.
-      - if: runner.os == 'macOS'
+      - id: emsdk
+        if: runner.os == 'macOS'
         uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
@@ -118,6 +130,12 @@ jobs:
           retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
           if-no-files-found: error
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.emsdk.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.emsdk.outputs.handoff-key }}
+          path: ${{ steps.emsdk.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -143,6 +161,9 @@ jobs:
 
   # This job runs for each change, because the documentation folders also hold Python files.
   unused:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

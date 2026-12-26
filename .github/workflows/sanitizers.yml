@@ -27,17 +27,12 @@ env:
 jobs:
   scope:
     name: scope
-    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
-    outputs:
-      native: ${{ steps.decide.outputs.native }}
-    steps:
-      # Checkout v7 supplies the merge commit and, with full history, its event base.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: decide
-        uses: ./.github/actions/native-scope
+    permissions:
+      contents: read  # Build compares the checkout with the event base.
+      actions: read  # GitHub Actions REST requires read access to verify a push.
+    uses: ./.github/workflows/queue.yml
+    with:
+      native: true  # Keep the native-scope exclusions for reviews and merge groups.
 
   # Each sanitizer runs on more than one Mac. The main shard has the CPU suites and the general GPU suites, and
   # the blueprint shard has the serial blueprint_runtime suites. Run 51638784840 had both ASan parts in one job:
@@ -79,7 +74,8 @@ jobs:
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
-      - uses: ./.github/actions/main-cache
+      - id: cargo
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -198,6 +194,13 @@ jobs:
       - name: Warn about a failed diagnostic upload
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SHARD. See the job log and summary."
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      # As for compiler objects, all shards share a key and the main shard supplies it.
+      - if: env.SHARD == 'main' && steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -317,7 +320,8 @@ jobs:
     # revision end.
     name: ${{ github.event.pull_request.draft && 'asan-draft' || 'asan' }}
     needs: [scope, asan-all, linux-asan]
-    if: &required-check ${{ !cancelled() && github.event.pull_request.draft != true }}
+    # The queue already joined the results on a verified push. Reviews and merge groups keep both required joins.
+    if: &required-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.passed != 'true' }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
       - name: Require both ASan shards and the Linux job
