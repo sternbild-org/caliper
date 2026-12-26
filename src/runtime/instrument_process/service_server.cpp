@@ -21,7 +21,7 @@ template<class Table> const Table& local(const char* id) {
 
 using caliper_host::RemoteQueryCancellation;
 
-Message dispatch(Message& q, RemoteQueryCancellation& cancellation,
+Message dispatch(Message& q, const std::string& instrument_id, RemoteQueryCancellation& cancellation,
                  caliper_host::DataStore::RemoteSession& data) {
     auto& metrics = local<CaliperMetricsV1_1>(CALIPER_METRICS_V1_1);
     auto& artifacts = local<CaliperArtifactsV1>(CALIPER_ARTIFACTS_V1);
@@ -30,7 +30,8 @@ Message dispatch(Message& q, RemoteQueryCancellation& cancellation,
     switch (q.op) {
     case Op::log:
         local<CaliperLogV1>(CALIPER_LOG_V1).log(
-            q.flags <= CALIPER_LOG_ERROR ? static_cast<CaliperLogLevel>(q.flags) : CALIPER_LOG_INFO, q.text.c_str());
+            q.flags <= CALIPER_LOG_ERROR ? static_cast<CaliperLogLevel>(q.flags) : CALIPER_LOG_INFO,
+            ("[" + instrument_id + "] " + q.text).c_str());
         break;
     case Op::begin_run: result.id = metrics.begin_run(name, q.text.c_str()); break;
     case Op::end_run: metrics.end_run(q.id); break;
@@ -114,8 +115,9 @@ struct Server::QueryState {
 };
 
 struct Server::State {
-    State(int fd, int peer_fd, bool status, QueryState& query)
-        : fd(fd), peer_fd(peer_fd), status(status), query(query), worker([this] { serve(); finished.store(true); }) {}
+    State(int fd, int peer_fd, bool status, const std::string& instrument_id, QueryState& query)
+        : fd(fd), peer_fd(peer_fd), status(status), instrument_id(instrument_id), query(query),
+          worker([this] { serve(); finished.store(true); }) {}
     ~State() {
         disconnect(fd);
         worker.join();
@@ -145,7 +147,7 @@ struct Server::State {
                 }
                 if (status != (q.op == Op::job || q.op == Op::feed_info || q.op == Op::feed_read)) break;
                 if (!status) query.deadline.store((std::chrono::steady_clock::now() + timeout).time_since_epoch().count());
-                auto r = q.op == Op::job ? jobs.job_update(q) : dispatch(q, query.cancellation, data);
+                auto r = q.op == Op::job ? jobs.job_update(q) : dispatch(q, instrument_id, query.cancellation, data);
                 if (!status) query.deadline.store(Deadline::max().time_since_epoch().count());
                 if (q.op == Op::begin_run && r.id) open_runs.insert(r.id);
                 if (q.op == Op::end_run) open_runs.erase(q.id);
@@ -162,6 +164,7 @@ struct Server::State {
     int fd;
     int peer_fd;
     bool status;
+    const std::string instrument_id;
     QueryState& query;
     std::atomic<bool> finished{false};
     std::thread worker;
@@ -169,13 +172,13 @@ struct Server::State {
 
 Server::Server() : query_(std::make_unique<QueryState>()) {}
 
-std::unique_ptr<Server> Server::start(int frame_fd) {
+std::unique_ptr<Server> Server::start(int frame_fd, const std::string& instrument_id) {
     std::unique_ptr<Server> server(new Server);
     auto open = [&](bool status) -> std::unique_ptr<State> {
         int peer_fd = -1;
         int fd = open_lane(frame_fd, peer_fd);
         if (fd < 0) return {};
-        try { return std::make_unique<State>(fd, peer_fd, status, *server->query_); }
+        try { return std::make_unique<State>(fd, peer_fd, status, instrument_id, *server->query_); }
         catch (...) { close_lane(fd); close_lane(peer_fd); return {}; }
     };
     server->stores_ = open(false);

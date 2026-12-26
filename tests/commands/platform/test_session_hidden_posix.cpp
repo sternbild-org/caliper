@@ -123,6 +123,8 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
     CHECK(p.text.find("[session] workspace " + ws + " (--workspace) opened in ") != std::string::npos);
+    // The instrument runs in its own process, and the app names it in each log line.
+    CHECK(p.text.find("[INFO ] [ai.caliperapp.hello-world] hello_world.on_init") != std::string::npos);
     CHECK(p.text.find("[session] command loader.run (ui)") != std::string::npos);
     CHECK(p.text.find("[session] command instrument.save (ui)") != std::string::npos);
     CHECK(p.text.find("[session] workspace " + ws + " closed") != std::string::npos);
