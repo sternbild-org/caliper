@@ -8,8 +8,9 @@ on:
                    '.github/workflows/pages.yml']
   merge_group:
   pull_request:
-    # A draft starts no Mac job, because all pull requests share the hosted runners. The change to
-    # ready starts them on the same revision.
+    # A pull request starts no Mac job of this workflow, because all pull requests share the hosted Mac
+    # runners. The merge group runs the Mac shards. The change of a draft to ready starts the run again,
+    # and the required checks then report.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
@@ -46,8 +47,9 @@ jobs:
   # archives of the compiler cache and of the dependency sources.
   asan-all:
     needs: scope
-    # Report failed scope, but leave superseded runs cancelled.
-    if: &shard-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    # Report failed scope, but leave superseded runs cancelled. A pull request skips the Mac shards. Its
+    # merge group runs them on the combined revision, thus each change passes them once before main.
+    if: &shard-check ${{ !cancelled() && github.event_name != 'pull_request' && needs.scope.outputs.native != 'false' }}
     strategy:
       fail-fast: false  # A finding in one shard must not hide the findings of the other shard.
       matrix:
@@ -322,14 +324,18 @@ jobs:
     steps:
       - name: Require both ASan shards and the Linux job
         env:
+          EVENT: ${{ github.event_name }}
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
           MAC: ${{ needs.asan-all.result }}  # The joint result of both shards.
           LINUX: ${{ needs.linux-asan.result }}
-        # Only a positive docs-only result skips these jobs.
+        # Only a positive docs-only result skips these jobs. A pull request also skips the Mac shards.
+        # On each other event a skipped Mac shard of a native change fails this check.
         run: |
+          mac=success
+          if [ "$EVENT" = pull_request ]; then mac=skipped; fi
           case "$SCOPE/$NATIVE/$MAC/$LINUX" in
-            success/true/success/success|success/false/skipped/skipped) ;;
+            "success/true/$mac/success"|success/false/skipped/skipped) ;;
             *) exit 1 ;;
           esac
 
@@ -341,13 +347,17 @@ jobs:
     steps:
       - name: Require the TSan shards and the Linux job
         env:
+          EVENT: ${{ github.event_name }}
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
           MAC: ${{ needs.tsan-all.result }}  # The joint result of the three shards.
           LINUX: ${{ needs.linux-tsan.result }}
-        # Only a positive docs-only result skips these jobs.
+        # Only a positive docs-only result skips these jobs. A pull request also skips the Mac shards.
+        # On each other event a skipped Mac shard of a native change fails this check.
         run: |
+          mac=success
+          if [ "$EVENT" = pull_request ]; then mac=skipped; fi
           case "$SCOPE/$NATIVE/$MAC/$LINUX" in
-            success/true/success/success|success/false/skipped/skipped) ;;
+            "success/true/$mac/success"|success/false/skipped/skipped) ;;
             *) exit 1 ;;
           esac
