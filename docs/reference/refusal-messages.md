@@ -92,10 +92,11 @@ On macOS, Restart starts a new instrument host after any of these faults. In an 
 
 ### Process Messages
 
-These messages describe the instrument host on macOS. The app remains responsive after each one. Select Restart after the app reaps the old host and both service workers finish.
+These messages describe the instrument host on macOS and on Linux with Vulkan. The app remains responsive after each one. Select Restart after the app reaps the old host and both service workers finish.
 
 | Message template | When it fires | What to do |
 |------------------|---------------|------------|
+| `{reason}` | The renderer in the instrument process could not start. The row shows the reason from [`HostRenderer::start_error()`](#renderer-startup). | Correct the cause and select Restart. |
 | `Instrument process exited ({status}).` | The instrument host exited without a more specific fault. `{status}` is the process status. | Inspect the instrument host log, fix the cause, and select Restart. |
 | `Instrument process exited during cleanup ({status}).` | The instrument host exited with a nonzero status during Home or quit cleanup. | Inspect the cleanup path. Select Restart if the instrument remains in the catalog. |
 | `The instrument process disconnected.` | The frame socket closed or failed while the app sent a request. | Select Restart. Report the fault if the instrument did not initiate the disconnect. |
