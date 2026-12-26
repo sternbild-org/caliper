@@ -212,6 +212,8 @@ private:
     struct Previous;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
+    void begin_stream(const std::string& link, const std::string& managed, bool cancels,
+                      caliper_live::Attachment::StreamReady ready);
     void attach_session(const std::string& token);
     void attach_session_now(const std::string& token);
     void attach_stream(const std::string& link);

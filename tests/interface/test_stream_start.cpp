@@ -151,3 +151,16 @@ TEST_CASE("stream start: the window takes a stream whose server answers without 
     CHECK(start.source->label() == *views.session);
     CHECK(start.source->problem() == "");
 }
+
+TEST_CASE("stream start: the end of the process of the script ends the attach with its reason") {
+    StreamStart start;
+    if (!start.ready()) CALIPER_SKIP_NO_GPU(caliper_core_last_error(start.core.get()));
+    std::atomic<bool> runs{true};   // the receiver reads it also
+    start.begin({}, [&] { return runs.load(); });
+    CHECK_FALSE(start.ended);
+    runs = false;
+    start.frame();
+    REQUIRE(start.ended);
+    CHECK_FALSE(start.source);
+    CHECK(*start.ended == "the process of the script has ended");
+}

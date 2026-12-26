@@ -1041,6 +1041,7 @@ if(BUILD_TESTS)
     if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
         # The hidden app and the scripted input driver exercise the frame thread together.
         target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+        target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
