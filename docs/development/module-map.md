@@ -169,6 +169,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_source_table` resolves columns and reads cells from a source for plots and scenes.
 
+`ui_vm_args` checks numeric arguments and converts packed colors for the script libraries.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

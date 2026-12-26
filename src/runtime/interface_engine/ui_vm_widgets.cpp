@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 #include "runtime/interface_engine/ui_limits.h"
 
@@ -23,38 +24,11 @@ constexpr std::size_t kMaxHintBytes = 256;
 
 thread_local int g_layout_depth = 0;
 
-double check_finite_number(lua_State* state, int idx, const char* what) {
-    const double v = luaL_checknumber(state, idx);
-    if (!std::isfinite(v))
-        luaL_error(state, "%s must be a finite number", what);
-    return v;
-}
-
-double opt_finite_number(lua_State* state, int idx, double def, const char* what) {
-    if (lua_isnoneornil(state, idx))
-        return def;
-    const double v = luaL_checknumber(state, idx);
-    if (!std::isfinite(v))
-        luaL_error(state, "%s must be a finite number", what);
-    return v;
-}
-
 int clamp_to_int(double v) {
     constexpr double kMinInt = static_cast<double>(std::numeric_limits<int>::min());
     constexpr double kMaxInt = static_cast<double>(std::numeric_limits<int>::max());
     const double clamped = std::max(kMinInt, std::min(kMaxInt, std::round(v)));
     return static_cast<int>(clamped);
-}
-
-std::uint32_t double_to_color_u32(double d) {
-    constexpr double kExactIntLimit = 4503599627370496.0;  // 2^52
-    if (d <= -kExactIntLimit || d >= kExactIntLimit) {
-        const double wrapped = std::fmod(d, 4294967296.0);
-        return static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(wrapped))) & 0xffffffffull);
-    }
-    return static_cast<std::uint32_t>(
-        static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(d))) & 0xffffffffull);
 }
 
 void parse_area_opts(lua_State* state, int idx, UiAreaOptions& opts) {
@@ -347,8 +321,8 @@ int l_ui_same_line(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double offset = opt_finite_number(state, 1, 0.0, "same_line offset");
-    const double spacing = opt_finite_number(state, 2, -1.0, "same_line spacing");
+    const double offset = opt_finite_number(state, 1, 0.0, "same_line offset", NanSource::Omit);
+    const double spacing = opt_finite_number(state, 2, -1.0, "same_line spacing", NanSource::Omit);
     self->active_backend->same_line(static_cast<float>(offset), static_cast<float>(spacing));
     return 0;
 }
@@ -437,8 +411,8 @@ int l_ui_dummy(lua_State* state) {
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
     self->consume_widget(state);
-    const double w = check_finite_number(state, 1, "dummy width");
-    const double h = check_finite_number(state, 2, "dummy height");
+    const double w = check_finite_number(state, 1, "dummy width", NanSource::Omit);
+    const double h = check_finite_number(state, 2, "dummy height", NanSource::Omit);
     if (w < 0.0 || h < 0.0)
         luaL_error(state, "dummy dimensions must be non-negative");
     self->active_backend->dummy(static_cast<float>(w), static_cast<float>(h));
@@ -449,7 +423,7 @@ int l_ui_indent(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double w = check_finite_number(state, 1, "indent width");
+    const double w = check_finite_number(state, 1, "indent width", NanSource::Omit);
     luaL_checktype(state, 2, LUA_TFUNCTION);
     if (g_layout_depth >= kMaxLayoutDepth)
         luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
@@ -498,8 +472,8 @@ int l_ui_set_cursor_pos(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double x = check_finite_number(state, 1, "set_cursor_pos x");
-    const double y = check_finite_number(state, 2, "set_cursor_pos y");
+    const double x = check_finite_number(state, 1, "set_cursor_pos x", NanSource::Omit);
+    const double y = check_finite_number(state, 2, "set_cursor_pos y", NanSource::Omit);
     self->active_backend->set_cursor_pos(static_cast<float>(x), static_cast<float>(y));
     return 0;
 }
@@ -508,7 +482,7 @@ int l_ui_set_next_width(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double w = check_finite_number(state, 1, "set_next_width");
+    const double w = check_finite_number(state, 1, "set_next_width", NanSource::Omit);
     self->active_backend->set_next_width(static_cast<float>(w));
     return 0;
 }
@@ -568,8 +542,8 @@ int l_ui_scroll(lua_State* state) {
     self->consume_widget(state);
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
-    const double w = check_finite_number(state, 2, "scroll width");
-    const double h = check_finite_number(state, 3, "scroll height");
+    const double w = check_finite_number(state, 2, "scroll width", NanSource::Omit);
+    const double h = check_finite_number(state, 3, "scroll height", NanSource::Omit);
     luaL_checktype(state, 4, LUA_TFUNCTION);
     if (g_layout_depth >= kMaxLayoutDepth)
         luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
@@ -601,10 +575,10 @@ int l_ui_area(lua_State* state) {
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
-    const double x = check_finite_number(state, 2, "area x");
-    const double y = check_finite_number(state, 3, "area y");
-    const double w = check_finite_number(state, 4, "area width");
-    const double h = check_finite_number(state, 5, "area height");
+    const double x = check_finite_number(state, 2, "area x", NanSource::Omit);
+    const double y = check_finite_number(state, 3, "area y", NanSource::Omit);
+    const double w = check_finite_number(state, 4, "area width", NanSource::Omit);
+    const double h = check_finite_number(state, 5, "area height", NanSource::Omit);
     if (w < 0.0 || h < 0.0)
         luaL_error(state, "area width and height must be non-negative");
 
@@ -676,7 +650,7 @@ int l_ui_begin_table(lua_State* state) {
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
-    const double raw_cols = check_finite_number(state, 2, "table column count");
+    const double raw_cols = check_finite_number(state, 2, "table column count", NanSource::Omit);
     if (std::floor(raw_cols) != raw_cols ||
         raw_cols < 1.0 ||
         raw_cols > static_cast<double>(limits::kTableColumnsMax)) {
@@ -707,7 +681,7 @@ int l_ui_table_setup_column(lua_State* state) {
 
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const double width = opt_finite_number(state, 2, 0.0, "table column width");
+    const double width = opt_finite_number(state, 2, 0.0, "table column width", NanSource::Omit);
     self->active_backend->table_setup_column(std::string_view(label, len), static_cast<float>(width));
     return 0;
 }
@@ -848,7 +822,7 @@ int l_ui_tabs(lua_State* state) {
 
     std::optional<int> current_opt;
     if (!lua_isnoneornil(state, 3)) {
-        const double raw_cur = check_finite_number(state, 3, "tabs current index");
+        const double raw_cur = check_finite_number(state, 3, "tabs current index", NanSource::Omit);
         current_opt = clamp_to_int(raw_cur);
     }
 
@@ -966,7 +940,7 @@ int l_ui_text_impl(lua_State* state, bool muted, bool mono) {
         self->active_backend->text(std::string_view(s, len), muted, mono);
     else
         self->active_backend->text_within(std::string_view(s, len), muted, mono,
-                                          static_cast<float>(check_finite_number(state, 2, "text width")));
+                                          static_cast<float>(check_finite_number(state, 2, "text width", NanSource::Omit)));
     return 0;
 }
 
@@ -1041,9 +1015,9 @@ int l_ui_slider(lua_State* state) {
     self->consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const double value = check_finite_number(state, 2, "slider value");
-    const double min_v = check_finite_number(state, 3, "slider min");
-    const double max_v = check_finite_number(state, 4, "slider max");
+    const double value = check_finite_number(state, 2, "slider value", NanSource::Omit);
+    const double min_v = check_finite_number(state, 3, "slider min", NanSource::Omit);
+    const double max_v = check_finite_number(state, 4, "slider max", NanSource::Omit);
 
     std::pair<double, bool> res;
     if (lua_isnoneornil(state, 5)) {
@@ -1065,9 +1039,9 @@ int l_ui_slider_int(lua_State* state) {
     self->consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const int value = clamp_to_int(check_finite_number(state, 2, "slider_int value"));
-    const int min_v = clamp_to_int(check_finite_number(state, 3, "slider_int min"));
-    const int max_v = clamp_to_int(check_finite_number(state, 4, "slider_int max"));
+    const int value = clamp_to_int(check_finite_number(state, 2, "slider_int value", NanSource::Omit));
+    const int min_v = clamp_to_int(check_finite_number(state, 3, "slider_int min", NanSource::Omit));
+    const int max_v = clamp_to_int(check_finite_number(state, 4, "slider_int max", NanSource::Omit));
 
     std::pair<int, bool> res;
     if (lua_isnoneornil(state, 5)) {
@@ -1089,10 +1063,10 @@ int l_ui_range(lua_State* state) {
     self->consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const double lo = check_finite_number(state, 2, "range lo");
-    const double hi = check_finite_number(state, 3, "range hi");
-    const double min_v = check_finite_number(state, 4, "range min");
-    const double max_v = check_finite_number(state, 5, "range max");
+    const double lo = check_finite_number(state, 2, "range lo", NanSource::Omit);
+    const double hi = check_finite_number(state, 3, "range hi", NanSource::Omit);
+    const double min_v = check_finite_number(state, 4, "range min", NanSource::Omit);
+    const double max_v = check_finite_number(state, 5, "range max", NanSource::Omit);
 
     UiSliderOptions opts;
     if (!lua_isnoneornil(state, 6))
@@ -1142,7 +1116,7 @@ int l_ui_combo(lua_State* state) {
     self->consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const int current = clamp_to_int(check_finite_number(state, 2, "combo current index"));
+    const int current = clamp_to_int(check_finite_number(state, 2, "combo current index", NanSource::Omit));
     const std::vector<std::string> items = read_string_array(state, 3, "combo items");
 
     const auto [next_idx, changed] =
@@ -1159,7 +1133,7 @@ int l_ui_segmented(lua_State* state) {
     self->consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const int current = clamp_to_int(check_finite_number(state, 2, "segmented current index"));
+    const int current = clamp_to_int(check_finite_number(state, 2, "segmented current index", NanSource::Omit));
     const std::vector<std::string> items = read_string_array(state, 3, "segmented items");
 
     const auto [next_idx, changed] =
