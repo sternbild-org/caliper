@@ -13,9 +13,11 @@
 #include <doctest/doctest.h>
 
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <vector>
 
 #include "core/session/tests/helpers.h"
 #include "core/session/tests/parquet_writer.h"
@@ -73,12 +75,12 @@ std::string live_instrument() {
 struct Fixture {
     std::string ws;
     std::unique_ptr<Session> s;
-    explicit Fixture(const std::string& name) {
+    explicit Fixture(const std::string& name, SessionOptions options = {}) {
         ws = fresh_dir(name) + "/workspace";
         write_parquet(ws + "/data/run42_metrics.parquet",
                       "SELECT range AS step, 1.0 / CAST(range + 1 AS DOUBLE) AS loss, "
                       "CAST(range AS DOUBLE) / 10 AS accuracy FROM range(10)");
-        s = open_session(ws);
+        s = open_session(ws, std::move(options));
         ok(*s, "data.import", {{"paths", {"data/run42_metrics.parquet"}}});
         ok(*s, "blueprint.new");
         ok(*s, "blueprint.set_text", {{"text", kInstrument}});
@@ -104,10 +106,14 @@ struct Fixture {
             s->queue().drain();
         }
     }
-    PageSnapshot snapshot(json args) {
+    // The answer after the reads of the panels end. A frame with a panel that still waits has another version.
+    PageSnapshot snapshot(json args, CommandOrigin origin = CommandOrigin::ui) {
         s->publish_frame();
         finish_reads();
-        const json r = ok(*s, "page.snapshot", std::move(args));
+        return answer(std::move(args), origin);
+    }
+    PageSnapshot answer(json args, CommandOrigin origin = CommandOrigin::ui) {
+        const json r = ok(*s, "page.snapshot", std::move(args), origin);
         PageSnapshotDecode d = page_snapshot_from_json(json::parse(r.dump()));
         REQUIRE_MESSAGE(d.ok(), d.why);
         return std::move(d.snapshot);
@@ -895,6 +901,34 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     f.s->set_run_control(nullptr);
 }
 
+TEST_CASE("page.snapshot keeps its version while a panel waits for its data, and changes it once when the data arrives") {
+    // The test holds the read of the table, thus the read ends at a known place between two answers.
+    std::vector<std::function<void()>> reads;
+    bool hold = false;
+    SessionOptions options;
+    options.job_worker = [&](std::function<void()> run) {
+        if (hold) reads.push_back(std::move(run));
+        else run();
+    };
+    Fixture f("page_snapshot_read_order", std::move(options));
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    hold = true;
+    const PageSnapshot waiting = f.answer(json::object());
+    REQUIRE(waiting.frame);
+    CHECK(waiting.frame->waiting_for_sources({"rows"}));
+    CHECK(f.answer(json::object()).frame_version == waiting.frame_version);
+    REQUIRE(reads.size() == 1);
+    reads.front()();
+    f.finish_reads();
+    // A page that follows needs the new frame, because the table now has its rows.
+    const PageSnapshot loaded = f.answer(json::object());
+    REQUIRE(loaded.frame);
+    CHECK_FALSE(loaded.frame->waiting_for_sources({"rows"}));
+    CHECK(loaded.frame_version != waiting.frame_version);
+    CHECK(f.answer(json::object()).frame_version == loaded.frame_version);
+    CHECK(reads.size() == 1);
+}
+
 TEST_CASE("page.snapshot gives the run bar of the app window, and its readings only to the person's windows") {
     Fixture f("page_snapshot_readout");
     ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
@@ -904,10 +938,9 @@ TEST_CASE("page.snapshot gives the run bar of the app window, and its readings o
     run.st.step = 12;
     f.s->set_run_control(&run);
     const auto page = [&](CommandOrigin origin = CommandOrigin::ui) {
-        const auto read = page_snapshot_from_json(json::parse(ok(*f.s, "page.snapshot", json::object(), origin).dump()));
-        REQUIRE_MESSAGE(read.ok(), read.why);
-        REQUIRE(read.snapshot.frame);
-        return read.snapshot;
+        PageSnapshot snapshot = f.snapshot(json::object(), origin);
+        REQUIRE(snapshot.frame);
+        return snapshot;
     };
     // A session without the app has no run bar.
     CHECK_FALSE(page().frame->readout);
