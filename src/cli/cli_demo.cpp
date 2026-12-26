@@ -1,5 +1,7 @@
 // The demo command installs, updates and removes local demos.
 #include "cli/cli_demo.h"
+#include "cli/demo_environment.h"
+#include "cli/demo_checkout.h"
 #include "cli/demo_receipt.h"
 #include "cli/demo_requirements.h"
 
@@ -44,109 +46,9 @@ std::string pad_right(const std::string& s, size_t width) {
     return s + std::string(width > s.size() ? width - s.size() : 0, ' ');
 }
 
-std::string find_git_executable() {
-    const char sep = caliper::platform::path_list_separator();
-    const auto name = program_name("git");
-    if (const char* path_env = std::getenv("PATH"); path_env && *path_env) {
-        const std::string path(path_env);
-        size_t at = 0;
-        while (at <= path.size()) {
-            size_t end = path.find(sep, at);
-            if (end == std::string::npos) end = path.size();
-            const std::string dir = path.substr(at, end - at);
-            if (!dir.empty()) {
-                const fs::path candidate = fs::path(dir) / name;
-                if (is_program(candidate)) return candidate.string();
-            }
-            if (end == path.size()) break;
-            at = end + 1;
-        }
-    }
-    return fallback_git();
-}
-
-void emit_progress(const DemoInstallOptions& opts, const std::string& msg) {
-    if (opts.on_progress && !msg.empty()) opts.on_progress(msg);
-}
-
-const std::set<std::string>& git_unset_env() {
-    static const std::set<std::string> kUnset = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"};
-    return kUnset;
-}
-
-std::string git_rev_parse_head(const std::string& git_exe, const fs::path& repo_dir) {
-    if (git_exe.empty()) return {};
-    std::error_code ec;
-    if (!fs::is_directory(repo_dir, ec)) return {};
-    std::string raw;
-    if (!tool_runner()->capture({git_exe, "-C", repo_dir.string(), "rev-parse", "HEAD"}, git_unset_env(), &raw)) {
-        return {};
-    }
-    return trim_output(raw);
-}
-
-
 std::string resolve_runtime_dir_for_demos(const std::string& override_runtime_dir) {
     if (!override_runtime_dir.empty()) return override_runtime_dir;
     return caliper::managed_runtime_dir();
-}
-
-std::string find_managed_python_for_runtime(const std::string& override_runtime_dir,
-                                            const std::string& runtime_dir) {
-    if (runtime_dir.empty()) return {};
-    if (!override_runtime_dir.empty()) {
-        const fs::path py = fs::path(runtime_dir) / "venv" / caliper::platform::venv_python();
-        std::error_code ec;
-        return fs::is_regular_file(py, ec) ? py.string() : std::string();
-    }
-    return caliper::managed_python_executable();
-}
-
-std::string find_caliper_source_root(const std::string& exe_dir) {
-    const std::string start = exe_dir.empty() ? caliper::executable_dir() : exe_dir;
-    if (start.empty()) return {};
-    fs::path cur(start);
-    for (int depth = 0; depth <= 3 && !cur.empty(); ++depth) {
-        const fs::path pyproject = cur / "pyproject.toml";
-        std::error_code ec;
-        if (fs::is_regular_file(pyproject, ec)) {
-            std::string text;
-            if (read_demo_file(pyproject, &text, nullptr) &&
-                text.find("name = \"caliper\"") != std::string::npos) {
-                return cur.string();
-            }
-        }
-        const fs::path parent = cur.parent_path();
-        if (parent == cur) break;
-        cur = parent;
-    }
-    return {};
-}
-
-std::string build_caliper_package_spec(const std::string& bundled_wheel,
-                                       const std::string& exe_dir,
-                                       const std::vector<std::string>& python_features) {
-    std::string base = bundled_wheel;
-    if (base.empty()) {
-        base = find_caliper_source_root(exe_dir);
-    }
-    if (base.empty()) return {};
-    if (!python_features.empty()) {
-        base += "[" + join_demo_strings(python_features, ",") + "]";
-    }
-    return base;
-}
-
-std::vector<std::pair<std::string, std::string>> build_uv_env(const std::string& runtime_dir,
-                                                              const fs::path& demo_dir) {
-    std::vector<std::pair<std::string, std::string>> env;
-    const char* existing_py_dir = std::getenv("UV_PYTHON_INSTALL_DIR");
-    if ((!existing_py_dir || !*existing_py_dir) && !runtime_dir.empty()) {
-        env.emplace_back("UV_PYTHON_INSTALL_DIR", (fs::path(runtime_dir) / "python").string());
-    }
-    env.emplace_back("HF_HOME", (demo_dir / "models" / "hf").string());
-    env.emplace_back("TORCH_HOME", (demo_dir / "models" / "torch").string());
-    return env;
 }
 
 bool all_downloads_eager(const DemoSpec& demo) {
@@ -159,14 +61,13 @@ bool all_downloads_eager(const DemoSpec& demo) {
 
 bool download_demo_models(const DemoSpec& demo,
                           const fs::path& demo_dir,
-                          const fs::path& demo_python,
-                          const std::string& runtime_dir,
+                          const DemoEnvironment& environment,
                           const DemoInstallOptions& opts,
                           std::ostream& out,
                           std::ostream& err) {
     const fs::path repo_dir = demo_dir / "repo";
     const fs::path models_dir = demo_dir / "models";
-    const auto uv_env = build_uv_env(runtime_dir, demo_dir);
+    const auto uv_env = environment.variables();
 
     for (const DemoDownloadSpec& dl : demo.downloads) {
         if (demo_cancelled(opts)) {
@@ -223,7 +124,7 @@ bool download_demo_models(const DemoSpec& demo,
                 "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])";
             std::string captured;
             const int rc = tool_runner()->run_demo_tool(
-                {demo_python.string(), "-c", kHfCode, dl.source_repo, dst.string()},
+                {environment.python().string(), "-c", kHfCode, dl.source_repo, dst.string()},
                 repo_dir.string(),
                 uv_env,
                 {},
@@ -242,56 +143,6 @@ bool download_demo_models(const DemoSpec& demo,
             err << "caliper: unsupported download kind '" << dl.kind << "' in demo '" << demo.id << "'\n";
             return false;
         }
-    }
-    return true;
-}
-
-bool install_demo_packages(const DemoSpec& demo,
-                           const fs::path& demo_dir,
-                           const fs::path& demo_python,
-                           const std::string& runtime_dir,
-                           const std::string& uv_exe,
-                           const std::string& bundled_wheel,
-                           const DemoInstallOptions& opts,
-                           std::ostream& out,
-                           std::ostream& err) {
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return false;
-    }
-    // uv does not compile bytecode by default; pip does. The app starts its agents with
-    // PYTHONDONTWRITEBYTECODE, so without this option they import these packages from source at every start.
-    const std::vector<std::string> pip_prefix = {uv_exe, "pip", "install", "--python", demo_python.string(),
-                                                 "--compile-bytecode"};
-    std::vector<std::string> pip_argv = pip_prefix;
-    const std::string caliper_spec = build_caliper_package_spec(bundled_wheel, opts.exe_dir, demo.python_features);
-    if (!caliper_spec.empty()) {
-        pip_argv.push_back(caliper_spec);
-    }
-    for (const std::string& arg : demo.install_args) {
-        pip_argv.push_back(arg);
-    }
-    if (pip_argv.size() == pip_prefix.size()) {
-        // Nothing to install.
-        return true;
-    }
-    emit_progress(opts, "Installing packages for " + demo.title + "...");
-    const auto uv_env = build_uv_env(runtime_dir, demo_dir);
-    std::string captured;
-    const int rc = tool_runner()->run_demo_tool(
-        pip_argv,
-        (demo_dir / "repo").string(),
-        uv_env,
-        {},
-        opts,
-        out,
-        err,
-        &captured);
-    if (rc != 0) {
-        if (demo_cancelled(opts)) return false;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: uv pip install failed for demo '" << demo.id << "' with exit status " << rc << "\n";
-        return false;
     }
     return true;
 }
@@ -322,9 +173,7 @@ bool update_single_demo(const DemoStatus& st,
     }
 
     const fs::path demo_dir(st.demo_dir);
-    const fs::path repo_dir = demo_dir / "repo";
-    const fs::path venv_dir = demo_dir / "venv";
-    const fs::path demo_python = venv_dir / "bin" / "python";
+    const DemoEnvironment environment(demo_dir, runtime_dir, uv_exe, managed_python, bundled_wheel);
 
     const DemoReceipt prev = DemoReceipt::read(demo_dir);
     const std::vector<std::string> combined_licenses = compute_combined_licenses(demo);
@@ -345,162 +194,18 @@ bool update_single_demo(const DemoStatus& st,
         return false;
     }
 
-    std::string captured;
-    if (!fs::is_directory(repo_dir, ec)) {
-        emit_progress(opts, "Cloning " + demo.title + " repository...");
-        const int clone_rc = tool_runner()->run_demo_tool(
-            {git_exe, "clone", "--no-checkout", demo.repository, repo_dir.string()},
-            "",
-            {},
-            git_unset_env(),
-            opts,
-            out,
-            err,
-            &captured);
-        if (clone_rc != 0) {
-            if (demo_cancelled(opts)) return false;
-            if (opts.json_output && !captured.empty()) err << captured;
-            err << "caliper: git clone failed for demo '" << demo.id << "'\n";
-            return false;
-        }
-    } else {
-        emit_progress(opts, "Fetching " + demo.title + " updates...");
-        captured.clear();
-        const int fetch_rc = tool_runner()->run_demo_tool(
-            {git_exe, "-C", repo_dir.string(), "fetch", demo.repository},
-            "",
-            {},
-            git_unset_env(),
-            opts,
-            out,
-            err,
-            &captured);
-        if (fetch_rc != 0) {
-            if (demo_cancelled(opts)) return false;
-            // Try fetching the specific commit directly before giving up.
-            captured.clear();
-            const int fetch_commit_rc = tool_runner()->run_demo_tool(
-                {git_exe, "-C", repo_dir.string(), "fetch", demo.repository, demo.commit},
-                "",
-                {},
-                git_unset_env(),
-                opts,
-                out,
-                err,
-                &captured);
-            if (fetch_commit_rc != 0) {
-                if (demo_cancelled(opts)) return false;
-                if (opts.json_output && !captured.empty()) err << captured;
-                err << "caliper: git fetch failed for demo '" << demo.id << "'\n";
-                return false;
-            }
-        }
-    }
-
-    emit_progress(opts, "Checking out pinned commit...");
-    captured.clear();
-    int co_rc = tool_runner()->run_demo_tool(
-        {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
-        "",
-        {},
-        git_unset_env(),
-        opts,
-        out,
-        err,
-        &captured);
-    if (co_rc != 0) {
-        if (demo_cancelled(opts)) return false;
-        captured.clear();
-        const int fetch_commit_rc = tool_runner()->run_demo_tool(
-            {git_exe, "-C", repo_dir.string(), "fetch", demo.repository, demo.commit},
-            "",
-            {},
-            git_unset_env(),
-            opts,
-            out,
-            err,
-            &captured);
-        if (fetch_commit_rc == 0) {
-            captured.clear();
-            co_rc = tool_runner()->run_demo_tool(
-                {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
-                "",
-                {},
-                git_unset_env(),
-                opts,
-                out,
-                err,
-                &captured);
-        }
-    }
-    if (co_rc != 0) {
-        if (demo_cancelled(opts)) return false;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: failed to check out pinned commit " << demo.commit << " for demo '" << demo.id << "'\n";
-        return false;
-    }
-
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return false;
-    }
-    const std::string actual_commit = git_rev_parse_head(git_exe, repo_dir);
-    if (actual_commit != demo.commit) {
-        err << "caliper: commit pin mismatch for demo '" << demo.id << "': expected " << demo.commit
-            << ", got " << (actual_commit.empty() ? "<unknown>" : actual_commit) << "\n";
-        return false;
-    }
-
-    // A checkout at the same pin leaves deleted worktree files absent.
-    // Restore only those files, without overwriting edits to existing files.
-    std::string deleted;
-    if (!tool_runner()->capture({git_exe, "-C", repo_dir.string(), "ls-files", "--deleted", "-z"}, git_unset_env(), &deleted)) {
-        err << "caliper: cannot inspect missing demo files\n";
-        return false;
-    }
-    std::vector<std::string> missing;
-    for (std::size_t begin = 0, end; (end = deleted.find('\0', begin)) != std::string::npos; begin = end + 1)
-        missing.push_back(deleted.substr(begin, end - begin));
-    for (std::size_t begin = 0; begin < missing.size(); begin += 128) {
-        std::vector<std::string> args = {git_exe, "--literal-pathspecs", "-C", repo_dir.string(),
-                                         "restore", "--source", demo.commit, "--worktree", "--"};
-        args.insert(args.end(), missing.begin() + begin, missing.begin() + std::min(begin + 128, missing.size()));
-        if (tool_runner()->run_demo_tool(args, "", {}, git_unset_env(), opts, out, err, nullptr) != 0) {
-            err << "caliper: cannot restore missing demo files\n";
-            return false;
-        }
-    }
-
-    if (!fs::is_regular_file(demo_python, ec)) {
+    DemoCheckout checkout(git_exe, demo_dir);
+    if (!checkout.prepare(DemoCheckout::Mode::Update, demo, opts, out, err)) return false;
+    const auto& actual_commit = checkout.revision();
+    if (!fs::is_regular_file(environment.python(), ec)) {
         emit_progress(opts, "Creating Python environment...");
-        const std::string requested_py = demo.python_version.empty() ? std::string("3.12") : demo.python_version;
-        const std::string py_arg =
-            (!managed_python.empty() && requested_py == "3.12") ? managed_python : requested_py;
-        captured.clear();
-        const int venv_rc = tool_runner()->run_demo_tool(
-            {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
-            "",
-            build_uv_env(runtime_dir, demo_dir),
-            {},
-            opts,
-            out,
-            err,
-            &captured);
-        if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
-            if (demo_cancelled(opts)) return false;
-            if (opts.json_output && !captured.empty()) err << captured;
-            err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
-            return false;
-        }
+        if (!environment.create(demo, opts, out, err)) return false;
     }
-
-    if (!install_demo_packages(demo, demo_dir, demo_python, runtime_dir, uv_exe, bundled_wheel, opts, out, err)) {
-        return false;
-    }
+    if (!environment.install_packages(demo, opts, out, err)) return false;
 
     const bool should_download_models = !opts.no_models && !demo.downloads.empty();
     if (should_download_models) {
-        if (!download_demo_models(demo, demo_dir, demo_python, runtime_dir, opts, out, err)) {
+        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
             return false;
         }
     }
@@ -688,7 +393,7 @@ DemoCatalogState probe_demos(const std::string& override_runtime_dir,
                     const fs::path repo_dir = demo_dir / "repo";
                     const fs::path venv_py = demo_dir / "venv" / "bin" / "python";
                     if (fs::is_directory(repo_dir, ec)) {
-                        st.installed_commit = git_rev_parse_head(git_exe, repo_dir);
+                        st.installed_commit = DemoCheckout(git_exe, demo_dir).head();
                     }
                     const bool has_venv = fs::is_regular_file(venv_py, ec);
                     if (fs::is_directory(repo_dir, ec) && !spec.commit.empty() &&
@@ -807,110 +512,17 @@ int install_demo(const std::string& id_or_example_id,
         return 1;
     }
 
-    const fs::path repo_dir = demo_dir / "repo";
-    emit_progress(opts, "Cloning " + demo.title + " repository...");
-    std::string captured;
-    const int clone_rc = tool_runner()->run_demo_tool(
-        {git_exe, "clone", "--no-checkout", demo.repository, repo_dir.string()},
-        "",
-        {},
-        git_unset_env(),
-        opts,
-        out,
-        err,
-        &captured);
-    if (clone_rc != 0) {
-        if (demo_cancelled(opts)) return 1;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: git clone failed for demo '" << demo.id << "'\n";
-        return 1;
-    }
-
-    emit_progress(opts, "Checking out pinned commit...");
-    captured.clear();
-    int co_rc = tool_runner()->run_demo_tool(
-        {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
-        "",
-        {},
-        git_unset_env(),
-        opts,
-        out,
-        err,
-        &captured);
-    if (co_rc != 0) {
-        if (demo_cancelled(opts)) return 1;
-        captured.clear();
-        const int fetch_rc = tool_runner()->run_demo_tool(
-            {git_exe, "-C", repo_dir.string(), "fetch", "origin", demo.commit},
-            "",
-            {},
-            git_unset_env(),
-            opts,
-            out,
-            err,
-            &captured);
-        if (fetch_rc == 0) {
-            captured.clear();
-            co_rc = tool_runner()->run_demo_tool(
-                {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
-                "",
-                {},
-                git_unset_env(),
-                opts,
-                out,
-                err,
-                &captured);
-        }
-    }
-    if (co_rc != 0) {
-        if (demo_cancelled(opts)) return 1;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: commit pin mismatch for demo '" << demo.id << "': could not check out " << demo.commit << "\n";
-        return 1;
-    }
-
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return 1;
-    }
-    const std::string actual_commit = git_rev_parse_head(git_exe, repo_dir);
-    if (actual_commit != demo.commit) {
-        err << "caliper: commit pin mismatch for demo '" << demo.id << "': expected " << demo.commit
-            << ", got " << (actual_commit.empty() ? "<unknown>" : actual_commit) << "\n";
-        return 1;
-    }
-
-    const fs::path venv_dir = demo_dir / "venv";
-    const fs::path demo_python = venv_dir / "bin" / "python";
-    const std::string requested_py = demo.python_version.empty() ? std::string("3.12") : demo.python_version;
-    const std::string py_arg =
-        (!managed_python.empty() && requested_py == "3.12") ? managed_python : requested_py;
-
+    DemoCheckout checkout(git_exe, demo_dir);
+    if (!checkout.prepare(DemoCheckout::Mode::Install, demo, opts, out, err)) return 1;
+    const auto& actual_commit = checkout.revision();
+    const DemoEnvironment environment(demo_dir, runtime_dir, uv_exe, managed_python, bundled_wheel);
     emit_progress(opts, "Creating Python environment...");
-    captured.clear();
-    const int venv_rc = tool_runner()->run_demo_tool(
-        {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
-        "",
-        build_uv_env(runtime_dir, demo_dir),
-        {},
-        opts,
-        out,
-        err,
-        &captured);
-    if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
-        if (demo_cancelled(opts)) return 1;
-        if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
-        return 1;
-    }
-
-    if (!install_demo_packages(demo, demo_dir, demo_python, runtime_dir, uv_exe, bundled_wheel, opts, out, err)) {
-        return 1;
-    }
+    if (!environment.create(demo, opts, out, err)) return 1;
+    if (!environment.install_packages(demo, opts, out, err)) return 1;
 
     const bool run_downloads = !opts.no_models && !demo.downloads.empty();
     if (run_downloads) {
-        if (!download_demo_models(demo, demo_dir, demo_python, runtime_dir, opts, out, err)) {
+        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
             return 1;
         }
     }
