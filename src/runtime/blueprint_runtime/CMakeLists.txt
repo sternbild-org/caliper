@@ -145,6 +145,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         PROPERTIES LABELS "builder;blueprint_runtime" TIMEOUT 0)
     set_tests_properties(caliper_blueprint_runtime PROPERTIES COST 25 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime")
+    caliper_headless_test(caliper_blueprint_runtime_tests KEEP_PROGRAM TESTS caliper_blueprint_runtime)
     set_tests_properties(caliper_blueprint_runtime_gpu PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu")
     set_tests_properties(caliper_blueprint_runtime_gpu_gallery PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT

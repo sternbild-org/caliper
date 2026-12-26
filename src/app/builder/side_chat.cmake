@@ -106,6 +106,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     # No test of the chat may reach a model or an agent off this machine; the
     # agents here are the stubs, and the switch keeps caliper-agent offline.
     set_tests_properties(caliper_side_chat caliper_side_chat_gpu PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+    caliper_headless_test(caliper_side_chat_tests KEEP_PROGRAM TESTS caliper_side_chat)
 endif()
 
 # The side chat in the app (chat_pane.cpp, which the caliper target compiles
@@ -143,6 +144,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
     add_test(NAME caliper_side_chat_app COMMAND caliper_chat_pane_tests --test-suite=app)
     set_tests_properties(caliper_chat_pane PROPERTIES LABELS "builder;chat" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+    caliper_headless_test(caliper_chat_pane_tests KEEP_PROGRAM TESTS caliper_chat_pane)
     set_tests_properties(caliper_side_chat_app PROPERTIES LABELS "builder;chat;cli" TIMEOUT 0 COST 59
         RESOURCE_LOCK gpu ENVIRONMENT "${_chat_app_env}" SKIP_RETURN_CODE 77)
 endif()

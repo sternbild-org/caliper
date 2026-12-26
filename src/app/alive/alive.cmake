@@ -78,6 +78,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_test(NAME caliper_alive COMMAND caliper_alive_tests ${_alive_test_args})
     set_tests_properties(caliper_alive PROPERTIES LABELS "builder" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive")
+    caliper_headless_test(caliper_alive_tests KEEP_PROGRAM TESTS caliper_alive)
     if(TARGET caliper-alive-shot)
         add_test(NAME caliper_alive_shot COMMAND caliper-alive-shot --scenario overview
             --out ${CMAKE_CURRENT_BINARY_DIR}/alive-overview-shot.png)

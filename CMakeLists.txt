@@ -1199,6 +1199,7 @@ if(TARGET caliper_builder_session)
         endif()
         add_test(NAME caliper_app_session COMMAND caliper_app_session_tests "--test-case-exclude=*hidden app*")
         set_tests_properties(caliper_app_session PROPERTIES LABELS "builder" TIMEOUT 0 RUN_SERIAL TRUE)
+        caliper_headless_test(caliper_app_session_tests KEEP_PROGRAM TESTS caliper_app_session)
         # The whole route of an outside agent against the hidden app: Caliper
         # API's command endpoints build, open, render and capture a dashboard,
         # and caliper-mcp calls a command tool (tests/interface/test_app_route.cpp).

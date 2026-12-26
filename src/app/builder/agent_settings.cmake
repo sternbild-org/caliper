@@ -71,6 +71,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     # system's key store: the switch keeps caliper-agent offline.
     set_tests_properties(caliper_agent_settings caliper_agent_settings_agent caliper_agent_settings_gpu
         PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+    caliper_headless_test(caliper_agent_settings_tests KEEP_PROGRAM TESTS caliper_agent_settings caliper_agent_settings_agent)
     if(TARGET caliper)
         target_sources(caliper_agent_settings_tests PRIVATE ${_settings_dir}/tests/test_agent_settings_app.cpp)
         target_include_directories(caliper_agent_settings_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)

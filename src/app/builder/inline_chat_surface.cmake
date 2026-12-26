@@ -91,6 +91,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     # switch, caliper-agent refuses to build a real provider client.
     set_tests_properties(caliper_widget_surface caliper_widget_surface_gpu caliper_widget_surface_agent
         PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+    caliper_headless_test(caliper_widget_surface_tests KEEP_PROGRAM
+        TESTS caliper_widget_surface caliper_widget_surface_agent)
     # ⌘K in the hidden app with the real sidecar on a test script (POSIX).
     if(TARGET caliper AND NOT WIN32)
         add_test(NAME caliper_widget_app COMMAND caliper_widget_surface_tests --test-suite=app)

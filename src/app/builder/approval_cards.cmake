@@ -37,6 +37,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_test(NAME caliper_approval_cards COMMAND caliper_approval_cards_tests --test-suite-exclude=app)
     set_tests_properties(caliper_approval_cards PROPERTIES LABELS "builder" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+    caliper_headless_test(caliper_approval_cards_tests KEEP_PROGRAM TESTS caliper_approval_cards)
     # The hidden app and the real caliper-mcp, POSIX only as the other
     # process tests of the hidden app; skipped without a GPU device.
     if(NOT WIN32 AND TARGET caliper-mcp)
