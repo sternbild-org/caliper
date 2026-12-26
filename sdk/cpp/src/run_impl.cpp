@@ -559,7 +559,7 @@ void SessionImpl::serve(const ServeOptions& opts) {
             if (!opts.control_token.empty()) control_token_ = opts.control_token;
         }
         if (opts.control.has_value()) allow_control_ = *opts.control;
-        programs_enabled_ = opts.programs;
+        if (opts.programs.has_value()) programs_enabled_ = *opts.programs;
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
         if (!net_) {
             ensure_net_started_locked(static_cast<int>(opts.port), opts.assets_dir, opts.max_connections,
@@ -591,7 +591,7 @@ void SessionImpl::connect(const std::string& hub_url, const ConnectOptions& opts
         if (!opts.script.empty()) script_ = opts.script;
         if (!opts.session_id.empty()) session_id_ = opts.session_id;
         if (opts.control.has_value()) allow_control_ = *opts.control;
-        programs_enabled_ = opts.programs;
+        if (opts.programs.has_value()) programs_enabled_ = *opts.programs;
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
         if (!net_) {
             ensure_net_started_locked(-1, "", kDefaultMaxConnections, opts.series_retain);

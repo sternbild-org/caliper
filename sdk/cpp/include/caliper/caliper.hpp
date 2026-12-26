@@ -296,15 +296,16 @@ struct LocalOptions {
     bool write_session_file = true;
 };
 
-// A session has one control setting, and it permits control at the start. `control` of ServeOptions and of
-// ConnectOptions changes it for every connection of the session. Without a value, the session keeps its setting.
+// A session has one setting for control and one for GPU programs, and it permits both at the start. `control` and
+// `programs` of ServeOptions and of ConnectOptions change them. Without a value, the session keeps its setting.
+// A new control setting counts for every connection, and a new programs setting for each later connection.
 struct ServeOptions {
     uint16_t port = 0;
     std::string token;
     std::string script;
     std::string session_id;
     std::optional<bool> control;
-    bool programs = true;
+    std::optional<bool> programs;
     int max_connections = kDefaultMaxConnections;
     size_t series_retain = kSeriesNetworkRetain;
     std::string assets_dir;
@@ -319,7 +320,7 @@ struct ConnectOptions {
     std::string script;
     std::string session_id;
     std::optional<bool> control;
-    bool programs = true;
+    std::optional<bool> programs;
     size_t series_retain = kSeriesNetworkRetain;
     std::optional<bool> audio;
 };

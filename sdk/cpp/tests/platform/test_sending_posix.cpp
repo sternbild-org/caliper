@@ -833,6 +833,34 @@ TEST_CASE("run controls: a call without the control option keeps the setting of 
     CHECK(x.value() == doctest::Approx(1.0));
 }
 
+TEST_CASE("run controls: a call without the programs option keeps the setting of the session") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ServeOptions serve;
+    caliper::ConnectOptions upstream;
+    SUBCASE("serve() refuses programs, then connect()") {
+        serve.programs = false;
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    SUBCASE("connect() refuses programs, then serve()") {
+        upstream.programs = false;
+        session.connect(hub.url, upstream);
+        session.serve(serve);
+    }
+    SUBCASE("enable_programs() refuses programs, then both calls") {
+        session.enable_programs(false);
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    CHECK(set_program(through_hub, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+    CHECK(set_program(controller, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+}
+
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
     Run sess;
     caliper::ServeOptions serve_opts;
