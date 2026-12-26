@@ -1,5 +1,6 @@
-// The test thread owns the scene and its Metal backend. A missing device
-// reports a GPU skip. Doctest reports resource differences.
+// The piece form of a scene on Metal: a part that arrives as piece resources draws the same pixels
+// and gives the same picks as the same part in a scene update without them. The test thread owns the
+// scenes and their Metal backends. A missing device reports a GPU skip.
 #include <doctest/doctest.h>
 #include "support/gpu_skip.h"
 

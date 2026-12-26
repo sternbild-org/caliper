@@ -1,5 +1,6 @@
-// The refusal test reads the expected renderer name on the test thread.
-// This constant needs no device and cannot fail.
+// The Metal part of caliper_embed_tests: the renderer that a refusal names, the views of a Metal
+// buffer and the shutdown with a live device view. The renderer name is a constant, thus the test
+// does not read its expectation from the core. A missing device reports a GPU skip.
 #include "embed_host.h"
 #include "interface/embed_fixture.h"
 #include <dlfcn.h>

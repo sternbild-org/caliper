@@ -8,7 +8,6 @@
 #include <doctest/doctest.h>
 #include "support/gpu_skip.h"
 
-
 #include "runtime/draw/draw_host.h"
 #include "support/gfx/example_draw.h"
 #include "gpu/colormaps/colormap_tables.h"

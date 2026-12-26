@@ -41,7 +41,7 @@
 #include <unistd.h>
 #include <vector>
 
-// The Metal fixture supplies the renderer, or nullptr without a device.
+// The Metal environment in gfx_tensor_bridge_mac.cpp supplies the renderer, or nullptr without a device.
 caliper_host::HostRenderer* gfx_metal_renderer();
 
 using namespace caliper_gfx;

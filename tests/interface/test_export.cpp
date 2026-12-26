@@ -1,5 +1,8 @@
-// The PNG and service cases own their temporary files on the test thread.
-// Doctest reports failures. The platform sources supply the capture cases.
+// The host's PNG writers (export_service.h: export_write_png_atomic for the shot tools and the
+// blueprint runtime, export_encode_png for Caliper API's capture) and the service registry. These
+// cases run on every platform. platform/test_export_mac.cpp holds the Metal window capture, and
+// platform/test_export_win.cpp the replacement of an open file on NTFS. MSVC-safe: no compound
+// REQUIRE expressions.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "export_fixture.h"
 #define STB_IMAGE_IMPLEMENTATION            // decode-only (TEST-ONLY, README §)

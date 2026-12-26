@@ -1,5 +1,7 @@
-// Each graphics test executable has at most one backend fixture.
-// Its test thread owns GLFW. Doctest reports differences from CPU results.
+// The CPU tensor cases that every graphics backend runs with the same assertions. Each case
+// compares the GPU readback byte for byte with the CPU reference (map_f32_to_rgba8 and
+// expand_u8_to_rgba8) that the staging path also uses. One source of a test executable includes
+// this header, because its guard starts and ends GLFW once, on the test thread.
 #pragma once
 #include <doctest/doctest.h>
 #include "support/gpu_skip.h"

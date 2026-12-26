@@ -1,5 +1,6 @@
-// The test thread owns the hidden Metal window and the service binding.
-// No device reports a GPU skip. Doctest reports capture errors.
+// The Metal window capture of caliper_export_tests. The test thread owns the hidden window, its
+// renderer and the binding of that renderer to the service registry. A missing device reports a
+// GPU skip.
 #include "interface/export_fixture.h"
 #import <Metal/Metal.h>
 #include <GLFW/glfw3.h>

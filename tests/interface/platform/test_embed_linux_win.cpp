@@ -1,5 +1,5 @@
-// The refusal test reads the expected renderer name on the test thread.
-// This constant needs no device and cannot fail.
+// The Vulkan part of caliper_embed_tests: the renderer that a refusal names on Linux and Windows.
+// The renderer name is a constant, thus the test does not read its expectation from the core.
 #include "embed_host.h"
 #include "interface/embed_fixture.h"
 

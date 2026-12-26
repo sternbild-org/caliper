@@ -1,5 +1,7 @@
-// Each backend uses the same CPU tensor layout. The caller owns the data.
-// The Dock case delegates the device check and skip to the test platform.
+// The shared part of the pixel-exact tests of the path from a tensor to a texture: the CPU tensor
+// of each backend, whose data the caller owns, and the Dock case. The cases of a backend are in
+// platform/gfx_tensor_bridge_mac.cpp (Metal) and platform/gfx_tensor_bridge_win.cpp (Vulkan).
+// check_dock() of the test platform reports a missing device or an inapplicable case as a skip.
 #include "support/gfx/backend.h"
 #include <doctest/doctest.h>
 

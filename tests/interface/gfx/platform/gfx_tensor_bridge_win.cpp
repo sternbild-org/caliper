@@ -1,5 +1,7 @@
-// The test thread owns the Vulkan fixture. The staged cases need an ICD.
-// A CUDA case also needs a paired device. Missing devices report a GPU skip.
+// The pixel-exact tests of the tensor bridge on Vulkan: the CPU tensor cases of
+// support/gfx/tensor_matrix.h on the staged path, which needs no CUDA, then the CUDA device paths
+// and alloc_shared. The test thread owns the Vulkan fixture. The staged cases need an ICD. A CUDA
+// case also needs a CUDA device with the UUID of the Vulkan device. Missing devices report a GPU skip.
 #include "support/gfx/tensor_matrix.h"
 #include "compute/device/cuda/cuda_driver.h"
 #include <utility>

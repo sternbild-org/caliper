@@ -1,5 +1,8 @@
-// The test thread owns the Metal fixture. A missing device reports a GPU
-// skip. Each test compares the readback with its expected bytes.
+// The pixel-exact tests of the tensor bridge on Metal: the CPU tensor cases of
+// support/gfx/tensor_matrix.h, the device paths and the imports. The test allocates the raw
+// MTLBuffer of a device tensor, because the data of a Metal tensor is a bridged id<MTLBuffer>.
+// Then f32 with a lookup table takes the compute path, and u8 takes the blit path. The test
+// thread owns the Metal fixture. A missing device reports a GPU skip.
 #include "support/gfx/tensor_matrix.h"
 #import <Metal/Metal.h>
 #include <backends/imgui_impl_metal.h>
@@ -72,7 +75,7 @@ id<MTLBuffer> device_buffer(const void* src, size_t bytes) {
 
 }  // namespace
 
-// The Metal environment's renderer for the graphics layer's rows, or nullptr
+// The Metal environment's renderer for the other Metal files of this suite, or nullptr
 // without a Metal device.
 caliper_host::HostRenderer* gfx_metal_renderer() {
     return metal_env().ok ? metal_env().renderer.get() : nullptr;
