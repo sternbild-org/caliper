@@ -1,14 +1,26 @@
 import { expect, test } from '@playwright/test';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { FIXED } from '../names.gen.js';
 import { panel, second } from './pages.js';
 import { startProducer } from './producer.js';
 
 for (const disconnect of [false, true]) {
   test(`Parameter Replies After ${disconnect ? 'Disconnect' : 'Consecutive Edits'}`, async ({ browser }) => {
+    const bundle = await build({
+      entryPoints: [fileURLToPath(new URL('../index.ts', import.meta.url))],
+      bundle: true, format: 'iife', globalName: 'Caliper', write: false,
+    });
     const producer = await startProducer(['--controls']);
     try {
       const client = await second(browser, producer.url, []);
       try {
         const { page } = client;
+        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        await page.addScriptTag({ content: `
+          const controls = document.querySelector('${FIXED.element_controls}');
+          controls.source = Caliper.connect(controls.getAttribute('src'));
+        ` });
         await expect(panel(page).locator('input[type="number"][data-param="lr"]')).toBeVisible();
         let report!: (results: unknown[]) => void;
         const completed = new Promise<unknown[]>((resolve, reject) => {
@@ -16,11 +28,7 @@ for (const disconnect of [false, true]) {
           page.once('pageerror', reject);
         });
         await page.exposeFunction('reportEdits', report);
-        const module = new URL('/caliper-view.js', producer.url);
         await page.addScriptTag({ type: 'module', content: `
-          import { connect } from ${JSON.stringify(module.href)};
-          const controls = document.querySelector('caliper-controls');
-          const source = connect(controls.getAttribute('src'));
           // All three calls see one instant. Only the first can send immediately.
           const now = performance.now();
           performance.now = () => now;
@@ -30,7 +38,7 @@ for (const disconnect of [false, true]) {
               results[index] = reply?.error?.code ?? reply?.value;
             }));
           delete performance.now;
-          if (${disconnect}) source.close();
+          if (${disconnect}) controls.source.close();
           // The sent call settles on close. The last call gets the combined reply.
           await calls[0];
           if (!${disconnect}) await calls.at(-1);

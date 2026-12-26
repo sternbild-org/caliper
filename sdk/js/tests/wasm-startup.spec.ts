@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { LOADER_FILE } from '../wasm.js';
 import { second } from './pages.js';
 import { startProducer } from './producer.js';
 
@@ -8,8 +9,9 @@ test('Canvas 2D After WebGPU Startup Fails', async ({ browser }) => {
     const client = await second(browser, producer.url, ['loss']);
     try {
       const { page } = client;
-      const view = page.locator('caliper-view');
-      await page.route('**/caliper-views-loader.js', route => route.fulfill({
+      const loss = '[view="loss"]';
+      const view = page.locator(loss);
+      await page.route(`**/${LOADER_FILE}`, route => route.fulfill({
         contentType: 'text/javascript',
         headers: { 'Access-Control-Allow-Origin': '*' },
         body: `
@@ -21,7 +23,7 @@ test('Canvas 2D After WebGPU Startup Fails', async ({ browser }) => {
           }
         `,
       }));
-      await page.addScriptTag({ content: "document.querySelector('caliper-view').setAttribute('renderer', 'wasm')" });
+      await page.addScriptTag({ content: `document.querySelector('${loss}').setAttribute('renderer', 'wasm')` });
       await expect(view).toHaveJSProperty('renderer', 'wasm');
       await expect(view.locator('.dot')).toHaveAttribute('data-state', 'waiting');
 
