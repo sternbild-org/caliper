@@ -258,14 +258,14 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
 TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees the same tools") {
     const std::string path = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/commands/command_table.json";
     std::ifstream in(path, std::ios::binary);
-    REQUIRE_MESSAGE(in.good(), "command_table.json is missing; write it with python3 tools/registry.py --write");
+    REQUIRE_MESSAGE(in.good(), "command_table.json is missing; write it with python3 tools/registry/registry.py --write");
     std::stringstream ss;
     ss << in.rdbuf();
     const std::string file = ss.str();
     const std::string expected = cb::command_table_json_text();
     CHECK_MESSAGE(file == expected,
                   "command_table.json differs from the compiled rows; write both with "
-                  "python3 tools/registry.py --write");
+                  "python3 tools/registry/registry.py --write");
     CHECK(file.back() == '\n');
 
     const json body = cb::command_table_to_json();

@@ -15,7 +15,7 @@ ROOT = (
     if _config_file
     else pathlib.Path(__file__).resolve().parent.parent
 )
-SCRIPTS_DIR = ROOT / "tools"
+SCRIPTS_DIR = ROOT / "tools" / "docs"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 

@@ -45,7 +45,7 @@ try:
 except ImportError:
     NATIVE = False
 MODES = ["python", pytest.param("native", marks=pytest.mark.skipif(
-    not NATIVE, reason="caliper._netio is not built (python tools/build_netio.py)"))]
+    not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)"))]
 
 
 @pytest.fixture(autouse=True)
@@ -1181,7 +1181,7 @@ def _native_scene_frames(server, big_mib: float, waiting_mib: float) -> None:
         v.close()
 
 
-@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built (python tools/build_netio.py)")
+@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)")
 def test_native_sender_sends_scene_frames_past_its_control_cap(monkeypatch):
     """The native sender's scene frames are bounded by the protocol's frame limit and its own
     backlog of two, not by the 16 MiB cap on a connection's control replies: a mesh frame over

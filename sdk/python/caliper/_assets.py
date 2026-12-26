@@ -1,12 +1,12 @@
 """The built browser viewer that ships inside the package (``caliper/_web/``).
 
 Two kinds of file live there. The required ones (``REQUIRED``) come from the
-``web/`` package: ``tools/build_web.py`` builds it and copies ``web/dist/*``
+``web/`` package: ``tools/package/build_web.py`` builds it and copies ``web/dist/*``
 here, and the copies are checked in, so installing the Python package needs
 no Node. The optional ones (``WASM_VIEWS``) are Caliper's own views compiled
 to WebAssembly: build outputs that are not checked in, which CI builds and a
-wheel ships, and which ``tools/build_wasm.py`` builds or
-``tools/fetch_wasm.py`` downloads in a checkout. Without them every view
+wheel ships, and which ``tools/package/build_wasm.py`` builds or
+``tools/package/fetch_wasm.py`` downloads in a checkout. Without them every view
 draws with the element's TypeScript views, and ``caliper.serve()`` says so
 once (``note_missing_views()``). The viewer page and the widget read the
 files through this module only:
@@ -31,7 +31,7 @@ from urllib.parse import unquote
 
 from ._env_gen import CALIPER_WEB_DIR
 
-BUILD_COMMAND = "python tools/build_web.py"
+BUILD_COMMAND = "python tools/package/build_web.py"
 # Required, checked in: the files every build of web/ has (fonts and other
 # files the page references come beside them and are found the same way).
 REQUIRED = ("caliper-view.js", "caliper-widget.js", "caliper-controls-widget.js", "index.html")
@@ -40,8 +40,8 @@ REQUIRED = ("caliper-view.js", "caliper-widget.js", "caliper-controls-widget.js"
 # imports the loader from the stream's server and draws with these views the
 # kinds they list, and with its own views when the loader is not there.
 WASM_VIEWS = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")
-WASM_BUILD_COMMAND = "python tools/build_wasm.py"
-WASM_FETCH_COMMAND = "python tools/fetch_wasm.py"
+WASM_BUILD_COMMAND = "python tools/package/build_wasm.py"
+WASM_FETCH_COMMAND = "python tools/package/fetch_wasm.py"
 
 # An explicit table rather than the mimetypes module, which reads the system's
 # registry (on Windows it can map .js to text/plain, which browsers refuse to

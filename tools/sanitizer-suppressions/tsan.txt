@@ -1,4 +1,4 @@
-# ThreadSanitizer suppressions for the Caliper sanitizer gate (tools/sanitize.sh).
+# ThreadSanitizer suppressions for the Caliper sanitizer gate (tools/sanitizers/sanitize.sh).
 
 # Completion Block of the ImGui Metal Backend
 #
@@ -74,7 +74,7 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 # live symbol table.
 # TSan accepts no suppression by address. Thus another earlier owner needs its own entry with the
 # same evidence: unrelated stacks, no location line, and new memory that the system mapped.
-# The evidence is for macOS only, and tools/sanitize.sh loads this file only there. The entries
+# The evidence is for macOS only, and tools/sanitizers/sanitize.sh loads this file only there. The entries
 # for Linux are in tsan-linux.txt.
 race_top:duckdb::TupleDataSortKeyScatter
 race_top:duckdb::SortedRun::Sink

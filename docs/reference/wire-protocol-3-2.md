@@ -21,7 +21,7 @@ This page specifies the built parts of Caliper Net wire protocol version 3.2. Pr
 | Programmable graphics | The capability `resources`, RESOURCE, and the instance form of PROGRAM in all three codecs. The hub forwards and retains them for late viewers. Caliper App announces `resources`, sends instances, and keeps resource versions ([Programmable Graphics](#programmable-graphics)) |
 | Text parameters | The capability `text_params` and parameter type `text` up to `CALIPER_NET_PARAM_TEXT_MAX` (4,096 UTF-8 bytes without NUL) across all three codecs (`sdk/js/protocol/param-text.ts`, `src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`) |
 | Interpretation RPC | The capability `interpretation`, `CONTROL` op `interpret`, and `CONTROL_REPLY` with `queued` and deferred `ok` (`result` up to 262,144 bytes) or `error` across all three codecs, `RunConnection`, `Hub`, and `InterpretationService` |
-| Colormaps | All 16 live wire colormaps (`0` to `15`), generated from `tools/shared_colors.json` |
+| Colormaps | All 16 live wire colormaps (`0` to `15`), generated from `tools/colors/shared_colors.json` |
 | Viewers | Caliper App, Caliper Viewer, and Caliper JS announce `scenes` and draw every part except encoded images with one scene view. They also apply SCENE_TRANSFORMS and SCENE_CLASSES. The TypeScript client announces `scenes` and hands scenes from `<caliper-view>` and the browser page to the WebAssembly views |
 
 Both senders of `caliper.serve()`, C++ `Session`, the hub, and Caliper App support timelines for snapshots and series ([Timelines](#timelines-text-logs-bar-charts-and-recordings)). To a peer that announces `timelines`, each sender declares `step` and `time`. Each sender stamps every SNAPSHOT and every SERIES value with the run step and wall time at the call. The hub announces `timelines`, forwards `VIEWS.timelines`, and retains and forwards SERIES stamps to viewers with `timelines`. Caliper App announces `timelines` and keeps each snapshot and series value at its stamped step. Text logs, bar charts in Caliper Py and viewers, split updates, and server recordings exist only in the codecs. Non-default scene data views and scene events are not built. [Versioning](#versioning) states how a receiver handles each case.
@@ -638,7 +638,7 @@ The four audio constants below live in the 3.2 draft block of `sdk/c/include/cal
 
 ## Wire Colormaps
 
-The Caliper Net wire protocol supports 16 shared colormaps (`0` through `15`), generated from `tools/shared_colors.json` and listed in `sdk/c/include/caliper/live_net.h` ([Wire Colormaps](wire-protocol.md#wire-colormaps)). Indices `0` through `7` are `viridis`, `magma`, `rdbu`, `greys`, `cividis`, `inferno`, `plasma`, and `turbo`. Indices `8` through `15` are `twilight`, `coolwarm`, `batlow`, `vik`, `roma`, `oslo`, `lajolla`, and `berlin`.
+The Caliper Net wire protocol supports 16 shared colormaps (`0` through `15`), generated from `tools/colors/shared_colors.json` and listed in `sdk/c/include/caliper/live_net.h` ([Wire Colormaps](wire-protocol.md#wire-colormaps)). Indices `0` through `7` are `viridis`, `magma`, `rdbu`, `greys`, `cividis`, `inferno`, `plasma`, and `turbo`. Indices `8` through `15` are `twilight`, `coolwarm`, `batlow`, `vik`, `roma`, `oslo`, `lajolla`, and `berlin`.
 
 ## Golden Frames
 

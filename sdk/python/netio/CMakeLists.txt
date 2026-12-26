@@ -1,4 +1,4 @@
-# tools/build_netio.py builds the native sender of caliper.serve() in isolation.
+# tools/package/build_netio.py builds the native sender of caliper.serve() in isolation.
 # It puts the module in sdk/python/caliper/ for PYTHONPATH=sdk/python.
 #
 #   cmake -S sdk/python/netio -B build/netio -G Ninja -DPython_EXECUTABLE=.venv/bin/python

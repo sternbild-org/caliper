@@ -1,8 +1,8 @@
 # The browser's WebAssembly views in a wheel. scikit-build-core packs
 # sdk/python/caliper/ with the files that are in _web/ when the wheel is built,
 # and the three files of Caliper's views compiled to WebAssembly are build
-# outputs that git ignores: tools/build_wasm.py builds them,
-# tools/fetch_wasm.py downloads CI's build, and CI puts its own build there
+# outputs that git ignores: tools/package/build_wasm.py builds them,
+# tools/package/fetch_wasm.py downloads CI's build, and CI puts its own build there
 # before it packages. A wheel without them works, and browsers then draw with
 # the TypeScript views, so a local build only warns. When CI is true, as on
 # GitHub Actions, or CALIPER_REQUIRE_WEB_VIEWS is 1, a missing file fails the
@@ -24,8 +24,8 @@ if(_caliper_missing_views)
     set(_caliper_msg
         "The wheel will not ship the browser's WebAssembly views: ${_caliper_missing_list} "
         "not in ${CALIPER_WEB_DIR}, so browsers will draw with the TypeScript views. Put them "
-        "there first with `python tools/build_wasm.py` (Emscripten) or "
-        "`python tools/fetch_wasm.py` (CI's build).")
+        "there first with `python tools/package/build_wasm.py` (Emscripten) or "
+        "`python tools/package/fetch_wasm.py` (CI's build).")
     string(JOIN "" _caliper_msg ${_caliper_msg})
     set(_caliper_require "$ENV{CALIPER_REQUIRE_WEB_VIEWS}")
     if(_caliper_require STREQUAL "" AND "$ENV{CI}" STREQUAL "true")

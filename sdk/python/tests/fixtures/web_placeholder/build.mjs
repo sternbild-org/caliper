@@ -1,7 +1,7 @@
 // Builds the placeholder browser assets into dist/, the same four files the
-// web/ package's build writes. tools/build_web.py runs it like the real build:
+// web/ package's build writes. tools/package/build_web.py runs it like the real build:
 //
-//     python tools/build_web.py --web sdk/python/tests/fixtures/web_placeholder
+//     python tools/package/build_web.py --web sdk/python/tests/fixtures/web_placeholder
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const here = new URL(".", import.meta.url);

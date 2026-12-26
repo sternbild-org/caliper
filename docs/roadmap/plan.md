@@ -188,7 +188,7 @@ This input starts with Text Regions and Value Controls, because these two rows d
 | `cursor` Library | `ui_cursor_library` | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
 | UI VM | `ui_vm` | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
 
-The colormap split also moves the input of `tools/generate_piece_reference.py` from `ui_vm.cpp` to `ui_colormap.cpp`.
+The colormap split also moves the input of `tools/docs/generate_piece_reference.py` from `ui_vm.cpp` to `ui_colormap.cpp`.
 
 **`src/runtime/interface_engine/ui_vm_graphics.cpp`**
 
@@ -515,7 +515,7 @@ A read describes one state of a file. Thus the full read of each input comes aft
 | `src/app/builder/blueprint_page.cpp` | Frame Snapshot |
 | `src/app/builder/app_session.cpp` | Frame Snapshot |
 | `web/wasm/src/main.cpp` | Frame Snapshot |
-| `tools/registry_commands.py` | Generated Command Surfaces |
+| `tools/registry/registry_commands.py` | Generated Command Surfaces |
 | `src/app/builder/agent_settings.cpp` | Whole Publication |
 | `src/app/builder/approval_cards.cpp` | App Actions as Commands, then Control from Any Window |
 | `src/protocol/net/net_sender.cpp` | Whole Publication |
@@ -559,7 +559,7 @@ When a behavior gets a command-level test, the same pull request removes its old
     8. **Teardown and Stated Ends.** Teardown becomes commands with job cancellation, and the GPU release waits for the frame boundary. Each run, stream, connection, worker and job gets one owner and one stated end, as [State Changes and Threads](../development/code-conventions.md#state-changes-and-threads) requires. An inventory in the first pull request lists each of them with its owner, its end message and the place where a side still concludes an end from a loss.
     9. **Whole Publication.** One helper in C++ and one in Python write a file for a second process through a new file and a rename, and every such file uses it. Each object enters a shared list at the end of its construction. A scripted driver activates a control by its name after the enabled state of the control arrives as an event. An inventory in the first pull request lists the files, the shared lists and the driver actions.
     10. **Frame Snapshot.** The frame thread publishes one snapshot, and `page.snapshot` reads it. The draw then moves to the snapshot, with one page or panel kind per pull request.
-    11. **Generated Command Surfaces.** `registry/commands.toml` holds one row for each command. `tools/registry.py` generates the descriptors, the [command reference](../reference/mcp-commands.md) with the callers of Caliper API, and the bindings of Caliper Py and Caliper JS. Caliper MCP and Caliper CLI build their tools and verbs from the descriptors. `tools/registry.py --check` compares each generated file in CI.
+    11. **Generated Command Surfaces.** `registry/commands.toml` holds one row for each command. `tools/registry/registry.py` generates the descriptors, the [command reference](../reference/mcp-commands.md) with the callers of Caliper API, and the bindings of Caliper Py and Caliper JS. Caliper MCP and Caliper CLI build their tools and verbs from the descriptors. `tools/registry/registry.py --check` compares each generated file in CI.
     12. **Registered Limits.** Each duration and each size limit in product code moves to `registry/limits.toml` with its source, or it goes. A pattern count on 20 December 2026 found 48 lines with a literal duration in 34 product files. A CI check then fails on a literal duration outside the generated tables.
     13. **Old Test Conversion.** Each test that the earlier pull requests did not reach takes its form under the test design. One pull request holds a group of modules, with separate commits for each module, because each pull request requires a complete hosted run and a merge queue run. Each pull request first judges each case of its modules by the subjects of [Testing](../development/testing.md#subjects-of-tests), removes the cases with no subject and the repeats, and converts the rest. A test of a behavior submits the command of the control to a session with no window. A test that stays in the app activates each control by its name and waits for a published state. Pointer steps stay only in the interface tests whose subject is the input. Each numeric bound of a test gets its source in a comment, or a check of the result itself replaces it. Each test reads its port, its scale and its paths from the product, and the waits of one kind use one helper of the support library. The limit option of the acceptance drivers, the test limit of the Playwright configuration and the wait factor `CALIPER_TEST_TIMEOUT_SCALE` go. Each pull request lowers the counts of the scans.
     14. **Zero Counts and Base Removal.** When all five scan counts reach zero, the last pull request removes the base-commit comparison and reports the new counts on this page.
@@ -599,7 +599,7 @@ Today Caliper App opens its instrument in a browser window, and the C++ runtime 
 
 ### One Name per Concept
 
-Each concept gets one name in the code, the commands, the formats, the docs and the interface. Workspace replaces project, and session means only the state of one open workspace. The terms panel, view, piece, program, entity and primitive overlap, and they become fewer concepts. Blueprint format 5 comes with a reader for format 4. The names registry, `registry/names.toml`, defines each term and each retired word. Older names such as project and widget remain in files and types, and `python tools/registry.py --retired-uses` lists each file that still uses a retired word.
+Each concept gets one name in the code, the commands, the formats, the docs and the interface. Workspace replaces project, and session means only the state of one open workspace. The terms panel, view, piece, program, entity and primitive overlap, and they become fewer concepts. Blueprint format 5 comes with a reader for format 4. The names registry, `registry/names.toml`, defines each term and each retired word. Older names such as project and widget remain in files and types, and `python tools/registry/registry.py --retired-uses` lists each file that still uses a retired word.
 
 Each MNIST piece keeps one version in the tree, and the demo blueprints pin that version. Blueprint format 5 comes later, and its script converts these blueprints. Test names state behaviors in the words of the [Glossary](../reference/glossary.md). A jscpd run on 19 December 2026 found 37,600 repeated lines. About 29,000 of them were in the numbered copies of the MNIST pieces, and the tree no longer holds these copies.
 

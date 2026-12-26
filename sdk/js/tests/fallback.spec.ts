@@ -1,5 +1,5 @@
 // The element without Caliper's WebAssembly views, as in a checkout where
-// neither tools/build_wasm.py nor tools/fetch_wasm.py has run: the server
+// neither tools/package/build_wasm.py nor tools/package/fetch_wasm.py has run: the server
 // answers 404 for caliper-views-loader.js, and renderer="auto" draws every
 // view with the element's own TypeScript views, with Canvas 2D also where
 // there is an adapter, with no error on the page.
