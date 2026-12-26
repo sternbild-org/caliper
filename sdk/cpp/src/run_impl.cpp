@@ -171,7 +171,7 @@ std::string normalize_hub_url(const std::string& raw, const std::string& token_o
     }
     const size_t scheme_end = url.find("://");
     if (scheme_end == std::string::npos) {
-        throw std::invalid_argument("connect: expected ws:// or http:// URL, got '" + raw + "'");
+        throw std::invalid_argument("connect: expected a ws:// or http:// link");
     }
     const size_t auth_start = scheme_end + 3;
     const size_t qpos = url.find('?', auth_start);
