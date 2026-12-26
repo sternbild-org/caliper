@@ -34,15 +34,15 @@ export async function exchangeLinkToken(base: URL, link: string): Promise<PageCr
 }
 
 /**
- * After the exchange: the used code leaves the page's address, and the
- * session ends when the page unloads for good, a reload included (a page that
- * the browser keeps in its back-forward cache keeps it). A page that vanishes
- * without that keeps the app's session until the app opens a new link, takes
- * the page back or quits.
+ * After the exchange: the used code and the instrument leave the page's address,
+ * because the page shows the instrument of the app window. The session ends when
+ * the page unloads for good, a reload included (a page that the browser keeps in
+ * its back-forward cache keeps it). A page that vanishes without that keeps the
+ * app's session until the app opens a new link, takes the page back or quits.
  */
 export function holdSession(base: URL, credentials: PageCredentials): void {
   const address = new URL(location.href);
-  address.searchParams.delete('token');
+  for (const name of ['token', 'instrument']) address.searchParams.delete(name);
   history.replaceState(history.state, '', address.href);
   addEventListener('pagehide', (event: PageTransitionEvent) => {
     if (event.persisted) return;

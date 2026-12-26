@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.check_site import check_links
+from tools.site.check_site import check_links
 
 
 class SiteLinks(unittest.TestCase):

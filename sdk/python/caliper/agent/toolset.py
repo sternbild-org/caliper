@@ -57,7 +57,7 @@ class JsonObjectArgs:
 
 
 class CaliperToolset(AbstractToolset[Any]):
-    """The command table's tools. `ctx.deps` is the running turn (loop.TurnDeps)."""
+    """The command table's tools. `ctx.deps` is the running turn (_agent_graph.TurnDeps)."""
 
     def __init__(self, tools: list[ToolSpec]) -> None:
         self._tools = {t.name: t for t in tools}
@@ -113,4 +113,4 @@ class HandoffToolset(AbstractToolset[Any]):
                                         args_validator=self._validator)}
 
     async def call_tool(self, name: str, tool_args: dict[str, Any], ctx, tool: ToolsetTool[Any]) -> Any:
-        return await ctx.deps.runner.handoff(tool_args, ctx)
+        return await ctx.deps.runner.inline.handoff(tool_args, ctx)

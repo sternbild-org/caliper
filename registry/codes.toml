@@ -1,5 +1,5 @@
 # Canonical registry of Caliper refusal, error, warning, and diagnostic codes.
-# tools/registry.py validates every prefix and entry, verifies listed code
+# tools/registry/registry.py validates every prefix and entry, verifies listed code
 # copies, scans source files for unregistered dotted literals, and generates
 # docs/reference/refusal-codes.md.
 
@@ -601,10 +601,10 @@ copies = [
 
 [entries."agent.api_error"]
 summary = "The upstream model provider returns an API error to Caliper AI."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_API_ERROR\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_API_ERROR\b' },
 ]
 
 [entries."agent.bad_key"]
@@ -617,10 +617,10 @@ copies = [
 
 [entries."agent.bad_request"]
 summary = "The upstream model provider rejects the request from Caliper AI with HTTP 400."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_BAD_REQUEST\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_BAD_REQUEST\b' },
 ]
 
 [entries."agent.bad_widget"]
@@ -633,42 +633,42 @@ copies = [
 
 [entries."agent.billing"]
 summary = "The model provider refuses the Caliper AI request because of billing or quota limits."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_BILLING\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_BILLING\b' },
 ]
 
 [entries."agent.denied"]
 summary = "The user or active permission mode denies a Caliper AI tool call."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_tool_review.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_DENIED\b' },
+    { file = "sdk/python/caliper/agent/_tool_review.py", pattern = '\bAGENT_DENIED\b' },
 ]
 
 [entries."agent.forbidden"]
 summary = "The model provider refuses the Caliper AI request with HTTP 403."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_FORBIDDEN\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_FORBIDDEN\b' },
 ]
 
 [entries."agent.internal"]
 summary = "Caliper AI encounters an unexpected internal error during turn execution."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_INTERNAL\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_INTERNAL\b' },
 ]
 
 [entries."agent.key_rejected"]
 summary = "The model provider rejects the Caliper AI API key with HTTP 401."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_KEY_REJECTED\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_KEY_REJECTED\b' },
 ]
 
 [entries."agent.model_error"]
@@ -681,10 +681,10 @@ copies = [
 
 [entries."agent.model_unavailable"]
 summary = "The model provider reports with HTTP 404 that the selected model is unavailable."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_MODEL_UNAVAILABLE\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_MODEL_UNAVAILABLE\b' },
 ]
 
 [entries."agent.no_key"]
@@ -723,26 +723,26 @@ copies = [
 
 [entries."agent.out_of_scope"]
 summary = "Caliper AI refuses a command outside the active widget session tool scope."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_inline_turn.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_OUT_OF_SCOPE\b' },
+    { file = "sdk/python/caliper/agent/_inline_turn.py", pattern = '\bAGENT_OUT_OF_SCOPE\b' },
 ]
 
 [entries."agent.request_too_large"]
 summary = "The model provider rejects the Caliper AI request payload with HTTP 413."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_REQUEST_TOO_LARGE\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_REQUEST_TOO_LARGE\b' },
 ]
 
 [entries."agent.retries_exhausted"]
 summary = "Caliper AI exhausts the retry budget after repeated transient provider failures."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_model_request.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_RETRIES_EXHAUSTED\b' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '\bAGENT_RETRIES_EXHAUSTED\b' },
 ]
 
 [entries."agent.stream_interrupted"]
