@@ -244,7 +244,7 @@ bool BuilderPane::blocked() {
         }
     }
     if (draft_pending()) {
-        refuse(Error(caliper_codes::kBuilderDraft, "The blueprint text has an edit that does not validate.", "text"));
+        refuse(Error(caliper_codes::kBuilderDraft, "The blueprint text has an unapplied edit.", "text"));
         return true;
     }
     return false;
@@ -639,12 +639,13 @@ bool BuilderPane::set_draft(std::string text) {
     const bool own = in_gesture();
     if (!own) begin_gesture("text");
     PanePlan plan = simulate({invocation("blueprint.set_text", {{"text", draft_.text()}})});
-    // The draft stays as typed while the person types; reread() keeps it,
-    // since it is applied.
+    // A reply for an earlier edit must not replace a draft that the pane
+    // could not submit.
     const std::string typed = draft_.text();
     const bool ok = run_plan(std::move(plan), "text");
     if (!own) end_gesture();
     draft_.set_text(typed);
+    if (!ok) draft_.defer();
     return ok;
 }
 

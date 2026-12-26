@@ -43,7 +43,7 @@ void BuilderTextStrip::draw(const BlueprintRect& rect, const Actions& actions) c
         const ImRect head(v2(rect.x, rect.y), v2(rect.right(), rect.y + metrics.header));
         std::string sub;
         if (open) sub = open->path.value_or("unsaved");
-        if (draft.pending())
+        if (draft.editing() && !draft.diagnostics().empty())
             sub = std::to_string(draft.diagnostics().size()) + (draft.diagnostics().size() == 1 ? " error" : " errors");
         header_strip(L, dl, head, "Blueprint text", sub);
         {
