@@ -85,7 +85,8 @@ int serve(char** argv) {
     sternbild::load_fonts();
     sternbild::apply_style();
     auto renderer = make_vulkan_renderer();
-    if (!renderer->canvas_init(nullptr, HostRenderer::CANVAS_OFFSCREEN, 1, 1)) return 4;
+    if (!renderer->canvas_init(nullptr, HostRenderer::CANVAS_OFFSCREEN, 1, 1))
+        fault(renderer->start_error());
     auto* vulkan = dynamic_cast<LinuxVulkanRenderer*>(renderer.get());
     auto device = vulkan ? vulkan->device() : nullptr;
     DeviceIds ids{};
