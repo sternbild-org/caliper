@@ -287,9 +287,12 @@ void CaliperApp::start_stream_request(caliper_host::StreamAttachRequest request)
 }
 
 void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
-    // Managed runs supply the blueprint panels without taking over their page.
-    const bool keep_page = request.keeps_page(page_ == AppPage::Blueprint,
-                                               !pending_blueprint_open_.empty() || demo_open_inflight_);
+    // Managed runs supply the blueprint panels without taking over their page. A C++ instrument keeps its page
+    // until the person leaves it.
+    const auto keeps_page = [this, request] {
+        return page_ == AppPage::Instrument ||
+               request.keeps_page(page_ == AppPage::Blueprint, !pending_blueprint_open_.empty() || demo_open_inflight_);
+    };
     const auto& link = request.link;
     std::string session;
     for (const auto& row : sessions_.sessions())
@@ -298,7 +301,7 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
             break;
         }
     if (live_.attached() && (link == live_url_ || (!session.empty() && session == live_.status().session))) {
-        if (!keep_page) show_live_page();
+        if (!keeps_page()) show_live_page();
         return;
     }
     const std::string shown = link.substr(0, link.find('?'));
@@ -306,8 +309,9 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
 #if CALIPER_WITH_BUILDER
     if (runner_) managed = runner_->run_for_stream(link);
 #endif
-    auto finish = [this, request, shown, managed, session, keep_page](std::unique_ptr<caliper_live::NetSource> source,
-                                                                    std::string err) {
+    auto finish = [this, request, shown, managed, session, keeps_page](std::unique_ptr<caliper_live::NetSource> source,
+                                                                     std::string err) {
+        const bool keep_page = keeps_page();   // the person can go to another page while the attach waits
 #if CALIPER_WITH_BUILDER
         const bool page_run = !managed.empty() && page_run_ && *page_run_ == managed;
         if (!source && err.empty() && page_run) page_run_.reset();

@@ -35,7 +35,8 @@ struct SilentStream {
         std::filesystem::remove_all(dir);
     }
 
-    bool start(const std::string& previous = {}) {
+    // `previous` is the link of an attached stream, and `instrument` an instrument that the app opens before the answer.
+    bool start(const std::string& previous = {}, const std::string& instrument = {}) {
         const auto* exe = caliper_test::app_executable();
         if (!exe) return false;
         std::string error;
@@ -50,13 +51,24 @@ struct SilentStream {
         if (!previous.empty())
             script += "page live;press page:home;page landing;setup dismiss;press button:attach-session;press session:link;type " + link +
                       ";press session:attach-link;";
-        script += "wait-file " + accepted.string() + ";page landing";
+        script += "wait-file " + accepted.string();
+        // The last step reads a complete draw after the attach.
+        script += instrument.empty() ? ";page landing"
+            : ";page instrument;touch " + (dir / "opened").string() + ";wait-file " + (dir / "attached").string() +
+              ";touch " + (dir / "drawn").string();
         if (!previous.empty()) script += ";press session:cancel;press command:live;page live";
         std::vector<std::string> args = {"--hidden", "--url", "-", "--workspace", (dir / "ws").string()};
         std::vector<std::string> env = {
             std::string(caliper_env::kDataDir) + "=" + (dir / "data").string(),
             std::string(caliper_env::kUserInstrumentsDir) + "=" + (dir / "user").string(),
             std::string(caliper_env::kTestBlueprintUi) + "=" + script};
+        if (!instrument.empty()) {
+            const char* folder = std::getenv(caliper_env::kTestInstruments);
+            REQUIRE(folder);
+            args.insert(args.end(), {"--instruments", folder});
+            env.push_back(std::string(caliper_env::kAutolaunch) + "=" + instrument);
+            env.push_back(std::string(caliper_env::kFrameLog) + "=" + (dir / "frames.tsv").string());
+        }
         REQUIRE(app.start(exe, caliper_test::with_api(dir, args), env, (previous.empty() ? link : previous) + "\n"));
         if (!app.read_until("[live] attaching to ")) {
             CHECK_FALSE(caliper_test::app_renderer_ready(app.text, app.wait()));
@@ -72,6 +84,27 @@ struct SilentStream {
                 return true;
             }
         }
+    }
+
+    template<class T>
+    void send(const T& message) {
+        caliper_net::Bytes bytes;
+        REQUIRE(hub_test::wire::encode(message, &bytes));
+        REQUIRE(server.send(connection, bytes.data(), bytes.size()));
+    }
+
+    // Answers the held request as a server with one session, and serves the connection until the app attached.
+    void attach() {
+        REQUIRE(server.accept(connection));
+        for (bool hello = false; !hello;)
+            for (const auto& event : serve(server, app)) hello |= event.type == caliper_net::Event::Type::Message;
+        hub_test::wire::Welcome welcome;
+        welcome.role = CALIPER_NET_ROLE_HUB;
+        send(welcome);
+        hub_test::wire::Views views;
+        views.session = "train";
+        send(views);
+        while (app.text.find("[live] attached:") == std::string::npos) serve(server, app);   // a round sends the messages
     }
 
     void wait_closed() {
@@ -226,6 +259,26 @@ TEST_CASE("stream attach: the server refusal reaches the app with its original r
     const auto address = "ws://127.0.0.1:" + std::to_string(stream.server.port()) + CALIPER_NET_PATH;
     CHECK(app.text.find("[live] attach failed: " + address +
                         ": the server refused the upgrade (HTTP 400) at " + address) != std::string::npos);
+}
+
+TEST_CASE("stream attach: a C++ instrument that is open when the server answers keeps the page") {
+    SilentStream stream;
+    if (!stream.start({}, "ai.caliperapp.hello-world")) return;
+    auto& app = stream.app;
+    REQUIRE(app.read_until("[ui] touch opened"));
+    stream.attach();
+    REQUIRE(std::ofstream(stream.dir / "attached").good());
+    CHECK(app.read_until("[ui] done"));
+    REQUIRE(app.stop());
+    CHECK(app.wait() == 0);
+    size_t instrument = 0, live = 0;
+    std::string row;
+    for (std::ifstream frames(stream.dir / "frames.tsv"); std::getline(frames, row);) {
+        instrument += row.find("\tinstrument\t") != std::string::npos;
+        live += row.find("\tlive\t") != std::string::npos;
+    }
+    CHECK(instrument > 0);
+    CHECK(live == 0);
 }
 
 TEST_CASE("stream attach: the attach to a run ends with the reason when its script ends") {

@@ -92,7 +92,7 @@ caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 
 While Caliper App waits for the server, the current page stays open and accepts input. The Event Log shows `Attaching to <link>` without the query string. Click **Cancel** in place of **Attach** or **Attach link** to keep the previous attachment. If the connection fails, the Event Log gives the reason.
 
-A server can answer before it has a session for the link. Caliper App then opens the live page, which shows the reason, for example `the server holds no live session yet`. The session attaches when it starts.
+A server can answer before it has a session for the link. Caliper App then opens the live page, which shows the reason, for example `the server holds no live session yet`. The session attaches when it starts. If a C++ instrument is open when the server answers, the instrument stays on the screen. Click **Home** and then **Live Page** to see the session.
 
 The file of `CALIPER_RUN_LINK_FILE` is such a file. To type the link at a prompt instead, see [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment).
 
