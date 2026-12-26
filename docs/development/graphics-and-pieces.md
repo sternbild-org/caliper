@@ -56,7 +56,7 @@ The backend can import registered host pages of CUDA. Vulkan checks the address,
 
 The caller must complete all CUDA writes before submission. The backend orders compute passes with barriers and retains each allocation until the queue fence signals completion. Check `submit_failure()` after `wait()` before use of a result. A rejected submission has no serial.
 
-The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
+The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_device_cuda_tests`, `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
 
 ## Colormap by Keys
 
