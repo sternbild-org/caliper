@@ -1,7 +1,17 @@
 # The window and embed binding needs a host. The sender, live client
 # and producer can also ship in a process without a renderer.
 if(APPLE)
-    nanobind_add_module(_native NB_STATIC sdk/python/src/_native.mm)
+    nanobind_add_module(_native NB_STATIC
+        sdk/python/src/_native.mm
+        sdk/python/src/dlpack_import.cpp
+        sdk/python/src/shared_buffer.cpp
+        sdk/python/src/log_ring.cpp
+        sdk/python/src/glfw_input.cpp
+        sdk/python/src/heartbeat_panel.cpp
+        sdk/python/src/window_probes_mac.mm
+        sdk/python/src/snapshot_slots.cpp
+        sdk/python/src/snapshot_apply.cpp
+        sdk/python/src/render_owner_mac.mm)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/python/src)
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
