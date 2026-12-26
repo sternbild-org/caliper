@@ -4,6 +4,7 @@
 #include <caliper/wgsl.h>
 #import <Metal/Metal.h>
 #include <nlohmann/json.hpp>
+#include <simd/simd.h>
 
 #include <array>
 #include <cstdint>
@@ -50,11 +51,21 @@ void dispatch(id<MTLCommandQueue> queue, const json& test, json& result) {
     REQUIRE_MESSAGE(bool(library), err.localizedDescription.UTF8String);
     id<MTLFunction> function = [library newFunctionWithName:@(entry.c_str())];
     REQUIRE(bool(function));
-    id<MTLComputePipelineState> pipeline = [queue.device newComputePipelineStateWithFunction:function error:&err];
+    MTLComputePipelineReflection* reflection = nil;
+    id<MTLComputePipelineState> pipeline = [queue.device newComputePipelineStateWithFunction:function
+        options:MTLPipelineOptionBindingInfo reflection:&reflection error:&err];
     REQUIRE_MESSAGE(bool(pipeline), err.localizedDescription.UTF8String);
     id<MTLCommandBuffer> command = [queue commandBuffer];
     id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
     [encoder setComputePipelineState:pipeline];
+    // Naga emits one threadgroup argument per workgroup variable. Metal requires
+    // each allocation to be a multiple of 16 bytes, the size of a uint4.
+    for (id<MTLBinding> binding in reflection.bindings) {
+        if (binding.type != MTLBindingTypeThreadgroupMemory) continue;
+        id<MTLThreadgroupBinding> memory = (id<MTLThreadgroupBinding>)binding;
+        const auto length = __builtin_align_up(memory.threadgroupMemoryDataSize, sizeof(simd_uint4));
+        [encoder setThreadgroupMemoryLength:length atIndex:memory.index];
+    }
     const auto& before = test.at("before");
     REQUIRE(caliper_wgsl_module_binding_count(raw) == before.size());
     std::vector<id<MTLBuffer>> buffers;
