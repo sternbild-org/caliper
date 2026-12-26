@@ -15,6 +15,16 @@ set(CALIPER_SCENE_VIEW_SOURCES
     ${_runtime_dir}/live/live_scene.cpp
     ${_runtime_dir}/live/scene_legacy.cpp
     ${_runtime_dir}/live/scene_piece_form.cpp)
+set(CALIPER_UI_SCENE_SOURCES
+    ${_runtime_dir}/live/scene_source_snapshot.cpp
+    ${_runtime_dir}/live/viewport_picks.cpp
+    ${_runtime_dir}/live/staged_marks.cpp
+    ${_runtime_dir}/live/viewport_key_masks.cpp
+    ${_runtime_dir}/live/viewport_projection.cpp
+    ${_runtime_dir}/live/viewport_overlays.cpp
+    ${_runtime_dir}/live/scene_digest.cpp
+    ${_runtime_dir}/live/scene_source_columns.cpp
+    ${_runtime_dir}/live/ui_scene_host.cpp)
 set(CALIPER_VIEW_SOURCES
     ${CALIPER_SCENE_VIEW_SOURCES}
     ${_runtime_dir}/live/live_points.cpp

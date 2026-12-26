@@ -23,7 +23,7 @@ add_library(caliper_blueprint_runtime STATIC
     stroke_evidence.cpp
     blueprint_session_source.cpp
     blueprint_offscreen.cpp
-    ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
+    ${CALIPER_UI_SCENE_SOURCES})
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime
     PUBLIC caliper_builder_session libcaliper caliper_sternbild_ui caliper_ui_imgui
