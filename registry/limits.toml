@@ -4973,12 +4973,12 @@ copies = [
 
 [limit.live_view_click_slop_px]
 summary = "Maximum pointer movement in pixels allowed during a live view selection click."
-source = "3.0-pixel drag threshold in src/runtime/live/live_views_draw.cpp."
+source = "3.0-pixel drag threshold in src/runtime/live/live_panel_gesture.cpp."
 status = "active"
 class = "tuning"
 value = 3.0
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
+    { file = "src/runtime/live/live_panel_gesture.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
 ]
 
 [limit.live_program_max_sends]

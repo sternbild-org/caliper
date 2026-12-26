@@ -16,6 +16,7 @@ set(CALIPER_SCENE_VIEW_SOURCES
     ${_runtime_dir}/live/scene_legacy.cpp
     ${_runtime_dir}/live/scene_piece_form.cpp)
 set(CALIPER_VIEW_SOURCES
+    ${_runtime_dir}/live/live_panel_gesture.cpp
     ${_runtime_dir}/live/live_points_box.cpp
     ${_runtime_dir}/live/live_point_pick.cpp
     ${CALIPER_SCENE_VIEW_SOURCES}
