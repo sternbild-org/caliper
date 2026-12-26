@@ -380,7 +380,7 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Save Prompt View | `save_prompt_view` | None | Frame | Move |
+| Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
 | Save Prompt | `save_prompt` | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
@@ -408,7 +408,7 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Demo Catalog | `demo_catalog` | None | Caller | Move |
+| Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
 | Demo Requirements | `demo_requirements` | None | Caller | Move |
 | Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
