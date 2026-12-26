@@ -205,10 +205,19 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
 }
 
 bool draw_bar_action(const BarAction& a, ImRect& place) {
-    const bool native = a.primary ? sternbild::solid_button(a.label.c_str())
-                                  : sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled,
-                                                          a.note.empty() ? nullptr : a.note.c_str());
-    const bool now = pressed(a.name, native, a.enabled);
+    const char* note = a.note.empty() ? nullptr : a.note.c_str();
+    bool native = false;
+    if (a.primary) {
+        ImGui::BeginDisabled(!a.enabled);
+        native = sternbild::solid_button(a.label.c_str());
+        ImGui::EndDisabled();
+        sternbild::item_help(nullptr, note);
+    } else {
+        native = sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled, note);
+    }
+    const bool second_click = a.takes_turns && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+                              ImGui::GetIO().MouseClickedLastCount[ImGuiMouseButton_Left] > 1;
+    const bool now = pressed(a.name, native && !second_click, a.enabled);
     place = last_item();
     if (a.on) ImGui::GetWindowDrawList()->AddRect(place.Min, place.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
     return now;
@@ -226,9 +235,24 @@ BarAction lock_layout_action(bool locked, bool enabled) {
     return action;
 }
 
+BarAction run_action(bool again) {
+    BarAction action{"page:run", again ? "Run Again" : "Run"};
+    action.primary = action.takes_turns = true;
+    return action;
+}
+
+std::optional<BarAction> stop_action(const caliper_builder::PageStop& stop) {
+    if (stop.run.empty()) return std::nullopt;
+    BarAction action{"page:stop", stop.stopping ? "Stopping" : "Stop"};
+    action.note = stop.stopping ? "Caliper App asked the run " + stop.run + " to end." : "End the run " + stop.run + ".";
+    action.enabled = !stop.stopping;
+    action.takes_turns = true;
+    return action;
+}
+
 PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     PageBarRequest out;
-    if (in.leading.empty() && in.title.empty() && !in.command_input && !in.group && in.actions.empty()) return out;
+    if (!in.stays && in.leading.empty() && in.title.empty() && !in.command_input && !in.group && in.actions.empty()) return out;
     if (!sternbild::page_bar_begin()) return out;
     bool empty = true;   // a separator stands only between two parts of the bar
     const auto next_part = [&] {

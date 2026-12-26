@@ -693,7 +693,7 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 `caliper_browser_run_again_acceptance` (`tests/acceptance/demo_run_again.py --browser`) uses the MNIST demo of the app and the page of **Open in browser**. The page stays open while the app starts a second run with **Run Again**. The page keeps its cover until the first complete frame of that run. In each frame of the run, the step in the run bar of the page is not below the newest kept step. Each answer to the page with newer data also has a newer version of the tab, and the age of a panel belongs to a step that the panel shows. The trail of the probe ends at the step of its logits.
 
-Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps.
+Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps. At the end, the test presses **Run Again** in the page and approves the card there. The card must name the Python of the app, and the third run must have the arguments of the second one. Then the test presses **Stop** in the page, and the script must end by itself.
 
 At the end, the test draws a 7 with the mouse on the pad of Stroke Evidence in the page. The app window paints the stroke, and the model evaluates it. The test reads this evaluation from the app window, and the page must show the same evaluation. `web/test/session_page_pen.spec.ts` checks the pad of the page in detail, without an app.
 
@@ -772,7 +772,7 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
 The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
-The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**.
+The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**. `press page:stop` stops a live run.
 If the app refuses a scripted MNIST launch or run, the blueprint driver stops with `MNIST launch refused`.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
