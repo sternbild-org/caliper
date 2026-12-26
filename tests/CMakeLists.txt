@@ -192,6 +192,21 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
     caliper_headless_test(caliper_blueprint_instrument_session_tests TESTS caliper_blueprint_instrument_session)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
+    # A second process holds a file lock while a headless session needs it (commands/platform/test_held_locks_posix.cpp).
+    add_executable(caliper_lock_holder support/builder/lock_holder.cpp)
+    target_link_libraries(caliper_lock_holder PRIVATE caliper_builder_commands caliper_workspace_files)
+    add_executable(caliper_held_locks_tests commands/platform/test_held_locks_posix.cpp)
+    target_include_directories(caliper_held_locks_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(caliper_held_locks_tests PRIVATE caliper_builder_test_main caliper_builder_session
+        caliper_ui_vm caliper_test_run_marker)
+    add_dependencies(caliper_held_locks_tests caliper_lock_holder)
+    target_compile_definitions(caliper_held_locks_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-held-locks"
+        CALIPER_LOCK_HOLDER_EXE="$<TARGET_FILE:caliper_lock_holder>")
+    add_test(NAME caliper_held_locks COMMAND caliper_held_locks_tests)
+    set_tests_properties(caliper_held_locks PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_held_locks")
+    caliper_headless_test(caliper_held_locks_tests TESTS caliper_held_locks)
 endif()
 
 # Desktop miniaudio playback engine tests (headless under CALIPER_AUDIO_BACKEND=null).
