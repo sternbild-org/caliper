@@ -73,6 +73,10 @@ struct DemoInstallOptions {
     std::function<void(const std::string&)> on_progress;
 };
 
+inline void emit_progress(const DemoInstallOptions& opts, const std::string& msg) {
+    if (opts.on_progress && !msg.empty()) opts.on_progress(msg);
+}
+
 // Installs an external demo into <runtime_dir>/demos/<id>/. Returns 0 on success.
 int install_demo(const std::string& id_or_example_id,
                  const DemoInstallOptions& opts,
