@@ -45,6 +45,8 @@ The element decides once the kind of the view is known. With `renderer="auto"`, 
 
 In every other case the views of the element draw with Canvas 2D. This happens with `renderer="ts"`, in a browser without WebGPU or without an adapter, when the server has no loader or the loader does not list the kind, for a stream given through the `source` property, for several series in one plate, and when the WebAssembly views fail to mount.
 
+If WebGPU fails to start after the loader returns a handle, the element releases the handle and uses Canvas 2D. For a scene, the element shows a notice because only WebGPU can draw scenes.
+
 The element views have no WebGPU path. Thus they draw a heatmap, an image, or a point cloud at Canvas 2D speed even in a browser with WebGPU. They do not draw scenes (see `kind`).
 
 ### Stream Reconnection
