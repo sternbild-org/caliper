@@ -392,8 +392,8 @@ The test of the Save prompt gives an answer and reads the action with no window.
 | WebSocket URL | `ws_url` | None | Any | Move |
 | HTTP Upgrade Codec | `ws_handshake` (done) | None | Any | Move |
 | WebSocket Frame Codec | `ws_frame` (done) | None | Any | Move |
-| Socket Poll | `ws_poll` | Wake socket | Caller. Another thread can signal the socket. | Move |
-| WebSocket Output | `ws_output` | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
+| Socket Poll | `ws_poll` (done) | Wake socket | Caller. Another thread can signal the socket. | Move |
+| WebSocket Output | `ws_output` (done) | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
 | WebSocket Reader | `ws_reader` | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
 | WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
