@@ -23,6 +23,8 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <limits>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sstream>
 
@@ -688,17 +690,26 @@ TEST_CASE("a real torch checkpoint loads weights-only when torch is installed") 
 TEST_CASE("a loader job can interrupt a script before output publication") {
     REQUIRE(have_python());
     Workspace w("cancel-script");
+    w.options.python.kill_grace_ms = std::numeric_limits<int>::max();   // the script ends by itself after SIGTERM
+    w.open();
     w.file("data/in.bin", "data");
+    // SIGTERM goes to the script and to its child. The script survives it and records how the child ended.
     w.file("wait.py", R"PY(import os
 import signal
+import subprocess
+import sys
 
 def load(path, out):
+    signal.signal(signal.SIGTERM, lambda signum, frame: None)
+    child = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"])
     with open(str(path) + ".ready", "w") as ready:
         print(os.getpid(), file=ready)
-    signal.pause()
+    with open(str(path) + ".child", "w") as status:
+        status.write(str(child.wait()))
+    sys.exit(1)
 )PY");
     REQUIRE(w.loader("wait", "data/in.bin", "wait.py", "[[output]]\nname = \"w\"\ntensor = \"w\"\n").ok());
-    // The child announces its own PID only after the script enters load().
+    // The script announces its own PID after it started its child.
     const auto ready = w.ws + "/data/in.bin.ready";
     REQUIRE(::mkfifo(ready.c_str(), S_IRUSR | S_IWUSR) == 0);
     JobControl control;
@@ -722,6 +733,7 @@ def load(path, out):
     CHECK_FALSE(run.get().error);
     ::close(channel);
     CHECK(control.cancelled());
+    CHECK(read_text(w.ws + "/data/in.bin.child") == std::to_string(-SIGTERM));
     CHECK(w.store->get("wait").record.last_status != "error");
 }
 
@@ -753,21 +765,18 @@ TEST_CASE("a script that fails, hangs or prints a lot is contained") {
     REQUIRE(w.loader("noload", "data/in.bin", "noload.py", "[[output]]\nname = \"n\"\ntensor = \"*\"\n").ok());
     CHECK(w.run("noload").error.message.find("load(path, out)") != std::string::npos);
 
-    // Exercise the loader's own timeout. The script reaps its child and records the actual signal.
-    w.file("hang.py", R"PY(import os
+    // The loader's own time limit counts from the start of Python and can end before load(). The case above proves the
+    // signal to a child. Here the script and its child share a lock on a file, which is free when both have ended.
+    w.file("hang.py", R"PY(import fcntl
 import signal
 import subprocess
 import sys
 
 
 def load(path, out):
-    child = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"])
-    def stop(signum, frame):
-        status = child.wait()
-        with open(os.path.join(os.path.dirname(path), "child.status"), "w") as f:
-            f.write(str(status))
-        sys.exit(1)
-    signal.signal(signal.SIGTERM, stop)
+    held = open(str(path) + ".held", "w")
+    fcntl.flock(held, fcntl.LOCK_EX)
+    subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], pass_fds=[held.fileno()])
     signal.pause()
 )PY");
     REQUIRE(w.loader("hang", "data/in.bin", "hang.py", "[[output]]\nname = \"h\"\ntensor = \"*\"\n",
@@ -775,7 +784,10 @@ def load(path, out):
                 .ok());
     r = w.run("hang");
     CHECK(r.error.code == "loader.python_timeout");
-    CHECK(read_text(w.ws + "/data/child.status") == std::to_string(-SIGTERM));
+    const int held = ::open((w.ws + "/data/in.bin.held").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR);
+    REQUIRE(held >= 0);
+    CHECK(::flock(held, LOCK_EX) == 0);
+    ::close(held);
     CHECK(fs::is_empty(w.ws + "/loader-outputs/hang"));
 
     // A script that prints megabytes to both streams still loads.
