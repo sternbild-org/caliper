@@ -396,7 +396,7 @@ The app serves three module files beside the page. Their requests use the viewer
 - `GET /v0/blueprint/caliper-views.js`
 - `GET /v0/blueprint/caliper-views.wasm`
 
-The HTTP interface serves only these three names from one folder. Each file is at most 64 MiB. The folder comes from `CALIPER_WEB_DIR` if set. Otherwise, the app uses `web/` in app Resources or beside the executable. A source tree can use `sdk/python/caliper/_web`, where `tools/build_wasm.py` writes the files. Missing files return 404, and the instrument renderer cannot start.
+The HTTP interface serves only these three names from one folder. Each file is at most 64 MiB. The folder comes from `CALIPER_WEB_DIR` if set. Otherwise, the app uses `web/` in app Resources or beside the executable. A source tree can use `sdk/python/caliper/_web`, where `tools/package/build_wasm.py` writes the files. Missing files return 404, and the instrument renderer cannot start.
 
 The page shows `WebGPU unavailable` when the browser cannot use WebGPU. A renderer startup failure shows `No blueprint`. A graphics error that stops the page shows `View Stopped` and a `Reload` button. An expired link or session shows `Access refused`. On a viewer link, a missing instrument shows `Missing instrument`. A browser session shows `No instruments` when the project has none, and `No blueprint` when none of them opens.
 

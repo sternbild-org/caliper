@@ -1,9 +1,9 @@
-"""Unit tests for tools/check_test_design.py across all five test design scans."""
+"""Unit tests for tools/boundaries/check_test_design.py across all five test design scans."""
 
 import unittest
 
-from tools import check_test_design as scan
-from tools import git_base
+from tools.boundaries import check_test_design as scan
+from tools.boundaries import git_base
 
 
 class Growth(unittest.TestCase):

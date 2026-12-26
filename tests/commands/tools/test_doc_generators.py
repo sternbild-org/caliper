@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "docs"))
+sys.path.insert(0, str(HERE / "registry"))
 
 import generate_examples_docs as gen_examples
 import generate_packages_reference as gen_pkgs
@@ -419,7 +420,7 @@ value = "0.1.0"
         problems, rendered = gen_pkgs.generate(self.root)
         self.assertEqual(problems, [])
         self.assertIn(
-            "<!-- Generated at MkDocs build time by tools/generate_packages_reference.py. -->",
+            "<!-- Generated at MkDocs build time by tools/docs/generate_packages_reference.py. -->",
             rendered,
         )
         self.assertIn("## Shipped Packages", rendered)
@@ -462,14 +463,14 @@ value = "0.1.0"
 
     def test_cli_validates_and_prints_stdout(self):
         proc = subprocess.run(
-            [sys.executable, str(HERE / "generate_packages_reference.py"), "--root", str(self.root)],
+            [sys.executable, str(HERE / "docs" / "generate_packages_reference.py"), "--root", str(self.root)],
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         proc_out = subprocess.run(
-            [sys.executable, str(HERE / "generate_packages_reference.py"), "--root", str(self.root), "--stdout"],
+            [sys.executable, str(HERE / "docs" / "generate_packages_reference.py"), "--root", str(self.root), "--stdout"],
             capture_output=True,
             text=True,
             check=False,
@@ -820,7 +821,7 @@ playback = "site/assets/examples/alpha.json"
         self.assertIn("[alpha-demo.json](assets/alpha-demo.json)", alpha_md)
 
         proc = subprocess.run(
-            [sys.executable, str(HERE / "generate_examples_docs.py"), "--root", str(self.root), "--stdout"],
+            [sys.executable, str(HERE / "docs" / "generate_examples_docs.py"), "--root", str(self.root), "--stdout"],
             capture_output=True,
             text=True,
             check=False,
@@ -869,7 +870,7 @@ media = {{ poster = "site/assets/examples/missing.jpg", video = "" }}
         self.assertEqual(assets, {})
 
         proc = subprocess.run(
-            [sys.executable, str(HERE / "generate_examples_docs.py"), "--root", str(self.root)],
+            [sys.executable, str(HERE / "docs" / "generate_examples_docs.py"), "--root", str(self.root)],
             capture_output=True,
             text=True,
             check=False,

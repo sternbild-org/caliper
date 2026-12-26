@@ -86,9 +86,8 @@ public:
     // Binds 127.0.0.1 and starts accepting on a thread of its own.
     Error start();
     std::uint16_t port() const;
-    // Stops accepting and waits for the connections being served. A request
-    // that waits for its command waits until the queue answers it, so shut the
-    // queue down first.
+    // Stop new connections and interrupt client I/O before the workers join.
+    // Shut the queue down first because a worker can wait for a command result.
     void stop();
     // The requests answered so far, of any status.
     std::uint64_t served() const;

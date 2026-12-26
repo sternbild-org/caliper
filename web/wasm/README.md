@@ -7,7 +7,7 @@ This folder builds the Caliper view layer and blueprint runtime for the browser.
 | Path | What it is |
 |---|---|
 | `CMakeLists.txt` | The Emscripten project: the view-layer library `caliper_view_layer` and the module `caliper-views` |
-| `emscripten-version.txt` | The Emscripten release the module is built with, in CI and by `tools/build_wasm.py` |
+| `emscripten-version.txt` | The Emscripten release the module is built with, in CI and by `tools/package/build_wasm.py` |
 | `src/app/main.cpp` | The canvas, ImGui and ImPlot contexts, renderer, and hosted core |
 | `src/page_runtime.*` | The instrument page runtime and its session mirror |
 | `src/net_source.*` | The viewer side of Caliper Net wire protocol v3 on the browser's WebSocket, as a `caliper_live::Source` |
@@ -57,8 +57,8 @@ The module has no GLFW: the renderer draws on the canvas's WebGPU surface, and `
 The module builds with Emscripten at the version in `emscripten-version.txt`, 6.0.13 at present, with CMake and Ninja on the path. From the repository root:
 
 ```sh
-python tools/build_wasm.py                    # emcc on PATH, as a sourced emsdk_env.sh puts it there
-EMSDK=<emsdk> python tools/build_wasm.py      # or from an emsdk checkout with that version activated
+python tools/package/build_wasm.py                    # emcc on PATH, as a sourced emsdk_env.sh puts it there
+EMSDK=<emsdk> python tools/package/build_wasm.py      # or from an emsdk checkout with that version activated
 ```
 
 The script refuses another Emscripten version unless it is given `--any-version`, because the sizes and frame times below, and the WebGPU binding, belong to the pinned one. It builds into `web/wasm/build` (`--build-dir`; `--config Debug` for a debug build) and copies the three files a page loads, `caliper-views-loader.js`, `caliper-views.js` and `caliper-views.wasm`, into `sdk/python/caliper/_web/` and into the caliper package that the running Python has installed, if any. `--out <dir>` copies them elsewhere instead, and `--no-copy` only builds. The first build downloads Emscripten's `emdawnwebgpu` port into the emsdk cache.
@@ -72,8 +72,8 @@ The WebGPU binding is that port (`--use-port=emdawnwebgpu`), whose Dawn package 
 The three files are build outputs and are not checked in; git ignores them in `sdk/python/caliper/_web/`. CI builds them for every change to their sources and uploads them as the artifact `caliper-views` ([In CI](#in-ci)), and a wheel built in CI ships them. In a checkout, either command puts them into `sdk/python/caliper/_web/` and into the caliper package that the running Python has installed, if any:
 
 ```sh
-python tools/build_wasm.py      # builds them; needs the pinned Emscripten, CMake and Ninja
-python tools/fetch_wasm.py      # downloads CI's build; needs only the standard library
+python tools/package/build_wasm.py      # builds them; needs the pinned Emscripten, CMake and Ninja
+python tools/package/fetch_wasm.py      # downloads CI's build; needs only the standard library
 ```
 
 `fetch_wasm.py` takes CI's build of the checkout's commit, or of the newest earlier commit whose sources of the module are the same, and otherwise the asset `caliper-views.zip` of the latest release. GitHub hands out CI's builds only to signed-in clients, so the first source needs a token in `GITHUB_TOKEN` or `GH_TOKEN`, which the script sends only to the GitHub API; a release needs none. It checks the files before it copies them, and it says plainly when it is offline or when no build exists yet. A wheel built locally without the files warns, and one built in CI fails (`sdk/python/check_web_views.cmake`).
@@ -265,7 +265,7 @@ WebGPU copies the complete depth texture before it extracts a pick window.
 
 ## In CI
 
-The Caliper JS workflow (`.github/workflows/web.yml`) runs on a pull request or a push to `main` that changes a source of the module or the web package. Its first job, on a macOS runner, installs the pinned Emscripten from the emsdk tag of the same name, caching the emsdk folder, whose `upstream/emscripten/cache` holds the downloaded `emdawnwebgpu` port. It builds the module with `tools/build_wasm.py`, runs the checks above and the web package's tests, and checks that the checked-in TypeScript bundle matches a fresh build. The tests run in two steps. On SwiftShader, which needs no GPU, one test at a time runs the specs that draw with WebGPU: the WebAssembly views, the renderer choice and its fallback, the 3-D points, the colormap's shaders, linked selection and the specs that read pixels. On Canvas 2D every spec runs, among them the protocol and round-trip specs (codec, controls and e2e) and the frame-rate measurement, which in CI run there only (`tests/support/browser/playwright.ts`). It then uploads the three files as the artifact `caliper-views`. Its second job, on pushes to `main` and on request, puts that artifact into `sdk/python/caliper/_web/` and builds the wheel, which fails without it. The `webgpu` project of the web package's tests and the 100,000-point measurement need a GPU and are left out.
+The Caliper JS workflow (`.github/workflows/web.yml`) runs on a pull request or a push to `main` that changes a source of the module or the web package. Its first job, on a macOS runner, installs the pinned Emscripten from the emsdk tag of the same name, caching the emsdk folder, whose `upstream/emscripten/cache` holds the downloaded `emdawnwebgpu` port. It builds the module with `tools/package/build_wasm.py`, runs the checks above and the web package's tests, and checks that the checked-in TypeScript bundle matches a fresh build. The tests run in two steps. On SwiftShader, which needs no GPU, one test at a time runs the specs that draw with WebGPU: the WebAssembly views, the renderer choice and its fallback, the 3-D points, the colormap's shaders, linked selection and the specs that read pixels. On Canvas 2D every spec runs, among them the protocol and round-trip specs (codec, controls and e2e) and the frame-rate measurement, which in CI run there only (`tests/support/browser/playwright.ts`). It then uploads the three files as the artifact `caliper-views`. Its second job, on pushes to `main` and on request, puts that artifact into `sdk/python/caliper/_web/` and builds the wheel, which fails without it. The `webgpu` project of the web package's tests and the 100,000-point measurement need a GPU and are left out.
 
 The job's commands, which also run on a Mac with Node and Python 3.12 or later:
 
@@ -276,7 +276,7 @@ git clone --depth 1 --branch "$v" https://github.com/emscripten-core/emsdk.git ~
 ~/emsdk/emsdk install "$v" && ~/emsdk/emsdk activate "$v"
 
 # The module, built and copied into sdk/python/caliper/_web/
-EMSDK=~/emsdk python3 tools/build_wasm.py
+EMSDK=~/emsdk python3 tools/package/build_wasm.py
 
 # The checks of the module (Playwright's Chromium headless shell, SwiftShader)
 python3 -m venv /tmp/py && /tmp/py/bin/pip install numpy websockets pytest pyyaml
@@ -291,7 +291,7 @@ export CALIPER_PYTHON=/tmp/py/bin/python
 # The element with these views and without them, the TypeScript bundle, and the packaged files
 npm ci && npx playwright install chromium-headless-shell && npm run build:test &&
   npm run test:browser --workspaces -- --project=swiftshader --project=canvas2d
-"$CALIPER_PYTHON" tools/build_web.py --check --no-install
+"$CALIPER_PYTHON" tools/package/build_web.py --check --no-install
 CALIPER_REQUIRE_WEB_VIEWS=1 PYTHONPATH=sdk/python "$CALIPER_PYTHON" -m pytest --noconftest \
   sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py
 ```

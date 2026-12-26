@@ -68,6 +68,6 @@ jobs:
           ruff, = (dep for dep in docs if dep.startswith("ruff=="))
           subprocess.check_call([sys.executable, "-m", "pip", "install", ruff])
           PY
-          python -m tools.check_test_design --base "${BASE:?}"
+          python -m tools.boundaries.check_test_design --base "${BASE:?}"
       - name: Check Boundary Fixtures
         run: python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py

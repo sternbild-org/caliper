@@ -61,7 +61,7 @@ These rules apply to every test of the design, and a new or changed test keeps t
 
 ### Skip Reports
 
-A required GPU or real-model test that cannot run reports "not run" or fails. It never counts as a pass. A check in CI fails when a required suite reports a skip as a pass. [GPU Tests](#gpu-tests) gives the skip convention of the native GPU suites, and `tools/ctest_summary.py` lists each skip as not run in the CI summary.
+A required GPU or real-model test that cannot run reports "not run" or fails. It never counts as a pass. A check in CI fails when a required suite reports a skip as a pass. [GPU Tests](#gpu-tests) gives the skip convention of the native GPU suites, and `tools/ci/ctest_summary.py` lists each skip as not run in the CI summary.
 
 ### Sanitizer Runs
 
@@ -84,13 +84,13 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Raw read scan | A test file outside `tests/support/` reads page state with no assertion that waits for it, uses `waitForFunction` or `requestAnimationFrame`, has a loop that only draws a fixed count of frames, or runs a `wait` step of a scripted driver | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-The `boundaries` job runs all five test scans on pull requests, merge groups and pushes to `main`. Install Ruff from `[project.optional-dependencies].docs` in `pyproject.toml` and run `npm ci --prefix tools/boundaries/web --ignore-scripts`. Run `python -m tools.check_test_design` from the repository root. The default base is the merge base with `origin/main`, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form.
+The `boundaries` job runs all five test scans on pull requests, merge groups and pushes to `main`. Install Ruff from `[project.optional-dependencies].docs` in `pyproject.toml` and run `npm ci --prefix tools/boundaries/web --ignore-scripts`. Run `python -m tools.boundaries.check_test_design` from the repository root. The default base is the merge base with `origin/main`, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form.
 
 Each scan counts every form over the whole tree, at the base commit and in the checkout. The check fails when the count of a form rises. The path is not part of the count, thus a test that moves and a file that splits pass with no other edit. A removal of one form does not offset a new case of another form. Each failure line names the scan, the form, both counts and each file that gained a case.
 
 The time scan uses Ruff rule `TID251` for Python sleeps and Playwright rule `no-wait-for-timeout` for browser waits. It also checks numeric timeouts, timers, C++ waits with a limit and the limits of the Playwright configuration. A value of zero is no limit, and no scan counts it. The retry scan checks workflow options, test setup, Python markers and Playwright configuration. The interface driver check runs outside `tests/interface/`, and the raw read scan runs outside `tests/support/`. The raw read scan uses Playwright rule `prefer-web-first-assertions`. In page tests, it also counts `expect(await ...)`, `evaluate`, `waitForFunction` and `requestAnimationFrame`. In C++ tests, it counts loops that only draw a fixed count of frames. A loop that uses its counter in the body or checks a result in each pass is no wait for frames, and the scan does not count it. In each test, it counts the `wait` steps of the scripted drivers. A C++ wait for an event with no time limit and `expect.poll` in a page test are forms of the design, and no scan counts them.
 
-The skip scan checks Python and C++ tests for a skip message or skip exception with a zero exit. `tools/ctest_summary.py` fails when a CTest pass prints a suite skip marker, runs zero doctest cases or leaves every test not run. The sanitizer jobs fail on a JUnit file in which every test skips. The `macos-release` acceptance steps accept only a pass or the [no-GPU report](#local-real-model-gate). `web/check-results.mjs` fails a Playwright run when zero tests pass.
+The skip scan checks Python and C++ tests for a skip message or skip exception with a zero exit. `tools/ci/ctest_summary.py` fails when a CTest pass prints a suite skip marker, runs zero doctest cases or leaves every test not run. The sanitizer jobs fail on a JUnit file in which every test skips. The `macos-release` acceptance steps accept only a pass or the [no-GPU report](#local-real-model-gate). `web/check-results.mjs` fails a Playwright run when zero tests pass.
 
 ### Old Tests
 
@@ -181,17 +181,17 @@ On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv an
 Use Clang and not the GCC of Ubuntu. That GCC sets `_FORTIFY_SOURCE`, which replaces `siglongjmp` with `__longjmp_chk`. ThreadSanitizer does not see this jump and continues as if the signal handler still runs. Each job with a caught fault then gives false reports of a signal-unsafe call.
 
 ```sh
-CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
+CC=clang CXX=clang++ tools/sanitizers/sanitize.sh "$PWD" asan build \
     -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF \
     -DCALIPER_BUILDER_TEST_PYTHON="$PYTHON"
-tools/sanitize.sh "$PWD" asan test-cpu
+tools/sanitizers/sanitize.sh "$PWD" asan test-cpu
 ```
 
-The `Sanitizers` workflow runs parallel shards for each sanitizer on macOS. The `main` shard runs the CPU suites and the general GPU suites, while the `blueprint` shard runs the serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow runs parallel shards for each sanitizer on macOS. The `main` shard runs the CPU suites and the general GPU suites, while the `blueprint` shard runs the serial `blueprint_runtime` suites. After each step, `tools/sanitizers/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizers/sanitizer-expectations.txt`.
 
 On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. ThreadSanitizer does not see that a Metal completion block runs after the commit of its command buffer. The Metal code of Caliper states this order with `metal_tsan_release` and `metal_tsan_acquire` from `src/compute/gfx/metal_backend.h`, and a new completion block needs the same two calls. Only the completion block of Dear ImGui has an entry. The `race_top` entries of `tsan.txt` classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
 
-ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The other shards run each test once. The `stress` shard repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitize.sh`.
+ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The other shards run each test once. The `stress` shard repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitizers/sanitize.sh`.
 
 Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
 
@@ -289,7 +289,7 @@ The MNIST agent driver holds the model weights fixed for the three probe reads. 
 | `CALIPER_AGENT_OFFLINE` | Value `1` blocks network model calls in builder, runner, and interpretability suites. |
 | `HF_HUB_OFFLINE` | Value `1` stops Hugging Face Hub downloads during offline interpretability tests. |
 | `CALIPER_REQUIRE_PARITY_APP` | Value `1` fails the comparisons with the app in `draw_parity.spec.ts`, `session_page_parity.spec.ts`, `session_ui_parity.spec.ts`, and `interp_pieces.spec.ts` when the app side, a fixture or the WebAssembly views are absent. Without it, Playwright reports these tests as skipped. |
-| `CALIPER_TEST_TIMEOUT_SCALE` | Factor for older waits that use `caliper_test::scaled_wait()`. The default is `1`. `tools/sanitize.sh` sets it to `4`. [Old Tests](#old-tests) gives its rule. |
+| `CALIPER_TEST_TIMEOUT_SCALE` | Factor for older waits that use `caliper_test::scaled_wait()`. The default is `1`. `tools/sanitizers/sanitize.sh` sets it to `4`. [Old Tests](#old-tests) gives its rule. |
 
 ## Fast Unit Suite
 
@@ -408,7 +408,7 @@ They require a real pick and selection events, then compare the selected picture
 
 ### WebAssembly Views
 
-Before browser acceptance tests, run `python3 tools/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
+Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
 The WebAssembly views of Caliper JS draw through the WebGPU backend of the graphics layer. `web/test/wasm.spec.ts` checks it in headless Chromium on SwiftShader and on the machine's GPU, on a default and a compatibility-mode device.
 
@@ -500,15 +500,15 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Package and Boundary Tests
 
-`caliper_device_names` runs `python3 tools/check_device_names.py` on the sources of Caliper Py and Caliper C++. It checks device kinds, framework names and vendor names. Only `caliper/_device.py` reads the DLPack device type in Python. A second dispatch site would need an edit for each new device. The registry check verifies the generated tables and public constructors. The device check excludes those tables, the upstream DLPack header and tests. The `caliper_device_names_script` suite checks the rule.
+`caliper_device_names` runs `python3 tools/boundaries/check_device_names.py` on the sources of Caliper Py and Caliper C++. It checks device kinds, framework names and vendor names. Only `caliper/_device.py` reads the DLPack device type in Python. A second dispatch site would need an edit for each new device. The registry check verifies the generated tables and public constructors. The device check excludes those tables, the upstream DLPack header and tests. The `caliper_device_names_script` suite checks the rule.
 
 `caliper_sdk_install` (label `sdk`) proves that an instrument builds against Caliper SDK alone and cannot include `<caliper/embed.h>`. It installs the `sdk` component into a work folder and builds `tests/install/sdk_install_probe` and `examples/hello_world` with only `-DCMAKE_PREFIX_PATH` set. It runs the probe, checks the library and stamped manifest of `hello_world`, and fails if either build reads the source tree. It also builds an instrument that includes `caliper/embed.h` against every Caliper SDK target, and each build must fail. `tests/install/sdk_install_probe/run.cmake` holds the steps, and `CALIPER_SDK_PROBE_DIR` sets the work folder. See [Caliper SDK Package](../instruments/sdk-package.md).
 
 `caliper_embed_install` (label `embed`) does the same for the Caliper C++ view part. It installs the embed component alone and checks the installed tree. On macOS it checks that the library exports exactly the C functions that `libcaliper` defines. It builds `examples/embed_host` against the install and runs it offscreen on a copy of the `hello_world` fixture. Without a GPU the run is skipped, unless `CALIPER_REQUIRE_GPU=1` makes the skip a failure. `tests/install/embed_install/run.cmake` holds the steps, and `CALIPER_EMBED_PROBE_DIR` sets the work folder. See [Caliper C++ View Part Reference](../cpp/embedding-api.md).
 
-`caliper_theme_colors` (label `boundary`) runs `tools/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/shared_colors.json`, like `python3 tools/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
+`caliper_theme_colors` (label `boundary`) runs `tools/colors/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/colors/shared_colors.json`, like `python3 tools/colors/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
-`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. Its baseline permits the five MNIST titles in `src/runtime/loading/workspace_loading.cpp`. A new title or a stale entry fails the check. CMake registers the test only when it finds Python 3.
+`caliper_host_names_no_instrument` (label `boundary`) runs `tools/boundaries/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. Its baseline permits the five MNIST titles in `src/runtime/loading/workspace_loading.cpp`. A new title or a stale entry fails the check. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
 
@@ -548,7 +548,7 @@ A measured overhead share or throughput is a reported measurement, and no test p
 
 The ctest entry `caliper_instrument_acceptance` (`tests/acceptance/instruments/driver.py`) is the instrument acceptance test. It runs `sdk/python/caliper/examples/mnist.py` with `--mode app` and `--print-lr`, where `caliper.watch` publishes the model graph and optimizer learning rate. It starts the hidden app on the stream of the script and `caliper-mcp` as a child, and it sends `tests/acceptance/instruments/transcript.jsonl` through Caliper MCP tools. The agent creates a blueprint, a scene panel bound to `live:model` and a slider bound to `param:lr`, and it changes `lr` after an approval card. The test then waits for the line of the script that shows the new rate at its next step. Last, a call of `events_wait` for picks must be held, and it must return the pick on `fc1` with the panel id, the entity and the item index.
 
-The driver waits for output lines, events and published state. It needs PyTorch, torchvision and the native sender `caliper._netio`. The tool `tools/build_netio.py` builds the sender in `sdk/python/caliper/`. The driver puts `sdk/python` on `PYTHONPATH`.
+The driver waits for output lines, events and published state. It needs PyTorch, torchvision and the native sender `caliper._netio`. The tool `tools/package/build_netio.py` builds the sender in `sdk/python/caliper/`. The driver puts `sdk/python` on `PYTHONPATH`.
 
 The hidden app takes the input of the test through `CALIPER_TEST_UI` and the decisions on cards through `CALIPER_TEST_APPROVALS`. The app reads both only with `--hidden`. The blueprint page adds three steps to the grammar of `CALIPER_TEST_UI`:
 
@@ -788,7 +788,7 @@ Several test-only environment variables control scripted UI input, approval deci
 - `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/application/api.cpp`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
 - Python suites read `CALIPER_TEST_NO_WINDOW`, `CALIPER_REQUIRE_WEB_VIEWS`, `CALIPER_PY_LIVE_APPLY`, and `CALIPER_THROWING_WHERE`.
 - `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset.
-- `tools/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
+- `tools/package/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
 
 The frame log includes a `sources` column with JSON for each UI panel. It reports the displayed step, scene resource step, cursor step, live mode, and the loading, empty, partial, and held-frame flags. The flag `held` is true when the panel kept its last body and published no new one. The flag `marked_other_step` is true when the panel marks its frame as one of another step than the step of the cursor. The cursor value follows the frame commit, thus a UI cursor write can advance it before the next displayed frame. These values distinguish an upload wait from a slow complete frame.
 
@@ -843,7 +843,7 @@ A CTest label selects a specific group:
 - `interp`: Interpretability piece contract, layout, hover, and GPU tests.
 - `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`), and on Linux the CUDA kernels on the processor (`caliper_wgsl_host`) and on the GPU (`caliper_wgsl_devices`).
 
-For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphics suites. To test external instrument builds against an installed Caliper SDK, run `tools/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]`. To check on macOS that Windows translation units include no macOS-only or POSIX-only headers, run `python3 tools/check_windows_includes.py --build cmake-build-release`. CI runs the full matrix on macOS and Windows. See [CI](ci.md).
+For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphics suites. To test external instrument builds against an installed Caliper SDK, run `tools/package/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]`. To check on macOS that Windows translation units include no macOS-only or POSIX-only headers, run `python3 tools/boundaries/check_windows_includes.py --build cmake-build-release`. CI runs the full matrix on macOS and Windows. See [CI](ci.md).
 
 ## Kernel Tests on the Processor
 

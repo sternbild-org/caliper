@@ -405,7 +405,7 @@ if(APPLE)
             list(APPEND min_check_targets "${prefix}/lib/libcaliper_embed.dylib")
         endif()
         run("Checking minimum macOS ${MACOS_MIN} on installed binaries"
-            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/tools/check_macos_min.py"
+            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/tools/ci/check_macos_min.py"
             "${MACOS_MIN}" ${min_check_targets})
     endif()
 elseif(UNIX)
@@ -450,7 +450,7 @@ if(WITH_EMBED)
 
     if(APPLE AND PYTHON_EXECUTABLE AND MACOS_MIN)
         run("Checking minimum macOS ${MACOS_MIN} on with_embed"
-            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/tools/check_macos_min.py"
+            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/tools/ci/check_macos_min.py"
             "${MACOS_MIN}" "${embed_exe}")
     endif()
 

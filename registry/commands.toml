@@ -1,6 +1,6 @@
 # Canonical table of the Caliper commands. Each row is one command: its name,
 # its parameters, its result, its job use and its approval need.
-# tools/registry.py generates from this file the JSON of GET /v0/commands
+# tools/registry/registry.py generates from this file the JSON of GET /v0/commands
 # (src/core/commands/command_table.json) and the rows that the C++ command
 # layer compiles (src/core/commands/command_rows.gen.h), and it checks them.
 #
