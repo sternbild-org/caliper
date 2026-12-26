@@ -165,6 +165,124 @@ caliper_scene::ViewCamera build_initial_camera(
 
 }  // namespace
 
+class SceneSourceSnapshot {
+public:
+    using SourceSnapshot = caliper_ui::UiSceneProvider::SourceSnapshot;
+    using Resolver = std::function<caliper_draw::DrawFeed*(const std::string&)>;
+
+    void begin_frame();
+    void add_borrowed(const std::vector<caliper::BoundSource>& sources);
+    caliper_draw::DrawFeed* resolve_feed(
+        caliper_draw::DrawFeed* base_feed, bool piece, const std::string& panel,
+        const std::string& viewport_panel);
+
+    std::vector<caliper::BoundSource> frame_states(bool piece) const;
+    std::vector<caliper::BoundSource> current_sources(
+        std::shared_ptr<const SourceSnapshot> snapshot, const Resolver& resolve) const;
+    std::shared_ptr<const SourceSnapshot> snapshot_sources(
+        std::string_view panel, const Resolver& resolve) const;
+    void use_source_snapshot(std::shared_ptr<const SourceSnapshot> snapshot);
+
+private:
+    struct Sources final : SourceSnapshot {
+        std::vector<caliper::BoundSource> states;
+        std::map<caliper_draw::DrawFeed*, std::shared_ptr<caliper_draw::DrawFeed>> feeds;
+        std::set<std::string> panels;
+    };
+
+    std::vector<caliper::BoundSource> frame_sources;
+    std::shared_ptr<const Sources> retained_sources;
+    std::set<caliper_draw::DrawFeed*> frame_feeds;
+    std::set<std::string> frame_panels;
+    bool borrowed_entities = false;
+};
+
+void SceneSourceSnapshot::begin_frame() {
+    frame_sources.clear();
+    frame_feeds.clear();
+    frame_panels.clear();
+    retained_sources.reset();
+    borrowed_entities = false;
+}
+
+void SceneSourceSnapshot::add_borrowed(const std::vector<caliper::BoundSource>& sources) {
+    borrowed_entities |= !sources.empty();
+    frame_sources.insert(frame_sources.end(), sources.begin(), sources.end());
+}
+
+caliper_draw::DrawFeed* SceneSourceSnapshot::resolve_feed(
+    caliper_draw::DrawFeed* base_feed, bool piece, const std::string& panel,
+    const std::string& viewport_panel) {
+    if (base_feed && retained_sources) {
+        if (piece && !panel.empty() && !retained_sources->panels.count(panel)) {
+            // A script can name another panel for the first time in begin_viewport.
+            auto sources = std::make_shared<Sources>(*retained_sources);
+            sources->panels.insert(panel);
+            if (auto feed = base_feed->snapshot()) {
+                const auto states = feed->sources();
+                sources->states.insert(sources->states.end(), states.begin(), states.end());
+                sources->feeds.emplace(base_feed, std::move(feed));
+            }
+            retained_sources = std::move(sources);
+        }
+        const auto found = retained_sources->feeds.find(base_feed);
+        base_feed = found != retained_sources->feeds.end() ? found->second.get() : nullptr;
+    }
+    if (base_feed) {
+        frame_panels.insert(panel.empty() ? viewport_panel : panel);
+        frame_feeds.insert(base_feed);
+        const auto sources = base_feed->sources();
+        frame_sources.insert(frame_sources.end(), sources.begin(), sources.end());
+    }
+    return base_feed;
+}
+
+std::vector<caliper::BoundSource> SceneSourceSnapshot::frame_states(bool piece) const {
+    if (piece && retained_sources) {
+        auto states = retained_sources->states;
+        states.insert(states.end(), frame_sources.begin(), frame_sources.end());
+        return states;
+    }
+    return retained_sources ? retained_sources->states : frame_sources;
+}
+
+std::vector<caliper::BoundSource> SceneSourceSnapshot::current_sources(
+    std::shared_ptr<const SourceSnapshot> snapshot, const Resolver& resolve) const {
+    std::vector<caliper::BoundSource> out;
+    const auto retained = std::dynamic_pointer_cast<const Sources>(std::move(snapshot));
+    if (!retained) return out;
+    for (const auto& panel : retained->panels) {
+        auto* feed = resolve ? resolve(panel) : nullptr;
+        if (!feed) continue;
+        const auto current = feed->sources();
+        out.insert(out.end(), current.begin(), current.end());
+    }
+    return out;
+}
+
+std::shared_ptr<const SceneSourceSnapshot::SourceSnapshot> SceneSourceSnapshot::snapshot_sources(
+    std::string_view panel, const Resolver& resolve) const {
+    if (borrowed_entities) return {};
+    if (retained_sources) return retained_sources;
+    auto out = std::make_shared<Sources>();
+    out->states = frame_sources;
+    out->panels = frame_panels;
+    out->panels.insert(std::string(panel));
+    auto feeds = frame_feeds;
+    if (auto* feed = resolve ? resolve(std::string(panel)) : nullptr)
+        feeds.insert(feed);
+    for (auto* feed : feeds) {
+        auto retained = feed->snapshot();
+        if (!retained && !feed->sources().empty()) return {};
+        if (retained) out->feeds.emplace(feed, std::move(retained));
+    }
+    return out;
+}
+
+void SceneSourceSnapshot::use_source_snapshot(std::shared_ptr<const SourceSnapshot> snapshot) {
+    retained_sources = std::dynamic_pointer_cast<const Sources>(std::move(snapshot));
+}
+
 struct UiSceneHost::Impl {
     struct ViewportKey {
         std::string panel_id;
@@ -226,19 +344,10 @@ struct UiSceneHost::Impl {
 
     caliper_gfx::Backend* gfx = nullptr;
     const caliper_gfx::ProgramDesc* programs = nullptr;
-    std::vector<caliper::BoundSource> frame_sources;
+    SceneSourceSnapshot sources;
     bool panel_gpu_work = false;
     std::size_t source_texture_budget = kSourceTextureCacheBytes;
     bool source_texture_guard = false;
-    struct Sources final : SourceSnapshot {
-        std::vector<caliper::BoundSource> states;
-        std::map<caliper_draw::DrawFeed*, std::shared_ptr<caliper_draw::DrawFeed>> feeds;
-        std::set<std::string> panels;
-    };
-    std::shared_ptr<const Sources> retained_sources;
-    std::set<caliper_draw::DrawFeed*> frame_feeds;
-    std::set<std::string> frame_panels;
-    bool borrowed_entities = false;
     bool piece = false;
     BackendOpener opener;
     float pixel_scale = 1.0f;
@@ -1044,55 +1153,25 @@ std::vector<caliper::BoundSource> UiSceneHost::panel_sources(std::string_view pa
 }
 
 std::vector<caliper::BoundSource> UiSceneHost::frame_sources() const {
-    if (impl_->piece && impl_->retained_sources) {
-        auto states = impl_->retained_sources->states;
-        states.insert(states.end(), impl_->frame_sources.begin(), impl_->frame_sources.end());
-        return states;
-    }
-    return impl_->retained_sources ? impl_->retained_sources->states : impl_->frame_sources;
+    return impl_->sources.frame_states(impl_->piece);
 }
 
 std::vector<caliper::BoundSource> UiSceneHost::current_sources(std::shared_ptr<const SourceSnapshot> snapshot) const {
-    std::vector<caliper::BoundSource> out;
-    const auto retained = std::dynamic_pointer_cast<const Impl::Sources>(std::move(snapshot));
-    if (!retained) return out;
-    for (const auto& panel : retained->panels) {
-        const auto current = panel_sources(panel);
-        out.insert(out.end(), current.begin(), current.end());
-    }
-    return out;
+    return impl_->sources.current_sources(std::move(snapshot), impl_->draw_feed_resolver);
 }
 
 std::shared_ptr<const caliper_ui::UiSceneProvider::SourceSnapshot> UiSceneHost::snapshot_sources(std::string_view panel) const {
-    if (impl_->borrowed_entities) return {};
-    if (impl_->retained_sources) return impl_->retained_sources;
-    auto out = std::make_shared<Impl::Sources>();
-    out->states = impl_->frame_sources;
-    out->panels = impl_->frame_panels;
-    out->panels.insert(std::string(panel));
-    auto feeds = impl_->frame_feeds;
-    if (auto* feed = impl_->draw_feed_resolver ? impl_->draw_feed_resolver(std::string(panel)) : nullptr)
-        feeds.insert(feed);
-    for (auto* feed : feeds) {
-        auto retained = feed->snapshot();
-        if (!retained && !feed->sources().empty()) return {};
-        if (retained) out->feeds.emplace(feed, std::move(retained));
-    }
-    return out;
+    return impl_->sources.snapshot_sources(panel, impl_->draw_feed_resolver);
 }
 
 void UiSceneHost::use_source_snapshot(std::shared_ptr<const SourceSnapshot> snapshot) {
-    impl_->retained_sources = std::dynamic_pointer_cast<const Impl::Sources>(std::move(snapshot));
+    impl_->sources.use_source_snapshot(std::move(snapshot));
 }
 
 void UiSceneHost::begin_panel_frame() {
     impl_->panel_gpu_work = false;
     impl_->source_texture_guard = false;
-    impl_->frame_sources.clear();
-    impl_->frame_feeds.clear();
-    impl_->frame_panels.clear();
-    impl_->retained_sources.reset();
-    impl_->borrowed_entities = false;
+    impl_->sources.begin_frame();
 }
 
 void UiSceneHost::set_source_texture_budget(std::size_t bytes) { impl_->source_texture_budget = bytes; }
@@ -1154,8 +1233,7 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
             view = b.view;
             vp.program_paths = std::move(b.program_paths);
             base_feed = b.feed;
-            impl_->borrowed_entities |= !b.sources.empty();
-            impl_->frame_sources.insert(impl_->frame_sources.end(), b.sources.begin(), b.sources.end());
+            impl_->sources.add_borrowed(b.sources);
         }
     } else if (!opts.live_scene.empty()) {
         borrowed = true;
@@ -1182,27 +1260,7 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
             base_feed = impl_->draw_feed_resolver(key.panel_id);
     }
 
-    if (base_feed && impl_->retained_sources) {
-        if (impl_->piece && !opts.panel.empty() && !impl_->retained_sources->panels.count(opts.panel)) {
-            // A script can name another panel for the first time in begin_viewport.
-            auto sources = std::make_shared<Impl::Sources>(*impl_->retained_sources);
-            sources->panels.insert(opts.panel);
-            if (auto feed = base_feed->snapshot()) {
-                const auto states = feed->sources();
-                sources->states.insert(sources->states.end(), states.begin(), states.end());
-                sources->feeds.emplace(base_feed, std::move(feed));
-            }
-            impl_->retained_sources = std::move(sources);
-        }
-        const auto found = impl_->retained_sources->feeds.find(base_feed);
-        base_feed = found != impl_->retained_sources->feeds.end() ? found->second.get() : nullptr;
-    }
-    if (base_feed) {
-        impl_->frame_panels.insert(opts.panel.empty() ? key.panel_id : opts.panel);
-        impl_->frame_feeds.insert(base_feed);
-        const auto sources = base_feed->sources();
-        impl_->frame_sources.insert(impl_->frame_sources.end(), sources.begin(), sources.end());
-    }
+    base_feed = impl_->sources.resolve_feed(base_feed, impl_->piece, opts.panel, key.panel_id);
     caliper_draw::DrawFeed* effective_feed = base_feed;
     bool has_pan_zoom_program = false;
     bool has_orbit_program = false;
