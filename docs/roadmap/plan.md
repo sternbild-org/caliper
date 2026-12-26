@@ -390,8 +390,8 @@ The test of the Save prompt gives an answer and reads the action with no window.
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | WebSocket URL | `ws_url` | None | Any | Move |
-| HTTP Upgrade Codec | `ws_handshake` | None | Any | Move |
-| WebSocket Frame Codec | `ws_frame` | None | Any | Move |
+| HTTP Upgrade Codec | `ws_handshake` (done) | None | Any | Move |
+| WebSocket Frame Codec | `ws_frame` (done) | None | Any | Move |
 | Socket Poll | `ws_poll` | Wake socket | Caller. Another thread can signal the socket. | Move |
 | WebSocket Output | `ws_output` | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
