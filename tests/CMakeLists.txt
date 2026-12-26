@@ -767,7 +767,9 @@ set_target_properties(caliper_export_tests PROPERTIES
 target_link_libraries(caliper_export_tests PRIVATE caliper_background)
 if(APPLE)
     # ObjC++ + ARC for the Metal device query of the live cases.
-    set_source_files_properties(interface/test_export.cpp PROPERTIES
+    target_sources(caliper_export_tests PRIVATE interface/platform/test_export_mac.cpp)
+    target_include_directories(caliper_export_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_source_files_properties(interface/platform/test_export_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     if(CALIPER_WITH_TORCH)
         set_target_properties(caliper_export_tests PROPERTIES
