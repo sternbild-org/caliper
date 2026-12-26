@@ -68,6 +68,7 @@
 #include "heartbeat_panel.h"
 #include "log_ring.h"
 #include "shared_buffer.h"
+#include "protocol/base/thread_safety.h"
 #include "protocol/env_gen.h"
 
 #include <pthread.h>
@@ -214,6 +215,124 @@ constexpr int kMaxStats = 8;
 // ---------------------------------------------------------------------------
 // Core
 // ---------------------------------------------------------------------------
+// The main thread records window changes. Any thread can request a
+// measurement and read the results under the probe mutex.
+class WindowProbes {
+public:
+    WindowProbes();
+    ~WindowProbes();
+
+    // Each probe is posted from the calling (any) thread and stamped when the
+    // MAIN thread services it, which happens only while it runs the AppKit
+    // event loop (poll / wait_events / run_event_loop):
+    //   kind 0: a block on the main dispatch queue (the run loop is serviced);
+    //   kind 1: a synthetic mouse-move NSEvent at the window centre, stamped in
+    //           GLFW's cursor callback (the input path ImGui hover rides on);
+    //   kind 2: -[NSWindow performClose:] on the main queue (the close button's
+    //           effect: GLFW's should-close flag).
+    // probe_results() returns [(kind, posted_ns, handled_ns)] for handled probes.
+    void post_probe(GLFWwindow* window, int kind) {
+        if (!window) throw std::runtime_error("post_probe needs a window");
+        const uint64_t t0 = mono_ns();
+        NSWindow* w = (NSWindow*)glfwGetCocoaWindow(window);
+        WindowProbes* self = this;
+        if (kind == 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{ self->probe_done(0, t0); });
+        } else if (kind == 1) {
+            {
+                std::lock_guard<std::mutex> lk(probe_mu_);
+                probe_mouse_pending_.push_back(t0);
+            }
+            const NSRect r = w.contentView.bounds;
+            NSEvent* ev = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                             location:NSMakePoint(NSMidX(r), NSMidY(r))
+                                        modifierFlags:0
+                                            timestamp:[[NSProcessInfo processInfo] systemUptime]
+                                         windowNumber:w.windowNumber
+                                              context:nil
+                                          eventNumber:0
+                                           clickCount:0
+                                             pressure:0];
+            [NSApp postEvent:ev atStart:NO];   // documented as callable from subthreads
+        } else if (kind == 2) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [w performClose:nil];
+                self->probe_done(2, t0);
+            });
+        } else {
+            throw std::invalid_argument("post_probe: kind must be 0, 1 or 2");
+        }
+    }
+
+    std::vector<std::tuple<int, uint64_t, uint64_t>> probe_results(bool reset) {
+        std::lock_guard<std::mutex> lk(probe_mu_);
+        auto r = probes_;
+        if (reset) probes_.clear();
+        return r;
+    }
+
+    // Occlusion transitions of the window, [(mono_ns, visible)], the first entry
+    // being the state at open. macOS throttles drawables of an occluded window
+    // (the render thread's frame then waits in -nextDrawable), so this tells a
+    // throttled window from a slow renderer. Updated only while the main thread
+    // runs the event loop (AppKit delivers the notification there).
+    std::vector<std::tuple<uint64_t, bool>> occlusion_log() {
+        std::lock_guard<std::mutex> lk(probe_mu_);
+        return occlusion_;
+    }
+
+    void watch_occlusion(GLFWwindow* window) {
+        NSWindow* nsw = (NSWindow*)glfwGetCocoaWindow(window);
+        WindowProbes* self = this;
+        {
+            std::lock_guard<std::mutex> lk(probe_mu_);
+            occlusion_.clear();
+            occlusion_.emplace_back(mono_ns(), ([nsw occlusionState] & NSWindowOcclusionStateVisible) != 0);
+        }
+        observer_ = std::make_unique<Observer>();
+        observer_->token = [[NSNotificationCenter defaultCenter]
+            addObserverForName:NSWindowDidChangeOcclusionStateNotification
+                        object:nsw
+                         queue:nil
+                    usingBlock:^(NSNotification*) {
+                        const bool vis = ([nsw occlusionState] & NSWindowOcclusionStateVisible) != 0;
+                        std::lock_guard<std::mutex> lk(self->probe_mu_);
+                        self->occlusion_.emplace_back(mono_ns(), vis);
+                    }];
+    }
+
+    void note_mouse_probe() {
+        std::lock_guard<std::mutex> lk(probe_mu_);
+        if (probe_mouse_pending_.empty()) return;
+        probes_.emplace_back(1, probe_mouse_pending_.front(), mono_ns());
+        probe_mouse_pending_.pop_front();
+    }
+
+    void stop_watching() {
+        if (observer_) {
+            [[NSNotificationCenter defaultCenter] removeObserver:observer_->token];
+            observer_.reset();
+        }
+    }
+
+private:
+    void probe_done(int kind, uint64_t posted) {
+        std::lock_guard<std::mutex> lk(probe_mu_);
+        probes_.emplace_back(kind, posted, mono_ns());
+    }
+
+    std::mutex probe_mu_;
+    std::deque<uint64_t> probe_mouse_pending_ CALIPER_GUARDED_BY(probe_mu_);
+    std::vector<std::tuple<int, uint64_t, uint64_t>> probes_ CALIPER_GUARDED_BY(probe_mu_);
+    std::vector<std::tuple<uint64_t, bool>> occlusion_ CALIPER_GUARDED_BY(probe_mu_);
+    // Only the main thread starts and stops observation.
+    struct Observer { id token = nil; };
+    std::unique_ptr<Observer> observer_;
+};
+
+WindowProbes::WindowProbes() = default;
+WindowProbes::~WindowProbes() = default;
+
 class Core {
 public:
     explicit Core(std::optional<std::string> data_dir)
@@ -295,7 +414,7 @@ public:
             attached_ = true;
             offscreen_ = false;
             install_callbacks();
-            watch_occlusion();
+            probes_.watch_occlusion(win_);
             // Opening a window makes this process an AppKit app, and macOS
             // naps an app whose windows are all occluded while its main thread
             // idles in the event loop (caliper.run): timers coalesce and EVERY
@@ -862,65 +981,13 @@ public:
         return d;
     }
 
-    // --- main-thread responsiveness probes (measurement surface) -------------
-    // Each probe is posted from the calling (any) thread and stamped when the
-    // MAIN thread services it, which happens only while it runs the AppKit
-    // event loop (poll / wait_events / run_event_loop):
-    //   kind 0: a block on the main dispatch queue (the run loop is serviced);
-    //   kind 1: a synthetic mouse-move NSEvent at the window centre, stamped in
-    //           GLFW's cursor callback (the input path ImGui hover rides on);
-    //   kind 2: -[NSWindow performClose:] on the main queue (the close button's
-    //           effect: GLFW's should-close flag).
-    // probe_results() returns [(kind, posted_ns, handled_ns)] for handled probes.
-    void post_probe(int kind) {
-        if (!win_) throw std::runtime_error("post_probe needs a window");
-        const uint64_t t0 = mono_ns();
-        NSWindow* w = (NSWindow*)glfwGetCocoaWindow(win_);
-        Core* self = this;
-        if (kind == 0) {
-            dispatch_async(dispatch_get_main_queue(), ^{ self->probe_done(0, t0); });
-        } else if (kind == 1) {
-            {
-                std::lock_guard<std::mutex> lk(probe_mu_);
-                probe_mouse_pending_.push_back(t0);
-            }
-            const NSRect r = w.contentView.bounds;
-            NSEvent* ev = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
-                                             location:NSMakePoint(NSMidX(r), NSMidY(r))
-                                        modifierFlags:0
-                                            timestamp:[[NSProcessInfo processInfo] systemUptime]
-                                         windowNumber:w.windowNumber
-                                              context:nil
-                                          eventNumber:0
-                                           clickCount:0
-                                             pressure:0];
-            [NSApp postEvent:ev atStart:NO];   // documented as callable from subthreads
-        } else if (kind == 2) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [w performClose:nil];
-                self->probe_done(2, t0);
-            });
-        } else {
-            throw std::invalid_argument("post_probe: kind must be 0, 1 or 2");
-        }
-    }
+    void post_probe(int kind) { probes_.post_probe(win_, kind); }
 
     std::vector<std::tuple<int, uint64_t, uint64_t>> probe_results(bool reset) {
-        std::lock_guard<std::mutex> lk(probe_mu_);
-        auto r = probes_;
-        if (reset) probes_.clear();
-        return r;
+        return probes_.probe_results(reset);
     }
 
-    // Occlusion transitions of the window, [(mono_ns, visible)], the first entry
-    // being the state at open. macOS throttles drawables of an occluded window
-    // (the render thread's frame then waits in -nextDrawable), so this tells a
-    // throttled window from a slow renderer. Updated only while the main thread
-    // runs the event loop (AppKit delivers the notification there).
-    std::vector<std::tuple<uint64_t, bool>> occlusion_log() {
-        std::lock_guard<std::mutex> lk(probe_mu_);
-        return occlusion_;
-    }
+    std::vector<std::tuple<uint64_t, bool>> occlusion_log() { return probes_.occlusion_log(); }
 
     int64_t window_number() const {
         if (!win_) return -1;
@@ -952,10 +1019,7 @@ public:
             last_range_.clear();
             input_q_.clear();
         }
-        if (occlusion_observer_) {
-            [[NSNotificationCenter defaultCenter] removeObserver:occlusion_observer_];
-            occlusion_observer_ = nil;
-        }
+        probes_.stop_watching();
         if (no_app_nap_activity_) {
             [[NSProcessInfo processInfo] endActivity:no_app_nap_activity_];
             no_app_nap_activity_ = nil;
@@ -1038,11 +1102,6 @@ private:
             fut.wait();
         }
         return fut.get();
-    }
-
-    void probe_done(int kind, uint64_t posted) {
-        std::lock_guard<std::mutex> lk(probe_mu_);
-        probes_.emplace_back(kind, posted, mono_ns());
     }
 
     // Input from GLFW callbacks (main thread): straight into the core in the
@@ -1388,7 +1447,7 @@ private:
     void install_callbacks() {
         glfwSetCursorPosCallback(win_, [](GLFWwindow* w, double x, double y) {
             Core* c = self(w);
-            c->note_mouse_probe();
+            c->probes_.note_mouse_probe();
             CaliperInputEvent ev{};
             ev.type = CALIPER_EVENT_MOUSE_MOVE;
             ev.x = (float)(x * c->scale_);
@@ -1468,32 +1527,6 @@ private:
         });
     }
 
-    void watch_occlusion() {
-        NSWindow* nsw = (NSWindow*)glfwGetCocoaWindow(win_);
-        Core* self = this;
-        {
-            std::lock_guard<std::mutex> lk(probe_mu_);
-            occlusion_.clear();
-            occlusion_.emplace_back(mono_ns(), ([nsw occlusionState] & NSWindowOcclusionStateVisible) != 0);
-        }
-        occlusion_observer_ = [[NSNotificationCenter defaultCenter]
-            addObserverForName:NSWindowDidChangeOcclusionStateNotification
-                        object:nsw
-                         queue:nil
-                    usingBlock:^(NSNotification*) {
-                        const bool vis = ([nsw occlusionState] & NSWindowOcclusionStateVisible) != 0;
-                        std::lock_guard<std::mutex> lk(self->probe_mu_);
-                        self->occlusion_.emplace_back(mono_ns(), vis);
-                    }];
-    }
-
-    void note_mouse_probe() {
-        std::lock_guard<std::mutex> lk(probe_mu_);
-        if (probe_mouse_pending_.empty()) return;
-        probes_.emplace_back(1, probe_mouse_pending_.front(), mono_ns());
-        probe_mouse_pending_.pop_front();
-    }
-
     CaliperCore* core_ = nullptr;
     UiContexts ui_contexts_;
     GLFWwindow* win_ = nullptr;
@@ -1531,12 +1564,7 @@ private:
     std::map<std::string, std::pair<float, float>> last_range_;
     uint64_t frames_seen_ = 0;
 
-    // Main-thread probes.
-    std::mutex probe_mu_;
-    std::deque<uint64_t> probe_mouse_pending_;
-    std::vector<std::tuple<int, uint64_t, uint64_t>> probes_;
-    std::vector<std::tuple<uint64_t, bool>> occlusion_;
-    id occlusion_observer_ = nil;
+    WindowProbes probes_;
     id<NSObject> no_app_nap_activity_ = nil;
 };
 
