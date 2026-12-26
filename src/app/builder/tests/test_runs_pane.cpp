@@ -23,7 +23,7 @@ TEST_CASE("demo launch: an installed demo starts no run here, and its approved f
     run.fork_params_json = R"({"lr":0.001})";
     demo.runs = {run};
     // An installed demo starts nothing: code runs only through the shipped demo and an approved request.
-    caliper_host::start_demo_run(demo, ws, runner);
+    caliper_host::start_demo_run(demo, ws, runner, caliper_host::demo_run_proof(demo, ws));
     CHECK(runner.starts.empty());
     // The pages say so, with the path of the demo's script, until a run is attached.
     demo.source_dir = ws + "/repo";
@@ -82,7 +82,7 @@ struct ShippedDemo {
     }
     // A press of the run control.
     void press(std::string* error = nullptr, std::string* started = nullptr, std::string* selected = nullptr) {
-        caliper_host::start_demo_run(demo, ws, runner, error, started, selected);
+        caliper_host::start_demo_run(demo, ws, runner, caliper_host::demo_run_proof(demo, ws), error, started, selected);
     }
     void set_run(std::size_t at, const std::string& state) {
         runner.runs[at].managed = true;
@@ -91,6 +91,53 @@ struct ShippedDemo {
 };
 
 }  // namespace
+
+TEST_CASE("demo launch: the run control starts on the drain and another client observes the request") {
+    ShippedDemo d("demo-window");
+    d.press();
+    d.set_run(0, "finished");
+    auto session = open_session(d.ws);
+    const auto proof = caliper_host::demo_run_proof(d.demo, d.ws);
+    const auto cursor = session->events().latest();
+    auto run = session->submit_window_action(cb::Session::WindowAction::run, [&] {
+        std::string error;
+        caliper_host::start_demo_run(d.demo, d.ws, d.runner, proof, &error);
+        return error.empty() ? cb::Error{} : cb::Error(cb::kRunStartFailed, error);
+    });
+    REQUIRE(d.runner.starts.size() == 1);
+    cb::CommandInvocation watch;
+    watch.name = "events.wait";
+    watch.origin = cb::CommandOrigin::api;
+    watch.connection = "observer";
+    watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
+    auto seen = session->queue().submit(watch);
+    session->queue().drain();
+    REQUIRE(run.get().ok);
+    REQUIRE(d.runner.starts.size() == 2);
+    CHECK(d.runner.starts.back().shipped);
+    CHECK(d.runner.starts.back().args == d.demo.run_args);
+    CHECK(session->registry().pending_approvals().empty());
+    const auto result = seen.get();
+    REQUIRE(result.ok);
+    const auto& events = result.result().at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("command") == "window.run");
+    const auto journal = cb::read_journal(d.ws + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "window.run");
+    CHECK(journal.events.front().ok);
+}
+
+TEST_CASE("demo launch: a queued proof cannot authorize a different script or arguments") {
+    ShippedDemo d("demo-window-change");
+    const auto proof = caliper_host::demo_run_proof(d.demo, d.ws);
+    SUBCASE("arguments changed") { d.demo.run_args.push_back("--other"); }
+    SUBCASE("both copies changed") {
+        for (const auto& root : {d.source, d.ws}) write_text(fs::path(root) / "mnist.py", "print('replacement')\n");
+    }
+    caliper_host::start_demo_run(d.demo, d.ws, d.runner, proof);
+    CHECK(d.runner.starts.empty());
+}
 
 TEST_CASE("demo launch: the unchanged shipped demo starts directly, with the app's script and arguments") {
     ShippedDemo d("demo-direct");
@@ -119,7 +166,7 @@ TEST_CASE("demo launch: the script has the shipped bytes at the moment the run s
         }
     } runner;
     ShippedDemo d("demo-compare-start");
-    caliper_host::start_demo_run(d.demo, d.ws, runner);
+    caliper_host::start_demo_run(d.demo, d.ws, runner, caliper_host::demo_run_proof(d.demo, d.ws));
     REQUIRE(runner.starts.size() == 1);
     CHECK(runner.seen == "print('shipped')\n");
 }
@@ -1160,7 +1207,7 @@ TEST_CASE("runs panel: review card keeps its bound interpreter and invalidates w
         CHECK(panel.card().find(cb::run_card_field_text(changed.path)) != std::string::npos);
         const std::string expected_source = cb::run_interpreter_source_text(changed.source);
         if (!expected_source.empty()) CHECK(panel.card().find(expected_source) != std::string::npos);
-        CHECK(panel.problem() == "The Python interpreter changed before the run started. Review the updated card.");
+        CHECK(panel.problem() == "The Python interpreter or the script changed before the run started. Review the updated card.");
 
         // Approving the updated card starts the run with reviewed_interpreter matching the new choice.
         REQUIRE(panel.approve());

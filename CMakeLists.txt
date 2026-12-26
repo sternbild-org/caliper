@@ -525,7 +525,8 @@ endif()
 set(CALIPER_LIVE_SOURCES
     ${CALIPER_VIEW_SOURCES}
     src/runtime/live/live_controls.cpp
-    src/runtime/live/live_programs.cpp)
+    src/runtime/live/live_programs.cpp
+    src/runtime/live/stream_url.cpp)
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/platform/live_activity_mac.mm
@@ -969,11 +970,6 @@ if(NOT APPLE)
     add_library(caliper_background STATIC "${_desktop}/background_process_other.cpp")
     target_include_directories(caliper_background PUBLIC "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(caliper PRIVATE caliper_background)
-    if(WIN32)
-        target_sources(caliper PRIVATE "${_desktop}/stream_win.cpp")
-    else()
-        target_sources(caliper PRIVATE "${_desktop}/stream_linux.cpp")
-    endif()
 endif()
 if(APPLE)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
@@ -1236,7 +1232,8 @@ if(TARGET caliper_builder_session)
         # live sources built and opened through Caliper API. macOS only, as
         # the app's network source is.
         if(APPLE AND TARGET caliper_net)
-            add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp)
+            add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp
+                src/runtime/live/stream_url.cpp)
             target_link_libraries(caliper-attention-producer PRIVATE caliper_net)
             target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

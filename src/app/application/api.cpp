@@ -20,6 +20,7 @@
 #include <string>
 #if CALIPER_WITH_BUILDER
 #include "core/loaders/tensor.h"
+#include "protocol/caliper_codes.gen.h"
 #include "core/session/session.h"
 #include <caliper/live_net.h>
 #include <cstddef>
@@ -30,7 +31,7 @@ namespace caliper_app {
 
 // Caliper API (--api): listens until cleanup(). A failure to start is
 // said on stderr and in Activity, and the app runs without it.
-void CaliperApp::start_api(const caliper_host::CommandLine& cl) {
+void CaliperApp::start_api(const caliper_host::CommandLine& cl, caliper_host::AppApi::StartedBy by) {
     std::string why;
     // The command endpoints serve the builder session's command layer; a
     // command opens the default workspace on first use. Set before the
@@ -42,7 +43,7 @@ void CaliperApp::start_api(const caliper_host::CommandLine& cl) {
         renderer_->window_capture_supported()
             ? std::string()
             : caliper_host::WindowCaptures::unsupported(renderer_->name());
-    if (!api_.start(cl, capture_unavailable, caliper::app_data_location(), std::cout, &why)) {
+    if (!api_.start(cl, capture_unavailable, caliper::app_data_location(), by, std::cout, &why)) {
         caliper_host::StderrLine() << "[api] not started: " << why;
         landing_.log("api not started", why);
         api_.set_command_gateway(nullptr);
@@ -68,7 +69,7 @@ bool CaliperApp::start_api_here(ApiUser user, std::string* started) {
     if (!api_.running()) {
         caliper_host::CommandLine c = cl_;
         c.api_port = 0;
-        start_api(c);
+        start_api(c, caliper_host::AppApi::StartedBy::app);
         if (api_.running()) {
             api_started_here_ = true;
             *started = api_address();
@@ -88,9 +89,6 @@ void CaliperApp::serve_api() {
         switch (c.kind) {
             case caliper_api::Call::Kind::Instruments:
                 api_.reply(c.ticket, 200, listed_instruments_json());
-                break;
-            case caliper_api::Call::Kind::Launch:
-                api_launch(c);
                 break;
             case caliper_api::Call::Kind::Capture:
                 captures_.add(c.ticket, caliper_api::capture_content(c.origin));
@@ -154,16 +152,6 @@ void CaliperApp::api_audio(const caliper_api::Call& c) {
 #else
     api_.reply_error(c.ticket, 404, "builder is not in this build");
 #endif
-}
-
-// POST /v0/instruments/{id}/launch and the session's app.launch: opens
-// that instrument's page as a click on its row does. The page shown goes
-// first, as Home takes it: an instrument is torn down; an attached live
-// session stays attached.
-void CaliperApp::api_launch(const caliper_api::Call& c) {
-    const caliper_host::LaunchOutcome o = launch_by_id(c.instrument_id, c);
-    if (o.status == 200) api_.reply(c.ticket, 200, o.body);
-    else api_.reply_error(c.ticket, o.status, o.body);
 }
 
 // A capture that cannot be served: the API's call gets the status, the

@@ -144,7 +144,7 @@ struct HubOptions {
     int shutdown_timeout_ms = 10000;   // peer close only, after queued output drains
 
     // Session changes and connection close codes (the CLI prints them).
-    // Null for silence. Excludes tokens and peer close reasons. Runs on the hub thread.
+    // Null for silence. Excludes tokens (wire.h, holds_token()) and peer close reasons. Runs on the hub thread.
     std::function<void(const std::string&)> log;
 
     // For a server that embeds the hub. The stream is upgraded at

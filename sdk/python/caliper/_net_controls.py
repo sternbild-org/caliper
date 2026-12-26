@@ -21,6 +21,8 @@ What it does for the server:
 * sends a late viewer CONTROLS and the current SELECTIONs right after the
   VIEWS of its attachment, and gives a peer with ``selection`` the VIEWS with
   item spaces;
+* gives the notebook panels of this kernel the control token when a viewer that
+  only watches attaches (:meth:`ControlsPort.add_panel`);
 * counts the bytes of the frames posted for each connection until the
   server's thread queues them (``unsent``), which the programs add to the
   connection's backlog before they post more;
@@ -43,6 +45,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import warnings
 import weakref
 from dataclasses import dataclass
 
@@ -132,6 +135,7 @@ class ControlsPort:
         self._posts: list = []                    # (link or None, frame, capability) to send
         self._unsent: dict = {}                   # link -> the bytes of its posts not queued yet
         self._unsent_all: dict = {}               # capability -> the same, of posts to every peer
+        self._panels = weakref.WeakSet()          # the open widgets of caliper.controls()
         self.route = _controls.attach(self)
         self.programs = _net_programs.ProgramsPort(self)
         _controls.CONTROLS.wait_hooks.append(self._before_wait)
@@ -335,6 +339,26 @@ class ControlsPort:
             axes = self._axes(link, msg.sub)
         self.route.on_select(link, {"view": msg.view, "type": msg.type, "detail": d}, axes)
 
+    def add_panel(self, panel) -> None:
+        """Give ``panel``, a widget of ``caliper.controls()``, the right to control (from any thread).
+
+        The page of the panel connects with the watch token of its trait ``src``. Each such
+        connection sends the control token to every panel in a custom message. A notebook file can
+        store traits and outputs, and it stores no custom message. The message leaves from the
+        server's thread, because a cell that runs holds the main thread of the kernel."""
+        with self._lock:
+            self._panels.add(panel)
+
+    def _authorize_panels(self) -> None:
+        with self._lock:
+            panels = list(self._panels)
+        for panel in panels:
+            try:
+                panel.send({"control_token": self.server._control_token})
+            except Exception as e:                # the kernel's channel: the other viewers stay served
+                warnings.warn(f"caliper: a controls panel received no right to control: {type(e).__name__}: {e}",
+                              RuntimeWarning, stacklevel=1)
+
     def on_attach(self, link) -> None:
         """``link`` was attached: its state follows the VIEWS of the attachment."""
         link._iv_points_rev = None
@@ -365,6 +389,8 @@ class ControlsPort:
                     if not self.native:
                         link._iv_points_frame = frame
         self.programs.on_attach(link)
+        if self.allow and not link.may_control:
+            self._authorize_panels()
 
     def annotate(self, entries: list) -> list:
         """VIEWS entries with their item spaces, for a peer with ``selection``."""

@@ -10,7 +10,7 @@ The third way is an agent outside the app. It drives the app through Caliper MCP
 
 ## Command Layer
 
-The command layer is the single path for every change. In Ask mode, an ordinary blueprint edit waits for approval unless a session rule or a saved rule permits it. Accept edits and Allow all can apply it immediately. Side chat and MCP have separate modes. The inline prompt presents a preview for acceptance. The app keeps the session token out of its connection files. Commands can also run without review when the permission mode allows them. [Caliper API](http-api.md) describes the tokens and the command origins.
+The command layer is the single path for every change. In Ask mode, an ordinary blueprint edit waits for approval unless a session rule or a saved rule permits it. Accept edits and Allow all can apply it immediately. Side chat and MCP have separate modes. The inline prompt presents a preview for acceptance. A command that starts code on your computer, such as a run or the library of an instrument, waits for your card from any token. Only Allow all runs it without a card. The app keeps the session token out of its connection files. [Caliper API](http-api.md) describes the tokens and the command origins.
 
 The file `agent-permissions.json` in the app-data folder stores approval modes and saved command rules. When an external edit changes permissions on disk, the app reloads the file. It then shows a `PERMISSIONS` banner with a change notice in [Side Chat](side-chat.md).
 

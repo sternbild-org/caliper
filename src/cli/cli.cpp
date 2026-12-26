@@ -644,6 +644,11 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
                    "for any free port\n";
         return 1;
     }
+    // The signals stop the hub from before its file exists until the file is gone. A reader can answer
+    // the last line below at once, and a stop before run() ends run() at its start.
+    cli_detail::serving_hub().store(&hub);
+    auto old_int = std::signal(SIGINT, cli_detail::caliper_serve_on_signal);
+    auto old_term = std::signal(SIGTERM, cli_detail::caliper_serve_on_signal);
     std::string hub_text;
     if (!ctx.hub_file.empty()) {
         const long pid = caliper::platform::process_id();
@@ -653,7 +658,11 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
             hub_text.clear();
         }
     }
-    out << "viewers   " << hub.viewer_url() << "\n";
+    // A token goes to standard output only when the person gave no file for it.
+    out << "viewers   ";
+    if (cl.token_file.empty()) out << hub.viewer_url() << "\n";
+    else if (!hub_text.empty()) out << "http://127.0.0.1:" << hub.port() << "/ (the link is url in " << ctx.hub_file << ")\n";
+    else out << "http://127.0.0.1:" << hub.port() << "/ (the token is in " << cl.token_file << ")\n";
     out << "producers " << hub.stream_url();
     if (!hub_text.empty()) out << " (address and token in " << ctx.hub_file << ")";
     out << "\n";
@@ -662,14 +671,11 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
                              : "controls are not forwarded; start with --allow-control to allow them\n");
     out << "stop with Ctrl-C" << std::endl;
 
-    cli_detail::serving_hub().store(&hub);
-    auto old_int = std::signal(SIGINT, cli_detail::caliper_serve_on_signal);
-    auto old_term = std::signal(SIGTERM, cli_detail::caliper_serve_on_signal);
     hub.run();
+    if (!hub_text.empty()) caliper_net::remove_hub_file(ctx.hub_file, hub_text);
     std::signal(SIGINT, old_int);
     std::signal(SIGTERM, old_term);
     cli_detail::serving_hub().store(nullptr);
-    if (!hub_text.empty()) caliper_net::remove_hub_file(ctx.hub_file, hub_text);
     out << "hub stopped" << std::endl;
     return 0;
 }

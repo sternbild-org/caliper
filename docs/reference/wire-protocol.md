@@ -117,12 +117,12 @@ The side that opens a connection is its **client**. The side that accepts it is 
 | Viewer to hub | A viewer | The hub |
 | Producer to hub | A producer | The hub |
 
-`caliper.serve(port=0)` listens on 127.0.0.1 and prints `http://127.0.0.1:<port>/?token=<token>`. The viewer page reads the token from its own address. It then connects to `ws://<same host>/v3/stream?token=<token>`. A viewer written for `caliper.serve()` works against the hub unchanged, because a server that holds exactly one session attaches a new viewer to it.
+`caliper.serve(port=0)` listens on 127.0.0.1. Its link is `http://127.0.0.1:<port>/?token=<token>`, with the watch token. It prints this link when `CALIPER_RUN_LINK_FILE` is not set, outside a [managed run](../agents/managed-runs.md#logs-and-files). The viewer page reads the token from its own address. It then connects to `ws://<same host>/v3/stream?token=<token>`. A viewer written for `caliper.serve()` works against the hub unchanged, because a server that holds exactly one session attaches a new viewer to it.
 
 The pages use these terms with one meaning each:
 
 - A **session** is the stream of one producer process. A **session id** such as `clp-4242-a1b2c3` names it in lists. The session id is not secret. (Protocol v2 calls the same string the session token.)
-- The **session token** is the secret of one server. A client must present it to open a connection.
+- The **session token** is the secret of one server. A client must present it to open a connection. The server of a run has two: the **watch token** gives the right to watch, and the **control token** gives the right to watch and to control the run.
 - A **view** is one named stream of a producer, such as `fc1.weight` or `loss`, of one kind.
 - A **live view** decides how the viewer draws a view: heatmap, image, points, series or histogram. The kind of a view names its live view.
 - A **data view** decides which data travels: a source, an index selection, a reduction and a size budget. [Data Views](data-view-messages.md#data-views) defines it.
@@ -140,7 +140,7 @@ A client opens a connection with a WebSocket upgrade (RFC 6455) of `GET /v3/stre
 | Path | The path is exactly `/v3/stream` | HTTP 404 |
 | Host | The `Host` header is `127.0.0.1:<port>` or `localhost:<port>`, where `<port>` is the port the server listens on. The hostname is not case-sensitive. When the server listens on port 80, the forms without a port are also accepted. This stops DNS rebinding attacks | HTTP 403 |
 | Origin | The `Origin` header is absent or accepted by the rule below | HTTP 403 |
-| Token | The `token` parameter is present and equal to the session token of the server, compared in constant time. A server may accept more tokens of its own, as the Caliper API hub does ([Control Permissions](run-control-messages.md#control-permissions)) | HTTP 403 |
+| Token | The `token` parameter is present and equal to a session token of the server, compared in constant time. The server of a run accepts its watch token and its control token, and the Caliper API hub accepts tokens of its own ([Control Permissions](run-control-messages.md#control-permissions)) | HTTP 403 |
 
 The server accepts the `Origin` header when its value is one of these:
 
@@ -149,6 +149,8 @@ The server accepts the `Origin` header when its value is one of these:
 3. `vscode-webview://` followed by any authority, the origin of the webviews that show notebook output in VS Code.
 
 The server refuses any other value, including an origin with a path or user information. A missing `Origin` means a client that is not a browser, such as the Python producer or the native app. When the origin is `null` or absent, the session token is the only protection.
+
+The token decides the right of the connection, and the connection keeps this right until it closes. No message changes it. A viewer that receives another token opens a new connection with it.
 
 The server answers a refused upgrade with the status above and closes the TCP connection. It never logs the token. The upgrade uses no subprotocol. A client sends no `Sec-WebSocket-Protocol` header, and the server declines `permessage-deflate`. Every message after the upgrade is binary. A receiver closes with code 1003 when it gets a text message.
 
@@ -366,7 +368,7 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 | `unsupported` | A known feature the receiver does not support, such as a section encoding, a pause of a script without a checkpoint, or a CONTROL for a session whose producer lacks `controls` or has ended |
 | `limit` | A limit was reached, such as the number of subscriptions |
 | `internal` | The producer failed while it computed a data view |
-| `forbidden` | The connection may not control: a hub without `--allow-control`, or a server that refuses controls |
+| `forbidden` | The connection may not control: it has a watch token, the hub runs without `--allow-control`, or the server refuses controls |
 | `unknown_control` | A CONTROL named a parameter or an action that the script has not registered |
 | `bad_value` | A `set` value of the wrong type, a fraction for an `integer`, or a choice that is not listed |
 | `timeout` | A queued action did not start within `CALIPER_NET_ACTION_WAIT_MS` |
@@ -374,7 +376,7 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 
 ## Security
 
-Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. Controls need nothing more than the stream. Whoever holds the token of `caliper.serve()` may control, unless the script turns controls off.
+Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. The server of a run makes its watch token and its control token independently, thus nobody can compute one from the other. A connection with the watch token changes nothing in the run. A connection with the control token may control it, unless the script turns controls off.
 
 The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. A CONTROL can only name a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and an action takes no argument from the viewer. The only code that a message makes a producer run is such a registered action, at a checkpoint on the training thread. One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, and only to the producer of the session of the viewer.
 
@@ -414,7 +416,7 @@ A close sends queued output in order before BYE and the close frame. An abort di
 
 RFC 6455 section 7.4.1 assigns 1000 to a connection that served its purpose and 1001 to a peer that goes away. The receiver reports 1005 for a close frame without a code and 1006 for a connection loss without a close frame. Neither peer sends these codes.
 
-The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection).
+The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection). Caliper App does not reconnect to a [managed run](../agents/managed-runs.md#logs-and-files) after its process ends.
 
 The hub keeps the viewer connection open when the producer disconnects. A viewer can announce `session_ends` in HELLO. The hub confirms that capability in WELCOME. With that capability, the run list gives the producer BYE reason in `end` for an `ended` session. Without BYE, the hub reports state `lost` and end `lost`, even after a socket close with code 1000. A producer that resumes its session restores state `live` and clears `end`.
 

@@ -1705,21 +1705,28 @@ _series_tap = None                  # its series tap while it runs
 def serve(port: int = 0, *, control: bool = True):
     """Start the stream server of this process, print its link, and return the server.
 
-    The link is `http://127.0.0.1:<port>/?token=<token>`. Viewers on this machine use it: the
-    browser page, the notebook widget and Caliper App. A second call while the server runs
-    returns the same server. [`close`][caliper.close] stops it.
+    The link is `http://127.0.0.1:<port>/?token=<token>`. A viewer on this machine that opens it
+    watches the run: the browser page, the notebook widget or Caliper App. It receives the views and
+    can select, and it changes nothing in the run. A second call while the server runs returns the
+    same server. [`close`][caliper.close] stops it.
 
-    The server listens on 127.0.0.1 only and makes a new random session token. While it listens,
-    it writes a JSON file in the `streams/` subfolder of the Caliper data folder
-    (`$CALIPER_DATA_DIR` when set, see [Environment](../reference/folders-and-environment.md)).
-    The file has mode 0600 in a folder of mode 0700. It holds the pid, the machine name, the
-    session id, the script name, the start time, the port, the stream link with its token,
-    `control` and the view names. The server rewrites the file when the views change.
+    When `CALIPER_RUN_LINK_FILE` names a file, `serve` prints nothing. It writes a link with the right
+    to control the run into that file, which only you can read (mode 0600). The output of a
+    [managed run](../agents/managed-runs.md) is a log, thus `serve` prints no link there, and
+    [`watch`][caliper.watch] writes the file.
 
-    Caliper App lists the stream from this file in `F4 Attach to process`, so it attaches
-    without a pasted link. `close()` removes the file, and the next listing of the app removes
-    the file of a killed script. A file that cannot be written leaves the server running, and the
-    printed link still attaches.
+    The server listens on 127.0.0.1 only and makes two new random tokens, one to watch the run and
+    one to control it. While it listens, it writes a JSON file in the `streams/` subfolder of the
+    Caliper data folder (`$CALIPER_DATA_DIR` when set, see
+    [Environment](../reference/folders-and-environment.md)). The file has mode 0600 in a folder of
+    mode 0700. It holds the pid, the machine name, the session id, the script name, the start time,
+    the port, the stream link with the right to control, `control` and the view names. The server
+    rewrites the file when the views change.
+
+    Caliper App lists the stream from this file in `F4 Attach to process`, so it attaches with
+    control and without a pasted link. `close()` removes the file, and the next listing of the app
+    removes the file of a killed script. A file that cannot be written leaves the server running, and
+    the printed link still attaches to watch.
 
     The server is one more route. Every view call is offered to it. A view takes a snapshot for
     it only while a viewer subscribes to that view, once for each data view that its
@@ -1730,8 +1737,9 @@ def serve(port: int = 0, *, control: bool = True):
 
     Args:
         port (int): TCP port on 127.0.0.1. 0 lets the system choose a free port.
-        control (bool): Whether viewers may pause the run, change parameters and run actions
-            ([Controls](run-control-calls.md#controls)). `False` shows them read-only.
+        control (bool): Whether a viewer with the right to control may pause the run, change
+            parameters and run actions ([Controls](run-control-calls.md#controls)). `False` shows them
+            read-only in every viewer.
 
     Returns:
         NetServer: The running server. It works as a context manager that closes it.
@@ -2044,7 +2052,11 @@ def controls(*, height: int = 160):
     Step buttons, every parameter and every action of the script, and the result of the last
     action it ran. It reads the stream directly, so it works while a cell runs, and it starts
     [`serve`][caliper.serve] when no server runs. Its traits are `src` and `height`. The header of
-    every view widget also shows the run state and the Pause, Resume and Step buttons.
+    every view widget also shows the run state.
+
+    The trait `src` holds a link that only watches the script, because a notebook file can store the
+    traits of its widgets. The kernel gives the panel the right to control in a message that no
+    notebook file stores.
 
     A build whose browser assets lack the module of the panel, `caliper-controls-widget.js`,
     warns and shows a note in its place. The call needs the notebook extra `caliper[notebook]`.

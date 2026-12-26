@@ -9,7 +9,7 @@ Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an ou
 
 While the HTTP interface runs, the app writes the **connection file** (`api.json`) in the app-data folder ([Folders and Environment](../reference/folders-and-environment.md#app-data-folder)) with mode 0600. An example path is `~/Library/Application Support/Caliper/api.json` on macOS. The app removes the file when it exits.
 
-The file holds the address and token for outside agents. That token runs commands as origin `mcp`. In Ask mode, edits to the open blueprint wait for approval unless a session rule or a saved rule permits them. Accept edits and Allow all permit ordinary edits without a card. Deletion depends on the permission mode. In Allow all, some commands still require approval ([Command Origin](http-api.md#command-origin)). Your session token permits blueprint edits without review. Destructive commands can still require approval. The app prints it on the start line or reads it from your token file (`--api-token-file`). The app writes it to no file, and `caliper-mcp` never needs it.
+The file holds the address and token for outside agents. That token runs commands as origin `mcp`. In Ask mode, edits to the open blueprint wait for approval unless a session rule or a saved rule permits them. Accept edits and Allow all permit ordinary edits without a card. A command that runs a script or starts the library of an instrument waits for a card that no rule removes, and only Allow all runs it without one. Deletion depends on the permission mode. In Allow all, some commands still require approval ([Command Origin](http-api.md#command-origin)). Your session token permits blueprint edits without review. Destructive commands can still require approval. The app prints it on the start line or reads it from your token file (`--api-token-file`). The app writes it to no file, and `caliper-mcp` never needs it.
 
 For app calls, `caliper-mcp` reads the connection file. The client configuration needs no token or key. It also follows an app that restarts on another port. It locates the file as the app does: `--api-file` if given, otherwise `$CALIPER_DATA_DIR/api.json`, otherwise `api.json` in the OS app-data folder. Thus an agent configured once works with every run of the app that uses the same app-data folder.
 
@@ -86,6 +86,7 @@ The other pages of this section say what the tools are for and how they work tog
 - [Scene and State Tools](scene-and-state-tools.md) covers entities, cameras, state, picks, the time cursor, annotations and the layout lock. [Control Commands](../builder/blueprint-format.md#control-commands) covers the tools that edit controls.
 - [GPU Programs](gpu-programs.md) and [Pieces](pieces.md) cover the program tools and the piece tools.
 - [Interpretation Tools](interpretation.md) covers feature, trace and patch tools.
+- [Launch of an Instrument](http-api.md#post-v0instrumentsidlaunch) covers `app_launch`, which waits for your card when it starts the library of an instrument.
 
 `blueprint_new` and `blueprint_set_text` can hold a draft offscreen as a staged blueprint. While a staged edit of the open instrument waits, the window shows the instrument as before, with the data of its own sources. The values of its states and controls are the same for the window and the edit. `blueprint_check` then renders every panel offscreen at its exact layout rectangle and inspects runtime and layout telemetry. It reveals the staged blueprint when the check passes ([Offscreen Self-Check](instrument-design.md#offscreen-self-check)). For a timed wait, `caliper-mcp` adds its HTTP margin. A call that follows [events](run-control-and-events.md#events) has no deadline.
 
@@ -111,7 +112,9 @@ Approval behavior depends on the mode set for Caliper MCP clients in app setting
 - Ask (default) holds blueprint edits, run commands, runs of a Python loader, and commands that delete or overwrite saved data for your approval card.
 - Accept edits applies open blueprint edits at once while keeping them journaled and undoable. Run commands still ask for a card.
 - Read only permits reads, dry runs of blueprint edits, preview edits and withdrawal of your own approval request. Other changes return `command.denied`.
-- Allow all runs commands without a card, run commands and Python runs included. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The status bar shows `allow all for MCP clients` while this mode stays active.
+- Allow all runs commands without a card, run commands, Python runs and the libraries of instruments included. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The status bar shows `allow all for MCP clients` while this mode stays active.
+
+No mode enables the tool `run_fork`, because Caliper [cannot fork a run](managed-runs.md#fork). The permission to start a run with `run_start` does not include a fork.
 
 The app saves the mode across restarts until you choose another. An approval card can also allow its command for this session or always until revoked in settings. The mode belongs to the app, and the command layer applies it to the token in `api.json`. No client request can choose or change it. Tool annotations always reflect the descriptor table: `readOnlyHint` is true only for a command with the effect `read`, and `destructiveHint` follows the `destructive` flag.
 

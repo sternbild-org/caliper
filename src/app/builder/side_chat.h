@@ -337,8 +337,9 @@ public:
         // "Accept edits", "Read only", "Allow all"); "" or none hides it.
         std::function<std::string()> permission_mode;
         // Sets it: "ask", "accept_edits", "read_only", or "allow_all" from
-        // its own menu item only. Gives the error of a failed save.
-        std::function<caliper_builder::Error(const std::string& mode)> set_permission_mode;
+        // its own menu item only. The session drain applies it, thus the answer
+        // comes later and holds the error of a failed save.
+        std::function<std::future<caliper_builder::CommandResult>(const std::string& mode)> set_permission_mode;
         // While the saved file still holds Allow all after a failed save of
         // another mode, what the banner says instead ("" or none otherwise);
         // the banner then stays, and End saves the chosen mode again.
@@ -510,6 +511,7 @@ private:
 
     Options options_;
     Hooks hooks_;
+    std::future<caliper_builder::CommandResult> mode_change_;   // the newest one that waits for its answer
     std::future<caliper_builder::CommandResult> undo_;
     std::vector<std::uint64_t> undo_seqs_;
     void mark_undone(const std::vector<std::uint64_t>& seqs);

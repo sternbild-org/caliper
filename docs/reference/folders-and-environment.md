@@ -36,6 +36,7 @@ The folder holds these items:
 | `agent-permissions.json` | The modes and the saved rules for agent commands (mode 0600), with the lock file `agent-permissions.json.lock` beside it. You can write it by hand or from a script, and the app reloads it when it changes. See [Permissions File](../agents/side-chat.md#permissions-file). |
 | `live/` | The viewer lists the live session records in this folder. On Linux, producers and viewers use `.lock` to coordinate record updates and cleanup. See [Caliper Viewer Attachment](../python/script-attachment.md). |
 | `streams/` | Each server writes a private JSON file (mode `0600`) with its stream link and token. The server removes the file on close. The app lists these streams in **Attach Session**. See [Stream Links](../python/stream-links.md). |
+| `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. The name starts with the process ID of the app. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
 | `imgui.ini` | The saved window layout. Delete it to return to the default layouts. |
 | `settings.json` | Caliper App preferences. Edit `interface_size` to change the desktop interface size. See [Settings Access](../agents/inline-chat-setup.md#settings-access). |
 | `recent-projects.json` | The recent projects of the landing screen: the path and the last-opened time of each project folder. Removal from the list leaves the folders. See [Landing Screen](../instruments/hello-world.md#projects). |
@@ -43,6 +44,10 @@ The folder holds these items:
 | `artifacts/` | The content-addressed files of `artifacts.v1`. |
 | `workspace/` | The builder's default workspace: its loaders, blueprints, saved blueprint-based instruments, the command journal `journal/commands.jsonl` and `workspace.duckdb`. The app creates it when the builder first needs it. `--workspace` or `CALIPER_WORKSPACE` names another folder in its place. See [Workspace](cli.md#workspace). |
 | `bin/`, `sdk/python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and keeps the user items above, while `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
+
+A managed run ends when its app ends, also after a crash of the app. The next time that Caliper App opens a workspace, it removes the link files and the `api-agent-` files of an app that has ended. The name of each file holds the process ID of that app. If the system gave this ID to another process, the file stays until a later start. The tokens in these files give no right after the app ends.
+
+Do not share one app-data folder between two containers. An app in one container does not see the processes of the other container, thus it can take the files of a running app for the files of an ended app. [Issue #330](https://github.com/sternbild-org/caliper/issues/330) tracks one app for each data folder.
 
 ## Workspace Staging Folder
 
@@ -105,7 +110,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_RUN_PYTHON` | `path` | Unset | Sets the Python interpreter that the model runner in Caliper App uses for managed runs. |
 | `CALIPER_RUN_ID` | `string` | Unset | Carries the unique workspace run id from the model runner in Caliper App to a managed run. |
 | `CALIPER_RUN_DIR` | `path` | Unset | Carries the folder path of a managed run from Caliper App to Caliper Py and Caliper C++. |
-| `CALIPER_RUN_LINK_FILE` | `path` | Unset | Sets the file path where a managed run writes the stream link of `caliper.serve()` or `Session::serve()`. |
+| `CALIPER_RUN_LINK_FILE` | `path` | Unset | Sets the file path where `caliper.serve()` or `Session::serve()` writes the stream link of the run. This link has the right to control the run. With the variable, `caliper.serve()` prints nothing. Without it, `caliper.serve()` prints a link that only watches, and a managed run prints no link. |
 | `CALIPER_RUN_APP_PID` | `int` | Unset | Carries the process id of Caliper App. The managed run exits if Caliper App stops. |
 | `CALIPER_RUN_PROMPT` | `string` | Unset | Carries the initial prompt text from the model runner in Caliper App to a managed inference run. |
 | `CALIPER_RUN_PARAMS` | `string` | Unset | Carries a JSON object of parameter overrides from Caliper App to a managed run. |

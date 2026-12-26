@@ -70,6 +70,7 @@
 #include <new>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <variant>
@@ -278,10 +279,10 @@ public:
     }
 
     // "world" (add_scene): a scene of the protocol 3.2 draft, 3-D with +z up.
-    void add_scene() {
+    void add_scene(const std::string& name = "world") {
         Json v = Json::object();
         v.set("id", 7);
-        v.set("name", "world");
+        v.set("name", name);
         v.set("kind", CALIPER_NET_KIND_SCENE);
         v.set("sources", Json::array());
         Json sc = Json::object();
@@ -1160,6 +1161,27 @@ TEST_CASE("live/net: stream links are checked and normalised") {
     }
 }
 
+TEST_CASE("live/net: a link comes from the first line of standard input, and an error never quotes it") {
+    const std::string tok = "abcdefghijklmnopqrstuv";
+    const std::string link = "ws://127.0.0.1:9/v3/stream?token=" + tok;
+    const auto read = [](const std::string& text, bool terminal, std::string* url, std::string* err) {
+        std::istringstream in(text);
+        return caliper_live::read_stream_url(in, terminal, url, err);
+    };
+    std::string url, err;
+    REQUIRE(read("\t http://127.0.0.1:9/?token=" + tok + "&session=clp-1-a \r\nnext\n", false, &url, &err));
+    CHECK(url == link + "&session=clp-1-a");
+    REQUIRE(read(link, false, &url, &err));   // a file without a line end
+    CHECK(url == link);
+    CHECK_FALSE(read(link + "\n", true, &url, &err));
+    CHECK(err == "--url - needs a pipe or redirected stdin");
+    for (const std::string& bad : {std::string(), std::string(" \t\r\n"), "\n" + link, tok, link + '\0', link + "&session=a/b"}) {
+        err.clear();
+        CHECK_FALSE(read(bad, false, &url, &err));
+        CHECK(err == "--url - needs a valid stream link on stdin");
+    }
+}
+
 // A scene and a points view draw with the library pieces, which only a build with the builder part has.
 #if defined(CALIPER_HAVE_DRAW)
 TEST_CASE("live/net: a scene view (protocol 3.2 draft) takes the scene's messages in order through the app's "
@@ -1377,12 +1399,8 @@ TEST_CASE("live/net: a scene view's error clears once an update applies again") 
 // A scene view the core refuses for good (its name is taken by an embed v1.2 view) stops its
 // subscription: the source unsubscribes and drops what still arrives, rather than queueing it
 // until the queue's bound and subscribing again, over and over.
-TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queueing its messages") {
-    std::string no_gpu;
-    CaliperCore* core = net_core(320, 240, &no_gpu);
-    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
-    CoreGuard guard{core};
-    // An embed v1.2 view named "world", from the host's CPU memory.
+// An embed v1.2 view from the host's CPU memory. A stream cannot open a scene with its name.
+static void add_host_view(CaliperCore* core, const std::string& name) {
     std::vector<float> px(4 * 4, 0.5f);
     CaliperTensor t{};
     t.struct_size = sizeof t;
@@ -1395,10 +1413,18 @@ TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queue
     t.device = CALIPER_DEV_CPU;
     CaliperViewDesc vd{};
     vd.struct_size = sizeof vd;
-    vd.name = "world";
+    vd.name = name.c_str();
     vd.tensor = &t;
     vd.vmax = 1.0f;
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1, caliper_core_last_error(core));
+}
+
+TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queueing its messages") {
+    std::string no_gpu;
+    CaliperCore* core = net_core(320, 240, &no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
+    CoreGuard guard{core};
+    add_host_view(core, "world");
     FakeProducer p;
     p.add_scene();
     p.start();
@@ -2826,6 +2852,19 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         REQUIRE(poll_until(core, [&] { return log.has("the server reported a stream error"); }));
         CHECK_FALSE(log.has(missing));
     }
+    SUBCASE("the name of a view contains the token") {
+        const std::string name = "view-" + p.token;
+        add_host_view(core, name);   // the core refuses the scene and logs the reason
+        p.auto_attach = true;
+        p.views = Json::array();
+        p.add_scene(name);
+        p.start();
+        REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
+        REQUIRE(poll_until(core, [&] {
+            return std::string(view_status(core, name).error).find("taken") != std::string::npos;
+        }));
+        CHECK(log.has("live: message (private)"));
+    }
     SUBCASE("session status and display names through Detach") {
         std::string logged_id, app_name;
         SUBCASE("the selected session ID contains the token") {
@@ -3555,6 +3594,49 @@ TEST_CASE("live/net: a lost link cannot publish an exit while the producer recon
     a.poll();
     a.poll();
     CHECK(a.take_events() == std::vector<Event>{Event::Ended});
+}
+
+TEST_CASE("live/net: after the process of its producer ends, the stream does not connect to the next listener on the port") {
+    HostFrame host;
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    using Event = caliper_live::Attachment::Event;
+    FakeProducer p;
+    p.start();
+    std::atomic<bool> runs{true};
+    const auto producer_runs = [&] { return runs.load(); };
+    caliper_live::Attachment a;
+    std::string error;
+    REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &error, producer_runs), error);
+    REQUIRE(p.fence(1));
+    p.call([](FakeProducer& f) { f.append({1.0f, 2.0f}); });
+    REQUIRE(p.fence(1));
+    a.poll();
+    CHECK(a.take_events() == std::vector<Event>{Event::Attached});
+
+    // The process ends without a goodbye, and another process listens on its port.
+    runs = false;
+    p.restart_after_crash();
+    std::vector<Event> events;
+    while (events.empty()) {   // each pass is a frame of the app
+        std::this_thread::yield();
+        a.poll();
+        events = a.take_events();
+    }
+    CHECK(events == std::vector<Event>{Event::Ended});
+    CHECK_FALSE(a.status().alive);
+    CHECK(values(a.core(), "loss") == std::vector<float>{1.0f, 2.0f});   // the last frames stay
+    a.detach();
+    CHECK_FALSE(a.attach_url(host.renderer.get(), p.url(), &error, producer_runs));
+    CHECK(error == "the process of the script has ended");
+
+    // Both network threads have ended. The listener takes the connections in their order, thus an earlier one would
+    // count before this one.
+    caliper_net::Client next;
+    REQUIRE_MESSAGE(next.connect(p.url(), &error), error);
+    std::vector<caliper_net::Event> opened;
+    while (opened.empty()) opened = next.poll(-1);
+    CHECK(opened.front().type == caliper_net::Event::Type::Open);
+    CHECK(p.call([](FakeProducer& f) { return f.attempts(); }) == 2);
 }
 
 TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the script; the bar shows its echo") {
@@ -6568,7 +6650,7 @@ TEST_CASE("live/net: compact CONTROLS retains session intervention points and cl
 TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONTROLS preserves points") {
     const std::string token = "sender_coalesce_token-0123456789";
     caliper_net::NetSender sender(
-        0, token, R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
+        0, token, "", R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
         R"({"name":"caliper","version":"0"})", {}, 4, 1024, 5000, 30000, 60000);
     sender.enable_controls(true);
     sender.enable_interventions(true);

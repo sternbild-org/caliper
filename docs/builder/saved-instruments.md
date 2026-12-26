@@ -43,7 +43,7 @@ On macOS, a native library instrument, such as the C++ MNIST instrument, runs in
 
 ## Demo Script
 
-`tests/acceptance/m17_demo.py` uses the UI driver, the command script, Caliper API, and Caliper MCP to check the built-in MNIST demo. The script checks Class Separation by default. The installed app check uses `--instrument` to select Class Separation, Stroke Evidence, and Spatial Robustness in turn. The script launches the demo, then checks that `instrument.save` refuses a write to the read-only original.
+`tests/acceptance/m17_demo.py` uses the UI driver, the command script, Caliper API, and Caliper MCP to check the built-in MNIST demo. The script checks Class Separation by default. The `--instrument` option selects `class_separation`, `stroke_evidence`, or `spatial_robustness`. The script launches the demo, then checks that `instrument.save` refuses a write to the read-only original.
 
 Next, the script opens a copy, applies one hand edit, and starts a live MNIST run. It checks live data in the copy and applies three edits in two turns on one MCP connection. It checks the undo journal and uses Undo and Redo to verify each turn. The script sends `SIGTERM`, checks that Caliper App exits with status zero, and restarts it without an explicit workspace.
 

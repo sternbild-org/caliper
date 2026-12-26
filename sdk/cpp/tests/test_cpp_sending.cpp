@@ -184,7 +184,7 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
 }
 
 
-TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
+TEST_CASE("serve() writes the control link to CALIPER_RUN_LINK_FILE atomically, and its public names only watch") {
     const fs::path scratch_dir = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "run_link_file_test";
     std::error_code ec;
     fs::remove_all(scratch_dir, ec);
@@ -196,6 +196,10 @@ TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
     caliper::ServeOptions sopts;
     sopts.port = 0;
     sopts.script = "managed_link_test";
+    sopts.token = "watch-token-of-the-host";
+    sopts.control_token = "control-token-of-the-host";
+    // connect() starts the sender with random tokens. serve() then listens with the tokens of its options.
+    sess.connect("ws://127.0.0.1:1/v3/stream");
     sess.serve(sopts);
     REQUIRE(sess.serving());
 
@@ -203,7 +207,11 @@ TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
     check_link_access(link_file);
     std::ifstream in(link_file, std::ios::binary);
     std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    CHECK(contents == sess.url() + "\n");
+    CHECK(contents == "http://127.0.0.1:" + std::to_string(sess.port()) + "/?token=" + sopts.control_token + "\n");
+    for (const std::string& name : {sess.url(), sess.stream_url(), sess.token()}) {
+        CHECK(name.find(sopts.token) != std::string::npos);
+        CHECK(name.find(sopts.control_token) == std::string::npos);
+    }
 
     // Verify no leftover temporary sibling remains.
     int extra_count = 0;

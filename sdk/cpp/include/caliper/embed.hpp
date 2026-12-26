@@ -749,7 +749,7 @@ public:
         if (core_ == nullptr) return false;
         local_error_.clear();
         if (session.serving()) {
-            return attach_url(session.stream_url());
+            return attach_url(caliper::detail::control_stream_url(session));
         }
         if (session.local_open()) {
             return attach_session(session.local_session());

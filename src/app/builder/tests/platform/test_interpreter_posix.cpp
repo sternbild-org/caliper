@@ -53,7 +53,7 @@ TEST_CASE("runs panel: a changed interpreter target requires a fresh review") {
     CHECK_FALSE(fs::exists(marker_a));
     CHECK_FALSE(fs::exists(marker_b));
     CHECK(panel.busy());
-    CHECK(panel.problem() == "The Python interpreter changed before the run started. Review the updated card.");
+    CHECK(panel.problem() == "The Python interpreter or the script changed before the run started. Review the updated card.");
 
     // A second change after the approval check must also refuse the start.
     s->registry().set_approval_check([&](const cb::CommandDescriptor&, const cb::CommandInvocation&) {
@@ -66,6 +66,6 @@ TEST_CASE("runs panel: a changed interpreter target requires a fresh review") {
     CHECK_FALSE(fs::exists(marker_a));
     CHECK_FALSE(fs::exists(marker_b));
     CHECK_FALSE(panel.busy());
-    CHECK(panel.problem() == "The Python interpreter changed before launch. Review the run again.");
+    CHECK(panel.problem() == "The Python interpreter or the script changed before launch. Review the run again.");
     CHECK(runner.list().empty());
 }

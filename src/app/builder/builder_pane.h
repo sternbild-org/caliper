@@ -502,8 +502,7 @@ public:
     // ui origin (a file the person dropped), through the session's queue,
     // which the app runs on its worker with their loaders; the sources they
     // make are selected in the palette once it answers.
-    bool drop_files(const std::vector<std::string>& paths,
-                    caliper_builder::CommandOrigin origin = caliper_builder::CommandOrigin::ui);
+    bool drop_files(const std::vector<std::string>& paths);
     bool importing() const { return import_.has_value(); }
     // The files the last import refused, each with its path, the loader
     // store's code (loader.pickle_refused, loader.no_reader, ...) and its

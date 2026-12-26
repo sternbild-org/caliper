@@ -666,6 +666,27 @@ TEST_CASE("net/hub: close diagnostics identify the endpoint without peer text") 
     CHECK(matches == 1);
 }
 
+TEST_CASE("net/hub: no line of the log holds the token, also when a script repeats it in its name") {
+    std::vector<std::string> logs;
+    HubOptions o;
+    o.log = [&](const std::string& line) { logs.push_back(line); };
+    HubRunner h(o);
+    World w;
+    const auto join = [&](FakeProducer& p, const std::string& script) {
+        p.id.script = script;
+        REQUIRE(p.connect(h.url()));
+        w.add(&p);
+        REQUIRE(w.until([&] { return p.welcomed; }));
+    };
+    FakeProducer plain("clp-plain", 7), repeats("clp-repeats", 8);
+    join(plain, "train.py");
+    join(repeats, "run-" + std::string(kToken) + ".py");
+    h.stop();   // The log callback ends before the test reads its output.
+    CHECK(std::count(logs.begin(), logs.end(), "session clp-plain started (train.py, pid 7)") == 1);
+    CHECK(std::count(logs.begin(), logs.end(), "session change (private)") == 1);
+    for (const auto& line : logs) CHECK(line.find(kToken) == std::string::npos);
+}
+
 TEST_CASE("net/hub: a slow viewer does not slow a fast one or the producer") {
     HubRunner h;
     World w;

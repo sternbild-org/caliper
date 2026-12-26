@@ -122,29 +122,40 @@ bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
     }
 }
 
-bool shipped_run_script_unchanged(const BuiltInDemo& demo, const std::string& workspace) {
+static std::string verified_script_digest(const BuiltInDemo& demo, const std::string& workspace) {
     constexpr std::size_t kMaxScriptBytes = 1024 * 1024;
-    if (!demo.demo_dir.empty() || demo.run_script.empty() || workspace.empty()) return false;
+    if (!demo.demo_dir.empty() || demo.run_script.empty() || workspace.empty()) return {};
     const fs::path script = fs::u8path(demo.run_script);
-    if (script.is_absolute() || script.has_root_path() || script.lexically_normal() != script) return false;
+    if (script.is_absolute() || script.has_root_path() || script.lexically_normal() != script) return {};
     for (const auto& part : script)
-        if (part == ".." || part == ".") return false;
+        if (part == ".." || part == ".") return {};
     std::string shipped, local;
-    if (caliper_workspace::read_regular(demo.source_dir, script, kMaxScriptBytes, shipped)) return false;
-    if (caliper_workspace::read_regular(workspace, script, kMaxScriptBytes, local)) return false;
+    if (caliper_workspace::read_regular(demo.source_dir, script, kMaxScriptBytes, shipped)) return {};
+    if (caliper_workspace::read_regular(workspace, script, kMaxScriptBytes, local)) return {};
     // The run starts the canonical path, which must be the script's own path in the workspace.
     std::error_code ec;
     const fs::path root = fs::canonical(fs::u8path(workspace), ec);
-    if (ec) return false;
+    if (ec) return {};
     const fs::path canonical = fs::canonical(root / script, ec);
-    return !ec && canonical == root / script && shipped == local;
+    if (ec || canonical != root / script || shipped != local) return {};
+    return sha256_hex(shipped.data(), shipped.size());
+}
+
+bool shipped_run_script_unchanged(const BuiltInDemo& demo, const std::string& workspace) {
+    return !verified_script_digest(demo, workspace).empty();
+}
+
+DemoRunProof demo_run_proof(const BuiltInDemo& demo, const std::string& workspace) {
+    if (!demo.demo_dir.empty() || demo.run_script.empty()) return {};
+    return {demo.run_script, verified_script_digest(demo, workspace), demo.run_args};
 }
 
 void start_demo_run(const BuiltInDemo& demo, const std::string& workspace, cb::ModelRunner& runner,
-                    std::string* error, std::string* started_id, std::string* selected_id) {
+                    const DemoRunProof& proof, std::string* error, std::string* started_id, std::string* selected_id) {
     if (started_id) started_id->clear();
     if (selected_id) selected_id->clear();
-    if (!demo.demo_dir.empty() || demo.run_script.empty()) return;
+    if (!demo.demo_dir.empty() || demo.run_script.empty() || demo.run_script != proof.script ||
+        demo.run_args != proof.args) return;
     for (const auto& run : runner.list()) {
         if (run.managed && run.script == demo.run_script && run.args == demo.run_args &&
             (run.state == "starting" || run.state == "running" || run.state == "paused")) {
@@ -152,7 +163,7 @@ void start_demo_run(const BuiltInDemo& demo, const std::string& workspace, cb::M
             return;   // the instrument shows that run, and a second one would race it
         }
     }
-    if (!shipped_run_script_unchanged(demo, workspace)) return;
+    if (proof.digest.empty() || verified_script_digest(demo, workspace) != proof.digest) return;
     cb::RunStartRequest request;
     request.script = demo.run_script;
     std::error_code canonical_ec;

@@ -329,6 +329,7 @@ CODES: dict[str, str] = {
     "parity.frame": "parity.frame",
     "parity.readback": "parity.readback",
     "parity.target": "parity.target",
+    "permissions.changed": "permissions.changed",
     "permissions.lock_failed": "permissions.lock_failed",
     "permissions.no_principal": "permissions.no_principal",
     "permissions.no_rule": "permissions.no_rule",
@@ -897,6 +898,7 @@ PANEL_RENDER_FAILED = "panel.render_failed"
 PARITY_FRAME = "parity.frame"
 PARITY_READBACK = "parity.readback"
 PARITY_TARGET = "parity.target"
+PERMISSIONS_CHANGED = "permissions.changed"
 PERMISSIONS_LOCK_FAILED = "permissions.lock_failed"
 PERMISSIONS_NO_PRINCIPAL = "permissions.no_principal"
 PERMISSIONS_NO_RULE = "permissions.no_rule"

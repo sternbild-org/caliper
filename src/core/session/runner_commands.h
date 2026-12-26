@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace caliper_builder {
@@ -143,6 +144,28 @@ std::string run_interpreter_source_text(const std::string& source);
 // The target file's identity and metadata, or empty when the path cannot be inspected.
 std::string run_interpreter_identity(const std::string& path);
 
+// A file that a decision covers, as it was at that time. Another file or a new
+// build at the same path needs a new decision.
+class ReviewedFile {
+public:
+    explicit ReviewedFile(std::string path) : path_(std::move(path)), identity_(run_interpreter_identity(path_)) {}
+    // An owner that names no file gives an empty path both times. A file that
+    // could not be read has no identity, thus it never counts as the same one.
+    bool same(const std::string& path) const {
+        return path == path_ && (path.empty() || (!identity_.empty() && run_interpreter_identity(path) == identity_));
+    }
+
+private:
+    std::string path_, identity_;
+};
+
+// The identity of the files that an approval of a start holds for: the interpreter and the script. An empty path names no
+// file. Empty when a named file has no identity, thus it never counts as the approved one.
+std::string run_start_identity(const std::string& interpreter, const std::string& script);
+
+// The script file of a run.start, as the start resolves it. "" for local inference, which runs a module of Caliper.
+std::string run_script_path(const nlohmann::json& args, const std::string& workspace);
+
 // The path and source saved in the registry's pending review.
 std::optional<RunInterpreter> run_review_interpreter(const nlohmann::json& review);
 
@@ -175,10 +198,10 @@ struct RunStartRequest {
     bool shipped = false;
     // The interpreter named on the review card when run.start went through approval; empty for
     // unreviewed internal, shipped, or Allow all starts. When set, ModelRunner::start() refuses
-    // if the current choice no longer matches.
+    // if the current choice or the files no longer match.
     std::optional<RunInterpreter> reviewed_interpreter;
-    // Identity of the interpreter's target file at review time.
-    std::string reviewed_interpreter_identity;
+    // run_start_identity() of the interpreter and the script at review time.
+    std::string reviewed_identity;
 };
 
 // The most interventions of a fork, and the byte limit of all their points
@@ -212,7 +235,7 @@ public:
     virtual std::optional<std::vector<RunEntry>> try_list() { return list(); }
     // Starts the script as a managed run; *out is the new run, in the state
     // starting. Fails with run.bad_id, run.exists, run.start_failed, or
-    // history.conflict when reviewed_interpreter no longer matches.
+    // history.conflict when the interpreter or the script is no longer the reviewed one.
     virtual Error start(const RunStartRequest& request, RunEntry* out) = 0;
     // Asks the parent for a checkpoint and starts the fork when it comes, or
     // with `step` starts the fork at once from the parent's newest kept

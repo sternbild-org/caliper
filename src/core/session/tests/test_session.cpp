@@ -924,6 +924,17 @@ TEST_CASE("a SessionHost serves the app's commands, and panel.render draws resol
     CHECK(ok(*f.s, "app.instruments")["instruments"].empty());
     CHECK(ok(*f.s, "app.launch", {{"id", "com.example.viewer"}})["status"] == "ACTIVE");
     CHECK(err(*f.s, "app.launch", {{"id", "com.example.other"}}) == "app.instrument_not_found");
+    // This host does not say whether a launch starts code, so the launch of
+    // every origin outside the app's UI needs a card.
+    for (const CommandOrigin o : {CommandOrigin::api, CommandOrigin::mcp, CommandOrigin::agent}) {
+        CAPTURE(command_origin_name(o));
+        CommandInvocation launch;
+        launch.name = "app.launch";
+        launch.args = {{"id", "com.example.viewer"}};
+        launch.origin = o;
+        CHECK(f.s->invoke(std::move(launch)).error.code == "command.needs_approval");
+    }
+    f.s->registry().cancel_pending();
     CHECK(err(*f.s, "capture.frame") == "capture.unavailable");
     CHECK(err(*f.s, "panel.render", {{"id", "p"}}) == "blueprint.no_open_blueprint");
 

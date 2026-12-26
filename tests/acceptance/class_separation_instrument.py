@@ -49,6 +49,7 @@ from mnist_exemplars import decode_values
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -606,7 +607,7 @@ def drive(args) -> dict:
     log_reader = None
     try:
         app = subprocess.Popen(
-            [app_exe, "--hidden", "--api", "--api-port", "0"],
+            [app_exe, "--hidden", *api_args(work / "api-token")],
             env=app_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
         procs.append(app)

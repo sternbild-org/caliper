@@ -40,6 +40,8 @@ test = [
     "pytest-xdist>=3.8.0",
     "jsonschema",
     "anywidget",
+    # test_controls_panel.py runs a cell in a kernel while a page connects.
+    "ipykernel",
     # The documentation reference tests use the same anchor generator as MkDocs.
     "Markdown",
     "pyyaml",
@@ -136,6 +138,11 @@ CALIPER_WITH_BUILDER = "ON"
 # The runtime WGSL compiler (tools/shaders/caliper-wgsl), built from source with cargo and
 # linked statically into caliper._producer, thus the build needs Rust (cmake/CaliperWgsl.cmake).
 CALIPER_WGSL_FROM_SOURCE = "ON"
+
+[tool.ruff.lint.isort]
+# The SDK and test helpers live under sdk/python and tests/support.
+known-first-party = ["app_wait", "caliper"]
+
 
 [tool.pyright]
 # Caliper Py lives under sdk/python. Its dependencies live in the checkout environment.

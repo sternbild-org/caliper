@@ -104,7 +104,7 @@ It uses the loopback client in `src/agent/mcp/` to send each command and read it
 
 ### UI Piece Runtime
 
-The headers in `src/runtime/interface_engine/` separate frame data from the draw interface. `ui_frame.h` defines inputs, writes and results. `ui_backend.h` defines the draw options and the calls that each host implements. `ui_vm.h` exposes the piece checks and the VM that runs a piece.
+The headers in `src/runtime/interface_engine/` separate frame data from the draw interface. `ui_frame.h` defines inputs, writes and results. `ui_backend.h` defines the draw options and the calls that each host implements. `ui_vm.h` exposes the piece checks and the VM that runs a piece. The folder `host_modules/` holds the Luau text of each host module, and `ui_defs.d.luau` and `ui_audio_defs.d.luau` hold the type declarations of the functions that a piece can call. The native and WebAssembly builds embed these files with `src/runtime/interface_engine/luau_text.cmake`.
 
 ## Headless Builder Modules
 

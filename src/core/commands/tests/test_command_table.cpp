@@ -164,7 +164,7 @@ TEST_CASE("the flags follow the design page") {
                                 "preview.begin", "preview.diff", "preview.commit", "preview.discard",
                                 "instrument.open", "capture.frame", "control.create", "control.patch",
                                 "control.remove", "state.create", "state.patch", "state.remove", "state.set",
-                                "state.get", "control.set", "annotation.pick", "selection.input", "selection.set", "selection.get", "entity.set",
+                                "state.get", "control.set", "annotation.pick", "selection.input", "stroke.input", "selection.set", "selection.get", "entity.set",
                                 "entity.remove", "annotation.set", "annotation.remove", "cursor.get", "cursor.set",
                                 "cursor.step", "camera.get", "camera.set", "camera.save", "run.state", "run.set_param", "run.action", "run.pause",
                                 "run.list", "run.start", "run.fork", "run.stop", "run.logs", "run.eval",

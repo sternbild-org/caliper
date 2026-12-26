@@ -14,14 +14,21 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 | Option | Effect |
 |---|---|
 | `--session <token>` | Attach to this session at once |
-| `--url <link>` | Attach to a network stream by its link ([Network Streams](stream-links.md)) |
+| `--url -` | Attach to a network stream by its link, which is the first line of standard input ([Network Streams](stream-links.md#stream-attachment)) |
+| `--url <link>` | The same with the link as an argument, which each user of the computer can read |
 | `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
 | `--exit-after <s>` | Close the window after `s` seconds |
 | `--size <w>x<h>` | Window size in points, 1280x800 by default |
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
 | `--latency-log <file>` | Write each shared-memory latency sample as `t_ns lat_ms` on one line. This option also sets `--stats`. |
 | `--headless` | Use an offscreen canvas and no window, for CI and tests. It needs `--session` or `--url`, and prints one `received` line for each view when it exits |
-| `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes |
+| `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes ([View Dump](#view-dump)) |
+
+### View Dump
+
+`--dump-dir` writes two files for each view. One has the data: `.rgba` for pixels, or `.f32` for the values of a series or a histogram. The other is a `.json` file with the sequence number, the size and the name of the data file.
+
+The name of a view is free text, thus the file name is the percent-encoding of the view name (RFC 3986). The letters `a` to `z`, the digits, `-`, `.`, `_` and `~` stay, and each other byte of the UTF-8 text, also a capital letter, is `%` with two hexadecimal digits from `0` to `9` and `A` to `F`. As a result, two views never share a file, also on a disk that ignores the case of file names. The view `block 0/MLP` has the files `block%200%2F%4D%4C%50.rgba` and `block%200%2F%4D%4C%50.json`. In Python, `urllib.parse.unquote` gives the view name back.
 
 ## Session List
 

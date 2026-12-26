@@ -64,7 +64,6 @@ from caliper.agent.offline import enter_offline  # noqa: E402
 enter_offline()
 
 _API_PREFIX = f"/{HTTP_API_PREFIX}"
-_INSTRUMENTS_PREFIX = f"{_API_PREFIX}/instruments/"
 _COMMANDS_PREFIX = f"{_API_PREFIX}/commands/"
 
 
@@ -145,10 +144,6 @@ class FakeCaliper:
                 body = self.rfile.read(length) if length else b""
                 args = json.loads(body) if body else None
                 fake._record(self, "POST", args)
-                if self.path.startswith(_INSTRUMENTS_PREFIX) and self.path.endswith("/launch"):
-                    instrument = self.path[len(_INSTRUMENTS_PREFIX):-len("/launch")]
-                    self._json(200, {"already_open": False, "id": instrument, "status": "ACTIVE", "version": "0.1.0"})
-                    return
                 if self.path.startswith(_COMMANDS_PREFIX):
                     if not fake.command_layer:
                         self._json(404, {"error": "No such endpoint."})

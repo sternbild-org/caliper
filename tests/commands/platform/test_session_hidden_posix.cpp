@@ -1,3 +1,4 @@
+#include "../../support/api_start.h"
 #include "../../support/app_renderer.h"
 #include "../app_fixture.h"
 #include "../../support/platform/test_proc_posix.h"
@@ -38,7 +39,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     fs::create_directories(t.str("user-instruments"));
 
     Proc p;
-    REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--workspace", ws, "--api", "--api-port", "0"},
+    REQUIRE(p.start(exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", instruments, "--workspace", ws}),
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", "CALIPER_COMMAND_SCRIPT=" + t.str("script.jsonl"),
                      "CALIPER_COMMAND_RESULTS=" + t.str("results.jsonl")}));
@@ -81,13 +82,11 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     const json api = json::parse(read_text(t.str("data") + "/api.json"));
     const int port = api["port"].get<int>();
     const std::string token = api["token"].get<std::string>();
-    json instrument_rows = json::array();
-    bool active = false;
-    do {
+    const auto observe = [&](const std::string& name, const json& args) {
         cb::mcp::HttpRequest request;
         request.method = "POST";
-        request.target = "/v0/commands/app.instruments";
-        request.body = "{}";
+        request.target = "/v0/commands/" + name;
+        request.body = args.dump();
         request.headers = {{"Authorization", "Bearer " + token}, {"Content-Type", "application/json"}};
         cb::mcp::HttpLimits limits;
         const auto response = cb::mcp::loopback_http_request("127.0.0.1", port, request, limits);
@@ -95,7 +94,16 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
         REQUIRE(response.status == 200);
         const json reply = json::parse(response.body);
         REQUIRE(reply["ok"] == true);
-        instrument_rows = reply["result"]["instruments"];
+        return reply.at("result");
+    };
+    const auto snapshot = observe("events.wait", {{"snapshot", true}, {"kinds", {"app"}}});
+    const auto& frames = snapshot.at("events");
+    REQUIRE(frames.size() == 1);
+    CHECK(frames.front().at("page") == "instrument");
+    CHECK(frames.front().at("instrument") == "ai.caliperapp.hello-world");
+    bool active = false;
+    do {
+        const auto instrument_rows = observe("app.instruments", json::object()).at("instruments");
         std::string status = "absent";
         for (const auto& entry : instrument_rows)
             if (entry["id"] == "ai.caliperapp.hello-world") status = entry["status"].get<std::string>();
@@ -133,7 +141,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
         names.push_back(e.name);
     }
     CHECK(names == std::vector<std::string>{"data.import", "loader.run", "blueprint.new", "source.add", "panel.create",
-                                            "panel.create", "instrument.save"});
+                                            "panel.create", "instrument.save", "app.launch"});
     // The workspace the app left opens here to the same blueprint.
     const cb::BlueprintReplay replay = cb::replay_blueprint_journal(caliper_ui::luau_checks(), ws);
     REQUIRE(replay.blueprint.has_value());

@@ -25,6 +25,7 @@ job = ["job", "label", "state", "progress", "message", "reason", "end", "command
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
 # The owner of a session states its end one time, after the end of its last job.
 session = ["end", "reason"]
+window = ["command", "link"]
 
 # An end is the one statement of an owner that a thing ended. One list serves
 # each job, run, connection and session, because a client then needs one
@@ -53,6 +54,7 @@ chat = "An item of the side chat conversation appeared or changed its status, or
 job = "The job system reports a change"
 app = "The page, instrument, workspace or attachment changes"
 session = "The session ended. It is the last event of the session"
+window = "The local window applies an action. A permission change reports only `window.permissions`."
 
 # Host modules consume these complete records without a JSON dependency.
 # Other kinds use the same public schema but can omit fields by operation.
@@ -112,7 +114,7 @@ status = { type = "string", enum = ["ok", "error"], description = "run with chan
 text = { type = "string", description = "run with change action: the text the action returned, or its error message." }
 attached = { type = "boolean", description = "True while a live source is attached, even before it sends its session ID." }
 script = { type = "string", description = "run with change attach: the attached script's name." }
-command = { type = "string", description = "Blueprint, approval or job command, such as panel.create." }
+command = { type = "string", description = "Blueprint, approval, job or local window action, such as panel.create or window.permissions." }
 event = { type = "string", enum = ["do", "undo", "redo"], description = "blueprint: whether the command was done, undone or redone." }
 instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument." }
 approval = { type = "string", description = "approval: the approval's id." }
@@ -143,6 +145,7 @@ replacement = { type = "string", description = "New approval ID after a change t
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
 attachment = { type = "string", description = "Attachment ID, or an empty string when absent." }
+link = { type = "string", description = "Stream link without user information, query or fragment. Only for a local stream request." }
 
 # Picks and selections use the same wire names for the entity and its scene part.
 [fields.entity]

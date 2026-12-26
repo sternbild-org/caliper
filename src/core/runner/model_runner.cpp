@@ -6,6 +6,7 @@
 #include "protocol/platform/paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
+#include "core/commands/sha256.h"
 #include "core/runner/run_connection.h"
 #include "core/workspace/workspace_files.h"
 
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -233,7 +235,7 @@ struct Run {
     std::string dir, link_file, output;
     std::unique_ptr<ChildProcess> proc;
     Clock::time_point started = Clock::now();
-    std::string link;                        // from the link file
+    std::string link;                        // from the link file, with the right to control
     std::unique_ptr<RunConnection> conn;     // kept after the run ends, for its series
     std::unique_ptr<ConnectionControl> control;
     // A fork that waits for its parent's checkpoint.
@@ -250,6 +252,15 @@ struct Run {
     std::optional<Clock::time_point> end_at;
     std::optional<Clock::time_point> terminated_at;
     bool shutdown = false;
+
+    // True when `other` is a link of this run. The run has a link that watches and a link that controls, and both
+    // name its port. While the connection of the runner is open, the server of this run holds that port. After that,
+    // another process can listen on it, thus only the whole link names the run.
+    bool has_link(const std::string& other) const {
+        if (link.empty() || other.empty()) return false;
+        return link == other || (conn && conn->state() == RunConnection::State::open &&
+                                 stream_port_of(link) == stream_port_of(other));
+    }
 
     void request_stop(double after) {
         entry.stopping = true;
@@ -314,7 +325,7 @@ struct RunnerState {
 
     cb::RunEntry entry_of(const Run& r) const {
         cb::RunEntry e = r.entry;
-        e.attached = attached && !r.link.empty() && r.link == attached_link;
+        e.attached = attached && r.has_link(attached_link);
         return e;
     }
 
@@ -954,6 +965,49 @@ if finish is not None:
     return spec;
 }
 
+constexpr const char* kLinkFolder = "run-links";
+
+// Removes the files that an ended app left in the app data, such as after a crash: the link files of its runs, and
+// the Caliper API files of its agents. The name of each file holds the process ID of its app. No run and no agent
+// connection lives past the app, thus nothing reads these files again.
+void remove_files_of_ended_apps() {
+    const fs::path root = fs::u8path(caliper::app_data_dir());
+    const std::pair<fs::path, std::string> places[] = {{root / kLinkFolder, ""}, {root, "api-agent-"}};
+    std::vector<fs::path> ended;
+    for (const auto& [folder, prefix] : places) {
+        std::error_code ec;
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = it->path().filename().u8string();
+            if (name.rfind(prefix, 0) != 0) continue;
+            const char* last = name.data() + name.size();
+            std::int64_t pid = 0;
+            const auto id = std::from_chars(name.data() + prefix.size(), last, pid);
+            if (id.ec == std::errc{} && id.ptr != last && *id.ptr == '-' && !process_runs(pid)) ended.push_back(it->path());
+        }
+    }
+    std::error_code ec;
+    for (const fs::path& file : ended) fs::remove(file, ec);
+}
+
+// The path of the link file of run `id`, in a folder of the app data that only this user can enter. The link gives
+// the right to control the run, and a workspace can be a project folder that other tools read. The name starts with
+// the process ID of the app, which owns the file. Each workspace names its own runs, thus a digest of the workspace
+// separates them. A file from an earlier run of this name is removed.
+std::error_code make_link_file(const std::string& workspace, const std::string& id, std::string* path) {
+    std::error_code ec;
+    const fs::path root = fs::canonical(fs::u8path(caliper::app_data_dir()), ec);   // the script runs in another folder
+    if (ec) return ec;
+    const fs::path folder = root / kLinkFolder;
+    if ((ec = caliper_workspace::ensure_directory(root, kLinkFolder))) return ec;
+    fs::permissions(folder, fs::perms::owner_all, ec);
+    if (ec) return ec;
+    const fs::path file = folder / (std::to_string(current_process_id()) + "-" +
+                                    cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
+    fs::remove(file, ec);
+    *path = file.u8string();
+    return ec;
+}
+
 // The step of a kept checkpoint's file name, checkpoint-<step>.<ext> (the
 // process contract): 1 to 15 digits, then a dot and 1 to 8 characters of
 // a-z and 0-9. False for any other name.
@@ -1004,6 +1058,7 @@ bool newest_kept_checkpoint(const std::string& run_dir, std::uint64_t step, fs::
 
 ModelRunner::ModelRunner(Options options) : state_(std::make_shared<RunnerState>()) {
     state_->options = std::move(options);
+    remove_files_of_ended_apps();
     state_->thread = std::thread([this] { loop(); });
 }
 
@@ -1026,8 +1081,17 @@ std::shared_ptr<cb::CatalogDataSource> ModelRunner::data_source() { return std::
 std::string ModelRunner::run_for_stream(const std::string& link) const {
     std::lock_guard<std::mutex> lock(state_->m);
     for (const auto& [id, run] : state_->runs)
-        if (run->link == link) return id;
+        if (run->has_link(link)) return id;
     return {};
+}
+
+std::function<bool()> ModelRunner::process_check(const std::string& id) const {
+    return [state = state_, id] {
+        std::lock_guard<std::mutex> lock(state->m);
+        const Run* r = state->find(id);
+        std::int64_t code = 0;
+        return r && r->proc && !r->proc->poll(&code);
+    };
 }
 
 std::string ModelRunner::frame(bool attached, const std::string& attached_link, bool* awaiting_attachment) {
@@ -1095,21 +1159,21 @@ cb::Error ModelRunner::start(const cb::RunStartRequest& request, cb::RunEntry* o
     const auto& reviewed = request.reviewed_interpreter;
     std::string py_error;
     const std::string python = reviewed ? reviewed->path : runner_python(s.options, &py_error, request.shipped);
-    const auto interpreter_changed = [&] {
+    const auto review_changed = [&] {
         try {
-            return (!python.empty() && request.reviewed_interpreter_identity.empty()) ||
+            return request.reviewed_identity.empty() ||
                    runner_interpreter(s.options, &py_error, request.shipped) != *reviewed ||
-                   cb::run_interpreter_identity(python) != request.reviewed_interpreter_identity;
+                   cb::run_start_identity(python, request.script_path) != request.reviewed_identity;
         } catch (const fs::filesystem_error&) {
             return true;
         }
     };
     const auto conflict = [] {
         return fail(caliper_codes::kHistoryConflict,
-                    "The Python interpreter changed before launch. Review the run again.");
+                    "The Python interpreter or the script changed before launch. Review the run again.");
     };
     if (python.empty()) {
-        if (reviewed && interpreter_changed()) return conflict();
+        if (reviewed && review_changed()) return conflict();
         return fail(cb::kRunStartFailed, py_error.empty() ? "No Python interpreter was found." : py_error);
     }
     std::vector<cb::Event> events;
@@ -1147,15 +1211,18 @@ cb::Error ModelRunner::start(const cb::RunStartRequest& request, cb::RunEntry* o
         run->dictionary = request.dictionary;
         run->prompt = request.prompt;
         run->dir = dir.u8string();
-        run->link_file = (dir / "link.txt").u8string();
         run->output = (dir / "output.log").u8string();
+        if (const auto why = make_link_file(s.options.workspace, id, &run->link_file)) {
+            fs::remove_all(dir, ec);
+            return fail(cb::kRunStartFailed, "The private folder for the link of the run could not be made: " + why.message() + ".");
+        }
 
         std::string err;
         ChildSpec spec = run_spec(s.options, python, *run, {});
         bool changed = false;
         if (reviewed) {
             spec.check_program = [&] {
-                changed = interpreter_changed();
+                changed = review_changed();
                 return !changed;
             };
         }
@@ -1298,8 +1365,11 @@ cb::Error ModelRunner::fork(const cb::RunForkRequest& request, cb::RunEntry* out
         run->dictionary = parent->dictionary;
         run->prompt = parent->prompt;
         run->dir = dir.u8string();
-        run->link_file = (dir / "link.txt").u8string();
         run->output = (dir / "output.log").u8string();
+        if (const auto why = make_link_file(s.options.workspace, id, &run->link_file)) {
+            fs::remove_all(dir, ec);
+            return fail(cb::kRunStartFailed, "The private folder for the link of the run could not be made: " + why.message() + ".");
+        }
         if (!request.interventions.empty()) run->interventions = request.interventions.dump();
         if (request.step) {
             run->offset = std::min<std::uint64_t>(kept_step, s.options.max_series_values);
@@ -1387,7 +1457,7 @@ cb::RunControl* ModelRunner::control_of(const std::string& id, cb::Error* error)
     RunnerState& s = *state_;
     if (id == cb::kUserRunId) {
         bool managed = false;
-        for (const auto& [rid, r] : s.runs) managed = managed || (s.attached && !r->link.empty() && r->link == s.attached_link);
+        for (const auto& [rid, r] : s.runs) managed = managed || (s.attached && r->has_link(s.attached_link));
         if (s.attached && !managed && s.app_control) return s.app_control;
         *error = fail(cb::kRunNotFound, "No script of the person is attached to the app now; run.list lists the runs.", "args.run");
         return nullptr;
@@ -1401,6 +1471,7 @@ cb::RunControl* ModelRunner::control_of(const std::string& id, cb::Error* error)
         *error = fail(cb::kRunNotReady, "The run " + id + " is " + r->entry.state + " and has no open stream.", "args.run");
         return nullptr;
     }
+    // Only this link has the right to control: a person can attach the link that watches.
     if (s.attached && r->link == s.attached_link && s.app_control) return s.app_control;
     s.attach_next = r->link;   // the app switches to it at its next frame
     return r->control.get();
@@ -1484,7 +1555,11 @@ void ModelRunner::loop() {
             if (r.entry.state == state) return;
             r.entry.state = state;
             auto event = RunnerState::event_of(s.entry_of(r));
-            if (finished(state)) event.fields["end"] = cb::end_reason_name(r.end_reason());
+            if (finished(state)) {
+                event.fields["end"] = cb::end_reason_name(r.end_reason());
+                std::error_code ec;
+                fs::remove(fs::u8path(r.link_file), ec);   // its tokens ended with the run
+            }
             events.push_back(std::move(event));
             changed = true;
         };

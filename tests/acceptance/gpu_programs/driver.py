@@ -31,6 +31,7 @@ from approval import command_answer
 from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
@@ -591,7 +592,7 @@ def run(a):
     log = None
     try:
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions))
-        app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"], env=app_env,
+        app = subprocess.Popen([a.app, "--hidden", *api_args(work / "api-token")], env=app_env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
         log = AppLog(app, work)

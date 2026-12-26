@@ -151,12 +151,12 @@ bool write_run_link(const std::string& link_path, const std::string& line, std::
 }
 
 namespace {
-void write_run_link_file_if_set(const std::string& serve_url) {
-    if (serve_url.empty()) return;
+void write_run_link_file_if_set(const std::string& control_url) {
+    if (control_url.empty()) return;
     const std::string link_path = read_env_var("CALIPER_RUN_LINK_FILE");
     if (link_path.empty()) return;
     try {
-        write_run_link(link_path, serve_url + "\n", nullptr);
+        write_run_link(link_path, control_url + "\n", nullptr);
     } catch (...) {
         // Automatic publication is optional. The session keeps its URL.
     }
@@ -532,10 +532,11 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
                                             int max_connections, size_t series_retain) {
     if (net_) return;
     if (token_.empty()) token_ = random_hex(16);
+    if (control_token_.empty()) control_token_ = random_hex(16);
     series_retain_ = std::max<size_t>(series_retain, CALIPER_NET_SERIES_RETAIN_MIN);
     auto assets = scan_assets_dir(assets_dir);
-    net_ = std::make_unique<NetSender>(listen_port, token_, build_identity_json_locked(), build_software_json(),
-                                       std::move(assets), max_connections, series_retain_,
+    net_ = std::make_unique<NetSender>(listen_port, token_, control_token_, build_identity_json_locked(),
+                                       build_software_json(), std::move(assets), max_connections, series_retain_,
                                        CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS,
                                        CALIPER_NET_PONG_TIMEOUT_MS);
     net_->enable_controls(allow_control_);
@@ -548,12 +549,15 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
 }
 
 void SessionImpl::serve(const ServeOptions& opts) {
-    std::string serve_url;
+    std::string control_url;
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!opts.script.empty()) script_ = opts.script;
         if (!opts.session_id.empty()) session_id_ = opts.session_id;
-        if (!opts.token.empty()) token_ = opts.token;
+        if (!net_ || !net_->listening()) {   // a server keeps its tokens while it listens
+            if (!opts.token.empty()) token_ = opts.token;
+            if (!opts.control_token.empty()) control_token_ = opts.control_token;
+        }
         allow_control_ = opts.control;
         programs_enabled_ = opts.programs;
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
@@ -565,15 +569,18 @@ void SessionImpl::serve(const ServeOptions& opts) {
             net_->enable_programs(programs_enabled_);
             net_->enable_interventions(interventions_enabled_);
             net_->enable_audio(effective_audio_locked());
-            if (!net_->listening()) net_->listen(static_cast<int>(opts.port));
+            if (!net_->listening()) {
+                net_->set_tokens(token_, control_token_);
+                net_->listen(static_cast<int>(opts.port));
+            }
         }
         if (net_ && net_->listening()) {
-            serve_url = "http://127.0.0.1:" + std::to_string(net_->port()) + "/?" + CALIPER_NET_TOKEN_PARAM + "=" +
-                        token_;
+            control_url = "http://127.0.0.1:" + std::to_string(net_->port()) + "/?" + CALIPER_NET_TOKEN_PARAM + "=" +
+                          control_token_;
         }
     }
     sync_views();
-    write_run_link_file_if_set(serve_url);
+    write_run_link_file_if_set(control_url);
 }
 
 void SessionImpl::connect(const std::string& hub_url, const ConnectOptions& opts) {
@@ -713,11 +720,11 @@ std::string SessionImpl::url() const {
     return "http://127.0.0.1:" + std::to_string(net_->port()) + "/?" + CALIPER_NET_TOKEN_PARAM + "=" + token_;
 }
 
-std::string SessionImpl::stream_url() const {
+std::string SessionImpl::stream_url(bool control) const {
     std::lock_guard<std::mutex> lk(mu_);
     if (!net_ || !net_->listening()) return {};
     return "ws://127.0.0.1:" + std::to_string(net_->port()) + CALIPER_NET_PATH + "?" + CALIPER_NET_TOKEN_PARAM +
-           "=" + token_;
+           "=" + (control ? control_token_ : token_);
 }
 
 std::string SessionImpl::token() const {
@@ -3366,8 +3373,9 @@ std::optional<ConnectionEnd> Session::last_close() const { return impl_->last_cl
 bool Session::serving() const { return impl_->serving(); }
 uint16_t Session::port() const { return impl_->port(); }
 std::string Session::url() const { return impl_->url(); }
-std::string Session::stream_url() const { return impl_->stream_url(); }
+std::string Session::stream_url() const { return impl_->stream_url(false); }
 std::string Session::token() const { return impl_->token(); }
+std::string detail::control_stream_url(const Session& session) { return session.impl_->stream_url(true); }
 std::string Session::session_id() const { return impl_->session_id(); }
 int Session::attached() const { return impl_->attached(); }
 bool Session::connected() const { return impl_->connected(); }

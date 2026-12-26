@@ -380,6 +380,7 @@ inline constexpr char kPanelRenderFailed[] = "panel.render_failed";
 inline constexpr char kParityFrame[] = "parity.frame";
 inline constexpr char kParityReadback[] = "parity.readback";
 inline constexpr char kParityTarget[] = "parity.target";
+inline constexpr char kPermissionsChanged[] = "permissions.changed";
 inline constexpr char kPermissionsLockFailed[] = "permissions.lock_failed";
 inline constexpr char kPermissionsNoPrincipal[] = "permissions.no_principal";
 inline constexpr char kPermissionsNoRule[] = "permissions.no_rule";

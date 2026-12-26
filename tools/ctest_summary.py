@@ -7,7 +7,8 @@ A test that ctest reports as skipped or disabled did not run. It is never counte
 The script writes a table of passed, failed and not run tests, lists each test that did not run
 with its reason, and prints one ::notice:: workflow command with the count and each skipped test.
 It always prints the table to standard output and appends it to GITHUB_STEP_SUMMARY when set. It
-rejects missing evidence and empty doctest selections. CTest decides assertion failures.
+rejects missing evidence, empty doctest selections and a passing result that prints a suite skip.
+CTest decides assertion failures.
 """
 import os
 import re
@@ -18,6 +19,17 @@ from pathlib import Path
 NOT_RUN_LABEL = "NOT RUN ON THIS RUNNER"
 
 
+def reported_skip(name: str, output: str) -> str:
+    """Match suite skip signals, not counts of inapplicable cases or CMake probes."""
+    for line in output.splitlines():
+        text = line.strip().removeprefix("-- ")
+        if text.startswith((f"{name} skipped:", "SKIP:")) or re.match(
+            r"\[caliper-tests\] skipped \d+ of \d+ test cases: [1-9]\d* no GPU", text
+        ):
+            return text
+    return ""
+
+
 def read_results(folder: Path) -> dict[str, tuple[str, str]]:
     """Return {test name: (state, reason)}; a later file replaces an earlier one for the same test."""
     results: dict[str, tuple[str, str]] = {}
@@ -26,12 +38,15 @@ def read_results(folder: Path) -> dict[str, tuple[str, str]]:
             name = case.get("name", "")
             status = case.get("status", "")
             skipped = case.find("skipped")
-            if re.search(r"^\[doctest\] test cases:\s*0\s*\|", case.findtext("system-out", ""), re.M):
+            output = case.findtext("system-out") or ""
+            if re.search(r"^\[doctest\] test cases:\s*0\s*\|", output, re.M):
                 raise ValueError(f"{name} ran zero doctest cases")
             if status == "fail" or case.find("failure") is not None or case.find("error") is not None:
                 results[name] = ("failed", "")
             elif skipped is not None or status in ("notrun", "disabled"):
                 results[name] = ("not run", _reason(case, skipped, status))
+            elif reason := reported_skip(name, output):
+                results[name] = ("failed", f"{name}: CTest reported a pass for a skip: {reason}")
             else:
                 results[name] = ("passed", "")
     return results
@@ -125,7 +140,12 @@ def main(argv: list[str]) -> int:
             f"0 of {len(results)} CTest tests did not run on this runner and are not counted as passed."
         )
     print(f"::notice title=Tests {NOT_RUN_LABEL.lower()}::{notice_data}")
-    return 0
+    # The CTest step already fails on ordinary failures. A contradictory
+    # pass only becomes visible when the summary reads the JUnit output.
+    errors = [reason for state, reason in results.values() if state == "failed" and reason]
+    for reason in errors:
+        print(f"::error::{_escape_workflow_data(reason)}")
+    return int(bool(errors))
 
 
 if __name__ == "__main__":

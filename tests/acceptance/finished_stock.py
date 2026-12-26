@@ -27,6 +27,7 @@ from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from mnist_exemplars import check_morph_frames, decode_values
+from api_start import api_args
 from process_end import end_processes
 
 SPATIAL_DIGITS = 512
@@ -832,7 +833,7 @@ def stock_session(args, work: Path, captures: Path, frame_log: Path | None = Non
     app_log = work / "app.log"
     api = work / "data/api.json"
     with (work / "transcript.jsonl").open("w") as transcript, ThreadPoolExecutor() as tasks:
-        app = subprocess.Popen([str(app_path), "--hidden", "--api", "--api-port", "0"], env=env,
+        app = subprocess.Popen([str(app_path), "--hidden", *api_args(work / "api-token")], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         mcp = None
         try:

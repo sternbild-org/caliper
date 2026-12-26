@@ -7,7 +7,7 @@
 // sooner, so that the entropy falls layer by layer and over the steps.
 //
 //   caliper-attention-producer [--layers 6] [--heads 8] [--tokens 64] [--hz 8]
-//                              [--stream-file <data dir>] [--hub <link>]
+//                              [--stream-file <data dir>] [--hub -]
 //                              [--first-step <n>]
 //
 // It prints `[producer] hub <link>` once its hub listens; the app attaches to
@@ -17,9 +17,11 @@
 // list (F4) lists the stream, and removes it when it stops. After SIGTERM or
 // SIGINT the producer says goodbye to its hub, and then the hub stops. The
 // goodbye ends the session. The stop of a hub alone does not, because a hub
-// can start again. With --hub the producer has no hub of its own and writes no
-// stream file. It joins the hub of the link as one more session, and the
-// printed link names that session with `session=<id>`. With --first-step the
+// can start again. With --hub - the producer has no hub of its own and writes no
+// stream file. It reads the link of a hub from the first line of its standard
+// input, because each user of the computer can read the arguments of a process
+// (src/runtime/live/stream_url.h). It joins that hub as one more session, and
+// the printed link names that session with `session=<id>`. With --first-step the
 // stream lists its steps, which start at that number, thus the app keeps the
 // step of each snapshot. Its views:
 //
@@ -37,6 +39,7 @@
 #include "protocol/net/hub.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "runtime/live/stream_url.h"
 
 #include <algorithm>
 #include <array>
@@ -46,6 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <random>
@@ -457,11 +461,17 @@ int main(int argc, char** argv) {
         else if (a == "--tokens") model.T = std::max(2, std::min(256, std::atoi(argv[i + 1])));
         else if (a == "--hz") hz = std::max(0.5, std::min(60.0, std::atof(argv[i + 1])));
         else if (a == "--stream-file") stream_dir = argv[i + 1];
-        else if (a == "--hub") joined = argv[i + 1];
+        else if (a == "--hub" && std::strcmp(argv[i + 1], "-") == 0) {
+            std::string err;
+            if (!caliper_live::read_stream_url(std::cin, ::isatty(STDIN_FILENO) != 0, &joined, &err)) {
+                std::fprintf(stderr, "[producer] --hub - needs a stream link on standard input\n");
+                return 2;
+            }
+        }
         else if (a == "--first-step") first_step = std::strtoull(argv[i + 1], nullptr, 10);
         else {
             std::fprintf(stderr, "usage: caliper-attention-producer [--layers N] [--heads N] [--tokens N] [--hz F] "
-                                 "[--stream-file DIR] [--hub LINK] [--first-step N]\n");
+                                 "[--stream-file DIR] [--hub -] [--first-step N]\n");
             return 2;
         }
     }

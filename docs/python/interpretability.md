@@ -27,7 +27,7 @@ print(backend.dictionary.metadata)
 
 `backend.dictionary` returns a `DictionaryView` with uniform `metadata`, `encode(layer, x)`, and lazy `decoder_vectors(layer, ids)`. By default, `caliper.interp` selects `cuda` on Linux and other machines when CUDA is available. The backend defaults `TRANSFORMERLENS_ALLOW_MPS` to `1` and preserves an explicit value. For pretrained models it selects MPS if CUDA is unavailable and MPS is available. Otherwise it falls back to CPU if neither GPU is available. The offline fixture defaults to CPU.
 
-`MemoryGuard` enforces [memory budgets](../development/platform-and-memory.md#interpretability-memory-budgets) for the index, traces and sweeps. The native device adapter reports whether the GPU and CPU share physical memory. On integrated CUDA devices, the guard reserves 20 percent of available RAM for the OS and other host work. The rest covers process RSS and CUDA allocations together. The cgroup limit `memory.max` applies before this calculation.
+`MemoryGuard` enforces [memory budgets](../development/platform-and-memory.md#interpretability-memory-budgets) for the index, traces and sweeps. The native device adapter reports whether the GPU and CPU share physical memory. On integrated CUDA devices, the guard reserves 20 percent of physical RAM for the OS and other host work. The rest covers process RSS and CUDA allocations together. The cgroup limit `memory.max` applies before this calculation.
 
 ## Feature Examples and Indexes
 
@@ -62,6 +62,8 @@ Build a new disk index inside `<dictionary>/index` from a JSONL corpus with `pyt
 
 Circuit attribution requires a `ReplacementModel` with transcoders. Load a compatible backend and index before this example. The sparse autoencoder example above cannot supply that backend. Create a `Tracer` and call `.trace(prompt)` to prune and publish the circuit tensors under `live:trace.*`.
 
+This page follows Anthropic's *Circuit Tracing* (Ameisen et al., 2025) and *On the Biology of a Large Language Model* (Lindsey et al., 2025). These examples use the Dallas prompt from the `circuit-tracer` tutorial (`demos/circuit_tracing_tutorial.ipynb`).
+
 ```python
 from caliper.interp import Tracer
 
@@ -72,7 +74,7 @@ tracer = Tracer(
     backend=backend,
     index=index,
 )
-graph = tracer.trace("The capital of France is")
+graph = tracer.trace("Fact: the capital of the state containing Dallas is")
 caliper.step()
 ```
 
@@ -90,26 +92,26 @@ interventions = CONTROLS.intervention_service
 interventions.configure(dictionary=backend.dictionary, tokenizer=backend.tokenizer, backend=backend)
 output = Output(backend, interventions)
 
-comparison = output.compare("The capital of France is")
-continuation = output.generate("The capital of France is")
+comparison = output.compare("Fact: the capital of the state containing Dallas is")
+continuation = output.generate("Fact: the capital of the state containing Dallas is")
 ```
 
 `Output.compare()` evaluates clean row 0 against intervened row 1 without modifying permanent model weights. `Output.generate()` produces 24 greedy baseline tokens alongside 24 greedy steered tokens.
 
 ## Activation Patch Sweeps
 
-Run `patch_sweep()` across all `(layer, position)` `hook_resid_pre` cells for two equal-length prompts (within the 32-token cap) to publish normalized recovery into `live:patch.grid` for `heat_grid@1`:
+Run `patch_sweep()` across all `(layer, position)` `hook_resid_pre` cells for two equal-length prompts (within the 32-token cap) to publish normalized recovery into `live:patch.grid` for `heat_grid@1`. This example uses the pair of Dallas and Oakland prompts from the same `circuit-tracer` tutorial:
 
 ```python
 from caliper.interp import patch_sweep
 
-pos_id = backend.tokenizer.encode(" Paris", add_special_tokens=False)[0]
-neg_id = backend.tokenizer.encode(" Rome", add_special_tokens=False)[0]
+pos_id = backend.tokenizer.encode(" Austin", add_special_tokens=False)[0]
+neg_id = backend.tokenizer.encode(" Sacramento", add_special_tokens=False)[0]
 result = patch_sweep(
     backend,
     interventions,
-    clean_prompt="The capital of France is",
-    corrupted_prompt="The capital of Italy is",
+    clean_prompt="Fact: the capital of the state containing Dallas is",
+    corrupted_prompt="Fact: the capital of the state containing Oakland is",
     metric={"positive_token": pos_id, "negative_token": neg_id},
 )
 ```

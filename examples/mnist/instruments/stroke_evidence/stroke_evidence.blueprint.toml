@@ -170,7 +170,7 @@ bind = { eval_result = "eval_result", eval_reply = "eval_reply", eval_reply_lega
 [[program]]
 id = "draw_pad_ui"
 title = "Digit Canvas"
-piece = { from = "workspace", hash = "sha256:b641c88f9bbc92d0a079b5083b78e48f2437e8fda239a929021268f604f3e88e", name = "digit_draw_pad", version = 8 }
+piece = { from = "workspace", hash = "sha256:2b938ed1ffc59578bc168938fd25f19d5b26d01e3d07404b5e2dffffdd88927e", name = "digit_draw_pad", version = 9 }
 panel = "draw_pad"
 
 [[program]]
@@ -194,7 +194,7 @@ panel = "dense_layers"
 [[program]]
 id = "evidence_ui"
 title = "Stroke Evidence"
-piece = { from = "workspace", hash = "sha256:29d0dcac7cac61f0128a236b74d2f5b97cf0b4aa2fb3aadb8951156bcf56c566", name = "stroke_evidence", version = 5 }
+piece = { from = "workspace", hash = "sha256:adefae1d902b2035c1f6833c7aa0ba8596ed3ac1f285c80270bf3b2e3987c4b7", name = "stroke_evidence", version = 6 }
 panel = "evidence"
 
 [layout]

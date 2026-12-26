@@ -283,6 +283,9 @@ struct UiFrameInput {
     std::uint64_t frame = 0;
     std::optional<std::int64_t> step;
     bool viewer_only = false;
+    // The one command that cmd.run gives to the host in spite of viewer_only: the host of a page takes the pen input of
+    // its pad itself. Empty for each other panel.
+    std::string page_command;
     bool can_evaluate = true;
     // This window cannot evaluate, and the app window evaluates for it (caliper_builder::PageFrame::app_evaluates).
     bool app_evaluates = false;
@@ -363,7 +366,7 @@ struct UiFrameResult {
     std::vector<UiHoverWrite> hover_writes;
     std::vector<UiCursorWrite> cursor_writes;
     std::vector<UiAudioAction> audio_actions;
-    // Outbound commands queued by cmd.run(name, args?). Empty when input.viewer_only is true.
+    // Outbound commands queued by cmd.run(name, args?). With input.viewer_only it has only input.page_command.
     std::vector<UiCommandCall> commands;
     std::size_t commands_queued = 0;
     std::size_t cmd_array_values_max_used = 0;

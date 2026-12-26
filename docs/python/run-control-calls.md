@@ -107,7 +107,7 @@ The size of a box shows the parameter count of its module, and its color shows t
 
 Without a scheduler, the new rates stay in `optimizer.param_groups`. Under a torch learning rate scheduler, a new `lr` scales the schedule from the step where it applies. The hook multiplies the scheduled rates by a factor before each step and takes it off after the step. The scheduler thus neither undoes the change nor compounds it. `param_groups` and `get_last_lr()` show the scheduled rates, and the series `lr` shows the rate that the step used. `WatchHandle.remove()` also removes `lr` and the loss tap, and it leaves the series and the scene.
 
-On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter edits, checkpoints, and `run.eval` over the network session. Attach Caliper App on macOS or Caliper Web to that loopback stream over SSH port forwarding ([Network Streaming](network-streaming.md#remote-cuda-streams)). Views and `run.eval` copy CUDA tensors to the CPU as needed for network encoding.
+On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter edits, checkpoints, and `run.eval` over the network session. Attach Caliper App on macOS or Caliper Web to that loopback stream over SSH port forwarding ([Network Streaming](network-streaming.md#remote-cuda-streams)). Use the link with the [right to control](stream-links.md#rights-of-a-link). Views and `run.eval` copy CUDA tensors to the CPU as needed for network encoding.
 
 ## Programs in the Script
 
@@ -129,7 +129,7 @@ The app's model runner starts a script as a managed run and sets `CALIPER_RUN_DI
 2. It loads the checkpoint that `CALIPER_RUN_RESUME` names into the model and the optimizer. The file has the state of its step, thus the run goes on with that step and its own parameters. A file of another version ends the run before any state loads, and the message names the file, its version and the version that this Caliper reads.
 3. It applies the parameter values of the checkpoint, and then those of `CALIPER_RUN_PARAMS`, when each parameter is registered. A value of the wrong type causes a warning, and a number out of range is clamped.
 4. It registers the actions `caliper.checkpoint` and `caliper.stop`.
-5. It writes the link file that `CALIPER_RUN_LINK_FILE` names, with the stream link and no newline. The file comes last, thus the app that attaches finds the parameters and the actions.
+5. It writes the link file that `CALIPER_RUN_LINK_FILE` names, with the control link of the stream and no newline. The file comes last, thus the app that attaches finds the parameters and the actions. The link goes only to this file, and `caliper.serve()` does not print it.
 
 The action `caliper.checkpoint` writes `checkpoint-<step>.pt` in the run folder at the next checkpoint and returns its path. The file holds the model state, the optimizer state, the step and the parameter values. After the last update, call `caliper.finish()` before you close the watch or the server. In a managed run with an optimizer, this call also tries to save `kept/checkpoint-<step>.pt`. The action `caliper.stop` makes the script end with `SystemExit(0)` at its next checkpoint, after it sends what is pending and before the weights change. It also ends a pause.
 
