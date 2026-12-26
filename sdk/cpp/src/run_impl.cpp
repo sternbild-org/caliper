@@ -479,7 +479,7 @@ void SessionImpl::close_local() {
     local_.close();
 }
 
-SessionImpl::CallEpoch SessionImpl::InitialViewCall::capture_locked(const ViewRecord* view) {
+auto SessionImpl::InitialViewCall::capture_locked(const ViewRecord* view) -> CallEpoch {
     if (view) return {session.local_gen_, view->epoch};
     auto [it, inserted] = session.initial_views_.try_emplace(name);
     if (inserted) it->second.epoch = session.next_epoch_++;
@@ -496,7 +496,7 @@ SessionImpl::InitialViewCall::~InitialViewCall() {
         session.initial_views_.erase(it);
 }
 
-SessionImpl::CallEpoch SessionImpl::call_epoch_locked(const std::string& name) const {
+auto SessionImpl::call_epoch_locked(const std::string& name) const -> CallEpoch {
     const auto it = views_.find(name);
     if (it != views_.end()) return {local_gen_, it->second.epoch};
     const auto initial = initial_views_.find(name);
@@ -1876,6 +1876,22 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
 }
 
 bool SessionImpl::series(const float* values, size_t count, const std::string& name, const SeriesOptions& opts) {
+    InitialViewCall initial{*this, name};
+    const auto call = initial.capture();
+    return series_publish_f32(initial, call, values, count, opts);
+}
+
+bool SessionImpl::series(const TensorView& values, const std::string& name, const SeriesOptions& opts) {
+    InitialViewCall initial{*this, name};
+    const auto call = initial.capture();
+    TensorView cpu = ensure_cpu(values, mtl_contents_fn());
+    std::vector<float> f = copy_to_f32(cpu);
+    return series_publish_f32(initial, call, f.data(), f.size(), opts);
+}
+
+bool SessionImpl::series_publish_f32(const InitialViewCall& initial, CallEpoch call, const float* values,
+                                     size_t count, const SeriesOptions& opts) {
+    const auto& name = initial.name;
     if (!valid_view_name(name)) throw std::invalid_argument("invalid view name: '" + name + "'");
     if (count == 0 || !values) return false;
     const uint64_t now = mono_ns();
@@ -1888,11 +1904,13 @@ bool SessionImpl::series(const float* values, size_t count, const std::string& n
     bool emitted = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
+        // Both transports append under this lock. A conversion can outlive the view.
+        if (!call_current_locked(name, call)) return false;
         auto [it, inserted] = views_.try_emplace(name);
         ViewRecord& vr = it->second;
         if (inserted) {
             vr.id = next_view_id_++;
-            vr.epoch = next_epoch_++;
+            vr.epoch = call.view;
             vr.name = name;
             vr.kind = CALIPER_NET_KIND_SERIES;
             vr.offer.name = name;
@@ -1902,6 +1920,9 @@ bool SessionImpl::series(const float* values, size_t count, const std::string& n
             vr.rate_hz = 0.0;
             view_order_.push_back(name);
             views_changed = true;
+        } else if (initial.epoch != 0 && vr.kind != CALIPER_NET_KIND_SERIES) {
+            // Another first call declared a different kind under the shared epoch.
+            return false;
         }
         if (opts.rate_hz.has_value()) vr.rate_hz = *opts.rate_hz;
         bool publish_local = true;
@@ -1929,12 +1950,6 @@ bool SessionImpl::series(const float* values, size_t count, const std::string& n
     }
     if (views_changed) sync_views();
     return emitted;
-}
-
-bool SessionImpl::series(const TensorView& values, const std::string& name, const SeriesOptions& opts) {
-    TensorView cpu = ensure_cpu(values, mtl_contents_fn());
-    std::vector<float> f = copy_to_f32(cpu);
-    return series(f.data(), f.size(), name, opts);
 }
 
 bool SessionImpl::histogram(const TensorView& values, const std::string& name, const HistogramOptions& opts) {
@@ -2096,30 +2111,49 @@ void SessionImpl::enable_audio(bool enabled) {
     sync_views();
 }
 
-bool SessionImpl::publish_audio_group_snapshot(int64_t group_id, const std::string& view_name) {
+bool SessionImpl::publish_audio_group_snapshot(int64_t group_id, const std::string& name) {
     std::optional<PreparedSnapshot> cached_audio;
+    CallEpoch call;
     uint64_t seq = 0;
     uint32_t sample_rate = 0;
     {
         std::lock_guard<std::mutex> lk(mu_);
-        auto vit = views_.find(view_name);
+        auto vit = views_.find(name);
         if (vit == views_.end() || vit->second.kind != CALIPER_NET_KIND_AUDIO) return false;
         ViewRecord& vr = vit->second;
         if (!vr.latest_audio_snap.has_value()) return true;
+        call = call_epoch_locked(name);
         cached_audio = vr.latest_audio_snap;
         sample_rate = vr.audio_sample_rate;
         seq = ++vr.seq;
     }
-    auto snap = make_net_snap(view_name, seq, mono_ns(), *cached_audio);
+    auto snap = make_net_snap(name, seq, mono_ns(), *cached_audio);
     snap->sample_rate = sample_rate;
     std::lock_guard<std::mutex> lk(mu_);
-    if (net_) net_->publish_snap(group_id, std::move(snap));
+    if (net_ && call_current_locked(name, call)) net_->publish_snap(group_id, std::move(snap));
     return true;
 }
 
-bool SessionImpl::audio_publish_f32(const std::string& name, const float* samples, int64_t frames,
-                                    int64_t channels, int sample_rate, const AudioOptions& opts,
+auto SessionImpl::begin_audio(InitialViewCall& initial, const AudioOptions& opts, uint64_t now)
+    -> std::optional<CallEpoch> {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (!effective_audio_locked()) return std::nullopt;
+    const auto it = views_.find(initial.name);
+    if (it != views_.end() && it->second.seq > 0) {
+        const double rate = opts.rate_hz.value_or(it->second.rate_hz);
+        if (rate > 0.0) {
+            // The clock counts nanoseconds and the requested rate counts clips per second.
+            const uint64_t interval_ns = static_cast<uint64_t>(1e9 / rate);
+            if (now - it->second.last_emit_ns < interval_ns) return std::nullopt;
+        }
+    }
+    return initial.capture_locked(it == views_.end() ? nullptr : &it->second);
+}
+
+bool SessionImpl::audio_publish_f32(const InitialViewCall& initial, CallEpoch call, const float* samples,
+                                    int64_t frames, int64_t channels, int sample_rate, const AudioOptions& opts,
                                     uint64_t now) {
+    const auto& name = initial.name;
     const size_t total = static_cast<size_t>(frames) * static_cast<size_t>(channels);
     float lo = samples[0];
     float hi = samples[0];
@@ -2168,18 +2202,22 @@ bool SessionImpl::audio_publish_f32(const std::string& name, const float* sample
 
     {
         std::lock_guard<std::mutex> lk(mu_);
-        if (!effective_audio_locked()) return false;
+        if (!call_current_locked(name, call) || !effective_audio_locked()) return false;
         auto [it, inserted] = views_.try_emplace(name);
         ViewRecord& vr = it->second;
-        bool offer_changed = false;
+        const bool offer_changed = !inserted && !offers_equal(vr.offer, offer);
         if (inserted) {
             vr.id = next_view_id_++;
+            vr.epoch = call.view;
             vr.name = name;
             view_order_.push_back(name);
             views_changed = true;
-        } else if (!offers_equal(vr.offer, offer) || vr.audio_sample_rate != rate_hz_u32) {
+        } else if (offer_changed || vr.audio_sample_rate != rate_hz_u32) {
+            // Only compatible first calls share the view. A new format replaces it.
+            if (initial.epoch != 0) return false;
+            vr.epoch = next_epoch_++;
+            call.view = vr.epoch;
             views_changed = true;
-            offer_changed = !offers_equal(vr.offer, offer);
         }
         vr.kind = CALIPER_NET_KIND_AUDIO;
         vr.offer = offer;
@@ -2203,6 +2241,7 @@ bool SessionImpl::audio_publish_f32(const std::string& name, const float* sample
 
     if (local_active) {
         std::lock_guard<std::mutex> lk(mu_);
+        if (!call_current_locked(name, call)) return false;
         if (local_.is_open()) local_.publish_audio_snapshot(name, ps, now, rate_hz_u32);
     }
 
@@ -2210,6 +2249,7 @@ bool SessionImpl::audio_publish_f32(const std::string& name, const float* sample
         auto snap = make_net_snap(name, seq, now, ps);
         snap->sample_rate = rate_hz_u32;
         std::lock_guard<std::mutex> lk(mu_);
+        if (!call_current_locked(name, call)) return false;
         if (net_) {
             for (int64_t gid : target_groups) net_->publish_snap(gid, snap);
         }
@@ -2226,20 +2266,10 @@ bool SessionImpl::audio(const std::string& name, const float* samples, size_t fr
     validate_audio_meta(name, sample_rate, opts, static_cast<int64_t>(frames), static_cast<int64_t>(channels));
 
     const uint64_t now = mono_ns();
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        if (!effective_audio_locked()) return false;
-        auto it = views_.find(name);
-        if (it != views_.end() && it->second.seq > 0) {
-            const double rate = opts.rate_hz.value_or(it->second.rate_hz);
-            if (rate > 0.0) {
-                const uint64_t interval_ns = static_cast<uint64_t>(1e9 / rate);
-                if (now - it->second.last_emit_ns < interval_ns) return false;
-            }
-        }
-    }
-
-    return audio_publish_f32(name, samples, static_cast<int64_t>(frames), static_cast<int64_t>(channels),
+    InitialViewCall initial{*this, name};
+    const auto call = begin_audio(initial, opts, now);
+    if (!call) return false;
+    return audio_publish_f32(initial, *call, samples, static_cast<int64_t>(frames), static_cast<int64_t>(channels),
                              sample_rate, opts, now);
 }
 
@@ -2250,18 +2280,9 @@ bool SessionImpl::audio(const std::string& name, const TensorView& samples, int 
     validate_audio_tensor_meta(name, samples, sample_rate, opts, &frames, &channels);
 
     const uint64_t now = mono_ns();
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        if (!effective_audio_locked()) return false;
-        auto it = views_.find(name);
-        if (it != views_.end() && it->second.seq > 0) {
-            const double rate = opts.rate_hz.value_or(it->second.rate_hz);
-            if (rate > 0.0) {
-                const uint64_t interval_ns = static_cast<uint64_t>(1e9 / rate);
-                if (now - it->second.last_emit_ns < interval_ns) return false;
-            }
-        }
-    }
+    InitialViewCall initial{*this, name};
+    const auto call = begin_audio(initial, opts, now);
+    if (!call) return false;
 
     TensorView cpu = ensure_cpu(samples, mtl_contents_fn());
     const size_t expected = static_cast<size_t>(frames) * static_cast<size_t>(channels);
@@ -2269,13 +2290,13 @@ bool SessionImpl::audio(const std::string& name, const TensorView& samples, int 
         cpu.data != nullptr) {
         const auto* ptr =
             reinterpret_cast<const float*>(static_cast<const uint8_t*>(cpu.data) + cpu.byte_offset);
-        return audio_publish_f32(name, ptr, frames, channels, sample_rate, opts, now);
+        return audio_publish_f32(initial, *call, ptr, frames, channels, sample_rate, opts, now);
     }
     std::vector<float> f = copy_to_f32(cpu);
     if (f.size() != expected) {
         throw std::runtime_error("audio: staged host tensor element count mismatch");
     }
-    return audio_publish_f32(name, f.data(), frames, channels, sample_rate, opts, now);
+    return audio_publish_f32(initial, *call, f.data(), frames, channels, sample_rate, opts, now);
 }
 
 void SessionImpl::offer(const std::string& view_name, const std::vector<OfferSource>& sources,
