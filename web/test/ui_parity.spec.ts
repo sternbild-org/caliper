@@ -340,18 +340,19 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_land_done: 7 } as Record<string, unknown>, widget: 'Test Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/6',
+      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/7',
       states: { probe_digit: 511, sr_digit: 511, sr_true: 1, sr_wrong: 0, sr_scan_digits: 7,
         ...Object.fromEntries(Array.from({ length: 10 }, (_, c) => [`sr_score_${c}`, c === 1 ? 0.91 : 0.01])),
       } as Record<string, unknown>,
       extra: {
         eval_reply: partialReply(256 * 9),
+        ...Object.fromEntries(['natural', 'random', 'worst'].map((id) => [id, { shape: [], dtype: 'f32', values: [0.9] }])),
       } as Json,
       expectStates: { probe_digit: 511, sr_digit: 511, sr_scan_digits: 7 } as Record<string, unknown>, widget: '', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/2',
-      states: { sr_acc_natural: -1, sr_acc_random: -1, sr_acc_worst: -1, sr_acc_grid: -1, sr_acc_step: -1 } as Record<string, unknown>,
+      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/3',
+      states: {} as Record<string, unknown>,
       extra: {} as Json,
       // The chart draws a plot of the served series, with the step cursor.
       series: true,
