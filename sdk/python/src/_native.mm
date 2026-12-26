@@ -65,6 +65,7 @@
 #include "dlpack.h"
 #include "dlpack_import.h"
 #include "glfw_input.h"
+#include "heartbeat_panel.h"
 #include "log_ring.h"
 #include "shared_buffer.h"
 #include "protocol/env_gen.h"
@@ -105,11 +106,6 @@ using caliper_py::SharedBuffer;
 // view_readback keep working). false (or CALIPER_PY_LIVE_APPLY=0): the embed
 // v1.2 route, caliper_core_view_tensor + WAIT_GPU on the frame thread.
 constexpr bool kHeatmapImageViaLiveApply = true;
-
-// The heartbeat view's name (start_render_thread(heartbeat=True)): a strip that
-// scrolls one texel per rendered frame, so a screenshot shows whether the
-// canvas is still being repainted.
-constexpr const char* kHeartbeatView = "caliper.render";
 
 namespace {
 
@@ -1274,31 +1270,6 @@ private:
         last_render_error_ = e;
     }
 
-    void heartbeat_update() {
-        constexpr int W = 1024, H = 8;   // wide enough for the info line (updates = frames)
-        if (hb_.empty()) hb_.resize((size_t)W * H);
-        const uint64_t f = frames_seen_ * 4;
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x)
-                hb_[(size_t)y * W + x] = (float)((x + f) % W) / (float)(W - 1);
-        CaliperTensor t{};
-        t.struct_size = sizeof t;
-        t.dtype = CALIPER_DT_F32;
-        t.device = caliper::device::host_kind;
-        t.ndim = 2;
-        t.shape[0] = H; t.shape[1] = W;
-        t.strides[0] = W; t.strides[1] = 1;
-        t.data = hb_.data();
-        CaliperViewDesc d{};
-        d.struct_size = sizeof d;
-        d.name = kHeartbeatView;
-        d.tensor = &t;
-        d.colormap = 0;
-        d.vmin = 0.0f;
-        d.vmax = 1.0f;
-        if (!caliper_core_view_tensor(core_, &d)) record_error(caliper_core_last_error(core_));
-    }
-
     void render_main(bool periodic) {
         // Bind before startup reports ready. Keep the bindings through the
         // final queued tasks, then restore this thread's previous bindings.
@@ -1389,7 +1360,8 @@ private:
                     }
                 }
                 draw.clear();   // Releases the snapshots' shared pointers to the device segments.
-                if (heartbeat_) heartbeat_update();
+                if (heartbeat_ && !heartbeat_panel_.update(core_, frames_seen_))
+                    record_error(caliper_core_last_error(core_));
                 caliper_core_frame(core_);
                 const uint64_t t_done = mono_ns();
                 ++frames_seen_;
@@ -1555,7 +1527,7 @@ private:
     double max_gap_ms_ = 0.0;
     std::string last_render_error_;
     Samples latency_ms_, tick_ms_, gap_ms_;
-    std::vector<float> hb_;
+    caliper_py::HeartbeatPanel heartbeat_panel_;
     std::map<std::string, std::pair<float, float>> last_range_;
     uint64_t frames_seen_ = 0;
 
@@ -1590,7 +1562,7 @@ NB_MODULE(_native, m) {
     m.attr("KIND_SERIES") = (int)CALIPER_LIVE_KIND_SERIES;
     m.attr("KIND_HISTOGRAM") = (int)CALIPER_LIVE_KIND_HISTOGRAM;
     m.attr("HEATMAP_IMAGE_VIA_LIVE_APPLY") = kHeatmapImageViaLiveApply;
-    m.attr("HEARTBEAT_VIEW") = kHeartbeatView;
+    m.attr("HEARTBEAT_VIEW") = caliper_py::kHeartbeatView;
     m.attr("CMAP_VIRIDIS") = 0;
     m.attr("CMAP_MAGMA") = 1;
     m.attr("CMAP_RDBU") = 2;
