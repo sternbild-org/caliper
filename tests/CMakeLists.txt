@@ -197,7 +197,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     target_link_libraries(caliper_lock_holder PRIVATE caliper_builder_commands caliper_workspace_files)
     add_executable(caliper_held_locks_tests commands/platform/test_held_locks_posix.cpp)
     target_include_directories(caliper_held_locks_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(caliper_held_locks_tests PRIVATE caliper_builder_test_main caliper_builder_session
+    target_link_libraries(caliper_held_locks_tests PRIVATE caliper_builder_test_main caliper_host_lib caliper_builder_session
         caliper_ui_vm caliper_test_run_marker)
     add_dependencies(caliper_held_locks_tests caliper_lock_holder)
     target_compile_definitions(caliper_held_locks_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"

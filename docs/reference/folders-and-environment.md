@@ -53,7 +53,7 @@ Do not share one app-data folder between two containers. An app in one container
 
 Caliper uses `instruments/.staging/` inside the workspace for temporary instrument folders. A copy enters the catalog after Caliper publishes both files with one rename. When Caliper renames an instrument, it publishes the new folder before it moves the old folder into staging. An interruption between those moves leaves both instruments readable. To remove an instrument, Caliper moves its folder into staging and deletes it there.
 
-Caliper writes an ownership marker in each staging folder it creates. Before the first catalog scan, Caliper deletes only folders with its generated name and marker.
+Caliper writes an ownership marker in each staging folder it creates. When a session opens the workspace, Caliper deletes only folders with its generated name and marker. A catalog scan does not read the staging folder and changes nothing in it.
 
 ## Workspace Session Folder
 

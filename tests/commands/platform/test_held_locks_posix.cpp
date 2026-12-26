@@ -5,6 +5,8 @@
 #include "../../support/platform/test_proc_posix.h"
 
 #include <core/commands/permissions.h>
+#include <runtime/instrument_host/instrument_loader.h>
+#include <runtime/instrument_host/negotiation.h>
 
 namespace {
 
@@ -85,4 +87,18 @@ TEST_CASE("held lock: a save of the permissions refuses, leaves the file and suc
     holder.release();
     CHECK(s->set_agent_mode(AgentPrincipal::chat, AgentMode::ask).ok());
     CHECK(read_text(options.permissions_file) != saved);
+}
+
+TEST_CASE("held lock: a scan lists the instruments of the workspace") {
+    const std::string root = fresh_dir("held-lock-scan"), ws = root + "/workspace";
+    auto s = open_session(ws);
+    ok(*s, "blueprint.new");
+    ok(*s, "instrument.save", {{"id", "draft"}});
+    REQUIRE(fs::exists(ws + "/instruments/.staging"));
+    LockHolder holder("workspace", ws);
+    caliper_host::InstrumentLoader loader(caliper_host::host_caps(), root + "/data");
+    loader.set_workspace(ws);
+    CHECK(loader.scan(caliper_host::workspace_instruments_dir(ws)) == 1);
+    CHECK(loader.rescan_workspace() == 1);
+    holder.release();
 }
