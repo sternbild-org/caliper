@@ -685,10 +685,10 @@ if(APPLE)
     set_source_files_properties(interface/gfx/gfx_tensor_bridge.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The graphics layer's rows on Metal (src/compute/gfx), on the same renderer's device.
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_layer.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_layer_mac.cpp)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_gfx)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
-    set_source_files_properties(interface/gfx/gfx_layer.cpp PROPERTIES
+    set_source_files_properties(interface/gfx/platform/gfx_layer_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The scene view's rows: scenes from wire protocol 3.2 messages, applied to the live views'
     # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
