@@ -794,8 +794,10 @@ TEST_CASE("press driver: each kind of open work of the app holds the step") {
     const auto without = [] { named_button("a"); };
     const auto holds = [&](const std::vector<caliper_ui::OpenWork>& work, const std::string& name) {
         test.work = work;
-        for (int i = 0; i < 3; ++i) test.draw(without);
-        CHECK_FALSE(test.driver.done());
+        for (int i = 0; i < 3; ++i) {
+            test.draw(without);
+            CHECK_FALSE(test.driver.done());
+        }
         const auto log = test.driver.take_log();
         REQUIRE(log.size() == 1);
         CHECK(log[0] == "press b: waits for " + name);
@@ -864,6 +866,7 @@ TEST_CASE("press driver: each kind of open work of the app holds the step") {
             {&AppWork::project_open, "the open of a project"},
             {&AppWork::stream_open, "the open of a stream"},
             {&AppWork::run_start, "the start of a run"},
+            {&AppWork::run_stop, "the stop of a run"},
             {&AppWork::recent_projects, "the list of recent projects"},
             {&AppWork::settings_request, "a request of the agent settings"},
             {&AppWork::setup_action, "a setup action"},
@@ -891,15 +894,17 @@ TEST_CASE("press driver: a cover holds only a control that the page draws") {
     test.work = {{"the page cover", true}};
     SUBCASE("drawn") {
         const auto covered = [] { caliper_ui::ControlPress::take("b", false); };
-        for (int i = 0; i < 3; ++i) test.draw(covered);
-        REQUIRE_FALSE(test.driver.done());
+        for (int i = 0; i < 3; ++i) {
+            test.draw(covered);
+            REQUIRE_FALSE(test.driver.done());
+        }
         CHECK(test.driver.take_log() == std::vector<std::string>{"press b: waits for the page cover"});
         test.work.clear();
         test.draw([] { caliper_ui::ControlPress::take("b"); });
         CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
     }
     SUBCASE("absent") {
-        for (int i = 0; i < 2; ++i) test.draw([] { named_button("a"); });
+        while (!test.driver.done()) test.draw([] { named_button("a"); });
         CHECK(test.driver.error() ==
               "press b: the landing page has no such control, and the app has no open work. It has a");
     }
@@ -923,11 +928,90 @@ TEST_CASE("press driver: a press that closes a text field takes the next draw") 
     CHECK(std::count(log.begin(), log.end(), "press b: waits for the input of the script") == 1);
 }
 
-TEST_CASE("press driver: a control that the worker of a panel draws holds the step") {
+TEST_CASE("press driver: a panel holds the step until two of its frames have the same controls") {
+    using caliper_ui::ControlPress;
     PressPage test("press ui:pad:Clear");
-    for (int i = 0; i < 3; ++i) test.draw([] { named_button("a"); });
-    CHECK_FALSE(test.driver.done());
+    // The panel as its worker sees it: a display frame that can start a draw, and the frame that the worker publishes.
+    const auto start = [] {
+        named_button("a");
+        ControlPress::panel_draws("pad", true);
+        return ControlPress::panel_request("pad");
+    };
+    const auto publish = [&](const ControlPress::Controls& controls) {
+        test.draw([&] {
+            auto draw = start();
+            draw.controls = controls;
+            ControlPress::acknowledge(std::move(draw));
+        });
+    };
+    const ControlPress::Controls one{{"ui:pad:Draw", ""}}, other{{"ui:pad:Erase", ""}};
+    const std::string absent = "press ui:pad:Clear: the landing page has no such control, and the app has no open work. "
+                               "It has a, ui:pad:Draw";
+    for (int i = 0; i < 3; ++i) {
+        test.draw(start);   // the worker is busy with an earlier frame
+        REQUIRE_FALSE(test.driver.done());
+    }
     CHECK(test.driver.take_log() == std::vector<std::string>{"press ui:pad:Clear: waits for the panel pad"});
+    SUBCASE("The frames of the panel agree") {
+        for (const auto& controls : {one, other, one}) publish(controls);
+        CHECK_FALSE(test.driver.done());
+        publish(one);
+        CHECK_FALSE(test.driver.done());   // the app page must also repeat its draw
+        test.draw(start);
+        CHECK(test.driver.error() == absent);
+    }
+    SUBCASE("A frame from the time before the end of the other work does not count") {
+        publish(one);
+        ControlPress::PanelDraw early;
+        test.work = {{"a command job"}};
+        test.draw([&] { early = start(); });
+        test.work.clear();
+        early.controls = one;
+        test.draw([&] { start(), ControlPress::acknowledge(std::move(early)); });
+        publish(one);
+        test.draw(start);
+        CHECK_FALSE(test.driver.done());
+        publish(one);
+        test.draw(start);
+        CHECK(test.driver.error() == absent);
+    }
+    SUBCASE("The panel brings the control late") {
+        publish(one);
+        publish(one);
+        test.draw([&] {
+            auto draw = start();
+            draw.taken = true;
+            ControlPress::acknowledge(std::move(draw));
+        });
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("The page cover holds each control of a panel") {
+        publish(one);
+        publish(one);
+        test.work = {{"the page cover", true}};
+        for (int i = 0; i < 3; ++i) {
+            test.draw([] { named_button("a"); });
+            CHECK_FALSE(test.driver.done());
+        }
+        test.work.clear();
+        test.draw([&] {
+            auto draw = start();
+            draw.taken = true;
+            ControlPress::acknowledge(std::move(draw));
+        });
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("The panel goes out of the visible area") {
+        while (!test.driver.done()) test.draw([] { ControlPress::panel_draws("pad", false); });
+        CHECK(test.driver.error() ==
+              "press ui:pad:Clear: the control is outside the visible area, and the app has no open work");
+    }
+    SUBCASE("The page has no such panel") {
+        while (!test.driver.done()) test.draw([] { named_button("a"); });
+        CHECK(test.driver.error() ==
+              "press ui:pad:Clear: the landing page has no such control, and the app has no open work. It has a");
+    }
+    CHECK(test.driver.done());
 }
 
 TEST_CASE("run control: one named control of the page bar starts the first run and a new run") {

@@ -781,7 +781,9 @@ A `press` step waits while the app has open work, and it stops the script when t
 - ImGui holds no input of the script and no popup that it did not draw yet.
 - The draw shows the same page, controls and work as the draw before it.
 
-The rule reads no clock and counts no frames. The error names the step and the control. If the page does not have the control, the error also names the controls of the page. If the page draws the control, the error says what holds it back: it is disabled, outside the visible area or behind another window.
+The rule reads no clock and counts no frames. A panel piece draws on a worker, and the worker reports the controls of each frame that it publishes. Thus a panel is open work for a control with the prefix `ui:`, until two of its frames in sequence have the same controls. Both frames must start after the end of the other open work. A stopped panel and a panel with an error are not open work.
+
+The error names the step and the control. If the page does not have the control, the error also names the controls of the page. If the page draws the control, the error says what holds it back: it is disabled, outside the visible area or behind another window.
 
 `open_work()` in `src/app/builder/open_work.h` lists the open work. When the open work of a waiting step changes, the log names the step and the work, for example `press page:run: waits for the open of an instrument`.
 
@@ -795,6 +797,7 @@ The rule reads no clock and counts no frames. The error names the step and the c
 | The open of the workspace, of a project, of an instrument or of a stream | `AppSession` and `CaliperApp` |
 | The list of recent projects | The worker that writes the list |
 | The start of a run | `CaliperApp`, from the press of Run until the run is attached or ends |
+| The stop of a run | The runner, from the press of Stop until the process of the run ends |
 | A request of the agent settings, a setup action | `AgentSettings` |
 | The check of the Python of a demo | `DemoFeatureProbe` |
 | The page cover | The blueprint runtime. It holds only a control that the page draws |

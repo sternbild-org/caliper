@@ -72,6 +72,7 @@ std::vector<caliper_ui::OpenWork> CaliperApp::open_work() const {
 #if CALIPER_WITH_BUILDER
     app.stream_open = (pending_stream_ && !pending_stream_->link.empty()) || !pending_mnist_session_.empty();
     app.run_start = page_run_.has_value();
+    app.run_stop = caliper_builder::run_to_stop(demo_runs_cache_).stopping;
     app.settings_request = agent_settings_.busy();
     app.setup_action = agent_settings_.features_busy() || agent_settings_.demos_busy();
     app.demo_python = std::any_of(demo_python_.probes.begin(), demo_python_.probes.end(),

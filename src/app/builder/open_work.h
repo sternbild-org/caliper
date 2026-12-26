@@ -26,6 +26,7 @@ struct AppWork {
     bool project_open = false;
     bool stream_open = false;
     bool run_start = false;
+    bool run_stop = false;
     bool recent_projects = false;
     bool settings_request = false;
     bool setup_action = false;
@@ -56,6 +57,7 @@ inline std::vector<caliper_ui::OpenWork> open_work(AppSession& session, const Jo
                                      {app.project_open, "the open of a project"},
                                      {app.stream_open, "the open of a stream"},
                                      {app.run_start, "the start of a run"},
+                                     {app.run_stop, "the stop of a run"},
                                      {app.recent_projects, "the list of recent projects"},
                                      {app.settings_request, "a request of the agent settings"},
                                      {app.setup_action, "a setup action"},
