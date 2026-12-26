@@ -874,6 +874,8 @@ Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, th
 
 If the connection closes during a scan, Caliper App keeps the last complete result and each unanswered evaluation. When the same session announces `interpretation` on the new connection, the app sends each unanswered request again. The input and tag stay the same. A different session receives none of these requests.
 
+A `run.eval` request that a piece or an agent sends while the connection is closed waits for the same announcement. The app then sends the newest waiting input of each requester. If the session ends before the connection returns, the request ends with an error. A full reply with `expand.occlude` belongs to one connection and ends with it.
+
 A tensor snapshot exposes `generation`, the version of its served source. Zero means that the source has no version. A native instrument binds its own evaluation results through the usual `live:eval.*` names. The app keeps those results with the instrument that sends the request.
 
 A native `cmd.run("run.eval", args)` call returns the ID of the new request. Call `sources.evaluation_id(slot)` to read the ID of a ready tensor. Compare the IDs before you display a result for new input. All tensors in one full reply carry the same ID. A held cursor reads that complete record at its retained step.

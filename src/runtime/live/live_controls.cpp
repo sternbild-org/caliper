@@ -397,8 +397,19 @@ RunControls::EvalDispatch RunControls::eval_dispatch(const Json& params) const {
     return flight;
 }
 
-// Sends the waiting request of `key` once its request in flight has its reply. A key with nothing left in
-// flight loses its lane.
+// The stream connects again to the script that announced interpretation. An evaluation waits for it.
+bool RunControls::script_returns() const {
+    const auto* stream = dynamic_cast<const NetSource*>(src_);
+    return stream && interpretation_announced_ && stream->attachment_state() != NetSource::AttachmentState::ended;
+}
+
+// The connection of the last update() ended, which the stream gives as the reason of a refused request.
+bool RunControls::connection_ended() const {
+    return !src_->producer_alive() || src_->control_connection() != interpretation_connection_;
+}
+
+// Sends the waiting request of `key` once its request in flight has its reply and the script can answer. A key
+// with no request left loses its lane.
 void RunControls::dispatch_pending_eval(const std::string& key) {
     const auto found = eval_lanes_.find(key);
     if (found == eval_lanes_.end() || found->second.in_flight.id != 0) return;
@@ -411,7 +422,9 @@ void RunControls::dispatch_pending_eval(const std::string& key) {
         eval_lanes_.erase(found);
         return;
     }
+    const bool waits = !full_occlusion(lane.pending->params);   // an occlusion ends with its connection
     if (!src_ || !src_->producer_alive()) {
+        if (waits && script_returns()) return;
         end_lane(CALIPER_NET_ERR_NOT_ATTACHED, "The run connection closed.");
         return;
     }
@@ -430,6 +443,7 @@ void RunControls::dispatch_pending_eval(const std::string& key) {
         // the real wire ID. No other request can take this slot.
         interpretations_.erase(lane.pending->alias_id);
     } else if (!src_->supports_interpretation()) {
+        if (script_returns()) return;
         end_lane(caliper_codes::kInterpretUnsupported, "The script did not announce interpretation.");
         return;
     }
@@ -455,6 +469,10 @@ void RunControls::dispatch_pending_eval(const std::string& key) {
               CALIPER_NET_OP_INTERPRET, "", interpretation, 0, next.section_shape, next.section_bytes, &reason)
         : src_->send_control(CALIPER_NET_OP_INTERPRET, "", interpretation, 0, &reason);
     if (!wire_id) {
+        if (waits && connection_ended() && script_returns()) {
+            lane.pending = std::move(next);
+            return;
+        }
         if (watch && !src_->supports_full_occlusion()) {
             lane.pending = std::move(next);
             end_lane(caliper_codes::kProgramResourcesUnavailable, kUnsupportedOcclusion);
@@ -470,7 +488,7 @@ void RunControls::dispatch_pending_eval(const std::string& key) {
     }
     ControlReply queued;
     queued.request_id = wire_id;
-    queued.connection = next.connection;
+    queued.connection = interpretation_connection_;
     queued.watch = watch;
     queued.status = CALIPER_NET_STATUS_QUEUED;
     interpretations_[wire_id] = {"run.eval", queued};
@@ -499,12 +517,16 @@ void RunControls::sync_interpretation_session(Source* src) {
             if (const auto watch = reply.watch.lock(); watch && reply.status == CALIPER_NET_STATUS_QUEUED)
                 watch->finish(false, "The run connection closed.");
         }
-        // Keep the request and the newest pending input of each scan. The
-        // network source resends the same ID. A stroke watch ends with its socket.
+        // Keep the request and the newest pending input of each scan. The network source sends the request again
+        // with the same ID, and update() sends an input that has none. A stroke watch ends with its socket.
         if (stream && !ended) {
             decltype(interpretations_) scans;
             for (auto it = eval_lanes_.begin(); it != eval_lanes_.end();) {
                 const auto& flight = it->second.in_flight;
+                if (!flight.id) {
+                    ++it;
+                    continue;
+                }
                 const auto saved = interpretations_.find(flight.id);
                 if (flight.occlusion || saved == interpretations_.end()) {
                     it = eval_lanes_.erase(it);
@@ -522,6 +544,7 @@ void RunControls::sync_interpretation_session(Source* src) {
     }
     if (src != src_ || session != interpretation_session_ ||
         start != interpretation_start_ || pid != interpretation_pid_) {
+        interpretation_announced_ = false;
         interpretations_.clear();
         clear_eval_state();
         text_edits_.clear();
@@ -541,6 +564,7 @@ void RunControls::sync_interpretation_session(Source* src) {
     interpretation_session_ = session;
     interpretation_start_ = start;
     interpretation_pid_ = pid;
+    if (src && src->supports_interpretation()) interpretation_announced_ = true;
     if (ended) {
         for (const auto& reply : src->take_control_replies()) on_reply(reply);
         if (pause_stop_request_) {
@@ -587,6 +611,10 @@ void RunControls::update(Source* src, uint64_t now_ns) {
     // Replies first: each carries the CONTROLS version it arrived after, so a
     // CONTROLS read below confirms only what came after its reply.
     for (const ControlReply& r : src->take_control_replies()) on_reply(r);
+    for (auto it = eval_lanes_.begin(); it != eval_lanes_.end();) {
+        const std::string key = it++->first;   // the dispatch may remove the lane
+        dispatch_pending_eval(key);
+    }
     Controls c;
     if (src->controls(&c)) {
         if (!have_ || c.version != controls_.version) {
@@ -813,7 +841,9 @@ caliper_net::Json RunControls::interpret(
     if (request && (!params.is_object() || params.size() != 0))
         return error(caliper_codes::kCommandInvalidArgs, "A reply query accepts only request_id.");
     if (!request) {
-        if (!src_->producer_alive()) return error(caliper_codes::kRunNotAttached, "The run connection closed.");
+        const bool waits = method == "run.eval" && !full_occlusion(params);   // an occlusion ends with its connection
+        if (!src_->producer_alive() && !(waits && script_returns()))
+            return error(caliper_codes::kRunNotAttached, "The run connection closed.");
         caliper_net::wire::Control outbound;
         outbound.request_id = 1; // Validate before the source allocates a transport ID.
         outbound.op = CALIPER_NET_OP_INTERPRET;
@@ -847,43 +877,47 @@ caliper_net::Json RunControls::interpret(
                 return error(caliper_codes::kInterpretRefused, "The evaluation is no longer active.");
         }
         if (owned_eval) eval_key.insert(0, "owned:");
-        if (!src_->supports_interpretation())
+        if (!src_->supports_interpretation() && !(waits && script_returns()))
             return error(caliper_codes::kInterpretUnsupported, "The script did not announce interpretation.");
-        // Each key of run.eval is one requester with one request on the wire. A newer request of a key in
-        // flight replaces the waiting request of that key only. Each request in flight holds one of the
-        // kMaxInterpretations retained requests, which the other interpretation methods share, so at most that
-        // many keys are in flight, and a new key past them gets interpret.busy.
+        // Each key of run.eval is one requester with one request on the wire. A newer request of a key replaces
+        // the waiting request of that key only. Each request in flight holds one of the kMaxInterpretations
+        // retained requests, which the other interpretation methods share, so at most that many keys are in
+        // flight, and a new key past them gets interpret.busy.
+        const auto wait = [&](EvalLane& lane) {
+            if (watch && interpretations_.size() >= kMaxInterpretations) {
+                const auto it = find_evictable_interpretation(interpretations_);
+                if (it == interpretations_.end())
+                    return error(caliper_codes::kInterpretBusy, "Too many requests await completion.");
+                interpretations_.erase(it);
+            }
+            const uint32_t alias_id = alloc_eval_alias_id();
+            if (owned_eval) {
+                fail_pending_eval(lane, caliper_codes::kInterpretRefused, "A newer evaluation replaced this request.");
+            } else if (lane.pending) {
+                record_eval_alias(lane.pending->alias_id, alias_id);
+            }
+            lane.pending = PendingEval{params, section_shape, section_bytes, alias_id, interpretation_connection_, watch};
+            if (watch) {
+                ControlReply waiting;
+                waiting.request_id = alias_id;
+                waiting.connection = interpretation_connection_;
+                waiting.watch = watch;
+                waiting.status = CALIPER_NET_STATUS_QUEUED;
+                interpretations_[alias_id] = {method, waiting};
+            }
+            Json out = Json::object();
+            out.set("request_id", alias_id);
+            out.set("pending", true);
+            out.set("result", Json());
+            return out;
+        };
         if (method == "run.eval") {
             const auto lane = eval_lanes_.find(eval_key);
-            if (lane != eval_lanes_.end() && lane->second.in_flight.id != 0) {
-                if (watch && interpretations_.size() >= kMaxInterpretations) {
-                    const auto it = find_evictable_interpretation(interpretations_);
-                    if (it == interpretations_.end())
-                        return error(caliper_codes::kInterpretBusy, "Too many requests await completion.");
-                    interpretations_.erase(it);
-                }
-                const uint32_t alias_id = alloc_eval_alias_id();
-                if (owned_eval) {
-                    fail_pending_eval(lane->second, caliper_codes::kInterpretRefused,
-                                      "A newer evaluation replaced this request.");
-                } else if (lane->second.pending) {
-                    record_eval_alias(lane->second.pending->alias_id, alias_id);
-                }
-                lane->second.pending = PendingEval{params, section_shape, section_bytes, alias_id,
-                                                   interpretation_connection_, watch};
-                if (watch) {
-                    ControlReply waiting;
-                    waiting.request_id = alias_id;
-                    waiting.connection = interpretation_connection_;
-                    waiting.watch = watch;
-                    waiting.status = CALIPER_NET_STATUS_QUEUED;
-                    interpretations_[alias_id] = {method, waiting};
-                }
-                Json out = Json::object();
-                out.set("request_id", alias_id);
-                out.set("pending", true);
-                out.set("result", Json());
-                return out;
+            if (lane != eval_lanes_.end()) return wait(lane->second);
+            if (waits && !(src_->producer_alive() && src_->supports_interpretation())) {
+                if (eval_lanes_.size() >= kMaxInterpretations)
+                    return error(caliper_codes::kInterpretBusy, "Too many requests await completion.");
+                return wait(eval_lanes_[eval_key]);
             }
         }
         if (interpretations_.size() >= kMaxInterpretations) {
@@ -898,6 +932,7 @@ caliper_net::Json RunControls::interpret(
                   CALIPER_NET_OP_INTERPRET, "", outbound.interpretation, 0, section_shape, section_bytes, &reason)
             : src_->send_control(CALIPER_NET_OP_INTERPRET, "", outbound.interpretation, 0, &reason);
         if (!request) {
+            if (waits && connection_ended() && script_returns()) return wait(eval_lanes_[eval_key]);
             if (reason.empty()) reason = "The stream refused the request; check the connection and retry.";
             if (watch) watch->finish(false, reason);
             if (watch && !src_->supports_full_occlusion())
