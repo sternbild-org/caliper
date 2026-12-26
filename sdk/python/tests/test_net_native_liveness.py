@@ -381,7 +381,6 @@ def test_the_control_setting_of_serve_counts_on_the_hub_link(monkeypatch, order)
     import caliper
     from caliper import _net_programs
 
-    monkeypatch.setenv("CALIPER_SESSION", "0")
     monkeypatch.setenv("CALIPER_NETIO", "1")
     owner = _controls.Controls()
     monkeypatch.setattr(_controls, "CONTROLS", owner)
