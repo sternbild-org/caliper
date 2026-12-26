@@ -2274,7 +2274,7 @@ void UiVm::Impl::close() {
     active_canvas_cached_hit_has_pos = false;
     active_coord_space = UiCoordSpace::Pixels;
     canvas_transform_depth = 0;
-    reset_path_recording();
+    path.reset();
     last_canvas_hits.clear();
     staged_canvas_hits.clear();
     anim.clear();
@@ -2698,7 +2698,7 @@ void UiVm::Impl::require_frame(lua_State* state, bool reserve_text) {
 }
 
 std::size_t UiVm::Impl::frame_native_bytes(bool exact) const {
-    std::size_t bytes = state_bytes_used + recorded_path.size() * sizeof(RecordedPathCmd);
+    std::size_t bytes = state_bytes_used + path.bytes();
     if (active_backend)
         bytes += active_backend->frame_host_bytes(exact);
     return bytes;
@@ -2786,7 +2786,7 @@ void UiVm::Impl::before_ui_or_plot_call(lua_State* state) {
     active_canvas_cached_hit_has_pos = false;
     active_coord_space = UiCoordSpace::Pixels;
     canvas_transform_depth = 0;
-    reset_path_recording();
+    path.reset();
 }
 
 void UiVm::Impl::fail_guard(lua_State* state, const std::string& message) {
@@ -3224,7 +3224,7 @@ void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
     impl_->active_canvas_cached_hit_has_pos = false;
     impl_->active_coord_space = UiCoordSpace::Pixels;
     impl_->canvas_transform_depth = 0;
-    impl_->reset_path_recording();
+    impl_->path.reset();
     impl_->staged_canvas_hits.clear();
     // A cursor move or a failed pen draw retires the private drag. The
     // first input in the new scope can itself be another press.
@@ -3451,7 +3451,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         impl_->active_canvas_cached_hit_has_pos = false;
         impl_->active_coord_space = UiCoordSpace::Pixels;
         impl_->canvas_transform_depth = 0;
-        impl_->reset_path_recording();
+        impl_->path.reset();
         impl_->staged_canvas_hits.clear();
         impl_->gestures.cancel_active_capture();
         impl_->gestures.end_frame();
@@ -3498,7 +3498,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         impl_->active_canvas_cached_hit_has_pos = false;
         impl_->active_coord_space = UiCoordSpace::Pixels;
         impl_->canvas_transform_depth = 0;
-        impl_->reset_path_recording();
+        impl_->path.reset();
     }
     if (impl_->plot_open) {
         const UiGesturePointer ptr = backend.gesture_pointer();
@@ -3517,7 +3517,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         impl_->active_canvas_cached_hit_has_pos = false;
         impl_->active_coord_space = UiCoordSpace::Pixels;
         impl_->canvas_transform_depth = 0;
-        impl_->reset_path_recording();
+        impl_->path.reset();
     }
     if (impl_->canvas_reserved) {
         const UiGesturePointer ptr = backend.gesture_pointer();
@@ -3538,7 +3538,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         impl_->active_canvas_cached_hit_has_pos = false;
         impl_->active_coord_space = UiCoordSpace::Pixels;
         impl_->canvas_transform_depth = 0;
-        impl_->reset_path_recording();
+        impl_->path.reset();
     }
     impl_->last_canvas_hits.clear();
     for (auto& kv : impl_->staged_canvas_hits) {
