@@ -16,7 +16,7 @@ flowchart LR
     pump -->|state updates| app
 ```
 
-Every socket read, frame encode, and coalesced write runs on background threads. As a result, the producer loop never waits on a viewer.
+Background threads perform socket reads and coalesced writes, and they encode snapshot and series frames. The caller thread encodes scene, control, and selection frames before it queues them. As a result, the producer loop never waits on a viewer.
 
 ## Direct Server and Hub Modes
 
@@ -49,7 +49,7 @@ The default capacity is `kSeriesNetworkRetain` (`1,048,576` floats), and `ServeO
 
 ## Remote CUDA Streams
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. Tensors wrapped through `<caliper/torch.hpp>` on CUDA synchronize when `libcaliper_cpp.so` copies them into host wire buffers for subscribed viewers. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
+On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. In a network-only session, `update_source()` and `trigger_source()` synchronize `<caliper/torch.hpp>` CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize them on the caller thread even without viewers. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
 
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
