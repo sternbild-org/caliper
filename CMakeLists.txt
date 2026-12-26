@@ -882,6 +882,7 @@ add_executable(caliper
     src/app/application/workspace.cpp
     ${CALIPER_LANDING_SOURCES}
     src/app/builder/instrument_actions.cpp
+    src/app/builder/save_prompt_view.cpp
     src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp

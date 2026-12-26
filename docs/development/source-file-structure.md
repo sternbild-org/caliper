@@ -164,7 +164,7 @@ An immediate-mode interface invites the opposite form, because the draw function
 Two cases show the rule in the code of `main` on 23 December 2026:
 
 - **Approvals.** `src/core/commands/` holds the pending requests, the decision and the lasting rules, and their tests need no window. `src/app/builder/approval_cards.cpp` holds two components. The first is the card model, which needs a session and makes no ImGui call. The second is the tray that draws the cards. The header of the model includes ImGui through `diff_card.h`. By this page the model has its own header with no ImGui include. It moves to `core` if a second client shows the same cards.
-- **Save prompt.** `src/app/builder/save_prompt.h` holds the state machine of the prompt and its modal draw in one header. The state machine makes no ImGui call. But no test drives it without an ImGui context, and most of its cases run in a hidden app. By this page the state machine is a component with a source file. Its test gives answers and reads the pending action with no window.
+- **Save prompt.** The state machine and the modal draw shared one header. Now `src/app/builder/save_prompt.h` gives the question to `src/app/builder/save_prompt_view.cpp` and receives an optional answer. The view hides the question while the name dialog is open. The state machine keeps the pending action. Its test must give answers and read that action without a window.
 
 ## Python Files
 

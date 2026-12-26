@@ -380,7 +380,7 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Save Prompt View | `save_prompt_view` | None | Frame | Move |
+| Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
 | Save Prompt | `save_prompt` | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
