@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_anim.h"
+#include "runtime/interface_engine/ui_cmd_library.h"
 #include "runtime/interface_engine/ui_cursor_library.h"
 #include "runtime/interface_engine/ui_frame_guard.h"
 #include "runtime/interface_engine/ui_image_raster.h"
@@ -31,19 +32,6 @@ struct MemoryBudget {
     std::size_t max_bytes = limits::kMemoryBytesMax;
     std::size_t last_collected_live_bytes = 0;
     bool exceeded = false;
-};
-
-// The piece thread keeps the queue until the draw ends, across all its slices.
-class UiCmdLibrary {
-public:
-    static void register_library(lua_State* state);
-    void clear();
-    void finish_frame(UiFrameResult& out);
-
-private:
-    static int l_cmd_run(lua_State* state);
-
-    std::vector<UiCommandCall> pending_commands;
 };
 
 struct UiVm::Impl {

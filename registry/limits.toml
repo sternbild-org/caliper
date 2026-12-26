@@ -3523,7 +3523,7 @@ copies = [
 
 [limit.piece_ui_cmd_array_values_max]
 summary = "Maximum total numeric elements in flat array arguments passed to cmd.run during one UI panel frame."
-source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_vm.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_cmd_library.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 262144

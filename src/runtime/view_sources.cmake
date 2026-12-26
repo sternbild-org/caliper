@@ -71,6 +71,7 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_state_library.cpp
     ${_engine}/ui_sources_library.cpp
     ${_engine}/ui_picks_library.cpp
+    ${_engine}/ui_cmd_library.cpp
     ${_engine}/ui_pick_writes.cpp
     ${_engine}/ui_vm.cpp
     ${_engine}/ui_vm_widgets.cpp
