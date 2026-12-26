@@ -174,7 +174,7 @@ Each library instrument owns a data folder, `data/<id>/` under the app-data root
 
 - The instrument migrates its own data upward in `initialize()`. A version that finds data written under a lower schema converts it before use. The app never migrates the data.
 - For a declared schema, the app reads the stamp under a shared lock on `.caliper-data.lock` during discovery and before it opens the library. If the data folder does not exist, there is no stamp to check.
-- Before `create()`, the host compares the schemas again and raises the stamp under one exclusive lock. Another process can raise the stamp while the host checks the library. If the stored schema is now higher, the host refuses the instrument. If a lock or the update fails, the host reports `Failed` and does not start the instrument.
+- Another process can raise the stamp while Caliper App checks the library. Before `create()`, Caliper App compares the schemas again under an exclusive lock. It raises the stamp under the same lock if the declared schema is higher. If the stored schema is higher, Caliper App refuses the instrument. If a lock or the update fails, Caliper App reports `Failed` and does not start the instrument.
 - The app records the highest schema that opened the folder in a stamp file, `.caliper-data.toml`. It raises the stamp before it calls `create()` and `initialize()`, because migration begins there. Thus data that a failed `initialize()` left half-migrated stays marked. The stamp belongs to the app, and the instrument does not write or remove it.
 - The app refuses an instrument whose declared schema is lower than the recorded one before it opens the library. With the fallback in [Several Copies of One Instrument](#several-copies-of-one-instrument), this stops an older version from opening data written under a higher schema.
 - An instrument that declares no schema is never checked and leaves the stamp unchanged. An older version without the key can open data that a newer version migrated. Thus an instrument that stores data declares a schema from its first version that does.
@@ -208,4 +208,4 @@ The checks run in order, and the first nine happen **before `dlopen`**. The firs
 10. The data-schema check runs again, then `dlopen`.
 11. The descriptor id, version and epoch agree with the manifest.
 12. The required services are available (the list in the binary).
-13. For a declared schema, the host checks and updates the [stamp](#stored-data-versions) under an exclusive lock. Then `create` and `initialize` run.
+13. For a declared schema, Caliper App checks and updates the [stamp](#stored-data-versions) under an exclusive lock. Then `create` and `initialize` run.
