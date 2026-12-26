@@ -5,11 +5,13 @@
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 
+#import <Metal/Metal.h>
+
 CALIPER_GPU_TEST_MAIN()
 
 TEST_CASE("Caliper Viewer reports each control change once in stream order") {
     using namespace hub_test;
-    if (caliper_test::force_no_gpu()) CALIPER_SKIP_NO_GPU("no device by request");
+    if (caliper_test::force_no_gpu() || !MTLCreateSystemDefaultDevice()) CALIPER_SKIP_NO_GPU("no Metal device");
     const char* exe = std::getenv(caliper_env::kTestViewerExe);
     REQUIRE(exe);
     HubRunner hub;
