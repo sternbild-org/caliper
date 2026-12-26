@@ -107,17 +107,26 @@ Response json_response(const json& value) {
     return r;
 }
 
+// The stop byte stays in the pipe until every worker exits. Give it
+// priority over a ready socket. Zero means expiry and a negative result
+// ends the transfer without a timeout reply.
+int wait_for_client(int fd, short events, int wake, std::int64_t deadline) {
+    pollfd sockets[] = {{fd, events, 0}, {wake, POLLIN, 0}};
+    for (;;) {
+        const std::int64_t left = deadline - now_ms();
+        if (left <= 0) return 0;
+        const int result = ::poll(sockets, std::size(sockets), static_cast<int>(left));
+        if (result < 0 && errno == EINTR) continue;
+        return sockets[1].revents ? -1 : result;
+    }
+}
+
 // Writes `data` with a time limit between byte transfers. The socket is nonblocking.
-bool write_all(int fd, const std::string& data, int timeout_ms) {
+bool write_all(int fd, int wake, const std::string& data, int timeout_ms) {
     std::int64_t deadline = now_ms() + timeout_ms;
     std::size_t sent = 0;
     while (sent < data.size()) {
-        const std::int64_t left = deadline - now_ms();
-        if (left <= 0) return false;
-        pollfd p{fd, POLLOUT, 0};
-        const int r = ::poll(&p, 1, static_cast<int>(left));
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) return false;
+        if (wait_for_client(fd, POLLOUT, wake, deadline) <= 0) return false;
         int flags = 0;
 #ifdef MSG_NOSIGNAL
         flags |= MSG_NOSIGNAL;
@@ -260,7 +269,7 @@ struct CommandServer::Impl {
         head += r.hold ? "Connection: keep-alive\r\n" : "Connection: close\r\n";
         for (const auto& [k, v] : r.headers) head += k + ": " + v + "\r\n";
         head += "\r\n";
-        const bool sent = write_all(fd, head + r.body, options.write_timeout_ms);
+        const bool sent = write_all(fd, wake[0], head + r.body, options.write_timeout_ms);
         served.fetch_add(1);
         return sent;
     }
@@ -274,12 +283,7 @@ struct CommandServer::Impl {
         std::size_t drained = 0;
         char buf[16384];
         while (drained < kMaxDrainBytes) {
-            const std::int64_t left = std::min(deadline, idle_deadline) - now_ms();
-            if (left <= 0) break;
-            pollfd p{fd, POLLIN, 0};
-            const int r = ::poll(&p, 1, static_cast<int>(left));
-            if (r < 0 && errno == EINTR) continue;
-            if (r <= 0) break;
+            if (wait_for_client(fd, POLLIN, wake[0], std::min(deadline, idle_deadline)) <= 0) break;
             const ssize_t n = ::recv(fd, buf, sizeof buf, 0);
             if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             if (n <= 0) break;
@@ -297,11 +301,7 @@ struct CommandServer::Impl {
         char chunk[4096];
         while (end == std::string::npos) {
             if (buf.size() > options.max_head_bytes) return 431;
-            const std::int64_t left = deadline - now_ms();
-            if (left <= 0) return 408;
-            pollfd p{fd, POLLIN, 0};
-            const int r = ::poll(&p, 1, static_cast<int>(left));
-            if (r < 0 && errno == EINTR) continue;
+            const int r = wait_for_client(fd, POLLIN, wake[0], deadline);
             if (r == 0) return 408;
             if (r < 0) return 0;
             const ssize_t n = ::recv(fd, chunk, sizeof chunk, 0);
@@ -401,12 +401,7 @@ struct CommandServer::Impl {
         std::int64_t deadline = now_ms() + options.body_timeout_ms;
         char chunk[16384];
         while (req.body.size() < length) {
-            const std::int64_t left = deadline - now_ms();
-            if (left <= 0) return false;
-            pollfd p{fd, POLLIN, 0};
-            const int r = ::poll(&p, 1, static_cast<int>(left));
-            if (r < 0 && errno == EINTR) continue;
-            if (r <= 0) return false;
+            if (wait_for_client(fd, POLLIN, wake[0], deadline) <= 0) return false;
             const ssize_t n = ::recv(fd, chunk, std::min(sizeof chunk, length - req.body.size()), 0);
             if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             if (n <= 0) return false;
@@ -653,7 +648,7 @@ struct CommandServer::Impl {
                 int one = 1;
                 ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-                write_all(fd, text, options.write_timeout_ms);
+                write_all(fd, wake[0], text, options.write_timeout_ms);
                 ::shutdown(fd, SHUT_RDWR);
                 ::close(fd);
                 served.fetch_add(1);
@@ -716,9 +711,7 @@ void CommandServer::stop() {
     if (im.listener < 0) return;
     im.session.events().cancel_wait(im.stopping);
     const char byte = 1;
-    if (::write(im.wake[1], &byte, 1) < 0) {
-        // The acceptor also wakes on its poll timeout.
-    }
+    while (::write(im.wake[1], &byte, 1) < 0 && errno == EINTR) {}
     if (im.acceptor.joinable()) im.acceptor.join();
     ::close(im.listener);
     im.listener = -1;
