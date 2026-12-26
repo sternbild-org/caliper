@@ -34,7 +34,7 @@ Five concrete backends implement `caliper_gfx::Backend`. On macOS, `src/compute/
 
 In the browser, `src/compute/gfx/webgpu_backend.cpp` runs on WebGPU (`webgpu.h`) behind the WebAssembly renderer ([WebGPU Backend](../instruments/rendering.md#webgpu-backend)). It copies every host import into power-of-two buffers from a spare pool capped at 64 MiB and 16 buffers. It honors compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors inside `device_errors()`. For headless unit tests, `src/compute/gfx/recording_backend.cpp` needs no GPU, keeps buffer and texture bytes in host memory, and logs every frame operation. On Windows, `src/runtime/renderer/platform/vulkan_renderer_win.cpp` supplies the Caliper App UI and tensor textures without a `caliper_gfx::Backend` scene path.
 
-The following tests validate the graphics layer. `caliper_recording_tests --test-case="gfx layer*"` verifies handles, limits, uniform arenas, deferred release, readbacks, imports, and frame refusals on `recording_backend.cpp`. `caliper_gfx_tests --test-case="gfx/Metal layer*"` checks indexed draws, depth, additive blending, `RG32Uint` targets, in-place `MTLBuffer` imports, and generated compute pipelines on Metal. Set `CALIPER_GFX_CAPTURE_DIR` to write PNG captures. `web/test/wasm.spec.ts` runs the WebGPU backend in headless Chromium on default and compatibility-mode devices ([Testing](testing.md)).
+The following tests validate the graphics layer. `caliper_recording_tests --test-case="gfx layer*"` verifies handles, limits, uniform arenas, deferred release, readbacks, imports, and frame refusals on `recording_backend.cpp`. On Linux, `caliper_gfx_cuda_tests` checks the CUDA backend against an adapter that records each launch, and it needs no GPU. `caliper_gfx_tests --test-case="gfx/Metal layer*"` checks indexed draws, depth, additive blending, `RG32Uint` targets, in-place `MTLBuffer` imports, and generated compute pipelines on Metal. Set `CALIPER_GFX_CAPTURE_DIR` to write PNG captures. `web/test/wasm.spec.ts` runs the WebGPU backend in headless Chromium on default and compatibility-mode devices ([Testing](testing.md)).
 
 ### CUDA Kernels on Linux
 
@@ -56,7 +56,7 @@ The backend can import registered host pages of CUDA. Vulkan checks the address,
 
 The caller must complete all CUDA writes before submission. The backend orders compute passes with barriers and retains each allocation until the queue fence signals completion. Check `submit_failure()` after `wait()` before use of a result. A rejected submission has no serial.
 
-The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
+The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_device_cuda_tests`, `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
 
 ## Colormap by Keys
 
@@ -153,7 +153,7 @@ The view imports each snapshot buffer through `caliper_gfx::Backend`. Shared Met
 
 Depth cues (`att_ref`, `fade_w0`, `fade_w1`) scale size by `clamp(att_ref / w, 0.5, 2)` and fade distant unselected colors to half strength. In 3-D, the camera orbits about `+y` with ImGui axes, ticks, and floor grids around the transparent target. Hover and lasso project CPU-visible coordinates with the exact `f32` matrix given to `points@1`.
 
-Scene and view tests run across `caliper_scene_tests`, `caliper_gfx_tests`, `caliper_gfx_views_tests`, `web/test/scenes.spec.ts`, `web/test/draw_parity.spec.ts`, and `sdk/python/tests/test_scene_app.py` ([Testing](testing.md#pixel-exact-graphics-suite)).
+Scene and view tests run across `caliper_scene_tests`, `caliper_live_camera_tests`, `caliper_gfx_tests`, `caliper_gfx_views_tests`, `web/test/scenes.spec.ts`, `web/test/draw_parity.spec.ts`, and `sdk/python/tests/test_scene_app.py` ([Testing](testing.md#pixel-exact-graphics-suite)).
 
 ## Built-In Piece Library and Interpretability Pieces
 

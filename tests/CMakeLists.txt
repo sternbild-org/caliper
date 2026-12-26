@@ -197,10 +197,7 @@ if(TARGET caliper_audio_engine)
     caliper_headless_test(test_audio_engine)
 endif()
 
-# The scene core (src/runtime/scene): the store, matrices, cameras, fits, compiled draw lists
-# and picks, and the camera press of a scene's picture (src/runtime/live/camera_drag.h),
-# headless and with no GPU, and the fixture draw lists through the graphics
-# layer's validation on its recording backend (caliper_gfx, which caliper_scene links).
+# The scene tests validate the fixture draw lists on the recording backend without a GPU.
 add_executable(caliper_scene_tests
     ../src/runtime/scene/tests/scene_main.cpp
     ../src/runtime/scene/tests/test_scene_store.cpp
@@ -209,7 +206,6 @@ add_executable(caliper_scene_tests
     ../src/runtime/scene/tests/test_scene_pick.cpp
     ../src/runtime/scene/tests/test_scene_scale_bar.cpp
     ../src/runtime/scene/tests/test_scene_surface.cpp
-    ../src/runtime/live/tests/test_camera_press.cpp
 )
 target_link_libraries(caliper_scene_tests PRIVATE caliper_test_support caliper_scene)
 set_target_properties(caliper_scene_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -217,9 +213,7 @@ add_test(NAME caliper_scene_tests COMMAND caliper_scene_tests)
 set_tests_properties(caliper_scene_tests PROPERTIES TIMEOUT 0)
 caliper_headless_test(caliper_scene_tests)
 
-# Sandboxed Luau UI piece VM and ImGui/ImPlot panel host tests (src/runtime/interface_engine),
-# plus Sternbild display font and GPOS kerning checks (src/runtime/ui/sternbild_fonts.*):
-# headless, no GPU, runs on macOS and Windows even when CALIPER_WITH_BUILDER=OFF.
+# The Luau VM and panel host run headless even without the builder.
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
@@ -237,9 +231,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
-    interface/interface_engine/test_robustness_chart.cpp
-    ../src/runtime/ui/tests/test_sternbild_fonts.cpp
-    ../src/runtime/ui/tests/test_window_bars.cpp)
+    interface/interface_engine/test_robustness_chart.cpp)
 # The host diagnostic crosses the boundary from the manifest to the compiler.
 if(TARGET caliper_programs)
     target_link_libraries(caliper_ui_tests PRIVATE caliper_programs)
@@ -854,13 +846,6 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
 target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
-# The proxy fixture exercises the child protocol with a real Arrow stream.
-if(TARGET caliper_process_services)
-    target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
-    target_link_libraries(caliper_embed_tests PRIVATE caliper_process_services arrow_static)
-    target_include_directories(caliper_embed_tests PRIVATE
-        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
-endif()
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -884,6 +869,21 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+# The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
+# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+if(TARGET caliper_process_services)
+    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp)
+    target_link_libraries(caliper_instrument_process_tests PRIVATE
+        caliper_builder_test_main caliper_process_services arrow_static caliper_test_run_marker)
+    target_include_directories(caliper_instrument_process_tests PRIVATE
+        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
+    set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK gpu ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+endif()
 
 # ---------------------------------------------------------------------------
 # caliper_live_tests — the live-streaming attach (src/runtime/live, sdk/c/include/caliper/
@@ -1220,36 +1220,42 @@ foreach(_caliper_pg_dir acceptance/programmable_graphics interface/points_match
     endif()
 endforeach()
 
-# Built-in demo discovery, workspace materialization, the start screen's missing-feature
-# offer and its recent projects (src/app/shell/demo_workspace.h, src/app/pages/landing_screen.h,
-# src/app/pages/recent_workspaces.h), headless. The status bar of the start screen names the
-# device of the machine, thus the entry holds the lock gpu.
-add_executable(caliper_demo_workspace_tests
-    support/test_main.cpp
-    commands/test_demo_workspace.cpp
-    ../src/app/pages/tests/test_recent_workspaces.cpp
-    ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
-    ../src/app/pages/tests/test_event_log.cpp
-    ${CALIPER_LANDING_SOURCES}
-)
-target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
+# Both suites draw the start screen with the same clock and desktop services.
+# Compile the shared fixture and its image decoder once for both executables.
+add_library(caliper_landing_test_support OBJECT support/test_main.cpp ${CALIPER_LANDING_SOURCES})
+target_include_directories(caliper_landing_test_support PRIVATE ${THIRD_PARTY_DIR}/stb)
+target_link_libraries(caliper_landing_test_support PUBLIC
+    caliper_test_support caliper_shortcuts caliper_demo_workspace caliper_desktop_settings libcaliper)
+# Compile the shared page sources in the same C++20 mode as Caliper App.
+target_compile_features(caliper_landing_test_support PUBLIC cxx_std_20)
+
+add_executable(caliper_demo_workspace_tests commands/test_demo_workspace.cpp)
+target_compile_definitions(caliper_demo_workspace_tests PRIVATE
+    CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 if(UNIX)
     target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
     target_sources(caliper_demo_workspace_tests PRIVATE ../src/app/shell/tests/platform/test_demo_posix.cpp)
 endif()
-target_link_libraries(caliper_demo_workspace_tests PRIVATE
-    caliper_test_support caliper_shortcuts caliper_demo_workspace caliper_desktop_settings libcaliper caliper_test_run_marker)
-target_compile_definitions(caliper_demo_workspace_tests PRIVATE
-    CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-set_target_properties(caliper_demo_workspace_tests PROPERTIES
-    CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-add_test(NAME caliper_demo_workspace_tests COMMAND caliper_demo_workspace_tests)
-set_tests_properties(caliper_demo_workspace_tests PROPERTIES
-    LABELS "unit;landing"
-    TIMEOUT 0
-    RESOURCE_LOCK gpu
-    ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_demo_workspace_tests")
-caliper_headless_test(caliper_demo_workspace_tests)
+
+add_executable(caliper_pages_tests
+    ../src/app/pages/tests/test_recent_workspaces.cpp
+    ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
+    ../src/app/pages/tests/test_event_log.cpp)
+
+foreach(target IN ITEMS caliper_demo_workspace_tests caliper_pages_tests)
+    target_link_libraries(${target} PRIVATE caliper_landing_test_support caliper_test_run_marker)
+    add_test(NAME ${target} COMMAND ${target})
+    # Both unit suites draw the landing page. Its status bar queries the device.
+    # Each suite has private data and runs to completion without a deadline.
+    set_tests_properties(${target} PROPERTIES
+        LABELS "unit;landing"
+        TIMEOUT 0
+        RESOURCE_LOCK gpu
+        ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
+    caliper_headless_test(${target})
+endforeach()
+# The page cases belong to one module. The demo commands also exercise the shell.
+set_property(TEST caliper_pages_tests APPEND PROPERTY LABELS module)
 
 # caliper_cpp_install: install the unified Caliper C++ package (`--component cpp`)
 # alone into an isolated prefix, verify its layout and relocatability, and build

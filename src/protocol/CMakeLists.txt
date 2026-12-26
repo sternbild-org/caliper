@@ -11,6 +11,17 @@ endforeach()
 add_subdirectory(net)
 
 if(BUILD_TESTS)
+    # The budget rules sit in base. The RAM probe of each host sits in platform.
+    # Both suites set environment variables through the shared fixture.
+    caliper_module_tests(machine_budget KEEP_MAC SOURCES base/tests/test_machine_budget.cpp
+        LIBS caliper_system)
+    target_include_directories(caliper_machine_budget_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    if(UNIX)
+        caliper_module_tests(system KEEP_MAC SOURCES platform/tests/test_physical_ram_posix.cpp
+            LIBS caliper_system)
+        target_include_directories(caliper_system_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    endif()
+
     caliper_module_tests(net KEEP_MAC
         SOURCES net/tests/test_net_wire.cpp
         LIBS caliper_net)

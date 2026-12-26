@@ -299,15 +299,17 @@ The command suites have separate executables. The `builder_piece_layouts` suite 
 
 The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It checks source locations and the full set of lint warnings. The compiler requires an explicit provider for each session and blueprint check.
 
-The runtime targets are `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.
+The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests`, `caliper_live_camera_tests`, `caliper_live_wire_tests` and `caliper_loading_tests`. The loader and layout suites use different instrument fixtures. The loading suite checks the progress of a load, the waits that the views report and the state of the run on a loading card. The layout suite also checks display fonts, kerning and window bars.
 
-The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_machine_budget_tests` target checks memory budgets, pressure signals and job cancellation. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
+The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. In the `protocol` layer, `caliper_machine_budget_tests` checks the budget rules of `base` and `caliper_system_tests` checks the RAM probe of `platform` on a POSIX host. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
 The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The interface engine checks compiler diagnostics.
 
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub scenes and memory pressure in the hub. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
 
 The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
+
+`caliper_pages_tests` checks recent projects and the event log. `caliper_demo_workspace_tests` checks demo discovery, workspace updates and launch commands.
 
 Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE '^long$'` to exclude the long cases. Use `-R` with a suite name to select one module.
 
@@ -363,6 +365,7 @@ The current renderer cannot write replacement references through these tests.
 `web/test/scenes.spec.ts` checks that every scene fixture draws pieces, produces nonclear pixels and has no notes.
 `web/test/draw_parity.spec.ts` compares the same scenes between the app and browser, including color, IDs and picks.
 `caliper_scene_tests` checks the CPU scene model, camera, labels and frame-pick decode without a GPU.
+`caliper_live_camera_tests` checks how the camera controller distinguishes a click from a drag and applies changes during a press.
 [Graphics and Pieces](graphics-and-pieces.md#scene-core) describes the shared view code.
 
 ### Shader Tests
@@ -379,7 +382,7 @@ The current renderer cannot write replacement references through these tests.
 
 The colormap by keys ([Colormap by Keys](graphics-and-pieces.md#colormap-by-keys)) is proved at three levels, on one set of boundary cases. `tests/support/shaders/colormap_cases.h` holds fourteen ranges, and for each its keys and their neighbors, special values and 65,536 random bit patterns.
 
-- On the CPU, `caliper_colormaps_tests --test-case="colormap keys*"` compares the C++ decision of `src/gpu/colormaps/colormap_keys.h` with `map_f32_to_rgba8` on those cases. `caliper_colormap_exhaustive` does so for all 2<sup>32</sup> inputs of each range.
+- On the CPU, `caliper_colormaps_tests --test-case="colormap keys*"` compares the C++ decision of `src/gpu/colormaps/colormap_keys.h` with `map_f32_to_rgba8` on those cases. The cases `colormaps:*` of the same target check entries of each table and the range of the ids. `caliper_colormap_exhaustive` does so for all 2<sup>32</sup> inputs of each range.
 - On Metal, `caliper_colormap_gpu_exhaustive` runs the generated `colormap_texture` through the layer, compiled as the layer compiles it, on the same 2<sup>32</sup> inputs of each range. It works in 256 chunks of 4,096 x 4,096 texels that it reads back and compares with the reference in up to 6 CPU threads.
 - On the GPU, the `gfx/Metal colormap` rows above and the browser rows of `web/test/shaders.spec.ts` run the same cases through the generated programs.
 
@@ -445,6 +448,8 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 ## Caliper C++ View Part and Live Streaming
 
 `caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. It creates an offscreen core, loads the `hello_world` instrument, pumps frames, reads pixels back, shuts down, and checks the refusal gates.
+
+`caliper_instrument_process_tests` checks the service proxies of an instrument process on macOS and Linux. The proxies must give the same runs, Arrow data, artifacts, log lines and jobs as the direct service tables. A child that exits must release its pending query.
 
 `caliper_live_posix_tests` starts a separate producer and uses the shared-memory reader on macOS and Linux.
 It checks discovery, slot claims, view replacement, detach and cleanup after producer death.
@@ -532,7 +537,7 @@ An entry that needs the renderer of the hidden app checks the startup message fo
 | `caliper_app_save_new`, `caliper_app_save_dialog`, `caliper_app_save_open`, `caliper_app_save_close` | Save, discard and cancellation before a new instrument, a tab change or a window close. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
 | `caliper_app_restore` | A second app process opens the project. The client checks the unsaved edits and both history stacks through undo and redo. |
 | `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
-| `caliper_side_chat`, `caliper_side_chat_gpu`, `caliper_chat_pane`, `caliper_side_chat_app` | The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
+| `caliper_chat_tests`, `caliper_side_chat`, `caliper_side_chat_gpu`, `caliper_chat_pane`, `caliper_side_chat_app` | The chat suite checks the names of the chat states without a chat. The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
 | `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The app checks the preview commit, key isolation and exit at the prompt or preview. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_agent_settings_app` | A change of model revokes the agent’s access in inline chat. The next prompt starts a new agent. This entry needs `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_approval_cards`, `caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
@@ -741,7 +746,7 @@ The runner subprocess suite `src/core/runner/tests/test_inference_entry.py` chec
 
 ## Device Adapter Conformance
 
-Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. Registered storage must accept a tensor only while the device maps its memory. An adapter without registered storage must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. On Linux, `caliper_device_refusal_tests` replaces the CUDA driver with a stand-in that refuses the primary context. It checks that the reason names the driver call and its result, and it needs no device. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
+Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. Registered storage must accept a tensor only while the device maps its memory. An adapter without registered storage must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. On Linux, `caliper_device_refusal_tests` replaces the CUDA driver with a stand-in that refuses the primary context. It checks that the reason names the driver call and its result, and it needs no device. `caliper_device_cuda_tests` checks the tensor views and the kernels of the CUDA adapter. Its device cases need `CALIPER_TEST_VULKAN_CUDA=ON`. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
 
 A separate build adds one adapter folder and one registry row for a private device kind. The production generator supplies its enum, device table and folder list. Both builds use the same lookup and conformance code. A request without a device kind must fail when two adapters match. The same checks prove that the `host` adapter retains an alias and the test adapter keeps a copy.
 

@@ -1,6 +1,5 @@
 // The frame thread owns the live panel and its textures. The worker publishes
 // complete frames. Offscreen draws check tensor output and texture lifetime.
-#include "runtime/loading/load_progress.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/loading/view_loading.h"
 #include "runtime/loading/loading_run.h"
@@ -30,7 +29,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -757,61 +755,6 @@ TEST_CASE("native held titles preserve the complete shown step in a compact stri
     out.kept_last_good_frame = true;
     out.shown_step.reset();
     CHECK(draw(Width::title_competes).find("Step") == std::string::npos);
-}
-
-TEST_CASE("load progress uses the last duration and keeps measured fill during an unknown wait") {
-    using caliper::LoadStageId;
-    using caliper::LoadUnits;
-    using caliper_host::LoadProgress;
-    LoadProgress::Durations last{};
-    // Example measurements in seconds. Both stages belong to the same instrument.
-    last[static_cast<size_t>(LoadStageId::sources)] = 3;
-    last[static_cast<size_t>(LoadStageId::upload)] = 1;
-    LoadProgress load(last);
-    const LoadProgress::Clock::time_point start{};
-    const auto before = load.report({LoadStageId::sources, "Receiving sources", LoadUnits{2, 4}}, start);
-    CHECK(before.fill == doctest::Approx(0.375));
-    const auto more_sources = load.report({LoadStageId::sources, "Receiving sources", LoadUnits{2, 5}}, start);
-    CHECK(more_sources.fill == before.fill);
-    auto upload = caliper::LoadStage{LoadStageId::upload, "Uploading to the GPU"};
-    load.report(upload, start);
-    const auto waiting = load.report(upload, start + std::chrono::seconds(2));
-    CHECK(waiting.activity);
-    CHECK(waiting.elapsed == 2);
-    CHECK(waiting.fill == before.fill);
-    const auto now = start + std::chrono::seconds(2);
-    const auto scan = load.report({LoadStageId::scan, "Scanning", LoadUnits{3, 4}}, now);
-    CHECK(scan.fill == 0.75);
-    const auto resumed = load.report({LoadStageId::sources, "Receiving sources", LoadUnits{2, 5}}, now);
-    CHECK(resumed.fill == scan.fill);
-    CHECK(resumed.activity);
-    CHECK(resumed.elapsed == 0);
-    LoadProgress cold;
-    cold.report({LoadStageId::sources, "Receiving sources", LoadUnits{0, 4}}, start);
-    const auto compiled = cold.report({LoadStageId::ui_compile, "Compiling interface", LoadUnits{1, 2}}, start);
-    CHECK(compiled.fill == 0.5);
-}
-
-TEST_CASE("view loading reports a kept frame, a wait, and Source Unavailable as an answer") {
-    caliper::SourceGate gate;
-    gate.total = 1;
-    gate.missing = "values";
-    gate.sources["values"] = caliper::SourceState::pending;
-    ViewLoading loading(true, true);
-    const ViewLoading::Reports start = ViewLoading::reports();
-    // A panel that keeps its frame while the source waits.
-    ViewLoading::observe(gate, true);
-    CHECK(ViewLoading::reports().holds == start.holds + 1);
-    CHECK(ViewLoading::reports().waits == start.waits);
-    // A panel with no frame to show, by its sources or by its stage.
-    ViewLoading::observe(gate);
-    ViewLoading::observe({caliper::LoadStageId::sources, "Receiving sources"});
-    CHECK(ViewLoading::reports().waits == start.waits + 2);
-    // Source Unavailable is an explicit state: an answer, not a wait.
-    gate.unavailable = true;
-    ViewLoading::observe(gate);
-    CHECK(ViewLoading::reports().waits == start.waits + 2);
-    CHECK(ViewLoading::reports().holds == start.holds + 1);
 }
 
 TEST_CASE("draw: the page cover names the wait for sources also when a loader is busy") {

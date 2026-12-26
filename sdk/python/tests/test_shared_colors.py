@@ -43,7 +43,7 @@ def test_colormap_luts_structure_and_samples():
         assert all((c >> 24) == 0xFF for c in lut), name
     greys = _colors_gen.COLORMAP_LUTS["greys"]
     assert greys == tuple(0xFF000000 | (i << 16) | (i << 8) | i for i in range(256))
-    # Spot check known matplotlib / cmcrameri entries matching tests/interface/test_gfx_layer.cpp.
+    # Spot check known matplotlib / cmcrameri entries matching src/gpu/colormaps/tests/test_colormap_tables.cpp.
     assert _colors_gen.COLORMAP_LUTS["cividis"][0] == 0xFF4E2200
     assert _colors_gen.COLORMAP_LUTS["cividis"][255] == 0xFF38E8FE
     assert _colors_gen.COLORMAP_LUTS["berlin"][0] == 0xFFFFB09E
