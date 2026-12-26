@@ -464,8 +464,7 @@ public:
           canvas_height_(other.canvas_height_),
           rendered_width_(other.rendered_width_),
           rendered_height_(other.rendered_height_),
-          content_scale_(other.content_scale_),
-          local_error_(std::move(other.local_error_)) {
+          content_scale_(other.content_scale_) {
         other.core_ = nullptr;
         other.canvas_attached_ = false;
         other.canvas_offscreen_ = false;
@@ -490,7 +489,6 @@ public:
             rendered_width_ = other.rendered_width_;
             rendered_height_ = other.rendered_height_;
             content_scale_ = other.content_scale_;
-            local_error_ = std::move(other.local_error_);
             other.core_ = nullptr;
             other.canvas_attached_ = false;
             other.canvas_offscreen_ = false;
@@ -525,7 +523,6 @@ public:
         rendered_width_ = 0;
         rendered_height_ = 0;
         content_scale_ = 1.0f;
-        local_error_.clear();
     }
 
     explicit operator bool() const noexcept { return core_ != nullptr; }
@@ -537,7 +534,6 @@ public:
 
     bool attach_window(void* native_view, int width, int height, float content_scale = 1.0f) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperCanvasDesc desc{};
         desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
         desc.mode = CALIPER_CANVAS_WINDOW;
@@ -559,7 +555,6 @@ public:
 
     bool attach_offscreen(int width, int height, float content_scale = 1.0f) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperCanvasDesc desc{};
         desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
         desc.mode = CALIPER_CANVAS_OFFSCREEN;
@@ -589,7 +584,6 @@ public:
 
     void frame() {
         if (core_ == nullptr) return;
-        local_error_.clear();
         if (live_attached_) {
             if (caliper_core_live_poll(core_) < 0) {
                 live_attached_ = false;
@@ -690,13 +684,11 @@ public:
 
     bool load_instrument(const std::string& id) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         return caliper_core_load_instrument(core_, id.c_str()) == 1;
     }
 
     void unload_instrument() {
         if (core_ == nullptr) return;
-        local_error_.clear();
         caliper_core_unload_instrument(core_);
     }
 
@@ -706,8 +698,7 @@ public:
     }
 
     std::string last_error() const {
-        if (!local_error_.empty()) return local_error_;
-        if (core_ == nullptr) return {};
+        if (core_ == nullptr) return "caliper::embed::Core: core was shut down or moved from";
         const char* err = caliper_core_last_error(core_);
         return err != nullptr ? std::string(err) : std::string();
     }
@@ -716,7 +707,6 @@ public:
 
     bool attach_session(const std::string& session_name) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         if (caliper_core_live_attach(core_, session_name.c_str()) != 1) {
             return false;
         }
@@ -726,7 +716,6 @@ public:
 
     bool attach_pid(int32_t pid, const std::string& data_root = "") {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         const char* root = data_root.empty() ? nullptr : data_root.c_str();
         if (caliper_core_live_attach_pid(core_, pid, root) != 1) {
             return false;
@@ -737,7 +726,6 @@ public:
 
     bool attach_url(const std::string& url) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         if (caliper_core_live_attach_url(core_, url.c_str()) != 1) {
             return false;
         }
@@ -747,27 +735,24 @@ public:
 
     bool attach(const caliper::Session& session) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         if (session.serving()) {
             return attach_url(caliper::detail::control_stream_url(session));
         }
         if (session.local_open()) {
             return attach_session(session.local_session());
         }
-        local_error_ = "attach: session is neither serving nor locally open";
+        set_error("attach: session is neither serving nor locally open");
         return false;
     }
 
     void detach() {
         if (core_ == nullptr) return;
-        local_error_.clear();
         caliper_core_live_detach(core_);
         live_attached_ = false;
     }
 
     int poll() {
         if (core_ == nullptr) return -1;
-        local_error_.clear();
         const int r = caliper_core_live_poll(core_);
         if (r < 0) live_attached_ = false;
         return r;
@@ -779,7 +764,6 @@ public:
         CaliperLiveStatus st{};
         st.struct_size = static_cast<uint32_t>(sizeof(CaliperLiveStatus));
         if (core_ != nullptr) {
-            local_error_.clear();
             caliper_core_live_status(core_, &st, reset_window ? 1 : 0);
         }
         return st;
@@ -790,10 +774,9 @@ public:
     bool view_tensor(const std::string& name, const caliper::TensorView& tensor,
                      const EmbedViewOptions& opts = {}) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperTensor ct{};
         uint64_t byte_offset = 0;
-        if (!detail::to_caliper_tensor(tensor, &ct, &byte_offset, &local_error_)) {
+        if (!convert_tensor(tensor, &ct, &byte_offset)) {
             return false;
         }
         int32_t cmap_id = opts.colormap;
@@ -816,10 +799,9 @@ public:
     bool show_heatmap(const std::string& name, const caliper::TensorView& tensor_2d,
                       const LiveApplyOptions& opts = {}) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperTensor ct{};
         uint64_t byte_offset = 0;
-        if (!detail::to_caliper_tensor(tensor_2d, &ct, &byte_offset, &local_error_)) {
+        if (!convert_tensor(tensor_2d, &ct, &byte_offset)) {
             return false;
         }
         CaliperLiveSnapshot snap{};
@@ -834,10 +816,9 @@ public:
     bool show_image(const std::string& name, const caliper::TensorView& rgba_u8,
                     const LiveApplyOptions& opts = {}) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperTensor ct{};
         uint64_t byte_offset = 0;
-        if (!detail::to_caliper_tensor(rgba_u8, &ct, &byte_offset, &local_error_)) {
+        if (!convert_tensor(rgba_u8, &ct, &byte_offset)) {
             return false;
         }
         CaliperLiveSnapshot snap{};
@@ -852,7 +833,6 @@ public:
                      const std::optional<caliper::TensorView>& aux = std::nullopt,
                      const LivePointsOptions& opts = {}) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
 
         // Convenience: pad CPU (N, 2) f32 points with z = 0 to (N, 3).
         std::vector<float> padded_xyz;
@@ -862,7 +842,7 @@ public:
             xyz.shape[1] == 2 && xyz.shape[0] > 0 && xyz.data != nullptr && xyz.is_contiguous()) {
             const int64_t n = xyz.shape[0];
             if (static_cast<uint64_t>(n) > static_cast<uint64_t>(padded_xyz.max_size() / 3u)) {
-                local_error_ = "show_points: point count overflowed size_t";
+                set_error("show_points: point count overflowed size_t");
                 return false;
             }
             padded_xyz.assign(static_cast<size_t>(n) * 3u, 0.0f);
@@ -879,7 +859,7 @@ public:
 
         CaliperTensor ct{};
         uint64_t byte_offset = 0;
-        if (!detail::to_caliper_tensor(pts_view, &ct, &byte_offset, &local_error_)) {
+        if (!convert_tensor(pts_view, &ct, &byte_offset)) {
             return false;
         }
 
@@ -887,7 +867,7 @@ public:
         uint64_t aux_offset = 0;
         const caliper::TensorView* range_src = nullptr;
         if (aux.has_value()) {
-            if (!detail::to_caliper_tensor(*aux, &aux_ct, &aux_offset, &local_error_)) {
+            if (!convert_tensor(*aux, &aux_ct, &aux_offset)) {
                 return false;
             }
             if (opts.label_count == 0) {
@@ -913,10 +893,9 @@ public:
     bool show_series(const std::string& name, const caliper::TensorView& values_1d,
                      uint64_t series_total = 0, const LiveApplyOptions& opts = {}) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperTensor ct{};
         uint64_t byte_offset = 0;
-        if (!detail::to_caliper_tensor(values_1d, &ct, &byte_offset, &local_error_)) {
+        if (!convert_tensor(values_1d, &ct, &byte_offset)) {
             return false;
         }
         CaliperLiveSnapshot snap{};
@@ -935,10 +914,9 @@ public:
     bool show_histogram(const std::string& name, const caliper::TensorView& bins_1d, float lo, float hi,
                         const LiveApplyOptions& opts = {}) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         CaliperTensor ct{};
         uint64_t byte_offset = 0;
-        if (!detail::to_caliper_tensor(bins_1d, &ct, &byte_offset, &local_error_)) {
+        if (!convert_tensor(bins_1d, &ct, &byte_offset)) {
             return false;
         }
         CaliperLiveSnapshot snap{};
@@ -956,20 +934,19 @@ public:
 
     RgbaImage read_pixels() const {
         if (core_ == nullptr || !canvas_attached_ || !canvas_offscreen_) {
-            local_error_ = "read_pixels: requires an attached offscreen canvas";
+            set_error("read_pixels: requires an attached offscreen canvas");
             return {};
         }
         if (rendered_width_ <= 0 || rendered_height_ <= 0) {
-            local_error_ = "caliper::embed::Core::read_pixels: no frame rendered since attach or resize";
+            set_error("caliper::embed::Core::read_pixels: no frame rendered since attach or resize");
             return {};
         }
         size_t total_bytes = 0;
         int stride = 0;
         if (!detail::checked_rgba_bytes(rendered_width_, rendered_height_, &total_bytes, &stride)) {
-            local_error_ = "read_pixels: frame dimensions overflowed buffer size";
+            set_error("read_pixels: frame dimensions overflowed buffer size");
             return {};
         }
-        local_error_.clear();
         RgbaImage img;
         img.width = rendered_width_;
         img.height = rendered_height_;
@@ -982,7 +959,7 @@ public:
 
     bool render_png(const std::string& path, int settle_frames = 3) {
         if (core_ == nullptr || !canvas_attached_ || !canvas_offscreen_) {
-            local_error_ = "render_png: requires an attached offscreen canvas";
+            set_error("render_png: requires an attached offscreen canvas");
             return false;
         }
         if (settle_frames > 0) {
@@ -990,11 +967,10 @@ public:
         }
         const RgbaImage img = read_pixels();
         if (img.empty()) {
-            if (last_error().empty()) local_error_ = "render_png: read_pixels returned empty image";
             return false;
         }
         if (!img.save_png(path)) {
-            local_error_ = "render_png: failed to write PNG file '" + path + "'";
+            set_error("render_png: failed to write PNG file '" + path + "'");
             return false;
         }
         return true;
@@ -1002,7 +978,6 @@ public:
 
     std::optional<CaliperViewInfo> view_info(const std::string& name) const {
         if (core_ == nullptr) return std::nullopt;
-        local_error_.clear();
         CaliperViewInfo vi{};
         vi.struct_size = static_cast<uint32_t>(sizeof(CaliperViewInfo));
         if (caliper_core_view_info(core_, name.c_str(), &vi) != 1) {
@@ -1028,7 +1003,6 @@ public:
 
     std::optional<CaliperLiveViewInfo> live_view_info(const std::string& name) const {
         if (core_ == nullptr) return std::nullopt;
-        local_error_.clear();
         CaliperLiveViewInfo vi{};
         vi.struct_size = static_cast<uint32_t>(sizeof(CaliperLiveViewInfo));
         if (caliper_core_live_view_info(core_, name.c_str(), &vi) != 1) {
@@ -1054,7 +1028,6 @@ public:
 
     std::vector<float> live_view_values(const std::string& name) const {
         if (core_ == nullptr) return {};
-        local_error_.clear();
         size_t count = 0;
         if (caliper_core_live_view_values(core_, name.c_str(), nullptr, 0u, &count) != 1 || count == 0u) {
             return {};
@@ -1083,13 +1056,11 @@ public:
 
     bool remove_view(const std::string& name) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         return caliper_core_view_remove(core_, name.c_str()) == 1;
     }
 
     bool remove_live_view(const std::string& name) {
         if (core_ == nullptr) return false;
-        local_error_.clear();
         return caliper_core_live_view_remove(core_, name.c_str()) == 1;
     }
 
@@ -1101,12 +1072,29 @@ private:
     Core(CaliperCore* raw_core, std::unique_ptr<detail::CoreCallbackState> callbacks) noexcept
         : core_(raw_core), callbacks_(std::move(callbacks)) {}
 
+    void set_error(const char* message) const noexcept {
+        if (core_ != nullptr) {
+            caliper_core_set_error(core_, message);
+        }
+    }
+
+    void set_error(const std::string& message) const noexcept { set_error(message.c_str()); }
+
+    bool convert_tensor(const caliper::TensorView& tv, CaliperTensor* out, uint64_t* out_offset) const {
+        std::string err;
+        if (!detail::to_caliper_tensor(tv, out, out_offset, &err)) {
+            set_error(err);
+            return false;
+        }
+        return true;
+    }
+
     bool resolve_colormap(const std::string& cmap_name, int32_t* out) {
         try {
             *out = caliper::colormap_index(cmap_name);
             return true;
         } catch (const std::exception& e) {
-            local_error_ = e.what();
+            set_error(e.what());
             return false;
         }
     }
@@ -1175,7 +1163,6 @@ private:
     int rendered_width_ = 0;
     int rendered_height_ = 0;
     float content_scale_ = 1.0f;
-    mutable std::string local_error_;
 };
 
 }  // namespace caliper::embed

@@ -20,6 +20,6 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest tests/commands/tools/test_check_layout.py -v
       - name: Layer folders
-        run: python3 tools/check_layout.py layers
+        run: python3 tools/boundaries/check_layout.py layers
       - name: Test locations
-        run: python3 tools/check_layout.py tests
+        run: python3 tools/boundaries/check_layout.py tests

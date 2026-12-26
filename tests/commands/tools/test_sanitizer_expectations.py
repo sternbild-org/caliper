@@ -1,4 +1,4 @@
-"""Tests for tools/sanitizer_expectations.py."""
+"""Tests for tools/sanitizers/sanitizer_expectations.py."""
 import io
 import os
 import re
@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "sanitizers"))
 
 import sanitizer_expectations as se  # noqa: E402
 
@@ -596,7 +596,7 @@ TEST CASE:  multi: dual check
                 self.assertIn("failed test cases", dict(rejected)["multi_suite"])
 
     def test_repo_expectations_file_parses_cleanly_without_obsolete_entries(self):
-        repo_exp = REPO_ROOT / "tools" / "sanitizer-expectations.txt"
+        repo_exp = REPO_ROOT / "tools" / "sanitizers" / "sanitizer-expectations.txt"
         entries = se.read_expectations(repo_exp)
         self.assertTrue(entries)
         all_tests = {e.test for e in entries}
@@ -1479,16 +1479,16 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                     ".github/workflows/pages.yml",
                     ".github/workflows/docs.yml",
                     "docs-theme/hooks/c_reference.py",
-                    "tools/check_doc_references.py",
+                    "tools/docs/check_doc_references.py",
                     "tests/commands/tools/test_check_doc_references.py",
                 ]
             )
         )
         for native_path in (
             "src/host/app.cpp",
-            "tools/sanitizer_expectations.py",
+            "tools/sanitizers/sanitizer_expectations.py",
             "CMakeLists.txt",
-            "tools/sanitize.sh",
+            "tools/sanitizers/sanitize.sh",
             ".github/workflows/sanitizers.yml",
             ".github/workflows/build.yml",
             "registry/versions.toml",
