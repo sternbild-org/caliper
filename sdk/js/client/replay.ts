@@ -219,21 +219,16 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
   return { session: id, views, steps, snapshots, series };
 }
 
-/** Binary search for the last index with steps[i] <= target (at least 0 when non-empty). */
-function lastAtOrBefore(items: readonly { step: number }[], target: number): number {
+/** Find the last snapshot at or before the cursor, or none if all snapshots follow it. */
+function lastAtOrBefore(items: readonly RecordedSnapshot[], target: number): SnapshotMsg | undefined {
   let lo = 0;
-  let hi = items.length - 1;
-  let best = 0;
-  while (lo <= hi) {
+  let hi = items.length;
+  while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (items[mid].step <= target) {
-      best = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
+    if (items[mid].step <= target) lo = mid + 1;
+    else hi = mid;
   }
-  return best;
+  return lo === 0 ? undefined : items[lo - 1].msg;
 }
 
 /** Count of prefix samples whose step is <= target, clamped to at least 1 when non-empty. */
@@ -293,6 +288,12 @@ export class ReplaySource implements StreamClient {
   get currentStep(): number {
     const s = this.steps;
     return s.length ? s[Math.min(this.stepIndex_, s.length - 1)] : 0;
+  }
+
+  /** A backward seek can leave a later snapshot in the renderer. */
+  beforeFirstSnapshot(view: string): boolean {
+    const snaps = this.recording?.snapshots.get(view);
+    return !!snaps && !lastAtOrBefore(snaps, this.currentStep);
   }
 
   get playing(): boolean {
@@ -524,9 +525,9 @@ export class ReplaySource implements StreamClient {
     if (!this.recording) return;
     const step = this.currentStep;
     const snaps = this.recording.snapshots.get(view);
-    if (snaps && snaps.length) {
-      const idx = lastAtOrBefore(snaps, step);
-      const base = snaps[idx].msg;
+    if (snaps) {
+      const base = lastAtOrBefore(snaps, step);
+      if (!base) return;
       const out: SnapshotMsg = {
         ...base,
         sub,
@@ -663,9 +664,9 @@ export class ReplaySource implements StreamClient {
     }
     const step = this.currentStep;
     const snaps = this.recording.snapshots.get(s.view);
-    if (snaps && snaps.length) {
-      const idx = lastAtOrBefore(snaps, step);
-      const base = snaps[idx].msg;
+    if (snaps) {
+      const base = lastAtOrBefore(snaps, step);
+      if (!base) return;
       emit(this.listeners, 'onSnapshot', { ...base, sub, seq: ++s.seq, cursor: this.seekGen });
       return;
     }
