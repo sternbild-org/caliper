@@ -408,7 +408,7 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Demo Catalog | `demo_catalog` | None | Caller | Move |
+| Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
 | Demo Requirements | `demo_requirements` | None | Caller | Move |
 | Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
