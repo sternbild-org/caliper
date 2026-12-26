@@ -59,6 +59,7 @@
 #include "window_probes.h"
 #include "snapshot_slots.h"
 #include "snapshot_apply.h"
+#include "protocol/base/thread_safety.h"
 #include "protocol/env_gen.h"
 
 #include <pthread.h>
@@ -154,11 +155,254 @@ nb::ndarray<nb::numpy, T> owned_array(std::vector<size_t> shape) {
     return nb::ndarray<nb::numpy, T>(buf, shape.size(), shape.data(), owner);
 }
 
-// Bounded sample buffer (telemetry).
-struct Samples {
-    std::vector<double> v;
-    size_t cap = 1 << 16;
-    void push(double x) { if (v.size() < cap) v.push_back(x); }
+// Core owns the mutex, log, slots and range state. It joins the thread
+// before shutdown, which ends the loan of the canvas and its contexts.
+class RenderOwner {
+public:
+    RenderOwner(std::mutex& mutex, caliper_py::LogRing& log, SnapshotSlots& slots, SnapshotApply& apply)
+        : mu_(mutex), log_(log), slots_(slots), apply_(apply) {}
+
+    void start_periodic(CaliperCore* core, UiContexts contexts, double fps, bool heartbeat) {
+        if (rendering()) throw std::runtime_error("the render thread is already running");
+        if (!(fps > 0 && fps <= 1000)) throw std::invalid_argument("fps must be in (0, 1000]");
+        // An earlier synchronous call may already own the contexts. Keep its slot claims.
+        join_owner();
+        fps_ = fps;
+        heartbeat_ = heartbeat;
+        start_owner(core, contexts, true);
+    }
+
+    bool rendering() const { return rendering_.load(); }
+
+    nb::dict render_stats(bool reset) {
+        nb::dict d;
+        std::vector<double> lat, tick, gap;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            d["running"] = rendering();  // Only periodic draws run without a request.
+            d["fps"] = fps_;
+            d["frames"] = frames_;
+            const auto counts = slots_.counts_locked();
+            d["published"] = counts.published;
+            d["superseded"] = counts.superseded;
+            d["drawn"] = counts.drawn;
+            d["deferred_takes"] = counts.deferred_takes;
+            d["errors"] = errors_;
+            d["stats_unreadable"] = apply_.unreadable_locked();
+            d["nonfinite_range"] = apply_.nonfinite_locked();
+            d["queued"] = counts.queued;
+            d["last_error"] = last_render_error_;
+            d["max_frame_gap_ms"] = max_gap_ms_;
+            d["events_applied"] = events_applied_;
+            d["heatmap_live_apply"] = apply_.heatmap_live_apply();
+            lat = latency_ms_.v;
+            tick = tick_ms_.v;
+            gap = gap_ms_.v;
+            if (reset) {
+                latency_ms_.v.clear(); tick_ms_.v.clear(); gap_ms_.v.clear();
+                max_gap_ms_ = 0; frames_ = 0;
+                errors_ = events_applied_ = 0;
+                apply_.reset_counts_locked();
+                slots_.reset_counts_locked();
+            }
+        }
+        d["latency_ms"] = lat;      // snapshot taken -> first frame drawn with it
+        d["tick_ms"] = tick;        // render-thread CPU time per tick
+        d["frame_gap_ms"] = gap;    // time between consecutive rendered frames
+        return d;
+    }
+
+    // Python holds the GIL through startup and join. No caller can start a
+    // second owner or submit after the final drain. The loop never needs the
+    // GIL, and both waits leave mu_ available to the owner.
+    void start_owner(CaliperCore* core, UiContexts contexts, bool periodic) {
+        stop_ = false;
+        render_ = std::thread([this, core, contexts, periodic] {
+            render_main(core, contexts, periodic);
+        });
+        std::unique_lock<std::mutex> lk(mu_);
+        cv_.wait(lk, [&] { return render_id_ != std::thread::id{}; });
+    }
+
+    void join_owner() {
+        if (!render_.joinable()) return;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        render_.join();
+        render_id_ = {};
+        rendering_.store(false);
+    }
+
+    bool is_current() const {
+        return std::this_thread::get_id() == render_id_;
+    }
+
+    bool joinable() const { return render_.joinable(); }
+
+    void submit(std::function<void()> task) {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            tasks_.emplace_back(std::move(task));
+        }
+        cv_.notify_all();
+    }
+
+    void enqueue_input(const CaliperInputEvent& ev) {
+        std::lock_guard<std::mutex> lk(mu_);
+        input_q_.push_back(ev);
+    }
+
+    void clear_input_locked() CALIPER_REQUIRES(mu_) {
+        input_q_.clear();
+    }
+
+private:
+    // Bounded sample buffer (telemetry).
+    struct Samples {
+        std::vector<double> v;
+        size_t cap = 1 << 16;
+        void push(double x) {
+            if (v.size() < cap) v.push_back(x);
+        }
+    };
+
+    void record_error(const std::string& e) {
+        std::lock_guard<std::mutex> lk(mu_);
+        ++errors_;
+        if (e != last_render_error_) log_.push(2, e.c_str());
+        last_render_error_ = e;
+    }
+
+    void render_main(CaliperCore* core, const UiContexts& ui, bool periodic) {
+        // Bind before startup reports ready. Keep the bindings through the
+        // final queued tasks, then restore this thread's previous bindings.
+        ScopedUiContexts contexts(ui);
+        pthread_setname_np("caliper.render");
+        // Leave process-directed signals (SIGINT, SIGALRM, ...) to the main
+        // thread, where Python runs its handlers.
+        sigset_t all;
+        sigfillset(&all);
+        pthread_sigmask(SIG_BLOCK, &all, nullptr);
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            render_id_ = std::this_thread::get_id();
+            rendering_.store(periodic);
+        }
+        cv_.notify_all();
+
+        using clk = std::chrono::steady_clock;
+        // Fixed ticks at `fps`. Drawing a snapshot as soon as it is published
+        // (frames above the display rate) was measured to RAISE latency: the
+        // frame then blocks in -nextDrawable at the display's vsync after the
+        // snapshot was already taken.
+        const auto period = std::chrono::nanoseconds((int64_t)(1e9 / fps_));
+        auto next = clk::now();
+        uint64_t last_frame_ns = 0;
+        std::deque<std::function<void()>> tasks;
+        std::vector<LiveSnap> draw;
+        std::vector<CaliperInputEvent> events;
+
+        for (;;) {
+            bool tick = false, stopping = false;
+            {
+                std::unique_lock<std::mutex> lk(mu_);
+                auto ready = [&] { return stop_ || !tasks_.empty(); };
+                if (periodic) cv_.wait_until(lk, next, ready);
+                else cv_.wait(lk, ready);
+                tasks.swap(tasks_);
+                stopping = stop_;
+                tick = periodic && !stopping && clk::now() >= next;
+            }
+            for (auto& t : tasks) t();
+            tasks.clear();
+            if (stopping) break;
+            if (!tick) continue;
+
+            const uint64_t t_tick = mono_ns();
+            next += period;
+            if (next < clk::now()) next = clk::now() + period;   // no burst after a stall
+            @autoreleasepool {
+                slots_.settle_prev_claims(core);
+                {
+                    // Take the newest snapshot per view whose previous payload's
+                    // read retired; from here until the view leaves it the
+                    // producer must not rewrite that slot.
+                    std::lock_guard<std::mutex> lk(mu_);
+                    slots_.take_locked(draw);
+                    events.swap(input_q_);
+                }
+                if (!events.empty()) {
+                    // Resize touches the CAMetalLayer: explicit transaction off
+                    // the main thread.
+                    [CATransaction begin];
+                    for (auto& ev : events) caliper_core_event(core, &ev);
+                    [CATransaction commit];
+                }
+                size_t ok_count = 0;
+                std::vector<uint64_t> stamps;
+                for (auto& s : draw) {
+                    std::string err;
+                    const bool ok = apply_.apply(core, s, slots_, err);
+                    if (ok) {
+                        ++ok_count;
+                        stamps.push_back(s.stamp_ns);
+                    } else {
+                        record_error(err);
+                    }
+                }
+                draw.clear();   // Releases the snapshots' shared pointers to the device segments.
+                if (heartbeat_ && !heartbeat_panel_.update(core, frames_seen_))
+                    record_error(caliper_core_last_error(core));
+                caliper_core_frame(core);
+                const uint64_t t_done = mono_ns();
+                ++frames_seen_;
+                std::lock_guard<std::mutex> lk(mu_);
+                ++frames_;
+                slots_.drawn_locked(ok_count);
+                events_applied_ += events.size();
+                tick_ms_.push((t_done - t_tick) * 1e-6);
+                if (last_frame_ns) {
+                    const double gap = (t_done - last_frame_ns) * 1e-6;
+                    gap_ms_.push(gap);
+                    max_gap_ms_ = std::max(max_gap_ms_, gap);
+                }
+                for (uint64_t st : stamps)
+                    if (st && t_done > st) latency_ms_.push((t_done - st) * 1e-6);
+                last_frame_ns = t_done;
+            }
+            events.clear();
+        }
+    }
+
+    std::mutex& mu_;
+    caliper_py::LogRing& log_;
+    SnapshotSlots& slots_;
+    SnapshotApply& apply_;
+
+    // The GIL protects owner changes. Startup publishes render_id_ under mu_.
+    // The loop owns the heartbeat and frame index. mu_ protects shared queues and stats.
+    std::thread render_;
+    std::thread::id render_id_;
+    std::atomic<bool> rendering_{false};
+    std::condition_variable cv_;
+    bool stop_ CALIPER_GUARDED_BY(mu_) = false;
+    double fps_ = 60.0;
+    bool heartbeat_ = false;
+    std::vector<CaliperInputEvent> input_q_ CALIPER_GUARDED_BY(mu_);
+    std::deque<std::function<void()>> tasks_ CALIPER_GUARDED_BY(mu_);
+    uint64_t frames_ CALIPER_GUARDED_BY(mu_) = 0;
+    uint64_t errors_ CALIPER_GUARDED_BY(mu_) = 0;
+    uint64_t events_applied_ CALIPER_GUARDED_BY(mu_) = 0;
+    double max_gap_ms_ CALIPER_GUARDED_BY(mu_) = 0.0;
+    std::string last_render_error_ CALIPER_GUARDED_BY(mu_);
+    Samples latency_ms_ CALIPER_GUARDED_BY(mu_);
+    Samples tick_ms_ CALIPER_GUARDED_BY(mu_);
+    Samples gap_ms_ CALIPER_GUARDED_BY(mu_);
+    caliper_py::HeartbeatPanel heartbeat_panel_;
+    uint64_t frames_seen_ = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -347,7 +591,7 @@ public:
             @autoreleasepool {
                 caliper_core_frame(core_);
             }
-            if (!rendering_.load()) slots_.settle_prev_claims(core_);
+            if (!rendering()) slots_.settle_prev_claims(core_);
             return 0;
         });
         return now_ms() - t0;
@@ -505,7 +749,7 @@ public:
         auto s = SnapshotSlots::prepare(name, kind, slot, payload, shape, dtype, aux, aux_n,
                                         stats, stats_count, colormap, vmin, vmax, flags,
                                         series_total, points_dims, label_count, seq, stamp_ns);
-        if (rendering_.load()) {
+        if (rendering()) {
             slots_.enqueue(std::move(s));
             return;
         }
@@ -707,54 +951,11 @@ public:
     void start_render_thread(double fps, bool heartbeat) {
         check_live();
         if (!attached_) throw std::runtime_error("start_render_thread: attach a canvas first");
-        if (rendering()) throw std::runtime_error("the render thread is already running");
-        if (!(fps > 0 && fps <= 1000)) throw std::invalid_argument("fps must be in (0, 1000]");
-        // An earlier synchronous call may already own the contexts. Keep its slot claims.
-        join_owner();
-        fps_ = fps;
-        heartbeat_ = heartbeat;
-        start_owner(true);
+        owner_.start_periodic(core_, ui_contexts_, fps, heartbeat);
     }
 
-    bool rendering() const { return rendering_.load(); }
-
-    nb::dict render_stats(bool reset) {
-        nb::dict d;
-        std::vector<double> lat, tick, gap;
-        {
-            std::lock_guard<std::mutex> lk(mu_);
-            d["running"] = rendering();  // Only periodic draws run without a request.
-            d["fps"] = fps_;
-            d["frames"] = frames_;
-            const auto counts = slots_.counts_locked();
-            d["published"] = counts.published;
-            d["superseded"] = counts.superseded;
-            d["drawn"] = counts.drawn;
-            d["deferred_takes"] = counts.deferred_takes;
-            d["errors"] = errors_;
-            d["stats_unreadable"] = apply_.unreadable_locked();
-            d["nonfinite_range"] = apply_.nonfinite_locked();
-            d["queued"] = counts.queued;
-            d["last_error"] = last_render_error_;
-            d["max_frame_gap_ms"] = max_gap_ms_;
-            d["events_applied"] = events_applied_;
-            d["heatmap_live_apply"] = apply_.heatmap_live_apply();
-            lat = latency_ms_.v;
-            tick = tick_ms_.v;
-            gap = gap_ms_.v;
-            if (reset) {
-                latency_ms_.v.clear(); tick_ms_.v.clear(); gap_ms_.v.clear();
-                max_gap_ms_ = 0; frames_ = 0;
-                errors_ = events_applied_ = 0;
-                apply_.reset_counts_locked();
-                slots_.reset_counts_locked();
-            }
-        }
-        d["latency_ms"] = lat;      // snapshot taken -> first frame drawn with it
-        d["tick_ms"] = tick;        // render-thread CPU time per tick
-        d["frame_gap_ms"] = gap;    // time between consecutive rendered frames
-        return d;
-    }
+    bool rendering() const { return owner_.rendering(); }
+    nb::dict render_stats(bool reset) { return owner_.render_stats(reset); }
 
     void post_probe(int kind) { probes_.post_probe(win_, kind); }
 
@@ -778,7 +979,7 @@ public:
 
     // --- teardown ----------------------------------------------------------
     void close() {
-        join_owner();
+        owner_.join_owner();
         if (core_) {
             @autoreleasepool {
                 ScopedUiContexts contexts(ui_contexts_);
@@ -791,7 +992,7 @@ public:
             std::lock_guard<std::mutex> lk(mu_);
             slots_.clear_locked();
             apply_.clear_locked();
-            input_q_.clear();
+            owner_.clear_input_locked();
         }
         probes_.stop_watching();
         if (no_app_nap_activity_) {
@@ -828,47 +1029,21 @@ private:
         if (!core_) throw std::runtime_error("caliper core is closed");
     }
 
-    // Python holds the GIL through startup and join. No caller can start a
-    // second owner or submit after the final drain. The loop never needs the
-    // GIL, and both waits leave mu_ available to the owner.
-    void start_owner(bool periodic) {
-        stop_ = false;
-        render_ = std::thread([this, periodic] { render_main(periodic); });
-        std::unique_lock<std::mutex> lk(mu_);
-        cv_.wait(lk, [&] { return render_id_ != std::thread::id{}; });
-    }
-
-    void join_owner() {
-        if (!render_.joinable()) return;
-        {
-            std::lock_guard<std::mutex> lk(mu_);
-            stop_ = true;
-        }
-        cv_.notify_all();
-        render_.join();
-        render_id_ = {};
-        rendering_.store(false);
-    }
-
     // Core tasks use native data only. Never wait on the owner's own queue.
     template <class F>
     auto on_render_thread(F&& f) -> decltype(f()) {
         check_live();  // A readback can span two tasks with a GIL release between them.
-        if (std::this_thread::get_id() == render_id_) return f();
-        if (!render_.joinable()) {
+        if (owner_.is_current()) return f();
+        if (!owner_.joinable()) {
             if (!offscreen_) {
                 ScopedUiContexts contexts(ui_contexts_);
                 return f();
             }
-            start_owner(false);  // Synchronous calls request frames explicitly.
+            owner_.start_owner(core_, ui_contexts_, false);  // Synchronous calls request frames explicitly.
         }
         auto task = std::make_shared<std::packaged_task<decltype(f())()>>(std::forward<F>(f));
         auto fut = task->get_future();
-        {
-            std::lock_guard<std::mutex> lk(mu_);
-            tasks_.emplace_back([task] { (*task)(); });
-        }
-        cv_.notify_all();
+        owner_.submit([task] { (*task)(); });
         {
             nb::gil_scoped_release nogil;
             fut.wait();
@@ -881,121 +1056,12 @@ private:
     void send(CaliperInputEvent ev) {
         if (!core_) return;
         ev.struct_size = sizeof ev;
-        if (rendering_.load()) {
-            std::lock_guard<std::mutex> lk(mu_);
-            input_q_.push_back(ev);
+        if (rendering()) {
+            owner_.enqueue_input(ev);
             return;
         }
         ScopedUiContexts contexts(ui_contexts_);
         caliper_core_event(core_, &ev);
-    }
-
-    void record_error(const std::string& e) {
-        std::lock_guard<std::mutex> lk(mu_);
-        ++errors_;
-        if (e != last_render_error_) log_.push(2, e.c_str());
-        last_render_error_ = e;
-    }
-
-    void render_main(bool periodic) {
-        // Bind before startup reports ready. Keep the bindings through the
-        // final queued tasks, then restore this thread's previous bindings.
-        ScopedUiContexts contexts(ui_contexts_);
-        pthread_setname_np("caliper.render");
-        // Leave process-directed signals (SIGINT, SIGALRM, ...) to the main
-        // thread, where Python runs its handlers.
-        sigset_t all;
-        sigfillset(&all);
-        pthread_sigmask(SIG_BLOCK, &all, nullptr);
-        {
-            std::lock_guard<std::mutex> lk(mu_);
-            render_id_ = std::this_thread::get_id();
-            rendering_.store(periodic);
-        }
-        cv_.notify_all();
-
-        using clk = std::chrono::steady_clock;
-        // Fixed ticks at `fps`. Drawing a snapshot as soon as it is published
-        // (frames above the display rate) was measured to RAISE latency: the
-        // frame then blocks in -nextDrawable at the display's vsync after the
-        // snapshot was already taken.
-        const auto period = std::chrono::nanoseconds((int64_t)(1e9 / fps_));
-        auto next = clk::now();
-        uint64_t last_frame_ns = 0;
-        std::deque<std::function<void()>> tasks;
-        std::vector<LiveSnap> draw;
-        std::vector<CaliperInputEvent> events;
-
-        for (;;) {
-            bool tick = false, stopping = false;
-            {
-                std::unique_lock<std::mutex> lk(mu_);
-                auto ready = [&] { return stop_ || !tasks_.empty(); };
-                if (periodic) cv_.wait_until(lk, next, ready);
-                else cv_.wait(lk, ready);
-                tasks.swap(tasks_);
-                stopping = stop_;
-                tick = periodic && !stopping && clk::now() >= next;
-            }
-            for (auto& t : tasks) t();
-            tasks.clear();
-            if (stopping) break;
-            if (!tick) continue;
-
-            const uint64_t t_tick = mono_ns();
-            next += period;
-            if (next < clk::now()) next = clk::now() + period;   // no burst after a stall
-            @autoreleasepool {
-                slots_.settle_prev_claims(core_);
-                {
-                    // Take the newest snapshot per view whose previous payload's
-                    // read retired; from here until the view leaves it the
-                    // producer must not rewrite that slot.
-                    std::lock_guard<std::mutex> lk(mu_);
-                    slots_.take_locked(draw);
-                    events.swap(input_q_);
-                }
-                if (!events.empty()) {
-                    // Resize touches the CAMetalLayer: explicit transaction off
-                    // the main thread.
-                    [CATransaction begin];
-                    for (auto& ev : events) caliper_core_event(core_, &ev);
-                    [CATransaction commit];
-                }
-                size_t ok_count = 0;
-                std::vector<uint64_t> stamps;
-                for (auto& s : draw) {
-                    std::string err;
-                    const bool ok = apply_.apply(core_, s, slots_, err);
-                    if (ok) {
-                        ++ok_count;
-                        stamps.push_back(s.stamp_ns);
-                    } else {
-                        record_error(err);
-                    }
-                }
-                draw.clear();   // Releases the snapshots' shared pointers to the device segments.
-                if (heartbeat_ && !heartbeat_panel_.update(core_, frames_seen_))
-                    record_error(caliper_core_last_error(core_));
-                caliper_core_frame(core_);
-                const uint64_t t_done = mono_ns();
-                ++frames_seen_;
-                std::lock_guard<std::mutex> lk(mu_);
-                ++frames_;
-                slots_.drawn_locked(ok_count);
-                events_applied_ += events.size();
-                tick_ms_.push((t_done - t_tick) * 1e-6);
-                if (last_frame_ns) {
-                    const double gap = (t_done - last_frame_ns) * 1e-6;
-                    gap_ms_.push(gap);
-                    max_gap_ms_ = std::max(max_gap_ms_, gap);
-                }
-                for (uint64_t st : stamps)
-                    if (st && t_done > st) latency_ms_.push((t_done - st) * 1e-6);
-                last_frame_ns = t_done;
-            }
-            events.clear();
-        }
     }
 
     static Core* self(GLFWwindow* w) { return static_cast<Core*>(glfwGetWindowUserPointer(w)); }
@@ -1074,7 +1140,7 @@ private:
         // running it repaints on its own; rendering here would race it.
         glfwSetWindowRefreshCallback(win_, [](GLFWwindow* w) {
             Core* c = self(w);
-            if (c->core_ && !c->rendering_.load()) {
+            if (c->core_ && !c->rendering()) {
                 @autoreleasepool {
                     ScopedUiContexts contexts(c->ui_contexts_);
                     caliper_core_frame(c->core_);
@@ -1095,27 +1161,10 @@ private:
     caliper_py::LogRing log_;
     std::atomic<bool> loop_stop_{false};
 
-    // The GIL protects owner changes. Startup publishes render_id_ under mu_.
-    // The loop owns hb_ and frames_seen_. mu_ protects shared queues and stats.
-    std::thread render_;
-    std::thread::id render_id_;
-    std::atomic<bool> rendering_{false};
     std::mutex mu_;
-    std::condition_variable cv_;
-    bool stop_ = false;
-    double fps_ = 60.0;
-    bool heartbeat_ = false;
     SnapshotSlots slots_{mu_};
     SnapshotApply apply_{mu_, heatmap_route()};
-    std::vector<CaliperInputEvent> input_q_;
-    std::deque<std::function<void()>> tasks_;
-    uint64_t frames_ = 0, errors_ = 0;
-    uint64_t events_applied_ = 0;
-    double max_gap_ms_ = 0.0;
-    std::string last_render_error_;
-    Samples latency_ms_, tick_ms_, gap_ms_;
-    caliper_py::HeartbeatPanel heartbeat_panel_;
-    uint64_t frames_seen_ = 0;
+    RenderOwner owner_{mu_, log_, slots_, apply_};
 
     caliper_py::WindowProbes probes_;
     id<NSObject> no_app_nap_activity_ = nil;
