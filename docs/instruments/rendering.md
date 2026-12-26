@@ -42,6 +42,8 @@ A renderer can fail to start if a virtual machine lacks GPU access or a driver f
 
 Caliper App and `caliper shot` print the refusal to standard error and exit with code 1. The prefix `caliper: shot cannot draw offscreen:` identifies the offscreen operation. In Caliper C++, `caliper_core_create` logs a selection failure and returns `NULL`. If the renderer cannot start, `caliper_core_attach_canvas` returns `0` and `caliper_core_last_error` gives the refusal. The core stays usable.
 
+On macOS and on Linux with Vulkan, Caliper App starts a separate process for each library instrument. If the renderer in that process cannot start, the app quarantines the instrument. The [instrument row](../reference/refusal-messages.md#process-messages) shows the reason from `HostRenderer::start_error()` without a prefix or a fallback notice.
+
 [Refusal Messages](../reference/refusal-messages.md#renderer-refusals) lists the messages for each entry point. The test variable `CALIPER_TEST_RENDERER_FAIL=1` forces `HostRenderer::init()` and `canvas_init()` to fail before device access. Thus tests can check the refusals even when the GPU works.
 
 ## WebGPU Backend

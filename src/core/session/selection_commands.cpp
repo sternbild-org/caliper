@@ -123,6 +123,7 @@ Error item_fields(const EntityData& e, std::int64_t index, PickFields* out) {
             if (const TensorData* a = array_of(e, axes[k])) p[static_cast<std::size_t>(k)] = a->element_at(index).value_or(0.0);
     }
     out->index = index;
+    out->row_id = e.path_row_ids().element_at(index);
     out->position = p;
     if (const TensorData* v = array_of(e, "values"); v && static_cast<std::int64_t>(v->numel()) == n)
         out->value = v->element_at(index);

@@ -27,7 +27,11 @@ usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>]
        caliper --help
 ```
 
-Results go to standard output. Errors go to standard error and start with `caliper:`. Only `shot` opens the metrics, data or artifacts store, in a temporary folder or in `CALIPER_DATA_DIR` (see [`caliper shot`](shot-and-serve-commands.md#caliper-shot)). `list`, `check`, `info`, `new` and `--help` create nothing in the app-data folder. `install` writes only the user instruments folder. `shot` without `CALIPER_DATA_DIR` creates nothing there either.
+Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
+
+The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock coordinates readers and writers. The commands leave the stamp unchanged.
+
+The command `install` copies files to the user instruments folder. Its source check can also create the schema lock.
 
 ## App Startup
 
@@ -173,8 +177,8 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | Command | Meaning |
 |---|---|
 | `caliper demo [list] [--json]` | Lists every built-in and external demo with its status and location. Creates nothing in the app-data folder. |
-| `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo into `<app_data>/demos/<id>/` after explicit license acceptance. |
-| `caliper demo remove <id> [--json]` | Deletes `<app_data>/demos/<id>/` to remove the repository, virtual environment, and cached models and return disk space. |
+| `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo in `<runtime>/demos/<id>/` after you accept the license. |
+| `caliper demo remove <id> [--json]` | Deletes the external demo folder `<runtime>/demos/<id>/`. |
 | `caliper demo update [<id>] [--accept-license] [--no-models] [--json]` | Moves one installed external demo to the commit that the active Caliper version pins. Updates every installed external demo when you omit `<id>`. |
 
 `caliper demo` accepts three options:
@@ -185,9 +189,13 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | `--no-models` | Stops after repository checkout and environment setup, before model downloads start. Applies to `install` and `update` and takes no value. |
 | `--json` | Prints the command result as a single JSON object on standard output. Takes no value. |
 
-Caliper splits demos into built-in demos and external demos. Built-in demos such as `mnist` ship inside Caliper App, and their Python dependencies live in the `examples` feature (`caliper setup examples`). External demos such as `circuit-trace` and `stable-diffusion` come from separate repositories and install on demand into `<app_data>/demos/<id>/`. On macOS, that folder is `~/Library/Application Support/Caliper/demos/<id>/`, and `CALIPER_DATA_DIR` moves `<app_data>` ([App-Data Folder](folders-and-environment.md#app-data-folder)).
+Caliper App includes built-in demos such as `mnist`. The `examples` feature supplies their Python dependencies (`caliper setup examples`). To find external demos such as `circuit-trace` and `stable-diffusion`, go to **Demos** on **Home**.
 
-Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it. As a result, `caliper demo remove <id>` deletes `<app_data>/demos/<id>/`, removes every demo file, and returns all disk space.
+Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime (`<runtime>`) can be part of the installation, for example `<prefix>/share/caliper/`, or the [app-data folder](folders-and-environment.md#app-data-folder). Caliper App keeps the workspace in `<app_data>/demos/<id>/workspace/`. The variable `CALIPER_DATA_DIR` moves the app-data folder.
+
+Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it.
+
+`caliper demo remove <id>` deletes the repository, virtual environment and cached models. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
 
 External demos require explicit license acceptance before installation or update starts. In an interactive terminal, `caliper demo` displays the license notice and asks for confirmation before it downloads code or weights. Pass `--accept-license` in scripts or CI to accept the terms without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. `caliper demo update` moves an installed external demo to the commit that the active Caliper version pins.
 
@@ -236,7 +244,7 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 |---|---|
 | `CALIPER_INSTRUMENT_PATH` | Adds development folders after the `--instruments` folders. A build folder in it stands for its `instruments/` subfolder, as [Build Folders](#build-folders) describes. Read when starting the app, and by `dev`, `list` and `shot`. |
 | `CALIPER_USER_INSTRUMENTS_DIR` | Replaces the user instruments folder, for the app, `dev`, `list`, `install` and `shot`. |
-| `CALIPER_DATA_DIR` | Moves the whole app-data folder: the stores, `imgui.ini`, `data/`, `live/`, `demos/` and, unless `CALIPER_USER_INSTRUMENTS_DIR` is set, the user instruments folder `instruments/`. `check` reads its data-schema stamps there and `install` copies into its `instruments/`. `list`, `check`, `info`, `new`, `demo list` and `--help` create nothing in it, whether it is set or not. `shot` keeps its stores and the instrument's data folder there when it is set, and in a temporary folder when it is not. |
+| `CALIPER_DATA_DIR` | Moves the app-data folder, which includes the stores, `imgui.ini`, `data/`, `live/` and `demos/`. It also moves `instruments/` unless you set `CALIPER_USER_INSTRUMENTS_DIR`. The commands `list` and `check` can create `.caliper-data.lock` only in an existing instrument data folder. The commands `info`, `new`, `demo list` and `--help` create nothing there. If you set this variable, `shot` keeps its stores and the instrument data here. Otherwise, `shot` uses a temporary folder. |
 | `CALIPER_DEMO_CATALOG` | Replaces the bundled demo catalog with the JSON file at the given path, for `demo` and Settings. |
 | `CALIPER_CHROMELESS` | `1` draws the instrument page without the page bar, the status bar and the jobs tray, in the app and in `shot`. |
 | `CALIPER_HUB_FILE` | Replaces the path of the hub file that `serve` writes, `hub.json` in the app-data folder, when it is set and not empty. |

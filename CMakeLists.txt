@@ -303,7 +303,13 @@ install(FILES
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist_common.hpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.cpp"
+    "${CMAKE_SOURCE_DIR}/examples/mnist/platform.cmake"
     DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk)
+# The standalone instrument selects these headers at configure time. The other
+# platform files belong to the separate mnist_train program.
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/examples/mnist/platform"
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk
+    FILES_MATCHING PATTERN "device_*.hpp" PATTERN "environment_*.hpp")
 
 # Host library: loader/negotiation logic, unit-testable without a renderer.
 # tomlplusplus::tomlplusplus is declared and fetched in cmake/Dependencies.cmake.
@@ -1044,6 +1050,21 @@ if(BUILD_TESTS)
     # checkout.
     set(CALIPER_SDK_PROBE_DIR "${CMAKE_BINARY_DIR}/sdk-probe" CACHE PATH
         "Work folder of the caliper_sdk_install test")
+
+    # The standalone MNIST instrument links the LibTorch recorded by the SDK.
+    if(CALIPER_WITH_TORCH)
+        add_test(NAME caliper_sdk_mnist_install COMMAND "${CMAKE_COMMAND}"
+            "-DCALIPER_BUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DWORK_DIR=${CALIPER_SDK_PROBE_DIR}/mnist-install"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DBUILD_TYPE=$<CONFIG>"
+            -P "${CMAKE_SOURCE_DIR}/tests/install/mnist_sdk_install.cmake")
+        # The install commands share a manifest in the build folder.
+        set_tests_properties(caliper_sdk_mnist_install PROPERTIES LABELS "sdk;torch" RESOURCE_LOCK cmake_install)
+    endif()
+
     if(TARGET caliper_embed)
         set(_sdk_probe_with_embed ON)
     else()

@@ -75,6 +75,14 @@ if(TARGET caliper_live_posix)
     endif()
 endif()
 
+# The service needs its stores but no renderer. A symbolic link loop
+# gives a repeatable file status error on POSIX.
+if(UNIX)
+    caliper_module_tests(artifact_service KEEP_MAC SOURCES commands/platform/test_artifact_service_posix.cpp
+        LIBS libcaliper caliper::sdk caliper_test_run_marker)
+    target_include_directories(caliper_artifact_service_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+
 # The socket fixtures use POSIX signals and local server ports. Run one
 # server at a time to keep its backpressure and disconnect events isolated.
 set_tests_properties(caliper_audio_wire_tests PROPERTIES RUN_SERIAL TRUE)

@@ -18,11 +18,11 @@ The digest is a pure function of the bytes, so identical bytes always land at th
 
 **Deduplication.** If an instrument stores the same bytes twice, the second `put` finds the file on disk and **skips the write**. The store keeps one file, not two. The index still records the newer `(name, run, ts)` against the same digest.
 
-**Name Resolution.** A `name` is a mutable label, not a key. If an instrument reuses a name for new bytes, the store adds a new row with a fresh `ts`. `path_of` and `exists` accept **either** a digest **or** a name. A name resolves to the **newest** row with that name, and a digest resolves to exactly that blob.
+**Name Resolution.** If an instrument reuses a name for new bytes, the store adds a new row with a new `ts`. `path_of` and `exists` first look for an exact digest match. The digest identifies the same blob even if another blob has that digest as its name. If no digest matches, the store selects the newest row with that name.
 
 **Run Lineage.** The `run` argument links a blob to the `caliper.metrics.v1` run that produced it. The value `run = 0` means the blob is unlinked, for example a standalone export. Caliper App can list the artifacts of a run with its `by_run` query, so a checkpoint always knows which run made it.
 
-**Unknown Values.** An unknown digest or name returns `false` or `nullptr`. No exception crosses the C boundary. If the store fails to open at start-up, Caliper App still vends the service, but every call does nothing. Then `put` returns `false`, `path_of` returns `nullptr`, and `exists` returns `false`. The instrument degrades and does not crash.
+**File Errors.** Caliper App supplies the service even if the store fails to open. If the store cannot open or check a file, `put` returns `false`, `path_of` returns `nullptr`, and `exists` returns `false`. No exception crosses the C boundary. For an unknown digest or name, `path_of` returns `nullptr` and `exists` returns `false`.
 
 ### Threading and String Lifetime
 
