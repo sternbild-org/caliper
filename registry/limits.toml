@@ -2333,7 +2333,7 @@ class = "input_safety"
 value = 4096
 copies = [
     { file = "src/protocol/net/wire_controls.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
-    { file = "examples/mnist/pieces/mnist_probe_scores/6/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
+    { file = "examples/mnist/pieces/mnist_probe_scores/7/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "examples/mnist/pieces/spatial_robustness/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^EVAL_REPLY_ROWS_MAX = (?P<value>\d+)$' },

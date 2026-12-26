@@ -46,15 +46,17 @@ struct ArtifactStore::Impl {
     // Caller holds mu. Resolve a digest-or-name to a digest; empty if unknown.
     std::string resolve(const std::string& key) {
         if (!opened) return {};
-        auto stmt = con->Prepare(
-            "SELECT digest FROM artifacts WHERE digest = $1 OR name = $1 "
-            "ORDER BY ts DESC LIMIT 1");
-        if (stmt->HasError()) return {};
-        auto r = stmt->Execute(key.c_str());
-        if (!r || r->HasError()) return {};
-        auto chunk = r->Fetch();
-        if (!chunk || chunk->size() == 0) return {};
-        return chunk->GetValue(0, 0).ToString();
+        // A digest identifies the bytes. Only a name can change over time.
+        for (const char* query : {"SELECT digest FROM artifacts WHERE digest = $1 LIMIT 1",
+                                  "SELECT digest FROM artifacts WHERE name = $1 ORDER BY ts DESC LIMIT 1"}) {
+            auto stmt = con->Prepare(query);
+            if (stmt->HasError()) return {};
+            auto r = stmt->Execute(key.c_str());
+            if (!r || r->HasError()) return {};
+            auto chunk = r->Fetch();
+            if (chunk && chunk->size()) return chunk->GetValue(0, 0).ToString();
+        }
+        return {};
     }
 };
 
@@ -109,7 +111,10 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
     // a temp name + rename so a crash mid-write can't leave a half blob
     // claiming a valid digest (same atomic recipe as the MNIST cache).
     fs::path blob = impl_->blob_dir / digest;
-    if (!fs::exists(blob)) {
+    std::error_code ec;
+    const bool present = fs::exists(blob, ec);
+    if (ec) return false;
+    if (!present) {
         fs::path tmp = blob;
         tmp += ".tmp";
         {
@@ -118,12 +123,10 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
             out.write(static_cast<const char*>(bytes),
                       static_cast<std::streamsize>(len));
             if (!out) {
-                std::error_code ec;
                 fs::remove(tmp, ec);
                 return false;
             }
         }
-        std::error_code ec;
         fs::rename(tmp, blob, ec);
         if (ec) {
             fs::remove(tmp, ec);
@@ -149,7 +152,8 @@ std::string ArtifactStore::path_of(const std::string& digest_or_name) {
     std::string digest = impl_->resolve(digest_or_name);
     if (digest.empty()) return {};
     fs::path blob = impl_->blob_dir / digest;
-    if (!fs::exists(blob)) return {};  // index row without blob = corrupt; inert
+    std::error_code ec;
+    if (!fs::exists(blob, ec)) return {};
     impl_->last_path = blob.string();
     return impl_->last_path;
 }
@@ -157,7 +161,8 @@ std::string ArtifactStore::path_of(const std::string& digest_or_name) {
 bool ArtifactStore::exists(const std::string& digest_or_name) {
     std::lock_guard<std::mutex> lk(impl_->mu);
     std::string digest = impl_->resolve(digest_or_name);
-    return !digest.empty() && fs::exists(impl_->blob_dir / digest);
+    std::error_code ec;
+    return !digest.empty() && fs::exists(impl_->blob_dir / digest, ec);
 }
 
 std::vector<std::string> ArtifactStore::by_run(uint64_t run) {

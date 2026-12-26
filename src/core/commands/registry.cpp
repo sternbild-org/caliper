@@ -293,7 +293,8 @@ std::shared_ptr<const ApprovalList> CommandRegistry::approval_snapshot() const {
     auto list = std::make_shared<ApprovalList>();
     list->pending = pending_approvals();
     for (const auto& answer : answers_) {
-        auto& status = list->decisions[answer.id];
+        auto& [status, connection] = list->decisions[answer.id];
+        connection = answer.owner.connection;
         status.ok = answer.result.ok;
         status.error = answer.result.error;
         status.approval = answer.result.approval;

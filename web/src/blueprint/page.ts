@@ -102,9 +102,9 @@ export class BlueprintPage {
   private tabs = false;
   private readonly connection: SessionConnection;
 
-  /** `instrument` is the one of the address, for a viewer link. The page of the person shows the one of the app window. */
+  /** `linked` is the instrument of the address. */
   constructor(private readonly parts: PageParts, private readonly base: URL, private readonly credentials: PageCredentials,
-              private readonly instrument: string) {
+              private readonly linked: string) {
     this.connection = new SessionConnection(base, credentials, () => this.reads.signal);
     parts.reload.addEventListener('click', () => { void this.reloadView(); });
   }
@@ -114,8 +114,9 @@ export class BlueprintPage {
     return this.credentials.origin === 'ui';
   }
 
-  private get snapshotInstrument(): string {
-    return this.person ? '' : this.instrument;
+  /** The instrument of a viewer link. The page of the person shows the one of the app window. */
+  private get instrument(): string {
+    return this.person ? '' : this.linked;
   }
 
   start(): void {
@@ -284,8 +285,7 @@ export class BlueprintPage {
 
   private async readSnapshot(): Promise<void> {
     // Validate access before the loader fetches assets. The page of the person follows the app window.
-    const instrument = this.snapshotInstrument;
-    const request: Commands['page.snapshot']['args'] = instrument ? { instrument } : {};
+    const request: Commands['page.snapshot']['args'] = this.instrument ? { instrument: this.instrument } : {};
     const body = this.handle?.snapshotRequest() ?? JSON.stringify(request);
     let response: Response;
     try {
@@ -404,7 +404,7 @@ export class BlueprintPage {
       const loader = await import(/* @vite-ignore */ assetBase + LOADER_FILE + assetQuery) as Loader;
       if (this.reads.signal.aborted) return null;
       const handle = await loader.mountCaliperViews(this.parts.drawing, {
-        feed: 'session', instrument: this.snapshotInstrument, assetBase, assetQuery,
+        feed: 'session', instrument: this.instrument, assetBase, assetQuery,
         ...(this.audioEnabled ? {
           audio: true,
           onUiAudio: (_panel: string, actionsJson: string) => this.applyAudioActions(actionsJson),
