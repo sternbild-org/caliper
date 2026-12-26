@@ -190,10 +190,13 @@ class _DetailsWorker:
     def __init__(self):
         self._jobs: collections.OrderedDict = collections.OrderedDict()
         self._cond = threading.Condition()
-        self._thread = None
+        self._thread: threading.Thread | None = None
+        self._closed = False
 
     def submit(self, key, fn) -> None:
         with self._cond:
+            if self._closed:
+                return
             self._jobs.pop(key, None)
             self._jobs[key] = fn
             if self._thread is None:
@@ -202,11 +205,24 @@ class _DetailsWorker:
                 self._thread.start()
             self._cond.notify()
 
+    def close(self, *, wait: bool = True) -> None:
+        """Stop new details jobs and wait for the job in progress, with no time limit."""
+        with self._cond:
+            self._closed = True
+            self._jobs.clear()
+            thread = self._thread
+            self._cond.notify_all()
+        if wait and thread is not None and threading.current_thread() is not thread:
+            thread.join()
+
     def _run(self) -> None:
         while True:
             with self._cond:
-                while not self._jobs:
+                while not self._jobs and not self._closed:
                     self._cond.wait()
+                if self._closed:
+                    self._jobs.clear()
+                    return
                 _, fn = self._jobs.popitem(last=False)
             try:
                 fn()

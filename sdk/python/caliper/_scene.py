@@ -39,6 +39,16 @@ A clear applies at once to what the producer keeps.
 
 ``data_view=``, ``items=``, ``blend=`` and the instance arrays of a mesh are not
 supported and raise NotImplementedError.
+
+Thread safety: ``_lock`` guards the ``SCENES`` mapping. Each ``SceneState``
+holds its own ``lock``, which guards its sequence counter, retained state,
+and admission sets. A scene call runs all tensor work outside ``st.lock``.
+It then holds ``st.lock`` to assign its sequence number, update retained
+state, read subscribed routes, and queue the item. ``SceneRoute.join`` holds
+``st.lock`` to copy retained state references and enter the viewer in one
+step. It finishes host arrays outside ``st.lock``. Lock order is ``_lock``,
+then ``st.lock``, then ``SceneRoute.lock``. ``NetRing.lock`` never nests
+around ``st.lock``.
 """
 from __future__ import annotations
 
@@ -73,8 +83,8 @@ def _not_built(call: str, what: str) -> NotImplementedError:
     return NotImplementedError(f"{call} is not supported ({what})")
 
 
-SCENES: dict[str, "SceneState"] = {}     # name -> the scene (training thread writes; the network
-                                         # thread reads what it retains)
+SCENES: dict[str, "SceneState"] = {}     # name -> SceneState; _lock guards this mapping, and
+                                         # each SceneState.lock guards its retained state
 _lock = threading.Lock()
 _warned = False
 _TORCH = None
@@ -186,6 +196,7 @@ class SceneState:
     """Everything the producer holds of one scene."""
 
     def __init__(self, name: str, space: str, up: str, units: str, rate, view_camera=None):
+        self.lock = threading.Lock()
         self.name = name
         self.space = space
         self.dims = 3 if space == _wire.SPACE_3D else 2
@@ -320,10 +331,11 @@ def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", 
             if st.space != space:
                 raise ValueError(f"scene {name!r} is {st.space}; a scene keeps its space")
             new_vc = st.view_camera if view_camera is None else vc
-            if (st.up, st.units, st.rate, st.view_camera) != (up, units, rate, new_vc):
-                st.up, st.units, st.rate, st.view_camera = up, units, rate, new_vc
-                st.interval = _interval(rate if rate is not None else DEFAULT_RATE_HZ)
-                st.version += 1
+            with st.lock:
+                if (st.up, st.units, st.rate, st.view_camera) != (up, units, rate, new_vc):
+                    st.up, st.units, st.rate, st.view_camera = up, units, rate, new_vc
+                    st.interval = _interval(rate if rate is not None else DEFAULT_RATE_HZ)
+                    st.version += 1
     for sr in _scene_routes(routes):
         sr.ensure(st)
     return Scene(st)
@@ -334,7 +346,8 @@ def forget(name: str) -> None:
     on its Scene object makes it again, empty, as a view call makes its view."""
     with _lock:
         st = SCENES.pop(name, None)
-        if st is not None:
+    if st is not None:
+        with st.lock:
             st.static, st.last, st.batches, st.entities = {}, {}, set(), set()
             st.cameras, st.transforms, st.classes, st.kinds = {}, {}, None, {}
 
@@ -398,14 +411,21 @@ def _live(st: SceneState) -> None:
                                  "Scene object that caliper.scene returns now")
 
 
-def _watching(st: SceneState) -> list:
+def _ensure_routes(st: SceneState) -> tuple:
     caliper = _CALIPER or _caliper()
-    out = []
-    for sr in _scene_routes(caliper._routes or caliper._auto_routes()):
+    routes = _scene_routes(caliper._routes or caliper._auto_routes())
+    for sr in routes:
         sr.ensure(st)
-        if sr.watched(st.name):
-            out.append(sr)
-    return out
+    return routes
+
+
+def _watching(st: SceneState, *, auto: bool = True) -> list:
+    if auto:
+        routes = _ensure_routes(st)
+    else:
+        caliper = _CALIPER or _caliper()
+        routes = _scene_routes(caliper._routes)
+    return [sr for sr in routes if sr.watched(st.name)]
 
 
 # ---------------------------------------------------------------------------
@@ -474,21 +494,23 @@ def _check_holds(st: SceneState, path: str, part: str) -> None:
     """What an entity can hold: a camera excludes primitives, the root holds no
     camera, a camera is never under another, and in a 3-D scene an image sits
     under a camera."""
-    held = st.kinds.get(path, ())
+    with st.lock:
+        held = frozenset(st.kinds.get(path, ()))
+        under_cam = st.under_camera(path)
     if part == _wire.PART_CAMERA:
         if path == "":
             raise ValueError("the root holds no camera: give the camera an entity path")
         if any(p != _wire.PART_CAMERA for p in held):
             raise ValueError(f"{path!r} holds primitives; an entity that holds a camera holds no "
                              "primitive, so put the camera beside them")
-        if st.under_camera(path):
+        if under_cam:
             raise ValueError(f"{path!r} lies under a camera, in its 2-D pixel space; a camera "
                              "cannot be placed there")
         return
     if _wire.PART_CAMERA in held:
         raise ValueError(f"{path!r} holds a camera; an entity that holds a camera holds no "
                          "primitive: log to a child, which lives in the camera's pixel space")
-    if part == _wire.PART_IMAGE and st.dims == 3 and not st.under_camera(path):
+    if part == _wire.PART_IMAGE and st.dims == 3 and not under_cam:
         raise ValueError(f"an image in a 3-D scene sits under a camera, its place coming from the "
                          f"intrinsics; log a camera at a parent of {path!r} first")
 
@@ -1370,14 +1392,16 @@ class Scene:
                 raise ValueError(f"plane_distance must be above 0, got {plane_distance!r}")
             params["plane_distance"] = float(plane_distance)
         _live(st)
-        _admit(st, path, _wire.PART_CAMERA)
-        b = Batch(st.name, path, _wire.PART_CAMERA, st.next_seq(), time.monotonic_ns(), static,
-                  params, {}, None)
-        b.arrays = {}
-        st.cameras[path] = b
-        for sr in _watching(st):
-            sr.queue(b)
-        st.count("cameras")
+        _ensure_routes(st)
+        with st.lock:
+            _admit(st, path, _wire.PART_CAMERA)
+            b = Batch(st.name, path, _wire.PART_CAMERA, st.next_seq(), time.monotonic_ns(), static,
+                      params, {}, None)
+            b.arrays = {}
+            st.cameras[path] = b
+            for sr in _watching(st, auto=False):
+                sr.queue(b)
+            st.count("cameras")
         return True
 
     def transform(self, path, *, translation=None, rotation=None, scale=None, matrix=None,
@@ -1423,14 +1447,16 @@ class Scene:
             raise ValueError("matrix excludes translation, rotation and scale")
         m, events = _compose(d, translation, rotation, scale, matrix)
         _live(st)
-        if path not in st.entities and len(st.entities) >= _wire.MAX_ENTITIES:
-            raise ValueError(f"scene {st.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
-        st.entities.add(path)
-        tr = Transform(st.name, path, st.next_seq(), time.monotonic_ns(), static, m, events)
-        st.transforms[path] = tr
-        for sr in _watching(st):
-            sr.queue(tr)
-        st.count("transforms")
+        _ensure_routes(st)
+        with st.lock:
+            if path not in st.entities and len(st.entities) >= _wire.MAX_ENTITIES:
+                raise ValueError(f"scene {st.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
+            st.entities.add(path)
+            tr = Transform(st.name, path, st.next_seq(), time.monotonic_ns(), static, m, events)
+            st.transforms[path] = tr
+            for sr in _watching(st, auto=False):
+                sr.queue(tr)
+            st.count("transforms")
         return True
 
     def classes(self, table, *, static=True) -> bool:
@@ -1481,11 +1507,13 @@ class Scene:
             out.append({"id": cid, "label": label, "color": color})
         out.sort(key=lambda e: e["id"])
         _live(st)
-        k = Classes(st.name, st.next_seq(), time.monotonic_ns(), static, out)
-        st.classes = k
-        for sr in _watching(st):
-            sr.queue(k)
-        st.count("classes")
+        _ensure_routes(st)
+        with st.lock:
+            k = Classes(st.name, st.next_seq(), time.monotonic_ns(), static, out)
+            st.classes = k
+            for sr in _watching(st, auto=False):
+                sr.queue(k)
+            st.count("classes")
         return True
 
     def clear(self, path="", *, recursive=False, static=False) -> bool:
@@ -1514,11 +1542,13 @@ class Scene:
         if not isinstance(recursive, bool):
             raise TypeError(f"recursive must be True or False, got {recursive!r}")
         _live(st)
-        c = Clear(st.name, st.next_seq(), time.monotonic_ns(), path, recursive, static)
-        _apply_clear(st, c)
-        for sr in _watching(st):
-            sr.queue(c)
-        st.count("clears")
+        _ensure_routes(st)
+        with st.lock:
+            c = Clear(st.name, st.next_seq(), time.monotonic_ns(), path, recursive, static)
+            _apply_clear(st, c)
+            for sr in _watching(st, auto=False):
+                sr.queue(c)
+            st.count("clears")
         return True
 
 
@@ -1811,26 +1841,33 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
                          f"{_wire.MAX_UPDATE_BYTES >> 20} MiB of a scene batch")
     _check_resource_limits(spec)
     key = (path, spec.part)
-    _admit(st, path, spec.part)
-    watching = _watching(st)
-    if not static:
-        if not watching:
-            st.count("unwatched")
-            return False
-        now, step = time.perf_counter(), _run_step()
-        last, last_step = st.last.get(key, (-math.inf, None))
-        # The step that ends in a hold takes one snapshot at any rate, as the views do (NetRing.open_pass).
-        if now - last < (st.interval if iv is None else iv) and not (_holds_next() and step != last_step):
-            st.count("rate_limited")
-            return False
-        st.last[key] = (now, step)
+    _ensure_routes(st)
+    with st.lock:
+        _admit(st, path, spec.part)
+        if not static:
+            if not _watching(st, auto=False):
+                st.count("unwatched")
+                return False
+            now, step = time.perf_counter(), _run_step()
+            last, last_step = st.last.get(key, (-math.inf, None))
+            # The step that ends in a hold takes one snapshot at any rate, as the views do (NetRing.open_pass).
+            if now - last < (st.interval if iv is None else iv) and not (_holds_next() and step != last_step):
+                st.count("rate_limited")
+                return False
+            st.last[key] = (now, step)
     b = _snapshot(st, path, spec, static)
     b.step = _run_step()
-    if static:
-        st.static[key] = b
-    for sr in watching:
-        sr.queue(b)
-    st.count("taken")
+    _ensure_routes(st)
+    with st.lock:
+        b.seq = st.next_seq()
+        if static:
+            st.entities.add(path)
+            st.batches.add(key)
+            st.kinds.setdefault(path, set()).add(spec.part)
+            st.static[key] = b
+        for sr in _watching(st, auto=False):
+            sr.queue(b)
+        st.count("taken")
     return True
 
 
@@ -1874,8 +1911,7 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
     stats = None
     if spec.encoded is not None:                     # host bytes: no device work
         import numpy as np
-        st.seq += 1
-        b = Batch(st.name, path, spec.part, st.seq, time.monotonic_ns(), static, params,
+        b = Batch(st.name, path, spec.part, 0, time.monotonic_ns(), static, params,
                   {}, None, nbytes=len(spec.encoded))
         b.arrays = {"pixels": np.frombuffer(spec.encoded, np.uint8)}
         return b
@@ -1991,7 +2027,6 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
                              if t is not None})
     if stats is not None:
         stats[0], stats[1] = host.get("_vrange"), host.get("_bounds")
-    st.seq += 1
-    return Batch(st.name, path, spec.part, st.seq, time.monotonic_ns(), static, params,
+    return Batch(st.name, path, spec.part, 0, time.monotonic_ns(), static, params,
                  {k: v for k, v in host.items() if not k.startswith("_")}, stats, axes, events,
                  nbytes, cast)
