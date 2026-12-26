@@ -16,7 +16,7 @@ An embedder drives the core with five calls and pumps frames from its own event 
 2. `caliper_core_attach_canvas` gives the core the native view (`NSView*` or `HWND`) to paint, or selects an offscreen target.
 3. `caliper_core_load_instrument` launches one instrument by manifest id, for example `ai.caliperapp.hello-world`. Attach a canvas first, because the first frame of an instrument touches the ImGui backend of the renderer. Loading before attach is a refusal, not a crash.
 4. `caliper_core_frame` and `caliper_core_event` pump exactly one frame from your loop (a timer, a `CVDisplayLink` or a Win32 message loop) and forward your toolkit input as `CaliperInputEvent` values.
-5. `caliper_core_shutdown` tears everything down in the reverse order of create and clears the one-core-per-process lock.
+5. `caliper_core_shutdown` tears everything down in the reverse order of create and clears the one-core-per-process lock. Call it before your process ends, also after a failed attach or load. A process that ends without it keeps the rows of the stores, but the instrument gets no cleanup call and the window layout is not saved.
 
 ```c
 CaliperCoreDesc desc = { .struct_size = sizeof desc };
