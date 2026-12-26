@@ -1,5 +1,6 @@
 // live_controls.cpp: see live_controls.h.
 #include "runtime/live/live_controls.h"
+#include "runtime/live/live_net_source.h"
 #include "runtime/ui/control_press.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -484,6 +485,9 @@ void RunControls::sync_interpretation_session(Source* src) {
     const uint64_t start = src ? src->start_unix_ms() : 0;
     const int32_t pid = src ? src->producer_pid() : 0;
     const uint64_t connection = src ? src->control_connection() : 0;
+    const auto* stream = dynamic_cast<const NetSource*>(src);
+    const bool ended = stream ? stream->attachment_state() == NetSource::AttachmentState::ended
+                              : src && !src->producer_alive();
     if (connection != interpretation_connection_) {
         if (pause_stop_request_) {
             ops_.erase(pause_stop_request_);
@@ -495,8 +499,25 @@ void RunControls::sync_interpretation_session(Source* src) {
             if (const auto watch = reply.watch.lock(); watch && reply.status == CALIPER_NET_STATUS_QUEUED)
                 watch->finish(false, "The run connection closed.");
         }
-        interpretations_.clear();
-        clear_eval_state();
+        // Keep the request and the newest pending input of each scan. The
+        // network source resends the same ID. A stroke watch ends with its socket.
+        if (stream && !ended) {
+            decltype(interpretations_) scans;
+            for (auto it = eval_lanes_.begin(); it != eval_lanes_.end();) {
+                const auto& flight = it->second.in_flight;
+                const auto saved = interpretations_.find(flight.id);
+                if (flight.occlusion || saved == interpretations_.end()) {
+                    it = eval_lanes_.erase(it);
+                    continue;
+                }
+                scans.emplace(flight.id, std::move(saved->second));
+                ++it;
+            }
+            interpretations_ = std::move(scans);
+        } else {
+            interpretations_.clear();
+            clear_eval_state();
+        }
         interpretation_connection_ = connection;
     }
     if (src != src_ || session != interpretation_session_ ||
@@ -520,7 +541,7 @@ void RunControls::sync_interpretation_session(Source* src) {
     interpretation_session_ = session;
     interpretation_start_ = start;
     interpretation_pid_ = pid;
-    if (src && !src->producer_alive()) {
+    if (ended) {
         for (const auto& reply : src->take_control_replies()) on_reply(reply);
         if (pause_stop_request_) {
             ops_.erase(pause_stop_request_);
@@ -919,7 +940,13 @@ caliper_net::Json RunControls::interpret(
 }
 
 void RunControls::on_reply(const ControlReply& r) {
-    if (r.connection && r.connection != interpretation_connection_) return;
+    if (r.connection && r.connection != interpretation_connection_) {
+        // A socket can change between the frame's connection check and its
+        // reply read. Only a retained evaluation can span those connections.
+        const auto saved = interpretations_.find(r.request_id);
+        if (saved == interpretations_.end() || saved->second.first != "run.eval" || !src_ ||
+            (saved->second.second.connection != r.connection && src_->control_connection() != r.connection)) return;
+    }
     if (r.request_id == 0 && r.op == CALIPER_NET_OP_INTERPRET && r.status == CALIPER_NET_STATUS_ERROR) {
         for (auto& [id, entry] : interpretations_) {
             if (entry.second.status != CALIPER_NET_STATUS_QUEUED) continue;
