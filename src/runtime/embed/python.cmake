@@ -10,7 +10,8 @@ if(APPLE)
         sdk/python/src/heartbeat_panel.cpp
         sdk/python/src/window_probes_mac.mm
         sdk/python/src/snapshot_slots.cpp
-        sdk/python/src/snapshot_apply.cpp)
+        sdk/python/src/snapshot_apply.cpp
+        sdk/python/src/render_owner_mac.mm)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/python/src)
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
