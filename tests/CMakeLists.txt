@@ -694,13 +694,13 @@ if(APPLE)
     # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
     # A scene view draws its shapes with the library pieces, which only a build with the builder part has.
     if(CALIPER_WITH_BUILDER)
-        target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp
+        target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp
             ${CALIPER_SCENE_VIEW_SOURCES})
         target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene caliper_net)
         target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-        set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp PROPERTIES
+        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp PROPERTIES
             COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-        set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
     endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
