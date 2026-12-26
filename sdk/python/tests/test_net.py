@@ -1684,7 +1684,7 @@ import atexit, contextlib, io, os, signal, sys, threading
 from types import SimpleNamespace
 
 inside, closing, in_op = threading.Event(), threading.Event(), threading.Event()
-waiting = threading.Event()
+waiting, signalled = threading.Event(), threading.Event()
 started, complete = [], []
 
 @atexit.register                                    # before the import, thus after the hooks of caliper
@@ -1731,12 +1731,15 @@ def complete_end(first_fn=server._complete_end):
         closing.set()
         in_op.wait()
     stop(stop_close)
+    signalled.set()
     first_fn()
 
-def ended(waits=[], wait=server._ended.wait):
-    waits.append(1)
+def ended(wait=server._ended.wait):
     waiting.set()
-    if len(waits) == 2 and stop_wait:
+    if stop_wait and not closing.is_set():
+        # A signal can reach a worker and leave the main thread asleep. Wake it after the signal
+        # even if Python has not yet raised KeyboardInterrupt and entered this wait again.
+        signalled.wait()
         closing.set()
         in_op.wait()
         stop(stop_wait)
