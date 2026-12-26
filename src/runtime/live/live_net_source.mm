@@ -761,6 +761,11 @@ public:
         return !ever_attached_ && !failed_;
     }
 
+    bool answered() const override {
+        std::lock_guard<std::mutex> g(mu_);
+        return ever_attached_ || failed_ || no_session_;
+    }
+
     AttachmentState attachment_state() const override {
         std::lock_guard<std::mutex> g(mu_);
         if (lost_) return AttachmentState::reconnecting;
@@ -1843,6 +1848,7 @@ private:
                 set_problem("the server reported " + e.code);
             else
                 set_problem("the server reported a stream error");
+            if (e.in_reply_to == CALIPER_NET_MSG_ATTACH) wait_for_session();
             return;
         }
         set_problem("the server reported " + e.code + (e.message.empty() ? "" : ": " + e.message));
@@ -1857,6 +1863,7 @@ private:
                                          [&](const wire::SessionInfo& x) { return x.identity.id == want; });
             if (it == sessions_.end()) {
                 set_problem("the server does not have the requested session");
+                wait_for_session();
             } else if (session_id_ != want && !attach_sent_) {
                 attach_sent_ = true;
                 send(wire::Attach{want});
@@ -1868,6 +1875,7 @@ private:
             else if (live > 1)
                 set_problem("the server holds " + std::to_string(live) +
                             " live sessions; name one with session=<id> in the link");
+            if (live != 1) wait_for_session();
         }
         // The attached session's state, identity and capabilities.
         for (const auto& x : sessions_) {
@@ -1904,6 +1912,16 @@ private:
         cv_.wait(g, [&]() CALIPER_REQUIRES(mu_) { return accepted_ || stop_; });
         start_ = StreamStart::Immediate;
         return !stop_;
+    }
+
+    // The server has no session for the link yet. The window takes the stream, which shows the reason until one starts.
+    void wait_for_session() {
+        if (start_ == StreamStart::Immediate) return;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            no_session_ = true;
+        }
+        await_window();
     }
 
     void on_views(const wire::Views& v) {
@@ -2330,6 +2348,7 @@ private:
     mutable std::mutex mu_;
     std::condition_variable cv_;
     bool accepted_ CALIPER_GUARDED_BY(mu_) = false;
+    bool no_session_ CALIPER_GUARDED_BY(mu_) = false;   // the first answer to a window
     // Guarded by mu_.
     std::vector<std::shared_ptr<NetView>> views_ CALIPER_GUARDED_BY(mu_);
     uint64_t views_gen_ CALIPER_GUARDED_BY(mu_) = 0;

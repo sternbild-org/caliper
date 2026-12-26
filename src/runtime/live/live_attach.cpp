@@ -132,14 +132,14 @@ void Attachment::begin_stream(caliper_host::HostRenderer* renderer, const std::s
 void Attachment::poll_stream() {
     if (!opening_) return;
     const bool stopped = producer_runs_ && !producer_runs_();
-    if (!stopped && opening_->pending()) return;
+    if (!stopped && !opening_->answered()) return;
     // The callback may detach the old core and collect its events here.
     auto ready = std::move(stream_ready_);
     auto source = std::move(opening_);
     producer_runs_ = {};
     if (stopped) return ready({}, {});
-    auto err = source->problem();
-    if (!err.empty()) return ready({}, std::move(err));
+    std::string err;
+    if (source->wait_ready(0, &err) == NetSource::Ready::Failed) return ready({}, std::move(err));
     ready(std::move(source), {});
 }
 

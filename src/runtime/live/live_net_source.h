@@ -101,6 +101,8 @@ public:
     virtual void accept_stream(std::shared_ptr<Retention>) {}
     // True until the first attachment or a final failure.
     virtual bool pending() const = 0;
+    // The server gave its first answer: a session, a failure, or no session yet, which problem() explains.
+    virtual bool answered() const { return !pending(); }
     enum class AttachmentState { pending, attached, reconnecting, ended };
     // A single snapshot of producer attachment, independent of diagnostic text.
     virtual AttachmentState attachment_state() const = 0;

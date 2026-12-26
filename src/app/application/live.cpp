@@ -300,7 +300,7 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
         const auto& link = request.link;
         Previous previous;
         if (source) {
-            // Only a server that sent the first views can replace the workspace.
+            // Only a server that answered can replace the workspace.
             if (!make_room_for(session, &previous, keep_page)) return;
 #if CALIPER_WITH_BUILDER
             providers_.connect(*session_, live_, program_host_,

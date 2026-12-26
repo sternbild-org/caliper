@@ -1075,7 +1075,8 @@ if(BUILD_TESTS)
         RESOURCE_LOCK cmake_install)
 
     if(TARGET caliper_embed_tests AND (APPLE OR TARGET caliper_vulkan_backend))
-        target_sources(caliper_embed_tests PRIVATE tests/interface/test_eval_reconnect.cpp)
+        target_sources(caliper_embed_tests PRIVATE
+            tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
     endif()
 
     # caliper_embed_install: install the embed component alone to its own
