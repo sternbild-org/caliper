@@ -1,6 +1,7 @@
 #include "runtime/interface_engine/ui_canvas_path.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_draw_scope.h"
+#include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_plot_library.h"
 #include "runtime/interface_engine/ui_source_table.h"
 #include "runtime/interface_engine/ui_theme_library.h"
@@ -139,7 +140,7 @@ void require_canvas_draw(lua_State* state, UiVm::Impl* self) {
             state,
             "canvas.begin or canvas.reserve must be called before drawing on canvas (or call inside plot.begin / scene.begin)");
     }
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 }
 
 const char* coord_space_name(UiCoordSpace space) {
@@ -795,7 +796,7 @@ int l_canvas_begin(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     require_canvas_scope_creatable(state, self, "begin");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -857,7 +858,7 @@ int l_canvas_reserve(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     require_canvas_scope_creatable(state, self, "reserve");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -2573,9 +2574,7 @@ UiRegionOptions parse_region_opts(
 }
 
 int push_region_result(lua_State* state, UiVm::Impl* self, UiRegionResult& res, bool is_lasso) {
-    self->consume_guard(state, res.keys.size() + (is_lasso ? 2 * res.state.points.size() : 0),
-                        self->limits.max_resource_elements, self->resource_elements_max_used,
-                        "gesture result elements");
+    self->guard.consume_elements(state, res.keys.size() + (is_lasso ? 2 * res.state.points.size() : 0), "gesture result elements");
     if (self->draw.plot_open() && (res.state.has_selection || res.state.active)) {
         const auto [px0, py0] = self->active_backend->local_pixels_to_plot(res.state.x0, res.state.y0);
         const auto [px1, py1] = self->active_backend->local_pixels_to_plot(res.state.x1, res.state.y1);
@@ -3010,8 +3009,8 @@ int l_scene_begin(lua_State* state) {
     UiSceneOpts opts = parse_scene_opts(state, 4);
     if (!opts.key_space.empty()) opts.key_space = self->resolve_key_space(opts.key_space, opts.key_space);
 
-    self->consume_widget(state);
-    self->consume_scene_view(state);
+    self->guard.consume_widget(state);
+    self->guard.consume_scene_view(state);
 
     const std::string scene_hit_key = "scene:" + std::string(id_raw, id_len);
     self->active_backend->set_next_scene_suppress_left_drag(
@@ -3144,8 +3143,7 @@ std::int64_t validate_scene_source_rows_and_cols(
     }
 
     UiVm::Impl* self = UiVm::Impl::from_state(state);
-    self->check_guard(state, self->source_scene_points_max_used + static_cast<std::uint64_t>(std::max<std::int64_t>(0, rows)),
-                      self->limits.max_source_scene_points, self->source_scene_points_max_used, "source scene points");
+    self->guard.check_scene_points(state, static_cast<std::uint64_t>(std::max<std::int64_t>(0, rows)));
     if (rows == 0)
         return 0;
 
@@ -3764,7 +3762,7 @@ int l_scene_pixels_to_world(lua_State* state) {
 int l_scene_draw_line(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_scene_open(state, self, "draw_line");
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 
     const float x1 = static_cast<float>(check_finite_number(state, 1, "scene draw_line x1"));
     const float y1 = static_cast<float>(check_finite_number(state, 2, "scene draw_line y1"));
@@ -3780,7 +3778,7 @@ int l_scene_draw_line(lua_State* state) {
 int l_scene_draw_rect(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_scene_open(state, self, "draw_rect");
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 
     const float x = static_cast<float>(check_finite_number(state, 1, "scene draw_rect x"));
     const float y = static_cast<float>(check_finite_number(state, 2, "scene draw_rect y"));
@@ -3796,7 +3794,7 @@ int l_scene_draw_rect(lua_State* state) {
 int l_scene_draw_rect_filled(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_scene_open(state, self, "draw_rect_filled");
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 
     const float x = static_cast<float>(check_finite_number(state, 1, "scene draw_rect_filled x"));
     const float y = static_cast<float>(check_finite_number(state, 2, "scene draw_rect_filled y"));
@@ -3810,7 +3808,7 @@ int l_scene_draw_rect_filled(lua_State* state) {
 int l_scene_draw_circle(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_scene_open(state, self, "draw_circle");
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 
     const float cx = static_cast<float>(check_finite_number(state, 1, "scene draw_circle cx"));
     const float cy = static_cast<float>(check_finite_number(state, 2, "scene draw_circle cy"));
@@ -3825,7 +3823,7 @@ int l_scene_draw_circle(lua_State* state) {
 int l_scene_draw_circle_filled(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_scene_open(state, self, "draw_circle_filled");
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 
     const float cx = static_cast<float>(check_finite_number(state, 1, "scene draw_circle_filled cx"));
     const float cy = static_cast<float>(check_finite_number(state, 2, "scene draw_circle_filled cy"));
@@ -3838,7 +3836,7 @@ int l_scene_draw_circle_filled(lua_State* state) {
 int l_scene_draw_text(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_scene_open(state, self, "draw_text");
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 
     const float x = static_cast<float>(check_finite_number(state, 1, "scene draw_text x"));
     const float y = static_cast<float>(check_finite_number(state, 2, "scene draw_text y"));
@@ -3870,14 +3868,14 @@ int l_scene_finish(lua_State* state) {
         self->ingest_mark_pick(mp, /*selectable=*/true);
         if (inp.hover_pick.has_value()) {
             const std::string sp = self->resolve_key_space(inp.hover_pick->space.value_or(""), "default");
-            auto it = self->working_key_spaces.find(sp);
-            if (it != self->working_key_spaces.end() && it->second.hovered.has_value())
+            auto it = self->picks.key_spaces().find(sp);
+            if (it != self->picks.key_spaces().end() && it->second.hovered.has_value())
                 inp.hover_pick = it->second.hovered;
         }
         if (inp.pick.has_value()) {
             const std::string sp = self->resolve_key_space(inp.pick->space.value_or(""), "default");
-            auto it = self->working_key_spaces.find(sp);
-            if (it != self->working_key_spaces.end() && it->second.selection.has_value())
+            auto it = self->picks.key_spaces().find(sp);
+            if (it != self->picks.key_spaces().end() && it->second.selection.has_value())
                 inp.pick = it->second.selection;
         }
     }

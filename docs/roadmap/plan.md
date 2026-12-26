@@ -194,15 +194,15 @@ This input starts with Text Regions and Value Controls, because these two rows d
 | Number Format Checks | `ui_number_format` (done) | None. The row ends two copies of the format check. | Any | Move |
 | Image Options and Rasterizer | `ui_image_raster` (done) | None. The row ends two copies of the option parser. | Piece | Move |
 | `params` Library | `ui_params_library` (done) | None | Piece | Move |
-| Budget Guards | `ui_frame_guard` | Limit flags, frame counters and peaks | Piece | Owner First |
-| Luau Value Conversion | `ui_luau_value` | None. It writes a guard counter today. | Piece | Owner First |
-| `state` Library | `ui_state_library` | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
-| `sources` Library | `ui_sources_library` | None. It writes guard counters today. | Piece | Owner First |
-| Pick Writes | `ui_pick_writes` | Working picks, hover runs and pending writes | Piece | Owner First |
-| `picks` Library | `ui_picks_library` | None. It writes a guard counter today. | Piece | Owner First |
-| `cmd` Library | `ui_cmd_library` | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
+| Budget Guards | `ui_frame_guard` (done) | Limit flags, frame counters and peaks | Piece | Owner First |
+| Luau Value Conversion | `ui_luau_value` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `state` Library | `ui_state_library` (done) | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
+| `sources` Library | `ui_sources_library` (done) | None. It writes guard counters today. | Piece | Owner First |
+| Pick Writes | `ui_pick_writes` (done) | Working picks, hover runs and pending writes | Piece | Owner First |
+| `picks` Library | `ui_picks_library` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `cmd` Library | `ui_cmd_library` (done) | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
 | `cursor` Library | `ui_cursor_library` (done) | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| UI VM | `ui_vm` | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
+| UI VM | `ui_vm` (done) | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
 
 The script `tools/generate_piece_reference.py` reads the colormap names from `ui_colormap.cpp`.
 
@@ -324,17 +324,17 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| DLPack Import | `dlpack_import` | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
-| Shared Buffer | `shared_buffer` | Its buffer and its size | Caller | Move |
-| Log Ring | `log_ring` | Last lines of the log | Any, guarded | Move |
-| Input Translation | `glfw_input` | None | Main | Move |
-| Heartbeat Panel | `heartbeat_panel` | Pixels of the panel | Render | Move |
-| Window Probes | `window_probes`, source file `window_probes_mac.mm` | Open probes, their results and the occlusion log | Any, guarded | Owner First |
-| Snapshot Slots | `snapshot_slots` | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
-| Snapshot Apply | `snapshot_apply` | Last value range of each panel and two fault counts | Any, guarded | Owner First |
-| Render Owner | `render_owner`, source file `render_owner_mac.mm` | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
-| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, test `test_window_real.py` | Window, its size, its scale and the loop flag | Main | Owner First |
-| Native Core | `_native.mm`, tests `test_kinds_offscreen.py` and `test_show_cpu.py` | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
+| DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
+| Shared Buffer | `shared_buffer` (done) | Its buffer and its size | Caller | Move |
+| Log Ring | `log_ring`, test `test_log_ring.cpp` (done) | Last lines of the log | Any, guarded | Move |
+| Input Translation | `glfw_input`, test `test_glfw_input.cpp` (done) | None | Main | Move |
+| Heartbeat Panel | `heartbeat_panel`, test `test_heartbeat_panel.py` (done) | Pixels of the panel | Render | Move |
+| Window Probes | `window_probes`, source file `window_probes_mac.mm`, test `test_window_probes.py` (done) | Open probes, their results and the occlusion log | Any, guarded | Owner First |
+| Snapshot Slots | `snapshot_slots`, test `test_snapshot_slots.py` (done) | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
+| Snapshot Apply | `snapshot_apply`, test `test_snapshot_apply.py` (done) | Last value range of each panel and two fault counts | Any, guarded | Owner First |
+| Render Owner | `render_owner`, source file `render_owner_mac.mm`, test `test_render_owner.py` (done) | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
+| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, tests `test_embedded_window.py` and `test_window_real.py` (done) | Window, its size, its scale and the loop flag | Main | Owner First |
+| Native Core | `_native.mm`, tests `test_native_core.py`, `test_kinds_offscreen.py` and `test_show_cpu.py` (done) | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
 
 **`sdk/python/caliper/_scene.py`**
 

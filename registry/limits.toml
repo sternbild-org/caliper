@@ -3422,7 +3422,7 @@ copies = [
 
 [limit.piece_ui_plot_points_max]
 summary = "Maximum rows that one plot call copies from a bound source into native vectors, and maximum length of a state.set array, in a UI piece."
-source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_plot_library.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_vm.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_plot_library.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_state_library.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -3503,7 +3503,7 @@ copies = [
 
 [limit.piece_ui_resource_elements_max]
 summary = "Maximum cumulative resource elements, pick keys, and gesture result coordinates exposed during one UI piece panel frame."
-source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_vm.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_sources_library.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 131072
@@ -3523,7 +3523,7 @@ copies = [
 
 [limit.piece_ui_cmd_array_values_max]
 summary = "Maximum total numeric elements in flat array arguments passed to cmd.run during one UI panel frame."
-source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_vm.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_cmd_library.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -3563,7 +3563,7 @@ copies = [
 
 [limit.piece_ui_area_depth_max]
 summary = "Maximum nested ui.area regions permitted during one UI panel frame."
-source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_layout_scope.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
+source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_vm_widgets.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
 status = "active"
 class = "input_safety"
 value = 32

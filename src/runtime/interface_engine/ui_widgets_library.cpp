@@ -2,6 +2,7 @@
 
 #include "runtime/interface_engine/ui_layout_scope.h"
 #include "runtime/interface_engine/ui_limits.h"
+#include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
@@ -347,7 +348,7 @@ int l_ui_field_row(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t llen = 0;
     const char* label = luaL_checklstring(state, 1, &llen);
 
@@ -378,7 +379,7 @@ int l_ui_separator(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     self->active_backend->separator();
     return 0;
 }
@@ -395,7 +396,7 @@ int l_ui_dummy(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     const double w = check_finite_number(state, 1, "dummy width", NanSource::Omit);
     const double h = check_finite_number(state, 2, "dummy height", NanSource::Omit);
     if (w < 0.0 || h < 0.0)
@@ -519,7 +520,7 @@ int l_ui_scroll(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
     const double w = check_finite_number(state, 2, "scroll width", NanSource::Omit);
@@ -550,7 +551,7 @@ int l_ui_area(lua_State* state) {
     if (self->draw.scene_open())
         luaL_error(state, "ui.area cannot be called inside scene.begin");
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -577,8 +578,7 @@ int l_ui_area(lua_State* state) {
         luaL_error(state, "ui.area expects a callback function or options table as argument 6");
     }
 
-    self->check_guard(state, static_cast<std::uint64_t>(self->layout.area_depth()) + 1,
-                      self->limits.max_area_depth, self->area_depth_max_used, "ui.area nesting depth");
+    self->guard.check_area_depth(state, static_cast<std::uint64_t>(self->layout.area_depth()) + 1);
     self->layout.check_nesting(state);
 
     const bool vis = self->active_backend->area_begin(
@@ -613,7 +613,7 @@ int l_ui_begin_table(lua_State* state) {
     self->before_ui_or_plot_call(state);
     if (self->draw.scene_open())
         luaL_error(state, "ui.begin_table cannot be called inside scene.begin");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     self->layout.check_table(state);
 
     std::size_t len = 0;
@@ -713,7 +713,7 @@ int l_ui_table_source_rows(lua_State* state) {
         return 0;
     const std::size_t rows = req.source.table_rows && req.source.table_rows->is_array()
         ? req.source.table_rows->size() : 0;
-    self->consume_guard(state, rows, self->limits.max_table_rows, self->table_rows_max_used, "table rows");
+    self->guard.consume_table_rows(state, rows);
     if (!lua_isnoneornil(state, 2)) {
         luaL_checktype(state, 2, LUA_TTABLE);
         lua_pushstring(state, "row_height");
@@ -779,7 +779,7 @@ int l_ui_tabs(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -802,7 +802,7 @@ int l_ui_begin_tab_bar(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     self->layout.check_tab_bar(state);
 
     std::size_t len = 0;
@@ -818,7 +818,7 @@ int l_ui_begin_tab_item(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     if (!self->layout.tab_bar_open())
         luaL_error(state, "begin_tab_item requires an open tab bar");
     if (self->layout.tab_item_open())
@@ -853,7 +853,7 @@ int l_ui_collapsing_header(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
@@ -884,7 +884,7 @@ int l_ui_text_impl(lua_State* state, bool muted, bool mono) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state, /*reserve_text=*/false);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* s = luaL_checklstring(state, 1, &len);
     // A long text without wrapping draws only its visible lines, as Dear ImGui does, thus it reserves
@@ -906,7 +906,7 @@ int l_ui_button(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const double raw_w = luaL_optnumber(state, 2, 0.0);
@@ -922,7 +922,7 @@ int l_ui_small_button(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const bool clicked = self->active_backend->small_button(std::string_view(label, len));
@@ -934,7 +934,7 @@ int l_ui_checkbox(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     luaL_checktype(state, 2, LUA_TBOOLEAN);
@@ -950,7 +950,7 @@ int l_ui_toggle(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     luaL_checktype(state, 2, LUA_TBOOLEAN);
@@ -966,7 +966,7 @@ int l_ui_slider(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const double value = check_finite_number(state, 2, "slider value", NanSource::Omit);
@@ -990,7 +990,7 @@ int l_ui_slider_int(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const int value = clamp_to_int(check_finite_number(state, 2, "slider_int value", NanSource::Omit));
@@ -1014,7 +1014,7 @@ int l_ui_range(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const double lo = check_finite_number(state, 2, "range lo", NanSource::Omit);
@@ -1038,7 +1038,7 @@ int l_ui_input_text(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t llen = 0;
     const char* label = luaL_checklstring(state, 1, &llen);
     std::size_t vlen = 0;
@@ -1067,7 +1067,7 @@ int l_ui_combo(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const int current = clamp_to_int(check_finite_number(state, 2, "combo current index", NanSource::Omit));
@@ -1084,7 +1084,7 @@ int l_ui_segmented(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const int current = clamp_to_int(check_finite_number(state, 2, "segmented current index", NanSource::Omit));
@@ -1101,7 +1101,7 @@ int l_ui_selectable(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     luaL_checktype(state, 2, LUA_TBOOLEAN);
@@ -1133,7 +1133,7 @@ int l_ui_progress_bar(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     const double raw_frac = luaL_checknumber(state, 1);
     float frac = 0.0f;
     if (!std::isfinite(raw_frac))
@@ -1172,7 +1172,7 @@ int l_ui_image(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -1238,8 +1238,8 @@ int l_ui_image(lua_State* state) {
             disp_h);
         if (inp.hover_pick.has_value() || inp.pick.has_value()) {
             self->ingest_mark_pick(UiSourceMarkPick{inp.hover_pick, inp.pick}, req.selectable);
-            if (const auto it = self->working_key_spaces.find(req.key_space);
-                it != self->working_key_spaces.end()) {
+            if (const auto it = self->picks.key_spaces().find(req.key_space);
+                it != self->picks.key_spaces().end()) {
                 if (inp.hover_pick.has_value() && it->second.hovered.has_value())
                     inp.hover_pick = it->second.hovered;
                 if (inp.pick.has_value() && req.selectable && it->second.selection.has_value())
@@ -1274,7 +1274,7 @@ int l_ui_image(lua_State* state) {
     if (inp.hover_pick.has_value() || inp.pick.has_value()) {
         self->ingest_mark_pick(UiSourceMarkPick{inp.hover_pick, inp.pick}, img.opts.selectable);
         const std::string sp = img.opts.key_space.empty() ? std::string("default") : img.opts.key_space;
-        if (const auto it = self->working_key_spaces.find(sp); it != self->working_key_spaces.end()) {
+        if (const auto it = self->picks.key_spaces().find(sp); it != self->picks.key_spaces().end()) {
             if (inp.hover_pick.has_value() && it->second.hovered.has_value())
                 inp.hover_pick = it->second.hovered;
             if (inp.pick.has_value() && img.opts.selectable && it->second.selection.has_value())

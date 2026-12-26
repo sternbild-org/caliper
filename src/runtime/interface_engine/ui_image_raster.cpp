@@ -4,6 +4,7 @@
 #include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_colormap.h"
 #include "runtime/interface_engine/ui_limits.h"
+#include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_pick_value.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 

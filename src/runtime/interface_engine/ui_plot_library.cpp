@@ -1,6 +1,7 @@
 #include "runtime/interface_engine/ui_plot_library.h"
 
 #include "runtime/interface_engine/ui_draw_scope.h"
+#include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_source_table.h"
 #include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
@@ -283,7 +284,7 @@ int l_plot_begin(lua_State* state) {
         luaL_error(state, "nested plot begin is not allowed");
     if (self->draw.scene_open())
         luaL_error(state, "plot.begin cannot be called inside scene.begin");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* title = luaL_checklstring(state, 1, &len);
@@ -421,7 +422,7 @@ int l_plot_line(lua_State* state) {
         self->consume_plot_points(state, count);
         self->reserve_plot_markers(state, style, count, /*scatter=*/false);
         const bool standalone = !self->draw.plot_open();
-        if (standalone) self->consume_widget(state);
+        if (standalone) self->guard.consume_widget(state);
         if (!standalone || self->active_backend->plot_begin(std::string_view(label, len), {})) {
             self->active_backend->plot_line_ex(std::string_view(label, len), series.x.data(), series.y.data(), count, style);
             if (standalone)
@@ -481,7 +482,7 @@ int l_plot_line(lua_State* state) {
     };
 
     if (!self->draw.plot_open()) {
-        self->consume_widget(state);
+        self->guard.consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
             emit();
@@ -571,7 +572,7 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
             lua_pop(state, 1);
         }
         if (three_d) {
-            self->consume_widget(state);
+            self->guard.consume_widget(state);
             UiPlot3DOptions opts;
             if (lua_istable(state, 3)) {
                 auto number = [&](const char* key, float& value) {
@@ -594,7 +595,7 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
             return 0;
         }
         if (!self->draw.plot_open()) {
-            self->consume_widget(state);
+            self->guard.consume_widget(state);
             UiPlotOptions default_opts;
             if (self->active_backend->plot_begin(label_sv, default_opts)) {
                 self->active_backend->plot_scatter_source(label_sv, req);
@@ -708,7 +709,7 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
     self->reserve_plot_markers(state, style, count, /*scatter=*/true);
 
     if (!self->draw.plot_open()) {
-        self->consume_widget(state);
+        self->guard.consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
             self->active_backend->plot_scatter(label_sv, xs.data(), ys.data(), count, style);
@@ -857,7 +858,7 @@ int l_plot_bars(lua_State* state) {
 
     const std::string_view label_sv(label, len);
     if (!self->draw.plot_open()) {
-        self->consume_widget(state);
+        self->guard.consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
             self->active_backend->plot_bars(label_sv, xs.data(), ys.data(), count, style);
@@ -927,7 +928,7 @@ int l_plot_shaded(lua_State* state) {
     const double* ys2_ptr = has_y2_array ? ys2.data() : nullptr;
     const std::string_view label_sv(label, len);
     if (!self->draw.plot_open()) {
-        self->consume_widget(state);
+        self->guard.consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
             self->active_backend->plot_shaded(label_sv, xs.data(), ys1.data(), ys2_ptr, yref, count, style);
@@ -980,7 +981,7 @@ int l_plot_inf_lines_impl(lua_State* state, bool horizontal) {
 
     const std::string_view label_sv(label, len);
     if (!self->draw.plot_open()) {
-        self->consume_widget(state);
+        self->guard.consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
             self->active_backend->plot_inf_lines(label_sv, coords.data(), coords.size(), horizontal, style);
@@ -1314,7 +1315,7 @@ int l_plot_heatmap(lua_State* state) {
         const std::string_view label_sv(label, len);
         UiSourceMarkPick mark_pick;
         if (!self->draw.plot_open()) {
-            self->consume_widget(state);
+            self->guard.consume_widget(state);
             UiPlotOptions default_opts;
             default_opts.x_min = opts.x_min.value_or(0.0);
             default_opts.x_max = opts.x_max.value_or(static_cast<double>(img_w));
@@ -1410,7 +1411,7 @@ int l_plot_heatmap(lua_State* state) {
             ? std::numeric_limits<std::size_t>::max()
             : (urows * ucols);
 
-    self->consume_heatmap_cells(state, cells);
+    self->guard.consume_heatmap_cells(state, cells);
     self->consume_plot_points(state, cells);
     self->reserve_heatmap_labels(state, opts, cells);
 
@@ -1440,7 +1441,7 @@ int l_plot_heatmap(lua_State* state) {
 
     const std::string_view label_sv(label, len);
     if (!self->draw.plot_open()) {
-        self->consume_widget(state);
+        self->guard.consume_widget(state);
         UiPlotOptions default_opts;
         default_opts.x_min = x_min;
         default_opts.x_max = x_max;
@@ -1510,7 +1511,7 @@ int l_plot_drag_line_x(lua_State* state) {
     self->require_outside_explicit_canvas(state);
     if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_line_x must be called inside plot.begin/plot.finish");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     const int id = parse_plot_drag_id(state, 1);
     const double x = check_finite_number(state, 2, "plot drag_line_x coordinate");
@@ -1528,7 +1529,7 @@ int l_plot_drag_line_y(lua_State* state) {
     self->require_outside_explicit_canvas(state);
     if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_line_y must be called inside plot.begin/plot.finish");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     const int id = parse_plot_drag_id(state, 1);
     const double y = check_finite_number(state, 2, "plot drag_line_y coordinate");
@@ -1546,7 +1547,7 @@ int l_plot_drag_point(lua_State* state) {
     self->require_outside_explicit_canvas(state);
     if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_point must be called inside plot.begin/plot.finish");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     const int id = parse_plot_drag_id(state, 1);
     const double x = check_finite_number(state, 2, "plot drag_point x");
@@ -1566,7 +1567,7 @@ int l_plot_drag_rect(lua_State* state) {
     self->require_outside_explicit_canvas(state);
     if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_rect must be called inside plot.begin/plot.finish");
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     const int id = parse_plot_drag_id(state, 1);
     const double x1 = check_finite_number(state, 2, "plot drag_rect x1");
@@ -1637,7 +1638,7 @@ void require_plot_draw(lua_State* state, UiVm::Impl* self, const char* fn_name) 
     self->require_outside_explicit_canvas(state);
     if (!self->draw.plot_open())
         luaL_error(state, "plot.%s must be called inside plot.begin/plot.finish", fn_name);
-    self->consume_canvas_primitives(state, 1);
+    self->guard.consume_canvas_primitives(state, 1);
 }
 
 int l_plot_draw_line(lua_State* state) {
