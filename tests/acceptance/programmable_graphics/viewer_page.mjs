@@ -257,6 +257,20 @@ async function readNotOpen(page, out) {
   out.panels = Object.entries(s.page.panels).map(([id, p]) => ({ id, state: p.state }));
 }
 
+// The policy of the page permits the script of the build. It refuses another inline script, which would run at once here.
+async function checkScriptPolicy(page, lines) {
+  const refused = lines.filter((line) => line.includes('Content Security Policy'));
+  if (refused.length) throw new Error(`The policy of the page refuses a part of the page: ${refused[0]}`);
+  const ran = await page.evaluate(() => new Promise((resolve) => {
+    document.addEventListener('securitypolicyviolation', () => resolve(false), { once: true });
+    const script = document.createElement('script');
+    script.textContent = 'window.__otherInlineScript = true';
+    document.head.append(script);
+    if (window.__otherInlineScript) resolve(true);
+  }));
+  if (ran) throw new Error('The page runs an inline script that is not the script of the build');
+}
+
 async function pressTab(page, id) {
   const canvas = await page.locator('#canvas').boundingBox();
   const tab = await page.evaluate((name) => window.caliperBlueprint.debugState().page.bars[name], `tab:${id}`);
@@ -900,6 +914,8 @@ async function main() {
           const s = window.caliperBlueprint?.debugState();
           return s?.status === 'connected' && !s.page.covered && !document.querySelector('#drawing').inert;
         }, null, { timeout: 0 }));
+        step('check the script policy of the page');
+        await verify(checkScriptPolicy(page, lines));
         step('disconnect the page');
         await page.context().setOffline(true);
         await verify(page.getByText('Disconnected from Caliper server', { exact: true }).waitFor({ timeout: 0 }));
