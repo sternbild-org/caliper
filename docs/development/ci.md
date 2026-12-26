@@ -31,7 +31,7 @@ All pull requests share the hosted runners. On a draft, Build, Sanitizers, Calip
 
 Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. Their push events use the path filters in the workflow files. Unused Code calls the same checker directly and also checks pushes to `main`.
 
-Each scope check reads `tools/sanitizers/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A failed Git comparison selects the native jobs. A missing base, a missing script or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change.
+Each scope check locates `sanitizer_expectations.py` under `tools/` in the event base and reads that revision. Thus a proposed checker cannot select its own jobs. The checker compares the base with the checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A failed Git comparison selects the native jobs. A missing base, a missing script or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 

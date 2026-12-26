@@ -62,7 +62,7 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 | `web/` | Caliper Web pages, the browser build and the WebAssembly module | Caliper JS, `protocol`, `compute`, `core`, `gpu`, `runtime` |
 | `examples/` | Built-in demos and example instruments | `sdk/` |
 | `tests/` | Tests that span modules, in one folder for each kind, and the shared fixtures | Every layer |
-| `tools/` | Build, package, CI, check and generator scripts | Product code uses none of it |
+| `tools/` | Build, package, CI, check, and generator scripts in purpose folders, with no loose root files | Product code uses none of it |
 | `registry/` | The TOML source of product names, codes, limits, versions, demos and environment variables | It is the only source of generated constants |
 
 [Test Structure](testing.md#test-structure) gives the folders of module tests, of tests that span modules and of shared fixtures. [Test Suite Design](testing.md#test-suite-design) gives the kinds of tests and their rules.
