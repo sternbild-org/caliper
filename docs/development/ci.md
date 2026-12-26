@@ -49,7 +49,7 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
-Branch protection on `main` requires the eight checks `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries` and `layout`. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required checks `macos`, `asan` and `tsan` get no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+Branch protection on `main` requires nine checks. They are `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries`, `layout` and `views`. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required checks `macos`, `asan` and `tsan` get no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
 
 ## Layout Checks
 
@@ -331,7 +331,9 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 ## Cache Transfer
 
-On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads GitHub Actions runs for the full commit ID and the `merge_group` event. One group must have successful results for Build, Sanitizers, Identity, Boundaries and Layout. These workflows supply the eight required checks. A failure in an optional workflow such as `web.yml` or `unused.yml` does not invalidate those results.
+On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads GitHub Actions runs for the full commit ID and the `merge_group` event. One group must have successful results for Build, Sanitizers, Identity, Boundaries and Layout. These workflows supply eight of the nine required checks.
+
+The ninth check is the `views` job in Browser views. The tool checks the jobs of the same run because the wheel can fail after `views` passes. The `web-scope` job must succeed. Then `views` must pass or skip the build because the change affects only docs and the site. A failure in the wheel job or in Unused Code does not invalidate the required results.
 
 If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the run history. A pull request, a manual run and an earlier commit cannot supply a queue result.
 

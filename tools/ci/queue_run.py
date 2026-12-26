@@ -22,7 +22,7 @@ def records(endpoint, field):
 
 
 def passed_group(runs, sha):
-    """Keep optional failures with their group. They cannot veto the required checks."""
+    """Select a group by its required workflows. Browser views needs a separate job check."""
     groups = defaultdict(list)
     for run in runs:
         # GitHub Actions REST, List workflow runs. A pull request can name the same commit.
@@ -39,11 +39,23 @@ def passed_group(runs, sha):
     return []
 
 
+def views_passed(run):
+    # The wheel can fail or still run after views passes. Read the jobs of the latest attempt.
+    jobs = records(f'runs/{run["id"]}/jobs', "jobs")
+    results = {job["name"]: job["conclusion"] for job in jobs}
+    # Actions prefixes a reusable workflow job with the name of its caller.
+    scope = results.get("web-scope / scope", results.get("web-scope"))
+    return scope == "success" and results.get("views") in ("success", "skipped")
+
+
 def lookup(sha):
     try:
         # GitHub Actions REST, List workflow runs for a repository. Filter by event and full commit ID.
         runs = records(f"runs?event=merge_group&head_sha={sha}", "workflow_runs")
-        return passed_group(runs, sha)
+        group = passed_group(runs, sha)
+        if any(views_passed(run) for run in group if run["path"] == ".github/workflows/web.yml"):
+            return group
+        return []
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
         # Without evidence of a passed group, the push must run every selected job.
         print("::warning::Could not verify the merge group. Run all checks for this push.")
