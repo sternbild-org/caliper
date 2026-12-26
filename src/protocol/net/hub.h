@@ -164,8 +164,8 @@ struct HubOptions {
     // stand-alone hub without the callback does.
     std::function<bool(const wire::Control&, const std::shared_ptr<ControlGate>&)> on_control;
     int tick_ms = 0;
-    // For a stream that takes more than one token (caliper serve: its session
-    // token and the token of its printed link. Caliper API: its session token,
+    // For a stream that takes more than one token (caliper serve: its control
+    // token and the watch token of its printed link. Caliper API: its session token,
     // and the tokens of the agents it serves). When set, an upgrade's token is
     // checked with it in place of `token` (which must still be valid, and which
     // no line of `log` holds): kRefused answers

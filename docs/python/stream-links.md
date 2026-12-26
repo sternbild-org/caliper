@@ -177,7 +177,7 @@ To serve the Caliper Web page from the hub, pass `--assets` with the `_web` fold
 caliper serve --assets "$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')"
 ```
 
-At startup, the hub writes a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) holding its address and session token. The printed viewer link has another token, which gives the [right to watch](#rights-of-a-link) only. Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
+At startup, the hub writes a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) holding its address and control token. The printed viewer link has a watch token, which gives only the [right to watch](#rights-of-a-link). Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
 
 ### Producer Connection
 
@@ -246,4 +246,4 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
 | `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |
 
-Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the session token of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.
+Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the control token of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.
