@@ -38,6 +38,7 @@
 #include <nlohmann/json.hpp>
 
 #include <core/loaders/tensor.h>
+#include <core/session/kept_steps.h>
 #include <core/session/evaluation_scope.h>
 #include <core/blueprint/blueprint.h>
 
@@ -126,7 +127,7 @@ nlohmann::json cursor_json(const CursorState& cursor);
 
 struct CursorSteps {
     CursorState cursor;
-    std::vector<std::int64_t> kept;   // the steps of StepHistory::kept_steps()
+    KeptSteps kept;   // the steps of StepHistory::kept_steps()
 };
 
 // The cursor that the arguments of cursor.set ask for, from `cursor`. A step or play holds the view unless `live`
@@ -138,9 +139,9 @@ CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args);
 // on a tie), cursor.set, a move by `count` kept steps, and a playing cursor advanced by a frame's time,
 // which goes live at `latest`. `play` holds the fraction of a step that a playing cursor has advanced.
 // The caller then keeps the cursor within its first and latest steps.
-std::int64_t nearest_kept_step(const std::vector<std::int64_t>& kept, std::int64_t step);
-void cursor_set(const std::vector<std::int64_t>& kept, const CursorState& wanted, CursorState* cursor, double* play);
-void cursor_step(const std::vector<std::int64_t>& kept, std::int64_t count, CursorState* cursor, double* play);
+std::int64_t nearest_kept_step(const KeptSteps& kept, std::int64_t step);
+void cursor_set(const KeptSteps& kept, const CursorState& wanted, CursorState* cursor, double* play);
+void cursor_step(const KeptSteps& kept, std::int64_t count, CursorState* cursor, double* play);
 void cursor_tick(double seconds, CursorState* cursor, double* play);
 
 // The depth that the sources of `blueprint` request for each live catalog id,
@@ -178,7 +179,7 @@ public:
     }
     virtual std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
                                                                     std::int64_t hi) const = 0;
-    virtual std::vector<std::int64_t> kept_steps() const = 0;
+    virtual KeptSteps kept_steps() const = 0;
     virtual CursorState cursor() const = 0;
     // The cursor for the data in the frame. A remote frame can lag behind a local cursor move.
     virtual CursorState frame_cursor() const { return cursor(); }
@@ -352,7 +353,11 @@ public:
     std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
     // The union of kept source and resource steps within the usable range.
     // A required UI window limits the range to steps all timed bindings can serve.
-    std::vector<std::int64_t> kept_steps() const override;
+    // The history owns the list. A list that a reader has never changes, and a change of the kept steps gives the
+    // next read another version.
+    KeptSteps kept_steps() const override;
+    // The kept steps that the reads of the list and of windows went over until now, for a test of the work of a frame.
+    std::uint64_t visited_steps() const;
 
     // The session has one wanted step, with live, play and speed. A cursor command, play
     // or a new run changes it. Each instrument reads it within the steps that it can
@@ -413,7 +418,7 @@ public:
     std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
                                                             std::int64_t hi) const override;
     std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
-    std::vector<std::int64_t> kept_steps() const override;
+    KeptSteps kept_steps() const override;
     CursorState cursor() const override;
     CursorSteps cursor_steps() const;
     CursorState set_cursor(const CursorState& wanted) override;

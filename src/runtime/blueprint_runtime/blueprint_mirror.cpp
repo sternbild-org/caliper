@@ -126,7 +126,7 @@ public:
     std::vector<std::pair<std::int64_t, cb::TensorData>> window(const std::string&, std::int64_t, std::int64_t) const override {
         return {};
     }
-    std::vector<std::int64_t> kept_steps() const override { return kept_; }
+    cb::KeptSteps kept_steps() const override { return kept_; }
     cb::CursorState cursor() const override { return local_ ? bounded(*local_) : app_; }
     cb::CursorState frame_cursor() const override {
         cb::CursorState c = app_;
@@ -205,7 +205,7 @@ private:
     bool frame_live_ = false;
     bool cold_tab_ = false;
     double play_ = 0;
-    std::vector<std::int64_t> kept_;
+    cb::KeptSteps kept_;
     std::vector<cb::SnapshotResource> resources_;
     std::vector<cb::SnapshotKeptValue> kept_values_;
 };

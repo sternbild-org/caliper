@@ -595,7 +595,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     const InstrumentHistory* const steps = state ? shown.history : nullptr;
     CursorSteps now = steps ? steps->cursor_steps() : CursorSteps{};
     const CursorState& cursor = now.cursor;
-    std::vector<std::int64_t>& kept = now.kept;
+    const KeptSteps& kept = now.kept;
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
@@ -644,7 +644,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.i64(page_step.value_or(std::numeric_limits<std::int64_t>::min()));
     m.u64(page_live);
     m.u64(kept.size());
-    for (const std::int64_t step : kept) m.i64(step);
+    m.u64(kept.version());
     m.str(run);
     std::vector<SnapshotResource> resources;
     ResourceFrames resource_frames;
@@ -859,7 +859,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.cursor = cursor;
         f.page_step = page_step;
         f.page_live = page_live;
-        f.kept_steps = std::move(kept);
+        f.kept_steps = kept;
         f.resources = std::move(resources);
         f.resource_frames = std::move(resource_frames);
         f.kept_values = std::move(text_values);
@@ -1092,7 +1092,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
-    const auto record_steps = [&](const CursorState& cursor, const std::vector<std::int64_t>& steps) {
+    const auto record_steps = [&](const CursorState& cursor, const KeptSteps& steps) {
         graph.cursor = cursor;
         graph.kept_steps = steps.size();
         if (!steps.empty()) graph.last_step = steps.back();
