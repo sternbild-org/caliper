@@ -14,7 +14,7 @@ from typing import Any
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = SITE_DIR.parent
-SCRIPTS_DIR = REPO_ROOT / "tools"
+SCRIPTS_DIR = REPO_ROOT / "tools" / "registry"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -84,7 +84,7 @@ def load_example_menu(root: pathlib.Path) -> list[dict[str, str]]:
     root_path = pathlib.Path(root)
     path = root_path / DEMOS_TOML_REL
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    # Schema only: tools/registry.py --check validates the demo paths and cross-checks.
+    # Schema only: tools/registry/registry.py --check validates the demo paths and cross-checks.
     validate_demos(data)
     card_slugs: dict[str, str] | None = None
 

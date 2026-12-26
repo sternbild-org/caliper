@@ -92,7 +92,7 @@ __pycache__/
 media/
 /tools/bench/results/
 # The browser's WebAssembly views in the Python package: build outputs that
-# tools/build_wasm.py builds and tools/fetch_wasm.py downloads from CI
+# tools/package/build_wasm.py builds and tools/package/fetch_wasm.py downloads from CI
 sdk/python/caliper/_web/caliper-views-loader.js
 sdk/python/caliper/_web/caliper-views.js
 sdk/python/caliper/_web/caliper-views.wasm

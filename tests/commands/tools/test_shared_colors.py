@@ -1,4 +1,4 @@
-"""Tests for tools/shared_colors.py."""
+"""Tests for tools/colors/shared_colors.py."""
 
 import shutil
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO = HERE.parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "colors"))
 
 import shared_colors  # noqa: E402
 

@@ -1,4 +1,4 @@
-# ThreadSanitizer suppressions for Linux (tools/sanitize.sh). tsan.txt has the entries for macOS.
+# ThreadSanitizer suppressions for Linux (tools/sanitizers/sanitize.sh). tsan.txt has the entries for macOS.
 #
 # Shared State of a Future at Thread Exit
 #
