@@ -206,31 +206,31 @@ This input starts with Text Regions and Value Controls, because these two rows d
 
 The script `tools/generate_piece_reference.py` reads the colormap names from `ui_colormap.cpp`.
 
-**`src/runtime/interface_engine/ui_vm_graphics.cpp`**
+**`src/runtime/interface_engine/ui_canvas_library.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
-| Source Table Reader | `ui_source_table` | None | Piece | Move |
-| `theme` Library | `ui_theme_library` | None | Piece | Move |
-| Canvas Path Recorder | `ui_canvas_path` | Recorded path, its bounds and its coordinate space | Piece | Owner First |
-| Draw Scope | `ui_draw_scope` | Open plot, canvas or scene, its hits and its transform depth. The row ends three copies of the hit load. | Piece | Owner First |
-| `plot` Library | `ui_plot_library` | None. It writes the draw scope today. | Piece | Owner First |
-| `scene` Library | `ui_scene_library` | None. It writes the draw scope and a guard counter today. The row ends two copies of the source options. | Piece | Owner First |
-| `canvas` Library | `ui_canvas_library` | None. It includes the gestures. | Piece | Center |
+| Source Table Reader | `ui_source_table` (done) | None | Piece | Move |
+| `theme` Library | `ui_theme_library` (done) | None | Piece | Move |
+| Canvas Path Recorder | `ui_canvas_path` (done) | Recorded path, its bounds and its coordinate space | Piece | Owner First |
+| Draw Scope | `ui_draw_scope` (done) | Open plot, canvas or scene, its hits and its transform depth. The row ends three copies of the hit load. | Piece | Owner First |
+| `plot` Library | `ui_plot_library` (done) | None. It writes the draw scope today. | Piece | Owner First |
+| `scene` Library | `ui_scene_library` (done) | None. It writes the draw scope and a guard counter today. The row ends two copies of the source options. | Piece | Owner First |
+| `canvas` Library | `ui_canvas_library` (done) | None. It includes the gestures. | Piece | Center |
 
-The row `scene` Library follows the row Budget Guards of `ui_vm.cpp`. The name `ui_vm_graphics.cpp` names no component, thus the file goes with the last row.
+The canvas library is the center of the former `ui_vm_graphics.cpp` input. The scene library uses Budget Guards from the VM.
 
-The row Checked Script Arguments also takes the copies of its functions in `ui_vm_widgets.cpp`, and it changes one behavior. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
+The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step of Checked Script Arguments remains. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
 
-**`src/runtime/interface_engine/ui_vm_widgets.cpp`**
+**`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Layout Scopes | `ui_layout_scope` | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| `ui` Library | `ui_widgets_library` | None. It writes the scan request of the frame today. | Piece | Center |
+| Layout Scopes | `ui_layout_scope` (done) | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
+| `ui` Library | `ui_widgets_library` (done) | None. It writes the scan request of the frame today. | Piece | Center |
 
-The row Layout Scopes follows the row Draw Scope of `ui_vm_graphics.cpp`. The name `ui_vm_widgets.cpp` goes with the last row.
+The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout Scopes uses Draw Scope.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
