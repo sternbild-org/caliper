@@ -81,6 +81,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_shot.cpp
         tests/test_blueprint_pixels.cpp
         tests/test_blueprint_entities.cpp
+        tests/test_entity_pick.cpp
         tests/test_blueprint_transport.cpp
         tests/test_blueprint_audio.cpp
         tests/test_blueprint_annotations.cpp
