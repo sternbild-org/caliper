@@ -8,7 +8,9 @@ Workspace Python loaders read custom formats, PyTorch checkpoints, Arrow IPC fil
 
 The user script defines `def load(path, out):` with no Caliper import. Inside `load()`, the script calls `out.tensor(name, array)`, `out.table(name, rows)`, `out.warn(text)`, or `out.torch_weights(file)`. `out.torch_weights()` calls `torch.load(file, map_location="cpu", weights_only=True)`, flattens nested dicts into tensor IDs, and converts `bf16` to `f32`. Each tensor receives the catalog `warnings` entry `"loaded weights-only from a pickle file"`.
 
-Caliper embeds `sdk/python/caliper/loader_host.py` at build time and spawns it out of process through `acp::run_process` with `python -I`. The child inherits only a scrubbed environment (`PATH`, `HOME`, `TMPDIR`, `LANG`, plus `VIRTUAL_ENV` when detected). Each run enforces `reader.timeout_s` (default 120 s, max 3,600 s), a 2 s `SIGTERM` grace window, and a 1 MiB cap per stream. `read_python_manifest()` checks `manifest.json` (max 1 MiB, depth 64, version 0) as untrusted input and rejects symlinks and multi-link files. It caps single files at 4 GiB and total files at 16 GiB, runs `check_not_pickle()`, and ingests `.npy`, Parquet, or typed-CSV outputs into `loader-outputs/<id>/run-<n>/`. Non-UI callers require explicit `RunOptions::allow_python` user approval.
+Caliper embeds `sdk/python/caliper/loader_host.py` at build time and spawns it out of process through `acp::run_process` with `python -I`. The child inherits only a scrubbed environment (`PATH`, `HOME`, `TMPDIR`, `LANG`, plus `VIRTUAL_ENV` when detected). Each run enforces `reader.timeout_s` (default 120 s, max 3,600 s), a 2 s `SIGTERM` grace window, and a 1 MiB cap per stream.
+
+`read_python_manifest()` checks `manifest.json` (max 1 MiB, depth 64, version 0) as untrusted input and rejects symlinks and multi-link files. It limits each output file to 4 GiB and all output files to 16 GiB. `StoreWriter::run()` moves the files into `loader-outputs/<id>/run-<n>/`, runs `check_not_pickle()`, and ingests `.npy`, Parquet, or typed-CSV outputs. Non-UI callers require explicit `RunOptions::allow_python` user approval.
 
 ## Native C++ Readers
 
@@ -24,7 +26,7 @@ Follow these steps to add a native C++ `ReaderKind`:
 4. Wire dispatch inside `src/core/loaders/store.cpp`.
 5. Add magic-byte and pickle checks in `src/core/loaders/tests/test_pickle.cpp` plus round-trip tests.
 
-`LoaderStore::run()` (`src/core/loaders/store.cpp`) executes every run atomically inside one DuckDB transaction. Converted or transformed tensors write to temporary files under `tensors/` and rename into `tensors/<source-name>.npy` (64-byte aligned `.npy` v1) after commit.
+`StoreWriter::run()` (`src/core/loaders/store.cpp`) executes every run atomically inside one DuckDB transaction. Converted or transformed tensors write to temporary files under `tensors/` and rename into `tensors/<source-name>.npy` (64-byte aligned `.npy` v1) after commit.
 
 ## Runtime Catalog Providers
 

@@ -3,9 +3,9 @@ name: Site
 on:
   pull_request:
     # The landing site, and the generated pages that site/build_examples.py and site/build_lists.py build from examples/ and registry/.
-    paths: ['site/**', 'examples/**', 'registry/**', 'pyproject.toml', 'tools/registry.py',
-            'tools/registry_examples.py', 'tools/registry_offerings.py', 'tools/registry_demos.py',
-            'tools/smoke_site.py',
+    paths: ['site/**', 'examples/**', 'registry/**', 'pyproject.toml', 'tools/registry/registry.py',
+            'tools/registry/registry_examples.py', 'tools/registry/registry_offerings.py', 'tools/registry/registry_demos.py',
+            'tools/site/smoke_site.py',
             '.github/actions/site-build/**', '.github/actions/pip-cache/**', '.github/workflows/site.yml']
   workflow_dispatch:
 permissions:
@@ -24,4 +24,4 @@ jobs:
         with:
           extra: site
       - uses: ./.github/actions/site-build
-      - run: python tools/smoke_site.py
+      - run: python tools/site/smoke_site.py

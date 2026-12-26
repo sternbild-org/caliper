@@ -16,7 +16,7 @@ cmake --build cmake-build-release --target caliper_embed
 cmake --install cmake-build-release --prefix <prefix> --component embed
 ```
 
-Install `embed` into its own prefix when you want strict header isolation from [Caliper SDK](../instruments/sdk-package.md) (`--component sdk`). Even inside a shared prefix, embed headers install under `include/caliper-embed/caliper/` rather than `sdk/c/include/caliper/`. Thus an instrument that links `caliper::sdk` never sees `<caliper/embed.h>` on its include path.
+Install `embed` into its own prefix when you want strict header isolation from [Caliper SDK](../instruments/sdk-package.md) (`--component sdk`). Even inside a shared prefix, embed headers install under `include/caliper-embed/caliper/` rather than `include/caliper/`. Thus an instrument that links `caliper::sdk` never sees `<caliper/embed.h>` on its include path.
 
 | Installed Path | Contents |
 |---|---|
@@ -30,7 +30,7 @@ The shared library links `libcaliper` and every internal dependency privately (M
 
 ## CMake Configuration
 
-Find the installed package with `find_package(caliper-embed 2.0 CONFIG REQUIRED)` and link `caliper::embed`. The package checks `SameMajorVersion` against interface version `2.1.0`. Thus a request for `2.0` accepts any `2.x` library and refuses `3.0`.
+Find the installed package with `find_package(caliper-embed 2.0 CONFIG REQUIRED)` and link `caliper::embed`. The package checks `SameMajorVersion` against interface version `2.2.0`. Thus a request for `2.0` accepts any `2.x` library and refuses `3.0`.
 
 ```cmake
 cmake_minimum_required(VERSION 3.18)

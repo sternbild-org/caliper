@@ -79,10 +79,10 @@ TensorView::from_vector(vec, shape = {});  // float, int32_t, or uint8_t
 
 `Colormap` enumerates 16 palettes (`0` to `15`). The first eight are `Viridis`, `Magma`, `RdBu`, `Greys`, `Cividis`, `Inferno`, `Plasma`, and `Turbo`. The next eight are `Twilight`, `Coolwarm`, `Batlow`, `Vik`, `Roma`, `Oslo`, `Lajolla`, and `Berlin`. `colormap_index(const std::string& name)` maps case-insensitive palette names to their integer index and throws `std::invalid_argument` on unknown names.
 
-`ViewKind` tags offered views as `Heatmap` (`1`), `Image` (`2`), `Points` (`3`), `Series` (`4`), `Histogram` (`5`), `Scene` (`6`), or `Audio` (`9`).
+`ViewKind` defines `Heatmap` (`1`), `Image` (`2`), `Points` (`3`), `Series` (`4`), `Histogram` (`5`), `Scene` (`6`), and `Audio` (`9`). `Session::offer()` rejects `Audio` and requires `Session::audio()` for audio streams.
 
 ## Thread Rules
 
 The session and its handles use locks for shared state. Finish calls on an object before you move or destroy it. Call `Session::step()` from your worker thread. Actions and pause waits then stay aligned with loop iterations. Viewer selections call `ItemSpaceOptions::on_select` on the network pump thread. The `select()` and `clear()` methods call it on the caller's thread. A helper thread runs `details_json`.
 
-`caliper::embed::Core` follows the Caliper C++ view part C thread contract ([Threading](embedding-api.md#threading)): call every member on one frame thread except `api_version()`, `colormap_lut()`, and any-thread service tables returned by `get_service()`.
+`caliper::embed::Core` follows the Caliper C++ view part C thread contract ([Threading](embedding-api.md#threading)). Call every `Core` member on one frame thread. The free functions `caliper::embed::api_version()` and `caliper::embed::colormap_lut()` run on any thread. Any-thread service tables from `get_service()` also run on any thread.

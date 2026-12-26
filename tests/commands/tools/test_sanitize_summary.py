@@ -1,11 +1,11 @@
-"""Tests for tools/sanitize-summary.py."""
+"""Tests for tools/sanitizers/sanitize-summary.py."""
 import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SPEC = importlib.util.spec_from_file_location("sanitize_summary", REPO_ROOT / "tools" / "sanitize-summary.py")
+SPEC = importlib.util.spec_from_file_location("sanitize_summary", REPO_ROOT / "tools" / "sanitizers" / "sanitize-summary.py")
 assert SPEC is not None and SPEC.loader is not None
 ss = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ss)

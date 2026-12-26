@@ -22,8 +22,8 @@ The graph flows from left to right. Input pins sit on the left edge of each node
 
 | Category | Blueprint Record | Key Pins |
 |---|---|---|
-| `CATALOG` | Workspace or live catalog entry (`live:`, `table:`, `tensor:`, `feed:`, `metric:`, `run:`) | `out` and table column outputs |
-| `SOURCE` | `[[source]]` with `catalog`, `sql`, `from`, `history`, and transforms | `in`, transform `ref:` inputs, `out` |
+| `CATALOG` | Workspace or live catalog entry (`live:`, `table:`, `tensor:`, `feed:`, `metric:`, `run:`) | `out` output |
+| `SOURCE` | `[[source]]` with `catalog`, `sql`, `from`, `history`, and transforms | `in`, transform `step[<i>].<key>` inputs, `out`, and `.<column>` outputs |
 | `STATE` | `[[state]]` variable and built-in `cursor` state | `write` input, `value` output |
 | `CONTROL` | `[[control]]` (`slider`, `button`, `transport`) | `ref:min`, `ref:max`, `write`, `value` |
 | `WGSL` | Standalone GPU `[[program]]` | `inputs` vars, `params`, `geometry` / `pixels` / `tensor` |

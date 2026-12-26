@@ -9,11 +9,11 @@ The command table in `registry/commands.toml` has one `[[commands]]` row per reg
 Follow these steps to add a minimal read or session command:
 
 1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
-2. Run `python3 tools/registry.py --write` to update the outputs in [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors). This step needs no build.
+2. Run `python3 tools/registry/registry.py --write` to update the outputs in [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors). This step needs no build.
 3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
 5. Update any affected flag checks in `src/core/commands/tests/test_command_table.cpp` and permission checks in `src/core/commands/tests/test_permissions.cpp`.
-6. Run `python3 tools/registry.py --check` to verify the generated outputs.
+6. Run `python3 tools/registry/registry.py --check` to verify the generated outputs.
 
 ## Transport and Agent Exposure
 

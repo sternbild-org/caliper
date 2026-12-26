@@ -1,5 +1,5 @@
 // Synthetic former names for test_former_names.cpp, in the form that
-// tools/registry.py generates.
+// tools/registry/registry.py generates.
 #pragma once
 
 #include <array>

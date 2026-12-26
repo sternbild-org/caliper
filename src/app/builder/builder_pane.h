@@ -482,7 +482,7 @@ public:
     bool set_draft(std::string text);
     // The draft's diagnostics, located at their lines; empty when it applies.
     const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return diagnostics_; }
-    // The draft does not validate, so it is not applied.
+    // The draft failed validation or submission.
     bool draft_pending() const { return editing_ && draft_pending_; }
     // The line, 0-based, that the read-only strip brings into view at its
     // next draw: the last line that changed when the open blueprint's text last

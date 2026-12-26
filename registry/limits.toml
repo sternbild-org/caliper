@@ -1,5 +1,5 @@
 # Canonical registry of Caliper product limits.
-# tools/registry.py validates every entry, checks code copies, and generates
+# tools/registry/registry.py validates every entry, checks code copies, and generates
 # docs/reference/limits.md.
 
 schema_version = 1
@@ -5621,9 +5621,9 @@ status = "active"
 class = "wait"
 derive = { rule = "exponential_backoff", cap = "30 s", retry_after_cap = "60 s", max_attempts = 5 }
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ATTEMPTS = 5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_RETRY_AFTER_S = 60\.0$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '^MAX_ATTEMPTS = 5$' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '^MAX_RETRY_AFTER_S = 60\.0$' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
 ]
 
 [limit.agent_provider_http_timeout_s]
@@ -6434,23 +6434,23 @@ copies = [
 
 [limit.agent_error_max_chars]
 summary = "Maximum characters retained in model error summaries by Caliper AI."
-source = "Bounds scrubbed provider error text in `sdk/python/caliper/agent/loop.py` and `sdk/python/caliper/agent/ollama_native.py`."
+source = "Bounds scrubbed provider error text in `sdk/python/caliper/agent/_provider_errors.py` and `sdk/python/caliper/agent/ollama_native.py`."
 status = "active"
 class = "input_safety"
 value = 500
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
     { file = "sdk/python/caliper/agent/ollama_native.py", pattern = '^MAX_ERROR_CHARS = (?P<value>\d+)$' },
 ]
 
 [limit.agent_pane_max_text]
 summary = "Maximum text characters shown per tool summary in the chat pane by Caliper AI."
-source = "Bounds pane update size in `sdk/python/caliper/agent/loop.py`."
+source = "Bounds pane update size in `sdk/python/caliper/agent/_pane_events.py`."
 status = "active"
 class = "input_safety"
 value = 4096
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_pane_events.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
 ]
 
 # ---------------------------------------------------------------------------
@@ -6980,33 +6980,33 @@ copies = [
 
 [limit.agent_tool_retries]
 summary = "Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/loop.py`."
+source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/_agent_graph.py`."
 status = "active"
 class = "tuning"
 value = 50
 copies = [
     { file = "sdk/python/caliper/agent/toolset.py", pattern = '^MAX_TOOL_RETRIES = (?P<value>\d+)$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
+    { file = "sdk/python/caliper/agent/_agent_graph.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
 ]
 
 [limit.agent_output_retries]
 summary = "Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/loop.py`."
+source = "Configured in `sdk/python/caliper/agent/_agent_graph.py`."
 status = "active"
 class = "tuning"
 value = 2
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
+    { file = "sdk/python/caliper/agent/_agent_graph.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
 ]
 
 [limit.agent_context_reserve_tokens]
 summary = "Maximum reply token reserve held back by the context estimator in Caliper AI."
-source = "Leaves room for model replies in `sdk/python/caliper/agent/loop.py`."
+source = "Leaves room for model replies in `sdk/python/caliper/agent/_request_context.py`."
 status = "active"
 class = "tuning"
 value = 4096
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_request_context.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
 ]
 
 [limit.agent_context_chars_per_token]
@@ -7016,11 +7016,11 @@ status = "active"
 class = "tuning"
 derive = { rule = "derived", instructions = 3.5, tools = 3.4, text = 1.6, image_tokens = 350, template_tokens = 200 }
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^IMAGE_TOKENS = 350$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^TEMPLATE_TOKENS = 200$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^IMAGE_TOKENS = 350$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^TEMPLATE_TOKENS = 200$' },
 ]
 
 [limit.agent_widget_turn_requests]

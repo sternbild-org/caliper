@@ -265,7 +265,7 @@ def run(a):
         raise Fail("needs Node and the browser dependencies (npm ci at the root) for headless Chromium")
     views = ROOT / "sdk" / "python" / "caliper" / "_web"
     if not all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")):
-        raise Fail(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")
+        raise Fail(f"needs the WebAssembly views in {views} (tools/package/build_wasm.py or tools/package/fetch_wasm.py)")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH",
                         "CALIPER_COMMAND_SCRIPT", "CALIPER_TEST_UI", "CALIPER_TEST_BLUEPRINT_UI", "CALIPER_TEST_OPEN_URL")

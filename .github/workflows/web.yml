@@ -3,17 +3,17 @@ name: Browser views
 on:
   push:
     branches: [main]
-    # The module's sources (tools/wasm_views.py INPUTS, which fetch_wasm.py
+    # The module's sources (tools/package/wasm_views.py INPUTS, which fetch_wasm.py
     # relies on), the web package, the Python package's assets and the scripts
     # and packaging that handle them, and the colormap's C++ cases.
     # Browser bundles combine elements from sdk/js and pages from web.
-    paths: &web-inputs ['web/**', 'sdk/js/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
+    paths: &web-inputs ['web/**', 'sdk/js/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'cmake/embed_text.cmake',
             'third_party/imgui', 'third_party/implot', 'third_party/implot3d',
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
-            'tools/build_wasm.py', 'tools/fetch_wasm.py', 'tools/wasm_views.py',
+            'tools/package/build_wasm.py', 'tools/package/fetch_wasm.py', 'tools/package/wasm_views.py',
             'package.json', 'package-lock.json', 'tsconfig.base.json', 'tests/support/browser/**',
-            'tools/shared_colors.py', 'tools/shared_colors.json', 'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/actions/emscripten/**', '.github/workflows/web.yml']
+            'tools/colors/shared_colors.py', 'tools/colors/shared_colors.json', 'tools/package/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/actions/emscripten/**', '.github/workflows/web.yml']
   merge_group:
   pull_request:
     # A draft starts no job here. The change to ready starts them on the same revision.
@@ -49,7 +49,7 @@ jobs:
   # Builds Caliper's views compiled to WebAssembly (web/wasm) at the pinned
   # Emscripten release, checks them and the <caliper-view> element in headless
   # Chromium on SwiftShader, which needs no GPU, and uploads them as the
-  # artifact caliper-views, which tools/fetch_wasm.py downloads and the wheel
+  # artifact caliper-views, which tools/package/fetch_wasm.py downloads and the wheel
   # job below packs. The files are not checked in.
   views:
     needs: scope
@@ -94,7 +94,7 @@ jobs:
           echo "CALIPER_PYTHON=$RUNNER_TEMP/py/bin/python" >> "$GITHUB_ENV"
       # Builds into web/wasm/build and copies the three files into
       # sdk/python/caliper/_web/, as in a checkout. It refuses another Emscripten.
-      - run: python tools/build_wasm.py
+      - run: python tools/package/build_wasm.py
       # The module on its own, in Playwright's Chromium headless shell on SwiftShader.
       - name: Check the module
         working-directory: web/wasm/test
@@ -116,7 +116,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         continue-on-error: true
         run: |
-          PYTHONPATH=tools python -B - <<'PY'
+          PYTHONPATH=tools/package python -B - <<'PY'
           import hashlib
           import json
           import os
@@ -167,7 +167,7 @@ jobs:
         id: web-build
         run: |
           npx playwright install chromium-headless-shell
-          "$CALIPER_PYTHON" tools/shared_colors.py --check
+          "$CALIPER_PYTHON" tools/colors/shared_colors.py --check
           npm run typecheck
           npm run build:test
           npm test
@@ -190,7 +190,7 @@ jobs:
       # A test failure does not affect the bundle inputs. !cancelled() allows the comparison
       # after a failure but respects cancellation. --no-install requires a successful npm ci at the root.
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}
-        run: '"$CALIPER_PYTHON" tools/build_web.py --check --no-install'
+        run: '"$CALIPER_PYTHON" tools/package/build_web.py --check --no-install'
       - run: '"$CALIPER_PYTHON" -m pytest -p conftest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
         env:
           PYTHONPATH: sdk/python
@@ -263,7 +263,7 @@ jobs:
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # The wheel's tag and every extension and executable in it say macOS 14.0.
-      - run: python3 tools/check_macos_min.py 14.0 "$RUNNER_TEMP"/dist/caliper-*.whl
+      - run: python3 tools/ci/check_macos_min.py 14.0 "$RUNNER_TEMP"/dist/caliper-*.whl
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-wheel

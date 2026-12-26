@@ -788,7 +788,7 @@ set_target_properties(caliper_api PROPERTIES
 # The browser viewer of instruments that GET /v0/blueprint answers
 # (src/app/api/blueprint_page.h): the checked-in build of the web package's blueprint
 # page, sdk/python/caliper/_web/blueprint.html, embedded as bytes, so the C++ build
-# needs no Node. tools/build_web.py refreshes that copy.
+# needs no Node. tools/package/build_web.py refreshes that copy.
 set(_blueprint_page_html "${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web/blueprint.html")
 set(_blueprint_page_cpp "${CMAKE_BINARY_DIR}/generated/caliper_blueprint_page.cpp")
 add_custom_command(OUTPUT "${_blueprint_page_cpp}"
@@ -1108,28 +1108,28 @@ if(BUILD_TESTS)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME caliper_host_names_no_instrument COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/check_app_names_no_instrument.py"
+            "${CMAKE_SOURCE_DIR}/tools/boundaries/check_app_names_no_instrument.py"
             --root "${CMAKE_SOURCE_DIR}")
         set_tests_properties(caliper_host_names_no_instrument PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_theme_colors: the theme holds no raw colour literal outside the generated
         # header of the design tokens. caliper_theme_colors_script tests the check itself.
         add_test(NAME caliper_theme_colors COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/check_theme_colors.py" --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/colors/check_theme_colors.py" --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
         set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # Dispatch outside the adapter would require binding edits for each new device.
         add_test(NAME caliper_device_names COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/boundaries/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_device_names_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_device_names.py")
         # The full scan must finish even when a busy machine delays the parser.
         set_tests_properties(caliper_device_names caliper_device_names_script PROPERTIES LABELS "boundary" TIMEOUT 0)
-        # caliper_registry: tools/registry.py validates and checks copies for
+        # caliper_registry: tools/registry/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
-        # caliper_registry_script tests tools/registry.py.
+        # caliper_registry_script tests tools/registry/registry.py.
         add_test(NAME caliper_registry COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)

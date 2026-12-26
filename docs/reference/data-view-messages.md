@@ -67,7 +67,7 @@ Each view in VIEWS lists its sources, so a viewer can build a picker for layers,
 | `dims` | array of objects | The dimensions of the source in order, at most 8. Each is `{"name", "size"}`, with a name of 1 to 63 bytes, unique in the source. In 3.1 a dim may also have `items`, the [item space](linked-selection-messages.md#item-spaces) whose items it indexes |
 | `dtype` | string, optional | The element type of the source tensor, for display: `f32`, `f16`, `bf16`, `f64`, `i64`, `i32`, `i16`, `i8`, `u8` or `bool` |
 
-A view has at most 64 sources. The dims of an image source are its height and width, and the RGBA channels are not a dim. The dims of a points source end with the point dim, and the coordinates are not a dim. A series view has no sources.
+A view has at most 64 sources. The dims of an image source end with its height and width, and the RGB or RGBA channels are not a dim. The dims of a points source end with the point dim, and the coordinates are not a dim. A series view has no sources.
 
 ### Data View Object
 

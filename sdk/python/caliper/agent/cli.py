@@ -66,6 +66,13 @@ def _default_command_table() -> Path | None:
     return None
 
 
+def disable_banner() -> None:
+    """Keep the Pydantic AI banner out of the sidecar log."""
+    import pydantic_ai
+
+    pydantic_ai.BANNER_ENABLED = False  # stderr is the app's log, not a terminal
+
+
 def _protocol_streams():
     """The protocol's stdin and stdout; fd 1 is then pointed at stderr."""
     reader = sys.stdin.buffer
@@ -159,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     from .caliper_api import CaliperApi
     from .capabilities import ProbeCache, claude_facts, resolve
     from .claude import API_BASE_URL, DEFAULT_EFFORT, DEFAULT_MODEL, MODELS, ClaudeProvider
-    from .loop import build_agent
+    from ._agent_graph import build_agent
     from .ollama_native import native_context
     from .openai_compat import BaseUrlError, OpenAICompatProvider
     from .presets import PresetError, choose

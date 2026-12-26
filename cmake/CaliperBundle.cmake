@@ -38,7 +38,7 @@ set(_bundle_iconset "${_bundle_stage}/Caliper.iconset")
 set(_bundle_icns "${_bundle_stage}/Caliper.icns")
 set(_bundle_app "${CMAKE_BINARY_DIR}/Caliper.app")
 set(_bundle_contents "${_bundle_app}/Contents")
-set(_bundle_install_script "${CMAKE_SOURCE_DIR}/tools/install.sh")
+set(_bundle_install_script "${CMAKE_SOURCE_DIR}/tools/package/install.sh")
 set(_bundle_demos_json "${CMAKE_SOURCE_DIR}/src/cli/demos.gen.json")
 
 file(MAKE_DIRECTORY "${_bundle_stage}")

@@ -6,7 +6,7 @@
 # come from the organization's shared design package. The package generates
 # sternbild_tokens.h and ships the fonts and icons. The FetchContent declaration
 # lives in cmake/Dependencies.cmake; STERNBILD_TOKENS_TAG and
-# STERNBILD_TOKENS_COMMIT are kept here as well for tools/shared_colors.py and
+# STERNBILD_TOKENS_COMMIT are kept here as well for tools/colors/shared_colors.py and
 # web/build.mjs. Update both files together when bumping the release.
 #
 # STERNBILD_TOKENS_TAG names the release and is the line that a bump tool
