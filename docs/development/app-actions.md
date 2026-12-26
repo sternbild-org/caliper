@@ -26,7 +26,7 @@ The table names the operation that needs a command in that case.
 | New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |
 | Create, open or restore a workspace | `frame_loop.cpp` and `workspace.cpp`, `open_project_now` and `switch_workspace` | Direct workspace selection and session replacement | Window |
 | Open a demo | `demos.cpp`, `launch_builtin_demo_now` | Direct workspace selection, then `instrument.open` for a saved instrument | Window or an instrument launch |
-| Run or Run Again in the page bar | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | `window.run` for the shipped script. Other starts use `run.start`. | Window for the demo, clients and agents for reviewed starts |
+| Run or Run Again in the page bar | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | `window.run` for the shipped script. Other starts use `run.start`. | Window for the demo, the browser page, clients and agents for reviewed starts |
 | Drop files | `instruments.cpp`, `note_drops`, then `BuilderPane::drop_files` in `src/app/builder/builder_pane.cpp` | `data.import` | Window, Caliper API and agents |
 | Attach from a row, a link or a managed run | `live.cpp`, `make_room_for`, `attach_stream` and `frame_runner` | `window.attach` for a first attachment with a session. Direct replacement of the previous source. | Window and model runner |
 | Show the attached run | `live.cpp`, `show_live_page` | `window.show` | Window |
