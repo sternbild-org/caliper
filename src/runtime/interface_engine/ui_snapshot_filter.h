@@ -1,19 +1,51 @@
+// The display thread owns the inputs and writes of a staged scan. A change to a dependency
+// invalidates the scan before its writes reach the display.
 #pragma once
 
-#include "runtime/interface_engine/ui_vm.h"
+#include "runtime/interface_engine/ui_imgui.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace caliper_ui {
+
+// A resolver and unowned bytes belong to one display call. Resolve the slots before that call
+// ends and keep each immutable lease or a copy of the borrowed data.
+inline void retain_raw_sources(UiFrameInput& input, const std::vector<caliper::BoundSource>& bindings) {
+    if (input.source_resolver) {
+        auto resolve = [&](const std::string& slot) {
+            UiRawSource raw;
+            if (!input.raw_sources.count(slot) && input.source_resolver(slot, &raw))
+                input.raw_sources.emplace(slot, std::move(raw));
+        };
+        for (const auto& source : bindings) resolve(source.slot);
+        for (const auto& entry : input.slot_to_source) resolve(entry.first);
+        for (const auto& entry : input.resources) resolve(entry.first);
+        input.source_resolver = {};
+    }
+    for (auto& [slot, raw] : input.raw_sources) {
+        if (raw.owner) continue;
+        if (raw.table_rows) {
+            auto rows = std::make_shared<nlohmann::json>(*raw.table_rows);
+            raw.table_rows = rows.get();
+            raw.owner = std::move(rows);
+        } else if (raw.data) {
+            auto bytes = std::make_shared<std::vector<std::uint8_t>>(raw.data, raw.data + raw.byte_len);
+            raw.data = bytes->data();
+            raw.owner = std::move(bytes);
+        }
+    }
+}
 
 struct UiDispatchSnapshot {
     const nlohmann::json& states;
@@ -26,6 +58,60 @@ struct UiDispatchSnapshot {
 };
 
 struct UiStagedScan {
+    // The live cursor has no upper bound. Keep the data itself because the run can evict a step
+    // before the next stage. Controls and state still come from each new display input.
+    struct LiveSources {
+        UiFrameInput first;
+        std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;
+        caliper::SourceGate stored;
+
+        static std::set<std::string> evaluation_slots(const UiFrameInput& input,
+                                                       const std::vector<caliper::BoundSource>& bindings) {
+            std::set<std::string> slots;
+            for (const auto& source : bindings)
+                if (source.on_demand || caliper::is_on_demand_catalog(source.source)) slots.insert(source.slot);
+            for (const auto& [slot, id] : input.slot_to_source)
+                if (caliper::is_on_demand_catalog(id)) slots.insert(slot);
+            return slots;
+        }
+
+        // A reply belongs to the model at the time of its request. Later stages need new replies.
+        void select(UiFrameInput& next) const {
+            const auto replies = evaluation_slots(next, next.bound_sources);
+            auto bindings = first.bound_sources;
+            for (const auto& source : next.bound_sources)
+                if (replies.count(source.slot)) bindings.push_back(source);
+            next.bound_sources = std::move(bindings);
+
+            const auto restore = [&](auto& current, const auto& stored) {
+                auto values = stored;
+                for (const auto& slot : replies) {
+                    values.erase(slot);
+                    if (auto reply = current.extract(slot)) values.insert(std::move(reply));
+                }
+                current = std::move(values);
+            };
+            restore(next.slot_to_source, first.slot_to_source);
+            restore(next.series, first.series);
+            restore(next.tensors, first.tensors);
+            restore(next.tables, first.tables);
+            restore(next.resources, first.resources);
+            restore(next.raw_sources, first.raw_sources);
+            if (next.source_resolver) {
+                for (const auto& slot : replies) {
+                    UiRawSource raw;
+                    if (!next.raw_sources.count(slot) && next.source_resolver(slot, &raw))
+                        next.raw_sources.emplace(slot, std::move(raw));
+                }
+                next.source_resolver = {};
+            }
+            next.cursor = first.cursor;
+            next.step = first.step;
+            if (replies.empty()) next.source_revision = first.source_revision;
+        }
+    };
+    std::unique_ptr<LiveSources> live_sources;
+
     struct KeySpaceStageSnapshot {
         std::map<std::string, UiKeySpaceSnapshot> key_spaces;
         nlohmann::json selections = nlohmann::json::object();
@@ -44,11 +130,20 @@ struct UiStagedScan {
     std::map<std::string, std::size_t> key_space_baseline_stage;
 
     bool active() const { return has_origin || (writes.is_object() && !writes.empty()); }
-    // The stages of a scan read one step. A stage that starts with data of another step starts the scan again.
+    // A placed cursor can receive its requested step after the first stage.
     bool reads(std::optional<std::int64_t> source_step) const { return !has_origin || origin_source_step == source_step; }
     bool has_writes() const { return writes.is_object() && !writes.empty(); }
 
+    // A new reply can advance the model step without changing the step of the displayed data.
+    caliper::SourceGate stage_gate(const std::vector<caliper::BoundSource>& sources,
+                                   std::optional<std::int64_t> cursor) const {
+        auto gate = caliper::source_gate(sources, cursor);
+        if (live_sources && live_sources->stored.step) gate.step = live_sources->stored.step;
+        return gate;
+    }
+
     void clear() {
+        live_sources.reset();
         writes = nlohmann::json::object();
         has_origin = false;
         origin_run.clear();
@@ -58,6 +153,34 @@ struct UiStagedScan {
         param_baselines.clear();
         key_space_stage_snapshots.clear();
         key_space_baseline_stage.clear();
+    }
+
+    void retain_live_sources(UiFrameInput& input, UiSceneProvider* provider,
+                             std::vector<caliper::BoundSource>& bindings) {
+        if (live_sources || origin_cursor_step || origin_source_step) return;
+        live_sources = std::make_unique<LiveSources>();
+        if (provider) live_sources->scene = provider->snapshot_sources(input.panel_id);
+        auto& first = live_sources->first;
+        first.cursor = std::move(input.cursor);
+        first.step = input.step;
+        first.source_revision = input.source_revision;
+        const auto replies = LiveSources::evaluation_slots(input, bindings);
+        for (auto& binding : bindings)
+            if (!replies.count(binding.slot)) first.bound_sources.push_back(std::move(binding));
+        const auto take = [&](auto& values) {
+            for (const auto& slot : replies) values.erase(slot);
+            return std::move(values);
+        };
+        first.slot_to_source = take(input.slot_to_source);
+        first.series = take(input.series);
+        first.tensors = take(input.tensors);
+        first.tables = take(input.tables);
+        first.resources = take(input.resources);
+        first.raw_sources = take(input.raw_sources);
+        first.source_resolver = std::move(input.source_resolver);
+        retain_raw_sources(first, first.bound_sources);
+        for (auto& [slot, raw] : first.raw_sources) raw.external_texture = nullptr;
+        live_sources->stored = caliper::source_gate(first.bound_sources);
     }
 
     void record_stage(const UiDispatchSnapshot& stage_before,
@@ -467,6 +590,11 @@ inline bool staged_scan_stale(const UiStagedScan& scan,
         }
     }
     return stale;
+}
+
+// A later live publication can still be incomplete when the next stage is ready to run.
+inline bool uses_stored_inputs(const UiStagedScan& scan, const UiDispatchSnapshot& now) {
+    return scan.live_sources && scan.reads(now.source_step) && !staged_scan_stale(scan, now);
 }
 
 inline bool scan_stage_stale(const UiDispatchSnapshot& before,

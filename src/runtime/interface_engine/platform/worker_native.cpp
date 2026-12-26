@@ -30,42 +30,14 @@ void retire(std::future<void> thread) {
     closing.push_back(std::move(thread));
 }
 
-std::optional<std::int64_t> cursor_step(const UiFrameInput& input) {
-    return input.cursor.live ? std::nullopt : std::optional(input.cursor.step);
-}
-
 // Resolve on the display, where the history, prepared bindings and their
 // callbacks are valid. Retain immutable leases and copy borrowed CPU data.
 void snapshot(UiFrameInput& input) {
-    if (input.source_resolver) {
-        auto resolve = [&](const std::string& slot) {
-            UiRawSource raw;
-            if (!input.raw_sources.count(slot) && input.source_resolver(slot, &raw))
-                input.raw_sources.emplace(slot, std::move(raw));
-        };
-        for (const auto& source : input.bound_sources) resolve(source.slot);
-        for (const auto& [slot, id] : input.slot_to_source) resolve(slot);
-        for (const auto& [slot, resource] : input.resources) resolve(slot);
-    }
-    input.source_resolver = {};
+    retain_raw_sources(input, input.bound_sources);
     input.source_read = {};
     input.plot_overlay_hook = {};
     input.scene_delegate_hook = {};
-    for (auto& [slot, raw] : input.raw_sources) {
-        // The native live path resolves images through the display service.
-        // Stock delegates with direct texture references stay synchronous.
-        raw.external_texture = nullptr;
-        if (raw.owner) continue;
-        if (raw.table_rows) {
-            auto rows = std::make_shared<nlohmann::json>(*raw.table_rows);
-            raw.table_rows = rows.get();
-            raw.owner = std::move(rows);
-        } else if (raw.data) {
-            auto bytes = std::make_shared<std::vector<std::uint8_t>>(raw.data, raw.data + raw.byte_len);
-            raw.data = bytes->data();
-            raw.owner = std::move(bytes);
-        }
-    }
+    for (auto& [slot, raw] : input.raw_sources) raw.external_texture = nullptr;
 }
 
 void record_output(UiPanelDrawOutput& out, UiFrameResult&& result) {
@@ -454,18 +426,20 @@ void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport
     job.output.retried_after_gc = retry_;
     if (input.width <= 0) input.width = max.x - min.x;
     if (input.height <= 0) input.height = max.y - min.y;
-    if (scan_.active() && (!scan_.reads(cursor_step(input)) || staged_scan_stale(scan_, make_dispatch_snapshot(input))))
+    if (scan_.active() && (!scan_.reads(ui_cursor_step(input)) || staged_scan_stale(scan_, make_dispatch_snapshot(input))))
         scan_.clear();
     job.display_states = input.states;
     for (const auto& [key, value] : scan_.writes.items()) input.states[key] = value;
-    auto gate = caliper::source_gate(input.bound_sources, cursor_step(input));
-    if (gate.step) input.step = gate.step;
+    if (scan_.live_sources) scan_.live_sources->select(input);
+    else if (auto gate = caliper::source_gate(input.bound_sources, ui_cursor_step(input)); gate.step)
+        input.step = gate.step;
     snapshot(input);
     job.input = std::move(input);
     job.has_scene = provider_ != nullptr;
     if (provider_) {
         provider_->begin_panel_frame();
-        if (retained) provider_->use_source_snapshot(shown_.scene);
+        if (scan_.live_sources) provider_->use_source_snapshot(scan_.live_sources->scene);
+        else if (retained) provider_->use_source_snapshot(shown_.scene);
         else provider_->use_source_snapshot(provider_->snapshot_sources(job.input.panel_id));
         const auto used = job.heap + provider_->key_mask_memory();
         provider_->set_source_texture_budget(limits_.max_memory_bytes - std::min<std::uint64_t>(used, limits_.max_memory_bytes));
@@ -560,7 +534,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
     // publication, and the driver would then press the same control again.
     if (placement && placement->intake && placement->intake(input, result))
         ControlPress::acknowledge(std::exchange(job.activation, {}));
-    result.source_gate = caliper::source_gate(input.bound_sources, cursor_step(input));
+    result.source_gate = scan_.stage_gate(input.bound_sources, ui_cursor_step(input));
     if (!result.missing_sources.empty()) {
         result.source_gate.total += result.missing_sources.size();
         result.source_gate.missing = result.missing_sources.front();
@@ -866,7 +840,8 @@ bool LiveWorker::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const U
         external = !panel.empty();
         bindings.insert(bindings.end(), panel.begin(), panel.end());
     }
-    const auto gate = caliper::source_gate(bindings, cursor_step(input));
+    const auto gate = uses_stored_inputs(scan_, make_dispatch_snapshot(input))
+        ? scan_.live_sources->stored : caliper::source_gate(bindings, ui_cursor_step(input));
     if (gate.unavailable) return false;
     const bool retained = !gate.complete();
     if (retained && !(shown_.sources && (!external || shown_.scene))) return false;
@@ -919,8 +894,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         external = !panel.empty();
         bindings.insert(bindings.end(), panel.begin(), panel.end());
     }
-    out.source_gate = caliper::source_gate(bindings, cursor_step(input));
-    const auto window_gate = out.source_gate;
+    const auto window_gate = caliper::source_gate(bindings, ui_cursor_step(input));
+    out.source_gate = uses_stored_inputs(scan_, make_dispatch_snapshot(input))
+        ? scan_.live_sources->stored : window_gate;
     const auto generation = worker_;
     const auto action_waits = [&] { return queued_action_ || input_.pending_action(); };
     if (placement && candidate_.sources &&
@@ -1061,7 +1037,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         const bool stale = !candidate_.pixels.belongs_to(&display) || out.source_gate.unavailable || input.run != source.run ||
             (placement && (stale_selection ||
                            // A draw of the shown pair keeps the cursor of its data.
-                           (source.source_revision != placement->current && cursor_step(input) != cursor_step(source)) ||
+                           (source.source_revision != placement->current && ui_cursor_step(input) != ui_cursor_step(source)) ||
                            source.width != max.x - min.x || source.height != max.y - min.y ||
                            (source.source_revision != input.source_revision &&
                             source.source_revision != placement->current)));
@@ -1092,6 +1068,8 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         } else {
             scan_.record_stage(stage_snapshot, scan.state_reads, scan.param_reads,
                                scan.key_space_reads, scan.state_writes);
+            scan_.retain_live_sources(scan.source, provider_, scan.source.bound_sources);
+            if (scan_.live_sources) out.source_gate = scan_.live_sources->stored;
             for (auto& command : scan.commands)
                 if (command.name == "run.eval") out.commands.push_back(std::move(command));
             out.commands_queued = out.commands.size();
@@ -1146,7 +1124,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
     const bool scan_mark = out.held_mark;
     if (!placement && !hidden && !stopped && !scan_mark && !out.running && !out.error_card && !out.empty_state &&
         shown_.sources)
-        mark_ui_other_step(out, input, window_gate, cursor_step(*shown_.sources), {min, max}, clip, look, anchor->DrawList);
+        mark_ui_other_step(out, input, window_gate, ui_cursor_step(*shown_.sources), {min, max}, clip, look, anchor->DrawList);
 
     // A draw that was refused or became stale in this frame leaves the piece
     // idle. Do not post a second draw before the caller applies the effects
