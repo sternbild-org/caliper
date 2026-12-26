@@ -1738,8 +1738,8 @@ def serve(port: int = 0, *, control: bool = True):
     Args:
         port (int): TCP port on 127.0.0.1. 0 lets the system choose a free port.
         control (bool): Whether a viewer with the right to control may pause the run, change
-            parameters and run actions ([Controls](run-control-calls.md#controls)). `False` shows them
-            read-only in every viewer.
+            parameters and run actions ([Controls](run-control-calls.md#controls)). `False` refuses
+            them from every viewer, also through a hub.
 
     Returns:
         NetServer: The running server. It works as a context manager that closes it.

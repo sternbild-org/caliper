@@ -88,7 +88,7 @@ Control permissions depend on the transport.
 | Route | Default Control Policy | How to Change |
 |---|---|---|
 | Local shared-memory session | No control channel (view-only) | Use `caliper.serve()` or `caliper.connect()` |
-| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client |
+| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client, also through a hub |
 | Notebook panel of `caliper.controls()` | Allowed. The kernel gives the control token to the panel, and the notebook file never holds it | Use `caliper.serve(control=False)` before the panel |
 | `caliper serve` hub | Denied (`forbidden`) for all viewers | Start hub with `caliper serve --allow-control`, and use the link `url` of the [hub file](stream-links.md#controls-and-selections). The printed link only watches |
 | Caliper App `--api` hub | Denied (`forbidden`) for all viewers | Start the app with `--api --allow-control` |
