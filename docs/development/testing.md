@@ -449,6 +449,8 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 `caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. It creates an offscreen core, loads the `hello_world` instrument, pumps frames, reads pixels back, shuts down, and checks the refusal gates.
 
+`caliper_instrument_process_tests` checks the service proxies of an instrument process on macOS and Linux. The proxies must give the same runs, Arrow data, artifacts, log lines and jobs as the direct service tables. A child that exits must release its pending query.
+
 `caliper_live_posix_tests` starts a separate producer and uses the shared-memory reader on macOS and Linux.
 It checks discovery, slot claims, view replacement, detach and cleanup after producer death.
 It also checks malformed layouts and Linux allocation failure. On Linux it checks that a held producer lock protects a session whose PID has no process, and that a fork child keeps no lock. On macOS the reader uses Metal without a window.

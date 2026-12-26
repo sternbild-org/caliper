@@ -846,13 +846,6 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
 target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
-# The proxy fixture exercises the child protocol with a real Arrow stream.
-if(TARGET caliper_process_services)
-    target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
-    target_link_libraries(caliper_embed_tests PRIVATE caliper_process_services arrow_static)
-    target_include_directories(caliper_embed_tests PRIVATE
-        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
-endif()
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -876,6 +869,21 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+# The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
+# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+if(TARGET caliper_process_services)
+    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp)
+    target_link_libraries(caliper_instrument_process_tests PRIVATE
+        caliper_builder_test_main caliper_process_services arrow_static caliper_test_run_marker)
+    target_include_directories(caliper_instrument_process_tests PRIVATE
+        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
+    set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK gpu ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+endif()
 
 # ---------------------------------------------------------------------------
 # caliper_live_tests — the live-streaming attach (src/runtime/live, sdk/c/include/caliper/
