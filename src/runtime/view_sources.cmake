@@ -83,7 +83,7 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_pick_writes.cpp
     ${_engine}/ui_vm.cpp
     ${_engine}/ui_widgets_library.cpp
-    ${_engine}/ui_vm_graphics.cpp)
+    ${_engine}/ui_canvas_library.cpp)
 if(EMSCRIPTEN)
     list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_web.cpp)
 else()

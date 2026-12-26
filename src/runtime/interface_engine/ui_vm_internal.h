@@ -143,7 +143,4 @@ void register_mark_surface_px(
     float py);
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs);
 
-// ui_vm_graphics.cpp registers the global `plot`, `canvas`, `scene` and `theme` tables.
-void register_plot_canvas_theme_modules(lua_State* L);
-
 }  // namespace caliper_ui

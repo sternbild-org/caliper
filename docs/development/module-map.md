@@ -185,6 +185,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_widgets_library` registers the `ui` table. Its callbacks send widgets to the backend and scan requests to the VM.
 
+`ui_canvas_library` registers the canvas functions. They draw paths, place marks and process gestures on the active surface.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

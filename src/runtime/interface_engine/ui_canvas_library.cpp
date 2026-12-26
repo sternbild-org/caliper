@@ -1,25 +1,19 @@
+#include "runtime/interface_engine/ui_canvas_library.h"
+
 #include "runtime/interface_engine/ui_canvas_path.h"
-#include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_draw_scope.h"
 #include "runtime/interface_engine/ui_luau_value.h"
-#include "runtime/interface_engine/ui_plot_library.h"
-#include "runtime/interface_engine/ui_scene_library.h"
-#include "runtime/interface_engine/ui_theme_library.h"
 #include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <initializer_list>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -103,8 +97,6 @@ void register_mark_local_px(
         : UiMarkKey::from_number(key->num_value);
     register_mark_local_px(self, std::optional<UiMarkKey>{mark_key}, key_space, lx, ly);
 }
-
-// ---- canvas module ---------------------------------------------------------
 
 constexpr float kCanvasMaxDimension = 16384.0f;
 
@@ -2796,7 +2788,7 @@ int l_canvas_mark(lua_State* state) {
 
 }  // namespace
 
-void register_plot_canvas_theme_modules(lua_State* L) {
+void register_canvas_library(lua_State* L) {
     static const luaL_Reg kCanvasFuncs[] = {
         {"begin", &l_canvas_begin},
         {"finish", &l_canvas_finish},
@@ -2846,11 +2838,7 @@ void register_plot_canvas_theme_modules(lua_State* L) {
         {"mark", &l_canvas_mark},
         {nullptr, nullptr},
     };
-
-    register_plot_library(L);
     register_table_funcs(L, "canvas", kCanvasFuncs);
-    register_scene_library(L);
-    register_theme_library(L);
 }
 
 }  // namespace caliper_ui

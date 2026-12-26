@@ -3433,7 +3433,7 @@ copies = [
 
 [limit.piece_ui_canvas_primitives_max]
 summary = "Maximum marks that one gesture scope retains in a frame, and maximum entries of a canvas region opts.marks array, in a UI piece."
-source = "Guards a real failure: retained marks live in native memory outside the Luau heap (src/runtime/interface_engine/ui_gestures.cpp, src/runtime/interface_engine/ui_vm_graphics.cpp). The value is carried over from an earlier calibration."
+source = "Guards a real failure: retained marks live in native memory outside the Luau heap (src/runtime/interface_engine/ui_gestures.cpp, src/runtime/interface_engine/ui_canvas_library.cpp). The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 200000

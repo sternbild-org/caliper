@@ -6,6 +6,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/platform/schedule.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
+#include "runtime/interface_engine/ui_canvas_library.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_cmd_library.h"
 #include "runtime/interface_engine/ui_cursor_library.h"
@@ -14,9 +15,12 @@
 #include "runtime/interface_engine/ui_params_library.h"
 #include "runtime/interface_engine/ui_pick_writes.h"
 #include "runtime/interface_engine/ui_picks_library.h"
+#include "runtime/interface_engine/ui_plot_library.h"
 #include "runtime/interface_engine/ui_raw_source.h"
+#include "runtime/interface_engine/ui_scene_library.h"
 #include "runtime/interface_engine/ui_sources_library.h"
 #include "runtime/interface_engine/ui_state_library.h"
+#include "runtime/interface_engine/ui_theme_library.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 #include "runtime/interface_engine/ui_widgets_library.h"
 
@@ -128,7 +132,10 @@ int setup_vm_protected(lua_State* state) {
     }
 
     register_ui_module(state);
-    register_plot_canvas_theme_modules(state);
+    register_plot_library(state);
+    register_canvas_library(state);
+    register_scene_library(state);
+    register_theme_library(state);
     register_anim_module(state);
     UiStateLibrary::register_library(state);
     register_params_library(state);
