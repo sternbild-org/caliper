@@ -14,6 +14,8 @@ Read commands use the `read` effect.
 [Tools](mcp-server.md#tools) says where to read the limits and the defaults.
 The feature commands read the registered dictionary, the summary of one feature and its ranked example windows.
 `trace.run` computes an attribution graph, `trace.status` reports its progress and the state of hosted inference, and `trace.read` reads the graph in pages.
+The command table gives `trace.run` default thresholds of 0.8 for nodes and 0.98 for edges.
+Set `node_threshold` and `edge_threshold` to change them.
 `trace.validate` measures the zero-ablation effects of top features against the graph.
 `patch.sweep` computes the recovery grid of two prompts and publishes it as `live:patch.grid`.
 
