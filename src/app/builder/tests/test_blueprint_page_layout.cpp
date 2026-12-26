@@ -60,6 +60,7 @@ namespace {
 struct HeadlessPageUi {
     ImGuiContext* prev = ImGui::GetCurrentContext();
     ImGuiContext* ctx = ImGui::CreateContext();
+    bool new_glyphs = false;   // the last frame drew a text for the first time, and the glyph atlas grew
 
     HeadlessPageUi() {
         ImGui::SetCurrentContext(ctx);
@@ -98,8 +99,10 @@ struct HeadlessPageUi {
         ImGui::NewFrame();
         draw();
         ImGui::Render();
+        new_glyphs = false;
         for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
             if (tex->Status == ImTextureStatus_WantCreate || tex->Status == ImTextureStatus_WantUpdates) {
+                new_glyphs = true;
                 tex->SetTexID(static_cast<ImTextureID>(static_cast<intptr_t>(1)));
                 tex->SetStatus(ImTextureStatus_OK);
             } else if (tex->Status == ImTextureStatus_WantDestroy) {
@@ -438,9 +441,8 @@ TEST_CASE("run status: a panel without data and panel.data give the text of the 
     // The words in the panel without their spaces.
     const auto draw = [&] {
         LoadingRun run(session.run_control(), attachment, false, false);
-        // The first draw of a text can grow the glyph atlas.
-        for (int i = 0; i < 2; ++i)
-            ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        do ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        while (ui.new_glyphs);
         float bounds[4];
         REQUIRE(fixture.page.item_rect("panel:loss", bounds));
         const ImRect area(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
@@ -521,14 +523,14 @@ TEST_CASE("run status: a source that no run can give keeps its own text in a pan
             CAPTURE(attached);
             run.st.state = state;
             LoadingRun scope(attached ? &run : nullptr, state);
-            for (int i = 0; i < 2; ++i)
-                ui.frame([&] {
-                    ImGui::SetNextWindowPos(area.Min);
-                    ImGui::SetNextWindowSize(area.GetSize());
-                    ImGui::Begin("panel", nullptr, ImGuiWindowFlags_NoDecoration);
-                    caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
-                    ImGui::End();
-                });
+            do ui.frame([&] {
+                ImGui::SetNextWindowPos(area.Min);
+                ImGui::SetNextWindowSize(area.GetSize());
+                ImGui::Begin("panel", nullptr, ImGuiWindowFlags_NoDecoration);
+                caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
+                ImGui::End();
+            });
+            while (ui.new_glyphs);
             CHECK(drawn_words(area) == "SourceUnavailableNodataforthesourceloss.");
         }
 }
