@@ -1,7 +1,8 @@
+// The test thread owns the scene and its Metal backend. A missing device
+// reports a GPU skip. Doctest reports resource differences.
 #include <doctest/doctest.h>
-#include "../../support/gpu_skip.h"
+#include "support/gpu_skip.h"
 
-#ifdef CALIPER_HAVE_METAL
 #import <Metal/Metal.h>
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
@@ -125,4 +126,3 @@ TEST_CASE("gfx/Metal scene piece resources: every part matches the recording con
         }
     }
 }
-#endif
