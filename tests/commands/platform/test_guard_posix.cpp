@@ -98,6 +98,30 @@ TEST_CASE("guard: a fault outside any guarded region still terminates") {
     CHECK(expected_termination_signal(status));
 }
 
+TEST_CASE("test program: a signal after an ended subcase ends with the report of its case") {
+    SUBCASE("ended") {}
+    std::FILE* report = std::tmpfile();
+    REQUIRE(report);
+    const pid_t pid = fork();
+    REQUIRE(pid >= 0);
+    if (pid == 0) {
+        // The child keeps the signal handlers of doctest, and this case is still the current one.
+        dup2(fileno(report), STDOUT_FILENO);
+        std::raise(SIGTERM);
+        _exit(0);                                      // not reached
+    }
+    int status = 0;
+    REQUIRE(waitpid(pid, &status, 0) == pid);
+    std::rewind(report);
+    std::string text;
+    for (int c; (c = std::fgetc(report)) != EOF;) text += char(c);
+    std::fclose(report);
+    REQUIRE(WIFSIGNALED(status));
+    CHECK(WTERMSIG(status) == SIGTERM);
+    CHECK(text.find("TEST CASE:  test program: a signal after an ended subcase") != std::string::npos);
+    CHECK(text.find("SIGTERM") != std::string::npos);
+}
+
 TEST_CASE("guard: a host-internal job that faults still takes the process down") {
     if (skip_deliberate_fault()) return;
     // JobSystem::submit() is the host's own path and stays unguarded on
