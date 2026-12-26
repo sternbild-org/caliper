@@ -304,15 +304,24 @@ set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_S
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
-# The Linux stack test redirects the output of the process-wide signal handler.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/platform/test_thread_stacks_linux.cpp)
+# The Linux stack test redirects the output of the process-wide signal handler. The Mac test
+# samples a child, and the child program belongs to the builder tests.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (APPLE AND CALIPER_WITH_BUILDER))
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp)
+    if(APPLE)
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_mac.cpp)
+        add_dependencies(caliper_thread_stacks_tests caliper_acp_test_child)
+        target_compile_definitions(caliper_thread_stacks_tests PRIVATE
+            CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+    else()
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_linux.cpp)
+    endif()
     target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(caliper_thread_stacks_tests PRIVATE caliper_test_support caliper_test_run_marker)
     set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
     set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
-    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+    caliper_headless_test(caliper_thread_stacks_tests KEEP_MAC TESTS caliper_thread_stacks)
 endif()
 
 if(APPLE)
