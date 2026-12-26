@@ -259,6 +259,7 @@ struct EntityDraw {
     int64_t rows = 0, cols = 0;               // surface: the grid
     std::vector<double> data[3];              // each item's x, y and z in data units
     std::vector<double> row_coord, col_coord; // surface: the x of each row, the y of each column
+    caliper_builder::TensorData row_ids;      // input rows of a path, shared with its resolved positions
     std::vector<int64_t> steps;               // the step of each row (surface) or item (lines), after a window
     bool column_from_y = false, row_from_x = false;   // surface: the input's indices from the y and x slots
     int colormap = 0;
