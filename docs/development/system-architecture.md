@@ -78,6 +78,7 @@ The module that owns a concept sits below its users. A mutual include makes each
 | Layer | User | Owner | Reason |
 |---|---|---|---|
 | `protocol` | `net` | `base` | The hub uses the memory budget to limit the data it keeps. |
+| `protocol` | `platform` | `base` | The OS files implement the path and process functions that app paths and load records require. |
 | `runtime` | `blueprint_runtime` | `loading` | A blueprint draw uses the progress and covers of the page. |
 | `runtime` | `instrument_process` | `instrument_host` | The loader owns the session and its lifetime. |
 | `runtime` | `live` | `interface_engine` | The scene provides the viewport for a piece. |
