@@ -16,7 +16,7 @@ flowchart LR
 
 ## Browser Asset Verification
 
-A wheel installation of Caliper Py ships the compiled TypeScript bundles and the WebAssembly views under `sdk/python/caliper/_web/`. A source checkout stores the TypeScript bundles (`caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html`) in Git. The WebAssembly views (`caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`) are optional build outputs.
+A wheel of Caliper Py installs the compiled TypeScript bundles under `caliper/_web/`. It also ships the WebAssembly views when those files exist before the build. A source checkout stores the TypeScript bundles (`caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html`) in Git. The WebAssembly views (`caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`) are optional build outputs.
 
 1. Run this command to verify the required browser assets in your environment:
 

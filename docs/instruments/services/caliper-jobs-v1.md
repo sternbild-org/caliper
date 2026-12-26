@@ -16,7 +16,7 @@ Service id `caliper.jobs.v1` provides background compute with progress and cance
 
 ## Semantics
 
-**Threading.** Job functions do not run on the frame thread. You call `submit(label, fn, user)` from `on_frame` or from any other place, and Caliper App runs `fn` on a **host worker thread**. Your frame stays fluid while the work runs. Job functions are **trusted code**. The app runs each one under its crash guard, the same best-effort containment it uses for `frame()` (see [Trust Model](../trust-model.md)). The guard is not a sandbox, and other hosts, such as the fixture host or a Caliper C++ view part host, can run jobs with no guard at all. Keep job code disciplined.
+**Threading.** Job functions do not run on the frame thread. You call `submit(label, fn, user)` from `on_frame` or from any other place, and Caliper App runs `fn` on a **host worker thread**. Your frame stays fluid while the work runs. Job functions are **trusted code**. The app runs each one under its crash guard, the same best-effort containment it uses for `frame()` (see [Trust Model](../trust-model.md)). The guard is not a sandbox, and a custom host or the fixture host with a test table can run jobs without a guard. Keep job code disciplined.
 
 **A job that faults or throws fails.** Under Caliper App, a signal (`SIGSEGV`, `SIGBUS`, `SIGFPE`, or `SIGILL`, which includes a stack overflow) ends only that job. A C++ exception that escapes `fn` also ends only that job. Then `is_running` returns `false` and `progress_of` keeps the last reported value. The jobs tray marks the job `FAILED` with the reason and keeps it there, across Home, until you clear finished jobs. Activity logs a `job failed` row, and the app prints one line on stderr:
 
@@ -31,7 +31,7 @@ Service id `caliper.jobs.v1` provides background compute with progress and cance
 
 | Job submitted from | On a fault or exception |
 |---|---|
-| an instrument entry point (`create`, `initialize`, `frame`, `cleanup`, `destroy`), or another job submitted from one | The job fails, and the app quarantines the instrument before its next `frame()` call or teardown. Its status reads `crashed in background job "{label}": {fault}` (see [Refusal Messages](../../reference/refusal-messages.md#quarantined-messages)). A job that threw leaves the instrument restartable with **Restart**. A job that took a signal needs an app restart. |
+| an instrument entry point (`create`, `initialize`, `frame`, `cleanup`, `destroy`), or another job submitted from one | The job fails, and the app quarantines the instrument before its next `frame()` call or teardown. Its status reads `crashed in background job "{label}": {fault}` (see [Refusal Messages](../../reference/refusal-messages.md#quarantined-messages)). With an instrument process, **Restart** starts a new process after a throw or a signal when process cleanup finishes. In an in-process host, a throw allows **Restart**, but a signal needs a host restart. |
 | a thread the instrument started itself | The job fails. The instrument keeps running. |
 | a Caliper C++ view part caller, through `caliper_core_get_service` | The job fails. No instrument is quarantined. |
 
@@ -46,7 +46,7 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **Shutdown.** Home, a workspace change and quit request cancellation. The frame loop keeps the job in the tray until the callback returns. A callback that ignores cancellation can prevent the page or the app from closing.
 
-**Failed launch.** If `initialize` returns false, Caliper App refuses new jobs for that instance and requests cancellation of its jobs. It waits for all its workers to return before it calls `destroy`. It skips `on_cleanup` because initialization failed. If `initialize` throws an exception, the same rules apply. In that case Caliper App keeps the instance until a restart, a refresh of the instrument list or quit. A restart fails while a job of that instance still runs.
+**Failed launch.** If `initialize` returns false, Caliper App refuses new jobs for that instance and requests cancellation of its jobs. It waits for all its workers to return before it calls `destroy`. It skips `on_cleanup` because initialization failed. When Caliper App runs instruments in process, the same rules apply if `initialize` throws, and it keeps the instance until restart, refresh, or quit. In that case, a restart fails while a job of that instance still runs. In an instrument process, when `initialize` throws an exception, the instrument host reports the fault and exits immediately without `destroy`.
 
 **Finished workers.** The app joins the thread of a finished job on the next `submit` or the next frame. Thus a long session of short jobs does not accumulate threads. The job stays in the full list of the jobs tray (`+N more`) until you clear it. The strip of the tray counts the job as finished while the strip is open.
 

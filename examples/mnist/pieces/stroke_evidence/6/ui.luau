@@ -106,13 +106,33 @@ local function fitting(long: string, short: string, w: number): string
     return if long_w + theme.space_2 * 2 <= w then long else short
 end
 
+-- The note wraps at word breaks to the width w, and its lines stand around the middle of a canvas of the height h.
+local function draw_note(note: string, x: number, w: number, h: number, opts: CanvasTextOpts): ()
+    local lines: { string } = {}
+    local line = ""
+    for word in string.gmatch(note, "%S+") do
+        local trial = if line == "" then word else line .. " " .. word
+        if line ~= "" and canvas.text_size(trial, opts) > w then
+            table.insert(lines, line)
+            line = word
+        else
+            line = trial
+        end
+    end
+    table.insert(lines, line)
+    local line_h = math.min(theme.row_height, h / #lines)
+    for i, text in lines do
+        canvas.text(x, h * 0.5 + (i - (#lines + 1) * 0.5) * line_h, text, theme.secondary, opts)
+    end
+end
+
 local function draw_header(w: number, record: Shown?, target: number, pinned: boolean, updating: boolean, note: string): ()
     local h, narrow = header_height(w)
     canvas.begin("header", w, h)
     canvas.rect_filled(0, 0, w, h, theme.plate)
     canvas.rect(0, 0, w, h, theme.rule, 1.0)
     if not record then
-        canvas.text(theme.space_2, h * 0.5, note, theme.secondary, { size = theme.ui_size, align_y = 0.5 })
+        draw_note(note, theme.space_2, w - theme.space_2 * 2, h, { size = theme.ui_size, align_y = 0.5 })
         canvas.finish()
         return
     end
@@ -270,24 +290,7 @@ local function draw_map(size: number, record: Shown?, target: number, note: stri
         end
     else
         hover_col, hover_row = -1, -1
-        -- The note wraps at word breaks to the width of the square.
-        local lines: { string } = {}
-        local line = ""
-        for word in string.gmatch(note, "%S+") do
-            local trial = if line == "" then word else line .. " " .. word
-            if line ~= "" and canvas.text_size(trial, { size = theme.small_size }) > size - theme.space_3 then
-                table.insert(lines, line)
-                line = word
-            else
-                line = trial
-            end
-        end
-        table.insert(lines, line)
-        local line_h = theme.row_height
-        local top = size * 0.5 - (#lines * line_h) * 0.5 + line_h * 0.5
-        for i, text in lines do
-            canvas.text(size * 0.5, top + (i - 1) * line_h, text, theme.secondary, { size = theme.small_size, align_x = 0.5, align_y = 0.5 })
-        end
+        draw_note(note, size * 0.5, size - theme.space_3, size, { size = theme.small_size, align_x = 0.5, align_y = 0.5 })
         canvas.rect(0, 0, size, size, theme.rule, 1.0)
         canvas.finish()
     end
@@ -328,7 +331,7 @@ return {
         local pending = pen and pen.updating
         local note = if missing then NO_RESULT
             elseif frozen then "Read-only view: model evaluation is unavailable."
-            elseif pending or result_id then "Waiting for evidence" else "Draw a digit"
+            elseif pending or result_id then "Waiting for evidence" else "Draw a digit in Digit Canvas"
         local pinned = target_state >= 0
         local target = if pinned then target_state elseif record then record.pred else -1
         local updating = record ~= nil and pending == true

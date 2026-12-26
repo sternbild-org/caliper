@@ -200,7 +200,7 @@ caliper --workspace examples/mnist
 
 Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@9`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
 
-Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@5`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
+Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@6`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
 One model request supplies the prediction, activations, and evidence for the same step. During training, the evidence follows the run. When the run has a newer step than the visible result, Caliper App evaluates the same ink again. Each result permits the next request, thus the model sets the rate. After the run finishes, the result shows the final step. Each evaluation takes time from the training loop, and a run with ink on the pad takes longer than a run with an empty pad.
 
@@ -325,7 +325,7 @@ During the agent intervention, watch the confusion matrix diagonal and off-diago
 | `conv1#3` toggle | `caliper.watch` intervention | Zeros filter `3` during forward passes. Shifts per-digit accuracy and recovers after clearance. |
 | `class_projection` | `mnist_class_axes@9` (`ui`) | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
 | `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
-| Stroke Evidence | `digit_draw_pad@9`, `conv_layer_maps@5`, `pool_and_channel_detail@6`, `dense_layer_response@6`, `stroke_evidence@5` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
+| Stroke Evidence | `digit_draw_pad@9`, `conv_layer_maps@5`, `pool_and_channel_detail@6`, `dense_layer_response@6`, `stroke_evidence@6` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
 | Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@4`, `morph_boundary_stage@7` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
 
 ## Model and Training Views

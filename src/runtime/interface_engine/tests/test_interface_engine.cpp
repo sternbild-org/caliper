@@ -7011,7 +7011,7 @@ caliper_ui::UiTensorData scores_reply_for(
 
 TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on a held cursor") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/5/ui.luau";
+        / "examples/mnist/pieces/stroke_evidence/6/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct EvidenceBackend final : RecordingBackend {
@@ -7125,7 +7125,7 @@ TEST_CASE("ui_piece: Stroke Evidence shows retained scores and pins a target on 
 
 TEST_CASE("ui_piece: the head of Stroke Evidence shows the probability and the step at each panel width") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/stroke_evidence/5/ui.luau";
+        / "examples/mnist/pieces/stroke_evidence/6/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct HeadBackend final : RecordingBackend {
@@ -7176,6 +7176,50 @@ TEST_CASE("ui_piece: the head of Stroke Evidence shows the probability and the s
                                  short_texts ? "Target 7" : "Target 7 pinned"})
             CHECK_MESSAGE(std::any_of(backend.texts.begin(), backend.texts.end(),
                                       [&](const auto& shown) { return shown.text == text; }), text);
+    }
+}
+
+TEST_CASE("ui_piece: an empty Stroke Evidence panel names the place to draw") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/stroke_evidence/6/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct EmptyBackend final : RecordingBackend {
+        std::map<std::string, std::string> texts;
+        std::string surface;
+        float width = 0, canvas_w = 0, canvas_h = 0;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            surface = id, canvas_w = w, canvas_h = h;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            const auto [w, h] = canvas_text_size(text, opts);
+            const float left = x - w * opts.align_x, top = y - h * opts.align_y;
+            CHECK_MESSAGE((left >= 0 && top >= 0 && left + w <= canvas_w && top + h <= canvas_h), surface << ": " << text);
+            auto& all = texts[surface];
+            all += (all.empty() ? "" : " ") + std::string(text);
+            return true;
+        }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.cursor.live = true;
+    // The head and the square wrap the text in a narrow panel, thus it stays complete.
+    for (const float width : {160.0f, 480.0f}) {
+        for (const bool evaluates : {true, false}) {
+            CAPTURE(width);
+            CAPTURE(evaluates);
+            backend.width = width;
+            backend.texts.clear();
+            input.can_evaluate = evaluates;
+            ++input.frame;
+            const auto out = vm.frame(input, backend);
+            REQUIRE_MESSAGE(out.ok(), out.error.message);
+            const std::string text = evaluates ? "Draw a digit in Digit Canvas" : "Read-only view: model evaluation is unavailable.";
+            CHECK(backend.texts["header"] == text);
+            CHECK(backend.texts["evidence"] == text);
+        }
     }
 }
 
@@ -8226,7 +8270,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // Stroke Evidence.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/5/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "stroke_evidence/6/ui.luau")), vm.diagnostic().message);
         struct EvBackend final : RecordingBackend {
             std::vector<std::string> labels;
             void canvas_text(float, float, std::string_view t, std::uint32_t, bool) override { labels.emplace_back(t); }

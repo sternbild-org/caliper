@@ -34,14 +34,9 @@ A per-kernel `select()` slice of an `(8,1,3,3)` weight has this problem. In the 
 
 ### Windows CUDA Tensors
 
-A CUDA tensor maps to `CALIPER_DEV_CUDA`, with `data` set to the device pointer. The Vulkan renderer can use a CUDA kernel to write the image or transfer the data to a shared buffer (see [Zero-copy](../python/zero-copy-tensors.md)). The adapter compiles the CUDA branch under this guard:
+A CUDA tensor maps to `CALIPER_DEV_CUDA`, with `data` set to the device pointer. The Vulkan renderer can use a CUDA kernel to write the image or transfer the data to a shared buffer (see [Zero-copy](../python/zero-copy-tensors.md)).
 
-```cpp
-#if !defined(__APPLE__) && __has_include(<c10/cuda/CUDAStream.h>) && \
-    __has_include(<cuda_runtime_api.h>)
-```
-
-The check of the c10 header alone is not enough, because the mac libtorch and the Windows CPU libtorch ship the c10/cuda headers without the CUDA toolkit headers.
+The adapter includes `caliper/adapters/detail/queue.hpp` for producer-stream lookup. At configure time, `sdk/instrument/adapters.cmake` copies `queue_cuda.hpp` on non-macOS builds with CUDA LibTorch, `queue_mac.hpp` on macOS, and `queue_cpu.hpp` otherwise to that header.
 
 ### `synced_to_tensor` Cost
 
@@ -82,7 +77,7 @@ Every call takes one mutex, so any thread may use a registry. `ExportablePool` o
 
 The class has the same public surface on every platform, and three implementations behind it:
 
-- **CUDA** (not macOS, with the c10 and CUDA runtime headers present). The pool uses a `CUDAPluggableAllocator` with `at::cuda::MemPool` from PyTorch 2.11. With an earlier version it uses `c10::cuda::MemPool`. It creates each block with a shareable handle type and registers the block in the `AllocRegistry`. It needs no CUDA toolkit link, and torch owns the CUDA context.
+- **CUDA** (non-macOS builds where CMake selects CUDA LibTorch in `sdk/instrument/adapters.cmake`). The pool uses a `CUDAPluggableAllocator` with `at::cuda::MemPool` from PyTorch 2.11. With an earlier version it uses `c10::cuda::MemPool`. It creates each block with a shareable handle type and registers the block in the `AllocRegistry`. It needs no CUDA toolkit link, and torch owns the CUDA context.
 - **MPS** (macOS). Unified memory means that the storage of every MPS tensor already is an `id<MTLBuffer>`, so `use()` does nothing and `to_bridge` imports the storage buffer of the tensor. A tensor passed to `to_bridge` must stay alive until the pool is destroyed or the import is released. Otherwise the MPS caching allocator can hand the same buffer to an unrelated tensor while Caliper App still renders from it. The `storage_offset` of a tensor travels in the returned `offset`.
 - **Neither.** Instrument code still compiles, but `ok()` is `false`, `use()` does nothing and `to_bridge` declines.
 
@@ -91,7 +86,7 @@ The members an instrument uses:
 | Member | Meaning |
 |---|---|
 | `ExportablePool(device_index)` | Create the pool. `ok()` reports whether it is backed. |
-| `use()` | Returns a `Scope`. Tensors allocated while the `Scope` is alive land in the pool. The `Scope` cannot be copied or moved, so the begin and end calls balance exactly once. |
+| `use()` | Returns a `Scope`. Tensors allocated while the `Scope` is alive land in the pool. On CUDA, `Scope` deletes copy and move operations, thus the begin and end calls balance once. |
 | `to_bridge(bridge, tensor)` | Find the tensor's block, import it into the bridge once (cached by base address, and a refused import is cached too), and return a `BridgeRef` of `{alloc, offset}`. Returns nothing when the tensor is not in the pool or the app declines. |
 | `registry()` | The pool's `AllocRegistry`. |
 

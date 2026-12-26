@@ -22,7 +22,7 @@ The `caliper-embed` package installs all service headers under `include/caliper-
 | `caliper.device.v1` | `services/device_v1.h` (`CaliperDeviceV1`) | Any thread | Query the negotiated compute device kind, ordinal, name, and free-memory hint. |
 | `caliper.log.v1` | `services/log_v1.h` (`CaliperLogV1`) | Any thread | Emit reentrant log lines (routed to `CaliperCoreDesc.log_fn` with `[instrument] ` prefix). |
 | `caliper.feed.v1` | `services/feed_v1.h` (`CaliperFeedV1`) | Any thread | Read platform hardware telemetry channels sampled at 10 Hz on macOS and Windows. |
-| `caliper.tensor_bridge.v1`, `v1_1`, `v1_2` | `services/tensor_bridge_v1*.h` | Frame thread only | Upload tensors to GPU textures or import `MTLBuffer` and Vulkan allocations. |
+| `caliper.tensor_bridge.v1`, `v1_1`, `v1_2` | `services/tensor_bridge_v1*.h` | Frame thread only | Upload tensors to GPU textures or import `MTLBuffer` and CUDA allocations. |
 | `caliper.ui.v1`, `v1_1` | `services/ui_v1*.h` | Frame thread only | Expose ImGui and ImPlot contexts for instruments. |
 
 Do not call SQL or DuckDB store methods on the frame thread, because store I/O can stall UI frames. Call `metrics`, `data`, and `artifacts` services from worker or background UI threads. See the [Service Catalog](../instruments/services/service-catalog.md) for every function signature.

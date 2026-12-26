@@ -1,4 +1,4 @@
-"""The context check's estimate of a request's prompt tokens (loop.estimate_prompt_tokens), against real counts.
+"""The context check's estimate of a request's prompt tokens (estimate_prompt_tokens), against real counts.
 
 The figures below were recorded from real requests of `qwen3.8:27b` on Ollama 0.40.16 through the Ollama preset: a
 loopback proxy in front of Ollama noted, for each `/api/chat` request, the characters of the instructions, of the
@@ -17,7 +17,7 @@ from pydantic_ai import BinaryContent
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.tools import ToolDefinition
 
-from caliper.agent.loop import RequestSize, estimate_prompt_tokens, request_size
+from caliper.agent._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 
 MARGIN = 1.30
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(64)

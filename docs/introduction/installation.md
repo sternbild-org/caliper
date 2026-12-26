@@ -160,7 +160,7 @@ Each external demo installs in `<runtime>/demos/<id>/`. The installer creates th
 
 - `repo/`: The demo repository at the commit that Caliper pins.
 - `venv/`: An isolated virtual environment that `uv` builds with Caliper Py and the demo dependencies.
-- `models/`: Model weights and caches, because Caliper points `HF_HOME` and `TORCH_HOME` to this directory.
+- `models/`: Model weights and caches, because Caliper points `HF_HOME` to `models/hf` and `TORCH_HOME` to `models/torch`.
 
 `caliper demo remove <id>` deletes the installed demo folder. The app stores its workspace under `<app_data>/demos/<id>/workspace/` ([App-Data Folder](../reference/folders-and-environment.md#app-data-folder)). Removal deletes that workspace too if the runtime folder is the app-data folder. See [`caliper demo`](../reference/cli.md#caliper-demo) for the complete command reference.
 
@@ -191,7 +191,7 @@ Use these steps to build the native executable and wheel separately.
 
 ### Requirements
 
-Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.25 or later, Ninja, Python 3.12 or later, and Rust (`cargo` and `rustc`). Rust compiles the runtime WGSL compiler inside Caliper App and Caliper Py, because GPU programs compile while the app and script run.
+Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, Python 3.12 or later, and Rust (`cargo` and `rustc`). Rust compiles the runtime WGSL compiler inside Caliper App and Caliper Py, because GPU programs compile while the app and script run.
 
 macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically.
 
@@ -199,7 +199,7 @@ macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line T
 |---|---|---|
 | macOS | macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, Metal compiler | Native Metal backend and PyTorch MPS |
 | Windows | Visual Studio 2022 (MSVC v143), Vulkan driver, optional CUDA Toolkit | Native Vulkan backend and optional CUDA interop |
-| Build tools | Git, CMake 3.25 or later, Ninja | Submodules, CMake presets, and native builds |
+| Build tools | Git, CMake 3.20 or later, Ninja | Submodules, CMake presets, and native builds |
 | Python | Python 3.12 or later, `pip` or `uv` | Caliper Py and example scripts |
 | Rust | `cargo` and `rustc` | Runtime WGSL compiler in Caliper App and Caliper Py |
 
@@ -296,4 +296,4 @@ For the complete generated catalog of shipped deliverables and pinned dependency
 
 ## Windows Support
 
-The packaged installer targets Apple Silicon macOS only. Windows users build from source. The Windows CLI refuses `caliper setup` and `caliper demo`. The [Plan](../roadmap/plan.md#outside-the-plan) gives the state of Windows work.
+The packaged installers target Apple Silicon macOS and Linux aarch64. Windows users build from source. The Windows CLI refuses `caliper setup` and `caliper demo`. The [Plan](../roadmap/plan.md#outside-the-plan) gives the state of Windows work.

@@ -38,11 +38,11 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Command worker | `CommandJobs` | A stop flag under the job list mutex after the last job end, then a join of the idle thread | None |
 | Headless drain thread | `CommandQueue` | The closing state, then a join in the destructor | None |
 | Session state writer | `SessionStateWriter` (`src/core/session/session_state.cpp`) | A closed flag, one last write, then a join | None |
-| Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, the answer `shut_down` for each write that waits, then a join | None |
+| Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, a join, then the answer `command.shutdown` for each write that waits | None |
 | Hub thread and capture encoder | `Server` (`src/app/api/api_server.cpp`) | A stop flag, the answer 503 for each call that waits, then two joins | At quit, the hub writes each final HTTP reply until the socket would block. An abort can discard the rest. |
 | Event wait thread of Caliper API | `EventRing` | The reader returns after an event, cancellation or session close. The ring joins the reader after queue shutdown. | None. |
-| Stand-in server acceptor | `CommandServer` (`src/core/session/command_server.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
-| Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A read that returns no bytes ends a follow. |
+| Stand-in server acceptor | `CommandServer` (`src/core/session/platform/command_server_posix.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
+| Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A follow ends when the socket becomes readable. |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | A stop flag, then a join | The loop wakes each 20 ms. |
 | Metrics summary thread | `MetricsCatalog` | A stop flag, then a join in the destructor | None |
 | Network source thread | `NetSourceImpl` (`src/runtime/live/live_net_source.mm`) | A stop flag and a wake of the socket, then a join in the destructor | The loop polls in slices of 50 ms. |
@@ -101,7 +101,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
-| Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
+| Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE `normal` with 1000, or `cancelled` or `error` with 1001, sets the ended state. BYE `shutdown` or `replaced` does not. | Close codes 4000, 4001, and 4002 set the ended state without BYE. Each other close starts a new connection. |
 
 Each sender reports the end of the last connection in `stats()["last_close"]`, with the same fields. The C++ package gives the same facts in `ConnectionEnd`.
 
@@ -143,7 +143,7 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
-| Shot mode | Caliper API, session, host jobs, instruments, blueprint page, services, renderer | The same joins as the quit |
+| Shot mode | Caliper API, session, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
 
 At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 

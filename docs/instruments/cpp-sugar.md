@@ -80,7 +80,7 @@ The macro calls `connect` inside `initialize`, so most instruments never call it
 
 ## Fixture-Host TDD Recipe
 
-`caliper::testing::FixtureHost` (header `<caliper/fixture_host.h>`, target `caliper::sdk_testing`) is a headless fake `CaliperHost` for tests. It vends only `caliper.log.v1`, and `get_service` returns `NULL` for all other services, so `ui::connect` does nothing. It records each logged line, and `log_lines()` and `log_contains()` expose them.
+`caliper::testing::FixtureHost` (header `<caliper/fixture_host.h>`, target `caliper::sdk_testing`) is a headless fake `CaliperHost` for tests. By default, it vends `caliper.log.v1` and a `caliper.ui.v1_1` table with null contexts for dock hints, and `provide()` injects extra service tables. Because `get_service` returns `NULL` for `caliper.ui.v1` and other unprovided services, `ui::connect` does nothing. It records each logged line for `log_lines()` and `log_contains()`, and each dock hint for `dock_hints()` and `dock_role()`.
 
 Instrument ABI has no user-data pointer, so the thunks use one static active pointer. Only one `FixtureHost` may be live in a process. Build one for each `TEST_CASE`, because the destructor clears the slot.
 
