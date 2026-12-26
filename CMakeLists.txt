@@ -1145,9 +1145,9 @@ if(CALIPER_WITH_BUILDER)
     # The graphics integration tests need both the draw host and the app fixtures.
     if(BUILD_TESTS)
         # The graphics suite draws the two worked examples of pieces on Metal
-        # (tests/interface/gfx/gfx_pieces.cpp) in caliper_gfx_tests, which tests/ defines.
+        # (tests/interface/gfx/platform/gfx_pieces_mac.cpp) in caliper_gfx_tests, which tests/ defines.
         if(APPLE AND TARGET caliper_gfx_tests)
-            target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/interface/gfx/gfx_pieces.cpp)
+            target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/interface/gfx/platform/gfx_pieces_mac.cpp)
             target_link_libraries(caliper_gfx_tests PRIVATE caliper_draw_host)
         endif()
     endif()

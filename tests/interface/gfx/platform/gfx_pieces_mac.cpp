@@ -6,12 +6,11 @@
 // a program over its time warns with the pass named while the other program of the view goes on, and
 // a late frame keeps its target until the next draw. CALIPER_GFX_CAPTURE_DIR selects the capture directory.
 #include <doctest/doctest.h>
-#include "../../support/gpu_skip.h"
+#include "support/gpu_skip.h"
 
-#ifdef CALIPER_HAVE_METAL
 
 #include "runtime/draw/draw_host.h"
-#include "../../support/gfx/example_draw.h"
+#include "support/gfx/example_draw.h"
 #include "gpu/colormaps/colormap_tables.h"
 #include "compute/gfx/metal_backend.h"
 #include "compute/gfx/recording_backend.h"
@@ -859,5 +858,3 @@ TEST_CASE("gfx/Recording pieces: a late shape's piece draws once its frame is do
     CHECK(after.clear_rgba == rig.clear);
     CHECK(rt->status().frames == frames + 1);
 }
-
-#endif  // CALIPER_HAVE_METAL
