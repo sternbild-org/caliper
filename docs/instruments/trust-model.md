@@ -79,7 +79,7 @@ The worker threads get the same protection as the frame thread. The instrument h
 
 A failed job also quarantines the instrument that submitted it, when the loader can identify the submitter. The loader tracks the submitter by thread. Around each call into an instrument, it marks that instrument as the owner of any job submitted during the call. A job passes its owner on to the jobs that it submits. When an owned job faults, the loader quarantines the instrument before it calls the instrument again. A job that a thread of the instrument itself submits has no owner. That job fails, and the instrument keeps running.
 
-On macOS, the instrument host exits after it reports an owned job fault. The app offers Restart for the new process. An in-process host permits restart after a C++ exception, but not after a signal. Activity logs a `job failed` row before the `quarantined` row of the instrument.
+On macOS, the instrument host exits after it reports an owned job fault. The app offers Restart for the new process. An in-process host permits restart after a C++ exception, but not after a signal. The Event Log records a `job failed` row before the `QUARANTINED` row of the instrument.
 
 The limits of best-effort containment apply with more force on an in-process worker. A lock that a job held when it took a signal stays held. A bad pointer passed to a host service can leave that service locked too. The macOS process boundary prevents such a fault from corrupting the app, and the app owns its store locks.
 

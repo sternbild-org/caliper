@@ -81,7 +81,7 @@ When `min` or `max` stays unset, Caliper computes finite bounds from the tensor 
 
 ## Metal Buffers and Grouped Offers
 
-Wrap a Metal buffer without a host copy through `TensorView::from_metal()`. Attach a lazy `to_cpu` callback. Network viewers then receive bytes only when subscribed:
+Wrap a Metal buffer without a host copy through `TensorView::from_metal()`. Attach an optional `to_cpu` callback for calls that read host memory. Call `caliper::publish()` to register the buffer for GPU programs as `live:<name>` without a host copy:
 
 ```cpp
 auto mtl_view = caliper::TensorView::from_metal(

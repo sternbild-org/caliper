@@ -44,7 +44,7 @@ SNAPSHOT has one section, `data`, which holds the payload by kind as the second 
 | `data_view` | object | The resolved data view that produced the snapshot |
 | `axes` | array of objects | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Empty for a histogram |
 | `tile` | object, optional | For a tiled heatmap, `{"dim", "rows", "cols"}` |
-| `colormap` | integer, optional | 0 viridis, 1 magma, 2 rdbu (the values of `CaliperColormap`). Heatmaps, and points with continuous values. Default 0 |
+| `colormap` | integer, optional | Integer ID from 0 to 15 in [Wire Colormaps](wire-protocol.md#wire-colormaps) (the values of `CALIPER_NET_COLORMAP_*`, where 0 is viridis). Heatmaps, and points with continuous values. Default 0 |
 | `flags` | integer, optional | 1: the low end of the range is `stats[0]`. 2: the high end is `stats[1]`. 4: draw a heatmap or image one texel per pixel at the origin (tests). The values of `CALIPER_LIVE_SNAP_*`. Default 0 |
 | `vmin`, `vmax` | numbers, optional | The fixed ends of the range, for an end whose flag is not set. Default 0 and 1 |
 | `stats` | array, optional | At most 64 numbers from the producer, which can compute them on the CPU or on its device, by kind below. A non-finite value is `null` |

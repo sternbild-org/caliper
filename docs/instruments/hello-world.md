@@ -50,7 +50,7 @@ Caliper App reads `hello_world.caliper.toml` before it loads any instrument code
 --8<-- "examples/hello_world/hello_world.caliper.toml"
 ```
 
-The `required` list acts as a gate. If the app cannot provide `caliper.ui.v1` or `caliper.log.v1`, it refuses to load the instrument. The `id`, `version`, and `services` fields must match the arguments in `CALIPER_INSTRUMENT` byte for byte, or the loader rejects the instrument. [Manifest](manifest.md) gives the full schema.
+The `required` list acts as a gate. If the app cannot provide `caliper.ui.v1` or `caliper.log.v1`, it refuses to load the instrument. The `id` and `version` fields must match the arguments in `CALIPER_INSTRUMENT` byte for byte, or the loader rejects the instrument. After it opens the library, the loader also checks every service in the binary descriptor and refuses an unavailable service. [Manifest](manifest.md) gives the full schema.
 
 ## Macro
 
@@ -197,7 +197,7 @@ The rail shows the Caliper icon, the CALIPER wordmark, and the version. Below th
 |---|---|
 | **Projects** | The recent projects, with `New Project`, **Open Project**, and **Attach Session**. |
 | **Demos** | The built-in demos with their parts and status, and the inspector of the selected demo with its **Launch** button. |
-| **Instruments** | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `REFUSED`, `FAILED`, or `QUARANTINED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
+| **Instruments** | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
 | **Sessions** | The live sessions and streams on this machine ([Training Script Attachment](#training-script-attachment)). |
 
 ### Projects
@@ -216,7 +216,7 @@ The list is the file `recent-projects.json` in the app-data folder, with the pat
 
 ### Command Bar and Keys
 
-Button tooltips show available shortcuts. The command bar searches the projects in Projects, and it filters the demos and the instruments in their sections, as you type. Every space-separated term must match the name, id, or tag in any case. If the filter hides the selected row, the selection moves to the top match. Enter opens the selected row of the section that shows.
+Button tooltips show available shortcuts. The command bar searches the projects in Projects, and it filters the demos and the instruments in their sections, as you type. In Instruments, each space-separated term must match the name, id, or tag in any case. In Demos, each term must match the title, id, summary, or part names. If the filter hides the selected row, the selection moves to the top match. Enter opens the selected row of the section that shows.
 
 | Key | Action |
 |---|---|
@@ -245,6 +245,6 @@ Only `running`, `starting`, and `stream` rows attach. Caliper App removes stale 
 
 ### Jobs and Window Layout
 
-The **Jobs** tray sits above the status bar while a job runs or a failure stays visible. It shows progress with a `cancel` button, lists failed jobs with reasons, and stays open until you click `clear finished`.
+The **Jobs** tray sits above the status bar while a job runs or a failure stays visible. It shows progress with a `cancel` button and lists failed jobs with reasons. When a job fails, the tray stays open until you click `clear finished`.
 
 The app saves window layout in `imgui.ini` inside the app-data folder. Delete `imgui.ini` to restore defaults. The window opens at 95% of the screen work area unless `CALIPER_WINDOW_SIZE=<W>x<H>` (for example `1440x900`) sets a valid size.

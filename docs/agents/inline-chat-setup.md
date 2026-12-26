@@ -85,7 +85,7 @@ For OpenAI, Gemini, and OpenRouter, create a key on the keys page of that servic
 
 Each provider keeps its own key, thus an OpenAI key leaves your Claude key unchanged. Ollama and LM Studio have no key row. A Custom server has an optional key stored per address.
 
-The app stores each key in the macOS Keychain under the service `caliper.agent-keys`. Your Mac must stay unlocked to read it, and the app never synchronizes it to other devices. Each item uses the preset name (`anthropic`, `openai`, `gemini`, or `openrouter`), or the address for a Custom server. The app never writes a key to a file, log, workspace, or journal. When the app starts Caliper AI, it passes the key in the process environment, and the agent sends it only to the provider endpoint.
+The app stores each key in the macOS Keychain under the service `caliper.agent-keys`. Your Mac must stay unlocked to read it, and the app never synchronizes it to other devices. Each hosted preset uses its id (`anthropic`, `openai`, `gemini`, or `openrouter`) as the item account. A Custom server uses `custom-` plus the first 12 lowercase hexadecimal digits of the SHA-256 hash of its base URL without final `/` characters. The app never writes a key to a file, log, workspace, or journal. When the app starts Caliper AI, it passes the key in the process environment, and the agent sends it only to the provider endpoint.
 
 On Linux, Caliper needs libsecret 0.19 or later and a desktop Secret Service to save a key. The item has the same service, account and label as on the Mac. If the keyring is locked, the desktop can ask you to unlock it.
 
@@ -196,7 +196,7 @@ The key also appears in the Keychain Access app as an item under the service `ca
 
 ## Python Features
 
-In a packaged install, Settings (**⌘,**) show a **Python Features** section backed by the same private environment as [`caliper setup`](../reference/cli.md#caliper-setup). The list covers **PyTorch**, **Examples**, **Interpretability**, and **Notebook Widgets**. Each row shows **Installed** with a **Remove** button when the stack is present, or an **Install** button to add it on demand. Removal keeps packages that other installed features still need, and removal of **PyTorch** also removes **Examples** and **Interpretability**.
+In a packaged install, Settings (**⌘,**) show a **Command Line & Python** section that uses the same private environment as [`caliper setup`](../reference/cli.md#caliper-setup). When the bundled installer is absent and that environment exists, Settings show a **Python Features** section. The list covers **PyTorch**, **Examples**, **Interpretability**, and **Notebook Widgets**. Each row shows **Installed** with a **Remove** button when the stack is present, or an **Install** button to add it on demand. Removal keeps packages that other installed features still need, and removal of **PyTorch** also removes **Examples** and **Interpretability**.
 
 If you skip [First-Launch Setup](../introduction/installation.md#first-launch-setup) on a disk-image install, **Settings** (**⌘,**) also offer base setup actions. Choose **Install** for the `caliper` command and **Set Up** for the private Python environment. Run **Set Up** before you add optional Python features.
 
@@ -210,7 +210,7 @@ External demos such as **Circuit Trace** install into isolated folders under the
 |---|---|
 | **Built in** | None. Caliper App includes this demo. |
 | **Not installed** | **Install** opens the inline license notice. **Unavailable** appears when Python or `uv` is absent. |
-| **Installed** | **Remove** deletes the demo folder and frees disk space. **Unavailable** appears when Python or `uv` is absent. |
+| **Installed** | **Remove** deletes the demo folder and frees disk space. |
 | **Update available** | **Update** moves the demo to the pinned commit. **Remove** deletes the demo folder. **Unavailable** appears when Python or `uv` is absent. |
 
 Only one setup, feature, or demo task runs at a time, and other action buttons stay disabled until it finishes. If an error occurs, Settings show the error message under the **Demos** title.
