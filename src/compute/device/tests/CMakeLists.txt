@@ -34,7 +34,8 @@ function(adapter_tests target registry)
                         $<TARGET_FILE:${target}> "${adapter}")
             # The reply and process exit bound the test, independent of machine speed.
             set_tests_properties(caliper_device_${adapter} PROPERTIES LABELS device TIMEOUT 0 SKIP_RETURN_CODE 77)
-            if(NOT adapter STREQUAL "host")
+            # The fixture has no device. Each of its adapters uses host storage.
+            if(NOT adapter STREQUAL "host" AND NOT target STREQUAL device_target)
                 set_tests_properties(caliper_device_${adapter} PROPERTIES RESOURCE_LOCK gpu)
             endif()
         endif()
@@ -42,6 +43,9 @@ function(adapter_tests target registry)
 endfunction()
 adapter_tests(caliper_device_tests caliper_device)
 adapter_tests(${device_target} ${device_target})
+# The host adapter keeps its storage in a platform file.
+caliper_headless_test(caliper_device_tests KEEP_MAC TESTS caliper_device_host)
+caliper_headless_test(${device_target} TESTS caliper_device_test_adapter)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The case supplies its own driver symbols, thus it needs no device.

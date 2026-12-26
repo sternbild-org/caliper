@@ -123,6 +123,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
+    # One case reads the process list of the Mac.
+    caliper_headless_test(caliper_builder_pane_tests KEEP_MAC TESTS caliper_builder_pane)
     # Workspace changes, browser access and API commands in the hidden app.
     if(TARGET caliper AND NOT WIN32)
         add_test(NAME caliper_builder_app COMMAND caliper_builder_pane_tests --test-suite=app)
@@ -151,6 +153,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_test(NAME caliper_node_editor COMMAND caliper_node_editor_tests)
     set_tests_properties(caliper_node_editor PROPERTIES LABELS "builder;builder_pane;node_editor" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_node_editor")
+    caliper_headless_test(caliper_node_editor_tests TESTS caliper_node_editor)
 
     if(NOT WIN32 AND TARGET caliper AND TARGET caliper-mcp)
         set(_node_editor_python "${CALIPER_ACCEPTANCE_PYTHON}")

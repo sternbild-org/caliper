@@ -282,6 +282,7 @@ target_link_libraries(caliper_login_shell_tests PRIVATE caliper_test_support cal
 set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
+caliper_headless_test(caliper_login_shell_tests KEEP_MAC TESTS caliper_login_shell)
 
 # The Linux stack test redirects the output of the process-wide signal handler.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -766,6 +767,8 @@ set_tests_properties(caliper_export_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_export_tests")
 set_tests_properties(caliper_export_tests PROPERTIES LABELS "export" TIMEOUT 0
     SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+# The Metal cases exist on the Mac only. Each other case needs no device.
+caliper_headless_test(caliper_export_tests KEEP_MAC)
 
 # ---------------------------------------------------------------------------
 # caliper_torch_tests — the instrument-side torch adapter (adapters/torch.hpp).
