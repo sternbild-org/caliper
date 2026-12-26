@@ -89,7 +89,9 @@ controls.addEventListener('caliper-controls-change', (e) => {
 });
 ```
 
-Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. For a sent request, check the status of the final reply. A `queued` reply is intermediate. If the client refuses the request before it can send it, the result is `null`. The client can combine rapid changes to one parameter. Wait for the reply to one change before you send the next if you need a result for each.
+Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. For a sent request, check the status of the final reply. A `queued` reply is intermediate. If the client refuses the request before it can send it, the result is `null`.
+
+The client can combine rapid edits to one parameter. Each call receives a result. If a new edit replaces an unsent edit, both calls receive the final reply for the new value. If the connection closes first, each pending call receives an error with the code `not_attached`.
 
 ## Data View Selection and Renderer Overrides
 
