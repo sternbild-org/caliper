@@ -74,7 +74,7 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_params_library.cpp
     ${_engine}/ui_cursor_library.cpp
     ${_engine}/ui_vm.cpp
-    ${_engine}/ui_vm_widgets.cpp
+    ${_engine}/ui_widgets_library.cpp
     ${_engine}/ui_vm_graphics.cpp)
 if(EMSCRIPTEN)
     list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_web.cpp)

@@ -4,6 +4,7 @@
 #include "runtime/interface_engine/ui_pick_value.h"
 #include "runtime/interface_engine/ui_raw_source.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
+#include "runtime/interface_engine/ui_widgets_library.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
 #include "runtime/interface_engine/ui_host_modules.h"
 
@@ -2765,6 +2766,10 @@ void UiVm::Impl::reserve_host_bytes(lua_State* state, std::size_t bytes) {
 void UiVm::Impl::require_outside_explicit_canvas(lua_State* state) {
     if (draw.explicit_canvas())
         luaL_error(state, "call canvas.finish() before calling ui.* or plot.*");
+}
+
+void UiVm::Impl::request_scan(caliper::LoadStage stage) {
+    pending_scan = std::move(stage);
 }
 
 void UiVm::Impl::before_ui_or_plot_call(lua_State* state) {

@@ -166,6 +166,7 @@ struct UiVm::Impl {
 
     void require_frame(lua_State* state, bool reserve_text = true);
     void require_outside_explicit_canvas(lua_State* state);
+    void request_scan(caliper::LoadStage stage);
     void before_ui_or_plot_call(lua_State* state);
     void consume_widget(lua_State* state);
     void consume_plot_points(lua_State* state, std::size_t count);
@@ -211,8 +212,6 @@ void push_pick_data_table(lua_State* state, const UiPickData& p);
 void push_canvas_input_table(lua_State* state, const UiCanvasInput& inp, bool include_tex);
 void push_scene_input_table(lua_State* state, const UiSceneInput& inp);
 void push_canvas_local_pointer_table(lua_State* state, const UiCanvasLocalPointer& lp);
-// Implemented in ui_vm_widgets.cpp: registers global `ui` table.
-void register_ui_module(lua_State* L);
 
 // ui_vm_graphics.cpp registers the global `plot`, `canvas`, `scene` and `theme` tables.
 void register_plot_canvas_theme_modules(lua_State* L);

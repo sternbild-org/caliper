@@ -1,7 +1,9 @@
+#include "runtime/interface_engine/ui_widgets_library.h"
+
 #include "runtime/interface_engine/ui_layout_scope.h"
+#include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
-#include "runtime/interface_engine/ui_limits.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace caliper_ui {
@@ -1122,7 +1125,7 @@ int l_ui_scan_progress(lua_State* state) {
         if (done == total) return 0;
         scan.units = caliper::LoadUnits{static_cast<int64_t>(done), static_cast<int64_t>(total)};
     }
-    self->pending_scan = std::move(scan);
+    self->request_scan(std::move(scan));
     return 0;
 }
 
