@@ -838,7 +838,7 @@ add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_chec
 if(APPLE)
     target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_mac.cpp)
 else()
-    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_other.cpp)
+    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_linux_win.cpp)
 endif()
 if(WIN32)
     target_sources(caliper_embed_tests PRIVATE interface/platform/stderr_win.cpp)
@@ -859,7 +859,7 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # bridge + renderer (white-box) to byte-compare the tensor->texture upload the
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
-target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 # The proxy fixture exercises the child protocol with a real Arrow stream.
 if(TARGET caliper_process_services)
     target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)

@@ -178,7 +178,7 @@ WINDOWS_ONLY = {
     "examples/mnist/platform/local_win.cpp": "examples/mnist/platform/local_posix.cpp",
     "tests/commands/platform/blueprint_links_win.cpp": "tests/commands/platform/blueprint_links_posix.cpp",
     "tests/interface/platform/load_win.cpp": "tests/interface/platform/load_posix.cpp",
-    "tests/interface/platform/test_embed_other.cpp": "tests/interface/platform/test_embed_mac.cpp",
+    "tests/interface/platform/test_embed_linux_win.cpp": "tests/interface/platform/test_embed_mac.cpp",
     "tests/interface/platform/stderr_win.cpp": "tests/interface/platform/stderr_posix.cpp",
     "tests/interface/platform/test_export_win.cpp": "tests/interface/test_export.cpp",
     "tests/support/platform/child_win.cpp": "tests/support/platform/child_posix.cpp",

@@ -1,5 +1,12 @@
-#include "../embed_fixture.h"
+// The refusal test reads the expected renderer name on the test thread.
+// This constant needs no device and cannot fail.
+#include "embed_host.h"
+#include "interface/embed_fixture.h"
 #include <dlfcn.h>
+
+namespace caliper_test {
+const char* const kPlatformRenderer = "Metal";
+}
 
 namespace {
 // Minimal Metal through the ObjC runtime C API, resolved at run time from the
