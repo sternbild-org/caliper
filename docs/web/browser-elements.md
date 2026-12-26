@@ -58,7 +58,7 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `dataView` | The resolved data view of the view. If you set it, the view asks the producer for another data view, as the picker does |
 | `renderer` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
-| `pause()`, `resume()`, `step(n = 1)` | Send the control and resolve with the reply of the producer, or with null if this viewer may not control the run |
+| `pause()`, `resume()`, `step(n = 1)` | Return the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
 | `retry()` | Cancels the active reconnect timer and opens a fresh socket at once |
 | `resetView()` | Returns a WebAssembly view to its initial camera fit, axis state, and empty selection. Returns `false` on Canvas 2D |
 | `settled()` | Resolves once pending drawing is done |
@@ -92,10 +92,12 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 |---|---|
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `controls` | The latest CONTROLS of the session, or null |
-| `setParam(name, value)` | Sets a parameter and resolves with the reply of the producer, or with null. See [Parameter Replies](#parameter-replies) |
-| `runAction(name)` | Runs an action and resolves with its result after the reply `queued`, or with null |
+| `setParam(name, value)` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
+| `runAction(name)` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
 | `pause()`, `resume()`, `step(n = 1)` | As on `caliper-view` |
 | `debugState()` | Read-only state for tests |
+
+A final reply has the status `ok` or `error`. The producer can refuse a request and return an error. A disconnect also gives each pending call an error. See the [action example](live-page-embed.md#run-control-replies).
 
 ### Parameter Replies
 
