@@ -295,14 +295,14 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Diagnosis | `blueprint_source_diagnosis` | None | Caller | Move |
-| Link Dependencies | `blueprint_link_deps` | None | Caller | Move |
-| Bad Data Fixtures | `blueprint_probe_data` | None | Caller | Move |
-| Replay Panel Source | `blueprint_replay_source` | Borrowed values, history and sources | Caller | Move |
+| Source Diagnosis | `blueprint_source_diagnosis` (done) | None | Caller | Move |
+| Link Dependencies | `blueprint_link_deps` (done) | None | Caller | Move |
+| Bad Data Fixtures | `blueprint_probe_data` (done) | None | Caller | Move |
+| Replay Panel Source | `blueprint_replay_source` (done) | Borrowed values, history and sources | Caller | Move |
 | Entity Scene Draw | `blueprint_scene_shot` | None. The row ends a second copy in `src/app/builder/blueprint_page.cpp`. | Caller | Move |
-| Check Result | `blueprint_check_result` | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
-| Gesture Replay | `blueprint_replay` | Values, runtime and pointer of the replay | Caller | Owner First |
-| Panel and Control Check | `blueprint_check` | Placed rectangles and slow frame times | Caller | Owner First |
+| Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
+| Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
+| Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
 | Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
 | Offscreen Canvas | `blueprint_offscreen` | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
