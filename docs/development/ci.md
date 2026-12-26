@@ -4,7 +4,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 
 ## Workflows
 
-The merge queue tests a commit before it reaches `main`. Interpretability, Shaders and WGSL Library also run in the queue. Each uses its push paths to select the tests of a merge group. On a push, the test jobs run only if the commit lacks a passed merge group. [Cache Transfer](#cache-transfer) describes the work on a verified push. Deploy Pages keeps its own triggers and deployment checks.
+The merge queue tests a commit before it reaches `main`. Interpretability, Shaders and WGSL Library also run in the queue. Each uses its push paths to select the tests of a merge group. On a push, the test jobs run only if the commit lacks a passed merge group. This page calls such a push a fallback push. [Cache Transfer](#cache-transfer) describes the work on a verified push. Deploy Pages keeps its own triggers and deployment checks.
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
@@ -67,7 +67,7 @@ The first layout check reports each missing or extra layer folder under `src/`. 
 
 ## Merge Run Workflows
 
-[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A merge group runs the Build and Sanitizers jobs of a ready pull request. A push to `main` repeats them only without a passed group. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
+[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A pull request, a merge group and a fallback push to `main` start the same jobs of Build and Sanitizers. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
 
 [Time Limits](#time-limits) gives the rule for the time limits of jobs and steps.
 
