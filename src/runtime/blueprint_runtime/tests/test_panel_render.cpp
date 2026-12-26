@@ -688,73 +688,6 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
     }
 }
 
-TEST_CASE("Decision Boundary offers steps with retained digit metadata for both panels") {
-    const std::string ws = fresh_dir("decision-boundary-retained-metadata");
-    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
-    REQUIRE(opened.error.ok());
-    auto& s = *opened.session;
-    auto live = make_mnist_live_source(true);
-    s.data_sources().set(caliper_builder::CatalogKind::live, live);
-    const auto decision_boundary = std::filesystem::path(CALIPER_EXAMPLES_DIR) /
-                                   "mnist/instruments/decision_boundary/decision_boundary.blueprint.toml";
-    REQUIRE(ok(s, "blueprint.new", {{"title", "Decision Boundary History"}}).contains("text"));
-    REQUIRE(ok(s, "blueprint.set_text", {{"text", read_file_text(decision_boundary.string())}}).contains("diff"));
-
-    std::map<int, caliper_builder::TensorData> metadata;
-    for (const int step : {0, 10, 400}) {
-        std::vector<float> values(80 * 4);
-        for (std::size_t i = 0; i < values.size(); ++i)
-            values[i] = static_cast<float>(step) + static_cast<float>(i) / 1024;
-        const auto tensor = make_f32_tensor({80, 4}, values);
-        metadata.emplace(step, tensor);
-        live->set_tensor("live:program.probe_digit_meta", tensor);
-        s.history().append_view("live:program.probe_digit_meta", step, tensor);
-    }
-    for (const int step : {0, 10, 11, 399}) {
-        s.history().append_series("live:accuracy", step, 0.9);
-        s.history().append_series("live:loss", step, 0.6);
-    }
-
-    const auto check = [&](int requested, int expected, int probe, int metric) {
-        CAPTURE(requested);
-        auto want = s.history().cursor();
-        want.step = requested;
-        want.live = false;
-        const auto held = s.history().set_cursor(want);
-        REQUIRE_FALSE(held.live);
-        REQUIRE(held.step == expected);
-        s.values().set_cursor(held);
-        for (const std::string panel : {"morph_stage", "digit_selector"}) {
-            CAPTURE(panel);
-            const auto resolved = s.resolve(panel);
-            REQUIRE(resolved.error.ok());
-            REQUIRE(caliper::source_gate(resolved.sources, held.step).complete());
-            const auto slot = std::find_if(resolved.slots.begin(), resolved.slots.end(),
-                                           [](const auto& value) { return value.slot == "meta"; });
-            REQUIRE(slot != resolved.slots.end());
-            CHECK(slot->snapshot_step == probe);
-            const auto& expected_meta = metadata.at(probe);
-            REQUIRE(slot->tensor.shape() == expected_meta.shape());
-            REQUIRE(slot->tensor.nbytes() == expected_meta.nbytes());
-            CHECK(std::memcmp(slot->tensor.data(), expected_meta.data(), expected_meta.nbytes()) == 0);
-            if (panel == "digit_selector") {
-                for (const std::string name : {"acc", "loss"}) {
-                    const auto metric_source = std::find_if(resolved.sources.begin(), resolved.sources.end(),
-                                                            [&](const auto& source) { return source.slot == name; });
-                    REQUIRE(metric_source != resolved.sources.end());
-                    CHECK(metric_source->step == metric);
-                }
-            }
-        }
-    };
-
-    check(0, 0, 0, 0);
-    check(10, 10, 10, 10);
-    check(11, 11, 10, 11);
-    check(400, 400, 400, 399);
-}
-
-
 TEST_CASE("blueprint.check: old M9 MNIST dashboard is rejected with dashboard lint codes") {
     if (!canvas()) return;
     namespace fs = std::filesystem;
@@ -2309,6 +2242,74 @@ end}
     session.close();
 }
 
+}  // TEST_SUITE("gpu")
+
+TEST_CASE("Decision Boundary offers steps with retained digit metadata for both panels") {
+    const std::string ws = fresh_dir("decision-boundary-retained-metadata");
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
+    REQUIRE(opened.error.ok());
+    auto& s = *opened.session;
+    auto live = make_mnist_live_source(true);
+    s.data_sources().set(caliper_builder::CatalogKind::live, live);
+    const auto decision_boundary = std::filesystem::path(CALIPER_EXAMPLES_DIR) /
+                                   "mnist/instruments/decision_boundary/decision_boundary.blueprint.toml";
+    REQUIRE(ok(s, "blueprint.new", {{"title", "Decision Boundary History"}}).contains("text"));
+    REQUIRE(ok(s, "blueprint.set_text", {{"text", read_file_text(decision_boundary.string())}}).contains("diff"));
+
+    std::map<int, caliper_builder::TensorData> metadata;
+    for (const int step : {0, 10, 400}) {
+        std::vector<float> values(80 * 4);
+        for (std::size_t i = 0; i < values.size(); ++i)
+            values[i] = static_cast<float>(step) + static_cast<float>(i) / 1024;
+        const auto tensor = make_f32_tensor({80, 4}, values);
+        metadata.emplace(step, tensor);
+        live->set_tensor("live:program.probe_digit_meta", tensor);
+        s.history().append_view("live:program.probe_digit_meta", step, tensor);
+    }
+    for (const int step : {0, 10, 11, 399}) {
+        s.history().append_series("live:accuracy", step, 0.9);
+        s.history().append_series("live:loss", step, 0.6);
+    }
+
+    const auto check = [&](int requested, int expected, int probe, int metric) {
+        CAPTURE(requested);
+        auto want = s.history().cursor();
+        want.step = requested;
+        want.live = false;
+        const auto held = s.history().set_cursor(want);
+        REQUIRE_FALSE(held.live);
+        REQUIRE(held.step == expected);
+        s.values().set_cursor(held);
+        for (const std::string panel : {"morph_stage", "digit_selector"}) {
+            CAPTURE(panel);
+            const auto resolved = s.resolve(panel);
+            REQUIRE(resolved.error.ok());
+            REQUIRE(caliper::source_gate(resolved.sources, held.step).complete());
+            const auto slot = std::find_if(resolved.slots.begin(), resolved.slots.end(),
+                                           [](const auto& value) { return value.slot == "meta"; });
+            REQUIRE(slot != resolved.slots.end());
+            CHECK(slot->snapshot_step == probe);
+            const auto& expected_meta = metadata.at(probe);
+            REQUIRE(slot->tensor.shape() == expected_meta.shape());
+            REQUIRE(slot->tensor.nbytes() == expected_meta.nbytes());
+            CHECK(std::memcmp(slot->tensor.data(), expected_meta.data(), expected_meta.nbytes()) == 0);
+            if (panel == "digit_selector") {
+                for (const std::string name : {"acc", "loss"}) {
+                    const auto metric_source = std::find_if(resolved.sources.begin(), resolved.sources.end(),
+                                                            [&](const auto& source) { return source.slot == name; });
+                    REQUIRE(metric_source != resolved.sources.end());
+                    CHECK(metric_source->step == metric);
+                }
+            }
+        }
+    };
+
+    check(0, 0, 0, 0);
+    check(10, 10, 10, 10);
+    check(11, 11, 10, 11);
+    check(400, 400, 400, 399);
+}
+
 TEST_CASE("prepare_panel uses window step stamps on native series panels and multi-rank UI piece windows") {
     const std::string ws = fresh_dir("window-step-stamps");
     auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
@@ -2465,5 +2466,3 @@ bind = { y = ["values"] }
     check({{1, 2, 3, 6, 7, 9}}, 3);
     check({{1, 9}}, 1);
 }
-
-}  // TEST_SUITE("gpu")
