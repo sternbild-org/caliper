@@ -9,6 +9,9 @@ function(caliper_instrument_fixture target instrument)
         CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data/${target}")
 endfunction()
 
+caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_extent.cpp
+    LIBS caliper_tensor_extent)
+
 caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
     src/runtime/instrument_host/tests/test_manifest.cpp
