@@ -867,11 +867,15 @@ if(CALIPER_WITH_TORCH)
 else()
     target_compile_definitions(caliper_embed_tests PRIVATE CALIPER_TESTS_NO_TORCH_INSTRUMENTS=1)
 endif()
-add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
+# A core opens its device when a canvas attaches. Only the cases that attach one need a GPU.
+add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests --test-suite-exclude=gpu)
+add_test(NAME caliper_embed_tests_gpu COMMAND caliper_embed_tests --test-suite=gpu)
 # The stores this binary opens go to a work folder, never the user's app-data.
-set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
+set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
-set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+set_tests_properties(caliper_embed_tests_gpu PROPERTIES LABELS gpu TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu
+    ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests_gpu")
+caliper_headless_test(caliper_embed_tests KEEP_PROGRAM)
 
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
 # services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.

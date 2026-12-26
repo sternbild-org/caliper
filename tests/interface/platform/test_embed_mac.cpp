@@ -45,7 +45,7 @@ std::vector<uint8_t> blob_at(size_t junk, const void* data, size_t bytes) {
 
 }  // namespace
 TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
-          "(compute-imported); re-import, mapping change, in-place rewrite") {
+          "(compute-imported); re-import, mapping change, in-place rewrite" * doctest::test_suite("gpu")) {
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
@@ -156,7 +156,7 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     mt.release(buf2);
 }
 
-TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == bytes") {
+TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == bytes" * doctest::test_suite("gpu")) {
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
@@ -195,7 +195,7 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     caliper_core_shutdown(core);
     mt.release(buf);
 }
-TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical bytes") {
+TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical bytes" * doctest::test_suite("gpu")) {
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();

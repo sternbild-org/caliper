@@ -6,9 +6,10 @@
 // canvas, double attach) that must fail HONESTLY, never crash.
 //
 // One CaliperCore per process (v0), so every case pairs create with shutdown.
-// The pixel cases skip when no Metal device is present (offscreen attach
-// fails) — counted and reported as Skipped, a failure under
-// CALIPER_REQUIRE_GPU=1 (../support/gpu_skip.h), mirroring the gfx suite.
+// The cases that attach a canvas are the doctest suite `gpu`, with an entry of
+// their own. They skip when the machine has no device (offscreen attach fails):
+// counted and reported as Skipped, a failure under CALIPER_REQUIRE_GPU=1
+// (../support/gpu_skip.h), mirroring the gfx suite.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "embed_fixture.h"
 #include "platform/embed_host.h"
@@ -114,7 +115,8 @@ TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
     caliper_core_shutdown(core);
 }
 
-TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown") {
+TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown" *
+          doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -191,7 +193,7 @@ void record_fault(void*, const char* id, const char*) {
 }
 }  // namespace
 
-TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_init)") {
+TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_init)" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -229,7 +231,7 @@ TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_ini
 }
 
 #ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
-TEST_CASE("embed/reload: load a different id after active swaps instruments") {
+TEST_CASE("embed/reload: load a different id after active swaps instruments" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -272,7 +274,7 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments") {
 }
 #endif
 
-TEST_CASE("embed/reload: a failed load after an active instrument leaves NO instrument") {
+TEST_CASE("embed/reload: a failed load after an active instrument leaves NO instrument" * doctest::test_suite("gpu")) {
     g_fault_count = 0;
     g_last_fault_id.clear();
 
@@ -347,7 +349,7 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
 // byte-stable across hosts. DELTA from §7's literal ideal: bridge-upload layer,
 // not the final windowed composite (stated in the L2b report).
 TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact "
-          "vs the shared CPU reference") {
+          "vs the shared CPU reference" * doctest::test_suite("gpu")) {
     using namespace caliper_host;
 
     CaliperCoreDesc d = base_desc();
@@ -729,7 +731,7 @@ TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path uncha
 }
 
 TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sink, "
-          "not stderr") {
+          "not stderr" * doctest::test_suite("gpu")) {
     reset_log_capture();
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
@@ -844,7 +846,7 @@ TEST_CASE("embed/views: colormap_lut ABI == the bridge's internal LUTs") {
 }
 
 TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs the "
-          "CPU colormap reference") {
+          "CPU colormap reference" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -894,7 +896,7 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
 }
 
 
-TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing else") {
+TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing else" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -932,7 +934,7 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
     caliper_core_shutdown(core);
 }
 
-TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean") {
+TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
