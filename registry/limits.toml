@@ -3503,7 +3503,7 @@ copies = [
 
 [limit.piece_ui_resource_elements_max]
 summary = "Maximum cumulative resource elements, pick keys, and gesture result coordinates exposed during one UI piece panel frame."
-source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_vm.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_sources_library.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 131072
