@@ -1,5 +1,7 @@
 // The demo command installs, updates and removes local demos.
 #include "cli/cli_demo.h"
+#include "cli/demo_receipt.h"
+#include "cli/demo_requirements.h"
 
 #include "protocol/base/app_paths.h"
 #include "cli/cli_setup.h"
@@ -38,20 +40,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::string lower_copy(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-std::string join_strings(const std::vector<std::string>& items, const char* sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (i > 0) out += sep;
-        out += items[i];
-    }
-    return out;
-}
-
 std::string pad_right(const std::string& s, size_t width) {
     return s + std::string(width > s.size() ? width - s.size() : 0, ' ');
 }
@@ -75,179 +63,6 @@ std::string find_git_executable() {
         }
     }
     return fallback_git();
-}
-
-bool parse_semver_prefix(const std::string& s, int& maj, int& min, int& pat) {
-    size_t i = 0;
-    auto read_uint = [&](int& out_val) -> bool {
-        if (i >= s.size() || s[i] < '0' || s[i] > '9') return false;
-        long long v = 0;
-        while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-            v = v * 10 + (s[i] - '0');
-            if (v > 100000000) return false;
-            ++i;
-        }
-        out_val = static_cast<int>(v);
-        return true;
-    };
-    if (!read_uint(maj)) return false;
-    if (i >= s.size() || s[i] != '.') return false;
-    ++i;
-    if (!read_uint(min)) return false;
-    if (i >= s.size() || s[i] != '.') return false;
-    ++i;
-    if (!read_uint(pat)) return false;
-    return true;
-}
-
-bool check_caliper_min(const DemoSpec& demo, const std::string& host_version, std::string* error) {
-    if (demo.caliper_min.empty()) return true;
-    int req_maj = 0, req_min = 0, req_pat = 0;
-    if (!parse_semver_prefix(demo.caliper_min, req_maj, req_min, req_pat)) {
-        // Commit pins (for example "d1665162") are not compared as semver.
-        return true;
-    }
-    const std::string actual_ver = host_version.empty() ? std::string(kHostVersionStr) : host_version;
-    int host_maj = 0, host_min = 0, host_pat = 0;
-    if (!parse_semver_prefix(actual_ver, host_maj, host_min, host_pat)) {
-        return true;
-    }
-    const bool too_old = (host_maj < req_maj) ||
-                         (host_maj == req_maj && host_min < req_min) ||
-                         (host_maj == req_maj && host_min == req_min && host_pat < req_pat);
-    if (too_old) {
-        if (error) {
-            *error = "demo '" + demo.id + "' requires host compatibility version " + demo.caliper_min +
-                     " or newer (this Caliper App has " + actual_ver + ")";
-        }
-        return false;
-    }
-    return true;
-}
-
-std::vector<std::string> compute_combined_licenses(const DemoSpec& spec) {
-    std::vector<std::string> out;
-    std::set<std::string> seen;
-    auto add = [&](const std::string& lic) {
-        const std::string trimmed = trim_output(lic);
-        if (!trimmed.empty() && seen.insert(trimmed).second) {
-            out.push_back(trimmed);
-        }
-    };
-    add(spec.license);
-    for (const DemoDownloadSpec& d : spec.downloads) {
-        add(d.license);
-    }
-    return out;
-}
-
-bool write_file_atomic(const fs::path& path, const std::string& text, std::string* error) {
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    const fs::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) {
-            if (error) *error = "cannot open " + tmp.string();
-            return false;
-        }
-        f << text;
-        f.flush();
-        if (!f) {
-            if (error) *error = "failed writing " + tmp.string();
-            return false;
-        }
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        if (error) *error = "cannot rename " + tmp.string() + " to " + path.string() + ": " + ec.message();
-        return false;
-    }
-    return true;
-}
-
-std::string shell_single_quote(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') {
-            out += "'\\''";
-        } else {
-            out.push_back(c);
-        }
-    }
-    out.push_back('\'');
-    return out;
-}
-
-struct DemoReceipt {
-    bool present = false;
-    std::string id;
-    std::string installed_commit;
-    std::string pinned_commit;
-    std::vector<std::string> accepted_licenses;
-    bool models_downloaded = false;
-    std::string hf_home;
-    std::string torch_home;
-};
-
-DemoReceipt read_demo_receipt(const fs::path& demo_dir) {
-    DemoReceipt r;
-    const fs::path p = demo_dir / "demo.json";
-    std::string raw;
-    if (!read_demo_file(p, &raw, nullptr)) return r;
-    caliper_net::Json j;
-    std::string err;
-    if (!caliper_net::Json::parse(raw.data(), raw.size(), &j, &err) || !j.is_object()) return r;
-    r.present = true;
-    parse_demo_string_opt(j, "id", &r.id, nullptr);
-    parse_demo_string_opt(j, "installed_commit", &r.installed_commit, nullptr);
-    parse_demo_string_opt(j, "pinned_commit", &r.pinned_commit, nullptr);
-    parse_demo_string_array_opt(j, "accepted_licenses", &r.accepted_licenses, nullptr);
-    if (const caliper_net::Json* md = j.find("models_downloaded"); md && md->is_bool()) {
-        r.models_downloaded = md->as_bool();
-    }
-    parse_demo_string_opt(j, "hf_home", &r.hf_home, nullptr);
-    parse_demo_string_opt(j, "torch_home", &r.torch_home, nullptr);
-    return r;
-}
-
-bool write_demo_env_and_receipt(const fs::path& demo_dir,
-                                const DemoSpec& demo,
-                                const std::string& installed_commit,
-                                const std::vector<std::string>& accepted_licenses,
-                                bool models_downloaded,
-                                std::string* error) {
-    const fs::path hf_home = demo_dir / "models" / "hf";
-    const fs::path torch_home = demo_dir / "models" / "torch";
-    const fs::path venv_dir = demo_dir / "venv";
-    const fs::path venv_bin = venv_dir / "bin";
-
-    std::ostringstream env_sh;
-    env_sh << "#!/bin/sh\n"
-           << "# Generated by caliper demo; source this file to activate the demo environment.\n"
-           << "export HF_HOME=" << shell_single_quote(hf_home.string()) << "\n"
-           << "export TORCH_HOME=" << shell_single_quote(torch_home.string()) << "\n"
-           << "export VIRTUAL_ENV=" << shell_single_quote(venv_dir.string()) << "\n"
-           << "export PATH=" << shell_single_quote(venv_bin.string()) << ":\"$PATH\"\n";
-    if (!write_file_atomic(demo_dir / "env.sh", env_sh.str(), error)) {
-        return false;
-    }
-
-    using caliper_net::Json;
-    Json j = Json::object();
-    j.set("id", demo.id);
-    j.set("installed_commit", installed_commit);
-    j.set("pinned_commit", demo.commit);
-    Json lics = Json::array();
-    for (const std::string& lic : accepted_licenses) lics.push(lic);
-    j.set("accepted_licenses", std::move(lics));
-    j.set("models_downloaded", models_downloaded);
-    j.set("hf_home", hf_home.string());
-    j.set("torch_home", torch_home.string());
-
-    return write_file_atomic(demo_dir / "demo.json", j.dump() + "\n", error);
 }
 
 void emit_progress(const DemoInstallOptions& opts, const std::string& msg) {
@@ -317,39 +132,10 @@ std::string build_caliper_package_spec(const std::string& bundled_wheel,
     }
     if (base.empty()) return {};
     if (!python_features.empty()) {
-        base += "[" + join_strings(python_features, ",") + "]";
+        base += "[" + join_demo_strings(python_features, ",") + "]";
     }
     return base;
 }
-
-bool check_or_prompt_licenses(const DemoSpec& demo,
-                              const std::vector<std::string>& required_licenses,
-                              const DemoInstallOptions& opts,
-                              std::ostream& out,
-                              std::ostream& err) {
-    if (required_licenses.empty() || opts.accept_license) return true;
-    const std::string lic_str = join_strings(required_licenses, ", ");
-    if (!opts.input_is_tty || !opts.input) {
-        err << "caliper: demo '" << demo.id << "' requires license acceptance (" << lic_str
-            << "); re-run interactively or pass --accept-license\n";
-        return false;
-    }
-    std::ostream& prompt_out = opts.json_output ? err : out;
-    prompt_out << "Accept license (" << lic_str << ") for " << demo.title << "? [y/N]: ";
-    prompt_out.flush();
-    std::string line;
-    if (!std::getline(*opts.input, line)) {
-        err << "caliper: license not accepted for demo '" << demo.id << "'\n";
-        return false;
-    }
-    const std::string ans = lower_copy(trim_output(line));
-    if (ans != "y" && ans != "yes") {
-        err << "caliper: license not accepted for demo '" << demo.id << "'\n";
-        return false;
-    }
-    return true;
-}
-
 
 std::vector<std::pair<std::string, std::string>> build_uv_env(const std::string& runtime_dir,
                                                               const fs::path& demo_dir) {
@@ -540,7 +326,7 @@ bool update_single_demo(const DemoStatus& st,
     const fs::path venv_dir = demo_dir / "venv";
     const fs::path demo_python = venv_dir / "bin" / "python";
 
-    const DemoReceipt prev = read_demo_receipt(demo_dir);
+    const DemoReceipt prev = DemoReceipt::read(demo_dir);
     const std::vector<std::string> combined_licenses = compute_combined_licenses(demo);
     std::set<std::string> prev_lics(prev.accepted_licenses.begin(), prev.accepted_licenses.end());
     std::vector<std::string> unaccepted;
@@ -726,7 +512,7 @@ bool update_single_demo(const DemoStatus& st,
         (!opts.no_models && all_downloads_eager(demo)) ? true : prev.models_downloaded;
 
     std::string write_err;
-    if (!write_demo_env_and_receipt(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
+    if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
         err << "caliper: " << write_err << "\n";
         return false;
     }
@@ -896,7 +682,7 @@ DemoCatalogState probe_demos(const std::string& override_runtime_dir,
             if (!fs::exists(demo_dir, ec)) {
                 st.status = DemoInstallStatus::NotInstalled;
             } else {
-                const DemoReceipt receipt = read_demo_receipt(demo_dir);
+                const DemoReceipt receipt = DemoReceipt::read(demo_dir);
                 st.models_downloaded = receipt.models_downloaded;
                 if (tool_runner()) {
                     const fs::path repo_dir = demo_dir / "repo";
@@ -1135,7 +921,7 @@ int install_demo(const std::string& id_or_example_id,
     const bool models_downloaded = !opts.no_models && all_downloads_eager(demo);
 
     std::string write_err;
-    if (!write_demo_env_and_receipt(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
+    if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
         err << "caliper: " << write_err << "\n";
         return 1;
     }
@@ -1390,7 +1176,7 @@ int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, st
             r.kind = st.spec.kind;
             r.status = demo_status_word(st.status);
             r.size = format_demo_size(st.total_download_bytes, st.any_size_estimate);
-            r.license = st.combined_licenses.empty() ? "-" : join_strings(st.combined_licenses, ", ");
+            r.license = st.combined_licenses.empty() ? "-" : join_demo_strings(st.combined_licenses, ", ");
             r.title = st.spec.title;
             w_id = std::max(w_id, r.id.size());
             w_kind = std::max(w_kind, r.kind.size());

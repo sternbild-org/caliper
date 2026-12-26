@@ -311,7 +311,7 @@ This input is in Caliper C++, which is a header library. Thus a component has a 
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| PNG Encoder | `png.hpp`, `test_png.cpp` | None | Any | Move |
+| PNG Encoder | `detail/png.hpp`, `test_png.cpp` (done) | None | Any | Move |
 | RGBA Image | `rgba_image.hpp`, `test_rgba_image.cpp` | Its size and pixels | Caller | Move |
 | Embedded Core | `embed.hpp`, `test_cpp_embed.cpp` | Core handle, attachment, canvas size and error text. The row ends the copies of the attach functions. | Frame. The log callback has any thread. | Center |
 
@@ -409,9 +409,9 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
-| Demo Requirements | `demo_requirements` | None | Caller | Move |
+| Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
 | Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
-| Demo Receipt | `demo_receipt` | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
+| Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
 | Demo Checkout | `demo_checkout` | Repository and verified revision | Caller | Owner First |
 | Demo Environment | `demo_environment` | Interpreter and packages of one demo | Caller | Owner First |
 | Demo Downloads | `demo_downloads`, `demo_download.py` | Model files and result of each transfer | Caller and child process | Owner First |
