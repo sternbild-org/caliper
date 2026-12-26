@@ -858,6 +858,10 @@ When you add a program, add it to `programs.toml`. The test writes the programs 
 
 ## Kernel Comparison on the GPU
 
+`caliper_wgsl_metal` runs the cases of `tests/commands/wgsl_host/expected.json` on Metal. It uses the same WGSL sources, input words, workgroup counts and result checks as the CUDA suite. The Mac and Linux read the same file. Neither device supplies the expected values for the other.
+
+The Linux suite also generates one program for each ordered pair of six integer operators. It prints the seed for repeat runs. Each program runs on the processor with the sanitizers, on CUDA and on Vulkan. All bits of the three results must agree.
+
 `caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. The kernels must also give the results of `expected.json` and must not change an input.
 
 Integers must have equal bytes. Numbers of the type `f32` follow the accuracy that WGSL permits:

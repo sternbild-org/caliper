@@ -60,6 +60,21 @@ if(TARGET caliper_wgsl_tests)
     caliper_headless_test(caliper_wgsl_tests)
 endif()
 
+if(APPLE AND TARGET caliper::wgsl)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_wgsl_cases "${CMAKE_SOURCE_DIR}/tests/commands/wgsl_host")
+    add_executable(caliper_wgsl_metal_tests "${_wgsl_cases}/metal.mm")
+    target_include_directories(caliper_wgsl_metal_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/tests")
+    target_link_libraries(caliper_wgsl_metal_tests PRIVATE caliper_test_support caliper::wgsl
+        nlohmann_json::nlohmann_json "-framework Metal" "-framework Foundation")
+    target_compile_options(caliper_wgsl_metal_tests PRIVATE -fobjc-arc)
+    set_target_properties(caliper_wgsl_metal_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_wgsl_metal
+        COMMAND ${Python3_EXECUTABLE} -Es "${_wgsl_cases}/metal.py" $<TARGET_FILE:caliper_wgsl_metal_tests>)
+    # The test opens the default device. Follow the GPU skip convention of gpu_skip.h.
+    set_tests_properties(caliper_wgsl_metal PROPERTIES LABELS "wgsl" SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+endif()
+
 # caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the
 # address and undefined-behavior sanitizers (tests/commands/wgsl_host/host.py). It runs
 # each program of the set and compares the defined results. Only Linux runs a program as a CUDA

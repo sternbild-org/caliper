@@ -151,6 +151,11 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
+    # The editor tests compare the command error with each writer of the library.
+    if(TARGET caliper::wgsl)
+        target_sources(caliper_builder_session_tests PRIVATE tests/test_program_writers.cpp)
+        target_link_libraries(caliper_builder_session_tests PRIVATE caliper::wgsl)
+    endif()
     target_sources(caliper_builder_session_tests PRIVATE tests/platform/permissions_${_session_api}.cpp)
     # Only the Mac can interrupt the actual move with the immutable flag.
     if(APPLE)

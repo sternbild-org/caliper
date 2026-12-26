@@ -11,6 +11,7 @@ host form, which is the same text on the processor.
 
 import json
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -25,9 +26,9 @@ NO_VULKAN = ("surface-derive.", "bounds.atomic_", "defined.groups")
 
 
 class Devices:
-    def __init__(self, program):
+    def __init__(self, program, sources):
         self.process = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        self.sources = dict(host.programs())
+        self.sources = sources
 
     def run(self, name, data, grid):
         program, _, entry = name.rpartition(".")
@@ -95,21 +96,64 @@ def show(item):
     return " ".join(f"{word[::-1].hex()} ({struct.unpack('<f', word)[0]:g})" for word in item)
 
 
+def generated_programs():
+    # Use the issue number as the replay seed. One program per ordered pair
+    # covers both orders of the arithmetic and bitwise operations, and repeats.
+    seed = 523
+    operators = ("+", "-", "*", "&", "|", "^")
+    print(f"WGSL seed {seed}, {len(operators) ** 2} generated programs", flush=True)
+    rng = random.Random(seed)
+    for left in operators:
+        for right in operators:
+            # Each literal can use all 32 bits of a WGSL u32.
+            literal = rng.getrandbits(32)
+            a, b = rng.sample(("x", "~x", "reverseBits(x)", "countOneBits(x)"), 2)
+            yield f"""@group(0) @binding(0) var<storage, read_write> words: array<u32>;
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3u) {{
+    let x = words[id.x];
+    let y = {a} {left} {literal}u;
+    words[id.x] = y {right} {b};
+}}"""
+
+
+def compare_generated(devices, entry, index):
+    # Exercise zero, one, the sign bit transition and the last u32.
+    # WGSL, Integer Types and Arithmetic Expressions: integer results are
+    # exact modulo 2^32. Compare every bit, including on overflow.
+    words = (0, 1, 0x7fffffff, 0x80000000, 0xffffffff)
+    data = [struct.pack(f"<{len(words)}I", *words)]
+    grid = [len(words), 1, 1]  # One invocation per word, with no shared writes.
+    name, threads, *_ = entry
+    reference = host.execute("checked", index, threads, data, grid)
+    cuda, vulkan = devices.run(name, data, grid)
+    if cuda != reference or vulkan != reference:
+        raise ValueError(f"{name}: processor {reference}, CUDA {cuda}, Vulkan {vulkan}")
+
+
 def main():
     library, program = (Path(arg).resolve() for arg in sys.argv[1:3])
     output = Path(sys.argv[3])
     output.mkdir(parents=True, exist_ok=True)
     os.chdir(output)
-    entries = list(host.translate(library))
+    sources = dict(host.programs())
+    generated = {f"generated-{i}": text for i, text in enumerate(generated_programs())}
+    sources.update(generated)
+    entries = list(host.translate(library, sources.items()))
     alone = [entry for entry in entries if entry[0].startswith(NO_VULKAN)]
-    host.compile_host(alone)
-    devices = Devices(program)
+    written = [entry for entry in entries if entry[0].rpartition(".")[0] in generated]
+    host.compile_host(alone + written)
+    devices = Devices(program, sources)
+    for index, entry in enumerate(written, start=len(alone)):
+        compare_generated(devices, entry, index)
     expected = json.loads((host.TESTS / "expected.json").read_text())
     host.run_cases(lambda *run: devices.run(*run)[0], expected["cases"])
     failures = []
     compared = equal = 0
     for entry in entries:
         name, threads, flat, bindings, _ = entry
+        if name.rpartition(".")[0] in generated:
+            continue
         grid = [2, 2, 1] if flat else [3, 1, 1]
         for variant in host.SETS:
             data = list(host.inputs(name, bindings, variant))
@@ -130,8 +174,8 @@ def main():
                 pair = difference(x, y, 4 if len(x) % size else size, atomic)
                 if pair:
                     failures.append(f"{name} ({variant}): buffer {i} has {show(pair[0])} on CUDA and {show(pair[1])} on {place}")
-    print(f"{len(entries)} programs, {compared} runs on both backends, {equal} with equal bytes, "
-          f"{len(alone)} programs compared with their host form")
+    print(f"{len(entries) - len(written)} fixed programs, {compared} runs on both backends, {equal} with equal bytes, "
+          f"{len(alone)} fixed and {len(written)} generated programs compared with their host form")
     devices.process.stdin.close()
     if status := devices.process.wait():
         failures.append(f"The program ended with status {status}")

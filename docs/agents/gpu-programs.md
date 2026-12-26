@@ -71,7 +71,9 @@ A program can also declare one uniform buffer with the name `caliper`. The runti
 
 ## Sandbox Rules
 
-The sandbox is always on. The same checks run in the editor before an edit, and in the script before a program runs. A failed program is an error of its panel and never of the app. It is also not an error of the training script, except after a [CUDA device fault](#cuda-device-faults). The checks run in this order, and the first failure stops the program with its code:
+The sandbox is always on. The editor checks the source before an edit. After the binding checks, it translates the selected entry point for each device on every system. It checks MSL for Metal, SPIR-V for Vulkan and then CUDA. The first refusal gives `program.compile_failed` with the output name, the reason, the line and the column. If the writer gives no location, the editor points to the entry point name.
+
+The script checks the program again before it runs. A failed program is an error of its panel and never of the app. It is also not an error of the training script, except after a [CUDA device fault](#cuda-device-faults). The script stops at the first failure in this order.
 
 1. The ids, the counts, the sizes and the limits are inside their maximums.
 2. The source is inside its size limit and has no `enable`, `requires` or `diagnostic` directive.
