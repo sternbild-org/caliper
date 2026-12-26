@@ -24,6 +24,26 @@ else()
 endif()
 caliper_instrument_fixture(caliper_instrument_host_tests hello_world)
 
+# The parent needs a device with surface sharing. On Linux this requires CUDA and Vulkan interop.
+if(TARGET caliper_surface AND (APPLE OR CALIPER_TEST_VULKAN_CUDA))
+    add_executable(caliper_instrument_start_tests tests/interface/test_instrument_start.cpp)
+    target_link_libraries(caliper_instrument_start_tests PRIVATE
+        caliper_builder_test_main caliper_surface caliper_test_run_marker)
+    caliper_instrument_fixture(caliper_instrument_start_tests hello_world)
+    add_dependencies(caliper_instrument_start_tests caliper-instrument-host)
+
+    # The loader starts the host beside its own executable. Only the child gets the failure flag.
+    set_target_properties(caliper_instrument_start_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/instrument-start")
+    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:caliper_instrument_start_tests>/caliper-instrument-host"
+        CONTENT "#!/bin/sh\nCALIPER_TEST_RENDERER_FAIL=1 exec \"$<TARGET_FILE:caliper-instrument-host>\" \"$@\"\n"
+        FILE_PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    add_test(NAME caliper_instrument_start_tests COMMAND caliper_instrument_start_tests)
+    set_tests_properties(caliper_instrument_start_tests PROPERTIES LABELS "gpu;spark" RESOURCE_LOCK gpu
+        SKIP_RETURN_CODE 77 TIMEOUT 0
+        ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_BINARY_DIR}/tests/app-data/caliper_instrument_start_tests")
+endif()
+
 caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
     LIBS caliper_tensor_bridge)
 caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
