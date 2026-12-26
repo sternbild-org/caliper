@@ -324,15 +324,15 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| DLPack Import | `dlpack_import` | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
-| Shared Buffer | `shared_buffer` | Its buffer and its size | Caller | Move |
-| Log Ring | `log_ring` | Last lines of the log | Any, guarded | Move |
-| Input Translation | `glfw_input` | None | Main | Move |
-| Heartbeat Panel | `heartbeat_panel` | Pixels of the panel | Render | Move |
-| Window Probes | `window_probes`, source file `window_probes_mac.mm` | Open probes, their results and the occlusion log | Any, guarded | Owner First |
-| Snapshot Slots | `snapshot_slots` | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
-| Snapshot Apply | `snapshot_apply` | Last value range of each panel and two fault counts | Any, guarded | Owner First |
-| Render Owner | `render_owner`, source file `render_owner_mac.mm` | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
+| DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
+| Shared Buffer | `shared_buffer` (done) | Its buffer and its size | Caller | Move |
+| Log Ring | `log_ring`, test `test_log_ring.cpp` (done) | Last lines of the log | Any, guarded | Move |
+| Input Translation | `glfw_input`, test `test_glfw_input.cpp` (done) | None | Main | Move |
+| Heartbeat Panel | `heartbeat_panel`, test `test_heartbeat_panel.py` (done) | Pixels of the panel | Render | Move |
+| Window Probes | `window_probes`, source file `window_probes_mac.mm`, test `test_window_probes.py` (done) | Open probes, their results and the occlusion log | Any, guarded | Owner First |
+| Snapshot Slots | `snapshot_slots`, test `test_snapshot_slots.py` (done) | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
+| Snapshot Apply | `snapshot_apply`, test `test_snapshot_apply.py` (done) | Last value range of each panel and two fault counts | Any, guarded | Owner First |
+| Render Owner | `render_owner`, source file `render_owner_mac.mm`, test `test_render_owner.py` (done) | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
 | Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, test `test_window_real.py` | Window, its size, its scale and the loop flag | Main | Owner First |
 | Native Core | `_native.mm`, tests `test_kinds_offscreen.py` and `test_show_cpu.py` | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
 
