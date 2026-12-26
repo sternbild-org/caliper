@@ -1,5 +1,5 @@
 [build-system]
-requires = ["scikit-build-core>=1.1.2", "nanobind>=3.1.0"]
+requires = ["scikit-build-core>=1.2.1", "nanobind>=3.1.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -14,30 +14,30 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-torch = ["torch>=2.15.0"]
-examples = ["torch>=2.15.0", "torchvision"]
+torch = ["torch>=2.16.0"]
+examples = ["torch>=2.16.0", "torchvision"]
 agent = [
-    "pydantic-ai-slim[anthropic]>=2.78.0,<3",
-    "anthropic>=2.17.0,<3",
-    "openai>=3.63.0,<4",
+    "pydantic-ai-slim[anthropic]>=2.84.0,<3",
+    "anthropic>=2.25.0,<3",
+    "openai>=3.76.1,<4",
 ]
-site = ["playwright==1.65.2"]
+site = ["playwright==1.66.1"]
 docs = [
     "mkdocs==1.6.1",
-    "mkdocs-material==9.8.2",
+    "mkdocs-material==9.8.3",
     "mkdocs-awesome-nav==3.3.0",
     "mkdocs-gen-files==0.6.1",
-    "pymdown-extensions==13.1.2",
+    "pymdown-extensions==14.0.1",
     "mkdocstrings==1.0.8",
-    "mkdocstrings-python==2.0.11",
-    "griffelib==2.4.1",
+    "mkdocstrings-python==2.0.12",
+    "griffelib==2.5.0",
     "mkdocs-autorefs==1.4.5",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "sternbild-docs @ git+https://github.com/sternbild-org/organization@docs-v2.5.0#subdirectory=packages/sternbild-docs",
 ]
 test = [
     "pytest>=9.2.0",
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
     "jsonschema",
     "anywidget",
     # test_controls_panel.py runs a cell in a kernel while a page connects.
@@ -46,29 +46,29 @@ test = [
     "Markdown",
     "pyyaml",
     "pyarrow",
-    "pydantic-ai-slim[anthropic]>=2.78.0,<3",
-    "anthropic>=2.17.0,<3",
-    "openai>=3.63.0,<4",
+    "pydantic-ai-slim[anthropic]>=2.84.0,<3",
+    "anthropic>=2.25.0,<3",
+    "openai>=3.76.1,<4",
     "agent-client-protocol>=1.1.0,<2",
-    "torch>=2.15.0",
+    "torch>=2.16.0",
     "safetensors",
     "psutil",
     "datasets",
-    "transformers>=5.26.0,<5.27.0",
+    "transformers>=5.27.1,<5.28.0",
     "transformer-lens==3.9.0",
-    "sae-lens==6.56.8",
+    "sae-lens==6.59.1",
     "nnsight==0.8.4",
     "circuit-tracer @ git+https://github.com/decoderesearch/circuit-tracer.git@82996f144b3371ae858ea5713590d004c218f0c2",
 ]
 notebook = ["anywidget"]
 interp = [
-    "torch>=2.15.0",
+    "torch>=2.16.0",
     "safetensors",
     "psutil",
     "datasets",
-    "transformers>=5.26.0,<5.27.0",
+    "transformers>=5.27.1,<5.28.0",
     "transformer-lens==3.9.0",
-    "sae-lens==6.56.8",
+    "sae-lens==6.59.1",
     "nnsight==0.8.4",
     "circuit-tracer @ git+https://github.com/decoderesearch/circuit-tracer.git@82996f144b3371ae858ea5713590d004c218f0c2",
 ]
@@ -77,8 +77,8 @@ interp = [
 caliper-agent = "caliper.agent.cli:main"
 
 [dependency-groups]
-unused = ["vulture==2.14"]
-coverage = ["coverage==7.12.0"]
+unused = ["vulture==2.16"]
+coverage = ["coverage==7.18.0"]
 
 [tool.scikit-build]
 minimum-version = "0.10"
