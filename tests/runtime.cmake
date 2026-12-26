@@ -52,6 +52,7 @@ endif()
 
 if(TARGET caliper_blueprint_runtime)
     caliper_module_tests(live_components SOURCES
+        src/runtime/live/tests/test_scene_source_snapshot.cpp
         src/runtime/live/tests/test_viewport_picks.cpp
         src/runtime/live/tests/test_staged_marks.cpp
         src/runtime/live/tests/test_viewport_key_masks.cpp
