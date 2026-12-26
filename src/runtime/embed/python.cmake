@@ -3,7 +3,8 @@
 if(APPLE)
     nanobind_add_module(_native NB_STATIC
         sdk/python/src/_native.mm
-        sdk/python/src/dlpack_import.cpp)
+        sdk/python/src/dlpack_import.cpp
+        sdk/python/src/shared_buffer.cpp)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/python/src)
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
