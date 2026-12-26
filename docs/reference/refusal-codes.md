@@ -753,7 +753,6 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.unavailable` | `src/compute/programs/sandbox.h` | The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent. |
 | `program.unknown_input` | `src/compute/programs/sandbox.h` | A program names an input tensor handle or live name absent from the producer runtime. |
 | `program.unknown_resource` | `src/compute/programs/pieces.h` | A pass, pick map, or text table names a resource or target ID absent from the piece. |
-| `program.workgroup_memory` | `src/compute/programs/pieces.h` | A compute entry point declares `var&lt;workgroup&gt;` shared memory, which the piece sandbox forbids. |
 | `program.writes_input` | `src/compute/programs/sandbox.h` | A program declares a training input tensor with write access instead of `var&lt;storage, read&gt;`. |
 
 ### DuckDB Query Watchdog
@@ -933,3 +932,4 @@ Retired codes stay in the registry with a replacement reference instead of silen
 |---|---|---|---|
 | `command.approval_timeout` | `command.cancelled` | `src/core/commands/registry.cpp` | Former refusal when an approval had a time limit. A card now stays open until a decision or cancellation. |
 | `piece.ui_check_timeout` | `piece.ui_type_error` | `src/runtime/interface_engine/ui_vm.cpp` | Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit. |
+| `program.workgroup_memory` | `program.over_web_limits` | `src/compute/programs/pieces.h` | Former refusal of each `var&lt;workgroup&gt;` variable in a pass of a piece. A pass can now use 16,384 bytes of workgroup memory. |

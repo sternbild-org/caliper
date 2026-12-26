@@ -177,7 +177,7 @@ struct Entry {
     name: CString,
     stage: ShaderStage,
     workgroup_size: [u32; 3],
-    workgroup_memory: u32,   // bytes of the var<workgroup> declarations that the entry point uses
+    workgroup_memory: u32,   // bytes of the var<workgroup> declarations that the entry point uses, as WebGPU counts them
     io: Vec<Io>,
 }
 
@@ -512,7 +512,8 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         let mut bytes: u64 = 0;
         for (handle, var) in module.global_variables.iter() {
             if var.space == AddressSpace::WorkGroup && !ep_info[handle].is_empty() {
-                bytes = bytes.saturating_add(layouter[var.ty].size as u64);
+                // WebGPU counts each variable rounded up to 16 bytes (createComputePipeline).
+                bytes = bytes.saturating_add(u64::from(layouter[var.ty].size).next_multiple_of(16));
             }
         }
         e.workgroup_memory = u32::try_from(bytes).unwrap_or(u32::MAX);
@@ -1200,6 +1201,10 @@ fn second(@builtin(local_invocation_index) i: u32, @builtin(global_invocation_id
         assert_eq!(bytes("first"), 0);
         // second alone uses shared_sum, an array of 64 u32.
         assert_eq!(bytes("second") as usize, 64 * std::mem::size_of::<u32>());
+        // WebGPU rounds each variable up to 16 bytes: 16 for a and 32 for b.
+        let two = "var<workgroup> a: u32;\nvar<workgroup> b: array<u32, 5>;\n@compute @workgroup_size(1) fn run() { a = b[0]; }";
+        let m = module_keeping(two, None).unwrap_or_else(|f| panic!("{}", f.report));
+        assert_eq!(m.entries[0].workgroup_memory, 48);
     }
 
     #[test]

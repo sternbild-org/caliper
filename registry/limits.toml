@@ -3295,6 +3295,17 @@ copies = [
     { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInterStageMax = (?P<value>\d+);' },
 ]
 
+[limit.wgsl_workgroup_bytes_max]
+summary = "Maximum bytes of `var<workgroup>` variables that one compute pass of a piece uses."
+source = "Matches WebGPU standard default maxComputeWorkgroupStorageSize of 16384."
+status = "active"
+class = "input_safety"
+value = 16384
+copies = [
+    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kWorkgroupBytesMax = (?P<value>\d+);' },
+    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassWorkgroupBytesMax = (?P<value>\d+);' },
+]
+
 [limit.wgsl_stage_storage_buffers_max]
 summary = "Maximum storage buffers bound in a single WGSL shader stage."
 source = "Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8."
