@@ -18,7 +18,7 @@ def test_desktop_refusal_leaves_the_core_free_for_offscreen(monkeypatch, tmp_pat
     monkeypatch.setattr(caliper, "_native", native, raising=False)
 
     with pytest.raises(RuntimeError, match="desktop session"):
-        _inproc._native(require_desktop=True)
+        _inproc.Window(data_dir=str(tmp_path))
     native.Core.assert_not_called()
 
     with _inproc.Window(offscreen=True, sync=True, data_dir=str(tmp_path)):
