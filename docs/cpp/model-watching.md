@@ -79,6 +79,8 @@ caliper::series(loss, "loss");
 caliper::publish("fc1.weight", model->fc1->weight);
 ```
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions and CUDA tensor sends ([Linux Training Build](../development/setup-and-build.md#linux-training-build)). CUDA tensors synchronize when `libcaliper_cpp.so` copies them into host wire buffers for subscribed viewers. `torch::mps::commit()` applies only to Apple Silicon MPS. Bridge a remote session on Linux CUDA to Caliper App on macOS (`caliper --url`) or Caliper Web with `ssh -L`. `Caliper::Embed` targets macOS and Windows, and `libcaliper_producer.dylib` loads on macOS only. Linux training binaries run headless without embedded windows or GPU derive programs.
+On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions and CUDA tensor sends ([Linux Training Build](../development/setup-and-build.md#linux-training-build)). In a network-only session, `update_source()` and `trigger_source()` synchronize CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize CUDA tensors on the caller thread even without viewers.
+
+`torch::mps::commit()` applies only to Apple Silicon MPS. Bridge a remote session on Linux CUDA to Caliper App on macOS (`caliper --url`) or Caliper Web with `ssh -L`. `Caliper::Embed` targets macOS and Windows, and `libcaliper_producer.dylib` loads on macOS only. Linux training binaries run headless without embedded windows or GPU derive programs.
 
 See [LibTorch Adapter Calls](torch-calls.md) for every overload and option field. For a complete training program that pairs `caliper::watch()` with live views, GPU probe tensors, and `Caliper::Embed`, see `examples/mnist/train.cpp` in [MNIST](../examples/mnist.md#caliper-c-training-program).
