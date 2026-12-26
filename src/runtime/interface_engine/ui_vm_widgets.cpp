@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 #include "runtime/interface_engine/ui_limits.h"
 
