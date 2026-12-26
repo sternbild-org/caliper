@@ -171,6 +171,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_vm_args` checks numeric arguments and converts packed colors for the script libraries.
 
+`ui_theme_library` gives a piece the theme tokens and color functions of its frame.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.
