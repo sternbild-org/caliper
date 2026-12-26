@@ -604,8 +604,10 @@ fn slow(in: CaliperFullscreen) -> @location(0) vec4<f32> {
         return cd::DrawStatus{};
     };
     // kWindowFrames in draw_runtime.cpp: 30 frames over the limit, then one that measures each pass.
-    for (int i = 0; i < 30; ++i) rig.frame();
-    CHECK(slow_state().warning.ok());
+    for (int i = 0; i < 30; ++i) {
+        rig.frame();
+        CHECK(slow_state().warning.ok());
+    }
     rig.frame();
     const cd::DrawStatus s = slow_state();
     MESSAGE("scene view: slow_field warned: ", s.warning.message);
