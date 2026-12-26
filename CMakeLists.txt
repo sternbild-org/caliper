@@ -1037,6 +1037,10 @@ if(BUILD_TESTS)
     add_subdirectory(tests)
     if(TARGET caliper_demo_workspace_tests)
         target_sources(caliper_demo_workspace_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+        if(APPLE)
+            target_sources(caliper_demo_workspace_tests PRIVATE
+                src/app/pages/tests/platform/test_session_rows_mac.cpp)
+        endif()
     endif()
     if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
         # The hidden app and the scripted input driver exercise the frame thread together.

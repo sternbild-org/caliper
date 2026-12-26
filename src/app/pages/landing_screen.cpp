@@ -1872,7 +1872,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
 
     // The section's keys, claimed like the other lists' so ImGui's nav cursor
     // does not also act on them. While a field has the keys, they are its own.
-    bool attach = false;
+    bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
     if (!any_popup_open() && !stream_link_active_ && !command_active_) {
         const ImGuiID owner = ImGui::GetID("##session_keys");
         for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
@@ -1918,9 +1918,10 @@ void LandingScreen::draw_sessions(const Context& ctx) {
             const float cell_x = ImGui::GetCursorPosX();
             bool double_clicked = false;
             if (teal_row("##row", selected, &double_clicked)) sel = i;
+            remember_rect("session-row:" + e.session);
             if (double_clicked && can) {
                 sel = i;
-                attach = true;
+                row_opened = true;
             }
             if (selected && scroll_to_session_) {
                 const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
@@ -2032,7 +2033,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
         auto stop = std::move(cancel_attach_);
         set_attaching({});
         stop();
-    } else if (attach && can) {
+    } else if ((attach || row_opened) && can) {
         if (cur_attached) pending_show_live_ = true;
         else if (!cur->stream_url.empty() && ctx.attach_url) {
             attach_from_row_ = true;
