@@ -23,7 +23,7 @@ Detaches `input` and wraps its storage with zero host copy on CPU, MPS, and CUDA
 | `Bool` | `U8` | Cast on source device via `to(torch::kUInt8)` |
 | Other integer types (such as `Int16`) | `I32` | Cast on source device via `to(torch::kInt32)` |
 
-On CPU, `from_torch()` wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner. On Apple MPS, it makes non-contiguous tensors contiguous on the GPU, wraps `storage().data()` as `id<MTLBuffer>` with `storage_offset() * dtype_size(dt)`, and attaches a lazy `to_cpu` callback. On CUDA, it stores `data_ptr()` in `native_handle` and attaches the same lazy `to_cpu` callback.
+On CPU, `from_torch()` wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner. On Apple MPS, it makes non-contiguous tensors contiguous on the GPU, wraps `storage().data()` as `id<MTLBuffer>` with `storage_offset() * dtype_size(dt)`, and attaches a lazy `to_cpu` callback. On CUDA, it stores `data_ptr()` in `native_handle` and attaches a lazy `to_cpu` callback. On Linux, it replaces that callback with a stream stage when LibTorch supports capture queries.
 
 ## LibTorch View Overloads
 
@@ -55,7 +55,7 @@ void publish(Session& s, const std::string& name, const torch::Tensor& tensor);
 void publish(const std::string& name, const torch::Tensor& tensor);
 ```
 
-Each view overload converts tensor arguments through `from_torch()` and forwards to the same-name `Session` method. The `audio()` overloads check tensor metadata and return `false` before device synchronization or host copy when audio is off on the session.
+The `show()`, `points()`, `series()`, `histogram()`, and `publish()` overloads convert tensor arguments through `from_torch()` and forward to the same-name `Session` method. The `audio()` overloads check tensor metadata and return `false` before device synchronization or host copy when audio is off on the session.
 
 For [Linux CUDA snapshots](zero-copy-tensors.md#linux-cuda-snapshots), call the view on the stream that writes the source. If another stream supplies data or labels, order that work before the call. Order subsequent changes after the call on the same stream. Both default and explicit streams work. Keep external streams valid until their work completes. A view call that writes a CUDA slot rejects CUDA graph capture because a replay can outlive the slot. `from_torch()` and `publish()` accept a tensor during capture.
 
@@ -98,7 +98,7 @@ At the end of `backward()`, an autograd callback publishes the `loss` series and
 
 ## `WatchHandle`
 
-`WatchHandle` is move-only RAII whose destructor calls `remove()`. The `remove()` method detaches ATen observers and gradient hooks, then drains active callbacks safely. It also removes `lr`, deletes watch views, groups, `loss`, and `model`, and unpublishes all `live:<name>` tensors.
+`WatchHandle` is move-only RAII whose destructor calls `remove()`. The `remove()` method detaches ATen observers and gradient hooks, then drains active callbacks safely. It also removes `lr`, deletes watch views, groups, `loss`, and `model`, and unpublishes the `live:<name>` tensors that `watch()` published.
 
 | Method on `WatchHandle` | Return Type | Purpose |
 |---|---|---|

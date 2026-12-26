@@ -90,7 +90,7 @@ int main(void) {
 
 ## Pixel and View Readback
 
-The Caliper C++ view part provides two RGBA8 readback calls on the frame thread:
+The `caliper/embed.h` header provides two RGBA8 readback calls on the frame thread:
 
 - **`caliper_core_read_pixels(core, buf, stride)`** copies the last offscreen canvas frame into `buf` (`stride >= width * 4`). It returns `1` on success. It returns `0` when the canvas is not offscreen, `buf` is `NULL`, or `stride` is too small.
 - **`caliper_core_view_readback(core, name, buf, buf_bytes)`** copies one tensor view texture directly (`width * height * 4` bytes) with no ImGui overlay. Query the texture size first with `caliper_core_view_info(core, name, &info)`.

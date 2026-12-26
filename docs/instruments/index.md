@@ -6,7 +6,7 @@ An instrument is anything that Caliper App opens. An instrument is written in C+
 
 How an instrument is built is an implementation detail. An instrument written in C++ (`kind = "library"`, the default) is a shared library that Caliper App opens at runtime. Instrument ABI is the small C contract between the app and the library. It draws its pages with ImGui, ImPlot, and ImPlot3D and requests host resources through services. An instrument written as a blueprint (`kind = "blueprint"`) has no library. It contains a manifest and a blueprint file of sources, panels, controls, and a layout. The app draws a blueprint directly and never executes code from it, as [Builder](../builder/index.md) describes.
 
-Every instrument ships a manifest that the app reads before it loads any code. The manifest declares the instrument identity, the Instrument ABI epoch of its build, and the services it needs. If the app cannot meet the manifest, it refuses the instrument and shows the reason on the landing screen. [Manifest](manifest.md) gives the full schema.
+Every instrument ships a manifest that the app reads before it loads any code. The manifest declares the instrument identity, and a library manifest also declares its Instrument ABI epoch and the services it needs. If the app cannot meet the manifest, it refuses the instrument and shows the reason on the landing screen. [Manifest](manifest.md) gives the full schema.
 
 ## Host Services
 

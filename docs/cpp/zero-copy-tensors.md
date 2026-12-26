@@ -36,7 +36,7 @@ On Apple silicon, unified memory places CPU and GPU storage in one physical pool
 
 Two consumers read that Metal handle directly on the GPU:
 
-- **Embedded views:** `caliper::embed::Core::view_tensor()` and `show_heatmap()` pass `native_handle` and `byte_offset` straight into `CaliperTensor` for in-place Metal texture conversion.
+- **Embedded views:** `caliper::embed::Core::view_tensor()` and `show_heatmap()` put `native_handle` in `CaliperTensor::data` and pass `byte_offset` in a separate field for Metal texture conversion.
 - **GPU derive programs:** `Session::publish(name, view)` exposes the buffer to sandboxed Metal compute kernels as `live:<name>` read-only storage.
 
 When a network subscription or local shared-memory snapshot needs host bytes from a Metal or CUDA `TensorView`, `libcaliper_cpp` invokes `to_cpu()` lazily. On macOS, if `libcaliper_producer.dylib` is already loaded and `to_cpu` is empty, `libcaliper_cpp` reads shared `MTLBuffer` contents directly through the producer helper.

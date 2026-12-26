@@ -389,7 +389,7 @@ An agent writes a GPU program in WGSL over a live tensor of a training script, a
 | `programs` | PROGRAM and PROGRAM_STATE, and the SNAPSHOT key `cadence` |
 | `interventions` | The CONTROLS key `interventions` and the CONTROL op `intervene` ([Run control messages](run-control-messages.md#interventions)) |
 
-Caliper Py announces both only while `caliper.watch(model, optimizer)` is active, and only beside `controls`. A peer that connected before that call does not get them. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
+Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer that connected before that call does not get them. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
 
 The wire protocol says that no message carries code. PROGRAM is the one exception. Its WGSL runs only on the GPU, after the sandbox checks of the script, with each tensor bound read-only, and never on the CPU.
 
@@ -474,7 +474,7 @@ A reader that does not know the key ignores it.
 
 ## Programmable Graphics
 
-An agent declares a whole graphic as a piece: a manifest and WGSL files with a derive half, which runs in the training script, and a draw half, which runs in the viewer. A program of an instrument is an instance of a piece. The capability `resources` adds the instance form of PROGRAM and the message RESOURCE, which carries the arrays that the derive half publishes. Caliper Py announces `resources` only beside `programs`, under `caliper.watch(model, optimizer)`. A viewer that draws pieces announces it in HELLO, and a hub announces it to producers and to viewers.
+An agent declares a whole graphic as a piece: a manifest and WGSL files with a derive half, which runs in the training script, and a draw half, which runs in the viewer. A program of an instrument is an instance of a piece. The capability `resources` adds the instance form of PROGRAM and the message RESOURCE, which carries the arrays that the derive half publishes. Caliper Py announces `resources` only beside `programs`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A viewer that draws pieces announces it in HELLO, and a hub announces it to producers and to viewers.
 
 ### Instance Form of `program`
 
@@ -594,7 +594,7 @@ Each row has the tag, the evaluated step and the class log probabilities. The st
 
 ## Audio Views
 
-The capability `audio` (`CALIPER_NET_CAP_AUDIO`) adds live view kind `9` (`CALIPER_NET_KIND_AUDIO`) for float32 PCM audio clips. Audio stays off by default across producers, hubs, and viewers unless `CALIPER_AUDIO=1` activates it. Live audio frames keep wire minor version `1` (`CALIPER_NET_PROTOCOL_MINOR`) and add no new message type IDs. Instead, audio clips travel through the `VIEWS` (`0x0020`) and `SNAPSHOT` (`0x0030`) messages.
+The capability `audio` (`CALIPER_NET_CAP_AUDIO`) adds live view kind `9` (`CALIPER_NET_KIND_AUDIO`) for float32 PCM audio clips. Audio stays off by default, and `CALIPER_AUDIO=1` activates it in Caliper Py, native viewers, and the embedded hub of Caliper App. Caliper C++ producers read `CALIPER_AUDIO=1` when `ServeOptions::audio`, `ConnectOptions::audio`, and `Session::enable_audio()` set no override, while standalone `caliper serve` leaves audio off. In browsers, Caliper JS `SocketClient` reads `options.audio` (or query `audio=1` when unset), and the WebAssembly audio gate checks `Module["caliperConfig"]["audio"] === true`. Live audio frames keep wire minor version `1` (`CALIPER_NET_PROTOCOL_MINOR`) and add no new message type IDs. Instead, audio clips travel through the `VIEWS` (`0x0020`) and `SNAPSHOT` (`0x0030`) messages.
 
 A producer announces `audio` in `HELLO` or `WELCOME` only when audio activation is on. A viewer announces `audio` in `HELLO` only when it supports audio reception. The producer and the hub list kind `9` entries in `VIEWS` only for peers that announced `audio`. If a peer without `audio` sends `SUBSCRIBE` for an audio view, the server answers with `ERROR` or `VIEW_REPLY` code `unknown_view`.
 
