@@ -77,12 +77,19 @@ struct BarAction {
     bool enabled = true;
     bool primary = false;  // the filled button
     bool on = false;       // the bronze outline of an open pane or a mode
+    // Another action was in this place before the last press, as with Run and Stop. The second click of a double click on
+    // that one is no press of this one.
+    bool takes_turns = false;
 };
 // Draws one action at `place`. True when this frame has its press.
 bool draw_bar_action(const BarAction& action, ImRect& place);
 float bar_action_width(const BarAction& action);
 // Lock Layout. Only a window that shows an instrument has it enabled.
 BarAction lock_layout_action(bool locked, bool enabled);
+// Run, or Run Again after a run ended, "page:run". Its press starts the run of PageRun.
+BarAction run_action(bool again);
+// Stop in the place of Run, "page:stop". Its press submits run.stop for PageStop::run.
+std::optional<BarAction> stop_action(const caliper_builder::PageStop& stop);
 
 // Content that its owner draws in the bar, such as the command input. `room` is the width that it has.
 struct BarContent {
@@ -96,6 +103,7 @@ struct PageBarInput {
     std::optional<BarContent> command_input;   // it takes the place of the title
     std::optional<BarContent> group;           // the builder's buttons
     std::vector<BarAction> actions;            // at the right. A narrow bar has them in one menu.
+    bool stays = false;                        // it keeps its place without an item, because its items come and go
     // The hidden input driver of the app is the only user. It reads the ID and the hover state of the last item of ImGui,
     // thus the bar calls this after the draw of each control.
     std::function<void(const std::string& name)> drawn = {};
@@ -106,7 +114,7 @@ struct PageBarRequest {
     bool group_hidden = false;   // the group is in the closed menu, thus nothing drew it
 };
 
-// A bar without an item does not draw, and the parts below it get its space.
+// A bar without an item does not draw, and the parts below it get its space, except when it stays.
 PageBarRequest draw_page_bar(const PageBarInput& input, BarItems& items);
 
 // What an item of the status bar says, in the order in which the items go when the bar is narrow. The facts that do not
