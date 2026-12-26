@@ -569,7 +569,6 @@ int attach_impl(CaliperCore* core, const std::string& token, const char* root = 
             }
             L->client_alive = caliper_live::pending_producer_alive(pending_session(L));
         }
-        core->last_error.clear();
         return 1;
     }
     // No control segment yet: a session file naming the token with a running
@@ -586,7 +585,6 @@ int attach_impl(CaliperCore* core, const std::string& token, const char* root = 
         L->start_ms = e.start_unix_ms;
         L->retry_ns = caliper_live::now_ns() + kPendingRetryNs;
         if (caliper_live::watch_pending(pending_session(L), err)) {
-            core->last_error.clear();
             return 1;
         }
     }
@@ -681,7 +679,6 @@ int attach_url_impl(CaliperCore* core, const std::string& url) {
     });
     core->log(1, "live: attached to the stream of session '" + L->net->display_text(L->session) + "'" +
                      (L->pending ? " (waiting for a session)" : ""));
-    core->last_error.clear();
     return 1;
 }
 
