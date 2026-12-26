@@ -14,8 +14,10 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-torch = ["torch>=2.16.0"]
-examples = ["torch>=2.16.0", "torchvision"]
+# Keep all four torch minimums compatible with ACCEPTANCE_TORCH_VERSION in
+# build.yml and sanitizers.yml and the CUDA wheels in tools/install.sh.
+torch = ["torch>=2.15.0"]
+examples = ["torch>=2.15.0", "torchvision"]
 agent = [
     "pydantic-ai-slim[anthropic]>=2.84.0,<3",
     "anthropic>=2.25.0,<3",
@@ -50,7 +52,7 @@ test = [
     "anthropic>=2.25.0,<3",
     "openai>=3.76.1,<4",
     "agent-client-protocol>=1.1.0,<2",
-    "torch>=2.16.0",
+    "torch>=2.15.0",
     "safetensors",
     "psutil",
     "datasets",
@@ -62,7 +64,7 @@ test = [
 ]
 notebook = ["anywidget"]
 interp = [
-    "torch>=2.16.0",
+    "torch>=2.15.0",
     "safetensors",
     "psutil",
     "datasets",
