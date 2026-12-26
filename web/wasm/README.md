@@ -265,7 +265,13 @@ WebGPU copies the complete depth texture before it extracts a pick window.
 
 ## In CI
 
-The Caliper JS workflow (`.github/workflows/web.yml`) runs on a pull request or a push to `main` that changes a source of the module or the web package. Its first job, on a macOS runner, installs the pinned Emscripten from the emsdk tag of the same name, caching the emsdk folder, whose `upstream/emscripten/cache` holds the downloaded `emdawnwebgpu` port. It builds the module with `tools/package/build_wasm.py`, runs the checks above and the web package's tests, and checks that the checked-in TypeScript bundle matches a fresh build. The tests run in two steps. On SwiftShader, which needs no GPU, one test at a time runs the specs that draw with WebGPU: the WebAssembly views, the renderer choice and its fallback, the 3-D points, the colormap's shaders, linked selection and the specs that read pixels. On Canvas 2D every spec runs, among them the protocol and round-trip specs (codec, controls and e2e) and the frame-rate measurement, which in CI run there only (`tests/support/browser/playwright.ts`). It then uploads the three files as the artifact `caliper-views`. Its second job, on pushes to `main` and on request, puts that artifact into `sdk/python/caliper/_web/` and builds the wheel, which fails without it. The `webgpu` project of the web package's tests and the 100,000-point measurement need a GPU and are left out.
+The Caliper JS workflow (`.github/workflows/web.yml`) runs for native merge groups and for pull requests that change module or package inputs. A push to `main` with those changes repeats the tests only if the commit lacks a passed merge group.
+
+The `views` job installs the pinned Emscripten version from the corresponding emsdk tag on macOS. It caches the emsdk folder, which includes the downloaded `emdawnwebgpu` port in `upstream/emscripten/cache`. It builds the module with `tools/package/build_wasm.py` and runs the checks above and the web package tests. It also compares the TypeScript bundle in the repository with a new build.
+
+SwiftShader needs no GPU. It runs one WebGPU test at a time for the WebAssembly views, renderer selection and fallback, 3-D points, colormap shaders, linked selection and pixel values. Canvas 2D runs all the specifications. In CI, only Canvas 2D runs the protocol and round-trip cases (codec, controls and e2e) and the frame rate measurement. See `tests/support/browser/playwright.ts`. The `webgpu` project and the 100,000-point measurement need a GPU, thus CI omits them.
+
+The `views` job uploads the three files as the artifact `caliper-views`. The `wheel` job runs in the merge queue, on a fallback push and on request. It puts the files in `sdk/python/caliper/_web/` and builds the wheel. The build fails without the files.
 
 The job's commands, which also run on a Mac with Node and Python 3.12 or later:
 
