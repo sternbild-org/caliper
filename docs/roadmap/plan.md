@@ -87,7 +87,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
     8. **Device Kinds in Caliper Py.** One Python module maps a tensor to its device kind through the DLPack protocol and asks the native registry for the capabilities. The other modules of Caliper Py and Caliper C++ name no device kind, and a lint rule holds this.
     9. **GPU Programs as CUDA Kernels.** On Linux with CUDA, a GPU program runs as a CUDA kernel in the CUDA context of the script. The WGSL library writes the CUDA text of each program, the adapter compiles it at run time, and the kernel reads each tensor at its own address with no copy. The Vulkan pool of the producer and the hand copies of the MNIST example go. The work has two pull requests: the CUDA output of the WGSL library with its test in host form, and then the kernels part of the CUDA adapter with the producer on it. The piece path, GPU programs and instrument building acceptance suites pass on Linux with CUDA, and a training with a program in each step gives the same weights, bit for bit, as the same training without a program.
     10. **Platform Conditions.** Each shared file loses its conditions on an OS. The code for one OS moves to a file with the OS in its name in a platform folder, and CMake selects the file. One pull request holds one module, and these pull requests run side by side.
-    11. **File Splits.** Each component of the [file split list](#file-split-list) gets its own files and its own test file, as [Source File Structure](../development/source-file-structure.md) states. Three facts prove a row. The test of the component passes, the tests that exist keep their results, and a lookup of its state finds no writer outside the component. The comment at the top of each new header states the purpose of its component in one sentence. In a Python module, the docstring states it.
+    11. **File Splits.** Each component of the [file split list](#file-split-list) gets its own files and its own test file, as [Source File Structure](../development/source-file-structure.md) states. Three facts prove a row. The test of the component passes, the tests that exist keep their results, and a lookup of its state finds no writer outside the component. The comment at the top of each new header states the purpose of its component in one sentence. In a Python module, the docstring states it. The input under Deferred is outside this item.
 
         The work in one input has a fixed order. First, the components move that own their state already or have no state. Then each set of fields with more than one writer becomes a type with operations, and its component moves. Last, the center that remains divides over the new types. No commit moves a function to another file while the function still writes the fields of its former class.
 
@@ -427,30 +427,6 @@ Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks 
 
 Demo Checkout and Demo Environment each supply one operation for both installation and update. The build embeds `demo_download.py`. The Settings worker calls Demo Installation directly.
 
-**`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
-
-| Component | Files | State It Owns | Thread | Step | Status |
-|---|---|---|---|---|---|
-| Device Messages | `vulkan_messages` | Messages that the log sent | Frame | Move | Later |
-| Image Barrier | `vulkan_image_barrier` | None | Caller | Move | Later |
-| Buffer Allocation | `vulkan_buffer` | Buffer, memory, capacity and mapping | Frame | Move | Later |
-| Frame Statistics | `vulkan_frame_stats` | Samples, clock and counters | Frame | Owner First | Later |
-| Device | `vulkan_context_win` | Instance, adapter, queue, device properties, capabilities and device pair | Frame | Owner First | Later |
-| Allocation Imports | `vulkan_imports_win` | Imported buffers, duplicate handles and next allocation ID | Frame | Move | Later |
-| Deferred Releases | `vulkan_releases` | Last fence, releases per fence and imports that wait for a fence | Frame | Owner First | Later |
-| Frame Timeline | `vulkan_frame_timeline_win` | Frame signal, its export, frame count, pending waits and last update | Frame | Owner First | Later |
-| Command Pool | `vulkan_commands` | Command buffers and fence for one submission | Frame | Owner First | Later |
-| Colormap Pipeline | `vulkan_colormap` | Layouts, descriptor pool, global set and shared lookup buffer | Frame | Owner First | Later |
-| Texture Transfer | `vulkan_transfer_win` | Shared buffer, producer event, sequence, command lease, set and private lookup buffer for each texture | Frame | Owner First | Later |
-| Texture Images | `vulkan_textures_win` | Texture IDs, image pairs, layouts, mappings to public descriptors and upload storage | Frame | Owner First | Later |
-| Direct Image Update | `vulkan_direct_win` | Policy for direct updates and device failure flag | Frame | Owner First | Later |
-| Buffer Update | `vulkan_buffer_update` | Transfer result. The operation borrows the source range and destination. | Frame | Owner First | Later |
-| Swapchain | `vulkan_swapchain_win` | Surface, window data, frame indices and request for a rebuild | Frame | Owner First | Later |
-| Offscreen Target | `vulkan_canvas` | Pass, framebuffer, color image, readback storage and flag for a valid frame | Frame | Owner First | Later |
-| Vulkan Renderer | `vulkan_renderer_win` | Host attachment, ImGui pool, canvas mode, size, startup state and last device path | Frame | Center | Later |
-
-The suffix `_win` applies to the source file. The common headers omit the suffix and contain no Win32 types. Operations that need no OS interface go in `src/runtime/renderer/`. The Windows and Linux renderers have separate factories.
-
 **`src/app/builder/builder_graph.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
@@ -492,6 +468,34 @@ The suffix `_win` applies to the source file. The common headers omit the suffix
 This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
 
 The node editor keeps its contexts and camera. The pane sends each reply to the owner of the affected state. The center keeps all remaining member functions of `BuilderPane`.
+
+##### Deferred
+
+The split of this input waits for the Windows work. No Windows-only work is in this entry. The rows stay as the record of the read.
+
+**`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
+
+| Component | Files | State It Owns | Thread | Step | Status |
+|---|---|---|---|---|---|
+| Device Messages | `vulkan_messages` | Messages that the log sent | Frame | Move | Later |
+| Image Barrier | `vulkan_image_barrier` | None | Caller | Move | Later |
+| Buffer Allocation | `vulkan_buffer` | Buffer, memory, capacity and mapping | Frame | Move | Later |
+| Frame Statistics | `vulkan_frame_stats` | Samples, clock and counters | Frame | Owner First | Later |
+| Device | `vulkan_context_win` | Instance, adapter, queue, device properties, capabilities and device pair | Frame | Owner First | Later |
+| Allocation Imports | `vulkan_imports_win` | Imported buffers, duplicate handles and next allocation ID | Frame | Move | Later |
+| Deferred Releases | `vulkan_releases` | Last fence, releases per fence and imports that wait for a fence | Frame | Owner First | Later |
+| Frame Timeline | `vulkan_frame_timeline_win` | Frame signal, its export, frame count, pending waits and last update | Frame | Owner First | Later |
+| Command Pool | `vulkan_commands` | Command buffers and fence for one submission | Frame | Owner First | Later |
+| Colormap Pipeline | `vulkan_colormap` | Layouts, descriptor pool, global set and shared lookup buffer | Frame | Owner First | Later |
+| Texture Transfer | `vulkan_transfer_win` | Shared buffer, producer event, sequence, command lease, set and private lookup buffer for each texture | Frame | Owner First | Later |
+| Texture Images | `vulkan_textures_win` | Texture IDs, image pairs, layouts, mappings to public descriptors and upload storage | Frame | Owner First | Later |
+| Direct Image Update | `vulkan_direct_win` | Policy for direct updates and device failure flag | Frame | Owner First | Later |
+| Buffer Update | `vulkan_buffer_update` | Transfer result. The operation borrows the source range and destination. | Frame | Owner First | Later |
+| Swapchain | `vulkan_swapchain_win` | Surface, window data, frame indices and request for a rebuild | Frame | Owner First | Later |
+| Offscreen Target | `vulkan_canvas` | Pass, framebuffer, color image, readback storage and flag for a valid frame | Frame | Owner First | Later |
+| Vulkan Renderer | `vulkan_renderer_win` | Host attachment, ImGui pool, canvas mode, size, startup state and last device path | Frame | Center | Later |
+
+The suffix `_win` applies to the source file. The common headers omit the suffix and contain no Win32 types. Operations that need no OS interface go in `src/runtime/renderer/`. The Windows and Linux renderers have separate factories.
 
 ##### Reads That Follow an Item
 
