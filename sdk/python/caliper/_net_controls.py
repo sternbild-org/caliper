@@ -21,6 +21,8 @@ What it does for the server:
 * sends a late viewer CONTROLS and the current SELECTIONs right after the
   VIEWS of its attachment, and gives a peer with ``selection`` the VIEWS with
   item spaces;
+* gives the notebook panels of this kernel the control token when a viewer that
+  only watches attaches (:meth:`ControlsPort.add_panel`);
 * counts the bytes of the frames posted for each connection until the
   server's thread queues them (``unsent``), which the programs add to the
   connection's backlog before they post more;
@@ -43,6 +45,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import warnings
 import weakref
 from dataclasses import dataclass
 
@@ -124,6 +127,7 @@ class ControlsPort:
         self._scheduled = False                   # the Python sender: a flush is on its way
         self._held = None                         # the CONTROLS that waits for data to go out
         self._data_fence = None
+        self.data_wait = False                    # the data of a held step goes out at any rate
         self._series_cutoff = None                # series append ends at the start of the checkpoint wait
         self._held_series = None
         self._held_notice = False
@@ -131,6 +135,7 @@ class ControlsPort:
         self._posts: list = []                    # (link or None, frame, capability) to send
         self._unsent: dict = {}                   # link -> the bytes of its posts not queued yet
         self._unsent_all: dict = {}               # capability -> the same, of posts to every peer
+        self._panels = weakref.WeakSet()          # the open widgets of caliper.controls()
         self.route = _controls.attach(self)
         self.programs = _net_programs.ProgramsPort(self)
         _controls.CONTROLS.wait_hooks.append(self._before_wait)
@@ -145,8 +150,8 @@ class ControlsPort:
             # Resume cancels the pending pause announcement, including its data hold.
             if state not in (_wire.RUN_PAUSED, _wire.RUN_FINISHED):
                 self._controls = publication
-                if self._held is not None and self.native:
-                    self.server.nio.reset_data_wait()
+                if self._held is not None:
+                    self._end_data_wait()
                 self._held = None
                 self._data_fence = None
                 self._held_series = None
@@ -334,6 +339,26 @@ class ControlsPort:
             axes = self._axes(link, msg.sub)
         self.route.on_select(link, {"view": msg.view, "type": msg.type, "detail": d}, axes)
 
+    def add_panel(self, panel) -> None:
+        """Give ``panel``, a widget of ``caliper.controls()``, the right to control (from any thread).
+
+        The page of the panel connects with the watch token of its trait ``src``. Each such
+        connection sends the control token to every panel in a custom message. A notebook file can
+        store traits and outputs, and it stores no custom message. The message leaves from the
+        server's thread, because a cell that runs holds the main thread of the kernel."""
+        with self._lock:
+            self._panels.add(panel)
+
+    def _authorize_panels(self) -> None:
+        with self._lock:
+            panels = list(self._panels)
+        for panel in panels:
+            try:
+                panel.send({"control_token": self.server._control_token})
+            except Exception as e:                # the kernel's channel: the other viewers stay served
+                warnings.warn(f"caliper: a controls panel received no right to control: {type(e).__name__}: {e}",
+                              RuntimeWarning, stacklevel=1)
+
     def on_attach(self, link) -> None:
         """``link`` was attached: its state follows the VIEWS of the attachment."""
         link._iv_points_rev = None
@@ -364,6 +389,8 @@ class ControlsPort:
                     if not self.native:
                         link._iv_points_frame = frame
         self.programs.on_attach(link)
+        if self.allow and not link.may_control:
+            self._authorize_panels()
 
     def annotate(self, entries: list) -> list:
         """VIEWS entries with their item spaces, for a peer with ``selection``."""
@@ -478,8 +505,7 @@ class ControlsPort:
                 held, self._held = self._held, None
                 self._data_fence = None
                 self._held_series = None
-                if self.native:
-                    self.server.nio.reset_data_wait()
+                self._end_data_wait()
                 return held
             notice = not self._held_notice
             self._held_notice = True
@@ -504,6 +530,7 @@ class ControlsPort:
             for ln in list(p.links):
                 if ln.closed:
                     continue
+                ln.wake.set()                         # the writer may wait for the rate of a subscription
                 for n, sub in list(ln.subs.items()):
                     series = sub.series
                     end = 0
@@ -585,12 +612,18 @@ class ControlsPort:
                 # Gathered refs on another thread can only be moved by their owner.
                 cutoff = {st: st.accepted - (st.nref if st.thread != thread else 0)
                           for st in ring.series.values()}
+                self.data_wait = True
                 if self.native:
                     self.server.nio.begin_data_wait({st.name: end for st, end in cutoff.items()})
                 self._series_cutoff = cutoff
         # Close the old tick and queue this thread's gathered refs before held work
         # can append to the same series. The later wait checks the earlier copies.
         ring.flush(timeout=0)
+
+    def _end_data_wait(self) -> None:
+        self.data_wait = False
+        if self.native:
+            self.server.nio.reset_data_wait()
 
     def _before_wait(self) -> None:
         """On the training thread, before a pause waits and is announced: the

@@ -83,14 +83,18 @@ public:
     caliper_builder::Error logs(const std::string& run, int lines, std::vector<std::string>* out) override;
     caliper_builder::RunControl* control_of(const std::string& run, caliper_builder::Error* error) override;
     std::vector<caliper_builder::InterventionPoint> intervention_points(const std::string& run) override;
-    caliper_builder::RunInterpreter interpreter() override;
+    caliper_builder::RunInterpreter interpreter(bool shipped) override;
 
     // Frame thread, once per frame: whether the app is attached and the
     // stream link it shows ("" for none, or for a session that is not a
     // stream). Returns the link of a managed run that the app should attach
     // to now, or "". The optional flag tells the catalog that a run will attach.
     std::string frame(bool attached, const std::string& attached_link, bool* awaiting_attachment = nullptr);
+    // The managed run that serves `link`, or "". Both links of a run name it: the one that watches and the one that
+    // controls.
     std::string run_for_stream(const std::string& link) const;
+    // A check of the process of run `id`: true while the process runs. Any thread can call it, also after the runner.
+    std::function<bool()> process_check(const std::string& id) const;
     // The app's own run control, which acts on the attached script (null to
     // take it back). Frame thread.
     void set_app_control(caliper_builder::RunControl* control);

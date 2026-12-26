@@ -22,7 +22,7 @@ runs:
       with:
         node-version: '26'
     - shell: bash
-      run: python3 tools/build_wasm.py
+      run: python3 tools/package/build_wasm.py
     - name: Package macOS release artifacts
       shell: bash
       # CMake reads the launchers from the environment. The isolated wheel build reads CMAKE_ARGS.
@@ -34,7 +34,7 @@ runs:
         CMAKE_ARGS: >-
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-      run: python3 tools/package_macos.py --out-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/pkg-build"
+      run: python3 tools/package/package_macos.py --out-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/pkg-build"
     - uses: ./.github/actions/save-compiler-cache
       with:
         key: ${{ steps.sccache.outputs.save-key }}

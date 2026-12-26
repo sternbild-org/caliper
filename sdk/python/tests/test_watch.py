@@ -290,6 +290,14 @@ def test_the_scene_has_one_box_per_module(run_env, monkeypatch):
         _train_step(net, opt)                         # records them, then sends
         assert len(calls) == 2 and calls[1][3]["colors"].shape == (3, 3)
         assert h._run.means == [None] * 3
+        # The step that ends in a hold sends its colors at any rate, and before the checkpoint that holds.
+        h._run._next = float("inf")
+        at_checkpoint, before_step = [], caliper._before_step
+        monkeypatch.setattr(caliper, "_before_step", lambda: at_checkpoint.append(len(calls)) or before_step())
+        monkeypatch.setattr(caliper._CTL, "holds_next", lambda: True)
+        _train_step(net, opt)
+        _train_step(net, opt)
+        assert at_checkpoint == [2, 3]
 
 
 def test_lr_applies_at_the_next_step_and_a_pause_holds_before_the_weights_change(run_env):
@@ -397,7 +405,7 @@ def test_an_error_in_the_hook_never_stops_the_step(run_env, monkeypatch):
         raise ValueError("no series")
     monkeypatch.setattr(caliper, "series", broken)
     h = caliper.watch(net, opt)
-    monkeypatch.setattr(h._run, "_scene_tick", lambda: (_ for _ in ()).throw(KeyError("x")))
+    monkeypatch.setattr(h._run, "_arm_scene", lambda: (_ for _ in ()).throw(KeyError("x")))
     try:
         with pytest.warns(RuntimeWarning, match="step hook raised ValueError") as rec:
             for _ in range(3):

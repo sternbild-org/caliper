@@ -8,7 +8,7 @@
 #include "core/session/snapshot_reader.h"
 
 #include <array>
-
+#include <cstring>
 #include <utility>
 
 namespace caliper_builder {
@@ -62,6 +62,38 @@ json step_runs(const std::vector<std::int64_t>& steps) {
     return runs;
 }
 
+// The browser page knows a run that starts from the load state, thus awaiting_attachment stays in the app.
+json readout_json(const RunReadout& readout, PageAudience audience) {
+    json o = {{"state", readout.state}};
+    if (readout.step) o["step"] = *readout.step;
+    if (readout.rate) o["rate"] = *readout.rate;
+    if (audience == PageAudience::viewer) return o;
+    const auto put = [&o](const char* key, const std::optional<RunSample>& sample) {
+        if (!sample) return;
+        o[key] = {{"value", sample->value}};
+        if (sample->step) o[key]["step"] = *sample->step;
+    };
+    put("accuracy", readout.accuracy);
+    put("loss", readout.loss);
+    return o;
+}
+
+bool readout_from(Reader& r, const json& o, const std::string& path, RunReadout* readout) {
+    if (!o.is_object()) return r.fail(path, "not an object");
+    const auto sample = [&](const char* key, std::optional<RunSample>* out) {
+        if (!o.contains(key)) return true;
+        const json* value = r.object(o, key, path);
+        RunSample read{};
+        if (!value || !r.number(*value, "value", path + "." + key, &read.value) ||
+            !r.optional_integer(*value, "step", path + "." + key, &read.step)) return false;
+        *out = read;
+        return true;
+    };
+    if (o.contains("rate") && !r.number(o, "rate", path, &readout->rate.emplace())) return false;
+    return r.str(o, "state", path, &readout->state) && r.optional_integer(o, "step", path, &readout->step) &&
+           sample("accuracy", &readout->accuracy) && sample("loss", &readout->loss);
+}
+
 json frame_json(const PageFrame& f, PageAudience audience) {
     json panels = json::array();
     for (const auto& p : f.panels) {
@@ -106,15 +138,24 @@ json frame_json(const PageFrame& f, PageAudience audience) {
               {"load", {{"state", f.load_state},
                         {"reason", f.load_reason},
                         {"shaders", f.load_shaders ? json::array({f.load_shaders->done, f.load_shaders->total}) : json()}}},
-              {"notices", std::move(notices)}};
+              {"notices", std::move(notices)},
+              {"program_entities", json::object()}};
+    for (const auto& [scene, paths] : f.program_entities) o["program_entities"][scene] = paths;
     if (!f.shown.empty()) {
         json shown = json::array();
         for (const auto& s : f.shown)
             if (s) shown.push_back(shown_panel_json(*s, f.panels));
         o["shown"] = std::move(shown);
     }
+    if (f.readout) o["readout"] = readout_json(*f.readout, audience);
     if (!f.workspace_generation.empty()) o["workspace_generation"] = f.workspace_generation;
     if (audience == PageAudience::person && !f.run_attachment.empty()) o["run_attachment"] = f.run_attachment;
+    if (audience == PageAudience::person)
+        for (const auto& [panel, late] : f.late) {
+            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - late.arrived);
+            o["late"][panel] = {{"step", late.step}, {"age_ms", std::max<std::int64_t>(0, age.count())}};
+        }
+    if (audience == PageAudience::person && f.app_evaluates) o["app_evaluates"] = true;
     if (f.page_step) o["page_step"] = *f.page_step;
     else if (f.page_live) o["page_step"] = nullptr;
     return o;
@@ -252,6 +293,9 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             return r.fail(path + ".load.shaders", "not a pair of integers");
         f->load_shaders = caliper::LoadUnits{(*shaders)[0].get<std::int64_t>(), (*shaders)[1].get<std::int64_t>()};
     }
+    if (const auto readout = o.find("readout"); readout != o.end() && !readout->is_null()) {
+        if (!readout_from(r, *readout, path + ".readout", &f->readout.emplace())) return false;
+    }
     if (const auto shown = o.find("shown"); shown != o.end() && !shown->is_null()) {
         if (!shown->is_array()) return r.fail(path + ".shown", "not an array");
         for (std::size_t i = 0; i < shown->size(); ++i) {
@@ -272,6 +316,25 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             !r.str(*it, "message", np, &n.error.message) || !r.str(*it, "where", np, &n.error.where))
             return false;
         f->notices[it.key()] = std::move(n);
+    }
+    if (const auto late = o.find("late"); late != o.end()) {
+        if (!late->is_object()) return r.fail(path + ".late", "not an object");
+        for (const auto& [panel, entry] : late->items()) {
+            const std::string lp = path + ".late." + panel;
+            std::int64_t age = 0;
+            if (!entry.is_object()) return r.fail(lp, "not an object");
+            if (!r.integer(entry, "step", lp, &f->late[panel].step) || !r.integer(entry, "age_ms", lp, &age)) return false;
+            f->late[panel].arrived = std::chrono::steady_clock::now() - std::chrono::milliseconds(age);
+        }
+    }
+    if (o.contains("app_evaluates") && !r.boolean(o, "app_evaluates", path, &f->app_evaluates)) return false;
+    const json* scenes = r.object(o, "program_entities", path);
+    if (!scenes) return false;
+    for (const auto& [scene, paths] : scenes->items()) {
+        const std::string sp = path + ".program_entities." + scene;
+        if (!paths.is_object()) return r.fail(sp, "not an object");
+        for (const auto& [entity, own] : paths.items())
+            if (!r.str(paths, entity.c_str(), sp, &f->program_entities[scene][entity])) return false;
     }
     return true;
 }
@@ -467,16 +530,244 @@ json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces) {
     return out;
 }
 
+namespace {
+
+json tabs_json(const std::vector<PageTab>& tabs) {
+    json out = json::array();
+    for (const PageTab& tab : tabs) {
+        json o = {{"id", tab.id}, {"name", tab.name}};
+        if (!tab.opens()) o["refusal"] = tab.refusal;
+        if (tab.original) o["original"] = true;
+        if (tab.unsaved) o["unsaved"] = true;
+        if (tab.unread) o["unread"] = true;
+        if (!tab.loss.empty()) o["loss"] = tab.loss;
+        out.push_back(std::move(o));
+    }
+    return out;
+}
+
+bool tabs_from(Reader& r, const json& value, const std::string& path, std::vector<PageTab>* out) {
+    if (!value.is_array()) return r.fail(path, "not an array");
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const std::string tp = path + "[" + std::to_string(i) + "]";
+        const json& x = value[i];
+        PageTab tab;
+        if (!x.is_object()) return r.fail(tp, "not an object");
+        if (!r.str(x, "id", tp, &tab.id) || !r.str(x, "name", tp, &tab.name)) return false;
+        if ((x.contains("refusal") && !r.str(x, "refusal", tp, &tab.refusal)) ||
+            (x.contains("original") && !r.boolean(x, "original", tp, &tab.original)) ||
+            (x.contains("unsaved") && !r.boolean(x, "unsaved", tp, &tab.unsaved)) ||
+            (x.contains("unread") && !r.boolean(x, "unread", tp, &tab.unread)) ||
+            (x.contains("loss") && !r.str(x, "loss", tp, &tab.loss)))
+            return false;
+        out->push_back(std::move(tab));
+    }
+    return true;
+}
+
+// The names of StatusTone, in its order.
+constexpr std::array<const char*, 9> kStatusTones = {"off", "idle", "starting", "ready", "working", "active", "asking", "warning",
+                                                     "error"};
+static_assert(kStatusTones.size() == static_cast<std::size_t>(StatusTone::error) + 1);
+
+constexpr std::array<const char*, 4> kSaveStates = {"waiting", "asking", "saving", "naming"};   // of SaveQuestion::State
+
+json save_json(const SaveQuestion& q) {
+    json o = {{"id", q.id}, {"name", q.name}, {"state", kSaveStates[static_cast<std::size_t>(q.state)]}};
+    if (q.copy) o["copy"] = true;
+    if (!q.error.empty()) o["error"] = q.error;
+    return o;
+}
+
+bool save_from(Reader& r, const json& value, const std::string& path, std::optional<SaveQuestion>* out) {
+    const auto it = value.find("save");
+    if (it == value.end()) return true;
+    const std::string sp = path + ".save";
+    std::string state;
+    SaveQuestion q;
+    if (!it->is_object()) return r.fail(sp, "not an object");
+    if (!r.str(*it, "id", sp, &q.id) || !r.str(*it, "name", sp, &q.name) || !r.str(*it, "state", sp, &state) ||
+        (it->contains("copy") && !r.boolean(*it, "copy", sp, &q.copy)) ||
+        (it->contains("error") && !r.str(*it, "error", sp, &q.error)))
+        return false;
+    const auto name = std::find(kSaveStates.begin(), kSaveStates.end(), state);
+    if (name == kSaveStates.end()) return r.fail(sp + ".state", "not a state");
+    q.state = static_cast<SaveQuestion::State>(name - kSaveStates.begin());
+    *out = std::move(q);
+    return true;
+}
+
+json status_json(const PageStatus& status) {
+    json o = {{"text", status.text}, {"tone", kStatusTones[static_cast<std::size_t>(status.tone)]}};
+    if (!status.note.empty()) o["note"] = status.note;
+    return o;
+}
+
+bool status_from(Reader& r, const json& value, const char* key, const std::string& path, PageStatus* out) {
+    const auto it = value.find(key);
+    if (it == value.end()) return true;
+    const std::string sp = path + "." + key;
+    std::string tone;
+    if (!it->is_object()) return r.fail(sp, "not an object");
+    if (!r.str(*it, "text", sp, &out->text) || !r.str(*it, "tone", sp, &tone) ||
+        (it->contains("note") && !r.str(*it, "note", sp, &out->note)))
+        return false;
+    const auto name = std::find(kStatusTones.begin(), kStatusTones.end(), tone);
+    if (name == kStatusTones.end()) return r.fail(sp + ".tone", "not a tone");
+    out->tone = static_cast<StatusTone>(name - kStatusTones.begin());
+    return true;
+}
+
+json run_json(const PageRun& run) { return {{"script", run.script}, {"args", run.args}, {"again", run.again}}; }
+
+bool texts_from(Reader& r, const json& value, const char* key, const std::string& path, std::vector<std::string>* out) {
+    const json* texts = r.array(value, key, path);
+    for (std::size_t i = 0; texts && i < texts->size(); ++i) {
+        if (!(*texts)[i].is_string()) return r.fail(path + "." + key + "[" + std::to_string(i) + "]", "not a string");
+        out->push_back((*texts)[i].get<std::string>());
+    }
+    return texts != nullptr;
+}
+
+bool run_from(Reader& r, const json& value, const std::string& path, PageRun* out) {
+    const auto it = value.find("run");
+    if (it == value.end()) return true;
+    const std::string rp = path + ".run";
+    if (!it->is_object()) return r.fail(rp, "not an object");
+    return r.str(*it, "script", rp, &out->script) && texts_from(r, *it, "args", rp, &out->args) &&
+           r.boolean(*it, "again", rp, &out->again);
+}
+
+void approvals_json(const PageApprovals& approvals, json& out) {
+    json cards = json::array(), decided = json::array();
+    for (const PageApprovals::Card& card : approvals.waiting) {
+        json o = {{"id", card.id}, {"command", card.command}, {"who", card.text.who}, {"what", card.text.what}};
+        if (!card.text.loss.empty()) o["loss"] = card.text.loss;
+        if (!card.text.detail.empty()) o["detail"] = card.text.detail;
+        if (!card.text.body_lines.empty()) o["body_lines"] = card.text.body_lines;
+        cards.push_back(std::move(o));
+    }
+    for (const auto& [id, answer] : approvals.decided) {
+        json o = {{"id", id}, {"ok", answer.ok}};
+        if (!answer.ok) o.update({{"code", answer.error.code}, {"message", answer.error.message}});
+        if (!answer.approval.empty()) o["approval"] = answer.approval;
+        decided.push_back(std::move(o));
+    }
+    out["approvals"] = std::move(cards);
+    out["decided"] = std::move(decided);
+}
+
+bool approvals_from(Reader& r, const json& value, const std::string& path, std::shared_ptr<const PageApprovals>* out) {
+    if (!value.contains("approvals")) return true;
+    PageApprovals approvals;
+    const json* cards = r.array(value, "approvals", path);
+    const json* decided = cards ? r.array(value, "decided", path) : nullptr;
+    if (!decided) return false;
+    for (std::size_t i = 0; i < cards->size(); ++i) {
+        const std::string cp = path + ".approvals[" + std::to_string(i) + "]";
+        const json& x = (*cards)[i];
+        PageApprovals::Card card;
+        if (!x.is_object()) return r.fail(cp, "not an object");
+        if (!r.str(x, "id", cp, &card.id) || !r.str(x, "command", cp, &card.command) ||
+            !r.str(x, "who", cp, &card.text.who) || !r.str(x, "what", cp, &card.text.what) ||
+            (x.contains("loss") && !r.str(x, "loss", cp, &card.text.loss)) ||
+            (x.contains("detail") && !r.str(x, "detail", cp, &card.text.detail)) ||
+            (x.contains("body_lines") && !texts_from(r, x, "body_lines", cp, &card.text.body_lines)))
+            return false;
+        approvals.waiting.push_back(std::move(card));
+    }
+    for (std::size_t i = 0; i < decided->size(); ++i) {
+        const std::string dp = path + ".decided[" + std::to_string(i) + "]";
+        const json& x = (*decided)[i];
+        std::string id;
+        CommandResult answer;
+        if (!x.is_object()) return r.fail(dp, "not an object");
+        if (!r.str(x, "id", dp, &id) || !r.boolean(x, "ok", dp, &answer.ok) ||
+            (x.contains("code") && !r.str(x, "code", dp, &answer.error.code)) ||
+            (x.contains("message") && !r.str(x, "message", dp, &answer.error.message)) ||
+            (x.contains("approval") && !r.str(x, "approval", dp, &answer.approval)))
+            return false;
+        approvals.decided.emplace(std::move(id), std::move(answer));
+    }
+    *out = std::make_shared<const PageApprovals>(std::move(approvals));
+    return true;
+}
+
+bool stop_from(Reader& r, const json& value, const std::string& path, PageStop* out) {
+    const auto it = value.find("stop");
+    if (it == value.end()) return true;
+    if (!it->is_object()) return r.fail(path + ".stop", "not an object");
+    return r.str(*it, "run", path + ".stop", &out->run) && r.boolean(*it, "stopping", path + ".stop", &out->stopping);
+}
+
+json ink_json(const PageInk& ink) {
+    auto pixels = TensorData::allocate(DType::f32, {kInkCells, kInkCells});
+    std::memcpy(pixels.tensor.mutable_data(), ink.pixels.data(), ink.pixels.size() * sizeof(float));
+    json taken = json::object();
+    for (const auto& [window, part] : ink.taken)
+        taken[window] = {{"gesture", part.gesture}, {"points", part.points}, {"open", part.open}};
+    return {{"panel", ink.panel}, {"pixels", tensor_snapshot_json(pixels.tensor)}, {"writable", ink.writable},
+            {"updating", ink.updating}, {"missing", ink.missing}, {"connected", ink.connected}, {"taken", std::move(taken)}};
+}
+
+bool ink_from(Reader& r, const json& o, const std::string& path, PageInk* ink) {
+    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!r.str(o, "panel", path, &ink->panel) || !r.boolean(o, "writable", path, &ink->writable) ||
+        !r.boolean(o, "updating", path, &ink->updating) || !r.boolean(o, "missing", path, &ink->missing) ||
+        !r.boolean(o, "connected", path, &ink->connected))
+        return false;
+    TensorData pixels;
+    std::string why;
+    const json* tensor = r.field(o, "pixels", path);
+    if (!tensor) return false;
+    if (!tensor_from_snapshot_json(*tensor, &pixels, &why)) return r.fail(path + ".pixels", why);
+    if (pixels.dtype() != DType::f32 || pixels.shape() != std::vector<std::int64_t>{kInkCells, kInkCells})
+        return r.fail(path + ".pixels", "not the cells of a pad");
+    ink->pixels.resize(pixels.numel());
+    std::memcpy(ink->pixels.data(), pixels.data(), pixels.nbytes());
+    if (!std::all_of(ink->pixels.begin(), ink->pixels.end(), [](float v) { return v >= 0 && v <= 1; }))
+        return r.fail(path + ".pixels", "a cell is not from 0 to 1");
+    const json* taken = r.object(o, "taken", path);
+    if (!taken) return false;
+    for (auto it = taken->begin(); it != taken->end(); ++it) {
+        const std::string tp = path + ".taken." + it.key();
+        auto& part = ink->taken[it.key()];
+        if (!it->is_object()) return r.fail(tp, "not an object");
+        if (!r.integer(*it, "gesture", tp, &part.gesture) || !r.integer(*it, "points", tp, &part.points) ||
+            !r.boolean(*it, "open", tp, &part.open))
+            return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 json page_snapshot_json(const PageSnapshot& s) {
     return page_snapshot_json(s, s.frame ? &*s.frame : nullptr, PageAudience::person);
 }
 
 json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudience audience) {
     json o = {{"instrument", s.instrument},
-              {"open_in_app", s.open_in_app},
+              {"displayed", s.displayed},
               {"blueprint_version", s.blueprint_version},
               {"frame_version", s.frame_version},
               {"completed", s.completed}};
+    if (!s.tabs_version.empty()) o["tabs_version"] = s.tabs_version;
+    if (s.project) {
+        o["tabs"] = tabs_json(s.project->tabs);
+        o["workspace"] = s.project->workspace;
+        if (!s.project->allow_all.empty()) o["allow_all"] = s.project->allow_all;
+        if (!s.project->device.empty()) o["device"] = s.project->device;
+        if (!s.project->link.text.empty()) o["link"] = status_json(s.project->link);
+        if (!s.project->agent.text.empty()) o["agent"] = status_json(s.project->agent);
+        if (s.project->tabs_busy) o["tabs_busy"] = true;
+        if (s.project->save) o["save"] = save_json(*s.project->save);
+        if (!s.project->run.script.empty()) o["run"] = run_json(s.project->run);
+        if (const PageStop& stop = s.project->stop; !stop.run.empty()) o["stop"] = {{"run", stop.run}, {"stopping", stop.stopping}};
+        if (s.approvals) approvals_json(*s.approvals, o);
+    }
+    if (!s.ink_version.empty()) o["ink_version"] = s.ink_version;
+    if (s.ink) o["ink"] = ink_json(*s.ink);
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
     return o;
@@ -491,7 +782,7 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
         out.why = "snapshot: not an object";
         return out;
     }
-    if (r.str(value, "instrument", path, &s.instrument) && r.boolean(value, "open_in_app", path, &s.open_in_app) &&
+    if (r.str(value, "instrument", path, &s.instrument) && r.boolean(value, "displayed", path, &s.displayed) &&
         r.str(value, "blueprint_version", path, &s.blueprint_version) &&
         r.str(value, "frame_version", path, &s.frame_version) && r.integer(value, "completed", path, &s.completed)) {
         if (const auto b = value.find("blueprint"); b != value.end() && !b->is_null()) {
@@ -525,6 +816,24 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                         s.pieces.push_back(std::move(p));
                     }
             }
+        }
+        if (value.contains("tabs_version")) r.str(value, "tabs_version", path, &s.tabs_version);
+        if (const auto t = value.find("tabs"); r.why.empty() && t != value.end()) {
+            PageProject project;
+            if (tabs_from(r, *t, path + ".tabs", &project.tabs) && r.str(value, "workspace", path, &project.workspace) &&
+                (!value.contains("allow_all") || r.str(value, "allow_all", path, &project.allow_all)) &&
+                (!value.contains("device") || r.str(value, "device", path, &project.device)) &&
+                status_from(r, value, "link", path, &project.link) && status_from(r, value, "agent", path, &project.agent) &&
+                (!value.contains("tabs_busy") || r.boolean(value, "tabs_busy", path, &project.tabs_busy)) &&
+                save_from(r, value, path, &project.save) && run_from(r, value, path, &project.run) &&
+                stop_from(r, value, path, &project.stop) && approvals_from(r, value, path, &s.approvals))
+                s.project = std::make_shared<const PageProject>(std::move(project));
+        }
+        if (value.contains("ink_version")) r.str(value, "ink_version", path, &s.ink_version);
+        if (const auto i = value.find("ink"); r.why.empty() && i != value.end()) {
+            PageInk ink;
+            ink.instrument = s.instrument;
+            if (ink_from(r, *i, path + ".ink", &ink)) s.ink = std::make_shared<const PageInk>(std::move(ink));
         }
         if (const auto f = value.find("frame"); r.why.empty() && f != value.end() && !f->is_null()) {
             PageFrame frame;

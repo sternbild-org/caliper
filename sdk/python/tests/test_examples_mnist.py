@@ -155,6 +155,34 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     assert not torch.equal(snapshots["probe.class_separation.logits"][0], snapshots["probe.class_separation.logits"][1])
 
 
+@pytest.mark.parametrize("private", [(), ("CALIPER_RUN_LINK_FILE",), ("CALIPER_RUN_DIR", "CALIPER_RUN_LINK_FILE")])
+def test_app_mode_names_the_link_only_without_a_link_file(tmp_path, monkeypatch, capsys, private):
+    """The output of a managed run is a log for other readers. Its link file holds the link."""
+    import torch
+
+    from caliper import _managed
+    from caliper.examples import mnist
+
+    inputs = torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28)
+    labels = torch.tensor([3, 7])
+    batch = [(inputs, labels)]
+    monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, torch.zeros(128, 3)))
+    for name in _managed._VARS:
+        monkeypatch.delenv(name, raising=False)
+    link = tmp_path / "link"
+    for name in private:
+        monkeypatch.setenv(name, str(link if name == _managed.ENV_LINK else tmp_path))
+
+    # No app attaches and the wait is zero, so the example prints how to attach and ends with 3.
+    assert mnist.main(["--mode", "app", "--wait", "0", "--device", "cpu"]) == 3
+    out, err = capsys.readouterr()
+    assert "open this script's row" in out
+    assert ("token=" in out) is not bool(private)
+    assert "token=" not in err
+    assert link.exists() is bool(private)
+
+
 def _run_cuda_mnist(case):
     """Run in the model process, where we can check the publications before interpreter exit."""
     import os
@@ -310,22 +338,22 @@ def test_managed_cuda_mnist_refreshes_importable_probes(managed_cuda_mnist):
                 frame = await viewer.expect(w.Snapshot, lambda msg: msg.sub == sub and msg.stamp.array()[0] == step)
                 return torch.from_numpy(frame.data.array().copy())[0]
 
-            # A watch checkpoint precedes the optimizer update. Step 1 reads the untrained model.
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 1)
+            # A watch checkpoint precedes the optimizer update, thus the first pause is at step 0, with the untrained model.
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 0)
             await install(1, "live")
-            initial = await read(1, 1)
+            initial = await read(1, 0)
             assert (await viewer.control("step", count=1)).status == "ok"
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 2)
-            updated = await read(1, 2)
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 1)
+            updated = await read(1, 1)
             await subscribe(2, mnist._CLASS_PROBE_LOGITS_VIEW)
             # Keep the last update on hold until the late subscriber has the original offer.
             assert (await viewer.control("step", count=1)).status == "ok"
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 3)
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 2)
             torch.testing.assert_close(initial[4:], await read(2, 0))
             assert (await viewer.control("resume")).status == "ok"
             await viewer.state(lambda m: m.run["state"] == "finished" and m.run["step"] == 3)
 
-            # A new program must import the final update even at the same checkpoint number.
+            # A new program must import the final update. No checkpoint follows this update.
             await install(3, "late")
             final = await read(3, 3)
             torch.testing.assert_close(final[4:], await read(2, 3))

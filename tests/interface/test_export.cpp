@@ -162,7 +162,8 @@ TEST_CASE("metal live: the window's frame is read back for a capture (window pat
     REQUIRE(r.window_capture_request());
     std::vector<uint8_t> px;
     int w = 0, h = 0;
-    HostRenderer::WindowCapture got = HostRenderer::WindowCapture::Pending;
+    HostRenderer::WindowCapture got = r.window_capture_poll(&px, &w, &h);
+    CHECK(got == HostRenderer::WindowCapture::Armed);
     r.new_frame();
     // Only this frame contains the red square. The capture must complete without a second draw.
     ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2(16, 16), IM_COL32(255, 0, 0, 255));

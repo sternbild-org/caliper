@@ -3,7 +3,7 @@
 # Emscripten project, not part of the native build, built with the Emscripten
 # release in emscripten-version.txt; web/wasm/README.md has the build command:
 #
-#   python tools/build_wasm.py
+#   python tools/package/build_wasm.py
 #
 # The output is caliper-views.wasm and its JavaScript glue caliper-views.js,
 # an ES module whose default export is createCaliperViews(moduleArgs).
@@ -92,6 +92,9 @@ target_sources(caliper_view_layer PRIVATE
     ${CALIPER_VM_SOURCES}
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector.cpp
     ${CALIPER_PANEL_SOURCES})
+include("${CALIPER_ROOT}/src/runtime/interface_engine/luau_text.cmake")
+caliper_ui_luau_text_source(_caliper_ui_luau_text_cpp)
+target_sources(caliper_view_layer PRIVATE "${_caliper_ui_luau_text_cpp}")
 # The theme and the fonts read the design tokens (generated header and font files) that the
 # native build uses, from the one declaration in cmake/SternbildTokens.cmake.
 include("${CALIPER_ROOT}/cmake/SternbildTokens.cmake")
@@ -209,7 +212,7 @@ target_link_options(caliper-views PRIVATE
     -sMAXIMUM_MEMORY=2048MB
     -sERROR_ON_UNDEFINED_SYMBOLS=1
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$UTF8ToString,$stringToNewUTF8,$stringToUTF8OnStack,$stackSave,$stackRestore,$specialHTMLTargets"
-    "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_caliper_views_set_data_view,_caliper_views_set_toggle,_caliper_views_reset_view,_caliper_views_set_link,_caliper_views_gfx_selftest,_caliper_views_scene_selftest,_caliper_views_draw_parity,_caliper_views_scene_parity,_caliper_views_points_parity,_caliper_views_colormap_keys,_caliper_views_feed_program,_caliper_views_feed_resource,_caliper_views_set_cursor,_caliper_views_clear_resources,_caliper_views_feed_frame,_caliper_views_select,_caliper_views_set_starting,_caliper_views_feed_ui_piece,_caliper_views_feed_ui_data,_caliper_views_feed_ui_state,_caliper_views_feed_ui_audio,_caliper_views_page_apply,_caliper_views_page_request,_caliper_views_page_info,_caliper_views_page_stats,_caliper_views_page_action,_caliper_views_page_connection,_caliper_views_page_reply,_caliper_views_destroy"
+    "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_caliper_views_set_data_view,_caliper_views_set_toggle,_caliper_views_reset_view,_caliper_views_set_link,_caliper_views_gfx_selftest,_caliper_views_scene_selftest,_caliper_views_draw_parity,_caliper_views_scene_parity,_caliper_views_points_parity,_caliper_views_colormap_keys,_caliper_views_feed_program,_caliper_views_feed_resource,_caliper_views_set_cursor,_caliper_views_clear_resources,_caliper_views_feed_frame,_caliper_views_select,_caliper_views_set_starting,_caliper_views_feed_ui_piece,_caliper_views_feed_ui_data,_caliper_views_feed_ui_state,_caliper_views_feed_ui_audio,_caliper_views_page_apply,_caliper_views_page_request,_caliper_views_page_info,_caliper_views_page_stats,_caliper_views_page_connection,_caliper_views_page_reply,_caliper_views_destroy"
     "-sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,stringToNewUTF8,HEAPU8"
 )
 if(CALIPER_WEB_CLOSURE AND CMAKE_BUILD_TYPE STREQUAL "Release")

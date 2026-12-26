@@ -5,7 +5,7 @@
 // libcaliper's (caliper_core_live_picker / _attach / the status window's
 // Detach button), so the Caliper app's "Attach to process" can reuse them.
 //
-//   caliper-viewer [--session <token> | --url <link>] [--data-dir <root>]
+//   caliper-viewer [--session <token> | --url <link|->] [--data-dir <root>]
 //                  [--exit-after <s>] [--stats] [--latency-log <file>]
 //                  [--size <w>x<h>] [--headless --dump-dir <dir>]
 //                  [--probe-file <file>]
@@ -16,7 +16,8 @@
 // starting). --url attaches to a wire protocol v3 stream on this machine
 // (caliper/live_net.h): ws://127.0.0.1:<port>/v3/stream?token=<token>, or the
 // http://127.0.0.1:<port>/?token=<token> link that caliper.serve() prints
-// (caliper_core_live_attach_url). Detach (status window) returns to the list.
+// (caliper_core_live_attach_url). `--url -` reads the link from standard input
+// (stream_url.h). Detach (status window) returns to the list.
 // The title reads "caliper: <script> (<pid>)", plus "session ended" once the
 // training process is gone (its last frames stay). The token is never printed.
 //
@@ -29,8 +30,9 @@
 //
 // --headless: no window, an offscreen canvas (CI, tests). With --dump-dir, every
 // time a view's seq changes its pixels (texture kinds: RGBA8 readback) or values
-// (series/histogram: f32) are written to <dir>/<name>.rgba|.f32 and then
-// <dir>/<name>.json ({seq, kind, width, height, count, path, imported}). On exit
+// (series/histogram: f32) are written to <dir>/<file>.rgba|.f32 and then
+// <dir>/<file>.json ({seq, kind, width, height, count, path, imported, file, apply}).
+// <file> is the encoded name of the view (dump_file below). On exit
 // it prints one "received" line per view (kind, updates, seq, series values,
 // error), which is how a script streaming to the viewer is checked without a
 // window.
@@ -62,8 +64,13 @@
 
 #include "runtime/embed/embed_core.h"      // the attached stream and its round-trip time
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
+#include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
+#include "protocol/net/json.h"
+#include "protocol/net/ws.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/live_net_source.h"
+#include "runtime/live/stream_url.h"
 #include "core/names_gen.h"
 
 #include <mach/mach.h>
@@ -79,6 +86,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -157,6 +165,15 @@ static void view_path(const char* name, std::string* path, int* imported) {
     *imported = 0;
 }
 
+// A text that the script chose, as this program prints it and shows it in its title. A text that holds the
+// token of the stream becomes the fallback, or the address of the stream without one.
+static std::string shown_text(const char* chosen, const char* fallback = "") {
+    const std::string text = chosen ? chosen : "";
+    const auto* net = dynamic_cast<const caliper_live::NetSource*>(caliper_live_stream(g_core));
+    return net && !text.empty() ? net->display_text(text, fallback) : text;
+}
+static constexpr const char* kPrivateText = "(private)";   // in place of the name or the error of a view
+
 static void print_stats(double t) {
     // Per-view counters first: the overall status call below resets the window.
     CaliperLiveStatus st = live_status(0);
@@ -179,10 +196,11 @@ static void print_stats(double t) {
         std::snprintf(buf, sizeof buf,
                       " %s:upd=%llu,seq=%llu,skipped=%llu,dropped=%llu,path=%s,imported=%d,copies=%llu,"
                       "copy_bytes=%llu%s%s",
-                      vs.name, (unsigned long long)vs.window_updates, (unsigned long long)vs.seq,
+                      shown_text(vs.name, kPrivateText).c_str(), (unsigned long long)vs.window_updates,
+                      (unsigned long long)vs.seq,
                       (unsigned long long)vs.skipped, (unsigned long long)vs.client_dropped, path.c_str(),
                       imported, (unsigned long long)vc.total.copies, (unsigned long long)vc.total.bytes,
-                      vs.error[0] ? ",error=" : "", vs.error);
+                      vs.error[0] ? ",error=" : "", shown_text(vs.error, kPrivateText).c_str());
         per += buf;
     }
     // The core's copies per frame and the renderer's frame statistics over the
@@ -258,6 +276,11 @@ static bool write_atomic(const std::string& path, const void* data, size_t n) {
     return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
+// The file of a view in the dump folder. The name of a view is free text, thus the file has its encoded form.
+static std::string dump_file(const std::string& view, const char* ext) {
+    return caliper_net::file_name_encode(view) + "." + ext;
+}
+
 static void dump_views() {
     if (g_opt.dump_dir.empty()) return;
     const CaliperLiveStatus st = live_status(0);
@@ -271,33 +294,36 @@ static void dump_views() {
         CaliperLiveViewInfo li{};
         li.struct_size = sizeof li;
         if (caliper_core_live_view_info(g_core, name.c_str(), &li) != 1) continue;
-        const std::string base = g_opt.dump_dir + "/" + name;
+        const std::string folder = g_opt.dump_dir + "/";
+        std::string file;
         bool ok = false;
-        const char* ext = "";
         if (vs.kind == CALIPER_LIVE_KIND_SERIES || vs.kind == CALIPER_LIVE_KIND_HISTOGRAM) {
             size_t count = 0;
             caliper_core_live_view_values(g_core, name.c_str(), nullptr, 0, &count);
             std::vector<float> v(count);
+            file = dump_file(name, "f32");
             ok = caliper_core_live_view_values(g_core, name.c_str(), v.data(), v.size(), &count) == 1 &&
-                 write_atomic(base + ".f32", v.data(), count * sizeof(float));
-            ext = "f32";
+                 write_atomic(folder + file, v.data(), count * sizeof(float));
         } else if (li.width > 0 && li.height > 0) {
             std::vector<uint8_t> px((size_t)li.width * li.height * 4);
+            file = dump_file(name, "rgba");
             ok = caliper_core_live_view_readback(g_core, name.c_str(), px.data(), px.size()) == 1 &&
-                 write_atomic(base + ".rgba", px.data(), px.size());
-            ext = "rgba";
+                 write_atomic(folder + file, px.data(), px.size());
         }
         if (!ok) continue;
         std::string path;
         int imported = 0;
         view_path(name.c_str(), &path, &imported);
-        char js[512];
-        const int n = std::snprintf(js, sizeof js,
-                                    "{\"seq\": %llu, \"kind\": %u, \"width\": %d, \"height\": %d, \"count\": %lld, "
-                                    "\"path\": \"%s\", \"imported\": %d, \"file\": \"%s.%s\", \"apply\": \"%s\"}\n",
-                                    (unsigned long long)vs.seq, vs.kind, li.width, li.height, (long long)li.count,
-                                    path.c_str(), imported, name.c_str(), ext, vs.apply);
-        if (write_atomic(base + ".json", js, (size_t)n)) g_dumped[name] = vs.seq;
+        const std::string js = caliper_net::Json::object_of({{"seq", vs.seq},
+                                                             {"kind", vs.kind},
+                                                             {"width", li.width},
+                                                             {"height", li.height},
+                                                             {"count", li.count},
+                                                             {"path", path},
+                                                             {"imported", imported},
+                                                             {"file", file},
+                                                             {"apply", vs.apply}}).dump() + "\n";
+        if (write_atomic(folder + dump_file(name, "json"), js.data(), js.size())) g_dumped[name] = vs.seq;
     }
 }
 
@@ -314,7 +340,7 @@ static int attach_requested() {
 static void print_received() {
     const CaliperLiveStatus st = live_status(0);
     std::fprintf(stderr, "[caliper-viewer] received session=%s script=%s pid=%d alive=%d views=%d updates=%llu\n",
-                 st.session ? st.session : "", st.script ? st.script : "", st.client_pid, st.client_alive, st.views,
+                 shown_text(st.session).c_str(), shown_text(st.script).c_str(), st.client_pid, st.client_alive, st.views,
                  (unsigned long long)st.updates);
     static const char* kKind[] = {"none", "heatmap", "image", "points", "series", "histogram"};
     for (int i = 0; i < st.views; ++i) {
@@ -322,9 +348,9 @@ static void print_received() {
         vs.struct_size = sizeof vs;
         if (!caliper_core_live_view_status(g_core, i, &vs)) continue;
         std::fprintf(stderr, "[caliper-viewer] received view=%s kind=%s updates=%llu seq=%llu series=%llu%s%s\n",
-                     vs.name, vs.kind <= 5 ? kKind[vs.kind] : "?", (unsigned long long)vs.updates,
-                     (unsigned long long)vs.seq, (unsigned long long)vs.series_total, vs.error[0] ? " error=" : "",
-                     vs.error);
+                     shown_text(vs.name, kPrivateText).c_str(), vs.kind <= 5 ? kKind[vs.kind] : "?",
+                     (unsigned long long)vs.updates, (unsigned long long)vs.seq, (unsigned long long)vs.series_total,
+                     vs.error[0] ? " error=" : "", shown_text(vs.error, kPrivateText).c_str());
     }
 }
 
@@ -355,7 +381,7 @@ static std::string make_private_root() {
         if (n.compare(0, kPre.size(), kPre) != 0) continue;
         const int pid = std::atoi(n.c_str() + kPre.size());
         if (pid <= 0 || pid == (int)getpid()) continue;
-        if (kill(pid, 0) == 0 || errno == EPERM) continue;
+        if (caliper::pid_alive(pid)) continue;
         std::error_code rm;
         std::filesystem::remove_all(e.path(), rm);
     }
@@ -549,7 +575,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     char b[256];
     if (st.attached) {
         std::snprintf(b, sizeof b, "%s: %s (%d)%s", viewer_title.c_str(),
-                      st.script && st.script[0] ? st.script : st.session,
+                      shown_text(st.script && st.script[0] ? st.script : st.session).c_str(),
                       st.client_pid, !st.client_alive ? " - session ended" : (st.pending ? " - starting" : ""));
     } else {
         std::snprintf(b, sizeof b, "%s: live sessions", viewer_title.c_str());
@@ -721,7 +747,7 @@ static int run_headless() {
 
 static void usage() {
     std::fprintf(stderr, "%.*s: standalone live session viewer\n"
-                         "usage: caliper-viewer [--session <token> | --url <link>] [--data-dir <root>] "
+                         "usage: caliper-viewer [--session <token> | --url <link|->] [--data-dir <root>] "
                          "[--exit-after <seconds>] [--stats] [--size <w>x<h>] [--latency-log <file>] "
                          "[--headless --dump-dir <dir>] [--probe-file <file>]\n",
                  static_cast<int>(caliper_names::kProductViewerTitle.size()),
@@ -768,6 +794,13 @@ int main(int argc, const char* argv[]) {
     if (!g_opt.session.empty() && !g_opt.url.empty()) {
         std::fprintf(stderr, "caliper-viewer: give --session or --url, not both\n");
         return 64;
+    }
+    if (g_opt.url == "-") {
+        std::string error;
+        if (!caliper_live::read_stream_url(std::cin, isatty(STDIN_FILENO) != 0, &g_opt.url, &error)) {
+            std::fprintf(stderr, "caliper-viewer: %s\n", error.c_str());
+            return 2;
+        }
     }
     // --stats turns on the renderer's frame statistics before the core exists.
     if (g_opt.stats) setenv(caliper_env::kMetalStats, "1", 0);

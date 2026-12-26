@@ -10,7 +10,8 @@ import caliper
 import numpy as np
 import pytest
 import torch
-from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_TEST_RUN
+from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_RUN_LINK_FILE, CALIPER_TEST_RUN
+from cuda_hold import cuda_hold  # noqa: F401  (fixture)
 from mps_hold import mps_hold  # noqa: F401  (session fixture)
 
 
@@ -20,9 +21,11 @@ def mps_available() -> bool:
 
 
 requires_mps = pytest.mark.skipif(not mps_available(), reason="no MPS device")
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device")
 # Keep the device in the collection on every host. Its mark selects the
 # local GPU gate even when the hosted Python cannot open an MPS device.
 DEVICES = ["cpu", pytest.param("mps", marks=(pytest.mark.gpu, requires_mps))]
+ACCELERATORS = [DEVICES[1], pytest.param("cuda", marks=(pytest.mark.gpu, requires_cuda))]
 
 # Suites and cases that need hardware or services absent on a GPU-less hosted runner.
 # Applying these markers here keeps sdk/python/tests selectable as a whole in CI without
@@ -39,6 +42,8 @@ _GPU_SUITES = frozenset({
     "test_scene_app.py",
     "test_scene_events.py",
     "test_scene_pieces_app.py",
+    # A hidden-app suite for each renderer of the app.
+    "test_stream_list_app.py",
 })
 _GPU_CASES = frozenset({
     ("test_watch.py", "test_watch_registers_produces_and_removes"),
@@ -70,6 +75,12 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.timing)
         if (filename, base_name) in _SERIAL_CASES:
             item.add_marker(pytest.mark.serial)
+
+
+@pytest.fixture
+def hold(device, request):
+    """Run a call while the queue of ``device`` is held. A call that waits for the device fails."""
+    return request.getfixturevalue(f"{device}_hold")
 
 
 @pytest.fixture(scope="session")
@@ -104,6 +115,18 @@ def _private_app_data(_app_data, monkeypatch):
     the tests keep it in a folder of their own, never the user's (a test that
     needs another one sets CALIPER_DATA_DIR itself)."""
     monkeypatch.setenv(CALIPER_DATA_DIR, _app_data)
+
+
+@pytest.fixture(scope="session")
+def _run_link(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("run-link") / "link")
+
+
+@pytest.fixture(autouse=True)
+def _private_run_link(_run_link, monkeypatch):
+    """The output of a test goes into a log. Thus caliper.serve() of each test, and of each script
+    that a test starts, writes its link into a private file and prints nothing."""
+    monkeypatch.setenv(CALIPER_RUN_LINK_FILE, _run_link)
 
 
 @pytest.fixture(autouse=True)

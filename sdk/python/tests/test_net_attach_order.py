@@ -39,7 +39,7 @@ except ImportError:
     NATIVE = False
 
 SENDERS = ["python", pytest.param("native", marks=pytest.mark.skipif(
-    not NATIVE, reason="caliper._netio is not built (python tools/build_netio.py)"))]
+    not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)"))]
 
 
 def serve(monkeypatch, sender: str):
@@ -53,8 +53,8 @@ def serve(monkeypatch, sender: str):
 class Viewer:
     """A viewer: HELLO, then each message in order. ``views`` keeps every VIEWS it received."""
 
-    def __init__(self, server, *, capabilities=()):
-        self.url = server.stream_url
+    def __init__(self, server, *, capabilities=(), url=None):
+        self.url = url or server._control_stream_url
         self.capabilities = list(capabilities)
         self.views: list = []
         self._pending = deque()

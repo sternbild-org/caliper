@@ -2,7 +2,7 @@
 """Clean-prefix acceptance test for packaged Apple Silicon macOS Caliper builds.
 
 Verifies an end-to-end clean-machine installation from a release directory
-produced by tools/package_macos.py without touching /Applications,
+produced by tools/package/package_macos.py without touching /Applications,
 /usr/local, real ~/Library, or /tmp:
 
   1. Isolated clean environment with minimal system PATH and seeded ~/.zprofile
@@ -59,9 +59,10 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SUPPORT = REPO_ROOT / "tests" / "support"
 sys.path.append(str(SUPPORT))
+from api_start import api_args
 from process_end import end_processes
 
-CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
+CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "ci" / "check_macos_min.py"
 CLEAN_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 CPP_FORBIDDEN_LINKS = (
     "libcaliper_embed",
@@ -1438,10 +1439,8 @@ def _step_mnist_and_finder_app(
             str(caliper_exe),
             "--hidden",
             "--url",
-            stream_url,
-            "--api",
-            "--api-port",
-            "0",
+            "-",
+            *api_args(tmp_dir / "api-token"),
             "--workspace",
             str(workspace_dir),
         ]
@@ -1465,12 +1464,13 @@ def _step_mnist_and_finder_app(
         app_proc = subprocess.Popen(
             app_cmd,
             env=app_env,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         try:
-            app_stdout, app_stderr = app_proc.communicate(timeout=120.0)
+            app_stdout, app_stderr = app_proc.communicate(stream_url + "\n", timeout=120.0)
         except subprocess.TimeoutExpired as exc:
             end_processes(app_proc)
             raise AcceptanceError(
@@ -2049,7 +2049,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--dist-dir",
         type=Path,
         required=True,
-        help="Release directory produced by tools/package_macos.py.",
+        help="Release directory produced by tools/package/package_macos.py.",
     )
     parser.add_argument(
         "--work-dir",

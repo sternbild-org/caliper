@@ -46,6 +46,7 @@
 #include <imgui_internal.h>
 #ifdef CALIPER_TEST_ALIVE_NETWORK
 #include "app/alive/alive_host.h"
+#include "runtime/loading/loading_run.h"
 #else
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -69,6 +70,7 @@
 #include <new>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <variant>
@@ -112,6 +114,7 @@ public:
     std::map<std::string, int> subscribes;    // view -> SUBSCRIBEs received for it
     std::vector<uint32_t> unsubscribed;       // the subs of the UNSUBSCRIBEs received
     std::vector<float> series;                // the retained values of "loss"
+    std::vector<int64_t> series_steps;        // and the steps of those that append() got with one
     std::vector<std::string> errors;          // ERROR codes the viewer sent
     std::vector<uint16_t> closes;             // close codes of ended connections
     std::vector<std::string> byes;            // BYE reasons the viewer sent
@@ -131,6 +134,7 @@ public:
     std::string refuse_subscription;
     std::shared_ptr<std::promise<void>> control_received;
     std::string run_state = CALIPER_NET_RUN_RUNNING;
+    std::int64_t run_step = 7;
     double lr = 0.001;
     int saves = 0;
     std::vector<wire::Control> controls_in;   // every CONTROL received
@@ -275,10 +279,10 @@ public:
     }
 
     // "world" (add_scene): a scene of the protocol 3.2 draft, 3-D with +z up.
-    void add_scene() {
+    void add_scene(const std::string& name = "world") {
         Json v = Json::object();
         v.set("id", 7);
-        v.set("name", "world");
+        v.set("name", name);
         v.set("kind", CALIPER_NET_KIND_SCENE);
         v.set("sources", Json::array());
         Json sc = Json::object();
@@ -355,6 +359,7 @@ public:
     void append(const std::vector<float>& v, const std::vector<int64_t>& steps = {}) {
         const uint64_t start = series.size();
         series.insert(series.end(), v.begin(), v.end());
+        series_steps.insert(series_steps.end(), steps.begin(), steps.end());
         send_series(start, v, steps);
     }
 
@@ -442,7 +447,7 @@ public:
     void send_controls() {
         wire::Controls c;
         c.run.set("state", run_state);
-        c.run.set("step", 7);
+        c.run.set("step", run_step);
         Json param = Json::object();
         param.set("name", "lr");
         param.set("type", CALIPER_NET_PARAM_NUMBER);
@@ -616,7 +621,8 @@ private:
                 rep.error.set("code", CALIPER_NET_ERR_BAD_REQUEST);
             }
             send(rep);
-            if (s->view == "loss" && !series.empty()) send_series(0, series);   // the backfill
+            if (s->view == "loss" && !series.empty())   // the backfill, with the steps when each value has one
+                send_series(0, series, series_steps.size() == series.size() ? series_steps : std::vector<int64_t>{});
         } else if (auto* un = std::get_if<wire::Unsubscribe>(&m)) {
             unsubscribed.push_back(un->sub);   // sub_of keeps it: what is in flight still goes
         } else if (auto* p = std::get_if<wire::Ping>(&m)) {
@@ -786,6 +792,7 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
         in.live_session = st.session ? st.session : "";
         in.read_network_attachment(core);
         host.sync(in);
+        host.show(in);
     };
 
     auto first_hello = std::make_shared<std::promise<void>>();
@@ -846,6 +853,129 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     CHECK(in.net_attachment == NetAttachment::ended);
     CHECK(host.heartbeat().run_state == "finished");
     CHECK(host.connection().state == Route::ended);
+}
+
+TEST_CASE("live/net: the run bar and the status bar show the newest step of the run") {
+    // A running script reports its step at most one time each second. In one frame of a live run, the run bar showed
+    // step 85 beside a loss of step 96, and the status bar showed step 96 (#445).
+    struct OffscreenHost {
+        std::unique_ptr<caliper_host::HostRenderer> renderer;
+        std::string why;
+        bool ok = false;
+        OffscreenHost() {
+            caliper_host::core_create_ui_context();
+            renderer = caliper_host::core_select_renderer(&why);
+            ok = renderer && renderer->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, 64, 64);
+            caliper_host::services_set_renderer(renderer.get());
+        }
+        ~OffscreenHost() {
+            caliper_host::services_set_renderer(nullptr);
+            if (renderer) renderer->canvas_shutdown();
+            renderer.reset();
+            caliper_host::core_destroy_ui_context();
+        }
+    } offscreen;
+    if (!offscreen.ok) CALIPER_SKIP_NO_GPU("no offscreen canvas: " << offscreen.why);
+
+    FakeProducer producer;
+    producer.script31 = true;
+    producer.list_timelines();   // a value has a step stamp only on a listed timeline
+    producer.run_step = 85;
+    producer.hello_answered = std::make_shared<std::promise<void>>();
+    auto hello = producer.hello_answered->get_future();
+    producer.start();
+    caliper_live::Attachment attachment;
+    std::string err;
+    REQUIRE_MESSAGE(attachment.attach_url(offscreen.renderer.get(), producer.url(), &err), err);
+    hello.get();
+    REQUIRE(producer.fence(1));
+
+    // The control report of the script, as the session reads it.
+    struct Script final : caliper_builder::RunControl {
+        const caliper_live::Attachment& attachment;
+        explicit Script(const caliper_live::Attachment& a) : attachment(a) {}
+        caliper_builder::RunState state() override {
+            caliper_builder::RunState st;
+            const auto& controls = attachment.controls()->state();
+            st.attached = true;
+            st.state = controls.run_state;
+            if (controls.has_step) st.step = static_cast<std::int64_t>(controls.step);
+            return st;
+        }
+        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+        caliper_builder::Error run_action(const std::string&) override { return {}; }
+        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+    } script(attachment);
+
+    using caliper_host::LoadingRun;
+    caliper_alive::AliveHost host;
+    caliper_alive::AliveHostFrameInput in;
+    in.live = &attachment;
+    in.live_url = producer.url();
+    const auto status_bar = [&] {
+        in.live_step = LoadingRun::step();
+        in.live_rate = LoadingRun::rate();
+        in.read_network_attachment(attachment.core());
+        host.sync(in);
+        host.show(in);
+        return host.heartbeat().has_step ? std::optional(host.heartbeat().step) : std::nullopt;
+    };
+    int connection = 1;
+    caliper_host::StepRate rate;
+    const auto check_step = [&](std::int64_t step) {
+        CAPTURE(step);
+        REQUIRE(producer.fence(connection));
+        attachment.poll();
+        const LoadingRun frame(&script, attachment, true, true, {}, {}, &rate);
+        const auto* run_bar = LoadingRun::readout();
+        REQUIRE(run_bar);
+        CHECK(run_bar->step == step);
+        CHECK(status_bar() == step);
+        CHECK(run_bar->rate == host.heartbeat().rate);
+        if (run_bar->loss) CHECK(run_bar->loss->step <= run_bar->step);
+        return run_bar->loss ? run_bar->loss->step : std::nullopt;
+    };
+    CHECK_FALSE(check_step(85));   // the report alone, before the first data
+
+    // Data of a newer step arrives before the next report.
+    producer.call([](FakeProducer& f) { f.append({0.5f}, {96}); });
+    CHECK(check_step(96) == 96);
+    REQUIRE(host.heartbeat().rate);   // of the two steps that arrived
+    {
+        // The page can show a run that failed before it was attached. The status bar still describes the attached run.
+        const LoadingRun frame(&script, attachment, true, true, "failed", "No data folder.");
+        CHECK_FALSE(LoadingRun::readout()->step);
+        CHECK(status_bar() == 96);
+    }
+    {
+        // A new attachment to the same run gets the data that the script kept, and its report still has step 85 (#477).
+        attachment.detach();
+        const LoadingRun frame(&script, attachment, true, true);
+        CHECK_FALSE(status_bar());
+    }
+    auto again = std::make_shared<std::promise<void>>();
+    auto second_hello = again->get_future();
+    producer.call([&](FakeProducer& f) { f.hello_answered = again; });
+    REQUIRE_MESSAGE(attachment.attach_url(offscreen.renderer.get(), producer.url(), &err), err);
+    second_hello.get();
+    connection = 2;
+    REQUIRE(producer.fence(connection));   // the subscriptions precede the PONG, and the kept data follows them
+    CHECK(check_step(96) == 96);
+
+    // The next report is newer than the data.
+    const auto report = [&](std::int64_t step, const char* state) {
+        producer.call([&](FakeProducer& f) {
+            f.run_step = step;
+            f.run_state = state;
+            f.send_controls();
+        });
+    };
+    report(97, CALIPER_NET_RUN_PAUSED);
+    CHECK(check_step(97) == 96);
+    // The final step of a run can have no data.
+    report(400, CALIPER_NET_RUN_FINISHED);
+    CHECK(check_step(400) == 96);
+    CHECK(host.heartbeat().run_state == "finished");
 }
 #else
 CaliperLiveViewStatus view_status(CaliperCore* core, const std::string& name) {
@@ -1031,6 +1161,29 @@ TEST_CASE("live/net: stream links are checked and normalised") {
     }
 }
 
+TEST_CASE("live/net: a link comes from the first line of standard input, and an error never quotes it") {
+    const std::string tok = "abcdefghijklmnopqrstuv";
+    const std::string link = "ws://127.0.0.1:9/v3/stream?token=" + tok;
+    const auto read = [](const std::string& text, bool terminal, std::string* url, std::string* err) {
+        std::istringstream in(text);
+        return caliper_live::read_stream_url(in, terminal, url, err);
+    };
+    std::string url, err;
+    REQUIRE(read("\t http://127.0.0.1:9/?token=" + tok + "&session=clp-1-a \r\nnext\n", false, &url, &err));
+    CHECK(url == link + "&session=clp-1-a");
+    REQUIRE(read(link, false, &url, &err));   // a file without a line end
+    CHECK(url == link);
+    CHECK_FALSE(read(link + "\n", true, &url, &err));
+    CHECK(err == "--url - needs a pipe or redirected stdin");
+    for (const std::string& bad : {std::string(), std::string(" \t\r\n"), "\n" + link, tok, link + '\0', link + "&session=a/b"}) {
+        err.clear();
+        CHECK_FALSE(read(bad, false, &url, &err));
+        CHECK(err == "--url - needs a valid stream link on stdin");
+    }
+}
+
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 TEST_CASE("live/net: a scene view (protocol 3.2 draft) takes the scene's messages in order through the app's "
           "source, applies every part, transforms and class tables, refuses an encoded image, and draws") {
     std::string no_gpu;
@@ -1241,16 +1394,13 @@ TEST_CASE("live/net: a scene view's error clears once an update applies again") 
     caliper_core_live_detach(core);
     guard.close();
 }
+#endif  // CALIPER_HAVE_DRAW
 
 // A scene view the core refuses for good (its name is taken by an embed v1.2 view) stops its
 // subscription: the source unsubscribes and drops what still arrives, rather than queueing it
 // until the queue's bound and subscribing again, over and over.
-TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queueing its messages") {
-    std::string no_gpu;
-    CaliperCore* core = net_core(320, 240, &no_gpu);
-    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
-    CoreGuard guard{core};
-    // An embed v1.2 view named "world", from the host's CPU memory.
+// An embed v1.2 view from the host's CPU memory. A stream cannot open a scene with its name.
+static void add_host_view(CaliperCore* core, const std::string& name) {
     std::vector<float> px(4 * 4, 0.5f);
     CaliperTensor t{};
     t.struct_size = sizeof t;
@@ -1263,10 +1413,18 @@ TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queue
     t.device = CALIPER_DEV_CPU;
     CaliperViewDesc vd{};
     vd.struct_size = sizeof vd;
-    vd.name = "world";
+    vd.name = name.c_str();
     vd.tensor = &t;
     vd.vmax = 1.0f;
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1, caliper_core_last_error(core));
+}
+
+TEST_CASE("live/net: a scene view refused for good unsubscribes instead of queueing its messages") {
+    std::string no_gpu;
+    CaliperCore* core = net_core(320, 240, &no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
+    CoreGuard guard{core};
+    add_host_view(core, "world");
     FakeProducer p;
     p.add_scene();
     p.start();
@@ -1476,6 +1634,8 @@ TEST_CASE("live/scene queue: past kSceneQueueMax messages the queue waits for th
     CHECK(sq_log(q) == std::vector<std::string>{"reset"});
 }
 
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 // The app's source: a paused scene view whose queue passes kSceneQueueMax subscribes again on the
 // same sub, and the producer's new state is what the view shows once the display resumes.
 TEST_CASE("live/net: a paused scene view whose queue passes its bound asks for the scene's state again") {
@@ -1779,6 +1939,7 @@ TEST_CASE("live/net: a producer streams a heatmap, an image, points, a series an
     CHECK(caliper_core_live_poll(core) == -1);
     guard.close();
 }
+#endif  // CALIPER_HAVE_DRAW
 
 // The receiver thread fills a slot that no frame holds while the frame thread reads the slot it
 // claimed. Here the producer sends each snapshot directly before a frame, thus both threads work on
@@ -2191,7 +2352,6 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
         "caliper_blueprint = 4\n[[source]]\nid = 'loss'\ncatalog = 'live:loss'\nhistory = 1024\n");
     REQUIRE(parsed.ok());
     history.configure(parsed.blueprint);
-    history.select_run("run");
     caliper_host::LiveCatalog::Options options;
     options.history = &history;
     caliper_host::LiveCatalog catalog(options);
@@ -2200,18 +2360,20 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
         for (const auto& [step, value] : history.window(source, 0, 1000)) steps += std::to_string(step) + " ";
         return steps;
     };
-    // The connection of the app (AppProviders::connect).
-    auto retention = std::make_shared<caliper_live::Retention>();
-    retention->snapshot = [&](const std::string& name, const caliper_live::Snapshot& snapshot) {
-        catalog.retain_snapshot(name, snapshot);
-    };
-    std::promise<void> views;
-    retention->session = [&](const auto&, auto, const auto&) { views.set_value(); };
-    core->live_retention = retention;
-
     FakeProducer p;
     p.list_timelines();
     p.start();
+    // The connection of the app. Before the producer names its session, the run has the address alone as its name.
+    const std::string address = caliper_live::stream_run(p.url(), {});
+    auto retention = std::make_shared<caliper_live::Retention>();
+    catalog.connect(*retention, address, p.url());
+    REQUIRE(history.run() == address);
+    std::promise<void> views;
+    retention->session = [&, connected = retention->session](const auto& session, auto rows, const auto& series) {
+        connected(session, rows, series);
+        views.set_value();
+    };
+    core->live_retention = retention;
     REQUIRE_MESSAGE(caliper_core_live_attach_url(core, p.url().c_str()) == 1, caliper_core_last_error(core));
     views.get_future().get();
     REQUIRE(p.fence(1));  // The subscriptions precede the PONG.
@@ -2255,6 +2417,12 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
     caliper_core_live_detach(core);
     retention->close();
     guard.close();
+
+    // The session came before the first data, thus no step is kept under the address alone.
+    REQUIRE(history.run() != address);
+    history.select_run(address);
+    CHECK(kept("loss").empty());
+    CHECK(kept("live:hist").empty());
 }
 #endif  // CALIPER_WITH_BUILDER
 
@@ -2683,6 +2851,19 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         p.call([&](FakeProducer& f) { f.send(e); });
         REQUIRE(poll_until(core, [&] { return log.has("the server reported a stream error"); }));
         CHECK_FALSE(log.has(missing));
+    }
+    SUBCASE("the name of a view contains the token") {
+        const std::string name = "view-" + p.token;
+        add_host_view(core, name);   // the core refuses the scene and logs the reason
+        p.auto_attach = true;
+        p.views = Json::array();
+        p.add_scene(name);
+        p.start();
+        REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
+        REQUIRE(poll_until(core, [&] {
+            return std::string(view_status(core, name).error).find("taken") != std::string::npos;
+        }));
+        CHECK(log.has("live: message (private)"));
     }
     SUBCASE("session status and display names through Detach") {
         std::string logged_id, app_name;
@@ -3415,6 +3596,49 @@ TEST_CASE("live/net: a lost link cannot publish an exit while the producer recon
     CHECK(a.take_events() == std::vector<Event>{Event::Ended});
 }
 
+TEST_CASE("live/net: after the process of its producer ends, the stream does not connect to the next listener on the port") {
+    HostFrame host;
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    using Event = caliper_live::Attachment::Event;
+    FakeProducer p;
+    p.start();
+    std::atomic<bool> runs{true};
+    const auto producer_runs = [&] { return runs.load(); };
+    caliper_live::Attachment a;
+    std::string error;
+    REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &error, producer_runs), error);
+    REQUIRE(p.fence(1));
+    p.call([](FakeProducer& f) { f.append({1.0f, 2.0f}); });
+    REQUIRE(p.fence(1));
+    a.poll();
+    CHECK(a.take_events() == std::vector<Event>{Event::Attached});
+
+    // The process ends without a goodbye, and another process listens on its port.
+    runs = false;
+    p.restart_after_crash();
+    std::vector<Event> events;
+    while (events.empty()) {   // each pass is a frame of the app
+        std::this_thread::yield();
+        a.poll();
+        events = a.take_events();
+    }
+    CHECK(events == std::vector<Event>{Event::Ended});
+    CHECK_FALSE(a.status().alive);
+    CHECK(values(a.core(), "loss") == std::vector<float>{1.0f, 2.0f});   // the last frames stay
+    a.detach();
+    CHECK_FALSE(a.attach_url(host.renderer.get(), p.url(), &error, producer_runs));
+    CHECK(error == "the process of the script has ended");
+
+    // Both network threads have ended. The listener takes the connections in their order, thus an earlier one would
+    // count before this one.
+    caliper_net::Client next;
+    REQUIRE_MESSAGE(next.connect(p.url(), &error), error);
+    std::vector<caliper_net::Event> opened;
+    while (opened.empty()) opened = next.poll(-1);
+    CHECK(opened.front().type == caliper_net::Event::Type::Open);
+    CHECK(p.call([](FakeProducer& f) { return f.attempts(); }) == 2);
+}
+
 TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the script; the bar shows its echo") {
     HostFrame host;
     if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
@@ -3524,6 +3748,8 @@ void send_three_points(FakeProducer& p) {
 }
 }  // namespace
 
+// A scene and a points view draw with the library pieces, which only a build with the builder part has.
+#if defined(CALIPER_HAVE_DRAW)
 // A scene view picks, hovers and selects through ImGui's input queue: a click on the point at the
 // picture's centre reaches the script as a pick with its entity, index, row id through the batch's
 // payload axes and world position; resting the pointer there sends a hover; a shift+alt drag around it
@@ -3910,6 +4136,7 @@ TEST_CASE("live/app: new data that reframes a live scene during a click stays, a
     }
     a.detach();
 }
+#endif  // CALIPER_HAVE_DRAW
 
 TEST_CASE("live/app: against a server that refuses controls the bar's clicks send nothing; a selection still goes") {
     HostFrame host;
@@ -4131,6 +4358,30 @@ struct ControlsUi {
     }
 };
 }  // namespace
+
+TEST_CASE("live/controls: the two actions of Caliper Py have names for a person") {
+    ControlsUi ui;
+    ui.source.ctl.actions.resize(3);
+    ui.source.ctl.actions[1].name = "caliper.checkpoint";
+    ui.source.ctl.actions[2].name = "caliper.stop";
+    ++ui.source.ctl.version;
+    std::vector<std::string> labels, sent;
+    caliper_live::ControlsLook look;
+    look.button = [&](const char* label, bool enabled, const char*) {
+        labels.push_back(label);
+        return enabled && labels.back() == "Stop Run";
+    };
+    look.submit = [&](const std::string& op, const std::string& name, const Json&, uint32_t, bool) { sent = {op, name}; };
+    ui.controls.update(&ui.source, ui.source.clock_ns);
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize(ImVec2(1100, 200));
+    ImGui::Begin("controls", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+    caliper_live::draw_run_bar(ui.controls, look, 1080);
+    ImGui::End();
+    ImGui::Render();
+    CHECK(labels == std::vector<std::string>{"Pause", "Step", "save", "Save Checkpoint", "Stop Run"});
+    CHECK(sent == std::vector<std::string>{CALIPER_NET_OP_RUN, "caliper.stop"});
+}
 
 TEST_CASE("live/controls: the driver sees a pause only after the run bar draws it") {
     ControlsUi ui;
@@ -4710,11 +4961,11 @@ TEST_CASE("live/programs: an attachment sends each program again unless the scri
     link.answers.push_back(state(std::nullopt, {item("a", "stopped", kShaA, "program.device_lost"),
                                                 item("zombie", "running", kShaA)}));
     sync.poll(link);
-    // a still runs (stopped) with the same source: not sent again; b goes again; the
-    // script's program that the app does not want is removed.
+    // a still runs (stopped) with the same source: not sent again; the script's program that
+    // the app does not want is removed first, because it holds a place; b goes again.
     REQUIRE(link.sent.size() == 4);
-    CHECK((link.sent[2].id == "b" && link.sent[2].op == CALIPER_NET_PROGRAM_SET));
-    CHECK((link.sent[3].id == "zombie" && link.sent[3].op == CALIPER_NET_PROGRAM_REMOVE));
+    CHECK((link.sent[2].id == "zombie" && link.sent[2].op == CALIPER_NET_PROGRAM_REMOVE));
+    CHECK((link.sent[3].id == "b" && link.sent[3].op == CALIPER_NET_PROGRAM_SET));
     auto r = sync.records();
     CHECK(r.at(0).state == "stopped");
     CHECK(r.at(0).error_code == "program.device_lost");
@@ -6423,7 +6674,7 @@ TEST_CASE("live/net: compact CONTROLS retains session intervention points and cl
 TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONTROLS preserves points") {
     const std::string token = "sender_coalesce_token-0123456789";
     caliper_net::NetSender sender(
-        0, token, R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
+        0, token, "", R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
         R"({"name":"caliper","version":"0"})", {}, 4, 1024, 5000, 30000, 60000);
     sender.enable_controls(true);
     sender.enable_interventions(true);

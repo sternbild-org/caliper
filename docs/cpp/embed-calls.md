@@ -72,7 +72,7 @@ const void* get_service(const std::string& id) const;
 std::string last_error() const;
 ```
 
-When a live stream attaches, `frame()` calls `caliper_core_live_poll()` automatically before `caliper_core_frame()`. `last_error()` returns the newest C++ validation error or `caliper_core_last_error()`.
+When a live stream attaches, `frame()` calls `caliper_core_live_poll()` automatically before `caliper_core_frame()`. One record on the core holds refusals from both the C++ wrapper and the core, because the wrapper records its refusals with `caliper_core_set_error()`. `last_error()` returns that record directly from `caliper_core_last_error()`. A call that succeeds does not clear the text, and only the next refusal replaces it. A host reads `last_error()` after a call reports a failure. When the object has no core after `shutdown()` or a move, `last_error()` returns constant text that names that state.
 
 ## Live Stream Attachment
 
@@ -87,7 +87,7 @@ bool live_attached() const noexcept;
 CaliperLiveStatus live_status(bool reset_window = false);
 ```
 
-`attach(session)` attaches to `session.stream_url()` when `session.serving()` is `true`, or to `session.local_session()` when `session.local_open()` is `true`. It returns `false` with `last_error()` set if neither route is open. Live stream attachment runs on macOS and returns `false` on Windows.
+`attach(session)` attaches to the stream of `session` with the right to control when `session.serving()` is `true`, or to `session.local_session()` when `session.local_open()` is `true`. It returns `false` with `last_error()` set if neither route is open. Live stream attachment runs on macOS and returns `false` on Windows.
 
 ## Direct Views, Readback, and PNG Export
 

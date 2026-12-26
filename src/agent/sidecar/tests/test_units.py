@@ -17,12 +17,11 @@ from caliper.agent import keyguard
 from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
                                        parse_api_file, png_size)
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
-from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 from anthropic.lib._parse._transform import transform_schema
 
 from caliper.agent.claude import (NO_SERVER_FALLBACK, SERVER_SIDE_FALLBACKS, claude_settings, model_ids)
-from caliper.agent.loop import classify, close_tool_calls
+from caliper.agent._provider_errors import classify
 from caliper.agent.openai_compat import BaseUrlError, check_base_url, refusal_kind
 from caliper.agent.provider import AgentError
 from caliper.agent.schema import MAX_DEPTH, validate
@@ -59,8 +58,8 @@ def test_commands_not_for_agents_are_offered_in_no_session_and_never_sent(calipe
     # set of exclusions before each session filters the tools.
     closed = not_for_agents(commands)
     assert closed == {"history.undo", "history.redo", "approval.decide", "chat.get", "chat.send", "chat.cancel",
-                      "chat.answer", "page.snapshot", "provenance.approve", "app.detach", "session.close",
-                      "annotation.pick", "selection.input"}
+                      "chat.answer", "page.snapshot", "provenance.approve", "app.detach", "app.open_tab", "app.decide_save", "session.close",
+                      "annotation.pick", "selection.input", "stroke.input"}
     assert not offered_to_the_model(by_name["history.undo"]) and offered_to_the_model(by_name["history.list"])
     assert not offered_to_the_model(by_name["approval.decide"])
     # A general session, one narrowed to the history group, and a widget whose
@@ -168,11 +167,18 @@ def test_every_command_of_the_real_table_becomes_a_tool_strict_within_the_limits
     assert "blueprint.new" not in previewable and "catalog.list" not in previewable
 
 
-def test_names_are_reversible_and_kinds_follow_the_flags():
+def test_tool_names_are_reversible():
     assert tool_name("blueprint.set_text") == "blueprint_set_text"
     assert command_name("blueprint_set_text") == "blueprint.set_text"
+
+
+def test_only_commands_with_the_read_effect_have_the_acp_read_kind():
     tools = {t.name: t for t in derive_tools(load_command_table(COMMAND_TABLE))}
-    assert acp_tool_kind(tools["catalog_list"].command) == "read"
+    change = tools["state_set"].command
+    assert change.effect == "change" and not change.mutates
+    assert acp_tool_kind(change) == "edit"
+    for tool in tools.values():
+        assert (acp_tool_kind(tool.command) == "read") == (tool.command.effect == "read"), tool.name
     assert acp_tool_kind(tools["panel_remove"].command) == "delete"
     assert acp_tool_kind(tools["loader_run"].command) == "execute"
     assert acp_tool_kind(tools["panel_create"].command) == "edit"
@@ -460,22 +466,6 @@ def test_the_tool_filter_keeps_names_and_groups():
     commands = load_command_table(COMMAND_TABLE)
     tools = derive_tools(commands, name_filter("catalog, blueprint.get"))
     assert sorted(t.name for t in tools) == ["blueprint_get", "catalog_describe", "catalog_list", "catalog_sample"]
-
-
-def test_tool_calls_without_results_are_closed():
-    call = ToolCallPart(tool_name="a", args="{}", tool_call_id="c1")
-    call2 = ToolCallPart(tool_name="b", args="{}", tool_call_id="c2")
-    history = [ModelRequest(parts=[]), ModelResponse(parts=[call, call2])]
-    out = close_tool_calls(history, "Cancelled.")
-    [closing] = out[2:]
-    assert [(p.tool_call_id, p.outcome, p.content) for p in closing.parts] == [("c1", "failed", "Cancelled."),
-                                                                               ("c2", "failed", "Cancelled.")]
-    partial = history + [ModelRequest(parts=[ToolReturnPart(tool_name="a", content="ok", tool_call_id="c1")],
-                                      state="interrupted")]
-    out = close_tool_calls(partial, "Cancelled.")
-    assert [p.tool_call_id for p in out[-1].parts] == ["c1", "c2"] and out[-1].state == "complete"
-    assert close_tool_calls(out, "again") == out
-    assert close_tool_calls([], "x") == []
 
 
 def test_errors_are_classified_by_pydantic_ais_categories():

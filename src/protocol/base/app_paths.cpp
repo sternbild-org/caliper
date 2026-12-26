@@ -187,9 +187,13 @@ std::string shipped_examples_dir() {
         return {};
     }
 
-    const std::string exe = executable_dir();
-    if (exe.empty()) return {};
-    fs::path base(exe);
+    return find_examples_dir(executable_dir());
+}
+
+std::string find_examples_dir(const std::string& start_dir) {
+    if (start_dir.empty()) return {};
+    fs::path base(start_dir);
+    // A build can put the executable in build/tests/Release below the source root.
     for (int depth = 0; depth <= 3; ++depth) {
         const fs::path candidate = (base / "examples").lexically_normal();
         if (has_demo_manifest(candidate)) {

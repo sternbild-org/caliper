@@ -11,7 +11,7 @@ import pytest
 from caliper import _colors_gen, _convert
 
 REPO = Path(__file__).resolve().parents[3]
-SCRIPT = REPO / "tools" / "shared_colors.py"
+SCRIPT = REPO / "tools" / "colors" / "shared_colors.py"
 
 EXPECTED_NAMES = (
     "viridis", "magma", "rdbu", "greys", "cividis", "inferno", "plasma", "turbo",
@@ -70,7 +70,7 @@ def test_shared_colors_cli_passes_and_detects_drift(tmp_path):
     assert ok.returncode == 0, ok.stderr
 
     # Copy managed files into tmp_path and drift one copy.
-    sys.path.insert(0, str(REPO / "tools"))
+    sys.path.insert(0, str(REPO / "tools" / "colors"))
     import shared_colors  # noqa: E402
 
     rels = [

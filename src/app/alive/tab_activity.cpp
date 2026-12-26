@@ -117,142 +117,41 @@ bool TabActivityTracker::apply_loss_state(LossState& state,
 
 void TabActivityTracker::rebuild_loss_summary(TabState& tab) {
     tab.lost_events = 0;
-    tab.loss_tooltip.clear();
+    tab.loss.clear();
     for (const auto& entry : tab.losses) {
         const LossState& loss = entry.second;
         if (loss.events == 0) continue;
         tab.lost_events += loss.events;
-        if (!tab.loss_tooltip.empty()) {
-            tab.loss_tooltip += '\n';
-        }
-        tab.loss_tooltip += format_single_loss_line(
-            entry.first, loss.last_dropped_count, loss.last_step, loss.detail);
-    }
-}
-
-TabActivityTracker::TabState& TabActivityTracker::ensure_tab(std::string_view tab_id) {
-    auto it = tabs_.find(tab_id);
-    if (it != tabs_.end()) return it->second;
-    return tabs_.emplace(std::string(tab_id), TabState{}).first->second;
-}
-
-void TabActivityTracker::set_active_tab(std::string_view tab_id) {
-    active_tab_ = std::string(tab_id);
-    if (tab_id.empty()) return;
-
-    TabState& tab = ensure_tab(tab_id);
-    tab.has_unread_data = false;
-    for (const std::string& source_key : tab.bound_sources) {
-        const auto rev_it = source_revisions_.find(source_key);
-        if (rev_it != source_revisions_.end()) {
-            tab.seen_source_revisions[source_key] = rev_it->second;
-        }
+        if (!tab.loss.empty()) tab.loss += '\n';
+        tab.loss += format_single_loss_line(entry.first, loss.last_dropped_count, loss.last_step, loss.detail);
     }
 }
 
 void TabActivityTracker::bind_tab_sources(std::string_view tab_id, std::vector<std::string> source_keys) {
     if (tab_id.empty()) return;
 
-    TabState& tab = ensure_tab(tab_id);
-    std::set<std::string> next_sources;
+    TabState& tab = tabs_.try_emplace(std::string(tab_id)).first->second;
+    TabState next;
     for (std::string& key : source_keys) {
-        if (!key.empty()) {
-            next_sources.insert(std::move(key));
-        }
+        if (key.empty()) continue;
+        const bool was_bound = tab.arrivals.count(key) != 0;
+        // The data that a new source brought before is not an arrival for this instrument.
+        next.arrivals[key] = was_bound ? tab.arrivals[key] : 0;
+        const auto& known = was_bound ? tab.losses : source_losses_;
+        if (const auto it = known.find(key); it != known.end()) next.losses[key] = it->second;
     }
-
-    for (auto it = tab.seen_source_revisions.begin(); it != tab.seen_source_revisions.end();) {
-        if (next_sources.find(it->first) == next_sources.end()) {
-            it = tab.seen_source_revisions.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    for (auto it = tab.losses.begin(); it != tab.losses.end();) {
-        if (next_sources.find(it->first) == next_sources.end()) {
-            it = tab.losses.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    for (const std::string& key : next_sources) {
-        const bool was_bound = tab.bound_sources.find(key) != tab.bound_sources.end();
-        if (!was_bound) {
-            const auto rev_it = source_revisions_.find(key);
-            if (rev_it != source_revisions_.end()) {
-                tab.seen_source_revisions[key] = rev_it->second;
-            }
-            const auto loss_it = source_losses_.find(key);
-            if (loss_it != source_losses_.end() && loss_it->second.events > 0) {
-                auto& tab_loss = tab.losses[key];
-                if (loss_it->second.events > tab_loss.events ||
-                    loss_it->second.last_loss_seq > tab_loss.last_loss_seq ||
-                    loss_it->second.last_dropped_count > tab_loss.last_dropped_count) {
-                    tab_loss = loss_it->second;
-                }
-            }
-        }
-    }
-
-    tab.bound_sources = std::move(next_sources);
-    if (tab_id == active_tab_) {
-        tab.has_unread_data = false;
-    } else {
-        bool unread = false;
-        for (const std::string& key : tab.bound_sources) {
-            const auto rev_it = source_revisions_.find(key);
-            if (rev_it == source_revisions_.end()) continue;
-            const auto seen_it = tab.seen_source_revisions.find(key);
-            if (seen_it == tab.seen_source_revisions.end() || rev_it->second > seen_it->second) {
-                unread = true;
-                break;
-            }
-        }
-        tab.has_unread_data = unread;
-    }
+    tab = std::move(next);
     rebuild_loss_summary(tab);
 }
 
 void TabActivityTracker::observe_source_revision(std::string_view source_key, std::uint64_t revision) {
     if (source_key.empty()) return;
-
-    auto rev_it = source_revisions_.find(source_key);
-    if (rev_it == source_revisions_.end()) {
-        // First observation establishes baseline without false unread dots.
-        const std::string key(source_key);
-        source_revisions_.emplace(key, revision);
-        for (auto& entry : tabs_) {
-            TabState& tab = entry.second;
-            if (tab.bound_sources.find(key) != tab.bound_sources.end()) {
-                tab.seen_source_revisions[key] = revision;
-            }
-        }
-        return;
-    }
-
-    if (revision <= rev_it->second) {
-        return;
-    }
-    rev_it->second = revision;
-    const std::string& key = rev_it->first;
-
-    for (auto& entry : tabs_) {
-        const std::string& tab_id = entry.first;
-        TabState& tab = entry.second;
-        if (tab.bound_sources.find(key) == tab.bound_sources.end()) continue;
-
-        if (tab_id == active_tab_) {
-            tab.seen_source_revisions[key] = revision;
-            tab.has_unread_data = false;
-        } else {
-            const auto seen_it = tab.seen_source_revisions.find(key);
-            if (seen_it == tab.seen_source_revisions.end() || revision > seen_it->second) {
-                tab.has_unread_data = true;
-            }
-        }
-    }
+    const auto [it, first] = source_revisions_.try_emplace(std::string(source_key), revision);
+    if (first || revision <= it->second) return;
+    const std::uint64_t arrived = revision - it->second;
+    it->second = revision;
+    for (auto& [id, tab] : tabs_)
+        if (const auto source = tab.arrivals.find(source_key); source != tab.arrivals.end()) source->second += arrived;
 }
 
 void TabActivityTracker::observe_source_loss(const SourceLossReport& report) {
@@ -263,7 +162,7 @@ void TabActivityTracker::observe_source_loss(const SourceLossReport& report) {
 
     for (auto& entry : tabs_) {
         TabState& tab = entry.second;
-        if (tab.bound_sources.find(report.source_key) == tab.bound_sources.end()) continue;
+        if (!tab.arrivals.count(report.source_key)) continue;
         LossState& tab_loss = tab.losses[report.source_key];
         if (apply_loss_state(tab_loss, report, nullptr) || global_changed) {
             rebuild_loss_summary(tab);
@@ -274,34 +173,23 @@ void TabActivityTracker::observe_source_loss(const SourceLossReport& report) {
 void TabActivityTracker::reset_run_epoch() {
     source_revisions_.clear();
     source_losses_.clear();
-    for (auto& entry : tabs_) {
-        TabState& tab = entry.second;
-        tab.seen_source_revisions.clear();
-        tab.has_unread_data = false;
+    for (auto& [id, tab] : tabs_) {
+        for (auto& [source, arrived] : tab.arrivals) arrived = 0;
         tab.losses.clear();
         tab.lost_events = 0;
-        tab.loss_tooltip.clear();
+        tab.loss.clear();
     }
 }
 
-TabMark TabActivityTracker::mark_for(std::string_view tab_id) const {
-    TabMark mark;
-    mark.tab_id = std::string(tab_id);
-    mark.is_active = !tab_id.empty() && tab_id == active_tab_;
-
+TabActivity TabActivityTracker::activity(std::string_view tab_id) const {
     const auto it = tabs_.find(tab_id);
-    if (it == tabs_.end()) return mark;
-
-    const TabState& tab = it->second;
-    mark.has_unread_data = !mark.is_active && tab.has_unread_data;
-    mark.has_snapshot_loss = tab.lost_events > 0;
-    mark.lost_events = tab.lost_events;
-    mark.loss_tooltip = tab.loss_tooltip;
-    return mark;
+    if (it == tabs_.end()) return {};
+    TabActivity out{0, it->second.lost_events, it->second.loss};
+    for (const auto& [source, arrived] : it->second.arrivals) out.data_version += arrived;
+    return out;
 }
 
 void TabActivityTracker::clear() {
-    active_tab_.clear();
     tabs_.clear();
     source_revisions_.clear();
     source_losses_.clear();

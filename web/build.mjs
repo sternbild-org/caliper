@@ -40,15 +40,15 @@ function localDesignTokens(commit) {
 }
 
 // Compare the source colors with the pinned design when available.
-// Only tools/shared_colors.py writes the generated TypeScript palette.
+// Only tools/colors/shared_colors.py writes the generated TypeScript palette.
 function checkDesignTokens() {
-  const shared = JSON.parse(fs.readFileSync(at('..', 'tools', 'shared_colors.json'), 'utf8'));
+  const shared = JSON.parse(fs.readFileSync(at('..', 'tools', 'colors', 'shared_colors.json'), 'utf8'));
   const pin = fs.readFileSync(at('..', 'cmake', 'SternbildTokens.cmake'), 'utf8');
   const tag = /set\(STERNBILD_TOKENS_TAG ([^\s)]+)\)/.exec(pin)?.[1];
   const commit = /set\(STERNBILD_TOKENS_COMMIT ([0-9a-f]{40})\)/.exec(pin)?.[1];
   if (!tag || !commit) throw new Error('palette: design token pin is incomplete');
   if (shared.sternbild_tokens.tag !== tag || shared.sternbild_tokens.commit !== commit) {
-    throw new Error('palette: tools/shared_colors.json sternbild_tokens pin differs from cmake/SternbildTokens.cmake');
+    throw new Error('palette: tools/colors/shared_colors.json sternbild_tokens pin differs from cmake/SternbildTokens.cmake');
   }
   const design = localDesignTokens(commit);
   if (design) {

@@ -29,6 +29,7 @@
 #include "compute/live/live_source.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,6 +41,11 @@ namespace caliper_host { class HostRenderer; }
 namespace caliper_live {
 
 class RunControls;
+
+// The name of the run that a stream link shows: the link without its query, which holds the access token, and the
+// session that answers there. One address can serve one session after another, and a hub serves several at a time, thus
+// the address alone does not name a run. An empty session gives the name before the server has named the session.
+std::string stream_run(const std::string& link, const std::string& session);
 
 // The attached script's run as the builder session's run control reads and
 // drives it (src/app/builder/app_session.h, design/instruments.md, Run
@@ -180,8 +186,9 @@ public:
     // The same for a wire protocol v3 stream by its link (caliper_core_live_
     // attach_url: ws://127.0.0.1:<port>/v3/stream?token=..., or the page link
     // http://127.0.0.1:<port>/?token=...). Status::session is the session id.
+    // `producer_runs` is for the app that owns the process of the producer (open_net_source).
     bool attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                    std::string* err);
+                    std::string* err, std::function<bool()> producer_runs = {});
     bool attached() const { return core_ != nullptr; }
     void set_retention(std::shared_ptr<Retention> retention) { retention_ = std::move(retention); }
 
@@ -212,7 +219,8 @@ private:
     void refresh_status(bool reset_window);
     // The common part of attach and attach_url: a hosted core, then `go` on it.
     bool attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),
-                     const std::string& what, const char* prefix, std::string* err);
+                     const std::string& what, const char* prefix, std::string* err,
+                     std::function<bool()> producer_runs = {});
 
     std::shared_ptr<Retention> retention_;
     CaliperCore*       core_ = nullptr;

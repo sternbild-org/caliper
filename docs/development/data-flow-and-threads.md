@@ -141,7 +141,8 @@ A Luau slider that is bound to a value or to a state submits `control.set`.
 The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.
 It collects the commands of one draw, and its host takes them after the draw.
 The app submits them to the session queue.
-A browser page has no session, thus it applies `control.set` to its own copy of the values and refuses each other command.
+The page of a browser session sends them to Caliper API with the ID of the instrument that the page shows.
+The page of a viewer link applies `control.set` to its own copy of the values and refuses each other command.
 The session records each completed edit of the run and publishes a `control` event.
 The run bar and the blueprint read the same pending requests and producer replies.
 
@@ -254,13 +255,17 @@ A job that no worker took ends on the drain in the turn of the cancellation: a j
 
 Caliper Web decodes the published frame in a browser session. The module keeps panel data when its generation and the catalog revision stay the same. The phase, wait and display options come from the new frame. A window keeps its own tab choice.
 
-After the drain, the frame thread updates the live catalog and the programs. It sets the run transition and calls `Session::publish_frame` before the draw. Only the app supplies elapsed time for playback. Audio playback uses the audio clock. Thus the immutable snapshot of the instrument includes the live data for this frame. The snapshot shares each part that did not change with the snapshot before it, and a frame with no change is the same object. It gives each panel of a moved panel kind as loading, settled or held. The snapshot supplies heatmaps, images, tables, histograms, series, point plots and text.
+After the drain, the frame thread updates the live catalog and the programs. It gives the session the run transition, the project with its tab list, and the panels whose live source is behind the run. Then it calls `Session::publish_frame` before the draw. Only the app supplies elapsed time for playback. Audio playback uses the audio clock. Thus the immutable snapshot of the instrument includes the live data for this frame. The snapshot shares each part that did not change with the snapshot before it, and a frame with no change is the same object. It gives each panel of a moved panel kind as loading, settled or held. The snapshot supplies heatmaps, images, tables, histograms, series, point plots and text.
+
+The snapshot holds one page for the instrument of the app window and one page for each other instrument that a browser window shows. `Session::Impl::select_browser_pages` makes the shown instruments equal to the ones that the windows name. `Session::Impl::show_programs` gives the same instruments to the program host, which runs their programs in the script ([Program IDs in the Script](../agents/gpu-programs.md#program-ids-in-the-script)). The page of Caliper Web names no window and no instrument, thus it gets the page of the app window. Its tabs send `instrument.open`. A browser window ends with its waiting request, with another choice or with its browser session. The frame loop gives the connection of the present browser session to `Session::keep_browser_windows` before the session advances playback.
 
 Rendered instruments read resolved data on two display paths. In the app, `BlueprintRuntime` takes heatmaps, images, tables, histograms, series, point plots, text, scenes and pieces from the frame snapshot. The session resolves every tab. Each window chooses its own tab. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. For a page that follows the app cursor, the answer is the published frame snapshot. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
 
 The controls of the open instrument read their values, limits and run state from the same frame. A run command carries the attachment of the script that the frame shows. The session refuses the command if another script replaces that script before the next drain.
 
 A piece reads the state variables, parameter values, resources, picks and cursor of the same frame. A piece can submit `state.set`, `selection.input`, `selection.set`, `cursor.step` and `cursor.set`. The next drain applies the changes. A window keeps its own hover and upload state.
+
+The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that it has, and the next snapshot gives this ink to each window of the person. A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
 
 The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
 
@@ -276,7 +281,7 @@ Bound text and plot annotations read the cursor, values, picks and run parameter
 
 ## Hosted Runs and Interpretability RPC
 
-`ModelRunner` and `RunConnection` (`src/core/runner/`) manage out-of-process training scripts and hosted inference runs (`sdk/python/caliper/interp/_hosted.py`). When `run.start` or `run.stop` runs on the frame thread, `ModelRunner` spawns or signals the child process without a wait on process I/O. The handler returns immediately. The run then has the state `starting`, or its field `stopping` is true. The background runner thread watches for `<run dir>/link.txt` and opens a dedicated `RunConnection` WebSocket with capability `controls`. It subscribes to series views for `run:<id>/<view>` catalog sources and asks the app to attach on the next frame.
+`ModelRunner` and `RunConnection` (`src/core/runner/`) manage out-of-process training scripts and hosted inference runs (`sdk/python/caliper/interp/_hosted.py`). When `run.start` or `run.stop` runs on the frame thread, `ModelRunner` spawns or signals the child process without a wait on process I/O. The handler returns immediately. The run then has the state `starting`, or its field `stopping` is true. The background runner thread watches for the link file of the run in `run-links/` of the app-data folder and opens a dedicated `RunConnection` WebSocket with capability `controls`. It subscribes to series views for `run:<id>/<view>` catalog sources and asks the app to attach on the next frame.
 
 ```mermaid
 sequenceDiagram

@@ -80,16 +80,34 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
     if (inv.name == "run.start") {
         ModelRunner* runner = model_runner.load();
         if (!runner) return ApprovalContent(nullptr, [] { return false; });
-        const RunInterpreter choice = runner->interpreter();
-        const std::string identity = run_interpreter_identity(choice.path);
-        ApprovalContent content({{"interpreter", {{"path", choice.path}, {"source", choice.source}}}},
-                                [this, choice, identity] {
+        // The card names the Python that the start will use, and a shipped start does not use the workspace's.
+        const bool shipped = starts_shipped(inv);
+        const RunInterpreter choice = runner->interpreter(shipped);
+        const auto files = [this, args = inv.args, interpreter = choice.path] {
+            return run_start_identity(interpreter, run_script_path(args, workspace));
+        };
+        const std::string identity = files();
+        json review = {{"interpreter", {{"path", choice.path}, {"source", choice.source}}}};
+        if (shipped) review["shipped"] = true;
+        ApprovalContent content(std::move(review), [this, inv, shipped, choice, files, identity] {
             ModelRunner* current = model_runner.load();
-            return current && (choice.path.empty() || !identity.empty()) && current->interpreter() == choice &&
-                   run_interpreter_identity(choice.path) == identity;
+            // The handler refuses a script that cannot start and states why.
+            if (current && runner_precheck(inv, current, workspace)) return true;
+            return current && !identity.empty() && starts_shipped(inv) == shipped &&
+                   current->interpreter(shipped) == choice && files() == identity;
         });
         content.digest = identity;
         return content;
+    }
+    if (inv.name == "app.launch") {
+        // The card names the library, and it holds only for that file as it is
+        // now. Another copy of the instrument or a new build needs a new card.
+        const auto library = started_library(inv);
+        return ApprovalContent({{"library", run_review_path_text(library.value_or(""))}},
+                               [this, inv, asked = library.has_value(), file = ReviewedFile(library.value_or(""))] {
+            const auto now = started_library(inv);
+            return asked && now && file.same(*now);
+        });
     }
 
     if (last_review.first != invocation_key(inv)) {

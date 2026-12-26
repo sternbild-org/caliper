@@ -1175,7 +1175,7 @@ public:
                 }
             }
             io.AddInputCharactersUTF8(text.c_str());
-            next("typed " + s.arg);
+            next("typed " + s.arg.substr(0, s.arg.find('?')));   // the query of a stream link holds its token
         } else if (s.verb == "until") {
             std::stringstream words(s.arg);
             std::string want, seconds;

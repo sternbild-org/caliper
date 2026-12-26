@@ -355,9 +355,6 @@ public:
     const std::string& live_hit_id() const { return live_hit_id_; }
     bool pointer_inside_clip() const { return pointer_inside_clip_; }
     std::size_t primitives_emitted() const { return primitives_; }
-    std::size_t peak_path_points() const { return peak_path_points_; }
-    std::size_t peak_subpaths() const { return peak_subpaths_; }
-    std::size_t peak_transform_depth() const { return peak_transform_depth_; }
     std::size_t vertices_emitted() const { return vertices_emitted_; }
     std::size_t triangles_emitted() const { return triangles_emitted_; }
     bool has_error() const { return !last_error_.empty(); }
@@ -503,9 +500,6 @@ private:
     ImVec2 last_text_quad_[4] = {};
 
     std::size_t primitives_ = 0;
-    std::size_t peak_path_points_ = 0;
-    std::size_t peak_subpaths_ = 0;
-    std::size_t peak_transform_depth_ = 0;
     std::size_t vertices_emitted_ = 0;
     std::size_t triangles_emitted_ = 0;
     std::string last_error_;

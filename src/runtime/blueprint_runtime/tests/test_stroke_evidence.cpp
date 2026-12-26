@@ -141,6 +141,34 @@ TEST_CASE("Stroke Evidence requires the versioned group and all its activation b
     CHECK_FALSE(match(read_full(full('a', 0)), scores('e', 'a', 1, true)));
 }
 
+TEST_CASE("Stroke Evidence finds the bindings of each version that a saved workspace can pin") {
+    // A saved workspace keeps its pins, thus a version stays in this list when the example takes the next one.
+    const std::map<std::string, std::vector<std::uint32_t>> versions{
+        {"digit_draw_pad", {6, 7, 8, 9}}, {"stroke_evidence", {3, 4, 5, 6}}, {"conv_layer_maps", {4, 5}},
+        {"pool_and_channel_detail", {4, 5, 6}}, {"dense_layer_response", {4, 5, 6}}};
+    const auto example = instrument(true);
+    REQUIRE(example.programs.size() == versions.size());
+    for (std::size_t i = 0; i < example.programs.size(); ++i) {
+        const auto& piece = *example.programs[i].piece;
+        CAPTURE(piece.name);
+        const auto& accepted = versions.at(piece.name);
+        CHECK(accepted.back() == piece.version);
+        for (const auto version : accepted) {
+            CAPTURE(version);
+            auto saved = example;
+            saved.programs[i].piece->version = version;
+            const auto bindings = Bindings::from(saved);
+            REQUIRE(bindings);
+            CHECK(bindings->combined);
+        }
+        for (const auto version : {accepted.front() - 1, accepted.back() + 1}) {
+            auto unknown = example;
+            unknown.programs[i].piece->version = version;
+            CHECK_FALSE(Bindings::from(unknown));
+        }
+    }
+}
+
 TEST_CASE("Live Stroke Evidence selects one complete publication or an older legacy pair") {
     auto bp = instrument(true);
     const auto group = Bindings::from(bp).value();
@@ -151,25 +179,6 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     --saved_pin.programs.front().piece->version;
     REQUIRE(Bindings::from(saved_pin));
     CHECK(Bindings::from(saved_pin)->combined);
-    // A saved workspace keeps its pins, thus an earlier version with the same bindings stays valid.
-    const auto accepts = [&](const char* name, std::uint32_t version) {
-        auto pinned = bp;
-        for (auto& program : pinned.programs)
-            if (program.piece->name == name) program.piece->version = version;
-        return Bindings::from(pinned).has_value();
-    };
-    CHECK_FALSE(accepts("dense_layer_response", 3));
-    CHECK(accepts("dense_layer_response", 4));
-    CHECK(accepts("dense_layer_response", 5));
-    CHECK_FALSE(accepts("dense_layer_response", 6));
-    CHECK_FALSE(accepts("stroke_evidence", 2));
-    CHECK(accepts("stroke_evidence", 3));
-    CHECK(accepts("stroke_evidence", 4));
-    CHECK_FALSE(accepts("stroke_evidence", 5));
-    CHECK_FALSE(accepts("pool_and_channel_detail", 3));
-    CHECK(accepts("pool_and_channel_detail", 4));
-    CHECK(accepts("pool_and_channel_detail", 5));
-    CHECK_FALSE(accepts("pool_and_channel_detail", 6));
     auto mixed = bp;
     const auto evidence_version = std::exchange(mixed.programs.back().piece->version, 2);
     CHECK_FALSE(Bindings::from(mixed));
@@ -531,7 +540,8 @@ struct Pen {
     const Bindings group = Bindings::from(bp).value();
     std::optional<Controller> control{std::in_place, group, history};
 
-    explicit Pen(bool live = false) : bp(instrument(live)) { history.configure(bp); }
+    explicit Pen(bool live = false) : Pen(instrument(live)) {}
+    explicit Pen(cb::blueprint::Blueprint shown) : bp(std::move(shown)) { history.configure(bp); }
 
     void begin(int square = 6) { control->begin(nullptr, square, true, false, false, 0); }
 
@@ -580,6 +590,14 @@ struct Pen {
         return data;
     }
 
+    // Adds a raster to the ink of an edit.
+    static void append(UiCommandCall& edit, float value) {
+        auto joined = std::make_shared<std::vector<std::uint8_t>>(*edit.buffers.at("raw"));
+        const auto more = buffer(value);
+        joined->insert(joined->end(), more->begin(), more->end());
+        edit.buffers["raw"] = std::move(joined);
+    }
+
     static UiCommandCall request(char name, char parent = 0) {
         UiCommandCall cmd;
         cmd.name = "run.eval";
@@ -614,12 +632,25 @@ struct Pen {
         const auto& stroke = frame.props.at("stroke");
         UiCommandCall local;
         local.name = "stroke.edit";
-        local.args = {{"revision", stroke.at("revision").get<int>() + 1},
-                      {"action", action}, {"gesture", gesture}};
-        local.buffers["raw"] = buffer(value);
-        if (pen.bindings.combined)
-            local.buffers["backup"] = buffer(stroke.contains("backup") ?
-                stroke.at("backup")[0].get<float>() : pen.pixels().front());
+        local.args = {{"revision", stroke.at("revision").get<int>() + 1}};
+        if (pen.bindings.pages) {
+            const std::string_view did = action;
+            const auto& before = stroke.at("rasters").empty() ? stroke.at("pixels") : stroke.at("rasters")[0];
+            auto strokes = json::array();
+            local.buffers["raw"] = buffer(value);
+            if (did == "ink") {
+                strokes.push_back({{"window", ""}, {"gesture", gesture}, {"x", 14}, {"y", 14}});
+                append(local, before[0].get<float>());
+            }
+            local.args.update({{"replaced", did != "ink" && did != "release"}, {"strokes", strokes},
+                               {"serial", stroke.at("serial")}});
+        } else {
+            local.args.update({{"action", action}, {"gesture", gesture}});
+            local.buffers["raw"] = buffer(value);
+            if (pen.bindings.combined)
+                local.buffers["backup"] = buffer(stroke.contains("backup") ?
+                    stroke.at("backup")[0].get<float>() : pen.pixels().front());
+        }
         UiPanelDrawOutput out;
         out.commands.push_back(local);
         if (frame.cursor.live) {
@@ -1056,7 +1087,7 @@ TEST_CASE("Live Stroke Evidence keeps the accepted ink through release, cancel a
         CHECK(pen.pixels().front() == .5f);
         CHECK(pen.gesture() == 0);
         CHECK(pen.waiting_revision() == 3);
-        CHECK_FALSE(p.input(p.group.pad).props["stroke"].contains("backup"));
+        CHECK(p.input(p.group.pad).props["stroke"]["rasters"].empty());
     }
     SUBCASE("Cancel restores and requests the pre-gesture pixels") {
         p.edit('c', .25f, "cancel", 2);
@@ -1070,6 +1101,126 @@ TEST_CASE("Live Stroke Evidence keeps the accepted ink through release, cancel a
         REQUIRE(next);
         CHECK(next->command.evaluation_id == id('c'));
         CHECK_FALSE(History(p.group, p.history).at(0));
+    }
+}
+
+// A saved workspace keeps the pad that it pins, and that pad sends one gesture with its backup.
+TEST_CASE("Live Stroke Evidence takes the edits of an earlier pad") {
+    auto saved = instrument(true);
+    for (auto& program : saved.programs)
+        if (program.piece->name == "digit_draw_pad") program.piece->version = 8;
+    Pen p(saved);
+    REQUIRE_FALSE(p.group.pages);
+    auto& pen = *p.control;
+    p.begin();
+    p.edit('a', .25f, "stamp", 0);
+    pen.accept_input(false);
+    p.edit('b', .5f, "ink", 1);
+    pen.accept_input(false);
+    CHECK(pen.gesture() == 1);
+    const auto stroke = p.input(p.group.pad).props.at("stroke");
+    CHECK(stroke.at("backup")[0] == .25f);
+    CHECK_FALSE(stroke.contains("input"));
+    p.edit('c', .75f, "ink", 1);
+    pen.accept_input(false);
+    CHECK(pen.pixels().front() == .75f);
+    p.edit('d', .25f, "cancel", 1);
+    pen.accept_input(false);
+    CHECK(pen.pixels().front() == .25f);
+    CHECK(pen.gesture() == 0);
+    CHECK_FALSE(p.input(p.group.pad).props.at("stroke").contains("backup"));
+}
+
+TEST_CASE("Live Stroke Evidence gives the pad the input of a browser page until the ink has it") {
+    Pen p(true);
+    auto& pen = *p.control;
+    p.begin();
+    auto inputs = std::make_shared<cb::StrokeInputs>();
+    const auto arrive = [&](std::uint64_t gesture, const char* action, std::vector<std::pair<double, double>> points, std::size_t total) {
+        cb::StrokeInput input;
+        input.serial = inputs->size() + 1;
+        input.window = "page-a";
+        input.gesture = gesture;
+        input.action = action;
+        input.radius = 1.95;
+        input.points = std::move(points);
+        input.total = total;
+        inputs->push_back(std::move(input));
+        pen.take_input(inputs);
+    };
+    const auto stroke = [&] { return p.input(p.group.pad).props.at("stroke"); };
+    const json open = {{{"window", "page-a"}, {"gesture", 1}, {"x", 11}, {"y", 12}}};
+    // The pad paints the input: its ink, the ink without each group of the strokes, and the last input that it has.
+    const auto paint = [&](std::vector<float> rasters, const json& strokes, std::uint64_t serial, bool follow = false) {
+        const auto frame = p.input(p.group.pad);
+        UiCommandCall edit;
+        edit.name = "stroke.edit";
+        edit.args = {{"revision", pen.revision() + 1}, {"replaced", false}, {"strokes", strokes}, {"serial", serial}};
+        edit.buffers["raw"] = Pen::buffer(rasters.front());
+        for (std::size_t i = 1; i < rasters.size(); ++i) Pen::append(edit, rasters[i]);
+        UiPanelDrawOutput out;
+        out.commands.push_back(std::move(edit));
+        if (follow) out.cursor_writes.emplace_back().live = true;
+        const bool taken = pen.intake(frame, out, -1);
+        pen.accept_input(!pen.follow.empty());
+        return taken;
+    };
+    arrive(1, "ink", {{10, 12}}, 1);
+    arrive(1, "ink", {{10.5, 12}, {11, 12}}, 3);
+    const auto waiting = stroke().at("input");
+    REQUIRE(waiting.size() == 2);
+    CHECK(waiting[0].at("begins") == true);
+    CHECK(waiting[1].at("begins") == false);
+    CHECK(waiting[1].at("points") == json({10.5, 12.0, 11.0, 12.0}));
+    CHECK(pen.page_ink().serial == 0);
+    REQUIRE(paint({.5f, 0}, open, 2));
+    CHECK(stroke().at("input").empty());
+    CHECK(stroke().at("strokes") == open);
+    CHECK(stroke().at("rasters")[0][0] == 0);
+    auto ink = pen.page_ink();
+    CHECK(ink.panel == p.group.pad);
+    CHECK(ink.writable);
+    CHECK(ink.pixels.front() == .5f);
+    CHECK(ink.serial == 2);
+    CHECK(ink.open == std::set<std::string>{"page-a"});
+    CHECK(pen.gesture() == 0);   // the app window draws nothing itself
+
+    SUBCASE("The next controller paints no input again") {
+        p.control.emplace(p.group, p.history, pen.ink());
+        p.begin();
+        p.control->take_input(inputs);
+        CHECK(p.control->page_ink().serial == 2);
+        CHECK(p.control->page_ink().pixels.front() == .5f);
+        CHECK(p.input(p.group.pad).props.at("stroke").at("input").empty());
+    }
+    SUBCASE("A cursor move closes the stroke, and its late points do not move the cursor back") {
+        p.scrub(0);
+        CHECK(pen.page_ink().open.empty());
+        arrive(1, "ink", {{12, 12}}, 4);
+        REQUIRE(stroke().at("input").size() == 1);
+        CHECK(paint({.5f}, json::array(), 3));
+        CHECK(pen.follow.empty());
+        CHECK(pen.page_ink().serial == 3);
+        CHECK(pen.pixels().front() == .5f);
+        CHECK_FALSE(p.history.cursor().live);
+        SUBCASE("The next stroke of the page follows to the live step") {
+            arrive(2, "ink", {{12, 12}}, 1);
+            REQUIRE(stroke().at("input").size() == 1);
+            const json next = {{{"window", "page-a"}, {"gesture", 2}, {"x", 12}, {"y", 12}}};
+            CHECK_FALSE(paint({.75f, .5f}, next, 4));   // new ink needs the live step
+            CHECK(paint({.75f, .5f}, next, 4, true));
+            CHECK(pen.page_ink().serial == 4);
+            CHECK(pen.pixels().front() == .75f);
+        }
+    }
+    SUBCASE("An edit that does not fit its strokes changes nothing") {
+        arrive(1, "ink", {{12, 12}}, 4);
+        CHECK_FALSE(paint({.75f}, open, 3));                  // a raster is missing
+        CHECK_FALSE(paint({.75f, 0}, json::array(), 3));      // one is too many
+        CHECK_FALSE(paint({.75f, 0}, open, 1));               // the ink has more input than this
+        CHECK_FALSE(paint({1.5f, 0}, open, 3));
+        CHECK(pen.pixels().front() == .5f);
+        CHECK(stroke().at("input").size() == 1);
     }
 }
 
@@ -1921,6 +2072,49 @@ TEST_CASE("Live Stroke Evidence follows the run on a session page") {
             CHECK(stroke().at("request_full") == false);
         }
     }
+    SUBCASE("panel.data gives no result of a cleared drawing") {
+        const auto results = [&] {
+            const auto answer = exemplar_test::invoke_ok(session, "panel.data", {{"panel", pad}});
+            std::set<std::string> ids;
+            for (const auto& source : answer.at("data").at("bound_sources"))
+                if (source.contains("evaluation_id")) ids.insert(source.at("evaluation_id"));
+            return ids;
+        };
+        // The catalog serves the newest packet of the model, as after its arrival.
+        catalog->restore();
+        draw();
+        REQUIRE(results() == std::set{id('a')});
+        Pen::edit(*pen, input(), 'a', 0, "clear", 0);
+        pen->accept_input(false);
+        draw();
+        CHECK(results().empty());
+        SUBCASE("in the same window") {}
+        SUBCASE("after Build opened and closed") {
+            for (const bool open : {true, false}) {
+                building = open;
+                pen = draw();
+                REQUIRE(pen);
+                CHECK(results().empty());
+            }
+        }
+        SUBCASE("after another instrument was open") {
+            runtime.set_blueprint({});
+            CHECK(results().empty());
+            runtime.set_blueprint(document->resolved);
+            pen = draw();
+            REQUIRE(pen);
+            CHECK(results().empty());
+        }
+        SUBCASE("after a new model connected") {
+            run.session = "session/10";
+            pen = draw();
+            REQUIRE(pen);
+            CHECK(results().empty());
+        }
+        // The history keeps the result for its step.
+        exemplar_test::invoke_ok(session, "cursor.set", {{"step", 5}, {"live", false}});
+        CHECK(results() == std::set{id('a')});
+    }
     SUBCASE("The model ends") {
         catalog->connect_evaluations(next, history.run());
         run.now.step = 400;
@@ -2160,7 +2354,7 @@ struct DrawnPad : Pen {
     DrawnPad() : Pen(true) {
         ImGui::GetIO().DisplaySize = {520, 700};
         pad.set_piece(group.pad, group.pad, exemplar_test::read_text_file(
-            CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/7/ui.luau"));
+            CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/9/ui.luau"));
         show();
     }
 
@@ -2339,6 +2533,20 @@ TEST_CASE_TEMPLATE("Live Stroke Evidence gives the ink of a closed controller to
         p.reopen(ink);
         CHECK(p.control->pixels().front() == .5f);
         CHECK(p.control->updating());
+        CHECK(p.asks());
+    }
+    SUBCASE("New ink after a clear shows no result of the removed drawing") {
+        p.edit('b', 0, "clear", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.edit('c', .5f, "stamp", 0);
+        p.control->accept_input(false);
+        p.draw();
+        REQUIRE(p.shown(p.group.evidence).empty());
+        p.reopen(p.control->ink());
+        CHECK(p.control->pixels().front() == .5f);
+        CHECK(p.shown(p.group.evidence).empty());
         CHECK(p.asks());
     }
     SUBCASE("A cleared pad stays clear") {

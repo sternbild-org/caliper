@@ -82,8 +82,8 @@ if(BUILD_TESTS)
     caliper_module_tests(jobs SOURCES src/core/jobs/tests/test_jobs.cpp
         src/core/jobs/tests/test_progress_watchdog.cpp LIBS caliper_jobs)
     target_include_directories(caliper_jobs_tests PRIVATE tests)
-    # The cancellation cases measure elapsed time and belong in the nightly lane.
-    caliper_nightly_cases(caliper_jobs_tests)
+    # The cancellation cases measure elapsed time, thus they belong in the long entry.
+    caliper_long_cases(caliper_jobs_tests)
     caliper_module_tests(platform KEEP_MAC SOURCES src/core/platform/tests/test_device.cpp
         LIBS caliper_platform caliper_stores)
     caliper_module_gpu_cases(caliper_platform_tests)
@@ -105,6 +105,15 @@ if(BUILD_TESTS)
         configure_file(${_feed_header} feed_channels.h COPYONLY)
         target_include_directories(caliper_platform_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_provider.cpp)
+
+        # Only these platforms start a sampler. CTest must see the process
+        # exit after static destruction, with no deadline or graphics device.
+        add_executable(caliper_feed_exit_tests src/core/platform/tests/test_feed_exit.cpp)
+        target_link_libraries(caliper_feed_exit_tests PRIVATE caliper_platform caliper_stores caliper_test_run_marker)
+        add_test(NAME caliper_feed_exit_tests COMMAND caliper_feed_exit_tests)
+        set_tests_properties(caliper_feed_exit_tests PROPERTIES LABELS module TIMEOUT 0
+            ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_feed_exit_tests")
+        caliper_headless_test(caliper_feed_exit_tests KEEP_MAC)
     else()
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_linux.cpp)
     endif()

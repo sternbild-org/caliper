@@ -1,9 +1,11 @@
 """Tests for HostedInference controls, service handlers, checkpoints, and readiness."""
+import json
+
 import pytest
 
 import caliper
-from caliper import _controls, _programs as P, _wire
-from caliper._inference_checkpoint import CHECKPOINT_FORMAT
+from caliper import _controls, _managed, _programs as P, _wire
+from caliper._inference_checkpoint import CHECKPOINT_FORMAT, CHECKPOINT_VERSION
 from caliper._machine_budget import CleanStop
 from caliper.interp import _hosted_resources, _publish
 from caliper.interp._hosted import (
@@ -23,6 +25,23 @@ def test_hosted_load_refuses_over_budget_process_before_weight_allocation(tmp_pa
     # One byte is the smallest positive byte budget. The Python process alone exceeds it.
     with pytest.raises(CleanStop, match="memory limit"):
         _hosted_resources.load_resources(str(tmp_path), tmp_path, device="cpu", memory_limit_gb=1e-9)
+
+
+def test_a_checkpoint_of_another_version_is_refused(tmp_path):
+    """The file of an inference run follows the rule of a training checkpoint: its version decides before any state
+    loads. The text names the file, both versions and what to do."""
+    class Loads:
+        def load_checkpoint(self, record, *, params=None):
+            pytest.fail("A refused file must not load.")
+
+    path = tmp_path / "checkpoint-0.json"
+    path.write_text(json.dumps({"format": CHECKPOINT_FORMAT, "version": 1, "step": 1}))
+    run = _managed.ManagedRun("fork", str(tmp_path), resume=str(path))
+    run.inference = Loads()
+    with pytest.raises(ValueError) as refused:
+        run._load(caliper, None, None)
+    assert str(refused.value) == (f"The checkpoint {path} has version 1, and this Caliper reads version 2. "
+                                  "Make the run again to get a checkpoint for a fork.")
 
 
 def test_hosted_inference_lifecycle_clamp_generate_sweep_validate_and_checkpoint(tmp_path, monkeypatch):
@@ -64,7 +83,7 @@ def test_hosted_inference_lifecycle_clamp_generate_sweep_validate_and_checkpoint
         # Checkpoint state_dict / load_checkpoint round-trip
         saved = {
             "format": CHECKPOINT_FORMAT,
-            "version": 1,
+            "version": CHECKPOINT_VERSION,
             "step": ctl.n,
             "params": {"prompt": run.prompt.value},
             **run.state_dict(),

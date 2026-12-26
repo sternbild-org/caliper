@@ -9,18 +9,15 @@ import tempfile
 
 import numpy as np
 import pytest
-from _platform import has_viewer
 import torch
 
 import caliper
 from caliper import _scene, _net_scene, _wire
 
-EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
-pytestmark = pytest.mark.skipif(not has_viewer or not EXE or not os.path.exists(EXE),
-                                reason="needs the Caliper app (CALIPER_TEST_CALIPER_EXE) on macOS")
 pytest.importorskip("websockets")
-from test_scene_app import App, Subscriber, Where, keep, read_png  # noqa: E402
+from test_scene_app import App, Subscriber, Where, keep, needs_app, read_png  # noqa: E402
 
+pytestmark = needs_app
 SCENE = "landscape"          # the scene that test_scene_app's Subscriber subscribes to
 
 
@@ -50,10 +47,6 @@ def log_scene(scene) -> int:
 def attach(url, tmp, name, api_port):
     app = App(url, os.path.join(tmp, name), f"where {SCENE}; wait 60; where {SCENE}; wait 400",
               api_port=api_port)
-    renderer = app.wait_for(lambda l: l.startswith("[renderer] "))
-    if renderer is None or "metal" not in renderer:
-        app.close()
-        pytest.skip(f"the app has no Metal renderer here ({renderer})")
     line = app.wait_for(lambda l: l.startswith(f"[ui] where {SCENE} "), count=2)
     assert line is not None, "\n".join(app.lines[-40:])
     where = Where(line)

@@ -1,5 +1,5 @@
 # Canonical registry of Caliper refusal, error, warning, and diagnostic codes.
-# tools/registry.py validates every prefix and entry, verifies listed code
+# tools/registry/registry.py validates every prefix and entry, verifies listed code
 # copies, scans source files for unregistered dotted literals, and generates
 # docs/reference/refusal-codes.md.
 
@@ -601,10 +601,10 @@ copies = [
 
 [entries."agent.api_error"]
 summary = "The upstream model provider returns an API error to Caliper AI."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_API_ERROR\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_API_ERROR\b' },
 ]
 
 [entries."agent.bad_key"]
@@ -617,10 +617,10 @@ copies = [
 
 [entries."agent.bad_request"]
 summary = "The upstream model provider rejects the request from Caliper AI with HTTP 400."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_BAD_REQUEST\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_BAD_REQUEST\b' },
 ]
 
 [entries."agent.bad_widget"]
@@ -633,42 +633,42 @@ copies = [
 
 [entries."agent.billing"]
 summary = "The model provider refuses the Caliper AI request because of billing or quota limits."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_BILLING\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_BILLING\b' },
 ]
 
 [entries."agent.denied"]
 summary = "The user or active permission mode denies a Caliper AI tool call."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_tool_review.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_DENIED\b' },
+    { file = "sdk/python/caliper/agent/_tool_review.py", pattern = '\bAGENT_DENIED\b' },
 ]
 
 [entries."agent.forbidden"]
 summary = "The model provider refuses the Caliper AI request with HTTP 403."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_FORBIDDEN\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_FORBIDDEN\b' },
 ]
 
 [entries."agent.internal"]
 summary = "Caliper AI encounters an unexpected internal error during turn execution."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_INTERNAL\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_INTERNAL\b' },
 ]
 
 [entries."agent.key_rejected"]
 summary = "The model provider rejects the Caliper AI API key with HTTP 401."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_KEY_REJECTED\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_KEY_REJECTED\b' },
 ]
 
 [entries."agent.model_error"]
@@ -681,10 +681,10 @@ copies = [
 
 [entries."agent.model_unavailable"]
 summary = "The model provider reports with HTTP 404 that the selected model is unavailable."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_MODEL_UNAVAILABLE\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_MODEL_UNAVAILABLE\b' },
 ]
 
 [entries."agent.no_key"]
@@ -723,26 +723,26 @@ copies = [
 
 [entries."agent.out_of_scope"]
 summary = "Caliper AI refuses a command outside the active widget session tool scope."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_inline_turn.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_OUT_OF_SCOPE\b' },
+    { file = "sdk/python/caliper/agent/_inline_turn.py", pattern = '\bAGENT_OUT_OF_SCOPE\b' },
 ]
 
 [entries."agent.request_too_large"]
 summary = "The model provider rejects the Caliper AI request payload with HTTP 413."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_provider_errors.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_REQUEST_TOO_LARGE\b' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '\bAGENT_REQUEST_TOO_LARGE\b' },
 ]
 
 [entries."agent.retries_exhausted"]
 summary = "Caliper AI exhausts the retry budget after repeated transient provider failures."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_model_request.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_RETRIES_EXHAUSTED\b' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '\bAGENT_RETRIES_EXHAUSTED\b' },
 ]
 
 [entries."agent.stream_interrupted"]
@@ -771,8 +771,7 @@ source = "src/app/application/instruments.cpp"
 status = "active"
 copies = [
     { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_INSTRUMENT_NOT_FOUND\b' },
+    { file = "src/app/api/api_server.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
 ]
 
 [entries."app.launch_failed"]
@@ -790,8 +789,6 @@ status = "active"
 copies = [
     { file = "src/app/api/process_start.cpp", pattern = '\bkAppLaunchRefused\b' },
     { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_LAUNCH_REFUSED\b' },
 ]
 
 [entries."app.instrument_process_result_limit"]
@@ -1673,7 +1670,7 @@ source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
+    { file = "src/runtime/blueprint_runtime/approval_strip.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
 ]
 
 [entries."command.failed"]
@@ -1703,7 +1700,6 @@ status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandInvalidArgs\b' },
     { file = "src/app/api/api_server.cpp", pattern = '\bcaliper_codes::kCommandInvalidArgs\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kCommandInvalidArgs\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bCOMMAND_INVALID_ARGS\b' },
 ]
 
@@ -1870,7 +1866,6 @@ source = "src/core/session/control_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/control_edit.cpp", pattern = '\bcaliper_codes::kControlNotClosable\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kControlNotClosable\b' },
 ]
 
 [entries."control.not_found"]
@@ -1879,8 +1874,6 @@ source = "src/core/session/control_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/control_edit.cpp", pattern = '\bcaliper_codes::kControlNotFound\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kControlNotFound\b' },
-    { file = "web/src/blueprint/page.ts", pattern = '\bCONTROL_NOT_FOUND\b' },
 ]
 
 [entries."control.not_settable"]
@@ -2010,13 +2003,13 @@ copies = [
 ]
 
 [entries."history.conflict"]
-summary = "The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter."
+summary = "The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter or script."
 source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
     { file = "src/core/session/runner_commands.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
+    { file = "src/runtime/blueprint_runtime/approval_strip.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
     { file = "src/core/runner/model_runner.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
 ]
 
@@ -2606,7 +2599,6 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutLocked\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kLayoutLocked\b' },
 ]
 
 [entries."layout.same_panel"]
@@ -3126,7 +3118,6 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kPanelNotClosable\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kPanelNotClosable\b' },
 ]
 
 [entries."panel.not_found"]
@@ -3136,8 +3127,6 @@ status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kPanelNotFound\b' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.cpp", pattern = '\bcaliper_codes::kPanelNotFound\b' },
-    { file = "web/wasm/src/page_runtime.cpp", pattern = '\bcaliper_codes::kPanelNotFound\b' },
-    { file = "web/src/blueprint/page.ts", pattern = '\bPANEL_NOT_FOUND\b' },
 ]
 
 [entries."panel.render_failed"]
@@ -3175,6 +3164,15 @@ copies = [
 ]
 
 # --- permissions.* ---
+
+[entries."permissions.changed"]
+summary = "A window action names a permission rule or a notice line that is no longer in force."
+source = "src/core/session/session_permissions.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/session_permissions.cpp", pattern = '\bcaliper_codes::kPermissionsChanged\b' },
+    { file = "src/app/builder/app_session.cpp", pattern = '\bcaliper_codes::kPermissionsChanged\b' },
+]
 
 [entries."permissions.lock_failed"]
 summary = "The permissions store fails to acquire the lock on the agent permissions file."

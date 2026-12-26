@@ -16,10 +16,9 @@ import pytest
 import torch
 
 import caliper
-from conftest import DEVICES
 from caliper import _scene, _scene_pieces, _wire as w
 from net_helpers import close_viewer
-from test_net_scene import Viewer as ArrayViewer, recv_message, run
+from test_net_scene import DEVICES, Viewer as ArrayViewer, recv_message, run
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
@@ -30,7 +29,7 @@ try:
 except ImportError:
     NATIVE = False
 MODES = ["python", pytest.param("native", marks=pytest.mark.skipif(
-    not NATIVE, reason="caliper._netio is not built (python tools/build_netio.py)"))]
+    not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)"))]
 PIECES = (w.CAP_SCENES, w.CAP_SCENE_PIECES)
 
 

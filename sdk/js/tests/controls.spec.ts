@@ -10,7 +10,8 @@ import { expect, test } from '@playwright/test';
 import { MSG } from '../protocol/messages.js';
 import { open, panel, panelState, param, second, state } from './pages.js';
 import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
-import { drawn, shotPath, snapshotsPass } from '../../../tests/support/browser/util.js';
+import path from 'node:path';
+import { drawn, serve, shotPath, snapshotsPass, WEB } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 
@@ -192,6 +193,59 @@ test.describe('run controls and the controls panel', () => {
     const at = drew.map((d) => order.indexOf(d));
     expect(at.every((k, i) => k >= 0 && (i === 0 || k > at[i - 1])), drew.join(', ')).toBe(true);
     expect(drew.at(-1)).toBe('false saved step N');
+  });
+
+  test('the notebook panel controls the run with the token of a custom message, and the page cannot read that token', async ({ page }) => {
+    const token = 'control-token-of-this-test';
+    prod = await startProducer(['--controls', '--control-token', token]);
+    const u = new URL(prod.url);
+    // A blank page on another loopback origin, as a notebook front end is.
+    const front = await serve(path.join(WEB, 'test'), (name) => (name === '/' ? path.join(WEB, 'test', 'blank.html') : null));
+    await page.goto(front.origin);
+    // The model of anywidget: two traits, and the custom messages of the kernel.
+    const kernel = await page.evaluateHandle(async ({ origin, src }) => {
+      const mod = await import(`${origin}/caliper-controls-widget.js`);
+      const traits: Record<string, unknown> = { src, height: 200 };
+      const handlers = new Map<string, Set<(content?: unknown) => void>>();
+      const model = {
+        get: (k: string) => traits[k],
+        on: (e: string, h: () => void) => handlers.set(e, (handlers.get(e) ?? new Set()).add(h)),
+        off: (e: string, h: () => void) => handlers.get(e)?.delete(h),
+      };
+      const remove = mod.default.render({ model, el: document.getElementById('root') });
+      return { traits, handlers, remove, send: (content: unknown) => { for (const h of handlers.get('msg:custom') ?? []) h(content); } };
+    }, { origin: u.origin, src: `ws://${u.host}/v3/stream?token=${u.searchParams.get('token')}` });
+    await expect.poll(async () => (await panelState(page)).access).toEqual({ shown: true, allowed: false, reason: 'This viewer may not control the run' });
+    await kernel.evaluate((k, token) => k.send({ control_token: token }), token);
+    await expect.poll(async () => (await panelState(page)).access?.allowed).toBe(true);
+    await panel(page).locator('.run-toggle').click();
+    await expect.poll(async () => (await panelState(page)).controls?.run.state).toBe('paused');
+    // Every string that another script of the page can reach: the document, the
+    // storage, the traits, and the fields of the element and of its client.
+    const found = await kernel.evaluate((k, token) => {
+      const element = document.querySelector('caliper-controls')!;
+      const texts = [document.documentElement.outerHTML, element.shadowRoot!.innerHTML, JSON.stringify(k.traits),
+                     JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })];
+      const seen = new Set<unknown>();
+      const next: unknown[] = [element, ...Object.values(window)];
+      while (next.length) {
+        const value = next.pop();
+        if (typeof value === 'string') texts.push(value);
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function') || seen.has(value)) continue;
+        seen.add(value);
+        if (value instanceof WebSocket) texts.push(value.url);
+        if (value instanceof Map) next.push(...value.keys(), ...value.values());
+        else if (value instanceof Set) next.push(...value);
+        for (const d of Object.values(Object.getOwnPropertyDescriptors(value))) if ('value' in d) next.push(d.value);
+      }
+      return { client: seen.has((element as HTMLElement & { source: unknown }).source), token: texts.some((t) => t.includes(token)) };
+    }, token);
+    expect(found).toEqual({ client: true, token: false });
+    // The removal of the output removes the panel and its handlers.
+    await kernel.evaluate((k) => k.remove());
+    await expect(panel(page)).toHaveCount(0);
+    expect(await kernel.evaluate((k) => [...k.handlers.values()].every((h) => h.size === 0))).toBe(true);
+    front.close();
   });
 
   test('a viewer the producer refuses shows the controls but cannot use them', async ({ page }, info) => {

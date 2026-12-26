@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Expect } from '@playwright/test';
 import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../support/browser/util.js';
-import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, type MockApp } from '../../../web/test/blueprint-mock.js';
+import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, waitForBlueprintDraw, type MockApp } from '../../../web/test/blueprint-mock.js';
 import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../../web/test/color.js';
 
 // The rules of web/test/draw_parity.spec.ts, without a bloom: an interior pixel has the same color in
@@ -53,7 +53,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
   // Playwright uses zero for a wait that ends on publication.
   expect = expect.configure({ timeout: 0 });
   for (const variant of ['', 'density', 'density_narrow', 'narrow_cells', 'connected_cells', 'exposure', 'sparse_graph']) test(
-    `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@nightly' }, async ({ page }, info) => {
+    `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@long' }, async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
     const fixture = path.join(process.env.CALIPER_INTERP_PIECES_OUT ?? path.join(REPO, 'cmake-build-release/tests/interp_pieces/out'), variant);
     const wasm = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk/python/caliper/_web');
@@ -197,9 +197,9 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     if (!fs.existsSync(file) || !VIEWS_FILES.every((f) => fs.existsSync(path.join(wasm, f))))
       appSideMissing(info, 'the native page snapshot or the WebAssembly views are absent');
     const snapshot = fs.readFileSync(file, 'utf8');
-    const { instrument, open_in_app } = JSON.parse(snapshot).result;
+    const { instrument, displayed } = JSON.parse(snapshot).result;
     return (args: Record<string, unknown>) => args.known_blueprint && args.known_frame
-      ? { id: 'unchanged', ok: true, result: { instrument, open_in_app, blueprint_version: args.known_blueprint, frame_version: args.known_frame, completed: 0 } }
+      ? { id: 'unchanged', ok: true, result: { instrument, displayed, blueprint_version: args.known_blueprint, frame_version: args.known_frame, completed: 0 } }
       : snapshot;
   };
 
@@ -294,7 +294,8 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     for (let i = 0; i < nodes.count; ++i)
       if (nodeBytes.readUInt32LE(i * nodes.stride + 20) === 1 && i !== selected) ++discs;
     const canvas = page.locator(PAGE_CANVAS);
-    const scene = (await facts()).panels[panel].sceneRect;
+    const draw = await waitForBlueprintDraw(page, {});
+    const scene = draw.page.panels[panel].sceneRect;
     const bounds = (await canvas.boundingBox())!;
     const clip = { x: bounds.x + Math.round(scene.x), y: bounds.y + Math.round(scene.y),
       width: Math.floor(scene.w), height: Math.floor(scene.h) };

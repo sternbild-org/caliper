@@ -24,6 +24,11 @@ constexpr uint64_t kStatsNs = 1000ull * 1000 * 1000;    // fps / latency over th
 
 // ---- row text ------------------------------------------------------------------
 
+std::string stream_run(const std::string& link, const std::string& session) {
+    const auto address = link.substr(0, link.find('?'));
+    return session.empty() ? address : address + "?session=" + session;
+}
+
 std::string state_text(const SessionEntry& e) {
     if (!e.stream_url.empty()) return "stream";   // caliper.serve(), listed while its server listens
     switch (session_state(e)) {
@@ -114,12 +119,13 @@ bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string&
 }
 
 bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                            std::string* err) {
-    return attach_with(renderer, &caliper_core_live_attach_url, url, "live_attach_url: ", err);
+                            std::string* err, std::function<bool()> producer_runs) {
+    return attach_with(renderer, &caliper_core_live_attach_url, url, "live_attach_url: ", err, std::move(producer_runs));
 }
 
 bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),
-                             const std::string& what, const char* prefix, std::string* err) {
+                             const std::string& what, const char* prefix, std::string* err,
+                             std::function<bool()> producer_runs) {
     if (core_) {
         *err = "already attached to '" + status_.session + "'; detach first";
         return false;
@@ -131,6 +137,7 @@ bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(Cal
         return false;
     }
     core_->live_retention = retention_;
+    core_->live_producer_runs = std::move(producer_runs);
     if (!go(core_, what.c_str())) {
         // "live_attach: <why>": the reason without the call's prefix.
         std::string why = caliper_core_last_error(core_);

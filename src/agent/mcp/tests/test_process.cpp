@@ -48,7 +48,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-const char* const kV0Commands[] = {"app.info", "app.instruments", "app.launch", "capture.frame"};
+const char* const kV0Commands[] = {"app.info", "app.instruments", "capture.frame"};
 
 std::string tiny_png() {
     return std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) + "IHDR" + std::string("\0\0\0\x02", 4) +
@@ -202,11 +202,6 @@ private:
         const std::string& p = r.target;
         if (r.method == "GET" && p == "/v0/info") return answer(200, sample_of("app.info"));
         if (r.method == "GET" && p == "/v0/instruments") return answer(200, sample_of("app.instruments"));
-        if (r.method == "POST" && p.rfind("/v0/instruments/", 0) == 0) {
-            if (!r.body.empty()) return answer(413, {{"error", "Caliper API v0 takes no request body"}});
-            if (p == "/v0/instruments/com.example.missing/launch") return answer(404, {{"error", "no instrument with that id"}});
-            return answer(200, sample_of("app.launch"));
-        }
         if (r.method == "GET" && p == "/v0/capture.png") {
             if (capture_501) return answer(501, {{"error", "the GL renderer cannot read the window back"}});
             c.write(http_response(200, "image/png", tiny_png()));
@@ -229,6 +224,9 @@ private:
             if (find_descriptor(t, name).is_null())
                 return answer(200, {{"id", "c-1"}, {"ok", false},
                                     {"error", {{"code", "command.unknown"}, {"message", "no such command"}, {"where", ""}}}});
+            if (name == "app.launch" && args["id"] == "com.example.missing")
+                return answer(200, {{"id", "c-1"}, {"ok", false},
+                                    {"error", {{"code", "app.instrument_not_found"}, {"message", "no such instrument"}, {"where", "args.id"}}}});
             if (name == "capture.frame") {
                 if (capture_501)
                     return answer(200, {{"id", "c-1"}, {"ok", false},
@@ -314,7 +312,7 @@ TEST_CASE("a modern session drives every route of the fake API") {
     CHECK(ts["structuredContent"]["schema"]["properties"].contains("title"));
     CHECK(api.log_size() == before_schema);
 
-    // The four tools of API v0.
+    // The three tools of API v0, and app.launch, which is a command like the others.
     const json info = child.call(1, "app_info", json::object());
     CHECK(info["isError"] == false);
     CHECK(info["structuredContent"] == test::sample_for_schema(find_descriptor(app_table, "app.info")["result"]));

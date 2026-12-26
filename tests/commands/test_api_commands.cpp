@@ -21,6 +21,7 @@
 
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 
 #include <nlohmann/json.hpp>
@@ -46,6 +47,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include "../support/library_host.h"
 #include "../support/mcp_connection.h"
 #include "../support/test_wait.h"
 
@@ -308,6 +310,11 @@ void save_one_instrument(uint16_t port) {
     REQUIRE(saved["ok"] == true);
 }
 
+// The arguments of panel.create for a text panel.
+json note(const std::string& text) {
+    return {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", text}}}};
+}
+
 }  // namespace
 
 TEST_CASE("api commands: the table, a read, blueprint edits and undo over a real session") {
@@ -480,8 +487,7 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
                                           body));
     };
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] ==
-            true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     CHECK(app.server->blueprint_url() == "http://127.0.0.1:" + std::to_string(port) + "/v0/blueprint?token=" + o.viewer_token);
 
@@ -563,7 +569,7 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     std::vector<caliper_builder::RunStartRequest> starts;
     std::vector<caliper_builder::RunForkRequest> forks;
     caliper_builder::RunInterpreter interp;
-    caliper_builder::RunInterpreter interpreter() override {
+    caliper_builder::RunInterpreter interpreter(bool) override {
         std::lock_guard<std::mutex> g(mu);
         return interp;
     }
@@ -607,12 +613,17 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     }
 };
 
+// The start (POST with a launch code) or the end (DELETE with its token) of a browser session.
+Response session_request(uint16_t port, const std::string& method, const std::string& token) {
+    return read_response(
+        send_request(port, method, "/v0/session", "Authorization: Bearer " + token + "\r\nContent-Length: 0\r\n"));
+}
+
 // The page's exchange of a new launch code, as Open in Browser's link gives
 // it; the browser session token, which token_for("ui") then gives.
 std::string open_browser_session(SessionApp& app) {
     const std::string code = app.server->issue_launch_code();
-    const Response r = read_response(
-        send_request(app.port(), "POST", "/v0/session", "Authorization: Bearer " + code + "\r\nContent-Length: 0\r\n"));
+    const Response r = session_request(app.port(), "POST", code);
     REQUIRE(r.status == 200);
     g_session_token = r.value()["token"].get<std::string>();
     return g_session_token;
@@ -630,7 +641,7 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
     SessionApp app;
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     open_browser_session(app);
     // One command of each family reaches the command layer as the person's own:
@@ -645,7 +656,10 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
              {"selection.get", json::object()},
              {"run.state", json::object()},
              {"app.detach", json::object()},
+             {"app.open_tab", {{"id", "dash"}}},
+             {"app.decide_save", {{"question", "1"}, {"decision", "cancel"}}},
              {"run.list", json::object()},
+             {"run.stop", {{"run", "mnist"}}},
              {"approval.decide", {{"approval", "ap-404"}, {"decision", "deny"}}}}) {
         CAPTURE(name);
         const json env = command(port, name, args, "ui");
@@ -750,13 +764,13 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     SessionApp app(o);
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     open_browser_session(app);
     const json first = command(port, "page.snapshot", {{"instrument", "dash"}}, "ui");
     REQUIRE(first["ok"] == true);
     const json& r = first["result"];
-    CHECK(r["open_in_app"] == true);
+    CHECK(r["displayed"] == true);
     CHECK(r["instrument"] == "dash");
     CHECK(r["blueprint"]["text"].get<std::string>().find("\"note\"") != std::string::npos);
     REQUIRE(r["frame"]["panels"].size() == 1);
@@ -794,6 +808,48 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     CHECK(changed.value()["result"]["blueprint"]["text"].get<std::string>().find("New") != std::string::npos);
     // An agent is not shown the page's own read.
     CHECK(error_code(command(port, "page.snapshot", json::object(), "mcp")) == "command.not_allowed");
+}
+
+TEST_CASE("api commands: a page of the browser session shows its own instrument until it closes") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    for (const char* title : {"Dash", "Notes"}) {
+        REQUIRE(command(port, "blueprint.new", {{"title", title}})["ok"] == true);
+        REQUIRE(command(port, "panel.create", note(title))["ok"] == true);
+        REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
+    }
+    const std::string token = open_browser_session(app);
+    // The frame loop of the app: the windows of the present browser session stay, and the frame is published.
+    const auto frame = [&] {
+        std::shared_ptr<const caliper_builder::FrameSnapshot> out;
+        caliper_test::on_drain(*app.session, [&] {
+            app.session->keep_browser_windows(app.server->browser_connection());
+            out = app.session->publish_frame();
+        });
+        return out;
+    };
+    const auto choose = [&] {
+        const json answer = command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}}, "ui");
+        REQUIRE(answer["ok"] == true);
+        CHECK(answer["result"]["displayed"] == true);
+        const auto shown = frame();
+        CHECK(shown->blueprint->instrument == "notes");
+        REQUIRE(shown->pages.count("dash"));
+        return answer["result"]["frame_version"];
+    };
+
+    const int held = send_command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}, {"follow", true},
+                                                          {"known_frame", choose()}}, "ui", "", "");
+    // The answer of a later command shows that the session has the waiting request.
+    REQUIRE(command(port, "cursor.get", json::object(), "ui")["ok"] == true);
+    CHECK(frame()->pages.count("dash"));
+    ::close(held);
+    while (frame()->pages.count("dash")) std::this_thread::yield();
+
+    choose();
+    const Response ended = session_request(port, "DELETE", token);
+    REQUIRE(ended.status < 300);
+    CHECK(frame()->pages.empty());
 }
 
 TEST_CASE("api commands: approval.decide from the browser session approves and denies a parked run start") {
@@ -1424,6 +1480,111 @@ TEST_CASE("api commands: a saved Allow all of mcp applies at launch, and no requ
     CHECK(app.session->agent_mode(caliper_builder::AgentPrincipal::mcp) == caliper_builder::AgentMode::allow_all);
     CHECK(read_response(send_request(port, "GET", "/v0/info", "Authorization: Bearer " + std::string(kToken) + "\r\n"))
               .status == 200);
+}
+
+// The launch of an instrument library follows the rule of run.start, whichever
+// request asks for it: a card in Ask and Accept edits that no rule removes, a
+// refusal in Read only, and a direct run in Allow all.
+TEST_CASE("api commands: the launch of an instrument library asks the person, through its route and as a command") {
+    namespace cb = caliper_builder;
+    // The saved rule for app.launch stays in the file and never applies.
+    SessionApp app(caliper_api::Options(), R"({"version": 1, "rules": [{"agent": "mcp", "command": "app.launch"}]})");
+    const uint16_t port = app.port();
+    cb::Session& session = *app.session;
+    const std::string library = (app.root / "libviewer.so").string();
+    std::ofstream(library) << "first build";
+    const auto host = std::make_shared<caliper_test::LibraryHost>(library);
+    const auto on_frame = [&](auto&& change) { return caliper_test::on_drain(session, change); };
+    on_frame([&] { session.set_host(host); });
+    REQUIRE(session.permission_problems().empty());
+    REQUIRE(session.saved_agent_rules().size() == 1);
+    const auto starts = [&] { return on_frame([&] { return host->starts; }); };
+    const auto close_page = [&] { on_frame([&] { host->open = false; }); };
+    const std::string id = host->kId;
+
+    // One launch: the result, or the refusal with its code and approval ID.
+    struct Answer {
+        json result, error;
+        std::string code() const { return error.is_object() ? error.value("code", std::string()) : std::string(); }
+        std::string approval() const { return error.is_object() ? error.value("approval", std::string()) : std::string(); }
+    };
+    const auto by_command = [&](const std::string& instrument, const std::string& origin) {
+        const json env = command(port, "app.launch", {{"id", instrument}}, origin);
+        return Answer{env.value("result", json()), env.value("error", json())};
+    };
+    const auto by_route = [&](const std::string& instrument, const std::string& origin) {
+        const Response r = read_response(
+            send_request(port, "POST", "/v0/instruments/" + instrument + "/launch", bearer(origin)));
+        const json body = r.value();
+        if (r.status == 200) return Answer{body, json()};
+        CHECK(r.status == (body.value("code", std::string()) == "app.instrument_not_found" ? 404 : 409));
+        CHECK_FALSE(body.value("error", std::string()).empty());
+        return Answer{json(), body};
+    };
+    const std::vector<std::pair<const char*, std::function<Answer(const std::string&, const std::string&)>>> ways{
+        {"the route", by_route}, {"the command", by_command}};
+
+    for (const auto& [way, launch] : ways) {
+        CAPTURE(way);
+        for (const cb::AgentMode mode :
+             {cb::AgentMode::ask, cb::AgentMode::accept_edits, cb::AgentMode::read_only, cb::AgentMode::allow_all}) {
+            CAPTURE(cb::agent_mode_name(mode));
+            REQUIRE(on_frame([&] { return session.set_agent_mode(cb::AgentPrincipal::mcp, mode); }).ok());
+            const int before = starts();
+            if (mode == cb::AgentMode::allow_all) {
+                CHECK(launch(id, "mcp").result["status"] == "ACTIVE");
+                CHECK(starts() == before + 1);
+                close_page();
+                continue;
+            }
+            if (mode == cb::AgentMode::read_only) {
+                CHECK(launch(id, "mcp").code() == "command.denied");
+                CHECK(session.registry().pending_approvals().empty());
+                CHECK(starts() == before);
+                continue;
+            }
+            const Answer held = launch(id, "mcp");
+            REQUIRE(held.code() == "command.needs_approval");
+            CHECK(starts() == before);
+            // The card names the library, and offers no rule.
+            const auto pending = session.registry().pending_approvals();
+            REQUIRE(pending.size() == 1);
+            CHECK(pending[0].approval == held.approval());
+            CHECK(pending[0].review == json{{"library", library}});
+            CHECK_FALSE(session.approval_offers_rules(pending[0].invocation));
+            CHECK(on_frame([&] { return session.allow_always(pending[0].invocation, cb::RuleScope::session); }).code ==
+                  "permissions.no_rule");
+            CHECK(session.queue().approve(held.approval()).get().ok);
+            CHECK(starts() == before + 1);
+            // The page shows the instrument now, so a launch starts no code and needs no card.
+            CHECK(launch(id, "mcp").result["already_open"] == true);
+            close_page();
+            const Answer refused = launch(id, "mcp");
+            REQUIRE(refused.code() == "command.needs_approval");
+            CHECK(session.queue().deny(refused.approval()).get().error.code == "command.denied");
+            // An approval holds for the file that the card showed. After a new build it asks again.
+            const Answer stale = launch(id, "mcp");
+            REQUIRE(stale.code() == "command.needs_approval");
+            std::ofstream(library, std::ios::app) << ", the next build";
+            const cb::CommandResult again = session.queue().approve(stale.approval()).get();
+            REQUIRE(again.error.code == "command.needs_approval");
+            CHECK(again.approval != stale.approval());
+            CHECK(session.queue().deny(again.approval).get().error.code == "command.denied");
+            CHECK(starts() == before + 1);
+        }
+        // The widget agent and the person's own scripts have no mode, and they ask too.
+        for (const char* origin : {"agent", ""}) {
+            CAPTURE(origin);
+            const Answer held = launch(id, origin);
+            REQUIRE(held.code() == "command.needs_approval");
+            CHECK(session.queue().deny(held.approval()).get().error.code == "command.denied");
+        }
+        // An unknown instrument starts nothing, so the answer comes at once.
+        REQUIRE(on_frame([&] { return session.set_agent_mode(cb::AgentPrincipal::mcp, cb::AgentMode::ask); }).ok());
+        CHECK(launch("com.example.missing", "mcp").code() == "app.instrument_not_found");
+        CHECK(session.registry().pending_approvals().empty());
+    }
+    on_frame([&] { session.set_host(nullptr); });
 }
 
 TEST_CASE("api commands: run.fork refuses over HTTP and caliper-mcp without raising a card or starting a run") {

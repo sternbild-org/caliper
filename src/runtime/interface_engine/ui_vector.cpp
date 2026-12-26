@@ -26,10 +26,6 @@ constexpr int kMaxCurveDepth = 10;
 constexpr std::size_t kBatchVerticesMax = vector_limits::kVectorBatchTrianglesMax * 3;
 static_assert(kBatchVerticesMax < 65536, "kBatchVerticesMax must stay within 16-bit ImDrawIdx");
 
-inline float cross2(ImVec2 a, ImVec2 b, ImVec2 c) {
-    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
 inline double cross2d(ImVec2 a, ImVec2 b, ImVec2 c) {
     return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
            (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
@@ -1355,9 +1351,6 @@ void VectorSurface::begin(
     live_hit_id_.clear();
     last_error_.clear();
     primitives_ = 0;
-    peak_path_points_ = 0;
-    peak_subpaths_ = 0;
-    peak_transform_depth_ = 0;
     vertices_emitted_ = 0;
     triangles_emitted_ = 0;
 
@@ -1572,8 +1565,6 @@ void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
 
 bool VectorSurface::push_transform() {
     transform_stack_.push_back(current_transform_);
-    if (transform_stack_.size() > peak_transform_depth_)
-        peak_transform_depth_ = transform_stack_.size();
     return true;
 }
 
@@ -1687,10 +1678,6 @@ bool VectorSurface::start_subpath(
     sub.closed = false;
     target.push_back(std::move(sub));
     ++point_counter;
-    if (target.size() > peak_subpaths_)
-        peak_subpaths_ = target.size();
-    if (point_counter > peak_path_points_)
-        peak_path_points_ = point_counter;
     return true;
 }
 
@@ -1711,8 +1698,6 @@ bool VectorSurface::append_point(
     }
     target.back().points.push_back(sp);
     ++point_counter;
-    if (point_counter > peak_path_points_)
-        peak_path_points_ = point_counter;
     return true;
 }
 

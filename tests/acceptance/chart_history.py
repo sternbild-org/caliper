@@ -28,9 +28,10 @@ import time
 import numpy as np
 
 from agent_instrument import Fail, Mcp, ROOT, Session
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from mnist_exemplars import decode_values
+from api_start import api_args
 from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -62,8 +63,6 @@ PAUSE_AFTER_STEP = LONG_RUN_STEPS // 2
 # Run 2 has the steps and the probe interval of examples/mnist/demo.toml.
 STOCK_RUN_STEPS = 400
 STOCK_RUN_PROBE_EVERY = 2
-# The wait for a run to train to a step or to its end: the guard of the Class Separation CTest entry.
-TRAIN_WAIT_S = 300.0
 
 
 def copy_mnist_workspace(dst: Path) -> None:
@@ -74,15 +73,16 @@ def copy_mnist_workspace(dst: Path) -> None:
     shutil.copytree(EXAMPLE_DIR / "pieces", dst / "pieces")
 
 
-def probe_steps(last: int, every: int) -> list[int]:
+def probe_steps(last: int, every: int, held: int | None = None) -> list[int]:
     # mnist.py records the untrained probe, a probe after the first batch, then one at each
-    # configured interval and one after the final batch.
+    # configured interval and one after the final batch. The step `held` at which a run paused
+    # has a probe too when the pause came before the views of that step.
     steps = [0]
     if last:
         steps += [1, *range(every, last + 1, every)]
         if steps[-1] != last:
             steps.append(last)
-    return sorted(set(steps))
+    return sorted({*steps, *([] if held is None else [held])})
 
 
 def read_series(s: Session, panel: str, slots: tuple[str, ...]) -> dict[str, tuple[np.ndarray, np.ndarray]] | None:
@@ -95,10 +95,13 @@ def read_series(s: Session, panel: str, slots: tuple[str, ...]) -> dict[str, tup
 
 
 def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, last: int | None = None,
-                at_least: int | None = None, every: int | None = None) -> dict[str, dict]:
+                at_least: int | None = None, every: int | None = None, held: int | None = None) -> dict[str, dict]:
     """Waits until each line of `panel` reaches its last step, then requires every recorded step from 0."""
+    seen = {"expected": {"last": last, "at_least": at_least}}
+
     def ready():
         lines = read_series(s, panel, slots)
+        seen["last steps"] = {slot: x[-1:].tolist() for slot, (x, _) in (lines or {}).items()}
         if lines is None:
             return None
         for x, _ in lines.values():
@@ -106,7 +109,7 @@ def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, l
                 return None
         return lines
 
-    lines = s.until(f"{phase}: {panel} reaches its last step", ready)
+    lines = s.until(f"{phase}: {panel} reaches its last step", ready, seen=seen)
     out: dict[str, dict] = {}
     for slot, (x, y) in lines.items():
         label = f"{phase}/{panel}/{slot}"
@@ -115,7 +118,8 @@ def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, l
         if x[0] != 0:
             raise Fail(f"{label}: the chart starts at step {x[0]}, not at step 0 ({x[:8].tolist()})")
         end = int(x[-1])
-        expected = np.arange(end + 1) if every is None else np.array(probe_steps(end, every))
+        probed = None if every is None else probe_steps(end, every, held if held in x else None)
+        expected = np.arange(end + 1) if probed is None else np.array(probed)
         if not np.array_equal(x, expected):
             missing = sorted(set(expected.tolist()) - set(x.tolist()))[:8]
             raise Fail(f"{label}: {x.size} of {expected.size} recorded steps through {end}; first missing {missing}")
@@ -132,9 +136,10 @@ def check_kept(label: str, before: dict[str, dict], after: dict[str, dict]) -> N
                 raise Fail(f"{label}/{slot}: the recorded {key} changed")
 
 
-def check_class_separation(s: Session, phase: str, every: int, through: int, *, last: int) -> dict[str, dict]:
+def check_class_separation(s: Session, phase: str, every: int, through: int, *, last: int,
+                           held: int | None = None) -> dict[str, dict]:
     result = check_chart(s, phase, "digit_inspector", ("accuracy", "loss"), last=last)
-    expected = probe_steps(through, every)
+    seen = {}
 
     def trajectory():
         data = s.call("panel_data", {"panel": "digit_inspector"}).get("data") or {}
@@ -143,15 +148,17 @@ def check_class_separation(s: Session, phase: str, every: int, through: int, *, 
         if data.get("loading") or "steps" not in trace or "logits" not in tensors:
             return None
         steps = decode_values(trace["steps"])
+        seen["last step"] = steps[-1:].tolist()
         if not steps.size or steps[-1] < through:
             return None
         return steps, trace, tensors["logits"]
 
-    steps, trace, logits = s.until(f"{phase}: Digit Trace reaches step {through}", trajectory)
-    # A pause can land on the checkpoint before or after that batch publishes its probe.
-    if last + 1 > through and steps[-1] == last + 1 and (last + 1) % every == 0:
-        through = last + 1
-        expected = probe_steps(through, every)
+    steps, trace, logits = s.until(f"{phase}: Digit Trace reaches step {through}", trajectory, seen=seen)
+    if held in steps:
+        through = max(through, held)
+    else:
+        held = None
+    expected = probe_steps(through, every, held)
     if not np.array_equal(steps, expected) or trace["shape"] != [len(expected), 10] or trace["truncated"]:
         raise Fail(f"{phase}: incomplete Digit Trace at {through}, received {steps.tolist()}")
     values = decode_values(trace["values"]).reshape(-1, 10)
@@ -179,8 +186,6 @@ class AppHarness:
         (self.root / "user").mkdir(parents=True, exist_ok=True)
         self.approvals = self.root / "approvals.txt"
         self.approvals.write_text("", encoding="utf-8")
-        self.app_log = self.root / "app.log"
-        self.app_fh = self.app_log.open("w", encoding="utf-8")
         self.transcript = (self.root / "transcript.jsonl").open("w", encoding="utf-8")
         self.env = dict(base_env)
         self.env.update({
@@ -193,24 +198,18 @@ class AppHarness:
             CALIPER_WINDOW_SIZE: "1440x900",
             CALIPER_TEST_APPROVALS: str(self.approvals),
         })
-        cmd = [app_exe, "--hidden", "--api", "--api-port", "0", "--workspace", str(workspace)]
-        self.app = subprocess.Popen(cmd, env=self.env, stdout=self.app_fh, stderr=subprocess.STDOUT)
+        cmd = [app_exe, "--hidden", *api_args(self.root / "api-token"), "--workspace", str(workspace)]
+        self.app = subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.log = AppLog(self.app, self.root)
         self.mcp: Mcp | None = None
         self.session: Session | None = None
         self.closed = False
 
-    def connect(self, mcp_exe: str, deadline: float) -> Session:
-        api_file = self.root / "data" / "api.json"
-        while not api_file.is_file():
-            if self.app.poll() is not None:
-                raise Fail(f"app exited early ({self.app.returncode}):\n{self.app_log.read_text()[-1600:]}")
-            if time.monotonic() > deadline:
-                raise Fail(f"timed out waiting for {api_file}:\n{self.app_log.read_text()[-1600:]}")
-            time.sleep(0.05)
-        check_renderer(self.app_log.read_text(errors="replace"), Fail)
+    def connect(self, mcp_exe: str) -> Session:
+        api_file = self.log.wait_for_api(Fail)
         self.mcp = Mcp([mcp_exe, "--api-file", str(api_file)], self.env)
         self.mcp.request("server/discover", {})
-        self.session = Session(self.mcp, self.approvals, self.captures, self.transcript)
+        self.session = Session(self.mcp, self.approvals, self.captures, self.transcript, self.app, self.log)
         return self.session
 
     def close(self) -> None:
@@ -226,7 +225,7 @@ class AppHarness:
             try:
                 end_processes(self.mcp.p if self.mcp is not None else None, self.app)
             finally:
-                self.app_fh.close()
+                self.log.reader.join()
 
         if not owned:
             return
@@ -268,7 +267,7 @@ def running_children(owned: dict[int, str]) -> list[int]:
 
 def start_mnist_run(s: Session, data_dir: Path, *, steps: int, probe_every: int) -> str:
     args = ["--steps", str(steps), "--probe-every", str(probe_every), "--seed", "1", "--data-dir", str(data_dir)]
-    rid = s.call("run_start", {"script": "mnist.py", "args": args})["run"]["id"]
+    s.run = rid = s.call("run_start", {"script": "mnist.py", "args": args})["run"]["id"]
     s.until(f"{rid} attached",
             lambda: (lambda r: r if r and r.get("attached") and r.get("state") in ("running", "finished") else None)(
                 s.runs().get(rid)))
@@ -278,7 +277,7 @@ def start_mnist_run(s: Session, data_dir: Path, *, steps: int, probe_every: int)
 def wait_finished(s: Session, rid: str, steps: int) -> None:
     s.until(f"{rid} finished at step {steps}",
             lambda: (lambda r: r if r and r.get("state") == "finished" and r.get("step") == steps else None)(
-                s.runs().get(rid)), TRAIN_WAIT_S)
+                s.runs().get(rid)))
 
 
 def set_depth(s: Session, source: str, depth: int) -> None:
@@ -325,23 +324,23 @@ def drive(args: argparse.Namespace) -> dict:
 
     app = AppHarness(str(app_exe), base_env, work / "app", workspace, captures)
     try:
-        s = app.connect(str(mcp_exe), time.monotonic() + args.start_limit_s)
+        s = app.connect(str(mcp_exe))
 
         # Run 1. Spatial Robustness is open before the run starts.
         s.call("instrument_open", {"id": "spatial_robustness"})
         run1 = start_mnist_run(s, data_dir, steps=LONG_RUN_STEPS, probe_every=LONG_RUN_PROBE_EVERY)
         s.until(f"run 1 passes step {PAUSE_AFTER_STEP}",
-                lambda: (s.runs().get(run1, {}).get("step") or 0) >= PAUSE_AFTER_STEP, TRAIN_WAIT_S)
+                lambda: (s.runs().get(run1, {}).get("step") or 0) >= PAUSE_AFTER_STEP, trains=True)
         s.call("run_pause", {"op": "pause", "run": run1})
-        s.until("run 1 paused", lambda: s.runs().get(run1, {}).get("state") == "paused")
+        s.until("run 1 paused", lambda: s.runs().get(run1, {}).get("state") == "paused", trains=True)
         paused = int(s.runs()[run1]["step"])
         if not PAUSE_AFTER_STEP <= paused < LONG_RUN_STEPS:
             raise Fail(f"run 1 paused at step {paused}, outside its training")
-        # A batch value has the step before the run's step, and the newest probe is at or after
+        # The newest batch value has the step of the held run, and the newest probe is at or after
         # the last interval before it.
-        probe_floor = ((paused - 1) // LONG_RUN_PROBE_EVERY) * LONG_RUN_PROBE_EVERY
+        probe_floor = (paused // LONG_RUN_PROBE_EVERY) * LONG_RUN_PROBE_EVERY
         start_spatial = check_spatial_robustness(s, "open at the start, read during training", LONG_RUN_PROBE_EVERY,
-                                                 at_least=probe_floor)
+                                                 at_least=probe_floor, held=paused)
         # A source whose depth an edit lowers and raises again receives every step that the
         # series view still holds. 64 is kDefaultLiveDepth.
         set_depth(s, "robust_natural", 64)
@@ -351,25 +350,26 @@ def drive(args: argparse.Namespace) -> dict:
         set_depth(s, "robust_natural", 65536)
         check_kept("spatial robustness after its depth grew again", start_spatial,
                    check_spatial_robustness(s, "depth lowered and raised during training", LONG_RUN_PROBE_EVERY,
-                                            at_least=probe_floor))
+                                            at_least=probe_floor, held=paused))
         # Class Separation opens for the first time during training.
         s.call("instrument_open", {"id": "class_separation"})
         during_class = check_class_separation(s, "open during training", LONG_RUN_PROBE_EVERY,
-                                             probe_floor, last=paused - 1)
+                                             probe_floor, last=paused, held=paused)
         s.call("run_pause", {"op": "resume", "run": run1})
         wait_finished(s, run1, LONG_RUN_STEPS)
         # The instrument that opened during training continued live to the end of the run.
         after_class = check_class_separation(s, "open during training, read after the run",
-                                            LONG_RUN_PROBE_EVERY, LONG_RUN_STEPS, last=LONG_RUN_STEPS - 1)
+                                            LONG_RUN_PROBE_EVERY, LONG_RUN_STEPS, last=LONG_RUN_STEPS - 1,
+                                            held=paused)
         check_kept("class separation after the run", during_class, after_class)
         hold_step(s, PAUSE_AFTER_STEP)
         held_class = check_class_separation(s, "held cursor after the run", LONG_RUN_PROBE_EVERY,
-                                           PAUSE_AFTER_STEP, last=PAUSE_AFTER_STEP)
+                                           PAUSE_AFTER_STEP, last=PAUSE_AFTER_STEP, held=paused)
         check_kept("class separation at a held cursor", held_class, after_class)
         s.call("cursor_set", {"live": True})
         s.call("instrument_open", {"id": "spatial_robustness"})
         after_spatial = check_spatial_robustness(s, "open at the start, read after the run", LONG_RUN_PROBE_EVERY,
-                                                 last=LONG_RUN_STEPS)
+                                                 last=LONG_RUN_STEPS, held=paused)
         check_kept("spatial robustness after the run", start_spatial, after_spatial)
         report["run_1"] = {"steps": LONG_RUN_STEPS, "paused_at": paused,
                            "class_separation": {k: {f: v[f] for f in ("points", "first", "last")}
@@ -412,8 +412,6 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     ap.add_argument("--work", default=str(ROOT / "build" / "chart-history-work"))
-    # The wait for the app's API file: the default of Session.until in agent_instrument.py.
-    ap.add_argument("--start-limit-s", type=float, default=90.0)
     ap.add_argument("--ctest", action="store_true")
     args = ap.parse_args()
 

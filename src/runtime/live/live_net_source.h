@@ -64,6 +64,7 @@
 
 #include "compute/live/live_source.h"
 #include "protocol/net/wire.h"
+#include "runtime/live/stream_url.h"
 
 #include <cstdint>
 #include <memory>
@@ -71,22 +72,6 @@
 #include <string>
 
 namespace caliper_live {
-
-// A stream URL, checked and normalised. Accepted forms:
-//   ws://127.0.0.1:<port>/v3/stream?token=<token>     what a viewer connects to
-//   http://127.0.0.1:<port>/?token=<token>            the page link caliper.serve() prints
-// with "localhost" for 127.0.0.1, and an optional `session=<id>` parameter that
-// names the session to attach to. The host must be loopback and the token
-// 22 to 128 characters of [A-Za-z0-9_-] (the protocol's rules).
-struct StreamUrl {
-    std::string host;        // "127.0.0.1" or "localhost"
-    uint16_t    port = 0;
-    std::string token;
-    std::string session;     // "" = the server's default
-    std::string ws_url;      // ws://<host>:<port>/v3/stream?token=<token>
-    std::string display;     // ws://<host>:<port>/v3/stream (no token: safe to show and log)
-};
-bool parse_stream_url(const std::string& url, StreamUrl* out, std::string* err);
 
 // One message of the script about its GPU programs: a PROGRAM_STATE, which
 // answers a PROGRAM (request_id set) or reports on its own, or an ERROR that
@@ -144,7 +129,11 @@ public:
 };
 
 // Starts the network thread. NULL with *err for a bad URL or a missing device.
+// `producer_runs` is for a caller that owns the process of the producer. The network thread asks it before each
+// connection. After the answer false, the source ends and does not connect: the token of the link ended with the
+// process, and another process can listen on its port.
 std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
-                                            std::shared_ptr<Retention> retention = {});
+                                            std::shared_ptr<Retention> retention = {},
+                                            std::function<bool()> producer_runs = {});
 
 }  // namespace caliper_live

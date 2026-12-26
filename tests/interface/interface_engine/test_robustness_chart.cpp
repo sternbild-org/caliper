@@ -27,7 +27,7 @@ struct Backend final : caliper_ui::UiBackend {
 };
 
 std::string read_piece() {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/robustness_chart/1/ui.luau";
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/robustness_chart/2/ui.luau";
     std::ifstream in(path, std::ios::binary);
     REQUIRE_MESSAGE(in.good(), path.string());
     std::ostringstream ss;
@@ -114,6 +114,19 @@ TEST_CASE("robustness chart: a grid value first appears at its published step") 
     c.input.cursor.step = 400;
     c.frame();
     CHECK(c.input.states.at("sr_acc_grid").get<double>() == 0.35);
+}
+
+TEST_CASE("robustness chart: a grid value counts only for the run of its pass") {
+    Chart c;
+    c.input.states["sr_grid_step"] = 100;
+    c.input.states["sr_grid_value"] = 0.35;
+    c.input.states["sr_grid_run"] = "first";
+    c.input.run = "first";
+    c.frame();
+    CHECK(c.input.states.at("sr_acc_grid").get<double>() == 0.35);
+    c.input.run = "second";
+    c.frame();
+    CHECK(c.input.states.at("sr_acc_grid").get<double>() == -1.0);
 }
 
 TEST_CASE("robustness chart: the cursor reads the published pass even when the script supplies a grid series") {

@@ -40,6 +40,7 @@ test('disabled controls send no writes during a run or a pause', async ({ page }
       await clickCanvas(page, control.rect);
     }
   }
+  await page.waitForRequest(request => request.url().endsWith('/page.snapshot'));
   expect(app.requests.every((r) => r.name === 'page.snapshot' || r.name.startsWith('GET '))).toBe(true);
 });
 

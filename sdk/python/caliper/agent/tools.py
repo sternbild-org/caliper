@@ -349,8 +349,8 @@ def name_filter(patterns: str) -> Callable[[Command], bool]:
 
 
 def acp_tool_kind(command: Command) -> str:
-    """The ACP tool kind the pane uses to pick an icon."""
-    if not command.mutates:
+    """Only a read leaves the session unchanged. Some changes have no undo step."""
+    if command.effect == "read":
         return "read"
     if command.verb in ("remove", "delete"):
         return "delete"

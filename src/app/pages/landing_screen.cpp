@@ -1995,11 +1995,12 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     if (ctx.attach_url) {
         ImGui::SetCursorPosY(button_y + kPlate + metric::gap);
         ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x - 120.0f));
-        const bool entered = ImGui::InputTextWithHint(
-            "##stream_link", "or a stream link: http://127.0.0.1:<port>/?token=...",
-            stream_link_.data(), stream_link_.capacity() + 1,
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-            grow_string, &stream_link_);
+        const bool entered = caliper_ui::ControlPress::item("session:link", "##stream_link", [&](const char* id) {
+            return ImGui::InputTextWithHint(id, "or a stream link: http://127.0.0.1:<port>/?token=...",
+                                            stream_link_.data(), stream_link_.capacity() + 1,
+                                            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
+                                            grow_string, &stream_link_);
+        });
         stream_link_active_ = ImGui::IsItemActive();
         ImGui::SameLine(0.0f, metric::gap);
         ImGui::BeginDisabled(stream_link_.empty());
@@ -2799,17 +2800,16 @@ std::function<std::string()>& host_status_flag() {
 
 void set_host_status_flag(std::function<std::string()> flag) { host_status_flag() = std::move(flag); }
 
-void draw_host_status_items(const char* renderer_name) {
-    sternbild::status_item(upper(renderer_name ? renderer_name : "").c_str());
-    sternbild::status_item(caliper_host::device_info().name.c_str());
-    if (host_status_flag()) {
-        const std::string flag = host_status_flag()();
-        if (!flag.empty()) sternbild::status_item(flag.c_str(), sternbild::col::bronze);
-    }
-    if (host_status_note()) {
-        const std::string note = host_status_note()();
-        if (!note.empty()) sternbild::status_item(note.c_str());
-    }
+std::vector<caliper_ui::StatusItem> host_status_items(const char* renderer_name) {
+    using caliper_ui::StatusFact;
+    std::vector<caliper_ui::StatusItem> items = {caliper_ui::renderer_item(renderer_name ? renderer_name : ""),
+                                                 {StatusFact::device, caliper_host::device_info().name}};
+    if (host_status_flag())
+        if (const std::string flag = host_status_flag()(); !flag.empty())
+            items.push_back(caliper_ui::allow_all_item(flag));
+    if (host_status_note())
+        if (const std::string note = host_status_note()(); !note.empty()) items.push_back({StatusFact::address, note});
+    return items;
 }
 
 // Status bar (VS Code / JetBrains): the machine at a glance, always in the
@@ -2834,7 +2834,7 @@ void LandingScreen::draw_status_bar(const Context& ctx) {
     }
     const float facts_x = ImGui::GetCursorScreenPos().x;
     // status_item() places itself after the previous item, dot-separated.
-    draw_host_status_items(ctx.renderer_name);
+    for (const auto& item : host_status_items(ctx.renderer_name)) sternbild::status_item(item.text.c_str(), item.color);
     if (total_memory > 0) {
         sternbild::status_item((gigabytes(total_memory) + " RAM").c_str());
     }

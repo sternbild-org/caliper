@@ -39,7 +39,10 @@ else()
 endif()
 set(CALIPER_STYLE_SOURCES
     ${_runtime_dir}/ui/sternbild_theme.cpp
-    ${_runtime_dir}/ui/sternbild_fonts.cpp)
+    ${_runtime_dir}/ui/sternbild_fonts.cpp
+    ${_runtime_dir}/ui/run_heartbeat.cpp
+    ${_runtime_dir}/ui/window_bars.cpp
+    ${_runtime_dir}/ui/save_question.cpp)
 if(APPLE)
     list(APPEND CALIPER_STYLE_SOURCES ${_runtime_dir}/ui/platform/symbol_face_mac.cpp)
 else()
@@ -77,17 +80,21 @@ else()
     list(APPEND CALIPER_PANEL_SOURCES ${_engine}/platform/worker_native.cpp)
 endif()
 set(CALIPER_PAGE_SOURCES
+    ${_page}/approval_strip.cpp
     ${_page}/blueprint_annotations.cpp
     ${_page}/blueprint_controls.cpp
     ${_page}/blueprint_entities.cpp
     ${_page}/blueprint_layout.cpp
     ${_page}/blueprint_mirror.cpp
+    ${_page}/page_pen.cpp
     ${_page}/blueprint_prepare.cpp
     ${_page}/blueprint_runtime.cpp
     ${_page}/blueprint_shortcuts.cpp
     ${_page}/blueprint_transport.cpp
     ${_page}/component_kit.cpp
+    ${_page}/diff_card.cpp
     ${_page}/instrument_draw.cpp
+    ${_page}/page_approval_cards.cpp
     ${_runtime_dir}/loading/workspace_loading_surfaces.cpp)
 unset(_engine)
 unset(_runtime_dir)

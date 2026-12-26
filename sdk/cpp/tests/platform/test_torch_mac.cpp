@@ -49,7 +49,7 @@ TEST_CASE("from_torch zero-copy MPS tensors stream views and drive GPU confusion
     caliper::publish(sess, "probe.labels", labels_mps);
 
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
     wire::Views init_views;
     REQUIRE(viewer.wait_for<wire::Views>(&init_views));
 

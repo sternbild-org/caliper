@@ -1,5 +1,5 @@
 // Piece checks return diagnostics and can run on any thread.
-// The frame thread owns each VM and receives its errors in the frame result.
+// The frame thread or the live piece worker owns the VM and receives errors in the frame result.
 #pragma once
 
 #include "runtime/interface_engine/ui_backend.h"

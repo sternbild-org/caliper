@@ -42,12 +42,12 @@ runs:
     - if: ${{ inputs.mode == 'restore' }}
       shell: bash
       run: ls -1 "$CALIPER_SOURCE_CACHE_DIR" | sort > "$RUNNER_TEMP/caliper-sources.before"
-    # Only default branch pushes and schedules can supply shared archives.
+    # Only pushes to the default branch can supply shared archives.
     # The default success condition excludes failed downloads. Each file here is a complete archive, because
     # caliper_declare_archive gives a download its final name only after the check of its hash.
     - if: >-
         ${{ inputs.mode == 'save' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'push' || github.event_name == 'schedule') }}
+            github.event_name == 'push' }}
       id: check
       shell: bash
       run: |

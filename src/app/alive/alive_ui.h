@@ -3,10 +3,10 @@
 #include "app/alive/agent_presence.h"
 #include "app/alive/connection_pill.h"
 #include "app/alive/freshness.h"
-#include "app/alive/heartbeat.h"
 #include "app/alive/load_log.h"
 #include "app/alive/reason_line.h"
-#include "app/alive/tab_activity.h"
+#include "runtime/ui/run_heartbeat.h"
+#include "runtime/ui/window_bars.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -16,18 +16,7 @@
 
 namespace caliper_alive {
 
-// Zoom scale derived from the current ImGui UI font size relative to Sternbild's base UI size.
-float ui_scale();
-
-// 1. Status-bar heartbeat: Sternbild live diamond (filled teal when running/stepping,
-//    subtle 1 px outer halo only while pulse > 0, outlined teal when starting,
-//    outlined secondary when still) followed by tabular summary text. Clickable so
-//    the finished launch log remains reachable from the status bar.
-ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
-                             bool* out_clicked = nullptr,
-                             bool has_launch_log = false);
-
-// 2. Per-view freshness: tabular mono "step N" when caught up or paused, and gold
+// 1. Per-view freshness: tabular mono "step N" when caught up or paused, and gold
 //    "step N" + secondary " · updated K s ago" when behind the active run step.
 ImRect draw_view_freshness_in_header(ImDrawList* dl,
                                      const ImRect& header_rect,
@@ -35,34 +24,23 @@ ImRect draw_view_freshness_in_header(ImDrawList* dl,
                                      float right_pad = 10.0f);
 ImRect draw_view_freshness_inline(const ViewFreshness& fresh);
 
-// 3. Instrument tab activity marks: small filled teal unread dot (5 px) when hidden
-//    and updated, plus honest warning diamond for lost snapshots with hover tooltip,
-//    placed tight against the tab label.
-float tab_activity_marks_width(const TabMark& mark, float scale = 0.0f);
-void draw_tab_activity_marks_after_label(ImDrawList* dl,
-                                         const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabMark& mark,
-                                         float scale = 0.0f);
-void draw_tab_activity_marks_after_label(const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabActivityState& state,
-                                         float scale = 1.0f);
+// 2. An instrument tab with the marks of its activity (caliper_ui::draw_tab_marks), and the lost snapshots in a tooltip.
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
-                                const TabMark& mark,
+                                bool selected,
+                                const caliper_ui::TabMarks& marks,
+                                const std::string& loss,
                                 bool* clicked = nullptr);
 
-// 4. Agent presence: 1 px square-cornered status plate when kind != none, colored
-//    by activity role without decorative animation.
-ImRect draw_agent_presence(const AgentPresenceSnapshot& presence);
+// 3. The agent as an item of the status bar, empty without an agent.
+caliper_builder::PageStatus agent_status(const AgentPresenceSnapshot& presence);
 
-// 5. Connection pill: 1 px square-cornered route plate showing device, backend,
-//    and route state ("Mac · Metal · local", "GB10 · CUDA · live",
-//    "GB10 · CUDA · reconnecting…", "Mac · Metal · starting").
-ImRect draw_connection_pill(const ConnectionPillModel& pill);
+// 4. The link with the script as an item of the status bar: the device, the backend and
+//    the route ("Mac · Metal · local", "GB10 · CUDA · live", "GB10 · CUDA · reconnecting…",
+//    "Mac · Metal · starting").
+caliper_builder::PageStatus connection_status(const ConnectionPillModel& pill);
 
-// 6. Launch log: single-line launch summary bar with name-only "Details" button.
+// 5. Launch log: single-line launch summary bar with name-only "Details" button.
 //    Reserves only the 1-line bar height; when Details is open, renders the 5-stage
 //    table as a floating top-z-order drop-down over the views without moving them.
 ImRect draw_launch_log(LaunchLog& log,
@@ -80,7 +58,7 @@ ImRect draw_launch_log_overlay(const ImRect& work_area,
                                ImRect* out_details_btn = nullptr,
                                ImRect* out_close_btn = nullptr);
 
-// 7. View loading cover: covers view_rect with a 1 px framed teal loading bar
+// 6. View loading cover: covers view_rect with a 1 px framed teal loading bar
 //    (determinate from real counts when gate.progress_01 is set, indeterminate
 //    sliding shuttle when unset) and one single reason line underneath while
 //    gate.covered is true; draws nothing once ready so the view appears all at once.

@@ -343,9 +343,7 @@ void BuilderPane::update_piece_list() {
     }
     if (!piece_list_ && pieces_dirty_) {
         pieces_dirty_ = false;
-        auto query = invocation("piece.list", json::object());
-        query.view_refresh = true;
-        piece_list_ = port_->submit(std::move(query));
+        piece_list_ = port_->submit(invocation("piece.list", json::object()));
     }
     if (!piece_list_ || piece_list_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     auto reply = piece_list_->get();
@@ -600,7 +598,7 @@ bool BuilderPane::blocked() {
         }
     }
     if (draft_pending()) {
-        refuse(Error(caliper_codes::kBuilderDraft, "The blueprint text has an edit that does not validate.", "text"));
+        refuse(Error(caliper_codes::kBuilderDraft, "The blueprint text has an unapplied edit.", "text"));
         return true;
     }
     return false;
@@ -1459,12 +1457,13 @@ bool BuilderPane::set_draft(std::string text) {
     const bool own = in_gesture();
     if (!own) begin_gesture("text");
     PanePlan plan = simulate({invocation("blueprint.set_text", {{"text", draft_}})});
-    // The draft stays as typed while the person types; reread() keeps it,
-    // since it is applied.
+    // A reply for an earlier edit must not replace a draft that the pane
+    // could not submit.
     const std::string typed = draft_;
     const bool ok = run_plan(std::move(plan), "text");
     if (!own) end_gesture();
     draft_ = typed;
+    draft_pending_ = !ok;
     return ok;
 }
 
@@ -1545,13 +1544,11 @@ bool BuilderPane::save_current() {
 
 // ---- files ------------------------------------------------------------------------------
 
-bool BuilderPane::drop_files(const std::vector<std::string>& paths, CommandOrigin origin) {
+bool BuilderPane::drop_files(const std::vector<std::string>& paths) {
     if (paths.empty()) return refuse(Error(caliper_codes::kBuilderNothing, "No files.", ""));
     if (import_) return refuse(Error(caliper_codes::kBuilderBusy, "An import is running.", ""));
-    json list = json::array();
-    for (const auto& p : paths) list.push_back(p);
-    CommandInvocation inv = invocation("data.import", {{"paths", list}, {"run", true}});
-    inv.origin = origin;
+    CommandInvocation inv = invocation("data.import", {{"paths", paths}, {"run", true}});
+    inv.origin = CommandOrigin::ui;  // The person chose the files in the window.
     inv.group = next_group();
     refused_.clear();
     record_sent(inv);

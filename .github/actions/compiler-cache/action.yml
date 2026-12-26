@@ -21,12 +21,12 @@ runs:
         version: v0.19.0
     # Keep the preprocessed source in the object key, as with the remote backend.
     # At its limit, sccache removes the object with the oldest use, and the same build can need that object
-    # later. Thus the limit must hold the restored objects and a full set of new ones. The macos job needs the
-    # most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects and 112 MiB of objects of the
-    # release build and the Python modules. Two sets need 2262 MiB, and 3 GiB is the next full GiB.
+    # later. Thus the limit must hold the restored objects and a full set of new ones. The macos-debug job needs
+    # the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB,
+    # which is more than 2 GiB, thus the limit is 3 GiB.
     # The stored archive stays at one set, because save-compiler-cache removes the unused objects.
-    # By default the server stops after ten idle minutes, and its counts are lost. The CTest step of the macos
-    # job takes about 19 minutes. With SCCACHE_IDLE_TIMEOUT=0 the server does not stop by itself
+    # By default the server stops after ten idle minutes, and its counts are lost. The CTest step of the
+    # macos-release job takes about 19 minutes. With SCCACHE_IDLE_TIMEOUT=0 the server does not stop by itself
     # (https://github.com/mozilla/sccache/blob/v0.19.0/docs/Configuration.md), so the summary at the end of
     # the job counts all compiles.
     - shell: bash

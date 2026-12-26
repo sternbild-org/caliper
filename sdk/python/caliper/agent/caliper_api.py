@@ -2,9 +2,8 @@
 
 A tool runs by calling Caliper API (contracts sections 8 and 15):
 
-- `app.info`, `app.instruments`, `app.launch` and `capture.frame` use the API v0
-  endpoints that exist today (`GET /v0/info`, `GET /v0/instruments`,
-  `POST /v0/instruments/{id}/launch`, `GET /v0/capture.png`);
+- `app.info`, `app.instruments` and `capture.frame` use the API v0 endpoints
+  that exist today (`GET /v0/info`, `GET /v0/instruments`, `GET /v0/capture.png`);
 - every other command is `POST /v0/commands/{name}` with the arguments as the
   JSON body, `X-Caliper-Origin: agent` and `X-Caliper-Group: <the turn's group>`,
   so that the edits of one prompt undo as one step, and in a widget session
@@ -52,8 +51,6 @@ from urllib.parse import quote, urlsplit
 import httpx2
 
 from .._codes_gen import (
-    APP_INSTRUMENT_NOT_FOUND,
-    APP_LAUNCH_REFUSED,
     CALIPER_BAD_API_FILE,
     CALIPER_BAD_IMAGE,
     CALIPER_BAD_RESPONSE,
@@ -89,7 +86,6 @@ MAX_RESULT_TEXT = 96 << 10
 CONNECT_TIMEOUT_S = 5.0
 
 _TOKEN = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
-_INSTRUMENT_ID = re.compile(r"^(?=.{1,128}\Z)[a-z0-9-]+(?:\.[a-z0-9-]+)*\Z")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _API_PREFIX = f"/{HTTP_API_PREFIX}"
@@ -497,17 +493,6 @@ class CaliperApi:
             return self._plain(await self._send("GET", f"{_API_PREFIX}/info"))
         if command == "app.instruments":
             return self._plain(await self._send("GET", f"{_API_PREFIX}/instruments"))
-        if command == "app.launch":
-            instrument = args.get("id")
-            if not isinstance(instrument, str) or not _INSTRUMENT_ID.match(instrument):
-                return _error(
-                    COMMAND_INVALID_ARGS,
-                    "id must be 1 to 128 characters of lowercase a-z, 0-9, and '-', in non-empty dot-separated segments.",
-                    "args.id",
-                )
-            response = await self._send("POST", f"{_API_PREFIX}/instruments/{quote(instrument, safe='')}/launch")
-            return self._plain(response, {404: APP_INSTRUMENT_NOT_FOUND, 409: APP_LAUNCH_REFUSED,
-                                          400: COMMAND_INVALID_ARGS})
         body = json.dumps(args, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(body) > MAX_ARGS_BYTES:
             return _error(COMMAND_INVALID_ARGS,
@@ -527,7 +512,7 @@ class CaliperApi:
         if response.status_code == 404:
             return _error(CALIPER_NO_COMMAND_LAYER,
                           f"{PRODUCT_TITLES['app']} has no command layer yet ({PRODUCT_TITLES['http_api']} answered 404), "
-                          "so only app_info, app_instruments, app_launch and capture_frame work.")
+                          "so only app_info, app_instruments and capture_frame work.")
         if response.status_code != 200:
             return self._status_error(response)
         try:

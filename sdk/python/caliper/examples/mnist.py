@@ -492,7 +492,9 @@ def train(
                     data_view={"tile": "filter"},
                 )
                 caliper.histogram(model.fc1.weight, "fc1.weight.hist")
-                if step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps):
+                # A run that holds after this step shows the probe of this step.
+                if (step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps)
+                        or caliper._CTL.holds_next()):
                     publish_probe()
                 # --8<-- [end:views]
                 # --8<-- [end:train-step]
@@ -676,9 +678,12 @@ def main(argv: list[str] | None = None) -> int:
                            probe_x, probe_y, proj, device, **run_kwargs)
         elif args.mode == "app":
             server = caliper._server
+            # The output of a managed run is a log, thus the link stays in the link file, as for each run that has one.
+            private = managed is not None or os.environ.get(_env_gen.CALIPER_RUN_LINK_FILE)
+            link = "" if private else f", or open {server.url}"
             print(
                 f"stream {server.session} (pid {os.getpid()}): in Caliper, press F4 "
-                f"(Attach to process) and open this script's row, or open {server.url}",
+                f"(Attach to process) and open this script's row{link}",
                 flush=True,
             )
             if not wait_for_app(args.wait):

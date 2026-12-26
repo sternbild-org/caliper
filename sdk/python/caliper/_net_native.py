@@ -352,7 +352,7 @@ class NativeServer(NetServer):
             port = int(port)
             if not 0 <= port <= 65535:
                 raise ValueError(f"port must be in 0..65535, got {port}")
-        self.token = secrets.token_urlsafe(24)
+        self._make_tokens()
         self.counters = collections.Counter()
         self._init_end()
         pid = os.getpid()
@@ -362,7 +362,7 @@ class NativeServer(NetServer):
         self.software = {"name": "caliper-python", "version": __version__, "sender": "native"}
         self._idle = True
         self.ring = _DeliveryRing(engine, wake=self._wake)
-        self.nio = _netio.Server(-1 if port is None else port, self.token,
+        self.nio = _netio.Server(-1 if port is None else port, self.token, self._control_token,
                                  _wire.canonical_json(self.identity).decode(),
                                  _wire.canonical_json(self.software).decode(), _asset_table(),
                                  MAX_CONNECTIONS, SERIES_RETAIN, int(_wire.HANDSHAKE_TIMEOUT_MS),
@@ -402,8 +402,7 @@ class NativeServer(NetServer):
 
     def _set_urls(self) -> None:
         self.port = self.nio.port
-        self.url = f"http://127.0.0.1:{self.port}/?token={self.token}"
-        self.stream_url = f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={self.token}"
+        self._set_links()
 
     @property
     def listening(self) -> bool:

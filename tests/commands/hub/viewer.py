@@ -167,8 +167,8 @@ async def pause_order(url: str, session: str, seconds: float = 8.0, after: int =
     """Protocol 3.1 ordering through a hub: subscribe to the session's loss
     series, pause the run, and note the loss values received before the
     CONTROLS that says paused, and later; then resume. The script calls
-    caliper.step(steps) before each step's work, so the run state "paused at
-    k" should come after the SERIES that brings the loss to k values. It
+    caliper.step(steps) before the work of each step, from 0, so the run state "paused at
+    k" should come after the SERIES that brings the loss to k + 1 values. It
     pauses once the loss has ``after`` values, so that values keep coming
     when it does. Returns
     the run's step, the loss total received before that CONTROLS, and the
@@ -201,7 +201,7 @@ async def pause_order(url: str, session: str, seconds: float = 8.0, after: int =
             elif isinstance(msg, W.Controls) and state == "pausing" and msg.run.get("state") == W.RUN_PAUSED:
                 out["step"], out["before"] = msg.run.get("step"), total
                 state = "paused"
-            if state == "paused" and settle_until is None and out["step"] is not None and total >= out["step"]:
+            if state == "paused" and settle_until is None and out["step"] is not None and total > out["step"]:
                 # the paused step's values are all here (waited for, not timed); a
                 # short window then shows whether any value past it follows
                 settle_until = time.monotonic() + 0.5  # hang guard: bounds the post-pause observation window

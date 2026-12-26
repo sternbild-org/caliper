@@ -485,6 +485,7 @@ def verify(captures, trace, bounds, scrub):
 def drive(args, device):
     from PIL import Image  # noqa: F401  The verifier requires Pillow before the app starts.
     from agent_instrument import Fail, Mcp, Session
+    from api_start import api_args
     from process_end import end_processes
 
     app_path, mcp_path, wheel, tabs = staged_paths(args.staged, args.comparison)
@@ -519,7 +520,7 @@ def drive(args, device):
     app_log = work / "app.log"
     try:
         with app_log.open("x") as log, closing(select.kqueue()) as queue, (work / "mcp.jsonl").open("x") as transcript:
-            app = subprocess.Popen([str(app_path), "--hidden", "--api", "--api-port", "0"],
+            app = subprocess.Popen([str(app_path), "--hidden", *api_args(work / "api-token")],
                                    env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT)
             (work / "app.pid").write_text(f"{app.pid}\n")
             trace = Trace(queue, app, work, captures, app_log)

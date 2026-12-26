@@ -72,8 +72,8 @@ std::unique_ptr<PendingCommand> queued_command(std::future<caliper_builder::Comm
 // long poll, which wait_for_events() serves on a thread of its own (the
 // session's close() waits until that thread has left it), and every other
 // command through the session's queue. Call it while the session is open.
-// The encoder writes snapshots and captures. A follow releases its slot
-// until another publication is available.
+// The encoder writes snapshots and captures, each for its own request. A
+// follow leaves the line until another publication is available.
 class SnapshotEncoder;
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,

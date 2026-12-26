@@ -1,6 +1,8 @@
 // web_input.cpp: see web_input.h.
 #include "web_input.h"
 
+#include "runtime/ui/sternbild_theme.h"
+
 #include <imgui.h>
 
 #include <emscripten/emscripten.h>
@@ -62,6 +64,8 @@ void mods(int m) {
 double g_last_ms = 0.0;
 float g_last_dt = 0.0f;   // the previous frame's io.DeltaTime
 int g_cursor = -2;
+bool g_mirrors_app = false;
+ImVec2 g_units(1.0f, 1.0f);   // ImGui units for one CSS pixel
 caliper_web::InputCounts g_counts;
 
 }  // namespace
@@ -73,7 +77,7 @@ EMSCRIPTEN_KEEPALIVE void caliper_input_pointer(float x, float y, int source) {
     ImGuiIO& io = ImGui::GetIO();
     io.AddMouseSourceEvent(source == 1 ? ImGuiMouseSource_TouchScreen
                            : source == 2 ? ImGuiMouseSource_Pen : ImGuiMouseSource_Mouse);
-    io.AddMousePosEvent(x, y);
+    io.AddMousePosEvent(x * g_units.x, y * g_units.y);
     ++g_counts.pointer;
 }
 
@@ -290,7 +294,10 @@ EM_JS(void, caliper_set_cursor, (int cursor), {
 
 namespace caliper_web {
 
-void input_install() {
+void input_install(bool mirrors_app) {
+    g_mirrors_app = mirrors_app;
+    const float unit = mirrors_app ? sternbild::DesktopZoom{}.factor() : 1.0f;
+    g_units = ImVec2(1.0f / unit, 1.0f / unit);
     ImGuiIO& io = ImGui::GetIO();
     io.BackendPlatformName = "caliper_web";
     io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
@@ -301,6 +308,8 @@ void input_install() {
 void input_uninstall() { caliper_unlisten(); }
 
 InputCounts input_counts() { return g_counts; }
+
+UnitSize input_unit_size() { return {1.0f / g_units.x, 1.0f / g_units.y}; }
 
 FrameSize input_new_frame() {
     FrameSize f;
@@ -320,6 +329,7 @@ FrameSize input_new_frame() {
     io.DisplaySize = ImVec2(f.css_w, f.css_h);
     io.DisplayFramebufferScale = ImVec2(f.css_w > 0.0f ? (float)f.fb_w / f.css_w : 1.0f,
                                         f.css_h > 0.0f ? (float)f.fb_h / f.css_h : 1.0f);
+    if (g_mirrors_app) g_units = sternbild::DesktopZoom{}.apply(io);
     const double now = emscripten_get_now();
     io.DeltaTime = now > g_last_ms ? (float)((now - g_last_ms) * 1e-3) : 1.0f / 60.0f;
     g_last_ms = now;

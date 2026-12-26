@@ -18,7 +18,7 @@ Because the pump thread only queues viewer requests, your loop reads consistent 
 
 ## Step Checkpoints
 
-Call `session.step()` once per iteration at a safe boundary, such as right before an optimizer update. Pass an explicit step number or omit it to increment the counter by `1`.
+Call `session.step()` once per iteration at a safe boundary, such as right before an optimizer update. The checkpoint belongs to the step whose data you sent before the call, and the next step begins when the call returns. Thus a paused run has the step of its newest data. An explicit number names the step that begins, and without one the counter goes up by `1`.
 
 When `step()` runs, it executes three phases in deterministic order:
 
@@ -83,7 +83,7 @@ Control rules match Caliper Py across every transport:
 | Transport | Default Control Policy | Configuration |
 |---|---|---|
 | `open_local()` | View-only (no control channel) | Add `serve()` or `connect()` |
-| `serve()` | Allowed for loopback clients with token | Set `ServeOptions::control = false` |
+| `serve()` | Allowed for a loopback client with the control token. Denied (`forbidden`) for a client with the watch token | [Give the control token](stream-links.md#rights-of-a-link) to the viewer, or set `ServeOptions::control = false` to deny every client |
 | `connect()` to `caliper serve` | Denied (`forbidden`) by hub default | Start hub with `caliper serve --allow-control` |
 
 Linked selection never mutates model state. As a result, viewers can select items even when control mutations are disabled.

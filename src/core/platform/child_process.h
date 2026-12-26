@@ -76,5 +76,7 @@ std::vector<std::pair<std::string, std::string>> current_environment();
 
 // This process's id.
 std::int64_t current_process_id();
+// Whether a process with the ID `pid` runs now, also one that this process did not start.
+bool process_runs(std::int64_t pid);
 
 }  // namespace caliper_runner

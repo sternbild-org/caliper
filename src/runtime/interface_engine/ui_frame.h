@@ -1,5 +1,5 @@
 // The frame owner supplies sources and receives writes and diagnostics.
-// Borrowed data stays valid for the call on the frame thread.
+// Borrowed data stays valid for the call on the frame thread or the live piece worker.
 #pragma once
 
 #include "core/source_gate.h"
@@ -283,7 +283,12 @@ struct UiFrameInput {
     std::uint64_t frame = 0;
     std::optional<std::int64_t> step;
     bool viewer_only = false;
+    // The one command that cmd.run gives to the host in spite of viewer_only: the host of a page takes the pen input of
+    // its pad itself. Empty for each other panel.
+    std::string page_command;
     bool can_evaluate = true;
+    // This window cannot evaluate, and the app window evaluates for it (caliper_builder::PageFrame::app_evaluates).
+    bool app_evaluates = false;
     // The run state words of run.state, or none when no run is attached.
     std::optional<std::string> run_state;
     std::string run;
@@ -325,7 +330,6 @@ struct UiFrameInput {
 bool resolve_ui_raw_source(const UiFrameInput& input, std::string_view slot, UiRawSource* out);
 std::size_t ui_raw_dtype_size(UiRawDType dtype);
 bool ui_raw_dtype_is_float(UiRawDType dtype);
-bool ui_raw_dtype_is_signed(UiRawDType dtype);
 double ui_raw_read_scalar(const std::uint8_t* ptr, UiRawDType dtype);
 bool parse_ui_source_image_dims(
     const UiRawSource& src,
@@ -362,7 +366,7 @@ struct UiFrameResult {
     std::vector<UiHoverWrite> hover_writes;
     std::vector<UiCursorWrite> cursor_writes;
     std::vector<UiAudioAction> audio_actions;
-    // Outbound commands queued by cmd.run(name, args?). Empty when input.viewer_only is true.
+    // Outbound commands queued by cmd.run(name, args?). With input.viewer_only it has only input.page_command.
     std::vector<UiCommandCall> commands;
     std::size_t commands_queued = 0;
     std::size_t cmd_array_values_max_used = 0;

@@ -59,6 +59,7 @@ struct ViewFreshness {
     bool is_behind = false;
     std::int64_t step = kStampAbsent;
     std::int64_t wall_ns = kStampAbsent;
+    std::int64_t arrived_ns = kStampAbsent;   // wall_ns in the clock of the viewer, without the time of a pause
     std::int64_t age_seconds = 0;
     std::int64_t expected_cadence = 1;
     std::string step_text;

@@ -101,9 +101,6 @@ public:
         // The run's step now, for a snapshot that carries no step stamp;
         // empty or nullopt: such a snapshot is not kept.
         std::function<std::optional<std::int64_t>()> run_step;
-        // Whether the managed run is held at a paused or final checkpoint. Its last series can
-        // arrive before the held control state and need that checkpoint's step.
-        std::function<bool()> run_held;
         // Where a `cursor` event goes when a new step moves a held cursor
         // that fell out of every source (the change "clamped").
         caliper_builder::EventSink* events = nullptr;
@@ -117,7 +114,12 @@ public:
                 std::set<std::string> stopped_programs = {});
     // Receive thread: retain a stamped payload before the next arrival replaces it.
     caliper_builder::TensorData retain_snapshot(const std::string& name, const caliper_live::Snapshot& snapshot);
+    // Selects the run of an attachment that opens now, and gives its payloads to the history. For a stream without a
+    // managed run, `stream` is its link: the run then takes the name of caliper_live::stream_run() when the server
+    // names the session, which is before the first payload of that session. Until then a shown session of the same
+    // address stays selected.
     // The retention sink shares this catalog's lifetime and closes before detach.
+    void connect(caliper_live::Retention& sink, const std::string& run, const std::string& stream = {});
     void connect_evaluations(caliper_live::Retention& sink, const std::string& run);
     caliper_builder::EvaluationRoute route(const std::string& lane) const override;
     std::shared_ptr<caliper_builder::EvaluationWatch> watch(const caliper_builder::CommandInvocation& inv) override;
@@ -179,6 +181,13 @@ public:
     // name): its step stamp, else the run's step when it arrived; nullopt
     // before the first snapshot or when neither was known.
     std::optional<std::int64_t> step(const std::string& id) const;
+    // What the last update() brought of the view of this name, for the marks and the age of its data. The columns of the
+    // probe can bring a step before its snapshot, thus the updates of the view do not count each new copy.
+    struct Received {
+        std::uint64_t count = 0;            // the data that arrived so far, each step of the probe one time
+        std::optional<std::int64_t> step;   // of the newest copy, or of the newest snapshot of a view without a copy
+    };
+    std::optional<Received> received(const std::string& view) const;
     // The names of a live view's dims, one per dim of its shape, from the
     // stream's payload axes; empty for an id that is not a view, a view
     // without a payload yet, or one whose axes do not match its shape.
@@ -277,6 +286,8 @@ private:
         std::uint64_t wanted_until = 0;     // written by readers
         // frame thread only
         std::uint64_t updates_seen = 0;
+        std::uint64_t updates_counted = 0;   // of updates_seen, in `received`
+        Received received;
         std::uint64_t copied_updates = 0;
         std::shared_ptr<SeriesTrack> series;   // a stamped series' record for the step history
         std::uint64_t copied_at = 0;
@@ -325,6 +336,7 @@ private:
     };
     Probe probe_;
     void refresh_probe();  // Caller holds mutex_.
+    void count_received();  // Caller holds mutex_.
     struct Evaluations;
     std::shared_ptr<Evaluations> evaluations_;
     Options options_;

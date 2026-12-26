@@ -20,7 +20,7 @@ TEST_CASE("scene panel: a pick becomes a pick event with the panel id and the sc
     caliper_builder::Event ev;
     const std::string detail =
         R"({"entity": "modules", "primitive": "boxes", "index": 2, "row_id": 2, "position": [0.0, 2.0, 0.0]})";
-    REQUIRE(blueprint_scene_event("pick", "world", "model", detail, &ev));
+    REQUIRE(blueprint_scene_event("pick", "world", "model", detail, {}, &ev));
     CHECK(ev.kind == caliper_builder::EventKind::pick);
     CHECK(ev.panel == "world");
     CHECK(ev.view == "model");
@@ -32,13 +32,23 @@ TEST_CASE("scene panel: a selection, and a cleared selection, become select even
     caliper_builder::Event ev;
     const std::string detail =
         R"({"entities": [{"entity": "modules", "primitive": "boxes", "indices": [0, 1], "row_ids": [0, 1]}], "truncated": false})";
-    REQUIRE(blueprint_scene_event("select", "world", "model", detail, &ev));
+    REQUIRE(blueprint_scene_event("select", "world", "model", detail, {}, &ev));
     CHECK(ev.kind == caliper_builder::EventKind::select);
     CHECK(ev.fields.at("entities").size() == 1);
-    REQUIRE(blueprint_scene_event("select", "world", "model", "{}", &ev));
+    REQUIRE(blueprint_scene_event("select", "world", "model", "{}", {}, &ev));
     CHECK(ev.fields == json{{"entities", json::array()}, {"truncated", false}});
-    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "not json", &ev));
-    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "[1, 2]", &ev));
+    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "not json", {}, &ev));
+    CHECK_FALSE(blueprint_scene_event("pick", "world", "model", "[1, 2]", {}, &ev));
+}
+
+TEST_CASE("scene panel: a pick and a selection give the entity of a program its path in the blueprint") {
+    const std::map<std::string, std::string> paths = {{"shapes/near-0123456789ab", "shapes/near"}};
+    caliper_builder::Event ev;
+    REQUIRE(blueprint_scene_event("pick", "world", "model", R"({"entity": "shapes/near-0123456789ab", "index": 2})", paths, &ev));
+    CHECK(ev.fields == json{{"entity", "shapes/near"}, {"index", 2}});
+    REQUIRE(blueprint_scene_event("select", "world", "model",
+        R"({"entities": [{"entity": "mesh"}, {"entity": "shapes/near-0123456789ab"}], "truncated": false})", paths, &ev));
+    CHECK(ev.fields.at("entities") == json{{{"entity", "mesh"}}, {{"entity", "shapes/near"}}});
 }
 
 TEST_CASE("scene panel: the test seam asks for a pick only in a scene panel of the blueprint") {

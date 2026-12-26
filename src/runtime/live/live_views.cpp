@@ -975,7 +975,6 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
             S->views.push_back(std::move(nv));
         }
         ++v->dropped;
-        core->last_error.clear();
         return 1;
     }
 
@@ -1045,7 +1044,6 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     t.latency_ms = (s.stamp_ns && now > s.stamp_ns) ? (double)(now - s.stamp_ns) * 1e-6 : 0.0;
     t.latency_relative = (s.flags & CALIPER_LIVE_APPLY_STAMP_RELATIVE) != 0;
     t.last_apply_ms = ms_since(t0);
-    core->last_error.clear();
     return 1;
 }
 
@@ -1157,8 +1155,10 @@ extern "C" int caliper_core_live_view_readback(CaliperCore* core, const char* na
         return 1;
     }
     if (v->kind != CALIPER_LIVE_KIND_POINTS) {
-        core->fail(std::string("live_view_readback('") + name + "'): a " + kind_name(v->kind) +
-                   " view has no texture; use caliper_core_live_view_values");
+        const std::string why = v->kind == kKindAudio
+            ? "an audio view has no texture"
+            : std::string("a ") + kind_name(v->kind) + " view has no texture; use caliper_core_live_view_values";
+        core->fail(std::string("live_view_readback('") + name + "'): " + why);
         return 0;
     }
     PointsScene* ps = v->points ? v->points->scene.get() : nullptr;

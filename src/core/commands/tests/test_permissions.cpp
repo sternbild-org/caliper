@@ -86,7 +86,8 @@ TEST_CASE("every command of the table says what it does, and the classes agree w
         CHECK(cmd(name).effect == CommandEffect::edit);
     CHECK_FALSE(cmd("annotation.pick").agents);
     CHECK_FALSE(cmd("selection.input").agents);
-    for (const char* name : {"state.set", "control.set", "annotation.pick", "selection.input", "selection.set", "cursor.set", "cursor.step", "camera.set"})
+    CHECK_FALSE(cmd("stroke.input").agents);
+    for (const char* name : {"state.set", "control.set", "annotation.pick", "selection.input", "stroke.input", "selection.set", "cursor.set", "cursor.step", "camera.set"})
         CHECK(cmd(name).effect == CommandEffect::change);
     for (const char* name : {"state.get", "selection.get", "cursor.get", "camera.get"})
         CHECK(cmd(name).effect == CommandEffect::read);
@@ -172,11 +173,11 @@ TEST_CASE("Allow all removes every card but a data-loss card, for the chat's age
     const auto v = decide("loader.delete", AgentMode::allow_all, ApprovalDecision::ask);
     CHECK(v.decision == ApprovalDecision::allow);
     CHECK(v.allowed_by == "allow_all");
-    // Running Python code, which no rule covers: a loader, a managed run's start or fork.
-    PermissionContext python;
-    python.python = true;
-    for (const char* name : {"loader.run", "run.start", "run.fork"})
-        CHECK(decide(name, AgentMode::allow_all, ApprovalDecision::ask, json::object(), python).decision ==
+    // Starting code, which no rule covers: a loader, a managed run's start or fork, an instrument library.
+    PermissionContext code;
+    code.runs_code = true;
+    for (const char* name : {"loader.run", "run.start", "run.fork", "app.launch"})
+        CHECK(decide(name, AgentMode::allow_all, ApprovalDecision::ask, json::object(), code).decision ==
               ApprovalDecision::allow);
     CHECK(decide("panel.patch", AgentMode::allow_all, ApprovalDecision::deny).decision == ApprovalDecision::deny);
     // Every command of the table, for both principals: what asks runs, unless
@@ -200,7 +201,7 @@ TEST_CASE("Allow all removes every card but a data-loss card, for the chat's age
     }
 }
 
-TEST_CASE("rules allow their command; Read only, content binding and a Python run beat them") {
+TEST_CASE("rules allow their command; Read only, content binding and a start of code beat them") {
     PermissionContext c;
     c.session_rule = true;
     auto v = decide("loader.delete", AgentMode::ask, ApprovalDecision::ask, json::object(), c);
@@ -216,39 +217,41 @@ TEST_CASE("rules allow their command; Read only, content binding and a Python ru
     CHECK(decide("instrument.save", AgentMode::ask, ApprovalDecision::ask, json::object(), c).decision ==
           ApprovalDecision::ask);
     c.bound = false;
-    c.python = true;
-    CHECK(decide("loader.run", AgentMode::ask, ApprovalDecision::ask, json::object(), c).decision ==
-          ApprovalDecision::ask);
+    c.runs_code = true;
+    for (const char* name : {"loader.run", "app.launch"})
+        for (const AgentMode mode : {AgentMode::ask, AgentMode::accept_edits})
+            CHECK(decide(name, mode, ApprovalDecision::ask, json::object(), c).decision == ApprovalDecision::ask);
     // A rule names a command that changes something and is open to agents.
     CHECK(rule_command_allowed("loader.delete"));
     CHECK_FALSE(rule_command_allowed("history.undo"));
     CHECK_FALSE(rule_command_allowed("blueprint.get"));
     CHECK_FALSE(rule_command_allowed("no.such"));
-    // No rule covers the twelve commands whose card never offers one: seven
-    // bound to content, and five that can run Python code.
+    // No rule covers the thirteen commands whose card never offers one: seven
+    // bound to content, and six that can start code.
     for (const char* never : {"instrument.copy", "instrument.rename", "instrument.remove", "instrument.save",
                               "blueprint.new", "blueprint.open", "instrument.open", "run.start", "run.fork",
-                              "loader.run", "loader.create", "loader.update"}) {
+                              "loader.run", "loader.create", "loader.update", "app.launch"}) {
         INFO(never);
         REQUIRE(find_command_descriptor(never));
         CHECK_FALSE(rule_command_allowed(never));
     }
-    for (const char* code : {"run.start", "run.fork", "loader.run", "loader.create", "loader.update"})
+    for (const char* code : {"run.start", "run.fork", "loader.run", "loader.create", "loader.update", "app.launch"})
         CHECK(rule_runs_code(code));
     CHECK_FALSE(rule_runs_code("loader.delete"));
     CHECK_FALSE(rule_runs_code("instrument.save"));
 }
 
-TEST_CASE("a rule for a command that can run Python code is no error of the file and stays in it") {
+TEST_CASE("a rule for a command that can start code is no error of the file and stays in it") {
     const std::string path = dir("code-rule") + "/agent-permissions.json";
     write(path, R"({"version": 1, "modes": {"chat": "accept_edits"},
                     "rules": [{"agent": "claude", "command": "run.start"},
+                              {"agent": "mcp", "command": "app.launch"},
                               {"agent": "mcp", "command": "panel.patch"}]})");
     const AgentPermissionsRead r = read_agent_permissions(path);
     CHECK(r.errors == 0);
     CHECK(r.problems.empty());
     CHECK(r.file.chat == AgentMode::accept_edits);
-    CHECK(r.file.rules == std::vector<AgentRule>{{"claude", "run.start"}, {"mcp", "panel.patch"}});
+    CHECK(r.file.rules == std::vector<AgentRule>{{"claude", "run.start"}, {"mcp", "app.launch"}, {"mcp", "panel.patch"}});
     // A rule for a command bound to content is still an error, and the file grants nothing.
     write(path, R"({"version": 1, "rules": [{"agent": "claude", "command": "blueprint.open"}]})");
     CHECK(read_agent_permissions(path).errors == 1);
@@ -503,7 +506,7 @@ TEST_CASE("Allow all is read only from a clean file, and every other file leaves
 
 TEST_CASE("every command that the permission code can gate has a brief that names the approval") {
     // Matches every branch of Session::Impl::base_policy() in session_permissions.cpp:
-    // starts_run (run.start, run.fork), runs_python (loader.run, loader.create, loader.update),
+    // starts_run (run.start, run.fork), started_library (app.launch), runs_python (loader.run, loader.create, loader.update),
     // manages_instrument (instrument.copy, instrument.rename, instrument.remove), instrument.save,
     // replaces_document (blueprint.new, blueprint.open, instrument.open), blueprint edits
     // (effect == edit except preview.commit, which agents cannot run), effect == run, and
@@ -513,7 +516,7 @@ TEST_CASE("every command that the permission code can gate has a brief that name
         if (d.destructive || d.effect == CommandEffect::run) return true;
         if (d.effect == CommandEffect::edit && d.name != "preview.commit") return true;
         return d.name == "loader.create" || d.name == "blueprint.new" || d.name == "blueprint.open" ||
-               d.name == "instrument.open";
+               d.name == "instrument.open" || d.name == "app.launch";
     };
     std::size_t checked = 0;
     for (const auto& d : command_table()) {
@@ -530,5 +533,5 @@ TEST_CASE("every command that the permission code can gate has a brief that name
             CHECK(d.summary.find("events.wait") != std::string::npos);
         }
     }
-    CHECK(checked == 48);
+    CHECK(checked == 49);
 }

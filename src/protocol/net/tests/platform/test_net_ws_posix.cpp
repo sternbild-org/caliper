@@ -269,7 +269,10 @@ TEST_CASE("net/ws: URLs and query parameters") {
     REQUIRE(r.query_param("name", &v));
     CHECK(v == "a b");
     CHECK_FALSE(r.query_param("missing", &v));
-    CHECK(url_encode("a b/c~") == "a%20b%2Fc~");
+    CHECK(file_name_encode("../a \"B\"_1.x-~") == "..%2Fa%20%22%42%22_1.x-~");
+    CHECK(file_name_encode("loss") != file_name_encode("Loss"));
+    REQUIRE(url_decode(file_name_encode("../Loss %4C\n"), &v));
+    CHECK(v == "../Loss %4C\n");
 }
 
 TEST_CASE("net/ws: handshake, request fields, messages both ways, close codes") {
@@ -752,7 +755,7 @@ TEST_CASE("net/ws: sender shutdown completes after a synchronous upstream failur
     identity.pid = 1;
     identity.start_unix_ms = 1;
     const std::string identity_json = identity.to_json().dump();
-    NetSender sender(-1, "abcdefghijklmnopqrstuv", identity_json, "{}", {}, 1,
+    NetSender sender(-1, "abcdefghijklmnopqrstuv", "", identity_json, "{}", {}, 1,
                      CALIPER_NET_SERIES_RETAIN_MIN, CALIPER_NET_HANDSHAKE_TIMEOUT_MS,
                      CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
     sender.connect_upstream("http://127.0.0.1:1/", identity_json);
@@ -774,7 +777,7 @@ TEST_CASE("net/ws: a close that waits for queue space keeps its request when the
                                   std::to_string(Options{}.max_message_bytes + 14).c_str());
     const std::string token = "abcdefghijklmnopqrstuv";
     const std::string identity = wire::Identity{"clp-1-queued", "queued.py", 1, 1}.to_json().dump();
-    NetSender sender(0, token, identity, "{}", {}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
+    NetSender sender(0, token, "", identity, "{}", {}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
                      CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
     Bytes hello;
     REQUIRE(wire::encode(wire::Hello{CALIPER_NET_ROLE_VIEWER, {}, {}, {}}, &hello));

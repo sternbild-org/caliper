@@ -22,6 +22,7 @@ endif()
 
 add_library(caliper_builder_session STATIC
     ${CALIPER_PAGE_STATE}
+    approval_card.cpp
     instrument_files.cpp
     session_instrument_files.cpp
     context_bundle.cpp
@@ -34,6 +35,7 @@ add_library(caliper_builder_session STATIC
     panel_data.cpp
     panel_data_viewer.cpp
     session_page_snapshot.cpp
+    stroke_commands.cpp
     program_commands.cpp
     piece_commands.cpp
     piece_usage.cpp
@@ -135,6 +137,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_panel_data_viewer.cpp
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
+        tests/test_browser_windows.cpp
         tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
         tests/test_acceptance.cpp
@@ -143,6 +146,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_entity_commands.cpp
         tests/test_references.cpp
         tests/test_state.cpp
+        tests/test_instrument_state.cpp
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp

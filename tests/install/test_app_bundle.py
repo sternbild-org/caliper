@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CHECK_MACOS_MIN = REPO_ROOT / "tools" / "check_macos_min.py"
+CHECK_MACOS_MIN = REPO_ROOT / "tools" / "ci" / "check_macos_min.py"
 
 FORBIDDEN_BUILD_PATHS = (b"/" + b"Users/", b"." + b"worktrees", b"cmake-build")
 GPU_UNAVAILABLE_MARKERS = (
@@ -143,8 +143,8 @@ class AppBundleTest(unittest.TestCase):
             contents / "Resources" / "examples" / "mnist" / "mnist.py",
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.caliper.toml",
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.blueprint.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "8" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "8" / "ui.luau",
+            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "9" / "piece.toml",
+            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "9" / "ui.luau",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "piece.toml",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "ui.luau",
         ]

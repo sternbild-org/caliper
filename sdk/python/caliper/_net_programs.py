@@ -19,6 +19,11 @@ can see their outputs and the app sends each program again when it attaches.
 
 FAILURE STAYS LOCAL. A facade that cannot load the runtime, or raises for any reason, makes a
 refused status item with the code ``program.unavailable``; nothing here raises into the server.
+
+LIMIT. A script has places for ``MAX_PROGRAMS`` programs, and a refused program also takes one. The
+status list has no item for one more, thus its PROGRAM gets the error ``limit``. A removed program
+keeps its place until its output is clear. When the training thread clears it, a program that needs
+the place waits here, and its answer comes after that.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ import weakref
 
 from . import _wire
 from ._codes_gen import PROGRAM_UNAVAILABLE
+from ._programs_types import _ProgramsFull
 
 __all__ = ["enable", "disable", "enabled", "capabilities", "ProgramsPort", "LINGER_S"]
 
@@ -135,6 +141,7 @@ class ProgramsPort:
         self._thread: threading.Thread | None = None
         self._local: dict = {}                    # id -> a status item refused here
         self._installed: set = set()              # ids given to the facade
+        self._held: list = []                     # (link, message) that wait for a place, oldest first
         self._last_sent = None                    # the states of the last unrequested message
         self._next_tick = 0.0
         self._alone_since = None                  # no viewer with programs since then
@@ -179,8 +186,9 @@ class ProgramsPort:
     def _run(self) -> None:
         while True:
             try:
-                link, msg = self._jobs.get(timeout=_PERIOD_S if self._installed else 5.0)
+                link, msg = self._jobs.get(timeout=_PERIOD_S if self._installed or self._held else 5.0)
             except queue.Empty:
+                self._take_held()
                 if self._installed or self._local:
                     self._tick()
                 continue
@@ -188,12 +196,50 @@ class ProgramsPort:
                 self._remove_all()
                 return
             try:
-                if msg is not None:
-                    self._apply(msg)
-                self._answer(link, None if msg is None else msg.request_id)
+                if msg is None:
+                    self._answer(link, None)
+                else:
+                    self._take(link, msg)
             except Exception:                        # a bug: never into the server
                 self.counters["refused"] += 1
+            self._take_held()
             self._tick()
+
+    def _take(self, link, msg: _wire.Program) -> None:
+        """Apply one PROGRAM and answer it, or hold it until the place of a removed program is free."""
+        ended = []
+        if msg.op == _wire.PROGRAM_PARAMS:
+            if any(held.id == msg.id for _, held in self._held):
+                self._held.append((link, msg))       # the values follow the program that waits
+                return
+        else:                                        # it replaces what waits for the same id
+            ended = [x for x in self._held if x[1].id == msg.id]
+            self._held = [x for x in self._held if x[1].id != msg.id]
+        try:
+            self._apply(msg)
+        except _ProgramsFull as full:
+            if full.clearing:
+                self._held.append((link, msg))
+            else:
+                self._refuse_over_limit(link, msg)
+        else:
+            self._answer(link, msg.request_id)
+        for other, old in ended:
+            self._answer(other, old.request_id)
+
+    def _take_held(self) -> None:
+        held, self._held = self._held, []
+        for link, msg in held:
+            try:
+                self._take(link, msg)
+            except Exception:                        # a bug: never into the server
+                self.counters["refused"] += 1
+
+    def _refuse_over_limit(self, link, msg: _wire.Program) -> None:
+        self.counters["refused"] += 1
+        error = _wire.Error(_wire.ERR_LIMIT, f"at most {_wire.MAX_PROGRAMS} programs installed",
+                            in_reply_to=int(_wire.MsgType.PROGRAM), request_id=msg.request_id)
+        self.controls.post(link, _wire.encode_frame(_wire.MsgType.ERROR, error.to_meta()), _wire.CAP_PROGRAMS)
 
     def _apply(self, msg: _wire.Program) -> None:
         self._local.pop(msg.id, None)
@@ -207,11 +253,17 @@ class ProgramsPort:
         if msg.op == _wire.PROGRAM_PARAMS:
             self._set_params(msg)
             return
+        listed = [x["id"] for x in self.items()]
+        if msg.id not in listed and len(listed) >= _wire.MAX_PROGRAMS:
+            raise _ProgramsFull("the status list has no place", clearing=False)
         if msg.piece is not None:
             try:
                 _facade().install_piece(msg.id, piece=msg.piece, manifest=msg.manifest, bind=msg.bind,
                                         params=msg.params, panel=msg.panel, segments=msg.segments,
                                         common=msg.common or "", derive=msg.derive or "", draw=msg.draw or "")
+            except _ProgramsFull:
+                self._installed.discard(msg.id)
+                raise
             except Exception as e:
                 self._installed.discard(msg.id)
                 pin = str((msg.piece or {}).get("hash") or "").removeprefix("sha256:")
@@ -226,6 +278,9 @@ class ProgramsPort:
         kind = _wire.STATUS_OPERATOR if decl.get("builtin") else decl["output"]["kind"]
         try:
             _facade().install(msg.id, decl, msg.wgsl, scene=msg.scene, sha256=msg.sha256)
+        except _ProgramsFull:
+            self._installed.discard(msg.id)
+            raise
         except Exception as e:                       # NotImplementedError until the runtime is built
             self._installed.discard(msg.id)
             self._local[msg.id] = _refused(msg.id, kind, UNAVAILABLE,
@@ -310,6 +365,7 @@ class ProgramsPort:
             except Exception:
                 pass
         self._installed.clear()
+        self._held.clear()
         self._local.clear()
         self._last_sent = None
 
