@@ -296,12 +296,14 @@ struct LocalOptions {
     bool write_session_file = true;
 };
 
+// A session has one control setting, and it permits control at the start. `control` of ServeOptions and of
+// ConnectOptions changes it for every connection of the session. Without a value, the session keeps its setting.
 struct ServeOptions {
     uint16_t port = 0;
     std::string token;
     std::string script;
     std::string session_id;
-    bool control = true;
+    std::optional<bool> control;
     bool programs = true;
     int max_connections = kDefaultMaxConnections;
     size_t series_retain = kSeriesNetworkRetain;
@@ -316,7 +318,7 @@ struct ConnectOptions {
     std::string token;
     std::string script;
     std::string session_id;
-    bool control = true;
+    std::optional<bool> control;
     bool programs = true;
     size_t series_retain = kSeriesNetworkRetain;
     std::optional<bool> audio;

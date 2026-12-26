@@ -755,19 +755,21 @@ TEST_CASE("run controls: the public link of serve() only watches, and its contro
 }
 
 TEST_CASE("run controls: the control option of connect() decides on the controls that a hub forwards") {
+    bool allowed = false;
+    SUBCASE("allowed") { allowed = true; }
+    SUBCASE("refused") {}
     caliper::ConnectOptions options;
-    SUBCASE("allowed") { options.control = true; }
-    SUBCASE("refused") { options.control = false; }
+    options.control = allowed;
     ControlHub hub;
     Run session;
     auto x = session.param("x", 1.0);
     session.connect(hub.url, options);
     caliper_test::TestViewer viewer;
     attach_through_hub(viewer, hub, session);
-    const std::string answer = options.control ? CALIPER_NET_STATUS_OK : CALIPER_NET_ERR_FORBIDDEN;
-    const std::string program_answer = options.control ? CALIPER_NET_ERR_BAD_REQUEST : CALIPER_NET_ERR_FORBIDDEN;
+    const std::string answer = allowed ? CALIPER_NET_STATUS_OK : CALIPER_NET_ERR_FORBIDDEN;
+    const std::string program_answer = allowed ? CALIPER_NET_ERR_BAD_REQUEST : CALIPER_NET_ERR_FORBIDDEN;
     CHECK(set_x(viewer, 1, 2.0) == answer);
-    CHECK(x.value() == doctest::Approx(options.control ? 2.0 : 1.0));
+    CHECK(x.value() == doctest::Approx(allowed ? 2.0 : 1.0));
     CHECK(set_program(viewer, 2) == program_answer);
 }
 
@@ -804,6 +806,31 @@ TEST_CASE("run controls: a new control setting counts for the connections that a
     serve.control = !first;
     session.serve(serve);
     check(3, !first);
+}
+
+TEST_CASE("run controls: a call without the control option keeps the setting of the session") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ServeOptions serve;
+    caliper::ConnectOptions upstream;
+    SUBCASE("serve() refuses control, then connect()") {
+        serve.control = false;
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    SUBCASE("connect() refuses control, then serve()") {
+        upstream.control = false;
+        session.connect(hub.url, upstream);
+        session.serve(serve);
+    }
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    CHECK(set_x(through_hub, 1, 2.0) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(set_program(through_hub, 2) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(set_x(controller, 1, 3.0) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(x.value() == doctest::Approx(1.0));
 }
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
