@@ -323,6 +323,7 @@ caliper_ui::UiFrameInput make_exemplar_input(const std::string& name) {
         in.states["sr_digit"] = 0;
         // The view of the grid pass exists before its first reply too.
         in.tensors["grid_reply"] = in.tensors.at("eval_reply");
+        for (const char* name : {"natural", "random", "worst"}) in.tensors[name] = {{}, "f32", {0.98}};
     }
     if (name == "occlusion_probe_scores") {
         const auto probabilities = make_probs_tensor(1, 4);
