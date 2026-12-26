@@ -153,7 +153,7 @@ The view imports each snapshot buffer through `caliper_gfx::Backend`. Shared Met
 
 Depth cues (`att_ref`, `fade_w0`, `fade_w1`) scale size by `clamp(att_ref / w, 0.5, 2)` and fade distant unselected colors to half strength. In 3-D, the camera orbits about `+y` with ImGui axes, ticks, and floor grids around the transparent target. Hover and lasso project CPU-visible coordinates with the exact `f32` matrix given to `points@1`.
 
-Scene and view tests run across `caliper_scene_tests`, `caliper_gfx_tests`, `caliper_gfx_views_tests`, `web/test/scenes.spec.ts`, `web/test/draw_parity.spec.ts`, and `sdk/python/tests/test_scene_app.py` ([Testing](testing.md#pixel-exact-graphics-suite)).
+Scene and view tests run across `caliper_scene_tests`, `caliper_live_camera_tests`, `caliper_gfx_tests`, `caliper_gfx_views_tests`, `web/test/scenes.spec.ts`, `web/test/draw_parity.spec.ts`, and `sdk/python/tests/test_scene_app.py` ([Testing](testing.md#pixel-exact-graphics-suite)).
 
 ## Built-In Piece Library and Interpretability Pieces
 
