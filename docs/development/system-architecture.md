@@ -156,7 +156,7 @@ Caliper C++ and Caliper SDK use the same device values from `registry/devices.to
 
 Caliper Py resolves a tensor in `caliper/_device.py`. The module reads the DLPack type and index, then asks the native adapter for the capabilities at that index. It also resolves the PyTorch names of requests that precede an allocation. The [device name check](testing.md#package-and-boundary-tests) keeps device names out of the other sources of Caliper Py and Caliper C++.
 
-[Module Map](module-map.md) lists the eight source folders and their targets. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/js/`, `sdk/cpp/` and `sdk/c/`. Caliper Web and the WebAssembly project use `web/`.
+[Module Map](module-map.md) lists the eight source folders and their targets. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/js/`, `sdk/cpp/` and `sdk/c/`. Caliper Web and the WebAssembly project use `web/`. Each file in `tools/` sits in a purpose folder, with no loose file at its root.
 
 Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#copy-counters-and-frame-statistics) through the embed C interface. It needs no renderer header.
 
