@@ -194,15 +194,15 @@ This input starts with Text Regions and Value Controls, because these two rows d
 | Number Format Checks | `ui_number_format` (done) | None. The row ends two copies of the format check. | Any | Move |
 | Image Options and Rasterizer | `ui_image_raster` (done) | None. The row ends two copies of the option parser. | Piece | Move |
 | `params` Library | `ui_params_library` (done) | None | Piece | Move |
-| Budget Guards | `ui_frame_guard` | Limit flags, frame counters and peaks | Piece | Owner First |
-| Luau Value Conversion | `ui_luau_value` | None. It writes a guard counter today. | Piece | Owner First |
-| `state` Library | `ui_state_library` | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
-| `sources` Library | `ui_sources_library` | None. It writes guard counters today. | Piece | Owner First |
-| Pick Writes | `ui_pick_writes` | Working picks, hover runs and pending writes | Piece | Owner First |
-| `picks` Library | `ui_picks_library` | None. It writes a guard counter today. | Piece | Owner First |
-| `cmd` Library | `ui_cmd_library` | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
+| Budget Guards | `ui_frame_guard` (done) | Limit flags, frame counters and peaks | Piece | Owner First |
+| Luau Value Conversion | `ui_luau_value` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `state` Library | `ui_state_library` (done) | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
+| `sources` Library | `ui_sources_library` (done) | None. It writes guard counters today. | Piece | Owner First |
+| Pick Writes | `ui_pick_writes` (done) | Working picks, hover runs and pending writes | Piece | Owner First |
+| `picks` Library | `ui_picks_library` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `cmd` Library | `ui_cmd_library` (done) | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
 | `cursor` Library | `ui_cursor_library` (done) | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| UI VM | `ui_vm` | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
+| UI VM | `ui_vm` (done) | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
 
 The script `tools/generate_piece_reference.py` reads the colormap names from `ui_colormap.cpp`.
 
