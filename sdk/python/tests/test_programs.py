@@ -686,7 +686,9 @@ def test_the_runtime_loads_only_at_the_first_program():
 
 
 # Two installs wait for the program thread. The first compile begins in the close of the stream, or in
-# the wait after an interrupt of that close if a stop signal belongs there.
+# the wait after an interrupt of that close if a stop signal belongs there. The network thread sends the
+# signal of the close. It can come before the main thread waits for the end of the server, or during that
+# wait. The last argument forces one of these two orders.
 EXIT_DURING_A_COMPILE = r"""
 import atexit, contextlib, io, os, signal, sys, threading
 from types import SimpleNamespace
@@ -699,13 +701,14 @@ def threads():
 import torch, caliper
 from caliper import _programs, _wire
 
-device, stop_script, stop_close, stop_wait = sys.argv[1:]
+device, stop_script, stop_close, stop_wait, order = sys.argv[1:]
 torch.zeros(1, device=device)
 with contextlib.redirect_stdout(io.StringIO()):     # the link has a token
     server = caliper.serve()
 port = server.producer.controls.programs
 producer = _programs._producer_module()
-inside, closing, started, complete = threading.Event(), threading.Event(), [], []
+inside, closing, ready, signalled = (threading.Event() for _ in range(4))
+started, complete = [], []
 
 def prepare(wgsl, entry, native=producer.prepare):
     started.append(1)
@@ -719,16 +722,26 @@ def stop(name):
         os.kill(os.getpid(), getattr(signal, name))
 
 def close(first=port.close):
+    if order:
+        ready.wait()
+    signalled.set()
     stop(stop_close)
     if not stop_wait:
         closing.set()
     first()
 
-def ended(waits=[], wait=server._ended.wait):
-    waits.append(1)
-    if len(waits) == 2 and stop_wait:
+def wake(first=server._wake_end, hold=threading.Event().wait):
+    first()
+    if order == "signal first" and not ready.is_set():
+        ready.set()
+        hold()                                      # the signal of the close ends it
+
+def ended(wait=server._ended.wait):
+    if stop_wait and signalled.is_set() and not closing.is_set():
         closing.set()
         stop(stop_wait)
+    if order == "wait first":
+        ready.set()
     wait()
 
 class Last:
@@ -739,7 +752,7 @@ class Last:
         if len(complete) < len(started) and sys.platform == "linux":
             lock.acquire(); lock.acquire()
 
-producer.prepare, port.close, server._ended.wait = prepare, close, ended
+producer.prepare, port.close, server._wake_end, server._ended.wait = prepare, close, wake, ended
 caliper.last = Last()
 work = "\n".join(f"  x = sin(x * {i}.5) + cos(x);" for i in range(40))
 wgsl = ("@group(0) @binding(0) var<storage, read_write> out: array<f32>;\n"
@@ -757,15 +770,19 @@ stop(stop_script)
 
 @pytest.mark.gpu
 @needs_device
-@pytest.mark.parametrize("stops, status", [
-    (("", "", ""), 0),
-    (("SIGTERM", "SIGTERM", ""), 128 + signal.SIGTERM),
-    (("SIGTERM", "SIGINT", ""), 128 + signal.SIGTERM),
-    (("", "SIGINT", "SIGINT"), 0),                          # Python: the script itself had ended
-    (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
-], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
-def test_the_end_of_a_script_waits_for_the_compile_in_progress(tmp_path, stops, status):
-    out = subprocess.run([sys.executable, "-c", EXIT_DURING_A_COMPILE, DEVICE, *stops], text=True,
+@pytest.mark.parametrize("stops, order, status", [
+    (("", "", ""), "", 0),
+    (("SIGTERM", "SIGTERM", ""), "", 128 + signal.SIGTERM),
+    (("SIGTERM", "SIGINT", ""), "", 128 + signal.SIGTERM),
+    (("", "SIGINT", "SIGINT"), "wait first", 0),            # Python: the script itself had ended
+    (("", "SIGINT", "SIGINT"), "signal first", 0),
+    (("SIGINT", "SIGINT", "SIGINT"), "wait first", -signal.SIGINT),
+    (("SIGINT", "SIGINT", "SIGINT"), "signal first", -signal.SIGINT),
+], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT",
+        "SIGINT twice after the end, wait first", "SIGINT twice after the end, signal first",
+        "SIGINT three times, wait first", "SIGINT three times, signal first"])
+def test_the_end_of_a_script_waits_for_the_compile_in_progress(tmp_path, stops, order, status):
+    out = subprocess.run([sys.executable, "-c", EXIT_DURING_A_COMPILE, DEVICE, *stops, order], text=True,
                          capture_output=True, env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path)))
     assert "terminate called" not in out.stderr
     assert out.stdout == "threads left: 0\n1 of 1 compiles complete\n", out.stderr
