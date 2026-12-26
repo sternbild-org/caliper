@@ -3422,7 +3422,7 @@ copies = [
 
 [limit.piece_ui_plot_points_max]
 summary = "Maximum rows that one plot call copies from a bound source into native vectors, and maximum length of a state.set array, in a UI piece."
-source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_vm_graphics.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_vm.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_vm_graphics.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_state_library.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 1048576

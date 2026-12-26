@@ -7,6 +7,7 @@
 #include "runtime/interface_engine/ui_number_format.h"
 #include "runtime/interface_engine/ui_pick_writes.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
+#include "runtime/interface_engine/ui_state_library.h"
 #include "runtime/interface_engine/ui_vm.h"
 
 #include "lua.h"
@@ -30,24 +31,6 @@ struct MemoryBudget {
     std::size_t max_bytes = limits::kMemoryBytesMax;
     std::size_t last_collected_live_bytes = 0;
     bool exceeded = false;
-};
-
-// The piece thread keeps the values and reads of a draw across all its slices.
-class UiStateLibrary {
-public:
-    static void register_library(lua_State* state);
-    void clear();
-    void begin_frame(const nlohmann::json& input);
-    void finish_frame(UiFrameResult& out);
-    const std::vector<UiStateWrite>& writes() const { return state_writes; }
-
-private:
-    static int l_state_get(lua_State* state);
-    static int l_state_set(lua_State* state);
-
-    nlohmann::json working_states = nlohmann::json::object();
-    std::vector<UiStateWrite> state_writes;
-    std::set<std::string> state_reads;
 };
 
 struct UiVm::Impl {
