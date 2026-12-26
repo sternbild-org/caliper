@@ -74,6 +74,13 @@ endif()
 add_subdirectory(src/compute/producer)
 
 if(BUILD_TESTS)
+    if(APPLE)
+        caliper_module_tests(gfx_metal KEEP_MAC SOURCES src/compute/gfx/tests/test_metal_uploads.mm LIBS caliper_gfx)
+        target_include_directories(caliper_gfx_metal_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+        set_source_files_properties(src/compute/gfx/tests/test_metal_uploads.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        set_tests_properties(caliper_gfx_metal_tests PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
+        set_property(TEST caliper_gfx_metal_tests APPEND PROPERTY LABELS gfx)
+    endif()
     if(TARGET caliper_live_posix)
         add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp)
         target_link_libraries(caliper_live_posix_tests PRIVATE
