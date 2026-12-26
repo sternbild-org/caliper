@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdint>
 #include <sstream>
+#include <utility>
 
 namespace caliper_host {
 
@@ -79,6 +80,13 @@ ManifestResult parse_blueprint_kind(const toml::table& root, const toml::table& 
         return fail("instrument.blueprint is not a plain file name in the instrument's folder: " +
                     (file ? *file : std::string("(not a string)")));
     r.manifest.blueprint = *file;
+
+    // An incomplete guide cannot explain the instrument, but the blueprint can still open.
+    const auto guide = root["guide"];
+    auto question = guide["question"].value_or(std::string{});
+    auto instruction = guide["instruction"].value_or(std::string{});
+    if (!question.empty() && !instruction.empty())
+        r.manifest.guide = InstrumentManifest::Guide{r.manifest.name, std::move(question), std::move(instruction)};
 
     if (auto compat_node = root["compat"]) {
         const toml::table* compat = compat_node.as_table();

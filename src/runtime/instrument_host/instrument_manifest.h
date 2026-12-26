@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,14 @@ struct InstrumentManifest {
     uint32_t    data_schema = 0;  // [data].schema; 0 = the key is absent
     InstrumentKind kind = InstrumentKind::Library;  // [instrument].kind; Library when absent
     std::string blueprint;      // [instrument].blueprint: blueprint file of a kind = "blueprint" instrument, a plain file name
+
+    // The parsed guide owns its text because the TOML document only lives during the parse.
+    struct Guide {
+        std::string title;
+        std::string question;
+        std::string instruction;
+    };
+    std::optional<Guide> guide;
 };
 
 struct ManifestResult {

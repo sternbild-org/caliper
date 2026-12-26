@@ -78,6 +78,7 @@ The keys have the same meaning as for a library instrument, with these differenc
 | `[instrument]` | `summary`, `tag` | No | As for a library instrument. |
 | `[instrument]` | `kind` | Yes | `"blueprint"`. |
 | `[instrument]` | `blueprint` | Yes | The blueprint's file name, in the same folder as the manifest. It is a plain file name: not empty, not `.` or `..`, at most 255 bytes, with no `/`, `\`, `:` or control character. |
+| `[guide]` | `question`, `instruction` | No | Two nonempty strings that form the [instrument guide](#instrument-guides). |
 | `[compat]` | `min_host` | No | As for a library instrument: a host older than it refuses the instrument. The `[compat]` table itself is optional. |
 | `[compat]` | `abi_epoch`, `torch` | Refused | An instrument with `kind = "blueprint"` has no library, so there is no binary to check. Either key is a manifest error. |
 | `[build]` | any | Refused | The build of a library writes this table. Its presence is a manifest error. |
@@ -87,6 +88,20 @@ The keys have the same meaning as for a library instrument, with these differenc
 Caliper App refuses keys that only a library can honor and does not ignore them. Thus a library manifest with `kind = "blueprint"` added by mistake is never taken for a blueprint-based instrument. A manifest without `kind`, or with `kind = "library"`, is an instrument with a library, and a `blueprint` key in it is an unknown key.
 
 A blueprint names the version of the blueprint format that it needs with the key `caliper_blueprint`, written before its first table, as `caliper_blueprint = 4`. The app reads that line when it lists the instrument. It refuses a version that it cannot read (see [Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
+
+### Instrument Guides
+
+The optional `[guide]` table states the question that the instrument answers and tells the reader how to use it.
+The guide title comes from `[instrument].name`. The blueprint title can differ from this name.
+
+```toml
+[guide]
+question = "Which channel changed?"
+instruction = "Select a channel to compare its signal with the previous step."
+```
+
+Caliper App reads a guide only when both values are nonempty strings.
+If either value is absent, empty, or of a different type, the app reads the instrument without a guide.
 
 ### Workspace Instrument IDs
 
