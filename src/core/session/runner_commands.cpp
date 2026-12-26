@@ -347,7 +347,14 @@ CommandOutput start(const CommandContext& context, ModelRunner& runner, const st
             return CommandOutput::fail(Error(caliper_codes::kHistoryConflict,
                                              "The reviewed Python interpreter is unavailable. Review the run again."));
         req.reviewed_identity = *context.approved_digest;
+        req.shipped = context.approved_review->value("shipped", false);
     }
+    // The windows of the person share one run of the demo, as start_demo_run() says for the press in the app window.
+    if (req.shipped)
+        for (const RunEntry& run : runner.list())
+            if (run.managed && run.script == req.script && run.args == req.args && run.state != "finished" &&
+                run.state != "exited" && run.state != "failed")
+                return CommandOutput::ok(json{{"run", run_entry_json(run)}});
     RunEntry entry;
     if (Error e = runner.start(req, &entry)) return CommandOutput::fail(std::move(e));
     return CommandOutput::ok(json{{"run", run_entry_json(entry)}});
@@ -643,6 +650,17 @@ std::string run_card_text(const CommandInvocation& inv, const std::string& scrip
                secs + (secs == "1" ? " second." : " seconds.");
     }
     return {};
+}
+
+PageStop run_to_stop(const std::vector<RunEntry>& runs) {
+    PageStop stop;
+    for (const RunEntry& run : runs) {
+        if (run.attached && !run.managed) return {};
+        if (run.state == "finished" || run.state == "exited" || run.state == "failed") continue;
+        stop = {run.id, run.stopping};
+        if (run.attached) break;
+    }
+    return stop;
 }
 
 RunFailure run_failure(const RunEntry& e) {

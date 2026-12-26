@@ -1109,8 +1109,8 @@ std::string ModelRunner::frame(bool attached, const std::string& attached_link, 
     return next;
 }
 
-cb::RunInterpreter ModelRunner::interpreter() {
-    return runner_interpreter(state_->options, nullptr);
+cb::RunInterpreter ModelRunner::interpreter(bool shipped) {
+    return runner_interpreter(state_->options, nullptr, shipped);
 }
 
 std::vector<cb::RunEntry> ModelRunner::list() {
