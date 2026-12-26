@@ -33,14 +33,14 @@ The table gives the entries in the order of the work, with the state of each ent
 | 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
 | 4 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
 | 5 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
-| 6 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 2 weeks |
+| 6 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
 | 7 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
 | 8 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
 | 9 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
 | 10 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
 | 11 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 22 to 23 weeks from the start (estimate).
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate).
 
 ### One Reference
 
@@ -184,23 +184,26 @@ This entry is the first one that Caliper App on Linux must pass. Today the Linux
 
 ### Control from Any Window
 
-One session owns the state. Each window is a remote of that session, and this holds for the app window and for each browser page. A window draws the frame that the session publishes, and it sends commands. A window keeps only its size, its scroll position, its panel arrangement, its connection and its input in progress. A person who needs a separate state starts a second session, and many independent sessions give the scale.
+One session owns the state. Each window is a remote of that session, and this holds for the app window and for each browser page. A window draws what the session publishes, and it sends commands. Each question to the model is one for the session. A person who needs a separate question starts a second session, and many independent sessions give the scale.
 
-Two rules are the test of this entry. What a person sees is in the frame, and what a person does is a command. The evaluation takes its pace from the session and never from a display. Thus the session evaluates and publishes while no window is visible.
+Each window has a Follow switch. With Follow on, the window shows the view of the session, which is its instrument, its step and its selections. With Follow off, the window keeps its own instrument, its own step in the history and its own selections. It then reads results that the session has. A window also keeps its size, its scroll position, its panel arrangement, its connection and its input in progress.
 
-Today Caliper App opens its instrument in a browser window, and the C++ runtime of the app, compiled to WebAssembly, draws the page with WebGPU. That window has the tab row and the status bar of the app window, and it shows the instrument of the app window. A press on a tab opens the instrument in both windows, and each window can answer the question about unsaved changes. The browser window sends its picks, its cursor changes and its control states to the session. It starts no evaluation of the model, and it draws the results that the app window computed. These include the results for its own controls and the results from before it opened. A person can draw on the pad of Stroke Evidence in both windows, and both show the same drawing and the same answer. A run start from the browser window waits for a card in the app. This entry adds the rest of the commands, the events, the approval cards and the side chat to the browser window. The browser keeps its session after a reload. Run control means start, stop, pause, resume, step, hold and scrub in both windows. On Linux, Caliper App opens the browser window as it does on the Mac.
+Two rules are the test of this entry. What a window looks at is its own, and it is a read of data that the session has. What a person does to the model is a command of the session, and each window shows its result. The evaluation takes its pace from the session and never from a display. Thus the session evaluates and publishes while no window is visible, and a window that looks at another part adds no evaluation.
 
-- **A Person Can.** A person pauses, steps, changes a parameter and chats from the browser window or the app window, and each window shows the same state.
+Today Caliper App opens its instrument in a browser window, and the C++ runtime of the app, compiled to WebAssembly, draws the page with WebGPU. That window has the tab row and the status bar of the app window, and it shows the instrument of the app window. A press on a tab opens the instrument in both windows, and each window can answer the question about unsaved changes. The browser window sends its picks, its cursor changes and its control states to the session. It starts no evaluation of the model, and it draws the results that the app window computed. These include the results for its own controls and the results from before it opened. A person can draw on the pad of Stroke Evidence in both windows, and both show the same drawing and the same answer. A run start from the browser window waits for a card in the app. This entry adds the rest of the commands, the events, the approval cards and the side chat to the browser window. It also adds the Follow switch, because today each window shows the instrument, the step and the selections of the session. The browser keeps its session after a reload. Run control means start, stop, pause, resume, step, hold and scrub in both windows. On Linux, Caliper App opens the browser window as it does on the Mac.
+
+- **A Person Can.** A person pauses, steps, changes a parameter and chats from the browser window or the app window, and each window shows the result. A person turns Follow off in a window and looks at another instrument, another step or another selection of the same session.
 - **Source.** User walk, step 4.
-- **Done When.** The project owner controls the run from the browser only, and the app follows. The check holds on the Mac and on the DGX Spark.
+- **Done When.** The project owner controls the run from the browser only, and the app follows. With Follow off, the browser window keeps its own instrument and its own step while the app window asks the model. The check holds on the Mac and on the DGX Spark.
 - **Pull Requests.** The first three items let a person ask the model each question of the MNIST demo from the browser page. They come first.
     1. **Page as a Remote.** The page of the person shows the instrument of the session with the bars and the tab row of the app window. A press on a tab or on a control is a command, and each window shows the result. The page shows each stored result of an instrument, also when it opens after the evaluation. A pass of a window that gets no image from its display takes the tick of the session. A test proves that such a pass still runs a command and publishes.
     2. **Pen From the Page.** The drawing of Stroke Evidence is a part of the frame, and a stroke is a command of the person. The page draws, and both windows show the same drawing and the same answer.
     3. **Run Start and Stop From the Page.** Run and Run Again start the run from the page, and the approval card of that start shows in the page. Stop stands where Run is, in both windows.
-    4. **Session After a Reload.** A reload of the page keeps its session, and a page spec reloads the page and then presses a control.
-    5. **Page Bar Buttons and Text Entry.** Each button of the page bar that changes the session is a command from both windows. A name that a person enters in the page, such as the name of a new instrument, is a command with its text.
-    6. **Approval Cards and Side Chat.** Each approval card shows in both windows, and a decision in one window closes it in the other. The side chat works in the browser window.
-    7. **Browser Window on Linux.** Caliper App on Linux opens the browser window, and the check of this entry runs on the DGX Spark.
+    4. **Follow Switch and Own View.** With Follow off, a window keeps its own instrument, its own step in the history and its own selections. Follow on returns it to the view of the session. A blueprint names each state that belongs to the view of a window, and each other state is one for the session. A control that makes the model evaluate, the pen and the run controls are commands of the session in each window. A browser page gets the switch first, and the app window gets it after that. A test turns Follow off in one of two windows. It proves that the other window keeps its view and that the model evaluates as often as with one window.
+    5. **Session After a Reload.** A reload of the page keeps its session, and a page spec reloads the page and then presses a control.
+    6. **Page Bar Buttons and Text Entry.** Each button of the page bar that changes the session is a command from both windows. A name that a person enters in the page, such as the name of a new instrument, is a command with its text.
+    7. **Approval Cards and Side Chat.** Each approval card shows in both windows, and a decision in one window closes it in the other. The side chat works in the browser window.
+    8. **Browser Window on Linux.** Caliper App on Linux opens the browser window, and the check of this entry runs on the DGX Spark.
 
 ### One Name per Concept
 
