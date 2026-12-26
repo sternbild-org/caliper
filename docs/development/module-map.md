@@ -179,6 +179,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_plot_library` registers the plot functions. They read series data and send plot operations to the backend.
 
+`ui_scene_library` registers scene operations and reads the source options for points and lines.
+
 `ui_layout_scope` tracks the layout depth of each piece and closes its open controls at the end of a frame.
 
 `ui_widgets_library` registers the `ui` table. Its callbacks send widgets to the backend and scan requests to the VM.
