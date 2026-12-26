@@ -4,7 +4,7 @@ Caliper Py adds live tensor views, run control, and model interpretability to Py
 
 ## Package Architecture
 
-A view call can take a snapshot for each eligible route. The network route can copy CUDA tensors to the CPU and can group series values before the copy. A local live session writes into POSIX shared memory on macOS Metal, while an in-process window renders on a background thread. A network stream sends snapshots over a loopback WebSocket to Caliper JS, a notebook widget, Caliper App, or a `caliper serve` hub.
+A view call can take a snapshot for each eligible route. The network route reduces a tensor on its device, copies the result to host memory, and can group series values before the copy. A local live session writes into POSIX shared memory on macOS Metal, while an in-process window renders on a background thread. A network stream sends snapshots over a loopback WebSocket to Caliper JS, a notebook widget, Caliper App, or a `caliper serve` hub.
 
 ```mermaid
 flowchart LR

@@ -21,7 +21,7 @@ caliper.show(
 caliper.show(conv1_act, "conv1.act")
 ```
 
-In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `conv1_act` holds the `(32, 26, 26)` feature maps for one test digit. A synchronous offscreen route flushes the update and requests a frame only when one is due. A network route can also wait for a CUDA copy.
+In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `conv1_act` holds the `(32, 26, 26)` feature maps for one test digit. A synchronous offscreen route flushes the update and requests a frame only when one is due.
 
 ## Scalar Series Without GPU Sync
 
@@ -57,7 +57,7 @@ Call `caliper.histogram()` to bin weights, activations, or gradients.
 caliper.histogram(model.fc1.weight, "fc1.weight.hist", bins=64)
 ```
 
-MPS can compute bin counts on the GPU. The network route copies CUDA inputs to the CPU before it computes the counts. Viewers display the distribution bars with min-max bounds and sample counts.
+The producer computes the bin counts on the MPS or CUDA device of the tensor. Viewers display the distribution bars with min-max bounds and sample counts.
 
 ## Views of a Held Run
 
