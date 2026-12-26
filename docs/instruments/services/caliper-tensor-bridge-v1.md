@@ -29,8 +29,7 @@ Caliper App validates every tensor before it becomes a texture. A violation retu
   `[vmin,vmax]` to `[0,1]`.
 - **3-D `(H,W,C≤4)` `u8`** goes to `texture_from_tensor` as direct RGBA.
 
-The tensor must also be **contiguous** (row-major, no gaps). Its device must be CPU or the active backend's device, which
-is Metal on macOS and CUDA on Windows. The instrument-side [torch adapter](../adapters.md) enforces the mirror of these rules
+The tensor must also be **contiguous** (row-major, no gaps). Its device must be CPU, the active backend device, or a device with a registered adapter. The active backend device is Metal on macOS, CUDA on Windows with paired interop, and CPU in other cases. The instrument-side [torch adapter](../adapters.md) enforces the mirror of these rules
 before the tensor reaches the app. It rejects a bad tensor and never copies it silently.
 
 ### Frame Thread Only
@@ -124,4 +123,4 @@ v1_2 adds three entry points to the seven v1_1 members. A host without bit 1 kee
 
 ## Instrument Process
 
-The instrument host owns the Metal device, command queue, textures, and allocations for all three revisions. Call the bridge on the instrument frame thread. The app receives the completed instrument surface.
+The instrument host owns the local renderer, textures, and allocations for all three revisions. On macOS, it owns the Metal device and command queue. On Linux with Vulkan, it owns a Vulkan device and queue. Call the bridge on the instrument frame thread. The app receives the completed instrument surface.

@@ -475,7 +475,7 @@ def map_pixels(image, frame, name, rect, values, columns, rows, side, palette="m
 
 
 def evidence_pixels(image, frame, square, values, digit):
-    # stroke_evidence/5 normalizes the selected column *after* exponentiation.
+    # stroke_evidence/6 normalizes the selected column *after* exponentiation.
     # The flat case is the top of Viridis, even when the probability is low.
     low, high = min(values), max(values)
     span = high - low
@@ -505,7 +505,7 @@ def bar_pixels(image, frame, name, rect, values):
         start, end = 1, h - 14
         background = DENSE_DEEP
     else:
-        # Vertical class_bars in ui_host_modules.cpp. A uniform row reserves
+        # Vertical class_bars in host_modules/class_bars.luau. A uniform row reserves
         # the badge strip only if the chart is tall enough for the badge.
         start = space_2
         inner = h - 2 * space_2

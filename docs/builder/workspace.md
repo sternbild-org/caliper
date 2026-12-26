@@ -44,7 +44,7 @@ If you quit with **Don’t Save**, the instrument file keeps its saved contents.
 
 ## Project Tabs
 
-The tabs in the top bar are the saved instruments of the project, in the order of the workspace. For a demo, the default instrument comes first. The other parts follow in the order of the demo. Saved copies follow the demo parts. The current instrument has a teal label. A tab shows a dot when its instrument has unsaved changes. When the tabs do not fit, the strip scrolls.
+The tabs in the top bar are the saved instruments of the project, in the order of the workspace. For a demo, the default instrument comes first. The other parts follow in the order of the demo. Saved copies follow the demo parts. The tab of the current instrument has a teal overline, a teal-tinted surface, and a parchment label. A tab shows a dot when its instrument has unsaved changes. When the tabs do not fit, the strip scrolls.
 
 A teal dot after the name of a tab marks live data that is newer than the data that the app window showed of the instrument. A diamond there marks lost snapshots, and its tooltip gives their count. The browser page of the person has the dots of the app window, also when it opens during a run.
 

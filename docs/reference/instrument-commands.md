@@ -84,7 +84,7 @@ From the short name, `new` derives the stem (hyphens become underscores: `my_vie
 | File | Contents |
 |---|---|
 | `CMakeLists.txt` | Finds `caliper-sdk` with this host's Caliper SDK version as the minimum, builds the instrument with `caliper_add_instrument()`, and builds and registers the test |
-| `<stem>.caliper.toml` | The manifest: id, display name, version `0.1.0`, `tag = "Instrument"`, host Instrument ABI epoch, `min_host`, and required services `caliper.ui.v1` and `caliper.log.v1` |
+| `<stem>.caliper.toml` | The manifest: id, display name, version `0.1.0`, `tag = "Demo"`, host Instrument ABI epoch, `min_host`, and required services `caliper.ui.v1` and `caliper.log.v1` |
 | `<stem>.cpp` | One window, docked in the center through a dock hint, with a Play and Pause button and a sine plot, and the `CALIPER_INSTRUMENT` descriptor |
 | `tests/test_<stem>.cpp` | A doctest case on the Caliper SDK fixture host that checks the descriptor against the manifest and runs the lifecycle without a window |
 

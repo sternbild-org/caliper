@@ -144,7 +144,7 @@ TEST_CASE("Stroke Evidence requires the versioned group and all its activation b
 TEST_CASE("Stroke Evidence finds the bindings of each version that a saved workspace can pin") {
     // A saved workspace keeps its pins, thus a version stays in this list when the example takes the next one.
     const std::map<std::string, std::vector<std::uint32_t>> versions{
-        {"digit_draw_pad", {6, 7, 8, 9}}, {"stroke_evidence", {3, 4, 5}}, {"conv_layer_maps", {4, 5}},
+        {"digit_draw_pad", {6, 7, 8, 9}}, {"stroke_evidence", {3, 4, 5, 6}}, {"conv_layer_maps", {4, 5}},
         {"pool_and_channel_detail", {4, 5, 6}}, {"dense_layer_response", {4, 5, 6}}};
     const auto example = instrument(true);
     REQUIRE(example.programs.size() == versions.size());
