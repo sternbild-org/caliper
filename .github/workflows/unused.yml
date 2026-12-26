@@ -56,7 +56,9 @@ jobs:
   # target members after CMake resolves paths, variables and conditions.
   sources:
     needs: scope
-    if: needs.scope.outputs.native == 'true'
+    # On a review and in a merge group, queue skips. GitHub applies a skip to the whole chain, thus this job and
+    # membership state their own conditions.
+    if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
     strategy:
       matrix:
         os: [macos-15, ubuntu-24.04-arm, windows-latest]
@@ -143,6 +145,7 @@ jobs:
   # GitHub skips this job when it skips the sources job.
   membership:
     needs: sources
+    if: ${{ !cancelled() && needs.sources.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

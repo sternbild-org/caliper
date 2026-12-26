@@ -122,7 +122,10 @@ jobs:
   # A run from another ref builds and tests but publishes nothing.
   publish:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    # A manual run skips scope. GitHub applies a skip to the whole chain, thus the condition reads the result of build.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest  # Only gh and Python with tomllib are needed for publication.
     permissions:
       contents: write

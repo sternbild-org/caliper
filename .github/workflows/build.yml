@@ -1077,7 +1077,7 @@ jobs:
   reach:
     # A shared run ties all three CTest inventories to the same revision.
     needs: [macos, windows, linux]
-    if: ${{ needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

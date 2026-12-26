@@ -231,8 +231,8 @@ jobs:
   # native core from source. The merge group tests the wheel before a landing.
   wheel:
     needs: views
-    # GitHub skips wheel when views skips. Keep manual and fallback push builds off pull requests.
-    if: github.event_name != 'pull_request'
+    # Keep the wheel build off pull requests. The queue, a fallback push and a manual run build it after the views.
+    if: ${{ !cancelled() && needs.views.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
