@@ -232,9 +232,9 @@ bool single_evaluation(const std::string& name) {
 class NetSourceImpl final : public NetSource {
 public:
     NetSourceImpl(StreamUrl url, NetDevice device, std::shared_ptr<Retention> retention,
-                  std::function<bool()> producer_runs)
+                  std::function<bool()> producer_runs, StreamStart start)
         : url_(std::move(url)), retention_(std::move(retention)), producer_runs_(std::move(producer_runs)),
-          device_(device) {
+          start_(start), device_(device) {
         label_ = url_.display;
         client_ = std::make_unique<Client>();
         thread_ = std::thread([this] { run(); });
@@ -247,7 +247,11 @@ public:
     }
 
     ~NetSourceImpl() override {
-        stop_ = true;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            stop_ = true;
+        }
+        cv_.notify_all();
         client_->wake();
         if (thread_.joinable()) thread_.join();
     }
@@ -732,6 +736,13 @@ public:
         return Ready::Pending;
     }
 
+    void accept_stream(std::shared_ptr<Retention> retention) override {
+        std::lock_guard<std::mutex> g(mu_);
+        retention_ = std::move(retention);
+        accepted_ = true;
+        cv_.notify_all();
+    }
+
     bool pending() const override {
         std::lock_guard<std::mutex> g(mu_);
         return !ever_attached_ && !failed_;
@@ -1031,7 +1042,9 @@ private:
         session_id_.clear();
         sessions_.clear();
         sessions_json_ = Json::array();
-        if (!client_->connect(url_.ws_url, &err)) return fail_final("cannot connect to " + url_.display + ": " + err);
+        const bool connected = start_ == StreamStart::Immediate ? client_->connect(url_.ws_url, &err)
+                                                               : client_->connect(url_.ws_url, &err, {}, {}, -1);
+        if (!connected) return fail_final("cannot connect to " + url_.display + ": " + err);
         bool open = false;
         const char* local_failure = nullptr;
         auto close_on_timeout = [&](uint16_t code, const char* reason) {
@@ -1054,7 +1067,9 @@ private:
                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS, CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                           CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
                                           CALIPER_NET_CAP_FINISHED_RUNS};
-                        if (retention_) {
+                        if (start_ == StreamStart::WindowWithHistory) {
+                            h.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
+                        } else if (retention_) {
                             std::lock_guard<std::mutex> lock(retention_->mutex);
                             if (retention_->evaluation && retention_->evaluation_control)
                                 h.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
@@ -1093,7 +1108,9 @@ private:
                 }
             }
             drain_outbox();
-            if (client_->state() != Client::State::Open) continue;
+            // The window owns the first attempt. Normal heartbeat and reconnect rules
+            // apply once the window accepts the stream.
+            if (start_ != StreamStart::Immediate || client_->state() != Client::State::Open) continue;
             const uint64_t now = monotonic_ms();
             if (!welcomed_) {
                 const auto sent = hello_sent->sent_ms();
@@ -1834,6 +1851,15 @@ private:
         item_axes_.clear();
     }
 
+    // The receiver can pause here without a socket or history lock. Cancel wakes
+    // the same wait as acceptance. The analysis does not follow unique_lock.
+    bool await_window() CALIPER_NO_THREAD_SAFETY_ANALYSIS {
+        std::unique_lock<std::mutex> g(mu_);
+        cv_.wait(g, [&]() CALIPER_REQUIRES(mu_) { return accepted_ || stop_; });
+        start_ = StreamStart::Immediate;
+        return !stop_;
+    }
+
     void on_views(const wire::Views& v) {
         // The step is the first value of a stamp only when the first timeline
         // is the sequence `step`; the codec refuses other VIEWS, and this
@@ -1862,10 +1888,12 @@ private:
             if (view.kind == CALIPER_NET_KIND_SERIES) series_ids.emplace(view.name, view.id);
         auto probe_ids = probe_history_offer_ids(series_ids, probe_rows);
         // Retention needs the series identities before the frame or subscription can use them.
-        if (retention_) {
+        const auto select_history = [&] {
+            if (!retention_) return;
             std::lock_guard<std::mutex> lock(retention_->mutex);
             if (retention_->session) retention_->session(session_id_, probe_rows, series_ids);
-        }
+        };
+        if (start_ == StreamStart::Immediate) select_history();
         note_session_caps();
         session_seen_on_connection_ = true;
         bool live = true, lost = false;
@@ -1946,6 +1974,10 @@ private:
             lost_ = lost;
             problem_.clear();
             cv_.notify_all();
+        }
+        if (start_ != StreamStart::Immediate) {
+            if (!await_window()) return;
+            select_history();
         }
         publish_connection();
         for (const auto& view : next) {
@@ -2241,6 +2273,7 @@ private:
     const StreamUrl url_;
     std::shared_ptr<Retention> retention_;
     const std::function<bool()> producer_runs_;   // set before the network thread starts
+    StreamStart start_;   // network thread only
     NetDevice device_{};
     std::unique_ptr<Client> client_;   // the network thread's; wake() from any thread
     std::thread thread_;
@@ -2250,6 +2283,7 @@ private:
 
     mutable std::mutex mu_;
     std::condition_variable cv_;
+    bool accepted_ CALIPER_GUARDED_BY(mu_) = false;
     // Guarded by mu_.
     std::vector<std::shared_ptr<NetView>> views_ CALIPER_GUARDED_BY(mu_);
     uint64_t views_gen_ CALIPER_GUARDED_BY(mu_) = 0;
@@ -2321,7 +2355,8 @@ private:
 }  // namespace
 
 std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
-                                            std::shared_ptr<Retention> retention, std::function<bool()> producer_runs) {
+                                            std::shared_ptr<Retention> retention, std::function<bool()> producer_runs,
+                                            StreamStart start) {
     StreamUrl u;
     if (!parse_stream_url(url, &u, err)) return nullptr;
     if (!device) {
@@ -2335,7 +2370,7 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = native.adapter ? "invalid renderer device" : reason;
         return nullptr;
     }
-    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention), std::move(producer_runs));
+    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention), std::move(producer_runs), start);
 }
 
 }  // namespace caliper_live

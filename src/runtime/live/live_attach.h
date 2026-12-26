@@ -41,6 +41,7 @@ namespace caliper_host { class HostRenderer; }
 namespace caliper_live {
 
 class RunControls;
+class NetSource;
 
 // The name of the run that a stream link shows: the link without its query, which holds the access token, and the
 // session that answers there. One address can serve one session after another, and a hub serves several at a time, thus
@@ -172,8 +173,8 @@ public:
         std::optional<double> rtt_ms;     // latest network round trip
     };
 
-    Attachment() = default;
-    ~Attachment() { detach(); }
+    Attachment();
+    ~Attachment();
     Attachment(const Attachment&) = delete;
     Attachment& operator=(const Attachment&) = delete;
 
@@ -189,6 +190,17 @@ public:
     // `producer_runs` is for the app that owns the process of the producer (open_net_source).
     bool attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
                     std::string* err, std::function<bool()> producer_runs = {});
+    // The window starts a replacement without giving up the current core.
+    // Between frames it accepts the new source or keeps the original attachment.
+    using StreamReady = std::function<void(std::unique_ptr<NetSource>, std::string)>;
+    void begin_stream(caliper_host::HostRenderer* renderer, const std::string& url, bool history,
+                      std::function<bool()> producer_runs, StreamReady ready);
+    bool opening_stream() const { return bool(opening_); }
+    void poll_stream();
+    void cancel_stream();
+    bool adopt_stream(caliper_host::HostRenderer* renderer, const std::string& url,
+                      std::unique_ptr<NetSource> source, std::string* err);
+
     bool attached() const { return core_ != nullptr; }
     void set_retention(std::shared_ptr<Retention> retention) { retention_ = std::move(retention); }
 
@@ -218,10 +230,13 @@ public:
 private:
     void refresh_status(bool reset_window);
     // The common part of attach and attach_url: a hosted core, then `go` on it.
-    bool attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),
+    bool attach_with(caliper_host::HostRenderer* renderer, const std::function<int(CaliperCore*, const char*)>& go,
                      const std::string& what, const char* prefix, std::string* err,
                      std::function<bool()> producer_runs = {});
 
+    std::unique_ptr<NetSource> opening_;
+    std::function<bool()> producer_runs_;
+    StreamReady stream_ready_;
     std::shared_ptr<Retention> retention_;
     CaliperCore*       core_ = nullptr;
     void*              activity_ = nullptr;   // live_activity.h, while attached
