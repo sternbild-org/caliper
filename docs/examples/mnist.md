@@ -1,6 +1,6 @@
 # MNIST
 
-MNIST is the built-in PyTorch demo in Caliper App (`examples/mnist/`). It trains the published MNIST network from PyTorch and inspects live representations across desktop, browser, notebook, and agent workflows. For the C++ instrument that trains the same network with LibTorch (`examples/mnist/mnist.cpp`), see [MNIST Example](../instruments/mnist-example.md).
+MNIST is the built-in PyTorch demo in Caliper App (`examples/mnist/`). It trains the published MNIST network from PyTorch and inspects live representations across desktop, browser, notebook, and agent workflows. For the C++ instrument that trains a different MNIST network with LibTorch (`examples/mnist/mnist.cpp`), see [MNIST Example](../instruments/mnist-example.md).
 
 ## Question and Model
 
