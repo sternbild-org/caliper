@@ -227,6 +227,16 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
     ../src/runtime/interface_engine/tests/test_ui_backend.cpp
     ../src/runtime/interface_engine/tests/test_ui_raw_source.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_table.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm_args.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_path.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plot_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_scene_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_layout_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_widgets_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_pick_value.cpp
     ../src/runtime/interface_engine/tests/test_ui_number_format.cpp
     ../src/runtime/interface_engine/tests/test_ui_image_raster.cpp

@@ -2,10 +2,13 @@
 
 #include "protocol/base/load_log.h"
 #include "runtime/interface_engine/ui_anim.h"
+#include "runtime/interface_engine/ui_canvas_path.h"
 #include "runtime/interface_engine/ui_cmd_library.h"
 #include "runtime/interface_engine/ui_cursor_library.h"
+#include "runtime/interface_engine/ui_draw_scope.h"
 #include "runtime/interface_engine/ui_frame_guard.h"
 #include "runtime/interface_engine/ui_image_raster.h"
+#include "runtime/interface_engine/ui_layout_scope.h"
 #include "runtime/interface_engine/ui_number_format.h"
 #include "runtime/interface_engine/ui_pick_writes.h"
 #include "runtime/interface_engine/ui_audio_vm.h"
@@ -66,76 +69,13 @@ struct UiVm::Impl {
 
     // Active frame execution state.
     std::chrono::steady_clock::time_point frame_start{};
-    bool plot_open = false;
-    bool scene_open = false;
-    bool canvas_reserved = false;
-    bool canvas_explicit_scope = false;
-    std::string active_canvas_id;
-    std::string active_plot_hit_key;
-    std::string active_scene_hit_key;
-    std::string active_canvas_cached_hit;
-    float active_canvas_cached_hit_x = 0.0f;
-    float active_canvas_cached_hit_y = 0.0f;
-    bool active_canvas_cached_hit_has_pos = false;
-    UiCoordSpace active_coord_space = UiCoordSpace::Pixels;
-    std::size_t canvas_transform_depth = 0;
+    UiDrawScope draw;
+    UiCanvasPath path;
 
-    bool path_has_bounds = false;
-    float path_min_x = 0.0f;
-    float path_max_x = 0.0f;
-    float path_min_y = 0.0f;
-    float path_max_y = 0.0f;
-
-    struct RecordedPathCmd {
-        enum class Kind {
-            MoveTo,
-            LineTo,
-            QuadTo,
-            CubicTo,
-            Arc,
-            ClosePath,
-        };
-        Kind kind = Kind::MoveTo;
-        UiCoordSpace space = UiCoordSpace::Pixels;
-        double x0 = 0.0;
-        double y0 = 0.0;
-        double z0 = 0.0;
-        double x1 = 0.0;
-        double y1 = 0.0;
-        double z1 = 0.0;
-        double x2 = 0.0;
-        double y2 = 0.0;
-        double z2 = 0.0;
-        bool has_z0 = false;
-        bool has_z1 = false;
-        bool has_z2 = false;
-        bool ccw = false;
-    };
-    std::vector<RecordedPathCmd> recorded_path;
-    bool recorded_path_has_open_subpath = false;
-    bool path_has_geometry = false;
-    std::optional<UiCoordSpace> path_materialized_space;
-    double path_materialized_z = 0.0;
-    std::optional<UiCoordSpace> path_explicit_space;
-    double path_explicit_z = 0.0;
-
-    struct CachedCanvasHit {
-        std::string id;
-        float local_x = 0.0f;
-        float local_y = 0.0f;
-        bool has_pos = false;
-    };
-
-    std::unordered_map<std::string, CachedCanvasHit> last_canvas_hits;
-    std::unordered_map<std::string, CachedCanvasHit> staged_canvas_hits;
     UiAnimTable anim;
     UiGestureStore gestures;
     std::uint64_t pen_epoch = 0;
-    int table_depth = 0;
-    int tab_bar_depth = 0;
-    int tab_item_depth = 0;
-    int disabled_depth = 0;
-    int area_depth = 0;
+    UiLayoutScope layout;
 
     const UiFrameInput* active_input = nullptr;
     UiBackend* active_backend = nullptr;
@@ -173,47 +113,9 @@ struct UiVm::Impl {
         return static_cast<Impl*>(lua_callbacks(state)->userdata);
     }
 
-    bool has_active_vector_surface() const {
-        return canvas_reserved || plot_open || scene_open;
-    }
-
-    std::string active_surface_scope_key() const {
-        if (scene_open)
-            return active_scene_hit_key;
-        if (plot_open)
-            return active_plot_hit_key;
-        if (canvas_reserved)
-            return "canvas:" + active_canvas_id;
-        return {};
-    }
-
-    void reset_path_recording() {
-        recorded_path.clear();
-        recorded_path_has_open_subpath = false;
-        path_has_geometry = false;
-        path_materialized_space.reset();
-        path_materialized_z = 0.0;
-        path_explicit_space.reset();
-        path_explicit_z = 0.0;
-        path_has_bounds = false;
-        path_min_x = path_max_x = path_min_y = path_max_y = 0.0f;
-    }
-
-    void expand_path_bounds(float px, float py) {
-        if (!path_has_bounds) {
-            path_min_x = path_max_x = px;
-            path_min_y = path_max_y = py;
-            path_has_bounds = true;
-        } else {
-            if (px < path_min_x) path_min_x = px;
-            if (px > path_max_x) path_max_x = px;
-            if (py < path_min_y) path_min_y = py;
-            if (py > path_max_y) path_max_y = py;
-        }
-    }
-
     void require_frame(lua_State* state, bool reserve_text = true);
     void require_outside_explicit_canvas(lua_State* state);
+    void request_scan(caliper::LoadStage stage);
     void before_ui_or_plot_call(lua_State* state);
     void consume_plot_points(lua_State* state, std::size_t count);
     void consume_image_pixels(lua_State* state, std::size_t count);
@@ -233,11 +135,12 @@ struct UiVm::Impl {
     UiDiagnostic classify_runtime_error(int rc, lua_State* err_state);
 };
 
+void register_mark_surface_px(
+    UiVm::Impl* self,
+    const UiMarkKey& key,
+    std::string_view key_space,
+    float px,
+    float py);
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs);
-// Implemented in ui_vm_widgets.cpp: registers global `ui` table.
-void register_ui_module(lua_State* L);
-
-// ui_vm_graphics.cpp registers the global `plot`, `canvas`, `scene` and `theme` tables.
-void register_plot_canvas_theme_modules(lua_State* L);
 
 }  // namespace caliper_ui

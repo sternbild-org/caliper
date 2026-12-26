@@ -167,6 +167,26 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_raw_source` resolves a source slot, reads tensor values and checks image dimensions.
 
+`ui_source_table` resolves columns and reads cells from a source for plots and scenes.
+
+`ui_vm_args` checks numeric arguments and converts packed colors for the script libraries.
+
+`ui_theme_library` gives a piece the theme tokens and color functions of its frame.
+
+`ui_canvas_path` records path commands and recalculates their bounds when the projection changes.
+
+`ui_draw_scope` tracks the open plot, canvas or scene and retains the hits of the last complete frame.
+
+`ui_plot_library` registers the plot functions. They read series data and send plot operations to the backend.
+
+`ui_scene_library` registers scene operations and reads the source options for points and lines.
+
+`ui_layout_scope` tracks the layout depth of each piece and closes its open controls at the end of a frame.
+
+`ui_widgets_library` registers the `ui` table. Its callbacks send widgets to the backend and scan requests to the VM.
+
+`ui_canvas_library` registers the canvas functions. They draw paths, place marks and process gestures on the active surface.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

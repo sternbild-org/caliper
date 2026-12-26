@@ -71,6 +71,14 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_colormap.cpp
     ${_engine}/ui_backend.cpp
     ${_engine}/ui_raw_source.cpp
+    ${_engine}/ui_source_table.cpp
+    ${_engine}/ui_vm_args.cpp
+    ${_engine}/ui_theme_library.cpp
+    ${_engine}/ui_canvas_path.cpp
+    ${_engine}/ui_draw_scope.cpp
+    ${_engine}/ui_plot_library.cpp
+    ${_engine}/ui_scene_library.cpp
+    ${_engine}/ui_layout_scope.cpp
     ${_engine}/ui_pick_value.cpp
     ${_engine}/ui_number_format.cpp
     ${_engine}/ui_image_raster.cpp
@@ -84,8 +92,8 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_cmd_library.cpp
     ${_engine}/ui_pick_writes.cpp
     ${_engine}/ui_vm.cpp
-    ${_engine}/ui_vm_widgets.cpp
-    ${_engine}/ui_vm_graphics.cpp)
+    ${_engine}/ui_widgets_library.cpp
+    ${_engine}/ui_canvas_library.cpp)
 if(EMSCRIPTEN)
     list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_web.cpp)
 else()
