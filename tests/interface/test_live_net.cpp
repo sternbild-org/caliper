@@ -3538,7 +3538,7 @@ struct HostFrame {
         }
         a.draw(0.0f, 44.0f, 1000.0f, 436.0f, 1.0f);
         renderer->canvas_render();
-        if (driver) driver->finish_draw(a.core(), a.controls());
+        if (driver) driver->finish_draw(a.core(), a.controls(), "live", {});
     }
 };
 }  // namespace
@@ -4386,14 +4386,14 @@ TEST_CASE("live/controls: the two actions of Caliper Py have names for a person"
 TEST_CASE("live/controls: the driver sees a pause only after the run bar draws it") {
     ControlsUi ui;
     caliper_live::UiDriver driver("state paused");
-    driver.finish_draw(nullptr, &ui.controls);
+    driver.finish_draw(nullptr, &ui.controls, "live", {});
     ui.source.controls_now(CALIPER_NET_RUN_PAUSED, 0);
     ui.controls.update(&ui.source, ui.source.clock_ns);
     REQUIRE(ui.controls.state().run_state == CALIPER_NET_RUN_PAUSED);
     driver.feed();
     CHECK_FALSE(driver.done());
     ui.frame();
-    driver.finish_draw(nullptr, &ui.controls);
+    driver.finish_draw(nullptr, &ui.controls, "live", {});
     driver.feed();
     CHECK(driver.done());
     CHECK(driver.error().empty());

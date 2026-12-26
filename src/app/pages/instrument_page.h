@@ -96,6 +96,7 @@ public:
     // the strip is open in this frame.
     void begin_frame(std::vector<JobSystem::JobView> views, double now);
     int running_count() const;
+    const std::vector<JobSystem::JobView>& jobs() const { return views_; }
     bool open() const { return presence_.open(); }
     bool layout_pending() const { return presence_.layout_pending(); }
 

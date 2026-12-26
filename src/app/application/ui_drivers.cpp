@@ -2,10 +2,12 @@
 // owns both drivers and reports script errors on the standard error stream.
 #include "app/application/application.h"
 #include "app/builder/blueprint_ui_driver.h"
+#include "app/builder/open_work.h"
 #include "app/shell/stderr_line.h"
 #include "protocol/env_gen.h"
 #include "runtime/live/live_ui_driver.h"
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <backends/imgui_impl_glfw.h>
 #include <cstdlib>
 #include <memory>
@@ -54,6 +56,31 @@ void CaliperApp::platform_button(int button, bool down, float x, float y) {
     press_at_valid_ = false;
 }
 
+const char* CaliperApp::page_name() const {
+    return page_ == AppPage::Blueprint ? "blueprint" : page_ == AppPage::Landing ? "landing"
+        : page_ == AppPage::Instrument ? "instrument" : "live";
+}
+
+// The open work of the app after a complete draw, for the `press` step of the two script drivers.
+std::vector<caliper_ui::OpenWork> CaliperApp::open_work() const {
+    caliper_host::AppWork app;
+    app.page_change = pending_home_ || pending_live_home_ || pending_blueprint_home_ || pending_detach_ || next_workspace_;
+    app.instrument_open = !pending_blueprint_open_.empty() || demo_open_inflight_ || !pending_demo_launch_id_.empty() ||
+        new_requested_ || new_pending_ || !pending_drops_.empty();
+    app.project_open = !pending_project_.empty();
+    app.recent_projects = recent_updates_pending();
+#if CALIPER_WITH_BUILDER
+    app.stream_open = (pending_stream_ && !pending_stream_->link.empty()) || !pending_mnist_session_.empty();
+    app.run_start = page_run_.has_value();
+    app.settings_request = agent_settings_.busy();
+    app.setup_action = agent_settings_.features_busy() || agent_settings_.demos_busy();
+    app.demo_python = std::any_of(demo_python_.probes.begin(), demo_python_.probes.end(),
+                                  [](const auto& probe) { return probe.second.busy(); });
+#endif
+    return caliper_host::open_work(*session_, jobs_tray_, page_ == AppPage::Blueprint ? blueprint_page_.get() : nullptr,
+                                   &save_prompt_, app);
+}
+
 void CaliperApp::record_blueprint_ui() {
     blueprint_ui_->set_command_line(landing_.command_text());
     blueprint_ui_->set_cards(approvals_->shown_waiting());
@@ -65,6 +92,7 @@ void CaliperApp::record_blueprint_ui() {
 #if CALIPER_WITH_BUILDER
     blueprint_ui_->set_agent_settings(&agent_settings_);
 #endif
+    blueprint_ui_->set_open_work(open_work());
     blueprint_ui_->finish_draw(*blueprint_page_, *session_, jobs_tray_, chat_.get());
 }
 

@@ -770,10 +770,39 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 ## Test Hooks
 
 Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
-The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
+The control handles the press in that draw.
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
 The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**. `press page:stop` stops a live run.
 If the app refuses a scripted MNIST launch or run, the blueprint driver stops with `MNIST launch refused`.
+
+A `press` step waits while the app has open work, and it stops the script when the app is at rest without the control. The rule is `ControlPress::answer()` in `src/runtime/ui/control_press.h`, and both drivers use it. The app is at rest when all of these facts are true after a draw:
+
+- The app has no open work.
+- ImGui holds no input of the script and no popup that it did not draw yet.
+- The draw shows the same page, controls and work as the draw before it.
+
+The rule reads no clock and counts no frames. The error names the step and the control. If the page does not have the control, the error also names the controls of the page. If the page draws the control, the error says what holds it back: it is disabled, outside the visible area or behind another window.
+
+`open_work()` in `src/app/builder/open_work.h` lists the open work. When the open work of a waiting step changes, the log names the step and the work, for example `press page:run: waits for the open of an instrument`.
+
+| Open Work | Owner |
+|---|---|
+| The job, with its label | The Jobs tray, which shows the jobs of the app and of the session |
+| A command job, a queued command | The command jobs and the command queue of the session |
+| The command script | `AppSession`, for the script in `CALIPER_COMMAND_SCRIPT` |
+| A page change | `CaliperApp`, which leaves a page after the frame |
+| The layout of the page | The page and its Jobs tray |
+| The open of the workspace, of a project, of an instrument or of a stream | `AppSession` and `CaliperApp` |
+| The list of recent projects | The worker that writes the list |
+| The start of a run | `CaliperApp`, from the press of Run until the run is attached or ends |
+| A request of the agent settings, a setup action | `AgentSettings` |
+| The check of the Python of a demo | `DemoFeatureProbe` |
+| The page cover | The blueprint runtime. It holds only a control that the page draws |
+| The panel, with its name | The worker of the panel, for a control with the prefix `ui:` |
+
+Add each new kind of work that can change the controls of a page to this list and to `open_work()`. Without it, a step can stop too early.
+A live stream, a training run, an agent and an open approval are not open work, because only something outside the app ends them. If a control comes with such an event, wait for the event before the `press` step.
+App work that never ends keeps the step open. The log then names that work.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
 Use `catalog <id>` to wait for a live source in the session catalog.
