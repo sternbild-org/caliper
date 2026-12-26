@@ -704,8 +704,8 @@ if(APPLE)
     endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_colormap.cpp)
-    set_source_files_properties(interface/gfx/gfx_colormap.cpp PROPERTIES
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_colormap_mac.cpp)
+    set_source_files_properties(interface/gfx/platform/gfx_colormap_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 

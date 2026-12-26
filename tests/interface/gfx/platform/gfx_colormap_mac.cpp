@@ -15,7 +15,6 @@
 #include "protocol/env_gen.h"
 #include "support/gpu_skip.h"
 
-#ifdef CALIPER_HAVE_METAL
 #import <Metal/Metal.h>
 
 #include "support/shaders/colormap_cases.h"
@@ -45,7 +44,7 @@
 #include <vector>
 
 
-// The Metal environment in tests/interface/gfx/gfx_tensor_bridge.cpp supplies the renderer, or nullptr without a device.
+// The Metal fixture supplies the renderer, or nullptr without a device.
 caliper_host::HostRenderer* gfx_metal_renderer();
 
 using namespace caliper_gfx;
@@ -243,4 +242,3 @@ TEST_CASE("gfx/Metal colormap: the texture path's compute form matches map_f32_t
     }
     MESSAGE(compared, " texels compared over ", all.size(), " cases, from a layer buffer and an imported one");
 }
-#endif  // CALIPER_HAVE_METAL
