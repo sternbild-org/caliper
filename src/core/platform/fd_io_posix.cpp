@@ -2,6 +2,7 @@
 
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <ctime>
 #include <fcntl.h>
@@ -32,18 +33,13 @@ void set_nosigpipe(int fd) {
 
 namespace {
 
-// Waits for `events` on `fd`. Returns 1 when ready, 0 on timeout, -1 on error;
-// `revents` receives what poll reported. A signal does not end a wait with no
-// time limit.
-int wait_fd(int fd, short events, int timeout_ms, short* revents) {
-    pollfd p{};
-    p.fd = fd;
-    p.events = events;
+// Waits for `p.events` and sets `p.revents`. Returns 1 when ready, 0 on
+// timeout, -1 on error. A signal does not end a wait with no time limit.
+int wait_fd(pollfd& p, int timeout_ms) {
     int r;
     do r = poll(&p, 1, timeout_ms < 0 ? -1 : timeout_ms);
     while (r < 0 && errno == EINTR && timeout_ms < 0);
     if (r < 0) return errno == EINTR ? 0 : -1;
-    *revents = p.revents;
     return r == 0 ? 0 : 1;
 }
 
@@ -112,11 +108,31 @@ IoStatus write_fd_waiting(int fd, const char* data, std::size_t size, std::size_
 
 }  // namespace
 
+PipeWriter::~PipeWriter() {
+    if (reader_ >= 0) close(reader_);
+}
+
+pollfd PipeWriter::entry() const {
+    return waits_for_reader_ ? pollfd{reader_, POLLIN, 0} : pollfd{fd_, POLLOUT, 0};
+}
+
+IoStatus write_once(int fd, const char* data, std::size_t size, std::size_t* written) {
+    *written = 0;
+    const ssize_t n = write_without_sigpipe(fd, data, size);
+    if (n > 0) {
+        *written = static_cast<std::size_t>(n);
+        return IoStatus::ok;
+    }
+    if (n < 0 && errno == EPIPE) return IoStatus::eof;
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return IoStatus::timeout;
+    return IoStatus::error;
+}
+
 IoStatus read_fd(int fd, char* buffer, std::size_t capacity, std::size_t* got, int timeout_ms) {
     *got = 0;
     if (fd < 0 || capacity == 0) return IoStatus::error;
-    short revents = 0;
-    const int ready = wait_fd(fd, POLLIN, timeout_ms, &revents);
+    pollfd entry{fd, POLLIN, 0};
+    const int ready = wait_fd(entry, timeout_ms);
     if (ready < 0) return IoStatus::error;
     if (ready == 0) return IoStatus::timeout;
     const ssize_t n = read(fd, buffer, capacity);
@@ -134,19 +150,20 @@ IoStatus write_fd(int fd, const char* data, std::size_t size, std::size_t* writt
     if (fd < 0) return IoStatus::error;
     if (size == 0) return IoStatus::ok;
     if (timeout_ms < 0) return write_fd_waiting(fd, data, size, written);
-    short revents = 0;
-    const int ready = wait_fd(fd, POLLOUT, timeout_ms, &revents);
-    if (ready < 0) return IoStatus::error;
-    if (ready == 0) return IoStatus::timeout;
-    if ((revents & (POLLERR | POLLHUP)) != 0 && (revents & POLLOUT) == 0) return IoStatus::eof;
-    const ssize_t n = write_without_sigpipe(fd, data, size);
-    if (n > 0) {
-        *written = static_cast<std::size_t>(n);
-        return IoStatus::ok;
+    using clock = std::chrono::steady_clock;
+    const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms);
+    PipeWriter writer(fd);
+    for (;;) {
+        pollfd entry = writer.entry();
+        const int ready = wait_fd(entry, timeout_ms);
+        if (ready < 0) return IoStatus::error;
+        if (ready == 0) return IoStatus::timeout;
+        if ((entry.revents & (POLLERR | POLLHUP)) != 0 && (entry.revents & entry.events) == 0) return IoStatus::eof;
+        const IoStatus status = writer.write(data, size, written);
+        if (status != IoStatus::timeout || !writer.waits_for_reader()) return status;
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - clock::now()).count();
+        timeout_ms = left > 0 ? static_cast<int>(left) : 0;
     }
-    if (n < 0 && errno == EPIPE) return IoStatus::eof;
-    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return IoStatus::timeout;
-    return IoStatus::error;
 }
 
 IoStatus write_fd_all(int fd, const char* data, std::size_t size, int timeout_ms) {
