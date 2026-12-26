@@ -262,9 +262,9 @@ struct LayoutScopeGuard {
 
     LayoutScopeGuard(UiVm::Impl* impl, EndFn fn)
         : self(impl),
-          saved_plot_open(impl->plot_open),
-          saved_scene_open(impl->scene_open),
-          saved_canvas_explicit_scope(impl->canvas_explicit_scope),
+          saved_plot_open(impl->draw.plot_open()),
+          saved_scene_open(impl->draw.scene_open()),
+          saved_canvas_explicit_scope(impl->draw.explicit_canvas()),
           saved_table_depth(impl->table_depth),
           saved_tab_bar_depth(impl->tab_bar_depth),
           saved_tab_item_depth(impl->tab_item_depth),
@@ -282,9 +282,9 @@ struct LayoutScopeGuard {
         // Only close the enclosing layout scope when inner immediate-mode scopes
         // remain balanced; on an uncaught mid-plot or mid-table fault, UiPanelHost
         // unwinds all open ImGui/ImPlot stacks in LIFO order via UiCheckpoint.
-        if (self->plot_open == saved_plot_open &&
-            self->scene_open == saved_scene_open &&
-            self->canvas_explicit_scope == saved_canvas_explicit_scope &&
+        if (self->draw.plot_open() == saved_plot_open &&
+            self->draw.scene_open() == saved_scene_open &&
+            self->draw.explicit_canvas() == saved_canvas_explicit_scope &&
             self->table_depth == saved_table_depth &&
             self->tab_bar_depth == saved_tab_bar_depth &&
             self->tab_item_depth == saved_tab_item_depth &&
@@ -564,11 +564,11 @@ int l_ui_scroll(lua_State* state) {
 int l_ui_area(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
-    if (self->canvas_reserved && self->canvas_explicit_scope)
+    if (self->draw.canvas_open() && self->draw.explicit_canvas())
         luaL_error(state, "ui.area cannot be called inside canvas.begin");
-    if (self->plot_open)
+    if (self->draw.plot_open())
         luaL_error(state, "ui.area cannot be called inside plot.begin");
-    if (self->scene_open)
+    if (self->draw.scene_open())
         luaL_error(state, "ui.area cannot be called inside scene.begin");
     self->before_ui_or_plot_call(state);
     self->consume_widget(state);
@@ -624,9 +624,9 @@ int l_ui_area(lua_State* state) {
         lua_pushvalue(state, fn_idx);
         lua_call(state, 0, 0);
         self->before_ui_or_plot_call(state);
-        if (self->plot_open)
+        if (self->draw.plot_open())
             luaL_error(state, "call plot.finish() before exiting ui.area");
-        if (self->scene_open)
+        if (self->draw.scene_open())
             luaL_error(state, "call scene.finish() before exiting ui.area");
         if (self->table_depth != entry_table_depth ||
             self->tab_bar_depth != entry_tab_bar_depth ||
@@ -642,7 +642,7 @@ int l_ui_begin_table(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->scene_open)
+    if (self->draw.scene_open())
         luaL_error(state, "ui.begin_table cannot be called inside scene.begin");
     self->consume_widget(state);
     if (self->table_depth >= kMaxTableDepth)

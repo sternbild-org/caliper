@@ -23,6 +23,72 @@
 
 namespace caliper_ui {
 
+std::string UiDrawScope::scope_key() const {
+    return canvas_open() ? "canvas:" + id_ : id_;
+}
+
+std::string UiDrawScope::last_hit(std::string_view id) const {
+    const auto it = last_hits_.find(std::string(id));
+    return it == last_hits_.end() ? std::string{} : it->second.id;
+}
+
+void UiDrawScope::begin(Surface surface, std::string_view id, UiGestureStore& gestures) {
+    surface_ = surface;
+    id_.assign(id.data(), id.size());
+    space_ = UiCoordSpace::Pixels;
+    transform_depth_ = 0;
+    gestures.begin_scope(scope_key());
+    const auto it = last_hits_.find(id_);
+    hit_ = it == last_hits_.end() ? Hit{} : it->second;
+}
+
+void UiDrawScope::stage_hit(UiBackend& backend, UiGestureStore& gestures) {
+    const auto ptr = backend.gesture_pointer();
+    const std::string hit = backend.canvas_hit();
+    if (!id_.empty()) {
+        staged_hits_[id_] = Hit{hit, ptr.local_x, ptr.local_y, ptr.valid};
+        gestures.end_scope(id_);
+    }
+}
+
+std::string UiDrawScope::finish_canvas(UiBackend& backend, UiGestureStore& gestures) {
+    const auto ptr = backend.gesture_pointer();
+    const std::string key = scope_key();
+    std::string hit = backend.canvas_finish();
+    if (!id_.empty())
+        staged_hits_[id_] = Hit{hit, ptr.local_x, ptr.local_y, ptr.valid};
+    gestures.end_scope(key);
+    end();
+    return hit;
+}
+
+void UiDrawScope::end() {
+    surface_ = Surface::None;
+    id_.clear();
+    hit_ = {};
+    space_ = UiCoordSpace::Pixels;
+    transform_depth_ = 0;
+}
+
+void UiDrawScope::reset_frame() {
+    end();
+    staged_hits_.clear();
+}
+
+void UiDrawScope::publish_hits() {
+    last_hits_.clear();
+    for (auto& entry : staged_hits_) {
+        if (!entry.second.id.empty())
+            last_hits_.emplace(entry.first, std::move(entry.second));
+    }
+    staged_hits_.clear();
+}
+
+void UiDrawScope::clear() {
+    reset_frame();
+    last_hits_.clear();
+}
+
 namespace {
 
 bool is_valid_marker_name(std::string_view name) {
@@ -116,11 +182,11 @@ void register_mark_surface_px(
     std::string_view key_space,
     float px,
     float py) {
-    if (!self || !self->has_active_vector_surface())
+    if (!self || !self->draw.active())
         return;
     if (!std::isfinite(px) || !std::isfinite(py))
         return;
-    const std::string scope_key = self->active_surface_scope_key();
+    const std::string scope_key = self->draw.scope_key();
     if (scope_key.empty())
         return;
     UiRegisteredMark mark;
@@ -137,7 +203,7 @@ void register_mark_local_px(
     std::string_view key_space,
     float lx,
     float ly) {
-    if (!key.has_value() || !self || !self->has_active_vector_surface() || !self->active_backend)
+    if (!key.has_value() || !self || !self->draw.active() || !self->active_backend)
         return;
     const auto [spx, spy] = self->active_backend->canvas_to_surface_pixels(lx, ly);
     register_mark_surface_px(self, *key, key_space, spx, spy);
@@ -163,7 +229,7 @@ void register_plot_series_marks(
     const std::vector<double>& ys,
     std::size_t count,
     const UiPlotSpec& style) {
-    if (!self || !self->plot_open || !self->active_backend || count == 0)
+    if (!self || !self->draw.plot_open() || !self->active_backend || count == 0)
         return;
     if (!style.keys.empty()) {
         const std::size_t n = std::min(count, style.keys.size());
@@ -382,9 +448,9 @@ int l_plot_begin(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->plot_open)
+    if (self->draw.plot_open())
         luaL_error(state, "nested plot begin is not allowed");
-    if (self->scene_open)
+    if (self->draw.scene_open())
         luaL_error(state, "plot.begin cannot be called inside scene.begin");
     self->consume_widget(state);
 
@@ -496,24 +562,8 @@ int l_plot_begin(lua_State* state) {
         self->gestures.scope_has_active_capture(plot_hit_key));
 
     const bool opened = self->active_backend->plot_begin(std::string_view(title, len), opts);
-    self->plot_open = opened;
     if (opened) {
-        self->active_coord_space = UiCoordSpace::Pixels;
-        self->canvas_transform_depth = 0;
-        self->active_plot_hit_key = plot_hit_key;
-        self->gestures.begin_scope(self->active_plot_hit_key);
-        const auto it = self->last_canvas_hits.find(self->active_plot_hit_key);
-        if (it != self->last_canvas_hits.end()) {
-            self->active_canvas_cached_hit = it->second.id;
-            self->active_canvas_cached_hit_x = it->second.local_x;
-            self->active_canvas_cached_hit_y = it->second.local_y;
-            self->active_canvas_cached_hit_has_pos = it->second.has_pos;
-        } else {
-            self->active_canvas_cached_hit.clear();
-            self->active_canvas_cached_hit_x = 0.0f;
-            self->active_canvas_cached_hit_y = 0.0f;
-            self->active_canvas_cached_hit_has_pos = false;
-        }
+        self->draw.begin(UiDrawScope::Surface::Plot, plot_hit_key, self->gestures);
         self->path.reset();
     }
     lua_pushboolean(state, opened ? 1 : 0);
@@ -539,7 +589,7 @@ int l_plot_line(lua_State* state) {
         UiPlotSpec style = lua_isnoneornil(state, 3) ? UiPlotSpec{} : parse_plot_style(state, 3);
         self->consume_plot_points(state, count);
         self->reserve_plot_markers(state, style, count, /*scatter=*/false);
-        const bool standalone = !self->plot_open;
+        const bool standalone = !self->draw.plot_open();
         if (standalone) self->consume_widget(state);
         if (!standalone || self->active_backend->plot_begin(std::string_view(label, len), {})) {
             self->active_backend->plot_line_ex(std::string_view(label, len), series.x.data(), series.y.data(), count, style);
@@ -599,7 +649,7 @@ int l_plot_line(lua_State* state) {
             self->active_backend->plot_line(label_sv, xs.data(), ys.data(), ys.size());
     };
 
-    if (!self->plot_open) {
+    if (!self->draw.plot_open()) {
         self->consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
@@ -623,7 +673,7 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
     const std::string_view label_sv(label, len);
 
     if (three_d) {
-        if (self->plot_open || self->scene_open) luaL_error(state, "plot.scatter3d cannot nest inside a plot or scene");
+        if (self->draw.plot_open() || self->draw.scene_open()) luaL_error(state, "plot.scatter3d cannot nest inside a plot or scene");
         luaL_checktype(state, 2, LUA_TSTRING);
     }
     // Keep PlotSpec calls on the linked-pick path. Stock panels supply native marker options.
@@ -712,7 +762,7 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
             self->active_backend->plot_scatter3d_source(label_sv, req, opts);
             return 0;
         }
-        if (!self->plot_open) {
+        if (!self->draw.plot_open()) {
             self->consume_widget(state);
             UiPlotOptions default_opts;
             if (self->active_backend->plot_begin(label_sv, default_opts)) {
@@ -826,7 +876,7 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
         luaL_error(state, "plot.scatter 'keys' length must match point count");
     self->reserve_plot_markers(state, style, count, /*scatter=*/true);
 
-    if (!self->plot_open) {
+    if (!self->draw.plot_open()) {
         self->consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
@@ -975,7 +1025,7 @@ int l_plot_bars(lua_State* state) {
         luaL_error(state, "plot.bars 'keys' length must match bar count");
 
     const std::string_view label_sv(label, len);
-    if (!self->plot_open) {
+    if (!self->draw.plot_open()) {
         self->consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
@@ -1045,7 +1095,7 @@ int l_plot_shaded(lua_State* state) {
 
     const double* ys2_ptr = has_y2_array ? ys2.data() : nullptr;
     const std::string_view label_sv(label, len);
-    if (!self->plot_open) {
+    if (!self->draw.plot_open()) {
         self->consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
@@ -1098,7 +1148,7 @@ int l_plot_inf_lines_impl(lua_State* state, bool horizontal) {
     }
 
     const std::string_view label_sv(label, len);
-    if (!self->plot_open) {
+    if (!self->draw.plot_open()) {
         self->consume_widget(state);
         UiPlotOptions default_opts;
         if (self->active_backend->plot_begin(label_sv, default_opts)) {
@@ -1432,7 +1482,7 @@ int l_plot_heatmap(lua_State* state) {
 
         const std::string_view label_sv(label, len);
         UiSourceMarkPick mark_pick;
-        if (!self->plot_open) {
+        if (!self->draw.plot_open()) {
             self->consume_widget(state);
             UiPlotOptions default_opts;
             default_opts.x_min = opts.x_min.value_or(0.0);
@@ -1558,7 +1608,7 @@ int l_plot_heatmap(lua_State* state) {
     opts.y_max = y_max;
 
     const std::string_view label_sv(label, len);
-    if (!self->plot_open) {
+    if (!self->draw.plot_open()) {
         self->consume_widget(state);
         UiPlotOptions default_opts;
         default_opts.x_min = x_min;
@@ -1579,7 +1629,7 @@ int l_plot_hovered(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    const bool hovered = self->plot_open ? self->active_backend->plot_hovered() : false;
+    const bool hovered = self->draw.plot_open() ? self->active_backend->plot_hovered() : false;
     lua_pushboolean(state, hovered ? 1 : 0);
     return 1;
 }
@@ -1589,7 +1639,7 @@ int l_plot_mouse_pos(lua_State* state) {
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
     const std::pair<double, double> pos =
-        self->plot_open ? self->active_backend->plot_mouse_pos() : std::pair<double, double>{0.0, 0.0};
+        self->draw.plot_open() ? self->active_backend->plot_mouse_pos() : std::pair<double, double>{0.0, 0.0};
     lua_pushnumber(state, pos.first);
     lua_pushnumber(state, pos.second);
     return 2;
@@ -1600,7 +1650,7 @@ int l_plot_clicked(lua_State* state) {
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
     const int btn = parse_plot_mouse_button(state, 1);
-    const std::tuple<bool, double, double> res = self->plot_open
+    const std::tuple<bool, double, double> res = self->draw.plot_open()
         ? self->active_backend->plot_clicked(btn)
         : std::tuple<bool, double, double>{false, 0.0, 0.0};
     lua_pushboolean(state, std::get<0>(res) ? 1 : 0);
@@ -1614,7 +1664,7 @@ int l_plot_double_clicked(lua_State* state) {
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
     const int btn = parse_plot_mouse_button(state, 1);
-    const std::tuple<bool, double, double> res = self->plot_open
+    const std::tuple<bool, double, double> res = self->draw.plot_open()
         ? self->active_backend->plot_double_clicked(btn)
         : std::tuple<bool, double, double>{false, 0.0, 0.0};
     lua_pushboolean(state, std::get<0>(res) ? 1 : 0);
@@ -1627,7 +1677,7 @@ int l_plot_drag_line_x(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    if (!self->plot_open)
+    if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_line_x must be called inside plot.begin/plot.finish");
     self->consume_widget(state);
 
@@ -1645,7 +1695,7 @@ int l_plot_drag_line_y(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    if (!self->plot_open)
+    if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_line_y must be called inside plot.begin/plot.finish");
     self->consume_widget(state);
 
@@ -1663,7 +1713,7 @@ int l_plot_drag_point(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    if (!self->plot_open)
+    if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_point must be called inside plot.begin/plot.finish");
     self->consume_widget(state);
 
@@ -1683,7 +1733,7 @@ int l_plot_drag_rect(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    if (!self->plot_open)
+    if (!self->draw.plot_open())
         luaL_error(state, "plot.drag_rect must be called inside plot.begin/plot.finish");
     self->consume_widget(state);
 
@@ -1710,7 +1760,7 @@ int l_plot_plot_to_pixels(lua_State* state) {
     self->require_outside_explicit_canvas(state);
     const double x = check_finite_number(state, 1, "plot plot_to_pixels x");
     const double y = check_finite_number(state, 2, "plot plot_to_pixels y");
-    const std::pair<float, float> px = self->plot_open
+    const std::pair<float, float> px = self->draw.plot_open()
         ? self->active_backend->plot_to_pixels(x, y)
         : std::pair<float, float>{0.0f, 0.0f};
     lua_pushnumber(state, static_cast<double>(px.first));
@@ -1724,7 +1774,7 @@ int l_plot_pixels_to_plot(lua_State* state) {
     self->require_outside_explicit_canvas(state);
     const float px = static_cast<float>(check_finite_number(state, 1, "plot pixels_to_plot px"));
     const float py = static_cast<float>(check_finite_number(state, 2, "plot pixels_to_plot py"));
-    const std::pair<double, double> pt = self->plot_open
+    const std::pair<double, double> pt = self->draw.plot_open()
         ? self->active_backend->pixels_to_plot(px, py)
         : std::pair<double, double>{0.0, 0.0};
     lua_pushnumber(state, pt.first);
@@ -1736,7 +1786,7 @@ int l_plot_limits(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    const UiPlotLimits lim = self->plot_open ? self->active_backend->plot_limits() : UiPlotLimits{};
+    const UiPlotLimits lim = self->draw.plot_open() ? self->active_backend->plot_limits() : UiPlotLimits{};
 
     lua_createtable(state, 0, 4);
     lua_pushnumber(state, lim.x_min);
@@ -1754,7 +1804,7 @@ int l_plot_limits(lua_State* state) {
 void require_plot_draw(lua_State* state, UiVm::Impl* self, const char* fn_name) {
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    if (!self->plot_open)
+    if (!self->draw.plot_open())
         luaL_error(state, "plot.%s must be called inside plot.begin/plot.finish", fn_name);
     self->consume_canvas_primitives(state, 1);
 }
@@ -1857,23 +1907,10 @@ int l_plot_finish(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->require_outside_explicit_canvas(state);
-    if (self->plot_open) {
-        const UiGesturePointer ptr = self->active_backend->gesture_pointer();
-        const std::string hit = self->active_backend->canvas_hit();
-        if (!self->active_plot_hit_key.empty()) {
-            self->staged_canvas_hits[self->active_plot_hit_key] = UiVm::Impl::CachedCanvasHit{
-                hit, ptr.local_x, ptr.local_y, ptr.valid};
-            self->gestures.end_scope(self->active_plot_hit_key);
-        }
+    if (self->draw.plot_open()) {
+        self->draw.stage_hit(*self->active_backend, self->gestures);
         self->active_backend->plot_finish();
-        self->plot_open = false;
-        self->active_plot_hit_key.clear();
-        self->active_canvas_cached_hit.clear();
-        self->active_canvas_cached_hit_x = 0.0f;
-        self->active_canvas_cached_hit_y = 0.0f;
-        self->active_canvas_cached_hit_has_pos = false;
-        self->active_coord_space = UiCoordSpace::Pixels;
-        self->canvas_transform_depth = 0;
+        self->draw.end();
         self->path.reset();
     }
     return 0;
@@ -1884,13 +1921,13 @@ int l_plot_finish(lua_State* state) {
 constexpr float kCanvasMaxDimension = 16384.0f;
 
 void require_canvas_scope_creatable(lua_State* state, UiVm::Impl* self, const char* fn_name) {
-    if (self->plot_open) {
+    if (self->draw.plot_open()) {
         luaL_error(
             state,
             "canvas.%s cannot be called inside plot.begin/plot.finish; the plot scope already owns the active vector surface",
             fn_name);
     }
-    if (self->scene_open) {
+    if (self->draw.scene_open()) {
         luaL_error(
             state,
             "canvas.%s cannot be called inside scene.begin/scene.finish; the scene scope already owns the active vector surface",
@@ -1900,7 +1937,7 @@ void require_canvas_scope_creatable(lua_State* state, UiVm::Impl* self, const ch
 
 void require_canvas_open(lua_State* state, UiVm::Impl* self, const char* fn_name) {
     self->require_frame(state);
-    if (!self->has_active_vector_surface()) {
+    if (!self->draw.active()) {
         luaL_error(
             state,
             "canvas.begin or canvas.reserve (or plot.begin / scene.begin) must be called before %s",
@@ -1910,7 +1947,7 @@ void require_canvas_open(lua_State* state, UiVm::Impl* self, const char* fn_name
 
 void require_canvas_draw(lua_State* state, UiVm::Impl* self) {
     self->require_frame(state);
-    if (!self->has_active_vector_surface()) {
+    if (!self->draw.active()) {
         luaL_error(
             state,
             "canvas.begin or canvas.reserve must be called before drawing on canvas (or call inside plot.begin / scene.begin)");
@@ -1940,9 +1977,9 @@ UiCoordSpace parse_coord_space_sv(lua_State* state, std::string_view sv, const c
 }
 
 void validate_coord_space_for_scope(lua_State* state, UiVm::Impl* self, UiCoordSpace space) {
-    if (space == UiCoordSpace::Plot && !self->plot_open)
+    if (space == UiCoordSpace::Plot && !self->draw.plot_open())
         luaL_error(state, "canvas coordinate space 'plot' requires an active plot.begin/plot.finish scope");
-    if (space == UiCoordSpace::World && !self->scene_open)
+    if (space == UiCoordSpace::World && !self->draw.scene_open())
         luaL_error(state, "canvas coordinate space 'world' requires an active scene.begin/scene.finish scope");
 }
 
@@ -1950,7 +1987,7 @@ UiCoordSpace resolve_effective_space(
     lua_State* state,
     UiVm::Impl* self,
     std::optional<UiCoordSpace> opt_space) {
-    const UiCoordSpace space = opt_space.value_or(self->active_coord_space);
+    const UiCoordSpace space = opt_space.value_or(self->draw.space());
     validate_coord_space_for_scope(state, self, space);
     return space;
 }
@@ -1967,50 +2004,15 @@ std::pair<float, float> map_point_to_local(
 }
 
 void finish_previous_canvas_if_open(UiVm::Impl* self) {
-    if (!self->canvas_reserved)
+    if (!self->draw.canvas_open())
         return;
-    const UiGesturePointer ptr = self->active_backend->gesture_pointer();
-    const std::string scope_key = self->active_surface_scope_key();
-    const std::string prev_hit = self->active_backend->canvas_finish();
-    if (!self->active_canvas_id.empty()) {
-        self->staged_canvas_hits[self->active_canvas_id] = UiVm::Impl::CachedCanvasHit{
-            prev_hit, ptr.local_x, ptr.local_y, ptr.valid};
-    }
-    if (!scope_key.empty())
-        self->gestures.end_scope(scope_key);
-    self->canvas_reserved = false;
-    self->canvas_explicit_scope = false;
-    self->active_canvas_id.clear();
-    self->active_canvas_cached_hit.clear();
-    self->active_canvas_cached_hit_x = 0.0f;
-    self->active_canvas_cached_hit_y = 0.0f;
-    self->active_canvas_cached_hit_has_pos = false;
-    self->active_coord_space = UiCoordSpace::Pixels;
-    self->canvas_transform_depth = 0;
+    self->draw.finish_canvas(*self->active_backend, self->gestures);
     self->path.reset();
 }
 
 void open_canvas_tracking(UiVm::Impl* self, std::string_view id, bool explicit_scope) {
-    self->canvas_reserved = true;
-    self->canvas_explicit_scope = explicit_scope;
-    self->active_canvas_id.assign(id.data(), id.size());
-    self->active_coord_space = UiCoordSpace::Pixels;
-    self->canvas_transform_depth = 0;
-    const std::string scope_key = self->active_surface_scope_key();
-    if (!scope_key.empty())
-        self->gestures.begin_scope(scope_key);
-    const auto it = self->last_canvas_hits.find(self->active_canvas_id);
-    if (it != self->last_canvas_hits.end()) {
-        self->active_canvas_cached_hit = it->second.id;
-        self->active_canvas_cached_hit_x = it->second.local_x;
-        self->active_canvas_cached_hit_y = it->second.local_y;
-        self->active_canvas_cached_hit_has_pos = it->second.has_pos;
-    } else {
-        self->active_canvas_cached_hit.clear();
-        self->active_canvas_cached_hit_x = 0.0f;
-        self->active_canvas_cached_hit_y = 0.0f;
-        self->active_canvas_cached_hit_has_pos = false;
-    }
+    const auto surface = explicit_scope ? UiDrawScope::Surface::Canvas : UiDrawScope::Surface::ReservedCanvas;
+    self->draw.begin(surface, id, self->gestures);
     self->path.reset();
 }
 
@@ -2586,9 +2588,9 @@ void ensure_path_materialized(
     std::optional<UiCoordSpace> opt_space,
     std::optional<double> opt_z,
     const char* fn_name) {
-    const auto target = opt_space.value_or(self->path.explicit_space().value_or(self->active_coord_space));
+    const auto target = opt_space.value_or(self->path.explicit_space().value_or(self->draw.space()));
     validate_coord_space_for_scope(state, self, target);
-    if (!self->plot_open && !self->scene_open)
+    if (!self->draw.plot_open() && !self->draw.scene_open())
         return;
     std::string err;
     const bool ok = self->path.materialize(state, *self->active_backend, target, opt_z, opt_space.has_value(), &err);
@@ -2597,8 +2599,8 @@ void ensure_path_materialized(
 
 void add_path_command(lua_State* state, UiVm::Impl* self, UiCanvasPath::RecordedPathCmd cmd, const char* error) {
     std::string err;
-    const bool ok = self->path.add(state, *self->active_backend, cmd, self->active_coord_space,
-                                   self->plot_open || self->scene_open, &err);
+    const bool ok = self->path.add(state, *self->active_backend, cmd, self->draw.space(),
+                                   self->draw.plot_open() || self->draw.scene_open(), &err);
     check_canvas_backend_ok(state, ok, err, error);
 }
 
@@ -2626,7 +2628,7 @@ int l_canvas_begin(lua_State* state) {
     const std::string_view id_sv(id, len);
     UiCanvasInput inp = self->active_backend->canvas_begin(id_sv, w, h);
     open_canvas_tracking(self, id_sv, /*explicit_scope=*/true);
-    inp.hit = self->active_canvas_cached_hit;
+    inp.hit = self->draw.hit();
 
     push_canvas_input_table(state, inp, /*include_tex=*/false);
     return 1;
@@ -2637,29 +2639,12 @@ int l_canvas_finish(lua_State* state) {
     self->require_frame(state);
     require_canvas_scope_creatable(state, self, "finish");
 
-    if (!self->canvas_reserved) {
+    if (!self->draw.canvas_open()) {
         lua_pushnil(state);
         return 1;
     }
 
-    const UiGesturePointer ptr = self->active_backend->gesture_pointer();
-    const std::string scope_key = self->active_surface_scope_key();
-    const std::string hit = self->active_backend->canvas_finish();
-    if (!self->active_canvas_id.empty()) {
-        self->staged_canvas_hits[self->active_canvas_id] = UiVm::Impl::CachedCanvasHit{
-            hit, ptr.local_x, ptr.local_y, ptr.valid};
-    }
-    if (!scope_key.empty())
-        self->gestures.end_scope(scope_key);
-    self->canvas_reserved = false;
-    self->canvas_explicit_scope = false;
-    self->active_canvas_id.clear();
-    self->active_canvas_cached_hit.clear();
-    self->active_canvas_cached_hit_x = 0.0f;
-    self->active_canvas_cached_hit_y = 0.0f;
-    self->active_canvas_cached_hit_has_pos = false;
-    self->active_coord_space = UiCoordSpace::Pixels;
-    self->canvas_transform_depth = 0;
+    const std::string hit = self->draw.finish_canvas(*self->active_backend, self->gestures);
     self->path.reset();
 
     if (!hit.empty())
@@ -2718,7 +2703,7 @@ int l_canvas_reserve(lua_State* state) {
     lua_setreadonly(state, -1, 1);
 
     UiCanvasInput inp = self->active_backend->canvas_input();
-    inp.hit = self->active_canvas_cached_hit;
+    inp.hit = self->draw.hit();
     push_canvas_input_table(state, inp, /*include_tex=*/false);
     return 2;
 }
@@ -2728,7 +2713,7 @@ int l_canvas_input(lua_State* state) {
     require_canvas_open(state, self, "canvas.input");
 
     UiCanvasInput inp = self->active_backend->canvas_input();
-    inp.hit = self->active_canvas_cached_hit;
+    inp.hit = self->draw.hit();
     push_canvas_input_table(state, inp, /*include_tex=*/false);
     return 1;
 }
@@ -2750,7 +2735,7 @@ int l_canvas_set_space(lua_State* state) {
     const UiCoordSpace next_space =
         parse_coord_space_sv(state, std::string_view(s, len), "canvas coordinate space");
     validate_coord_space_for_scope(state, self, next_space);
-    self->active_coord_space = next_space;
+    self->draw.set_space(next_space);
     return 0;
 }
 
@@ -2758,7 +2743,7 @@ int l_canvas_get_space(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_canvas_open(state, self, "canvas.get_space");
 
-    lua_pushstring(state, coord_space_name(self->active_coord_space));
+    lua_pushstring(state, coord_space_name(self->draw.space()));
     return 1;
 }
 
@@ -2782,17 +2767,17 @@ int l_canvas_with_space(lua_State* state) {
         ~SpaceScopeGuard() {
             if (!impl)
                 return;
-            if (impl->plot_open == saved_plot &&
-                impl->scene_open == saved_scene &&
-                impl->canvas_reserved == saved_canvas) {
-                impl->active_coord_space = prev;
+            if (impl->draw.plot_open() == saved_plot &&
+                impl->draw.scene_open() == saved_scene &&
+                impl->draw.canvas_open() == saved_canvas) {
+                impl->draw.set_space(prev);
             } else {
-                impl->active_coord_space = UiCoordSpace::Pixels;
+                impl->draw.set_space(UiCoordSpace::Pixels);
             }
         }
-    } guard{self, self->active_coord_space, self->plot_open, self->scene_open, self->canvas_reserved};
+    } guard{self, self->draw.space(), self->draw.plot_open(), self->draw.scene_open(), self->draw.canvas_open()};
 
-    self->active_coord_space = next_space;
+    self->draw.set_space(next_space);
     lua_pushvalue(state, 2);
     lua_call(state, 0, 0);
     return 0;
@@ -2805,20 +2790,20 @@ int l_canvas_push_transform(lua_State* state) {
     std::string err;
     const bool ok = self->active_backend->canvas_push_transform(&err);
     check_canvas_backend_ok(state, ok, err, "canvas.push_transform failed");
-    ++self->canvas_transform_depth;
+    self->draw.push_transform();
     return 0;
 }
 
 int l_canvas_pop_transform(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     require_canvas_open(state, self, "canvas.pop_transform");
-    if (self->canvas_transform_depth == 0)
+    if (!self->draw.has_transform())
         luaL_error(state, "vector transform stack underflow");
 
     std::string err;
     const bool ok = self->active_backend->canvas_pop_transform(&err);
     check_canvas_backend_ok(state, ok, err, "vector transform stack underflow");
-    --self->canvas_transform_depth;
+    self->draw.pop_transform();
     return 0;
 }
 
@@ -4184,7 +4169,7 @@ int l_canvas_drag(lua_State* state) {
     const UiDragOptions opts = parse_drag_opts(state, 4);
 
     const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
-    const std::string scope_key = self->active_surface_scope_key();
+    const std::string scope_key = self->draw.scope_key();
     const UiGesturePointer ptr = self->active_backend->gesture_pointer();
 
     auto compute_ptr_in_space = [&]() -> std::pair<double, double> {
@@ -4208,13 +4193,13 @@ int l_canvas_drag(lua_State* state) {
 
     const std::string live_hit = self->active_backend->canvas_hit();
     bool id_hit = (!live_hit.empty() && live_hit == id_sv);
-    if (!id_hit && live_hit.empty() && !self->active_canvas_cached_hit.empty() &&
-        self->active_canvas_cached_hit == id_sv) {
-        if (!self->active_canvas_cached_hit_has_pos || !ptr.valid) {
+    if (!id_hit && live_hit.empty() && !self->draw.hit().empty() &&
+        self->draw.hit() == id_sv) {
+        if (!self->draw.has_hit_position() || !ptr.valid) {
             id_hit = true;
         } else {
-            const float dxh = ptr.local_x - self->active_canvas_cached_hit_x;
-            const float dyh = ptr.local_y - self->active_canvas_cached_hit_y;
+            const float dxh = ptr.local_x - self->draw.hit_x();
+            const float dyh = ptr.local_y - self->draw.hit_y();
             if (dxh * dxh + dyh * dyh <= 4.0f)
                 id_hit = true;
         }
@@ -4404,7 +4389,7 @@ int push_region_result(lua_State* state, UiVm::Impl* self, UiRegionResult& res, 
     self->consume_guard(state, res.keys.size() + (is_lasso ? 2 * res.state.points.size() : 0),
                         self->limits.max_resource_elements, self->resource_elements_max_used,
                         "gesture result elements");
-    if (self->plot_open && (res.state.has_selection || res.state.active)) {
+    if (self->draw.plot_open() && (res.state.has_selection || res.state.active)) {
         const auto [px0, py0] = self->active_backend->local_pixels_to_plot(res.state.x0, res.state.y0);
         const auto [px1, py1] = self->active_backend->local_pixels_to_plot(res.state.x1, res.state.y1);
         res.state.plot_bounds = UiRegionBounds{
@@ -4485,7 +4470,7 @@ int l_canvas_brush(lua_State* state) {
         luaL_error(state, "canvas.brush id must be a non-empty string within length limits");
 
     const UiRegionOptions opts = parse_region_opts(state, self, 2, "BrushOpts");
-    const std::string scope_key = self->active_surface_scope_key();
+    const std::string scope_key = self->draw.scope_key();
     const UiGesturePointer ptr = self->active_backend->gesture_pointer();
 
     UiRegionResult res = self->gestures.step_brush(
@@ -4493,7 +4478,7 @@ int l_canvas_brush(lua_State* state) {
         std::string_view(id_raw, id_len),
         opts,
         ptr,
-        self->scene_open);
+        self->draw.scene_open());
 
     if (res.suppress_navigation)
         self->active_backend->suppress_surface_navigation();
@@ -4515,7 +4500,7 @@ int l_canvas_lasso(lua_State* state) {
         luaL_error(state, "canvas.lasso id must be a non-empty string within length limits");
 
     const UiRegionOptions opts = parse_region_opts(state, self, 2, "LassoOpts");
-    const std::string scope_key = self->active_surface_scope_key();
+    const std::string scope_key = self->draw.scope_key();
     const UiGesturePointer ptr = self->active_backend->gesture_pointer();
 
     UiRegionResult res = self->gestures.step_lasso(
@@ -4523,7 +4508,7 @@ int l_canvas_lasso(lua_State* state) {
         std::string_view(id_raw, id_len),
         opts,
         ptr,
-        self->scene_open);
+        self->draw.scene_open());
 
     if (res.suppress_navigation)
         self->active_backend->suppress_surface_navigation();
@@ -4627,7 +4612,7 @@ int l_canvas_mark(lua_State* state) {
 
 void require_scene_open(lua_State* state, UiVm::Impl* self, const char* fn_name) {
     self->require_frame(state);
-    if (!self->scene_open)
+    if (!self->draw.scene_open())
         luaL_error(state, "scene.%s may only be called between scene.begin and scene.finish", fn_name);
 }
 
@@ -4824,9 +4809,9 @@ int l_scene_begin(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->scene_open)
+    if (self->draw.scene_open())
         luaL_error(state, "nested scene.begin is not allowed");
-    if (self->plot_open)
+    if (self->draw.plot_open())
         luaL_error(state, "scene.begin cannot be called inside plot.begin");
 
     std::size_t id_len = 0;
@@ -4846,24 +4831,8 @@ int l_scene_begin(lua_State* state) {
         self->gestures.scope_suppresses_navigation(scene_hit_key));
 
     const bool opened = self->active_backend->scene_begin(std::string_view(id_raw, id_len), w, h, opts);
-    self->scene_open = opened;
     if (opened) {
-        self->active_coord_space = UiCoordSpace::Pixels;
-        self->canvas_transform_depth = 0;
-        self->active_scene_hit_key = scene_hit_key;
-        self->gestures.begin_scope(self->active_scene_hit_key);
-        const auto it = self->last_canvas_hits.find(self->active_scene_hit_key);
-        if (it != self->last_canvas_hits.end()) {
-            self->active_canvas_cached_hit = it->second.id;
-            self->active_canvas_cached_hit_x = it->second.local_x;
-            self->active_canvas_cached_hit_y = it->second.local_y;
-            self->active_canvas_cached_hit_has_pos = it->second.has_pos;
-        } else {
-            self->active_canvas_cached_hit.clear();
-            self->active_canvas_cached_hit_x = 0.0f;
-            self->active_canvas_cached_hit_y = 0.0f;
-            self->active_canvas_cached_hit_has_pos = false;
-        }
+        self->draw.begin(UiDrawScope::Surface::Scene, scene_hit_key, self->gestures);
         self->path.reset();
     }
     lua_pushboolean(state, opened ? 1 : 0);
@@ -5703,21 +5672,8 @@ int l_scene_finish(lua_State* state) {
     require_scene_open(state, self, "finish");
 
     self->notify_scene_pre_render();
-    const UiGesturePointer ptr = self->active_backend->gesture_pointer();
-    const std::string hit = self->active_backend->canvas_hit();
-    if (!self->active_scene_hit_key.empty()) {
-        self->staged_canvas_hits[self->active_scene_hit_key] = UiVm::Impl::CachedCanvasHit{
-            hit, ptr.local_x, ptr.local_y, ptr.valid};
-        self->gestures.end_scope(self->active_scene_hit_key);
-    }
-    self->scene_open = false;
-    self->active_scene_hit_key.clear();
-    self->active_canvas_cached_hit.clear();
-    self->active_canvas_cached_hit_x = 0.0f;
-    self->active_canvas_cached_hit_y = 0.0f;
-    self->active_canvas_cached_hit_has_pos = false;
-    self->active_coord_space = UiCoordSpace::Pixels;
-    self->canvas_transform_depth = 0;
+    self->draw.stage_hit(*self->active_backend, self->gestures);
+    self->draw.end();
     self->path.reset();
     UiSceneInput inp = self->active_backend->scene_finish();
     if (inp.hover_pick.has_value() || inp.pick.has_value()) {
