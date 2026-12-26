@@ -59,8 +59,7 @@ if(TARGET caliper_builder_session)
     caliper_headless_test(caliper_piece_commands_tests)
 endif()
 
-# The state of a load. One case reads the attachment, which needs the whole runtime library. Thus this entry
-# is not in the headless group, and the sanitizer jobs of Linux do not build that library.
+# The state of a load. One case reads the attachment, which needs the whole runtime library.
 if(TARGET caliper_blueprint_runtime)
     add_executable(caliper_loading_tests src/runtime/loading/tests/test_loading.cpp
         src/runtime/loading/workspace_loading.cpp)
@@ -69,6 +68,7 @@ if(TARGET caliper_blueprint_runtime)
     add_test(NAME caliper_loading_tests COMMAND caliper_loading_tests)
     set_tests_properties(caliper_loading_tests PROPERTIES LABELS module TIMEOUT 0
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_loading_tests")
+    caliper_headless_test(caliper_loading_tests)
 endif()
 
 # ProgramSync is inline. The wire fixtures need the header and the codec,

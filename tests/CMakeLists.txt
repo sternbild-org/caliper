@@ -878,7 +878,7 @@ set_tests_properties(caliper_embed_tests_gpu PROPERTIES LABELS gpu TIMEOUT 0 SKI
 caliper_headless_test(caliper_embed_tests KEEP_PROGRAM)
 
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
-# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+# services of an embed core. No case attaches a canvas, thus no case opens a device.
 if(TARGET caliper_process_services)
     add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp)
     target_link_libraries(caliper_instrument_process_tests PRIVATE
@@ -887,9 +887,9 @@ if(TARGET caliper_process_services)
         ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
     set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
-    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
-        RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+    caliper_headless_test(caliper_instrument_process_tests)
 endif()
 
 # ---------------------------------------------------------------------------
