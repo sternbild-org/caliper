@@ -97,6 +97,11 @@ class ProcessLog:
                 self._ended = True
                 self._news.notify_all()
 
+    def wake(self):
+        """Let a wait read its fact again, after an event that this log does not show."""
+        with self._news:
+            self._news.notify_all()
+
     def wait_for(self, what, found, fail):
         """Wait until `found` gives a value. The stop of the UI script or the end of the output ends the wait."""
         # The probe of check_gpu runs this file without the folder of this module.
