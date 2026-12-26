@@ -8,7 +8,7 @@ namespace caliper_builder {
 
 inline const std::vector<const char*>& event_keys(EventKind kind) {
     static const std::vector<const char*> keys[] = {
-        {"entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation", "instrument"},
+        {"entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "step", "annotation", "instrument"},
         {"entities", "truncated", "instrument"},
         {"control", "bind", "value", "key", "instrument"},
         {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"},
