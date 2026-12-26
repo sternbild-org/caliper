@@ -581,16 +581,17 @@ TEST_CASE("gfx/Metal pieces: the scene view warns on a program over its time and
 @fragment
 fn slow(in: CaliperFullscreen) -> @location(0) vec4<f32> {
     var x = in.uv.x + in.uv.y;
-    for (var i = 0; i < 20000; i = i + 1) {
+    for (var i = 0; i < 1000; i = i + 1) {
         x = fract(sin(x * 12.9898 + f32(i)) * 43758.5453);
     }
     return vec4<f32>(0.0, 0.0, 0.0, x * 0.0001);
 }
 )";
-    // The view measures real GPU times: tower_arcs keeps the largest frame budget, 16 ms, and the
-    // 20,000 steps in sequence of slow_field exceed its 0.1 ms budget on any GPU. A slow GPU also makes
-    // its frames heavy. The heavy-frame rule is not for a library piece, thus slow_field comes from
-    // the library, and only the rule of its frame_ms applies on any GPU.
+    // The view measures real GPU times: tower_arcs keeps the largest frame budget, 16 ms, and
+    // slow_field exceeds its 0.1 ms. Its 1,000 steps took 0.9 to 1.9 ms on a fast Apple GPU, at least
+    // 9 times the budget. A larger count only adds GPU work: with 20,000 steps the frames of a slow GPU
+    // were heavy. The heavy-frame rule is not for a library piece, thus slow_field comes from the
+    // library, and only the rule of its frame_ms applies on any GPU.
     cs::Piece arcs = ex::ring_arcs();
     arcs.draw->frame_ms = cs::piece_limits::kFrameMsMax;
     FixedFeed feed;
