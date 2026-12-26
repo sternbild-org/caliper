@@ -2,8 +2,8 @@
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
 #include "protocol/net/ws.h"
-
-#include "protocol/net/sha1.h"
+#include "protocol/net/ws_frame.h"
+#include "protocol/net/ws_handshake.h"
 
 #include <algorithm>
 #include <cctype>
@@ -16,6 +16,8 @@
 
 namespace caliper_net {
 using namespace sockets;
+using ws_handshake::lower;
+using ws_handshake::status_text;
 
 uint64_t monotonic_ms() {
     using namespace std::chrono;
@@ -24,7 +26,6 @@ uint64_t monotonic_ms() {
 
 namespace {
 
-constexpr const char* kWsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 constexpr size_t kReadChunk = 64 * 1024;
 
 
@@ -40,101 +41,6 @@ bool resolve_ipv4(const std::string& host, in_addr* out) {
     return ::inet_pton(AF_INET, h.c_str(), out) == 1;
 }
 
-// ---- strings --------------------------------------------------------------------
-
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t')) --b;
-    return s.substr(a, b - a);
-}
-
-// True when the comma-separated header value holds `token` (case-insensitive).
-bool has_token(const std::string& value, const char* token) {
-    size_t i = 0;
-    const std::string want = lower(token);
-    while (i <= value.size()) {
-        size_t j = value.find(',', i);
-        if (j == std::string::npos) j = value.size();
-        if (lower(trim(value.substr(i, j - i))) == want) return true;
-        i = j + 1;
-    }
-    return false;
-}
-
-const char* status_text(int status) {
-    switch (status) {
-        case 101: return "Switching Protocols";
-        case 200: return "OK";
-        case 204: return "No Content";
-        case 301: return "Moved Permanently";
-        case 302: return "Found";
-        case 304: return "Not Modified";
-        case 400: return "Bad Request";
-        case 401: return "Unauthorized";
-        case 403: return "Forbidden";
-        case 404: return "Not Found";
-        case 405: return "Method Not Allowed";
-        case 408: return "Request Timeout";
-        case 426: return "Upgrade Required";
-        case 429: return "Too Many Requests";
-        case 431: return "Request Header Fields Too Large";
-        case 500: return "Internal Server Error";
-        case 503: return "Service Unavailable";
-        default: return "Status";
-    }
-}
-
-std::string accept_key(const std::string& client_key) {
-    const std::string s = client_key + kWsGuid;
-    uint8_t d[20];
-    sha1(s.data(), s.size(), d);
-    return base64_encode(d, sizeof d);
-}
-
-// Splits an HTTP head (without the final CRLF CRLF) into its first line and
-// lower-cased header fields. False on a malformed field or an obsolete folded
-// line.
-bool split_head(const std::string& head, std::string* first,
-                std::vector<std::pair<std::string, std::string>>* fields) {
-    size_t pos = head.find("\r\n");
-    *first = head.substr(0, pos);
-    while (pos != std::string::npos && pos + 2 <= head.size()) {
-        const size_t start = pos + 2;
-        if (start >= head.size()) break;
-        size_t end = head.find("\r\n", start);
-        if (end == std::string::npos) end = head.size();
-        const std::string line = head.substr(start, end - start);
-        if (line.empty()) break;
-        if (line[0] == ' ' || line[0] == '\t') return false;   // obs-fold
-        const size_t colon = line.find(':');
-        if (colon == std::string::npos || colon == 0) return false;
-        const std::string name = line.substr(0, colon);
-        for (char c : name)
-            if (c == ' ' || c == '\t') return false;
-        fields->emplace_back(lower(name), trim(line.substr(colon + 1)));
-        pos = end == head.size() ? std::string::npos : end;
-    }
-    return true;
-}
-
-std::string field(const std::vector<std::pair<std::string, std::string>>& f, const char* name) {
-    for (const auto& kv : f)
-        if (kv.first == name) return kv.second;
-    return {};
-}
-
-bool has_field(const std::vector<std::pair<std::string, std::string>>& f, const char* name) {
-    for (const auto& kv : f)
-        if (kv.first == name) return true;
-    return false;
-}
-
 std::mt19937_64& rng() {
     static thread_local std::mt19937_64 g{[] {
         std::random_device rd;
@@ -143,45 +49,9 @@ std::mt19937_64& rng() {
     return g;
 }
 
-void random_fill(uint8_t* p, size_t n) {
-    std::random_device rd;
-    for (size_t i = 0; i < n; i += 4) {
-        const uint32_t v = rd();
-        for (size_t j = 0; j < 4 && i + j < n; ++j) p[i + j] = uint8_t(v >> (8 * j));
-    }
-}
-
-// XOR `n` bytes with the 4-byte key, starting at key position `pos`.
-void apply_mask(uint8_t* p, size_t n, const uint8_t key[4], size_t pos) {
-    size_t i = 0;
-    // Byte-wise until the key phase is 0, then 8 bytes at a time.
-    while (i < n && ((pos + i) & 3) != 0) { p[i] ^= key[(pos + i) & 3]; ++i; }
-    uint64_t k8;
-    uint8_t kk[8] = {key[0], key[1], key[2], key[3], key[0], key[1], key[2], key[3]};
-    std::memcpy(&k8, kk, 8);
-    for (; i + 8 <= n; i += 8) {
-        uint64_t w;
-        std::memcpy(&w, p + i, 8);
-        w ^= k8;
-        std::memcpy(p + i, &w, 8);
-    }
-    for (; i < n; ++i) p[i] ^= key[(pos + i) & 3];
-}
-
-bool valid_close_code(uint16_t c) {
-    if (c >= 3000 && c <= 4999) return true;
-    return c == 1000 || c == 1001 || c == 1002 || c == 1003 || (c >= 1007 && c <= 1011);
-}
-
 }  // namespace
 
 // ---- HttpRequest, URLs ------------------------------------------------------------
-
-std::string HttpRequest::header(const std::string& lower_name) const {
-    for (const auto& kv : headers)
-        if (kv.first == lower_name) return kv.second;
-    return {};
-}
 
 bool HttpRequest::query_param(const std::string& name, std::string* value) const {
     size_t i = 0;
@@ -396,22 +266,8 @@ public:
     // ---- client setup -----------------------------------------------------------
     void client_start(const WsUrl& u, const std::string& origin,
                       const std::vector<std::pair<std::string, std::string>>& extra) {
-        uint8_t k[16];
-        random_fill(k, sizeof k);
-        key_ = base64_encode(k, sizeof k);
-        std::string host = u.host + ":" + std::to_string(u.port);
-        for (const auto& kv : extra)
-            if (lower(kv.first) == "host") host = kv.second;
-        std::string r = "GET " + u.target + " HTTP/1.1\r\n";
-        r += "Host: " + host + "\r\n";
-        r += "Upgrade: websocket\r\nConnection: Upgrade\r\n";
-        r += "Sec-WebSocket-Key: " + key_ + "\r\n";
-        r += "Sec-WebSocket-Version: 13\r\n";
-        if (!origin.empty()) r += "Origin: " + origin + "\r\n";
-        for (const auto& kv : extra)
-            if (lower(kv.first) != "host") r += kv.first + ": " + kv.second + "\r\n";
-        r += "\r\n";
-        queue_raw(r);
+        key_ = ws_handshake::client_key();
+        queue_raw(ws_handshake::upgrade_request(u, origin, extra, key_));
     }
 
     // ---- events from poll ---------------------------------------------------------
@@ -466,11 +322,7 @@ public:
     // ---- server decisions -------------------------------------------------------------
     bool accept(const std::vector<std::pair<std::string, std::string>>& extra, std::vector<Event>& ev) {
         if (phase_ != Phase::Decide || !req_.websocket) return false;
-        std::string r = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
-        r += "Sec-WebSocket-Accept: " + accept_key(req_.header("sec-websocket-key")) + "\r\n";
-        for (const auto& kv : extra) r += kv.first + ": " + kv.second + "\r\n";
-        r += "\r\n";
-        queue_raw(r);
+        queue_raw(ws_handshake::upgrade_response(req_, extra));
         out_.back().upgrade = true;
         phase_ = Phase::Open;
         deadline_ms_ = 0;
@@ -491,15 +343,7 @@ public:
     bool respond(int status, const std::string& type, const std::string& body,
                  const std::vector<std::pair<std::string, std::string>>& extra, bool hold = false) {
         if (phase_ != Phase::Decide) return false;
-        std::string r = "HTTP/1.1 " + std::to_string(status) + " " + status_text(status) + "\r\n";
-        if (!type.empty()) r += "Content-Type: " + type + "\r\n";
-        r += "Content-Length: " + std::to_string(body.size()) + "\r\n";
-        r += "Cache-Control: no-store\r\n";
-        r += hold ? "Connection: keep-alive\r\n" : "Connection: close\r\n";
-        for (const auto& kv : extra) r += kv.first + ": " + kv.second + "\r\n";
-        r += "\r\n";
-        if (req_.method != "HEAD") r += body;
-        queue_raw(r);
+        queue_raw(ws_handshake::http_response(req_, status, type, body, extra, hold));
         close_code_ = 0;
         close_reason_ = "HTTP " + std::to_string(status);
         initiated_here_ = true;
@@ -546,17 +390,7 @@ public:
             return send_message(std::move(whole), true);
         }
         Out o;
-        o.head.push_back(uint8_t(0x80 | 0x2));
-        if (n < 126) {
-            o.head.push_back(uint8_t(n));
-        } else if (n <= 0xffff) {
-            o.head.push_back(126);
-            o.head.push_back(uint8_t(n >> 8));
-            o.head.push_back(uint8_t(n));
-        } else {
-            o.head.push_back(127);
-            for (int i = 7; i >= 0; --i) o.head.push_back(uint8_t((uint64_t)n >> (8 * i)));
-        }
+        ws_frame::append_header(o.head, 0x2, true, false, n);
         o.head.insert(o.head.end(), prefix.begin(), prefix.end());
         o.body = std::move(body);
         o.begin = off;
@@ -769,18 +603,7 @@ private:
     void queue_frame(uint8_t op, bool fin, const SharedBytes& body, size_t off, size_t len, bool data,
                      bool priority) {
         Out o;
-        o.head.push_back(uint8_t((fin ? 0x80 : 0) | op));
-        const uint8_t mbit = role_ == Role::Client ? 0x80 : 0;
-        if (len < 126) {
-            o.head.push_back(uint8_t(mbit | len));
-        } else if (len <= 0xffff) {
-            o.head.push_back(uint8_t(mbit | 126));
-            o.head.push_back(uint8_t(len >> 8));
-            o.head.push_back(uint8_t(len));
-        } else {
-            o.head.push_back(uint8_t(mbit | 127));
-            for (int i = 7; i >= 0; --i) o.head.push_back(uint8_t((uint64_t)len >> (8 * i)));
-        }
+        ws_frame::append_header(o.head, op, fin, role_ == Role::Client, len);
         if (role_ == Role::Client) {
             uint8_t key[4];
             const uint64_t r = rng()();
@@ -788,7 +611,7 @@ private:
             o.head.insert(o.head.end(), key, key + 4);
             auto masked = std::make_shared<Bytes>(body->begin() + (std::ptrdiff_t)off,
                                                   body->begin() + (std::ptrdiff_t)(off + len));
-            apply_mask(masked->data(), masked->size(), key, 0);
+            ws_frame::apply_mask(masked->data(), masked->size(), key, 0);
             o.body = std::move(masked);
             o.begin = 0;
             o.end = len;
@@ -936,62 +759,25 @@ private:
     }
 
     void server_head(const std::string& head, std::vector<Event>& ev) {
-        std::string first;
-        std::vector<std::pair<std::string, std::string>> f;
-        if (!split_head(head, &first, &f)) {
-            server_bad_head(400, ev);
-            return;
-        }
-        // METHOD SP request-target SP HTTP-version
-        const size_t a = first.find(' ');
-        const size_t b = a == std::string::npos ? a : first.find(' ', a + 1);
-        if (a == std::string::npos || b == std::string::npos || first.find(' ', b + 1) != std::string::npos) {
-            server_bad_head(400, ev);
-            return;
-        }
         HttpRequest r;
-        r.method = first.substr(0, a);
-        r.target = first.substr(a + 1, b - a - 1);
-        const std::string version = first.substr(b + 1);
-        if (r.method.empty() || r.target.empty() || version.rfind("HTTP/1.", 0) != 0) {
+        if (!ws_handshake::parse_request(head, r)) {
             server_bad_head(400, ev);
             return;
         }
-        const size_t q = r.target.find('?');
-        r.path = r.target.substr(0, q);
-        r.query = q == std::string::npos ? std::string() : r.target.substr(q + 1);
-        r.host = field(f, "host");
-        r.has_origin = has_field(f, "origin");
-        r.origin = field(f, "origin");
-        std::string key_raw;
-        r.websocket = r.method == "GET" && version == "HTTP/1.1" &&
-                      has_token(field(f, "upgrade"), "websocket") &&
-                      has_token(field(f, "connection"), "upgrade") &&
-                      field(f, "sec-websocket-version") == "13" &&
-                      base64_decode(field(f, "sec-websocket-key"), &key_raw) && key_raw.size() == 16;
-        r.headers = std::move(f);
         req_ = r;
-        // A body that the owner takes for this request (REQUEST BODIES, ws.h):
-        // a Content-Length of digits only, within what body_limit allows.
-        const std::string length = field(req_.headers, "content-length");
-        if (opt_.body_limit && !length.empty() && length.size() <= 18 &&
-            length.find_first_not_of("0123456789") == std::string::npos &&
-            !has_field(req_.headers, "transfer-encoding")) {
-            const unsigned long long n = std::stoull(length);
-            if (n > 0 && n <= (unsigned long long)opt_.body_limit(req_)) {
-                body_need_ = (size_t)n;
-                body_.clear();
-                body_.reserve(body_need_);
-                phase_ = Phase::ReadBody;
-                deadline_ms_ = monotonic_ms() + (uint64_t)opt_.body_timeout_ms;
-                // Body bytes that arrived right behind the head.
-                if (!leftover_.empty()) {
-                    Bytes b;
-                    b.swap(leftover_);
-                    read_body(b.data(), b.size(), ev);
-                }
-                return;
+        if (const size_t n = ws_handshake::body_size(req_, opt_)) {
+            body_need_ = (size_t)n;
+            body_.clear();
+            body_.reserve(body_need_);
+            phase_ = Phase::ReadBody;
+            deadline_ms_ = monotonic_ms() + (uint64_t)opt_.body_timeout_ms;
+            // Body bytes that arrived right behind the head.
+            if (!leftover_.empty()) {
+                Bytes b;
+                b.swap(leftover_);
+                read_body(b.data(), b.size(), ev);
             }
+            return;
         }
         report_request(ev);
     }
@@ -1022,26 +808,11 @@ private:
     }
 
     void client_head(const std::string& head, std::vector<Event>& ev) {
-        std::string first;
-        std::vector<std::pair<std::string, std::string>> f;
         reported_ = true;   // the owner started this connection: it hears how it ends
-        if (!split_head(head, &first, &f) || first.rfind("HTTP/1.1 ", 0) != 0 || first.size() < 12) {
-            die(ev, kCloseAbnormal, "malformed upgrade response");
-            return;
-        }
-        const int status = std::atoi(first.c_str() + 9);
-        if (status != 101) {
-            http_status_ = status;
-            die(ev, kCloseAbnormal, "the server refused the upgrade: " + first.substr(9));
-            return;
-        }
-        if (!has_token(field(f, "upgrade"), "websocket") || !has_token(field(f, "connection"), "upgrade") ||
-            field(f, "sec-websocket-accept") != accept_key(key_)) {
-            die(ev, kCloseAbnormal, "bad upgrade response (Upgrade, Connection or Sec-WebSocket-Accept)");
-            return;
-        }
-        if (has_field(f, "sec-websocket-extensions") || has_field(f, "sec-websocket-protocol")) {
-            die(ev, kCloseAbnormal, "the server chose an extension or a subprotocol nobody offered");
+        const auto result = ws_handshake::check_response(head, key_);
+        if (!result.error.empty()) {
+            http_status_ = result.refusal_status;
+            die(ev, kCloseAbnormal, result.error);
             return;
         }
         phase_ = Phase::Open;
@@ -1085,7 +856,7 @@ private:
             Bytes& dst = cur_op_ >= 0x8 ? ctrl_ : msg_;
             const size_t at = dst.size();
             dst.insert(dst.end(), p, p + take);
-            if (masked_) apply_mask(dst.data() + at, take, mask_, mask_pos_);
+            if (masked_) ws_frame::apply_mask(dst.data() + at, take, mask_, mask_pos_);
             mask_pos_ += take;
             payload_left_ -= take;
             p += take;
@@ -1097,48 +868,23 @@ private:
     // Parses the header bytes gathered so far. Asks for more (hdr_need_) while
     // the extended length or the key are missing. False when the connection failed.
     bool parse_header(std::vector<Event>& ev) {
-        const uint8_t b0 = hdr_[0], b1 = hdr_[1];
-        const uint8_t len7 = b1 & 0x7f;
-        const bool masked = (b1 & 0x80) != 0;
-        const size_t need = 2 + (len7 == 126 ? 2 : len7 == 127 ? 8 : 0) + (masked ? 4 : 0);
+        const size_t need = ws_frame::header_size(hdr_);
         if (hdr_need_ < need) {
             hdr_need_ = need;
             return true;
         }
-        const bool fin = (b0 & 0x80) != 0;
-        const uint8_t op = b0 & 0x0f;
-        uint64_t len = len7;
-        size_t pos = 2;
-        if (len7 == 126) {
-            len = (uint64_t(hdr_[2]) << 8) | hdr_[3];
-            pos = 4;
-        } else if (len7 == 127) {
-            len = 0;
-            for (int i = 0; i < 8; ++i) len = (len << 8) | hdr_[2 + i];
-            pos = 10;
-        }
+        const auto header = ws_frame::decode_header(hdr_);
+        const auto [fin, op, masked, len, pos] = header;
         hdr_have_ = 0;
         hdr_need_ = 2;
-        if (b0 & 0x70) { fail(kCloseProtocolError, "reserved bits set (no extension was agreed)", ev); return false; }
+        if (const auto error = ws_frame::header_error(hdr_, header, role_ == Role::Server); !error.empty()) {
+            fail(kCloseProtocolError, error, ev);
+            return false;
+        }
         const bool control = op >= 0x8;
-        if (!(op == 0 || op == 1 || op == 2 || op == 8 || op == 9 || op == 10)) {
-            fail(kCloseProtocolError, "unknown opcode " + std::to_string(op), ev);
-            return false;
-        }
-        if (masked != (role_ == Role::Server)) {
-            fail(kCloseProtocolError, role_ == Role::Server ? "a client frame without a mask"
-                                                            : "a masked server frame", ev);
-            return false;
-        }
-        if (len7 == 127 && (len >> 63)) { fail(kCloseProtocolError, "bad payload length", ev); return false; }
-        if (control) {
-            if (!fin || len > 125) {
-                fail(kCloseProtocolError, "a fragmented or long control frame", ev);
-                return false;
-            }
-        } else if (op == 0) {
+        if (!control && op == 0) {
             if (msg_op_ == 0) { fail(kCloseProtocolError, "a continuation without a message", ev); return false; }
-        } else {
+        } else if (!control) {
             if (msg_op_ != 0) { fail(kCloseProtocolError, "a new message inside a fragmented one", ev); return false; }
         }
         if (!control) {
@@ -1218,7 +964,7 @@ private:
         if (payload.size() >= 2) {
             code = uint16_t((payload[0] << 8) | payload[1]);
             reason.assign(payload.begin() + 2, payload.end());
-            if (!valid_close_code(code)) { fail(kCloseProtocolError, "invalid close code " + std::to_string(code), ev); return; }
+            if (!ws_frame::valid_close_code(code)) { fail(kCloseProtocolError, "invalid close code " + std::to_string(code), ev); return; }
         }
         close_received_ = true;
         peer_close_ = CloseStatus{code, reason};

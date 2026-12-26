@@ -14,6 +14,8 @@ add_subdirectory(net)
 if(BUILD_TESTS)
     caliper_module_tests(net KEEP_MAC
         SOURCES net/tests/test_net_wire.cpp
+            net/tests/test_ws_handshake.cpp
+            net/tests/test_ws_frame.cpp
         LIBS caliper_net)
     # The socket fixtures use POSIX file descriptors and loopback sockets.
     if(NOT WIN32)
