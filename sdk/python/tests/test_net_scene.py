@@ -525,7 +525,7 @@ def test_a_scene_batch_says_whether_a_program_logged_it(monkeypatch):
     import types
     from caliper import _programs
     queued = []
-    monkeypatch.setattr(_scene, "_watching", lambda st: [types.SimpleNamespace(queue=queued.append)])
+    monkeypatch.setattr(_scene, "_watching", lambda st, *, auto=True: [types.SimpleNamespace(queue=queued.append)])
     try:
         assert caliper.scene("origin").points("script", torch.zeros(1, 3), rate=0) is True
         program = _programs._Program("sim", {"output": {"kind": "points"}}, "", None, "")
