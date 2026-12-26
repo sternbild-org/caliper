@@ -70,8 +70,8 @@ public:
     // The slots of `name` the core may still read (claimed), oldest last.
     std::vector<int> reading_slots(const std::string& name);
 
-    // Claims after an apply attempt (frame thread). `adopted` and `retired` are the results of
-    // adopts() and earlier_reads_retired() before it.
+    // SnapshotApply checks adoption and retirement on the frame thread
+    // before it submits the snapshot. A refusal keeps the previous claims.
     void after_apply(const LiveSnap& s, bool ok, bool adopted, bool retired, bool via_live);
 
     // Release claims whose GPU reads retired (frame thread; never waits):
