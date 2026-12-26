@@ -682,7 +682,8 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 target_link_libraries(caliper_gfx_tests PRIVATE caliper_background)
 if(APPLE)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
-    set_source_files_properties(interface/gfx/gfx_tensor_bridge.cpp PROPERTIES
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_tensor_bridge_mac.cpp)
+    set_source_files_properties(interface/gfx/platform/gfx_tensor_bridge_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The graphics layer's rows on Metal (src/compute/gfx), on the same renderer's device.
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_layer_mac.cpp)
@@ -714,7 +715,12 @@ endif()
 # Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp
+        interface/gfx/platform/gfx_tensor_bridge_win.cpp)
+endif()
+if(NOT APPLE)
+    # The Dock case stays registered even where the graphics matrix has no backend.
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/dock_linux_win.cpp)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=long)

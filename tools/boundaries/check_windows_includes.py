@@ -185,6 +185,8 @@ WINDOWS_ONLY = {
     "tests/support/platform/stacks_win.cpp": "tests/support/platform/stacks_mac.cpp",
     "tests/support/platform/reference_other.cpp": "tests/support/platform/reference_mac.cpp",
     "tests/interface/gfx/platform/test_import_win.cpp": "tests/support/gfx/gfx_main.cpp",
+    "tests/interface/gfx/platform/gfx_tensor_bridge_win.cpp": "tests/support/gfx/gfx_main.cpp",
+    "tests/interface/gfx/platform/dock_linux_win.cpp": "tests/support/gfx/gfx_main.cpp",
     "src/runtime/ui/platform/symbol_face_none.cpp": "src/runtime/ui/platform/symbol_face_mac.cpp",
     "src/core/platform/crash_guard_win.cpp": "src/core/platform/crash_guard_posix.cpp",
     "src/core/platform/mouse_latency_unsupported.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
