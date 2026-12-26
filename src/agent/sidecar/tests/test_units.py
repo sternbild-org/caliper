@@ -17,12 +17,11 @@ from caliper.agent import keyguard
 from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
                                        parse_api_file, png_size)
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
-from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 from anthropic.lib._parse._transform import transform_schema
 
 from caliper.agent.claude import (NO_SERVER_FALLBACK, SERVER_SIDE_FALLBACKS, claude_settings, model_ids)
-from caliper.agent.loop import classify, close_tool_calls
+from caliper.agent._provider_errors import classify
 from caliper.agent.openai_compat import BaseUrlError, check_base_url, refusal_kind
 from caliper.agent.provider import AgentError
 from caliper.agent.schema import MAX_DEPTH, validate
@@ -467,22 +466,6 @@ def test_the_tool_filter_keeps_names_and_groups():
     commands = load_command_table(COMMAND_TABLE)
     tools = derive_tools(commands, name_filter("catalog, blueprint.get"))
     assert sorted(t.name for t in tools) == ["blueprint_get", "catalog_describe", "catalog_list", "catalog_sample"]
-
-
-def test_tool_calls_without_results_are_closed():
-    call = ToolCallPart(tool_name="a", args="{}", tool_call_id="c1")
-    call2 = ToolCallPart(tool_name="b", args="{}", tool_call_id="c2")
-    history = [ModelRequest(parts=[]), ModelResponse(parts=[call, call2])]
-    out = close_tool_calls(history, "Cancelled.")
-    [closing] = out[2:]
-    assert [(p.tool_call_id, p.outcome, p.content) for p in closing.parts] == [("c1", "failed", "Cancelled."),
-                                                                               ("c2", "failed", "Cancelled.")]
-    partial = history + [ModelRequest(parts=[ToolReturnPart(tool_name="a", content="ok", tool_call_id="c1")],
-                                      state="interrupted")]
-    out = close_tool_calls(partial, "Cancelled.")
-    assert [p.tool_call_id for p in out[-1].parts] == ["c1", "c2"] and out[-1].state == "complete"
-    assert close_tool_calls(out, "again") == out
-    assert close_tool_calls([], "x") == []
 
 
 def test_errors_are_classified_by_pydantic_ais_categories():

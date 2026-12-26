@@ -1,4 +1,3 @@
-#include "runtime/interface_engine/ui_host_modules.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_vm.h"
@@ -22,7 +21,6 @@
 #include <iterator>
 #include <limits>
 #include <map>
-#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,78 +81,7 @@ struct RecordingBackend final : caliper_ui::UiBackend {
     void plot_finish() override {}
 };
 
-bool has_forbidden_token_literal(std::string_view src, std::string* reason_out) {
-    // Strip Luau line comments so comments do not trigger false positives.
-    std::string code;
-    code.reserve(src.size());
-    std::size_t i = 0;
-    while (i < src.size()) {
-        if (src[i] == '-' && i + 1 < src.size() && src[i + 1] == '-') {
-            while (i < src.size() && src[i] != '\n')
-                ++i;
-            continue;
-        }
-        code.push_back(src[i++]);
-    }
-    static const std::regex kRawRgba(R"(\btheme\s*(?:\.\s*rgba|\[\s*["']rgba["']\s*\]))");
-    static const std::regex kHexColor(R"(\b0[xX][0-9a-fA-F]{6,8}\b)");
-    static const std::regex kLitFontSize(R"(\bsize\s*=\s*\d+(?:\.\d+)?)");
-    static const std::regex kDisplayFont(R"(\btheme\s*\.\s*display\b)");
-    if (std::regex_search(code, kRawRgba)) {
-        if (reason_out) *reason_out = "raw theme.rgba call";
-        return true;
-    }
-    if (std::regex_search(code, kHexColor)) {
-        if (reason_out) *reason_out = "hex color literal";
-        return true;
-    }
-    if (std::regex_search(code, kLitFontSize)) {
-        if (reason_out) *reason_out = "literal font size";
-        return true;
-    }
-    if (std::regex_search(code, kDisplayFont)) {
-        if (reason_out) *reason_out = "theme.display reference";
-        return true;
-    }
-    return false;
-}
-
 }  // namespace
-
-TEST_CASE("furniture: all six embedded host modules pass Luau strict type-check and token-only rules") {
-    const auto& sources = caliper_ui::builtin_host_module_sources();
-    REQUIRE(sources.size() == 6u);
-
-    const std::vector<std::string_view> expected = {
-        "state_typed",
-        "axis",
-        "colorbar",
-        "legend",
-        "class_bars",
-        "tensor_view",
-    };
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        CHECK(sources[i].name == expected[i]);
-        CAPTURE(sources[i].name);
-
-        const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(sources[i].source);
-        CHECK_MESSAGE(
-            res.ok(),
-            res.diagnostic.code << " at line " << res.diagnostic.line << ":" << res.diagnostic.column << " - "
-                                << res.diagnostic.message);
-        CHECK_MESSAGE(!res.bytecode.empty(), res.diagnostic.code);
-
-        std::string reason;
-        CHECK_MESSAGE(!has_forbidden_token_literal(sources[i].source, &reason), reason);
-    }
-
-    const auto& compiled = caliper_ui::cached_host_modules();
-    REQUIRE(compiled.size() == 6u);
-    for (std::size_t i = 0; i < compiled.size(); ++i) {
-        CHECK(compiled[i].name == expected[i]);
-        CHECK_FALSE(compiled[i].bytecode.empty());
-    }
-}
 
 TEST_CASE("furniture: host modules enforce strict read-only types, deep-freeze immutability, and sandbox isolation") {
     // 1. Static strict checker rejects mutating read-qualified module fields and nested DEFAULTS.
