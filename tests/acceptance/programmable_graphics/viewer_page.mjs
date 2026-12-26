@@ -264,6 +264,52 @@ async function pressTab(page, id) {
   await page.mouse.click(canvas.x + tab.x + tab.w / 2, canvas.y + tab.y + tab.h / 2);
 }
 
+// Run Again of the page asks with a card. The person approves it there, and the app shows the new run.
+async function pressRun(page, run, verify, captures) {
+  const press = async (name) => {
+    const control = await verify(page.waitForFunction((item) => {
+      const { page: shown } = window.caliperBlueprint.debugState();
+      return !shown.covered && shown.bars[item];
+    }, name, { timeout: 0 }));
+    const canvas = await page.locator('#canvas').boundingBox();
+    const { x, y, w, h } = await control.jsonValue();
+    await page.mouse.click(canvas.x + x + w / 2, canvas.y + y + h / 2);
+  };
+  await press('page:run');
+  const waiting = await verify(page.waitForFunction(() => {
+    const [card] = window.caliperBlueprint.debugState().page.approvals;
+    return card?.state === 'WAITING' && card;
+  }, null, { timeout: 0 }));
+  const card = await waiting.jsonValue();
+  await verify(page.waitForFunction((name) => window.caliperBlueprint.debugState().page.bars[name],
+    `approval:${card.id}:approve`, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-run-card.png'), timeout: 0 });
+  await press(`approval:${card.id}:approve`);
+  await verify(page.waitForFunction((id) => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return shown.run === id && !shown.covered && !shown.bars['page:run'];
+  }, run, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-run-started.png'), timeout: 0 });
+  return card;
+}
+
+// Presses Stop of the page when the app started `run`, and waits until the page has no run to stop.
+async function pressStop(page, run, verify, captures) {
+  const control = await verify(page.waitForFunction((id) => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return shown.run === id && !shown.covered && shown.bars['page:stop'];
+  }, run, { timeout: 0 }));
+  const canvas = await page.locator('#canvas').boundingBox();
+  const { x, y, w, h } = await control.jsonValue();
+  await page.screenshot({ path: path.join(captures, 'browser-stop.png'), timeout: 0 });
+  await page.mouse.click(canvas.x + x + w / 2, canvas.y + y + h / 2);
+  await verify(page.waitForFunction(() => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return !shown.bars['page:stop'] && shown.loadState === 'exited';
+  }, null, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-stopped.png'), timeout: 0 });
+}
+
 // Waits for an instrument, and gives the run and the kept steps that the page shows for it.
 async function readTab(page, id, verify) {
   const shown = await verify(page.waitForFunction((instrument) => {
@@ -866,13 +912,22 @@ async function main() {
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
       emit(await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures));
-      // Each message names an instrument and the window whose tab opens it, and the other window follows. One message asks
-      // for a stroke on the pad.
+      // Each message names an instrument and the window whose tab opens it. The other window follows. One message asks for
+      // a stroke on the pad, and the last two name a run that the page starts and then stops.
       for (let next = (await verify(messages.next())).value; next !== 'end'; next = (await verify(messages.next())).value) {
         const { id, by, draw } = JSON.parse(next);
         if (draw) {
           result = await drawOnPad(page, verify, captures);
           emit(result);
+          continue;
+        }
+        if (by === 'run') {
+          emit({ started: id, card: await pressRun(page, id, verify, captures) });
+          continue;
+        }
+        if (by === 'stop') {
+          await pressStop(page, id, verify, captures);
+          emit({ stopped: id });
           continue;
         }
         if (by === 'page') await pressTab(page, id);

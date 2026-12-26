@@ -192,6 +192,7 @@ bool stage_items(Staged& st, const EntityData& d) {
         for (size_t i = 0; i < o.colors.size(); ++i) o.colors[i] = uint8_t(std::clamp(cols.v[i], 0.0, 255.0));
     }
     if (radii.present) o.radii.assign(radii.v.begin(), radii.v.end());
+    o.row_ids = d.path_row_ids();
     // The step of each item after a window: the steps of the x slot, else of the positions.
     for (const char* name : {"x", "positions"})
         if (const SlotData* s = find_slot(d, name); s && s->steps.numel() == uint64_t(n)) {
@@ -478,6 +479,7 @@ std::optional<PickFields> entity_pick_fields(const EntityScene& scene, const std
             if (size_t(r) < d.steps.size()) f.step = d.steps[size_t(r)];
         } else {
             f.index = int64_t(item);
+            f.row_id = d.row_ids.element_at(*f.index);
             if (item < d.steps.size()) f.step = d.steps[item];
         }
         return f;
