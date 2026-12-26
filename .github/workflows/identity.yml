@@ -90,7 +90,7 @@ jobs:
       # pull request and merge group with the full history, thus the base commit is present. The
       # step runs before the builds below, thus it reads the checkout alone.
       - name: Check retired words
-        run: python -B tools/registry.py --check-retired --base "$BASE_SHA"
+        run: python -B tools/registry/registry.py --check-retired --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
@@ -119,4 +119,4 @@ jobs:
         shell: bash
         run: |
           git --no-replace-objects log -z --format=%H%x00%B "$BASE_SHA..$HEAD_SHA" -- 2>/dev/null |
-            env -i PATH="$PATH" HOME="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP" python -I -B tools/check_public_output.py
+            env -i PATH="$PATH" HOME="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP" python -I -B tools/ci/check_public_output.py

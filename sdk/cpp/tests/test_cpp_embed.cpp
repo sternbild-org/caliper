@@ -19,8 +19,10 @@
 
 TEST_CASE("embed/abi: version, colormap_lut, PNG writer roundtrip, and Core lifecycle gates") {
     // 1. C ABI version preservation
+    CHECK(CALIPER_EMBED_VERSION_MINOR == 2);
     CHECK(caliper_embed_api_version() == static_cast<uint32_t>(CALIPER_EMBED_VERSION));
     CHECK(caliper::embed::api_version() == static_cast<uint32_t>(CALIPER_EMBED_VERSION));
+    CHECK(((caliper::embed::api_version() >> 8) & 0xffu) == 2u);
 
     std::array<uint32_t, 256> lut{};
     CHECK(caliper::embed::colormap_lut(0, lut));
@@ -161,6 +163,222 @@ TEST_CASE("embed/abi: version, colormap_lut, PNG writer roundtrip, and Core life
         auto second = caliper::embed::Core::try_create(opts);
         REQUIRE(second.has_value());
         CHECK(second->raw() != nullptr);
+    }
+}
+
+TEST_CASE("embed/abi: wrapper last_error persists across succeeding calls and updates on raw refusals") {
+    const fs::path scratch = fresh_scratch_dir("embed_abi_wrapper_error");
+
+    caliper::embed::CoreOptions opts;
+    opts.data_dir = (scratch / "data").string();
+#ifdef CALIPER_TEST_INSTRUMENTS_DIR
+    opts.instruments_dir = CALIPER_TEST_INSTRUMENTS_DIR;
+#endif
+
+    caliper::embed::Core core(opts);
+    REQUIRE(static_cast<bool>(core));
+    CHECK(core.last_error().empty());
+
+    // 1. Trigger a C++ wrapper refusal and verify the core holds the same record.
+    CHECK(core.read_pixels().empty());
+    const std::string initial_err = core.last_error();
+    REQUIRE(initial_err.find("read_pixels:") != std::string::npos);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == initial_err);
+
+    // 2. Every GPU-free succeeding or no-op call leaves the error text unchanged.
+    CaliperInputEvent ev{};
+    ev.type = CALIPER_EVENT_MOUSE_MOVE;
+    ev.x = 5.0f;
+    ev.y = 7.0f;
+    core.event(ev);
+    CHECK(core.last_error() == initial_err);
+
+    core.resize(128, 96, 1.0f);
+    CHECK(core.last_error() == initial_err);
+
+    core.mouse_move(10.0f, 20.0f);
+    CHECK(core.last_error() == initial_err);
+
+    core.mouse_button(0, true, 10.0f, 20.0f);
+    CHECK(core.last_error() == initial_err);
+
+    core.mouse_scroll(0.0f, 1.0f);
+    CHECK(core.last_error() == initial_err);
+
+    core.key(0, false, 0u);
+    CHECK(core.last_error() == initial_err);
+
+    core.text('a');
+    CHECK(core.last_error() == initial_err);
+
+    core.focus(true);
+    CHECK(core.last_error() == initial_err);
+
+    core.set_paused(true);
+    CHECK(core.paused());
+    CHECK(core.last_error() == initial_err);
+    core.set_paused(false);
+    CHECK_FALSE(core.paused());
+    CHECK(core.last_error() == initial_err);
+
+    CHECK(core.get_service(CALIPER_METRICS_V1) != nullptr);
+    CHECK(core.last_error() == initial_err);
+
+    core.unload_instrument();
+    CHECK(core.last_error() == initial_err);
+
+    core.detach();
+    CHECK(core.last_error() == initial_err);
+
+    (void)core.poll();
+    CHECK(core.last_error() == initial_err);
+
+    (void)core.live_status();
+    CHECK(core.last_error() == initial_err);
+
+    // 3. A newer wrapper refusal replaces the previous refusal.
+    std::vector<uint32_t> u32_vals(4, 1u);
+    CHECK_FALSE(core.show_heatmap(
+        "bad_dt", caliper::TensorView::from_cpu(u32_vals.data(), caliper::DType::U32, {2, 2})));
+    const std::string dtype_err = core.last_error();
+    REQUIRE(dtype_err.find("unsupported tensor dtype") != std::string::npos);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == dtype_err);
+
+    // 4. A newer refusal through raw() replaces the earlier wrapper refusal.
+    caliper_core_frame(core.raw());
+    const std::string raw_frame_err = core.last_error();
+    CHECK(raw_frame_err.find("no canvas attached") != std::string::npos);
+    CHECK(raw_frame_err != dtype_err);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == raw_frame_err);
+
+    CHECK(caliper_core_load_instrument(core.raw(), "ai.caliperapp.test.missing") == 0);
+    const std::string raw_load_err = core.last_error();
+    CHECK(raw_load_err.find("load_instrument:") != std::string::npos);
+    CHECK(raw_load_err != raw_frame_err);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == raw_load_err);
+
+    // 5. Another wrapper refusal replaces the core refusal and survives no-op calls.
+    std::vector<float> f32_vals(4, 0.5f);
+    caliper::embed::LiveApplyOptions bad_cmap;
+    bad_cmap.cmap = "not_a_real_colormap";
+    CHECK_FALSE(core.show_heatmap(
+        "bad_cm", caliper::TensorView::from_vector(f32_vals, {2, 2}), bad_cmap));
+    const std::string cmap_err = core.last_error();
+    CHECK_FALSE(cmap_err.empty());
+    CHECK(cmap_err != raw_load_err);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == cmap_err);
+
+    core.unload_instrument();
+    core.event(ev);
+    CHECK(core.last_error() == cmap_err);
+
+    // 6. Direct caliper_core_set_error ignores null core, updates Core::last_error, and clears on null.
+    caliper_core_set_error(nullptr, "ignored");
+    caliper_core_set_error(core.raw(), "custom wrapper refusal");
+    CHECK(core.last_error() == "custom wrapper refusal");
+    CHECK(std::string(caliper_core_last_error(core.raw())) == "custom wrapper refusal");
+    caliper_core_set_error(core.raw(), nullptr);
+    CHECK(core.last_error().empty());
+
+    const std::string kNoCoreError =
+        "caliper::embed::Core: core was shut down or moved from";
+    core.shutdown();
+    CHECK(core.last_error() == kNoCoreError);
+}
+
+TEST_CASE("embed/abi: last_error names shut-down or moved-from state when Core has no core") {
+    const std::string kNoCoreError =
+        "caliper::embed::Core: core was shut down or moved from";
+    const fs::path scratch = fresh_scratch_dir("embed_abi_no_core_error");
+
+    caliper::embed::CoreOptions opts;
+    opts.data_dir = (scratch / "data").string();
+#ifdef CALIPER_TEST_INSTRUMENTS_DIR
+    opts.instruments_dir = CALIPER_TEST_INSTRUMENTS_DIR;
+#endif
+
+    std::vector<float> f32_vals(4, 0.5f);
+    const caliper::TensorView tensor = caliper::TensorView::from_vector(f32_vals, {2, 2});
+
+    // 1. After shutdown(): last_error names the state immediately and after refused calls.
+    {
+        caliper::embed::Core core(opts);
+        REQUIRE(static_cast<bool>(core));
+        CHECK(core.last_error().empty());
+
+        CHECK(core.read_pixels().empty());
+        REQUIRE(core.last_error().find("read_pixels:") != std::string::npos);
+
+        core.shutdown();
+        CHECK_FALSE(static_cast<bool>(core));
+        CHECK_FALSE(core.valid());
+        CHECK(core.raw() == nullptr);
+        CHECK(core.last_error() == kNoCoreError);
+
+        CHECK(core.read_pixels().empty());
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.render_png((scratch / "after_shutdown.png").string()));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.attach_offscreen(64, 64));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.load_instrument("ai.caliperapp.hello-world"));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK_FALSE(core.show_heatmap("h", tensor));
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK(core.poll() == -1);
+        CHECK(core.last_error() == kNoCoreError);
+        CHECK(core.get_service(CALIPER_METRICS_V1) == nullptr);
+        core.frame();
+        core.resize(64, 64);
+        core.shutdown();
+        CHECK(core.last_error() == kNoCoreError);
+    }
+
+    // 2. After move construction and move assignment: moved-from objects name the state,
+    //    and moving a live Core back into a previously moved-from object restores live state.
+    {
+        caliper::embed::Core src(opts);
+        REQUIRE(static_cast<bool>(src));
+        CHECK(src.last_error().empty());
+
+        caliper::embed::Core dst(std::move(src));
+        CHECK_FALSE(static_cast<bool>(src));
+        CHECK_FALSE(src.valid());
+        CHECK(src.raw() == nullptr);
+        REQUIRE(static_cast<bool>(dst));
+        CHECK(dst.last_error().empty());
+        CHECK(src.last_error() == kNoCoreError);
+
+        CHECK(src.read_pixels().empty());
+        CHECK(src.last_error() == kNoCoreError);
+        CHECK_FALSE(src.render_png((scratch / "after_move_ctor.png").string()));
+        CHECK(src.last_error() == kNoCoreError);
+        CHECK_FALSE(src.attach_offscreen(64, 64));
+        CHECK_FALSE(src.load_instrument("ai.caliperapp.hello-world"));
+        CHECK(src.poll() == -1);
+        CHECK(src.last_error() == kNoCoreError);
+        CHECK(dst.last_error().empty());
+
+        src = std::move(dst);
+        REQUIRE(static_cast<bool>(src));
+        CHECK(src.last_error().empty());
+        CHECK_FALSE(static_cast<bool>(dst));
+        CHECK_FALSE(dst.valid());
+        CHECK(dst.raw() == nullptr);
+        CHECK(dst.last_error() == kNoCoreError);
+
+        CHECK(dst.read_pixels().empty());
+        CHECK(dst.last_error() == kNoCoreError);
+        CHECK_FALSE(dst.render_png((scratch / "after_move_assign.png").string()));
+        CHECK(dst.last_error() == kNoCoreError);
+        CHECK_FALSE(dst.attach_offscreen(64, 64));
+        CHECK_FALSE(dst.load_instrument("ai.caliperapp.hello-world"));
+        CHECK(dst.poll() == -1);
+        CHECK(dst.last_error() == kNoCoreError);
+        CHECK(src.last_error().empty());
+
+        src.shutdown();
+        CHECK(src.last_error() == kNoCoreError);
     }
 }
 
@@ -382,4 +600,82 @@ TEST_CASE("embed/offscreen: all live view kinds, hello-world instrument, resize,
     CHECK_FALSE(core.last_error().empty());
 
     core.unload_instrument();
+}
+
+TEST_CASE("embed/offscreen: last_error survives succeeding calls and updates on raw refusals") {
+    const fs::path scratch = fresh_scratch_dir("embed_offscreen_error_lifetime");
+
+    caliper::embed::CoreOptions opts;
+    opts.data_dir = (scratch / "data").string();
+#ifdef CALIPER_TEST_INSTRUMENTS_DIR
+    opts.instruments_dir = CALIPER_TEST_INSTRUMENTS_DIR;
+#endif
+
+    caliper::embed::Core core(opts);
+    if (!core.attach_offscreen(256, 256, 1.0f)) {
+        handle_no_gpu("offscreen attach failed: " + core.last_error());
+        return;
+    }
+
+    // 1. Trigger a wrapper refusal and verify the core holds the same text.
+    std::vector<uint32_t> u32_vals(4, 1u);
+    CHECK_FALSE(core.show_heatmap(
+        "bad_dt", caliper::TensorView::from_cpu(u32_vals.data(), caliper::DType::U32, {2, 2})));
+    const std::string wrapper_err = core.last_error();
+    REQUIRE(wrapper_err.find("unsupported tensor dtype") != std::string::npos);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == wrapper_err);
+
+    // 2. Succeeding offscreen calls do not clear the error text.
+    core.frame();
+    CHECK(core.last_error() == wrapper_err);
+
+#ifdef CALIPER_TEST_INSTRUMENTS_DIR
+    REQUIRE_MESSAGE(core.load_instrument("ai.caliperapp.hello-world"), core.last_error());
+    CHECK(core.last_error() == wrapper_err);
+#endif
+
+    std::vector<float> hm_data = make_ramp_f32(16, 16, 0.0f, 1.0f);
+    REQUIRE_MESSAGE(
+        core.show_heatmap("ok_hm", caliper::TensorView::from_vector(hm_data, {16, 16})),
+        core.last_error());
+    CHECK(core.last_error() == wrapper_err);
+
+    std::vector<float> series_vals = {1.0f, 0.5f, 0.25f};
+    REQUIRE_MESSAGE(
+        core.show_series("ok_loss", caliper::TensorView::from_vector(series_vals)),
+        core.last_error());
+    CHECK(core.last_error() == wrapper_err);
+
+    core.set_paused(true);
+    REQUIRE_MESSAGE(
+        core.show_heatmap("ok_hm", caliper::TensorView::from_vector(hm_data, {16, 16})),
+        core.last_error());
+    CHECK(core.last_error() == wrapper_err);
+    core.set_paused(false);
+    CHECK(core.last_error() == wrapper_err);
+
+    core.mouse_move(20.0f, 30.0f);
+    CHECK(core.last_error() == wrapper_err);
+
+    core.resize(192, 160, 1.0f);
+    CHECK(core.last_error() == wrapper_err);
+
+    core.frame();
+    CHECK(core.last_error() == wrapper_err);
+    CHECK_FALSE(core.read_pixels().empty());
+    CHECK(core.last_error() == wrapper_err);
+
+    core.unload_instrument();
+    CHECK(core.last_error() == wrapper_err);
+
+    // 3. A newer refusal through raw() replaces the earlier wrapper refusal.
+    CHECK(caliper_core_load_instrument(core.raw(), "ai.caliperapp.test.missing") == 0);
+    const std::string raw_err = core.last_error();
+    CHECK(raw_err.find("ai.caliperapp.test.missing") != std::string::npos);
+    CHECK(raw_err != wrapper_err);
+    CHECK(std::string(caliper_core_last_error(core.raw())) == raw_err);
+
+    // 4. Succeeding calls still preserve the core refusal.
+    core.frame();
+    CHECK(core.last_error() == raw_err);
 }

@@ -2524,10 +2524,8 @@ panel = "curves"
     }
 }
 
-TEST_CASE("node_editor: headless ImGui mouse pin-drag wiring, node drag persistence, pure click, Delete key, and Undo/Redo snap-back") {
-    SessionGraphRig rig = open_session_rig("headless_mouse_edit", false, true);
-
-    const std::string toml = R"toml(
+// One source, one panel and a free state for the cases that use the mouse on the graph.
+constexpr char kMouseBlueprint[] = R"toml(
 caliper_blueprint = 4
 
 [instrument]
@@ -2552,7 +2550,11 @@ bind = { y = "metrics.loss" }
 [layout]
 panel = "chart"
 )toml";
-    rig.load_toml(toml, "mouse_test");
+
+TEST_CASE("node_editor: headless ImGui mouse pin-drag wiring, node drag persistence, pure click, Delete key, and Undo/Redo snap-back") {
+    SessionGraphRig rig = open_session_rig("headless_mouse_edit", false, true);
+
+    rig.load_toml(kMouseBlueprint, "mouse_test");
     REQUIRE(rig.pane->open_blueprint().has_value());
     REQUIRE_FALSE(rig.pane->open_blueprint()->dirty);
 
@@ -2647,6 +2649,33 @@ panel = "chart"
     CHECK(rig.current_bp().find_state("unused_flag") == nullptr);
     press_key(ui, *rig.pane, ImGuiKey_Z, ImGuiMod_Ctrl);
     CHECK(rig.current_bp().find_state("unused_flag") != nullptr);
+}
+
+TEST_CASE("node_editor: a dropped wire applies while the command of another client waits") {
+    SessionGraphRig rig = open_session_rig("wire_waiting_client", false, true);
+    rig.load_toml(kMouseBlueprint, "wire_drop");
+    HeadlessImGui ui(1440.0f, 900.0f);
+    ui.draw_frame(*rig.pane);
+    ui.draw_frame(*rig.pane);
+    BlueprintRect from, to;
+    REQUIRE(rig.pane->item_rect("graph:pin:source:metrics:out", &from));
+    REQUIRE(rig.pane->item_rect("graph:pin:panel:chart:x", &to));
+    auto& queue = rig.session->queue();
+    queue.bind_to_current_thread([](auto) { return true; });  // The queue of the app: a draw cannot drain it.
+    cb::CommandInvocation read;
+    read.name = "blueprint.get";
+    read.origin = cb::CommandOrigin::mcp;
+    auto other = queue.submit(std::move(read));
+    drag_mouse(ui, *rig.pane, from.x + from.w * 0.5f, from.y + from.h * 0.5f, to.x + to.w * 0.5f,
+               to.y + to.h * 0.5f, 14);
+    CHECK_MESSAGE(!rig.pane->error(), rig.pane->error().code);
+    CHECK(other.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // It waited through the drop.
+    queue.drain();
+    CHECK(other.get().ok);
+    rig.session->publish_frame();
+    rig.pane->update();
+    REQUIRE(rig.current_bp().find_panel("chart")->bind.count("x") == 1);
+    CHECK(rig.current_bp().find_panel("chart")->bind.at("x").bindings.front() == "metrics.step");
 }
 
 TEST_CASE("node_editor: F1 merge patch reference rewire clears stale keys across all patch sites") {
@@ -4216,4 +4245,43 @@ TEST_CASE("node_editor: Sugiyama determinism, non-overlap across full corpus, an
         check_visible("graph:pin:panel:live_curve:y");
         check_visible("graph:node:state:selected_digit");
     }
+}
+
+TEST_CASE("builder-draft-reply") {
+    struct Deferred : ReadOnlyMemoryPort {
+        using ReadOnlyMemoryPort::ReadOnlyMemoryPort;
+        std::vector<cb::CommandInvocation> sent;
+        std::promise<cb::CommandResult> reply;
+        std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+            sent = std::move(edits);
+            reply = {};
+            return reply.get_future();
+        }
+    };
+    const auto initial = blueprint::parse_toml("caliper_blueprint = 4\n");
+    REQUIRE(initial.ok());
+    auto port = std::make_unique<Deferred>(initial.blueprint);
+    auto& pending = *port;
+    BuilderPane pane(std::move(port));
+    auto titled = initial.blueprint;
+    titled.instrument.title = "First";
+    const auto first = blueprint::to_toml(titled);
+    titled.instrument.title = "Second";
+    const auto second = blueprint::to_toml(titled);
+
+    REQUIRE(pane.set_draft(first));
+    REQUIRE(pending.sent.size() == 1);
+    REQUIRE(pending.sent.front().args.at("text") == first);
+    REQUIRE_FALSE(pane.set_draft(second));
+    REQUIRE(pane.error().code == "command.busy");
+    REQUIRE(pane.diagnostics().empty());
+    REQUIRE(pane.text() == second);
+    const auto applied = blueprint::parse_toml(pending.sent.front().args.at("text").get<std::string>());
+    REQUIRE(applied.ok());
+    pending.set_blueprint(applied.blueprint, "test");
+    pending.reply.set_value(cb::CommandResult::success({}, json::object()));
+    pane.update();
+    REQUIRE(pane.open_blueprint()->text == first);
+    CHECK(pane.text().find("Second") != std::string::npos);
+    CHECK_FALSE(pane.text() == first);
 }

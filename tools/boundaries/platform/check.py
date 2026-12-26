@@ -4,9 +4,9 @@ from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 import re
 
-from tools import git_base
-from tools.native_source import SOURCE_SUFFIXES
-from tools.registry_devices import adapter_folders
+from tools.boundaries import git_base
+from tools.boundaries.native_source import SOURCE_SUFFIXES
+from tools.registry.registry_devices import adapter_folders
 
 FOLDERS = {"src", "sdk", "examples", "web", "tests", "tools", "cmake"}
 

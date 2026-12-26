@@ -28,7 +28,7 @@ Python environment with torch, numpy and websockets. It checks, in order:
 
 With --connect the two scripts are tests/commands/hub/producer_connect.py instead,
 which stream with the package's own caliper.connect() (the native sender
-must be built: python tools/build_netio.py), and their sessions are found
+must be built: python tools/package/build_netio.py), and their sessions are found
 in the session list by pid. They take the controls of step 7 through the
 package: caliper.param(), caliper.action() and caliper.step(), and a viewer
 pauses one of them through the hub: the run pauses at a step and the viewer
