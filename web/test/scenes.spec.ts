@@ -2,7 +2,7 @@
 // must report an explicit refusal for each piece that requires vertex storage. draw_parity.spec.ts compares
 // the app and browser color, ID, and depth targets for the same fixtures.
 //
-// The files come from CALIPER_WASM_DIR, else from sdk/python/caliper/_web, where tools/build_wasm.py
+// The files come from CALIPER_WASM_DIR, else from sdk/python/caliper/_web, where tools/package/build_wasm.py
 // puts them; without them these tests are skipped.
 
 import { test, expect } from '@playwright/test';

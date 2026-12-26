@@ -31,14 +31,14 @@ jobs:
       - uses: ./.github/actions/docs-build
       # Resolve cross-tree links against the exact pages that Pages will serve.
       - uses: ./.github/actions/site-build
-      - run: python tools/check_site.py
+      - run: python tools/site/check_site.py
       # Fails when any generated reference page drifts from its source definitions.
-      - run: python tools/generate_piece_reference.py --check
-      - run: python tools/registry.py --check
+      - run: python tools/docs/generate_piece_reference.py --check
+      - run: python tools/registry/registry.py --check
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
-      - run: python tools/check_doc_references.py
-      - run: python tools/check_api_reference.py
+      - run: python tools/docs/check_doc_references.py
+      - run: python tools/docs/check_api_reference.py
       # Boundaries installs the linters that test_boundaries.py and test_check_test_design.py import, and runs both files on each pull request.
       # Python unittest can exit successfully when it finds no cases.
       - run: |

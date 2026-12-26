@@ -1,8 +1,8 @@
 // The element with Caliper's real WebAssembly views (not the stub): the
 // producer, mock_server.py, also serves the three files of web/wasm's build,
 // as caliper.serve() does from the Python package. The files come from
-// CALIPER_WASM_DIR, else from sdk/python/caliper/_web, where tools/build_wasm.py
-// and tools/fetch_wasm.py put them; without them these tests are skipped,
+// CALIPER_WASM_DIR, else from sdk/python/caliper/_web, where tools/package/build_wasm.py
+// and tools/package/fetch_wasm.py put them; without them these tests are skipped,
 // and fallback.spec.ts checks the element without them.
 //
 // CALIPER_VIEWS_COMPAT=1 asks every mount for a compatibility-mode WebGPU

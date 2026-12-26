@@ -30,7 +30,7 @@ namespace {
 // when set, else web/ in the app bundle's Resources or beside the executable,
 // else, for a build folder inside the source tree (as the CMake presets make
 // it), the Python package's _web folder of that tree, where
-// tools/build_wasm.py puts them. The first folder that holds the loader
+// tools/package/build_wasm.py puts them. The first folder that holds the loader
 // counts; "" when none does.
 std::string find_blueprint_assets_dir() {
     namespace fs = std::filesystem;

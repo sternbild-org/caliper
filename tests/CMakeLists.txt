@@ -915,7 +915,7 @@ set_tests_properties(caliper_live_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_live_tests")
 set_tests_properties(caliper_live_tests PROPERTIES TIMEOUT 0 COST 20 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 # The label selects this suite (the network receiver and the shared-memory session) for the stress shard of
-# tsan-all (tools/sanitize.sh, STRESS_LABELS). No other selection reads it.
+# tsan-all (tools/sanitizers/sanitize.sh, STRESS_LABELS). No other selection reads it.
 set_tests_properties(caliper_live_tests PROPERTIES LABELS "live_session")
 
 # caliper_live_views_tests — the typed live views (caliper/live_views.h): apply
@@ -987,7 +987,7 @@ endif()
 # sends picks, or the app attaches to a stream of its Sessions list. Each file has one case. pytest ends a run that
 # skipped its case with exit code 0, thus the reason that test_scene_app.py gives for a missing Metal device marks
 # the entry as not run. Each other cause fails it. With -qq the last line of the output is this reason, which
-# tools/ctest_summary.py reads.
+# tools/ci/ctest_summary.py reads.
 if(APPLE AND _acceptance_python)
     foreach(_app_test scene_app scene_pieces_app scene_events stream_list_app)
         add_test(NAME caliper_${_app_test}_py COMMAND "${_acceptance_python}" -m pytest -qq -rs -p no:cacheprovider

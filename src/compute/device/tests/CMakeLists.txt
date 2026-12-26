@@ -15,7 +15,7 @@ set(device_target caliper_device_fixture)
 set(overlay "${CMAKE_CURRENT_BINARY_DIR}/registry")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     devices.toml registry_fixture.py "${device_root}/registry/devices.toml"
-    "${device_root}/tools/registry_devices.py" "${device_root}/sdk/instrument/include/caliper/services/device_v1.h")
+    "${device_root}/tools/registry/registry_devices.py" "${device_root}/sdk/instrument/include/caliper/services/device_v1.h")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/registry_fixture.py"
     "${device_root}" "${overlay}" COMMAND_ERROR_IS_FATAL ANY)
 add_executable(${device_target} conformance.cpp)

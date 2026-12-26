@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-SCRIPTS_DIR = ROOT / "tools"
+SCRIPTS_DIR = ROOT / "tools" / "site"
 FONTS_SRC = ROOT / "site" / "assets" / "fonts"
 
 if str(SCRIPTS_DIR) not in sys.path:

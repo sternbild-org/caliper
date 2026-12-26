@@ -10,7 +10,7 @@ import { BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
-const shared = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'shared_colors.json'), 'utf8')) as {
+const shared = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'colors', 'shared_colors.json'), 'utf8')) as {
   colormaps: { entries: { id: number; name: string; kind: string; rgba8?: string[] }[] };
 };
 

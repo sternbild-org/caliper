@@ -3,7 +3,7 @@
 # Emscripten project, not part of the native build, built with the Emscripten
 # release in emscripten-version.txt; web/wasm/README.md has the build command:
 #
-#   python tools/build_wasm.py
+#   python tools/package/build_wasm.py
 #
 # The output is caliper-views.wasm and its JavaScript glue caliper-views.js,
 # an ES module whose default export is createCaliperViews(moduleArgs).

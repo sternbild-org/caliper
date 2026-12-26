@@ -1,5 +1,5 @@
 # Canonical registry of Caliper product names, identifier kinds, fixed strings,
-# glossary terms and retired words. tools/registry.py validates every entry,
+# glossary terms and retired words. tools/registry/registry.py validates every entry,
 # checks listed copies and retired-word usage, generates constants headers and
 # modules, and generates docs/reference/naming.md and the Products and Terms
 # tables of docs/reference/glossary.md.
@@ -304,7 +304,7 @@ allowed_exceptions = [
     "CALIPER_PYTHON",
 ]
 summary = "Environment variables start with `CALIPER_` and join uppercase area and name words with underscores."
-source = "registry/env.toml registers every active environment variable, and `tools/registry.py` rejects unregistered `CALIPER_` literals."
+source = "registry/env.toml registers every active environment variable, and `tools/registry/registry.py` rejects unregistered `CALIPER_` literals."
 status = "active"
 copies = [
     { file = "src/protocol/env_gen.h", pattern = 'kDataDir\[\] = "CALIPER_DATA_DIR";' },
@@ -499,7 +499,7 @@ copies = [
 # ---------------------------------------------------------------------------
 # Terms
 # ---------------------------------------------------------------------------
-# Each term is the one name of a concept, and tools/registry.py generates the Terms table of
+# Each term is the one name of a concept, and tools/registry/registry.py generates the Terms table of
 # docs/reference/glossary.md from this section. The terms with the source "Decided vocabulary"
 # come from the decision of the project owner on 21 December 2026 for the plan entry One Name
 # per Concept. A retired word has its entry under [retired] with the term that replaces it.
@@ -769,10 +769,10 @@ copies = []
 #
 # Each entry names a retired word and its replacement. An entry with no renaming key forbids
 # every use outside allowed_paths, which lists the files that keep the word by design, and
-# `tools/registry.py --check` enforces it. An entry with `renaming = true` has uses that the
-# rename items of the plan remove. `tools/registry.py --check-retired` counts its uses at the
+# `tools/registry/registry.py --check` enforces it. An entry with `renaming = true` has uses that the
+# rename items of the plan remove. `tools/registry/registry.py --check-retired` counts its uses at the
 # base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a
-# move, a split or a removal passes with no edit here. `tools/registry.py --retired-uses` lists
+# move, a split or a removal passes with no edit here. `tools/registry/registry.py --retired-uses` lists
 # the remaining uses. When the uses reach zero on main, the rename removes `renaming = true`.
 # The optional names list holds the exact names that the scan looks for in place of the word.
 

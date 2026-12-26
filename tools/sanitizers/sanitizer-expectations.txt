@@ -1,0 +1,18 @@
+# Failures of the ASan suites (tools/sanitizers/sanitize.sh) that are known on main.
+#
+# The Sanitizers workflow (tools/sanitizers/sanitizer_expectations.py) accepts a failure of a listed test
+# under asan only when ctest reports a plain failure: no crash, abort, timeout, exception, or
+# sanitizer report. Every failed assertion must also match a listed entry for that test on the
+# exact doctest TEST CASE name and the diagnostic text. Any other failure fails the job. The
+# file:line of an assertion is not a key, because it moves when lines above it change. The job
+# summary lists each accepted failure with its reason. Each line is a debt, and the fix of the
+# test or the code removes its line.
+#
+# The list does not apply to the TSan jobs. They fail on a sanitizer report, a crash, an abort, a
+# timeout, or an exception. A plain failure there is a warning annotation. The macos-release
+# job and the ASan jobs run the same assertions, and an unlisted failure fails them.
+#
+# Four pipe-delimited fields:
+#   ctest_test | test_case | diagnostic | reason
+caliper_hub_tests | net/hub: a slow viewer under a tight send queue backpressures and coalesces without 1008 | h.stats().queued_bytes >= 32 * 1024 | The hub send queue must reach 32 KiB within 10 s of 1 ms paced snapshots, a time bound that a loaded machine misses (local sanitizer gate, 2026-12-06).
+caliper_net_tests | net/ws: the read after a failed write takes no more than one poll's read budget | REQUIRE( reset ) | The reset of the peer socket must arrive within 10 s, a time bound that a loaded machine misses (local ASan run on main, 2026-12-06).

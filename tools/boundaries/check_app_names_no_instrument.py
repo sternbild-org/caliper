@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Fail when the host names an instrument.
+
+The host must work with any instrument and name none. This check collects, from
+the example instruments in this repository:
+
+  * the [instrument] id and name of every *.caliper.toml under examples/;
+  * every window title passed as a string literal to ImGui::Begin(...) in the
+    sources under examples/;
+
+and fails if any of them appears as a whole C or C++ string literal in the
+general host code under src/ or sdk/c/include/. Matching whole literals, not
+substrings, keeps ordinary words in host strings from matching, and comments
+are skipped, so a header may still cite an instrument id as an example.
+
+Usage: check_app_names_no_instrument.py [--root <repository root>]
+Exit status: 0 when the host names no instrument, 1 when it does, 2 on bad input.
+"""
+
+import argparse
+from collections import Counter
+import pathlib
+import re
+import sys
+
+if __package__:
+    from .native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
+else:
+    from native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python older than 3.11
+    tomllib = None
+
+BEGIN_TITLE = re.compile(r'\bImGui::Begin\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
+
+
+# The remaining faults on the main branch. Each entry permits one title in one file.
+# Issue #245: the host holds the guide text of five MNIST instruments, thus the
+# instrument of another person cannot supply one. Remove the entries when it closes.
+BASELINE = Counter(("src/runtime/loading/workspace_loading.cpp", title) for title in (
+    "Class Separation", "Decision Boundary", "Digit Occlusion", "Spatial Robustness", "Stroke Evidence"))
+
+
+def manifest_names(path):
+    """Returns the [instrument] id and name of one manifest."""
+    text = path.read_text(encoding="utf-8")
+    if tomllib is not None:
+        try:
+            instrument = tomllib.loads(text).get("instrument", {})
+        except tomllib.TOMLDecodeError as error:
+            raise SystemExit(f"error: {path}: {error}") from None
+        values = [instrument.get("id"), instrument.get("name")]
+    else:
+        values = []
+        table = None
+        for line in text.splitlines():
+            line = line.strip()
+            header = re.match(r"\[\s*([^\]]+?)\s*\]", line)
+            if header:
+                table = header.group(1)
+                continue
+            pair = re.match(r'(id|name)\s*=\s*"([^"]*)"', line)
+            if table == "instrument" and pair:
+                values.append(pair.group(2))
+    return [v for v in values if isinstance(v, str) and v.strip()]
+
+
+def source_files(folder):
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix in SOURCE_SUFFIXES)
+
+
+def collect_needles(root):
+    """Maps each instrument id, name and window title to where it came from."""
+    needles = {}
+    for top in ("examples",):
+        folder = root / top
+        if not folder.is_dir():
+            continue
+        for manifest in sorted(folder.rglob("*.caliper.toml")):
+            for value in manifest_names(manifest):
+                needles.setdefault(value, f"{manifest.relative_to(root)}")
+        for source in source_files(folder):
+            text = source.read_text(encoding="utf-8", errors="replace")
+            for match in BEGIN_TITLE.finditer(text):
+                title = match.group(1)
+                if title.strip():
+                    line = text.count("\n", 0, match.start()) + 1
+                    needles.setdefault(title, f"{source.relative_to(root)}:{line}")
+    return needles
+
+
+def find_hits(root, needles):
+    hits = []
+    for top in ("src", "sdk/c/include"):
+        for source in source_files(root / top):
+            # Fixtures and the screenshot tool exercise actual instruments by name.
+            rel = source.relative_to(root)
+            if "tests" in rel.parts or rel == pathlib.Path("src/app/alive/alive_shot_main.cpp"):
+                continue
+            text = strip_comments(source.read_text(encoding="utf-8", errors="replace"))
+            for number, line in enumerate(text.splitlines(), start=1):
+                for match in STRING_LITERAL.finditer(line):
+                    literal = match.group(1)
+                    if literal in needles:
+                        hits.append((source.relative_to(root), number, literal, needles[literal]))
+    return hits
+
+
+def compare(hits, baseline):
+    """Splits the hits from the baseline. Returns the new hits and the stale entries."""
+    left = Counter(baseline)
+    new = []
+    for hit in hits:
+        entry = hit[0].as_posix(), hit[2]
+        if left[entry]:
+            left[entry] -= 1
+        else:
+            new.append(hit)
+    return new, sorted(left.elements())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=pathlib.Path,
+                        default=pathlib.Path(__file__).resolve().parents[2],
+                        help="repository root (default: the parent of tools/)")
+    args = parser.parse_args()
+    root = args.root.resolve()
+    if not (root / "src").is_dir():
+        print(f"error: {root} has no src/ folder", file=sys.stderr)
+        return 2
+
+    needles = collect_needles(root)
+    if not needles:
+        raise SystemExit("No instrument names found under examples/")
+    hits, stale = compare(find_hits(root, needles), BASELINE)
+    for path, title in stale:
+        print(f'{path}: remove the stale baseline entry "{title}"')
+    if hits:
+        print(f"The host names {len(hits)} instrument string(s); it must name none:")
+        for path, number, literal, origin in hits:
+            print(f'  {path}:{number}: "{literal}" (from {origin})')
+    if hits or stale:
+        return 1
+    print(f"The host names no instrument outside {BASELINE.total()} baseline entries ({len(needles)} instrument ids, names and window titles checked).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

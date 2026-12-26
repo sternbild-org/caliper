@@ -1,4 +1,4 @@
-"""Unit tests for tools/check_doc_references.py."""
+"""Unit tests for tools/docs/check_doc_references.py."""
 
 import json
 import sys
@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "docs"))
 
 import check_doc_references as chk
 
