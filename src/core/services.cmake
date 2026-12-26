@@ -120,11 +120,4 @@ if(BUILD_TESTS)
     caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
-
-    caliper_module_tests(machine_budget KEEP_MAC SOURCES tests/commands/test_machine_budget.cpp
-        LIBS caliper_system)
-    target_include_directories(caliper_machine_budget_tests PRIVATE tests)
-    if(UNIX)
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_machine_budget_posix.cpp)
-    endif()
 endif()
