@@ -220,13 +220,15 @@ bool linked_in(const View& v, int64_t a, int64_t b) {
     return it != v.link_items.end() && *it < b;
 }
 
+}  // namespace
+
 // A press, the drag and the release of a gesture on the item drawn just
 // before (an InvisibleButton). Returns true on the release frame. In a view
 // whose drag moves a camera (`camera`), a press that is not a selection is a
 // camera press (camera_drag.h), which the view drives and which says whether
 // it was a drag; others are drags past kClickSlop.
-bool track_gesture(View& v, ImVec2 mouse, bool may_select, bool camera = false) {
-    Gesture& g = v.gesture;
+bool PanelGesture::track(ImVec2 mouse, bool may_select, bool camera) {
+    Gesture& g = state_;
     ImGuiIO& io = ImGui::GetIO();
     g.pressed = false;
     if (ImGui::IsItemActivated()) {
@@ -261,8 +263,64 @@ bool track_gesture(View& v, ImVec2 mouse, bool may_select, bool camera = false) 
         g.down = false;
         return true;
     }
+    if (camera && g.down && g.selecting) trace(mouse);
     return false;
 }
+
+// The lasso follows distinct pointer positions. A rectangle keeps only its two corners.
+void PanelGesture::trace(ImVec2 mouse) {
+    Gesture& g = state_;
+    if (g.rect) g.lasso = {g.x0, g.y0, mouse.x, mouse.y};
+    else if (g.lasso.empty()) g.lasso = {g.x0, g.y0};
+    else if (g.moved && (mouse.x != g.lasso[g.lasso.size() - 2] || mouse.y != g.lasso.back()))
+        g.lasso.insert(g.lasso.end(), {mouse.x, mouse.y});
+}
+
+std::vector<float> PanelGesture::polygon() const {
+    const auto& p = state_.lasso;
+    if (!state_.rect || p.size() < 4) return p;
+    return {p[0], p[1], p[2], p[1], p[2], p[3], p[0], p[3]};
+}
+
+void PanelGesture::remember(ImVec2 mouse) {
+    state_.lx = mouse.x;
+    state_.ly = mouse.y;
+}
+
+void PanelGesture::track_cells(double x, double y) {
+    if (state_.pressed) {
+        state_.d0x = x;
+        state_.d0y = y;
+    }
+    state_.d1x = x;
+    state_.d1y = y;
+}
+
+bool PanelGesture::track_plot(double mx) {
+    Gesture& g = state_;
+    ImGuiIO& io = ImGui::GetIO();
+    if (!g.down && ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        g = Gesture{};
+        g.down = true;
+        g.shift = io.KeyShift;
+        g.selecting = g.shift;
+        g.x0 = g.lx = io.MousePos.x;
+        g.y0 = g.ly = io.MousePos.y;
+        g.d0x = g.d1x = mx;
+    }
+    if (!g.down) return false;
+    if (!g.moved && std::hypot(io.MousePos.x - g.x0, io.MousePos.y - g.y0) > kClickSlop) g.moved = true;
+    g.d1x = mx;
+    return true;
+}
+
+bool PanelGesture::release_plot() {
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return false;
+    state_.down = false;
+    return true;
+}
+
+namespace {
 
 // The points view as a camera press drives it (camera_drag.h): an orbit in 3-D, else a pan of a
 // picture `view_height` points tall. The points view has no moved state.
@@ -739,30 +797,15 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     ImGuiIO& io = ImGui::GetIO();
     // The browser element's gestures, in the app as in the browser; what
     // people do leaves only through an event sink (emit sends nothing without).
-    Gesture& g = v.gesture;
-    const bool released = ev && track_gesture(v, io.MousePos, v.have_cur && v.cur.pos_cpu, true);
-    if (ev && g.down && g.selecting) {
-        // The lasso follows the pointer; a rectangle keeps its two corners.
-        if (g.rect) g.lasso = {g.x0, g.y0, io.MousePos.x, io.MousePos.y};
-        else if (g.lasso.empty()) g.lasso = {g.x0, g.y0};
-        else if (g.moved && (io.MousePos.x != g.lasso[g.lasso.size() - 2] ||
-                             io.MousePos.y != g.lasso.back()))
-            g.lasso.insert(g.lasso.end(), {io.MousePos.x, io.MousePos.y});
-    }
+    const Gesture& g = v.gesture.state();
+    const bool released = ev && v.gesture.track(io.MousePos, v.have_cur && v.cur.pos_cpu, true);
     // The camera follows the pointer from the first point of motion after
     // the press, never while selecting, so a fast drag whose movement and
     // release land in one frame still moves it, and a press that ends as a
     // click puts back the camera of the press (camera_drag.h).
     const bool valid = ImGui::IsMousePosValid();
     PointsPress press_view{*sc, v, avail.y, v.dims == 3 && !(g.button != 0 || g.alt || g.ctrl)};
-    if (g.pressed && !g.selecting) camera_press_begin(g.press, press_view, g.x0, g.y0);
-    if ((g.down || released) && !g.selecting) {
-        const auto before = caliper_host::mouse_latency_enabled()
-                                ? std::optional<caliper_scene::ViewCamera>(sc->camera()) : std::nullopt;
-        camera_press_input(g.press, press_view, g.button, released);
-        if (before && !same_camera(*before, sc->camera())) caliper_host::mouse_latency_camera(g.button);
-        g.moved = !g.press.click();
-    }
+    v.gesture.drive_camera(press_view, released);
     // Any drag stops the slow turn, which the page hears for its header toggle.
     if (v.auto_rotate && (g.down || released) && g.moved) {
         v.auto_rotate = false;
@@ -777,7 +820,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     if (hovered && io.MouseWheel != 0.0f) {
         const float mx = (io.MousePos.x - p0.x) / avail.x * 2.0f - 1.0f;
         const float my = 1.0f - (io.MousePos.y - p0.y) / avail.y * 2.0f;
-        camera_press_change(g.press, press_view, [&] {
+        v.gesture.change_camera(press_view, [&] {
             sc->zoom(io.MouseWheel, mx, my, aspect);
             v.dirty = true;
             v.hover_dirty = true;
@@ -787,7 +830,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // the fit (camera_press_change).
     if ((((hovered || ImGui::IsWindowFocused()) && ImGui::IsKeyPressed(ImGuiKey_F, false)) ||
          (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) && v.have_cur)
-        camera_press_change(g.press, press_view, [&] { fit_points(v, aspect); });
+        v.gesture.change_camera(press_view, [&] { fit_points(v, aspect); });
 
     float mvp[16];
     if (!sc->mvp((uint32_t)v.tex_w, (uint32_t)v.tex_h, mvp)) std::fill(mvp, mvp + 16, 0.0f);
@@ -802,12 +845,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // ---- a finished gesture: a selection, a cleared selection or a pick
     if (released && v.have_cur && v.cur.pos_cpu) {
         if (g.selecting && g.moved && g.lasso.size() >= 4) {
-            std::vector<float> poly = g.lasso;
-            if (g.rect) {
-                const float ax = poly[0], ay = poly[1], bx = poly[2], by = poly[3];
-                poly = {ax, ay, bx, ay, bx, by, ax, by};
-            }
-            select_polygon(S, v, mvp, p0, avail, poly);
+            select_polygon(S, v, mvp, p0, avail, v.gesture.polygon());
         } else {
             if (g.selecting) {
                 // A shift-click clears the selection, which an empty detail reports.
@@ -824,9 +862,9 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                 if (pk.idx >= 0) emit(S, v, "pick", point_detail(v, pk.idx));
             }
         }
-        g.lasso.clear();
+        v.gesture.clear_lasso();
     }
-    if (released) g.selecting = false;
+    if (released) v.gesture.end_selection();
 
     // ---- a linked selection: the points whose source row is a selected item,
     // recomputed for every new link and every new sample.
@@ -1090,43 +1128,30 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                                ImGuiButtonFlags_MouseButtonMiddle);
     const bool hovered = ImGui::IsItemHovered();
     ImGuiIO& io = ImGui::GetIO();
-    Gesture& g = v.gesture;
+    const Gesture& g = v.gesture.state();
     // The points view's gestures: a shift-drag draws a lasso, with alt a rectangle; a shift-click
     // clears the selection; a click picks; a drag without shift orbits or pans.
-    const bool released = track_gesture(v, io.MousePos, true, true);
-    if (g.down && g.selecting) {
-        if (g.rect) g.lasso = {g.x0, g.y0, io.MousePos.x, io.MousePos.y};
-        else if (g.lasso.empty()) g.lasso = {g.x0, g.y0};
-        else if (g.moved && (io.MousePos.x != g.lasso[g.lasso.size() - 2] || io.MousePos.y != g.lasso.back()))
-            g.lasso.insert(g.lasso.end(), {io.MousePos.x, io.MousePos.y});
-    }
+    const bool released = v.gesture.track(io.MousePos, true, true);
     // The camera follows the pointer from the first point of motion after the press, as the points
     // view's does, and a press that ends as a click puts back the camera of the press before the
     // frame draws (camera_drag.h). The view's own fits, zooms and up switches during a press stay.
     const bool valid = ImGui::IsMousePosValid();
     ScenePress press_view{*sc, avail.y, g.button != 0 || g.alt || g.ctrl};
-    if (g.pressed && !g.selecting) camera_press_begin(g.press, press_view, g.x0, g.y0);
-    if ((g.down || released) && !g.selecting) {
-        const auto before = caliper_host::mouse_latency_enabled()
-                                ? std::optional<caliper_scene::ViewCamera>(sc->camera()) : std::nullopt;
-        camera_press_input(g.press, press_view, g.button, released);
-        if (before && !same_camera(*before, sc->camera())) caliper_host::mouse_latency_camera(g.button);
-        g.moved = !g.press.click();
-    }
+    v.gesture.drive_camera(press_view, released);
     if (hovered && io.MouseWheel != 0.0f) {
         const float mx = (io.MousePos.x - p0.x) / avail.x * 2.0f - 1.0f;
         const float my = 1.0f - (io.MousePos.y - p0.y) / avail.y * 2.0f;
-        camera_press_change(g.press, press_view, [&] { sc->zoom(io.MouseWheel, mx, my, avail.x, avail.y); });
+        v.gesture.change_camera(press_view, [&] { sc->zoom(io.MouseWheel, mx, my, avail.x, avail.y); });
     }
     if (((hovered || ImGui::IsWindowFocused()) && ImGui::IsKeyPressed(ImGuiKey_F, false)) ||
         (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)))
-        camera_press_change(g.press, press_view, [&] { sc->fit(); });
+        v.gesture.change_camera(press_view, [&] { sc->fit(); });
     // U steps through the header's up-axis segments.
     if ((hovered || ImGui::IsWindowFocused()) && ImGui::IsKeyPressed(ImGuiKey_U, false)) {
         const std::vector<caliper_scene::Axis> c = sc->up_choices();
         if (!c.empty()) {
             auto at = std::find(c.begin(), c.end(), sc->up_mode());
-            camera_press_change(g.press, press_view,
+            v.gesture.change_camera(press_view,
                                 [&] { sc->switch_up(at == c.end() || at + 1 == c.end() ? c.front() : *(at + 1)); });
         }
     }
@@ -1164,8 +1189,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     auto target_px = [&](float x, float y) { return ImVec2((x - p0.x) * kx, (y - p0.y) * ky); };
     if (released) {
         if (g.selecting && g.moved && g.lasso.size() >= 4) {
-            std::vector<float> poly = g.lasso;
-            if (g.rect) poly = {poly[0], poly[1], poly[2], poly[1], poly[2], poly[3], poly[0], poly[3]};
+            std::vector<float> poly = v.gesture.polygon();
             for (size_t k = 0; k + 1 < poly.size(); k += 2) {
                 const ImVec2 t = target_px(poly[k], poly[k + 1]);
                 poly[k] = t.x;
@@ -1180,8 +1204,8 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                 v.scene_click = sc->request_pick(t.x, t.y, &why);
             }
         }
-        g.lasso.clear();
-        g.selecting = false;
+        v.gesture.clear_lasso();
+        v.gesture.end_selection();
     }
     // A hover asks for a pick when the pointer moved over the picture, at most 30 times a second,
     // unless a click's pick is in flight; a still pointer asks nothing.
@@ -1321,7 +1345,7 @@ void set_follow(CaliperLiveViewsState* S, View& v, bool on) {
 // wheel zooms about the pointer by the browser element's factor (ImPlot's own
 // wheel zoom, a fixed step per event, is off meanwhile).
 void before_plot(CaliperLiveViewsState* S, View& v) {
-    const Gesture& g = v.gesture;
+    const Gesture& g = v.gesture.state();
     ImGuiIO& io = ImGui::GetIO();
     const ImVec2 m = io.MousePos;
     const float* a = v.geo_area;
@@ -1374,7 +1398,8 @@ void before_plot(CaliperLiveViewsState* S, View& v) {
 // (setup_zoom does), and locked while a selection is dragged.
 void plot_flags(const CaliperLiveViewsState* S, const View& v, ImPlotAxisFlags* xf, ImPlotAxisFlags* yf) {
     (void)S;
-    const ImPlotAxisFlags lock = v.gesture.down && v.gesture.selecting ? ImPlotAxisFlags_Lock : 0;
+    const Gesture& g = v.gesture.state();
+    const ImPlotAxisFlags lock = g.down && g.selecting ? ImPlotAxisFlags_Lock : 0;
     const ImPlotAxisFlags fit = v.follow ? ImPlotAxisFlags_AutoFit : 0;
     *xf = fit | lock;
     *yf = (v.log_y ? 0 : fit) | lock;
@@ -1411,33 +1436,18 @@ void end_plot_input(CaliperLiveViewsState* S, View& v) {
 // in plot x, the release ends it. ImPlot keeps its own pan, zoom and fit; the
 // axes are locked while a selection is dragged so they stay put.
 bool plot_gesture(CaliperLiveViewsState* S, View& v, double mx) {
-    Gesture& g = v.gesture;
-    ImGuiIO& io = ImGui::GetIO();
-    if (!g.down && ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        g = Gesture{};
-        g.down = true;
-        g.shift = io.KeyShift;
-        g.selecting = g.shift;
-        g.x0 = g.lx = io.MousePos.x;
-        g.y0 = g.ly = io.MousePos.y;
-        g.d0x = g.d1x = mx;
-    }
-    if (!g.down) return false;
-    if (!g.moved && std::hypot(io.MousePos.x - g.x0, io.MousePos.y - g.y0) > kClickSlop) g.moved = true;
-    g.d1x = mx;
+    if (!v.gesture.track_plot(mx)) return false;
+    const Gesture& g = v.gesture.state();
     if (v.follow && !g.selecting && g.moved) {
         // A pan stops following. ImPlot pans from the next frame on; the
         // movement so far is applied then (pan_pending).
         set_follow(S, v, false);
         v.pan_pending = true;
+        const ImGuiIO& io = ImGui::GetIO();
         v.pan_dx = io.MousePos.x - g.x0;
         v.pan_dy = io.MousePos.y - g.y0;
     }
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        g.down = false;
-        return true;
-    }
-    return false;
+    return v.gesture.release_plot();
 }
 
 // A band over the plot's whole height from x = a to x = b (plot units).
@@ -1487,7 +1497,7 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         debug_line(core, line);
     }
     const bool ev = true;   // gestures everywhere; events only through a sink
-    Gesture& g = v.gesture;
+    const Gesture& g = v.gesture.state();
     before_plot(S, v);
     ImPlotAxisFlags xf, yf;
     plot_flags(S, v, &xf, &yf);
@@ -1554,7 +1564,7 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                         emit(S, v, "pick", step_detail(v, step));
                     }
                 }
-                g.selecting = false;
+                v.gesture.end_selection();
             }
             if (v.sel_s1 > v.sel_s0) plot_band((double)v.sel_s0, (double)(v.sel_s1 - 1), true);
             if (g.down && g.selecting && g.moved) plot_band(g.d0x, g.d1x, false);
@@ -1609,7 +1619,7 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         debug_line(core, line);
     }
     const bool ev = true;   // gestures everywhere; events only through a sink
-    Gesture& g = v.gesture;
+    const Gesture& g = v.gesture.state();
     before_plot(S, v);
     ImPlotAxisFlags xf, yf;
     plot_flags(S, v, &xf, &yf);
@@ -1671,7 +1681,7 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                     const double fi = std::floor((mx - (double)v.lo) / w);
                     if (fi >= 0.0 && fi < (double)B) emit(S, v, "pick", bin_detail(v, (int64_t)fi));
                 }
-                g.selecting = false;
+                v.gesture.end_selection();
             }
             if (v.sel_s1 > v.sel_s0) {
                 if (v.sel_s1 > (int64_t)B) v.sel_s0 = v.sel_s1 = 0;   // fewer bins now
@@ -1957,8 +1967,8 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                                    ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
             active = ImGui::IsItemActive();
             const bool hovered = ImGui::IsItemHovered();
-            Gesture& g = v.gesture;
-            const bool released = track_gesture(v, m, true);
+            const Gesture& g = v.gesture.state();
+            const bool released = v.gesture.track(m, true);
             // Pan and zoom (a drag without shift, the wheel), and the fit. The
             // pan follows the pointer from where it last moved the view, so a
             // drag released in the frame it moved still pans.
@@ -1967,8 +1977,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                 v.zoom_cx -= (m.x - g.lx) / v.zoom_kx;
                 v.zoom_cy -= (m.y - g.ly) / v.zoom_ky;
             }
-            g.lx = m.x;
-            g.ly = m.y;
+            v.gesture.remember(m);
             if (hovered && io.MouseWheel != 0.0f) {
                 double cx, cy;
                 at(m, &cx, &cy);
@@ -1993,9 +2002,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
             if (g.down || released) {
                 double cx, cy;
                 at(m, &cx, &cy);
-                if (ImGui::IsItemActivated()) { g.d0x = cx; g.d0y = cy; }
-                g.d1x = cx;
-                g.d1y = cy;
+                v.gesture.track_cells(cx, cy);
             }
             if (released) {
                 const bool had = v.sel_r1 > v.sel_r0;
@@ -2020,7 +2027,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                     int64_t r, c;
                     if (cell(m, &r, &c)) emit(S, v, "pick", cell_detail(v, *tv, r, c, cpu));
                 }
-                g.selecting = false;
+                v.gesture.end_selection();
             }
 
             // The image: the visible cells, nearest-sampled once a cell covers

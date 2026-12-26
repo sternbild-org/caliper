@@ -19,7 +19,7 @@
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
 #include "runtime/live/live_points_box.h"
-#include "runtime/live/camera_drag.h"        // CameraPress
+#include "runtime/live/camera_input.h"       // camera_press_input
 #include "runtime/scene/camera.h"            // ViewCamera, which a press keeps
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
@@ -31,6 +31,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -147,6 +148,43 @@ struct Gesture {
     bool rect = false;               // points: shift + alt selects a rectangle
 };
 
+// The frame thread drives one gesture per panel. The panel reads its state
+// to draw the drag and report the selection before it ends the gesture.
+class PanelGesture {
+public:
+    const Gesture& state() const { return state_; }
+    bool track(ImVec2 mouse, bool may_select, bool camera = false);
+    bool track_plot(double x);
+    bool release_plot();
+    void remember(ImVec2 mouse);
+    void track_cells(double x, double y);
+    std::vector<float> polygon() const;
+    void clear_lasso() { state_.lasso.clear(); }
+    void end_selection() { state_.selecting = false; }
+
+    template <class V>
+    void drive_camera(V& view, bool released) {
+        Gesture& g = state_;
+        if (g.selecting) return;
+        if (g.pressed) camera_press_begin(g.press, view, g.x0, g.y0);
+        if (!g.down && !released) return;
+        const auto before = caliper_host::mouse_latency_enabled()
+                                ? std::optional<caliper_scene::ViewCamera>(view.state().camera) : std::nullopt;
+        camera_press_input(g.press, view, g.button, released);
+        if (before && !same_camera(*before, view.state().camera)) caliper_host::mouse_latency_camera(g.button);
+        g.moved = !g.press.click();
+    }
+
+    template <class V, class F>
+    void change_camera(V& view, F&& change) {
+        camera_press_change(state_.press, view, change);
+    }
+
+private:
+    Gesture state_;
+    void trace(ImVec2 mouse);
+};
+
 // The 3-D points camera's default, the same in every renderer
 // (sdk/js/views/camera.ts, CAMERA) and in the scene view's orbit, from the
 // one definition in scene/camera_defaults.h: a three-quarter view from
@@ -256,7 +294,7 @@ struct View {
 
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
-    Gesture gesture;
+    PanelGesture gesture;
     double  last_hover_ms = -1e9;     // hovers reach the sink at most 30 times a second
     int64_t hover_sent = -2;          // the last hovered item reported (-1: none)
     // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
