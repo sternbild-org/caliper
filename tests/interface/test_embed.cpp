@@ -14,6 +14,8 @@
 #include "platform/embed_host.h"
 #include "protocol/platform/process.h"
 #include "../support/scoped_env.h"
+#include <caliper/live.h>
+#include <caliper/live_views.h>
 namespace {
 
 // Capture C-level stderr for a scope, then restore fd 2. The caliper.log.v1
@@ -55,13 +57,17 @@ private:
 
 // Defined in ../install/embed_c_check.c, which includes the embed headers as C.
 extern "C" uint32_t caliper_embed_c_check_version(void);
+extern "C" void caliper_embed_c_check_set_error(CaliperCore* core, const char* message);
 
 TEST_CASE("embed/version: the library reports the version of its header; no core needed") {
     const uint32_t v = caliper_embed_api_version();
     CHECK(v == (uint32_t)CALIPER_EMBED_VERSION);
     CHECK((v >> 16) == (uint32_t)CALIPER_EMBED_API_VERSION);
+    CHECK(CALIPER_EMBED_VERSION_MINOR == 2);
     CHECK(((v >> 8) & 0xffu) == (uint32_t)CALIPER_EMBED_VERSION_MINOR);
+    CHECK(((v >> 8) & 0xffu) == 2u);
     CHECK((v & 0xffu) == (uint32_t)CALIPER_EMBED_VERSION_PATCH);
+    CHECK(v == (uint32_t)CALIPER_EMBED_MAKE_VERSION(2, 2, 0));
     // The encoding is part of the interface: (major << 16) | (minor << 8) | patch.
     CHECK(CALIPER_EMBED_MAKE_VERSION(1, 4, 0) == 0x010400);
     CHECK(CALIPER_EMBED_MAKE_VERSION(2, 0, 3) == 0x020003);
@@ -1010,6 +1016,105 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         caliper_core_frame(again);
     }
     caliper_core_shutdown(again);
+}
+
+TEST_CASE("embed/error: last_error persists across succeeding calls and updates on set_error and raw refusals") {
+    namespace fs = std::filesystem;
+    const fs::path root = caliper_test::unique_temp_path("caliper_embed_c_err_test");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+
+    // Null core calls are safe and report an empty error string.
+    CHECK(std::string(caliper_core_last_error(nullptr)).empty());
+    caliper_core_set_error(nullptr, "ignored");
+    caliper_embed_c_check_set_error(nullptr, "ignored");
+
+    const std::string root_str = root.string();
+    CaliperCoreDesc d = base_desc();
+    d.data_dir = root_str.c_str();
+    CaliperCore* core = caliper_core_create(&d);
+    REQUIRE(core != nullptr);
+    CHECK(std::string(caliper_core_last_error(core)).empty());
+
+    // 1. Set a refusal through C linkage and verify caliper_core_last_error returns it.
+    caliper_embed_c_check_set_error(core, "wrapper refusal");
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+
+    // 2. GPU-free succeeding and no-op C calls leave the recorded refusal unchanged.
+    CaliperInputEvent ev{};
+    ev.struct_size = sizeof(ev);
+    ev.type = CALIPER_EVENT_MOUSE_MOVE;
+    ev.x = 5.0f;
+    ev.y = 7.0f;
+    caliper_core_event(core, &ev);
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+
+    CHECK(caliper_core_get_service(core, CALIPER_METRICS_V1) != nullptr);
+    CHECK(caliper_core_get_service(core, "does.not.exist.v1") == nullptr);
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+
+    caliper_core_unload_instrument(core);
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+
+    caliper_core_live_set_paused(core, 1);
+    CHECK(caliper_core_live_paused(core) == 1);
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+    caliper_core_live_set_paused(core, 0);
+    CHECK(caliper_core_live_paused(core) == 0);
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+
+    caliper_core_live_detach(core);
+    (void)caliper_core_live_poll(core);
+    CaliperLiveStatus st{};
+    st.struct_size = sizeof(st);
+    (void)caliper_core_live_status(core, &st, 0);
+    uint32_t lut[256]{};
+    CHECK(caliper_core_colormap_lut(0, lut) == 1);
+    CHECK(std::string(caliper_core_last_error(core)) == "wrapper refusal");
+
+    // 3. Raw core refusals replace the recorded text in caliper_core_last_error.
+    caliper_core_frame(core);
+    const std::string frame_err = caliper_core_last_error(core);
+    CHECK(frame_err.find("canvas") != std::string::npos);
+    CHECK(frame_err != "wrapper refusal");
+
+    CHECK(caliper_core_load_instrument(core, "ai.caliperapp.test.missing") == 0);
+    const std::string load_err = caliper_core_last_error(core);
+    CHECK(load_err.find("load_instrument:") != std::string::npos);
+    CHECK(load_err != frame_err);
+
+    CHECK(caliper_core_live_attach_url(core, "ws://127.0.0.1:1/v3/stream?token=invalid") == 0);
+    const std::string attach_err = caliper_core_last_error(core);
+    CHECK_FALSE(attach_err.empty());
+    CHECK(attach_err != load_err);
+
+    uint8_t px[16]{};
+    CHECK(caliper_core_read_pixels(core, px, 16) == 0);
+    const std::string read_err = caliper_core_last_error(core);
+    CHECK(read_err.find("read_pixels:") != std::string::npos);
+    CHECK(read_err != attach_err);
+
+    // Succeeding and no-op calls also preserve a core refusal.
+    caliper_core_unload_instrument(core);
+    caliper_core_event(core, &ev);
+    CHECK(std::string(caliper_core_last_error(core)) == read_err);
+
+    // 4. Direct caliper_core_set_error replaces a core refusal and clears on null or empty text.
+    caliper_core_set_error(core, "second wrapper refusal");
+    CHECK(std::string(caliper_core_last_error(core)) == "second wrapper refusal");
+    caliper_core_event(core, &ev);
+    CHECK(std::string(caliper_core_last_error(core)) == "second wrapper refusal");
+
+    caliper_core_set_error(core, "");
+    CHECK(std::string(caliper_core_last_error(core)).empty());
+
+    caliper_core_set_error(core, "third wrapper refusal");
+    CHECK(std::string(caliper_core_last_error(core)) == "third wrapper refusal");
+    caliper_core_set_error(core, nullptr);
+    CHECK(std::string(caliper_core_last_error(core)).empty());
+
+    caliper_core_shutdown(core);
+    fs::remove_all(root, ec);
 }
 
 CALIPER_GPU_TEST_MAIN()

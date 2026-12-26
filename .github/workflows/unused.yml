@@ -34,7 +34,8 @@ jobs:
         run: |
           # The checker comes from the event base, thus a change cannot select its own jobs.
           # An empty revision would read the checker of the change from the index.
-          result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+          checker="$(git ls-tree -r --name-only "${BASE_SHA:?Missing event base}" -- tools | grep '/sanitizer_expectations\.py$')"
+          result="$(git show "${BASE_SHA:?Missing event base}:${checker:?Missing sanitizer_expectations.py in event base}" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
           case "$result" in
             native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Invalid result from the path check."; exit 1 ;;
@@ -85,13 +86,13 @@ jobs:
           opts=(-DCALIPER_WITH_BUILDER=ON)
           if [[ "$RUNNER_OS" == Linux ]]; then opts+=(-DCALIPER_TEST_VULKAN_CUDA=ON); fi
           cmake --preset release-notorch -B build/native "${opts[@]}"
-          python tools/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
+          python tools/ci/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
           if [[ "$RUNNER_OS" == Linux ]]; then
             # A build without Vulkan selects the renderer fallback. A build
             # without Secret Service selects the unavailable key store.
             cmake --preset release-notorch -B build/native -DCALIPER_WITH_BUILDER=ON \
               -DCALIPER_WITH_VULKAN=OFF -DCALIPER_TEST_VULKAN_CUDA=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
-            python tools/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
+            python tools/ci/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
           fi
       # The browser has a separate CMake project. Configure it once with
       # the compiler that produces the WebAssembly views.
@@ -110,7 +111,7 @@ jobs:
           mkdir -p build/web/.cmake/api/v1/query
           touch build/web/.cmake/api/v1/query/codemodel-v2
           emcmake cmake -G Ninja -S web/wasm -B build/web
-          python tools/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
+          python tools/ci/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
       - uses: actions/upload-artifact@v7
         with:
           name: members-${{ runner.os }}
@@ -138,7 +139,7 @@ jobs:
       - name: CMake Membership
         run: |
           python tests/commands/tools/test_cmake_membership.py
-          python tools/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
+          python tools/ci/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
 
   # This job runs for each change, because the documentation folders also hold Python files.
   unused:
@@ -151,7 +152,7 @@ jobs:
       - name: Vulture
         run: |
           python -m pip install --group unused
-          python tools/check_unused_python.py
+          python tools/ci/check_unused_python.py
       - uses: actions/setup-node@v7
         with:
           node-version: '26'  # Match the compiler and test environment of Caliper JS.

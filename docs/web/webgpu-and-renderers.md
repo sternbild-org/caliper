@@ -66,18 +66,18 @@ Caliper JS ships two sets of browser files under `sdk/python/caliper/_web/` (and
 | `web/docs-embed/caliper-replay.js` | `sdk/js/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
 | `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
 
-In a source checkout, rebuild the TypeScript bundles with `tools/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:
+In a source checkout, rebuild the TypeScript bundles with `tools/package/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:
 
 ```sh
-python3 tools/build_web.py
-python3 tools/build_web.py --check --no-install
+python3 tools/package/build_web.py
+python3 tools/package/build_web.py --check --no-install
 ```
 
 Build the WebAssembly views with the pinned Emscripten release, or fetch the CI build into `sdk/python/caliper/_web/`:
 
 ```sh
-python3 tools/build_wasm.py
-python3 tools/fetch_wasm.py
+python3 tools/package/build_wasm.py
+python3 tools/package/fetch_wasm.py
 ```
 
 Set `CALIPER_WEB_DIR` to point `caliper.serve()` or Caliper App at another folder of built assets, such as a local build output folder. The module uses no threads and no `SharedArrayBuffer`, so pages need no cross-origin isolation headers.

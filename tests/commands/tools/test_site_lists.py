@@ -16,8 +16,10 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO_ROOT = HERE.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+if str(HERE / "registry") not in sys.path:
+    sys.path.insert(0, str(HERE / "registry"))
+if str(HERE / "ci") not in sys.path:
+    sys.path.insert(0, str(HERE / "ci"))
 
 import registry_offerings
 from check_public_output import site_text_error

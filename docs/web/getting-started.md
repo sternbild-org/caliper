@@ -27,7 +27,7 @@ python3 -c "from caliper import _assets; _assets.check_assets(); print(_assets.a
 2. If `missing_views()` lists absent files and you need WebGPU views, download the CI build:
 
 ```sh
-python3 tools/fetch_wasm.py
+python3 tools/package/fetch_wasm.py
 ```
 
 Without the WebAssembly files, `<caliper-view>` draws heatmaps, images, point clouds, series, and histograms with Canvas 2D. The Caliper Web instrument page requires the WebAssembly files and WebGPU. [WebGPU and Renderers](webgpu-and-renderers.md) explains the build and selection rules.
