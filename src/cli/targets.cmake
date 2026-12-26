@@ -2,6 +2,7 @@
 # (src/cli/cli_setup.h, src/cli/cli_demo.h), shared by `caliper setup`,
 # `caliper demo`, the unit tests, and the app settings surface.
 add_library(caliper_cli_setup STATIC
+    src/cli/demo_catalog.cpp
     src/cli/platform/tools.cpp
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
