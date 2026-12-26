@@ -36,7 +36,7 @@ On Linux aarch64, use the [Linux Training Build](#linux-training-build) for Cali
 
 ### Language and Browser Toolchains
 
-Language, shader, and browser builds require extra toolchains beside the C++ compiler. Rust (`cargo` and `rustc`) builds `tools/shaders/caliper-wgsl/` when `CALIPER_WGSL_FROM_SOURCE=ON` and compiles `tools/shaders/naga-driver/` for shader generation. Both Rust crates pin Naga `30.0.2` (`tools/shaders/caliper-wgsl/prebuilt.cmake`). Pass `-DCALIPER_WGSL_FROM_SOURCE=OFF` to build Caliper App without Rust.
+Language, shader, and browser builds require extra toolchains beside the C++ compiler. Rust (`cargo` and `rustc`) builds `tools/shaders/caliper-wgsl/` when `CALIPER_WGSL_FROM_SOURCE=ON` and compiles `tools/shaders/naga-driver/` for shader generation. Both Rust crates pin Naga `31.0.1` (`tools/shaders/caliper-wgsl/prebuilt.cmake`). Pass `-DCALIPER_WGSL_FROM_SOURCE=OFF` to build Caliper App without Rust.
 
 Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts, reference generators, and documentation checks. Node.js (CI uses Node 26 in `.github/workflows/web.yml`) and `npm` build `sdk/js/` and `web/` with `esbuild` 0.28.2, TypeScript 7.0.2, and Playwright 1.65.0 (`sdk/js/package.json` and the root `package.json`). Emscripten `6.0.13` (`web/wasm/emscripten-version.txt`) compiles the WebAssembly views under `web/wasm/`.
 
@@ -296,7 +296,7 @@ python3 tools/fetch_wasm.py
 
 ### WGSL Shader Generation
 
-The graphics-layer shaders under `src/gpu/shaders/` live in WGSL and register in `src/gpu/shaders/manifest.json`. After any WGSL or manifest edit, run `tools/shaders/generate.py`. The script builds `tools/shaders/naga-driver/` (pinned to Naga `30.0.2`) and writes committed WGSL, MSL, and SPIR-V headers into `src/gpu/shaders/generated/`. It also writes `uniforms.h`, `programs.h`, `programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`, and `programs.json`.
+The graphics-layer shaders under `src/gpu/shaders/` live in WGSL and register in `src/gpu/shaders/manifest.json`. After any WGSL or manifest edit, run `tools/shaders/generate.py`. The script builds `tools/shaders/naga-driver/` (pinned to Naga `31.0.1`) and writes committed WGSL, MSL, and SPIR-V headers into `src/gpu/shaders/generated/`. It also writes `uniforms.h`, `programs.h`, `programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`, and `programs.json`.
 
 ```sh
 python3 tools/shaders/generate.py

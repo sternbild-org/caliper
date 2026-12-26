@@ -269,7 +269,7 @@ typedef struct caliper_wgsl_module caliper_wgsl_module;
 /** Returns CALIPER_WGSL_ABI_VERSION as the library was built. */
 uint32_t caliper_wgsl_abi_version(void);
 
-/** Returns the version of Naga in the library, such as "30.0.2". */
+/** Returns the version of Naga in the library, such as "31.0.1". */
 const char* caliper_wgsl_naga_version(void);
 
 /** Writes the default options: the developer-time driver's values, with

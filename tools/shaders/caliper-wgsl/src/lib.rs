@@ -18,7 +18,7 @@ use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 use naga::{AddressSpace, Binding as IoBinding, ImageClass, Interpolation, Sampling, ScalarKind, ShaderStage, SourceLocation, TypeInner};
 
 const ABI_VERSION: u32 = 4;
-const NAGA_VERSION: &CStr = c"30.0.2";
+const NAGA_VERSION: &CStr = c"31.0.1";
 
 const STATUS_OK: i32 = 0;
 const STATUS_ARGUMENT: i32 = 1;
@@ -375,8 +375,11 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         message: e.message().to_string(),
         report: e.emit_to_string(text),
     })?;
-    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::default());
-    let validation = |e: naga::WithSpan<naga::valid::ValidationError>| Failure {
+    // WGSL has linear interpolation, and Metal and Vulkan provide it. Naga puts it behind a
+    // capability because GLSL ES, which this library does not write, has no such qualifier.
+    let capabilities = Capabilities::default() | Capabilities::LINEAR_INTERPOLATION;
+    let mut validator = Validator::new(ValidationFlags::all(), capabilities);
+    let validation = |e: Box<naga::WithSpan<naga::valid::ValidationError>>| Failure {
         status: STATUS_VALIDATION,
         location: e.location(text),
         message: e.as_inner().to_string(),
@@ -622,7 +625,7 @@ fn spirv_of(m: &Module, name: *const c_char, stage: i32) -> Result<Vec<u8>, Fail
     let mut binding_map = spv::BindingMap::default();
     for (_, var) in m.module.global_variables.iter() {
         if let Some(rb) = var.binding {
-            binding_map.insert(rb, spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, binding_array_size: None });
+            binding_map.insert(rb, spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, ..Default::default() });
         }
     }
     let options = spv::Options {
