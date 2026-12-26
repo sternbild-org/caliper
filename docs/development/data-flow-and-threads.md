@@ -265,6 +265,8 @@ The controls of the open instrument read their values, limits and run state from
 
 A piece reads the state variables, parameter values, resources, picks and cursor of the same frame. A piece can submit `state.set`, `selection.input`, `selection.set`, `cursor.step` and `cursor.set`. The next drain applies the changes. A window keeps its own hover and upload state.
 
+The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that it has, and the next snapshot gives this ink to each window of the person. A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
+
 The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
@@ -279,7 +281,7 @@ Bound text and plot annotations read the cursor, values, picks and run parameter
 
 ## Hosted Runs and Interpretability RPC
 
-`ModelRunner` and `RunConnection` (`src/core/runner/`) manage out-of-process training scripts and hosted inference runs (`sdk/python/caliper/interp/_hosted.py`). When `run.start` or `run.stop` runs on the frame thread, `ModelRunner` spawns or signals the child process without a wait on process I/O. The handler returns immediately. The run then has the state `starting`, or its field `stopping` is true. The background runner thread watches for `<run dir>/link.txt` and opens a dedicated `RunConnection` WebSocket with capability `controls`. It subscribes to series views for `run:<id>/<view>` catalog sources and asks the app to attach on the next frame.
+`ModelRunner` and `RunConnection` (`src/core/runner/`) manage out-of-process training scripts and hosted inference runs (`sdk/python/caliper/interp/_hosted.py`). When `run.start` or `run.stop` runs on the frame thread, `ModelRunner` spawns or signals the child process without a wait on process I/O. The handler returns immediately. The run then has the state `starting`, or its field `stopping` is true. The background runner thread watches for the link file of the run in `run-links/` of the app-data folder and opens a dedicated `RunConnection` WebSocket with capability `controls`. It subscribes to series views for `run:<id>/<view>` catalog sources and asks the app to attach on the next frame.
 
 ```mermaid
 sequenceDiagram

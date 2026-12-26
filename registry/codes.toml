@@ -771,8 +771,7 @@ source = "src/app/application/instruments.cpp"
 status = "active"
 copies = [
     { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_INSTRUMENT_NOT_FOUND\b' },
+    { file = "src/app/api/api_server.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
 ]
 
 [entries."app.launch_failed"]
@@ -790,8 +789,6 @@ status = "active"
 copies = [
     { file = "src/app/api/process_start.cpp", pattern = '\bkAppLaunchRefused\b' },
     { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_LAUNCH_REFUSED\b' },
 ]
 
 [entries."app.instrument_process_result_limit"]
@@ -2006,7 +2003,7 @@ copies = [
 ]
 
 [entries."history.conflict"]
-summary = "The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter."
+summary = "The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter or script."
 source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
@@ -3167,6 +3164,15 @@ copies = [
 ]
 
 # --- permissions.* ---
+
+[entries."permissions.changed"]
+summary = "A window action names a permission rule or a notice line that is no longer in force."
+source = "src/core/session/session_permissions.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/session_permissions.cpp", pattern = '\bcaliper_codes::kPermissionsChanged\b' },
+    { file = "src/app/builder/app_session.cpp", pattern = '\bcaliper_codes::kPermissionsChanged\b' },
+]
 
 [entries."permissions.lock_failed"]
 summary = "The permissions store fails to acquire the lock on the agent permissions file."

@@ -8,7 +8,7 @@
 //   GET  /v0/info                       the host's version, epoch, services and SDK
 //   GET  /v0/instruments                the instruments the app's loader lists, as
 //                                       `caliper list` shows them
-//   POST /v0/instruments/{id}/launch    open that instrument's page
+//   POST /v0/instruments/{id}/launch    the command app.launch of that instrument
 //   GET  /v0/capture.png                the app's current frame as a PNG
 //   GET  /v3/stream                     the WebSocket of wire protocol v3
 //   GET  /v0/stream                     the same WebSocket, under the API's prefix
@@ -58,7 +58,9 @@
 // session token may only GET the page and a capture of its content, and POST the commands of
 // kViewerCommands, always from the origin viewer, so the link printed for
 // the page never opens the rest of the API or the command layer's edits;
-// anything else is refused with 403.
+// anything else is refused with 403. A page request without a valid token, such
+// as the reload of a browser session's page, gets 401 with the same file, whose
+// reads are refused too. It then says how to open the page again.
 //
 // THE BROWSER SESSION. Open in Browser makes the page a second window on the
 // app's session, which acts as the person does in the app's own UI. Its link
@@ -109,8 +111,9 @@
 // header only. A missing or wrong token answers 401 (403 on the stream, as the
 // protocol says). Nothing else is served: no files and no way to run code but
 // the commands of the command layer, which build data. A request with a body
-// is refused (413), except a command's arguments, and launch takes only an
-// instrument id in its path that the app's loader lists.
+// is refused (413), except a command's arguments. The launch route takes an
+// instrument id in its path and submits app.launch with it, thus the command
+// layer decides on that launch as on each other command.
 //
 // THREADS. The hub's thread answers every request and never waits for the
 // app. A request that reads or changes the app's state is a Call that the
@@ -369,10 +372,9 @@ struct Options {
 
 // What the frame thread is asked to do.
 struct Call : CommandSource {
-    enum class Kind { Instruments, Launch, Capture, Audio };
+    enum class Kind { Instruments, Capture, Audio };
     uint64_t ticket = 0;
     Kind kind = Kind::Instruments;
-    std::string instrument_id;   // Launch
     std::string audio_source;    // Audio
     int64_t audio_step = 0;      // Audio
 };
@@ -437,8 +439,8 @@ public:
     // The calls waiting for the frame thread, oldest first. Cheap when none
     // wait: call it once per frame.
     std::vector<Call> take();
-    // Answers an Instruments or Launch call with a JSON body. A call that has
-    // timed out meanwhile is dropped.
+    // Answers an Instruments call with a JSON body. A call that has timed out
+    // meanwhile is dropped.
     void reply(uint64_t ticket, int status, std::string json);
     // Answers a Capture call with the frame: w x h tightly packed RGBA8, which
     // the encoder thread turns into the PNG.

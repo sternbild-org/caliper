@@ -65,10 +65,11 @@ NB_MODULE(_netio, m) {
     // on the I/O thread without touching the Python object.
     nb::class_<NetSender::Snapshot>(m, "_Snapshot");
     nb::class_<NetSender>(m, "Server")
-        .def(nb::init<int, std::string, std::string, std::string,
+        .def(nb::init<int, std::string, std::string, std::string, std::string,
                       std::vector<std::tuple<std::string, std::string, std::string>>, int, size_t, int, int,
                       int>(),
-             nb::arg("port"), nb::arg("token"), nb::arg("identity"), nb::arg("software"), nb::arg("assets"),
+             nb::arg("port"), nb::arg("token"), nb::arg("control_token"), nb::arg("identity"),
+             nb::arg("software"), nb::arg("assets"),
              nb::arg("max_connections"), nb::arg("series_retain"), nb::arg("handshake_ms"),
              nb::arg("ping_ms"), nb::arg("idle_ms"), R())
         .def_prop_ro("port", &NetSender::port)

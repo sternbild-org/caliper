@@ -390,7 +390,7 @@ Codes under `history.*` originate from `src/core/commands/registry.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `history.changed` | `src/core/commands/registry.cpp` | Undo and redo history changes during approval and invalidates the queued history request. |
-| `history.conflict` | `src/core/commands/registry.cpp` | The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter. |
+| `history.conflict` | `src/core/commands/registry.cpp` | The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter or script. |
 | `history.inconsistent` | `src/core/commands/registry.cpp` | A composite edit or history rollback fails halfway and leaves history state inconsistent. |
 | `history.nothing_to_redo` | `src/core/commands/registry.cpp` | The user requests `history.redo` when the redo stack is empty. |
 | `history.nothing_to_undo` | `src/core/commands/registry.cpp` | The user requests `history.undo` when the undo stack is empty. |
@@ -614,6 +614,7 @@ Codes under `permissions.*` originate from `src/core/commands/permissions.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `permissions.changed` | `src/core/session/session_permissions.cpp` | A window action names a permission rule or a notice line that is no longer in force. |
 | `permissions.lock_failed` | `src/core/commands/platform/command_files_posix.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
 | `permissions.no_principal` | `src/core/session/session_permissions.cpp` | A permission mode change names a principal outside side chat and Caliper MCP. |
 | `permissions.no_rule` | `src/core/session/session_permissions.cpp` | The approval request cannot form a reusable permission rule and requires a per-card decision. |

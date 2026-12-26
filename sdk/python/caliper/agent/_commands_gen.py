@@ -1554,7 +1554,7 @@ class EventsWaitArgs(TypedDict):
     job: NotRequired[int]
     snapshot: NotRequired[bool]
     follow: NotRequired[bool]
-    kinds: NotRequired[list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session']]]
+    kinds: NotRequired[list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window']]]
     panels: NotRequired[list[str]]
     timeout_s: NotRequired[float]
     limit: NotRequired[int]
@@ -1570,7 +1570,7 @@ class EventsWaitResultEventsItemEntitiesItem(TypedDict):
 CommandEvent = TypedDict("CommandEvent", {
     "seq": int,
     "time": str,
-    "kind": Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session'],
+    "kind": Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window'],
     "panel": str | None,
     "view": str | None,
     "origin": Literal['ui', 'builder', 'agent', 'mcp', 'api', 'viewer', 'script'],
@@ -1631,6 +1631,7 @@ CommandEvent = TypedDict("CommandEvent", {
     "page": NotRequired[Literal['landing', 'instrument', 'live', 'blueprint']],
     "workspace": NotRequired[str],
     "attachment": NotRequired[str],
+    "link": NotRequired[str],
     "entity": NotRequired[str],
     "primitive": NotRequired[str],
     "entities": NotRequired[list[EventsWaitResultEventsItemEntitiesItem]],
@@ -2477,6 +2478,7 @@ class PageSnapshotArgs(TypedDict):
     follow: NotRequired[bool]
     known_completed: NotRequired[int]
     known_tabs: NotRequired[str]
+    known_ink: NotRequired[str]
     cursor_step: NotRequired[int | None]
 
 
@@ -2502,6 +2504,28 @@ class PageSnapshotResultSave(TypedDict):
     state: Literal['waiting', 'asking', 'saving', 'naming']
     copy: NotRequired[bool]
     error: NotRequired[str]
+
+
+class PageSnapshotResultInkPixels(TypedDict):
+    dtype: Literal['f32']
+    shape: list[int]
+    base64: str
+
+
+class PageSnapshotResultInkTakenValue(TypedDict):
+    gesture: int
+    points: int
+    open: bool
+
+
+class PageSnapshotResultInk(TypedDict):
+    panel: str
+    pixels: PageSnapshotResultInkPixels
+    writable: bool
+    updating: bool
+    missing: bool
+    connected: bool
+    taken: dict[str, PageSnapshotResultInkTakenValue]
 
 
 class PageSnapshotResultBlueprintPiecesItem(TypedDict):
@@ -2550,6 +2574,8 @@ class PageSnapshotResult(TypedDict):
     agent: NotRequired[StatusItem]
     tabs_busy: NotRequired[bool]
     save: NotRequired[PageSnapshotResultSave]
+    ink_version: NotRequired[str]
+    ink: NotRequired[PageSnapshotResultInk]
     blueprint: NotRequired[PageSnapshotResultBlueprint]
     frame: NotRequired[PageSnapshotResultFrame]
 
@@ -2596,6 +2622,18 @@ class AppDecideSaveResult(TypedDict):
     question: str
 
 
+class StrokeInputArgs(TypedDict):
+    window: str
+    panel: str
+    gesture: int
+    action: Literal['ink', 'release', 'cancel', 'clear', 'center', 'stamp']
+    erase: NotRequired[bool]
+    radius: NotRequired[float]
+    points: NotRequired[list[list[float]]]
+    digit: NotRequired[int]
+    instrument: NotRequired[str]
+
+
 def app_info() -> Request[AppInfoResult]:
     """Returns the Caliper App version, ABI epoch, SDK version, and active services."""
     return Request("app.info", _args({}, {}, {}), "never", False)
@@ -2607,8 +2645,8 @@ def app_instruments() -> Request[AppInstrumentsResult]:
 
 
 def app_launch(*, id: str) -> Request[AppLaunchResult]:
-    """Opens an instrument page or reports PENDING_APPROVAL for a blueprint review."""
-    return Request("app.launch", _args({"id": id}, {}, {}), "never", False)
+    """Opens an instrument page or returns an approval ID at once."""
+    return Request("app.launch", _args({"id": id}, {}, {}), "never", True)
 
 
 def app_detach(*, attachment: str | None = None) -> Request[AppDetachResult]:
@@ -2991,7 +3029,7 @@ def job_cancel(*, job: int) -> Request[JobCancelResult]:
     return Request("job.cancel", _args({"job": job}, {}, {}), "never", False)
 
 
-def events_wait(*, cursor: int | None = None, job: int | None = None, snapshot: bool | None = None, follow: bool | None = None, kinds: list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session']] | None = None, panels: list[str] | None = None, timeout_s: float | None = None, limit: int | None = None) -> Request[EventsWaitResult]:
+def events_wait(*, cursor: int | None = None, job: int | None = None, snapshot: bool | None = None, follow: bool | None = None, kinds: list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window']] | None = None, panels: list[str] | None = None, timeout_s: float | None = None, limit: int | None = None) -> Request[EventsWaitResult]:
     """Reads session events, pending approvals, job states and app changes."""
     return Request("events.wait", _args({}, {"cursor": cursor, "job": job, "snapshot": snapshot, "follow": follow, "kinds": kinds, "panels": panels, "timeout_s": timeout_s, "limit": limit}, {}), "never", False)
 
@@ -3161,9 +3199,9 @@ def history_list(*, limit: int | None = None) -> Request[HistoryListResult]:
     return Request("history.list", _args({}, {"limit": limit}, {}), "never", False)
 
 
-def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, known_tabs: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
+def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, known_tabs: str | None = None, known_ink: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
     """Reads the instrument snapshot used by Caliper Web."""
-    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed, "known_tabs": known_tabs}, {"cursor_step": cursor_step}), "never", False)
+    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed, "known_tabs": known_tabs, "known_ink": known_ink}, {"cursor_step": cursor_step}), "never", False)
 
 
 def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: str | None = None) -> Request[SessionCloseResult]:
@@ -3189,3 +3227,8 @@ def app_open_tab(*, id: str) -> Request[AppOpenTabResult]:
 def app_decide_save(*, question: str, decision: Literal['save', 'dont_save', 'cancel']) -> Request[AppDecideSaveResult]:
     """Answers the question about unsaved changes."""
     return Request("app.decide_save", _args({"question": question, "decision": decision}, {}, {}), "never", False)
+
+
+def stroke_input(*, window: str, panel: str, gesture: int, action: Literal['ink', 'release', 'cancel', 'clear', 'center', 'stamp'], erase: bool | None = None, radius: float | None = None, points: list[list[float]] | None = None, digit: int | None = None, instrument: str | None = None) -> Request[dict[str, Any]]:
+    """Gives the pen input of a browser page to the pad of the app window."""
+    return Request("stroke.input", _args({"window": window, "panel": panel, "gesture": gesture, "action": action}, {"erase": erase, "radius": radius, "points": points, "digit": digit, "instrument": instrument}, {}), "never", False)

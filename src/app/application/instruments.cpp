@@ -22,7 +22,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <imgui.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +33,7 @@
 #include "app/builder/demo_files.h"
 #include "app/shell/demo_workspace.h"
 #include <caliper/services/jobs_v1.h>
+#include <core/session/runner_commands.h>
 #include <iostream>
 #include <memory>
 #endif
@@ -76,6 +79,16 @@ void CaliperApp::scan_instruments() {
 // "" for one found elsewhere.
 std::string CaliperApp::workspace_instrument_id(const caliper_host::InstrumentEntry& a) const {
     return loader_->saved_id(a);
+}
+
+void CaliperApp::request_blueprint_open(const std::string& id, const caliper_api::CommandSource& source) {
+    // Submit in input order. Only a session that has yet to open or a demo that owns
+    // the page's answer slot needs to defer the request.
+    if (!mnist_script_open_inflight_ && pending_blueprint_open_.empty() &&
+        blueprint_page_->request_open(*session_, id, source)) return;
+    pending_blueprint_open_ = id;
+    pending_blueprint_source_ = source;
+    pending_mnist_script_open_ = false;
 }
 
 // Once per frame, after the session's: a pending launch of a workspace
@@ -194,21 +207,34 @@ void CaliperApp::launch_from_landing(int idx) {
     }
 #endif
     const std::string ws_id = a.manifest.kind == caliper_host::InstrumentKind::Blueprint ? workspace_instrument_id(a) : "";
-    if (ws_id.empty()) {
-        launch_instrument(idx);
-        return;
-    }
-    save_prompt_.ask(
-        "open " + a.manifest.name,
-        [this, id = a.manifest.id] {
-            const int i = loader_->find(id);
-            if (i >= 0) launch_instrument(i);
-        },
-        ws_id, [this] { open_blueprint_page(); });
+    auto launch = [this, id = a.manifest.id] {
+#if CALIPER_WITH_BUILDER
+        if (auto* s = session_->session()) {
+            s->queue().submit(caliper_host::instrument_command("app.launch", id, {"ui"}));
+            return;
+        }
+#endif
+        // A library can run before the first workspace exists, also in a build without a session.
+        const int i = loader_->find(id);
+        if (i >= 0) launch_instrument(i);
+    };
+    if (ws_id.empty()) launch();
+    else save_prompt_.ask("open " + a.manifest.name, std::move(launch), ws_id, [this] { show_current_blueprint(); });
 }
 
-// `origin`: who asked, "ui" for the person (and CALIPER_AUTOLAUNCH, the
-// person's own setting), else the app.launch's or the API token's.
+// The library file whose native code launch_by_id() would start now, from the
+// same scan and the same page (caliper_host::started_library()).
+std::optional<std::string> CaliperApp::started_library(const std::string& id) {
+    refresh_workspace_instruments();
+    const int i = loader_->find(id);
+    if (i < 0) return std::nullopt;
+    return caliper_host::started_library(loader_->at(i), page_ == AppPage::Instrument && active_instrument_ == i);
+}
+
+// The session's app.launch, after the approval policy: opens that instrument's
+// page as a click on its row does. The page shown goes first, as Home takes it:
+// an instrument is torn down, and an attached live session stays attached.
+// `source` is the caller of the command.
 caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, const caliper_api::CommandSource& source) {
     if (pending_home_)
         return {409, "The previous instrument is still closing.", caliper_codes::kAppLaunchRefused};
@@ -273,8 +299,26 @@ caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, cons
 }
 
 void CaliperApp::launch_after_home(std::string id, caliper_api::CommandSource source) {
+    std::function<bool()> other_library = [] { return false; };
+#if CALIPER_WITH_BUILDER
+    // The decision on an agent's launch covers the library file as it is now.
+    // The person's own launch names the instrument and not a file.
+    if (source.origin != "ui") {
+        std::optional<caliper_builder::ReviewedFile> reviewed;
+        if (const auto library = started_library(id)) reviewed.emplace(*library);
+        other_library = [this, id, reviewed] {
+            const auto library = started_library(id);
+            return library && !(reviewed && reviewed->same(*library));
+        };
+    }
+#endif
     // A catalog refresh can move the target before the last worker returns.
-    after_home_ = [this, id = std::move(id), source = std::move(source)] {
+    after_home_ = [this, id = std::move(id), source = std::move(source), other_library = std::move(other_library)] {
+        if (other_library()) {
+            landing_.log("launch failed", id,
+                         "The library file changed while the previous instrument closed. Launch it again.");
+            return;
+        }
         auto answer = launch_by_id(id, source);
         if (answer.status != 200) landing_.log("launch failed", id, answer.body);
     };
@@ -363,9 +407,7 @@ bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const ca
     session_->open_for_action();
     const std::string ws_id = workspace_instrument_id(loader_->at(idx));
     if (!ws_id.empty()) {
-        pending_blueprint_open_ = ws_id;
-        pending_blueprint_source_ = source;
-        pending_mnist_script_open_ = false;
+        request_blueprint_open(ws_id, source);
         return true;
     }
     if (page_ == AppPage::Instrument && !leave_instrument_page()) {
@@ -497,6 +539,17 @@ void CaliperApp::note_drops() {
     pending_drops_.clear();
     drop_new_asked_ = false;
     drop_new_error_.clear();
+}
+
+// Return to the current document without another instrument.open.
+void CaliperApp::show_current_blueprint() {
+    if (page_ == AppPage::Instrument) {
+        open_blueprint_page();  // The library must leave its page between frames.
+        return;
+    }
+    session_->request_page(AppPage::Blueprint, [this] {
+        if (page_ != AppPage::Instrument) open_blueprint_page();
+    });
 }
 
 // The blueprint page, for an instrument.open that succeeded: an instrument's

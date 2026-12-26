@@ -5,6 +5,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "app/api/app_api.h"
+#include "app/api/process_start.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/platform/background_process.h"
@@ -328,6 +329,10 @@ int run_shot(const CommandLine& cl) {
         AppSession::Hooks h = app_session_hooks();
         h.instruments_json = [&] { return instruments_json(loader); };
         h.launch = [&launch](const std::string& id, const caliper_api::CommandSource&) { return launch(id); };
+        h.started_library = [&loader, &current](const std::string& want) -> std::optional<std::string> {
+            const int i = loader.find(want);
+            return i < 0 ? std::nullopt : started_library(loader.at(i), i == current);
+        };
         h.request_capture = [&](CaptureContent content) { capture_wanted = content; };
         auto options = app_session_options(cl, /*scripts_allowed=*/true);
 #if CALIPER_WITH_BUILDER
@@ -374,7 +379,7 @@ int run_shot(const CommandLine& cl) {
         std::string why;
         // The API file goes into the data folder above, so a shot without
         // CALIPER_DATA_DIR never replaces the running app's api.json.
-        if (!s.api->start(cl, "", data_root.string(), std::cout, &why))
+        if (!s.api->start(cl, "", data_root.string(), AppApi::StartedBy::person, std::cout, &why))
             return fail("cannot start " + std::string(caliper_names::kProductHttpApiTitle) + ": " + why);
         stop.emplace(std::vector<int>{SIGINT, SIGTERM});
     }
@@ -402,8 +407,9 @@ int run_shot(const CommandLine& cl) {
                      !page_requests.empty() || !window_requests.empty() || page_only) &&
                     alive && (page_only || !(stop && stop->request().requested()));
          ++f) {
-        // The API's calls of this frame: the instruments and launches now,
-        // before the frame is drawn, and captures once it is rendered.
+        // The API's calls of this frame: the instruments now, before the
+        // frame is drawn, and captures once it is rendered. take() also hands
+        // the commands to the session, a launch with them.
         if (s.api && !(stop && stop->request().requested())) {
             for (const caliper_api::Call& c : s.api->take()) {
                 if (c.kind == caliper_api::Call::Kind::Instruments) {
@@ -413,9 +419,7 @@ int run_shot(const CommandLine& cl) {
                         ? window_requests : page_requests;
                     requests.push_back(c.ticket);
                 } else {
-                    const LaunchOutcome o = launch(c.instrument_id);
-                    if (o.status == 200) s.api->reply(c.ticket, 200, o.body);
-                    else s.api->reply_error(c.ticket, o.status, o.body);
+                    s.api->reply_error(c.ticket, 404, "a headless shot serves no audio clip");
                 }
             }
         }

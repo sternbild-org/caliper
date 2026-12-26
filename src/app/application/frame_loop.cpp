@@ -166,11 +166,19 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         if (api_.running()) serve_api();
         session_->frame();
 #if CALIPER_WITH_BUILDER
-        if (pending_stream_ && !pending_stream_->link.empty() &&
-            !session_->opening() && !session_->has_command_jobs()) {
+        if (demo_run_request_.valid() && demo_run_request_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
+            const auto result = demo_run_request_.get();
+            if (!result.ok && active_demo_) landing_.log("run failed", active_demo_->title, result.error.message);
+            if (page_run_ && page_run_->empty()) {
+                page_run_.reset();
+                const std::string none = "The run did not start.";
+                page_run_failure_ = {result.ok ? none : result.error.message, none};
+            }
+        }
+        if (pending_stream_ && !pending_stream_->link.empty() && session_->ready_for_stream()) {
             auto request = std::move(*pending_stream_);
             pending_stream_.reset();
-            attach_stream(std::move(request));
+            attach_stream_now(std::move(request));
         }
         for (auto& [_, probe] : demo_python_.probes) probe.frame();
         if (!builtin_demos_.empty() && agent_settings_.revision() != demo_python_.revision) {
@@ -370,6 +378,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());
             s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());
+            // The ink has the pen input that the last frame painted, thus the next snapshot has each input only one time.
+            s->set_page_ink(page_drawn ? blueprint_page_->page_ink() : std::nullopt);
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
             // Play goes on while a window shows an instrument: the app window or one of the browser session.
             s->keep_browser_windows(api_.browser_connection());
@@ -661,29 +671,24 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         }
         if (active_demo_ && runner_ && session_->session()) {
             session_->session()->history().retain_programs(demo_capture_.programs);
-            if (page_run_ && page_run_->empty()) {
+            if (page_run_ && page_run_->empty() && !demo_run_request_.valid()) {
                 // The person pressed the run control during this draw. No card comes up, because the press is
-                // the person's own and the script is the shipped one.
-                std::string run_error;
-                std::string started_id;
+                // the person's own and the script is the shipped one. The command queue starts the run, and
+                // the proof keeps the script and the arguments of the press.
                 const bool mnist_script = std::exchange(pending_mnist_script_run_, false);
-                caliper_host::start_demo_run(*active_demo_, workspace_dir_, *runner_, &run_error, &started_id,
-                                             &*page_run_);
-                if (!run_error.empty()) {
-                    landing_.log("run failed", active_demo_->title, run_error);
-                    if (mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
-                }
-                if (started_id.empty()) demo_launch_without_child_ = run_error;
-                else demo_launch_run_id_ = std::move(started_id);
-                if (page_run_->empty()) {
-                    page_run_.reset();
-                    const std::string none = "The run did not start.";
-                    page_run_failure_ = {run_error.empty() ? none : run_error, none};
-                }
-                // Refresh the cached run list immediately so the next frame sees the starting run
-                // and hides the run control without a one-frame flicker.
-                if (auto fresh = runner_->try_list()) demo_runs_cache_ = std::move(*fresh);
-                else demo_runs_cache_.clear();
+                demo_run_request_ = session_->session()->submit_window_action(
+                    caliper_builder::Session::WindowAction::run,
+                    [this, proof = caliper_host::demo_run_proof(*active_demo_, workspace_dir_), mnist_script] {
+                        if (!active_demo_ || !runner_ || stream_demo_ || !page_run_) return caliper_builder::Error{};
+                        std::string error, started;
+                        caliper_host::start_demo_run(*active_demo_, workspace_dir_, *runner_, proof, &error, &started,
+                                                     &*page_run_);
+                        if (started.empty()) demo_launch_without_child_ = error;
+                        else demo_launch_run_id_ = std::move(started);
+                        if (error.empty()) return caliper_builder::Error{};
+                        if (mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
+                        return caliper_builder::Error(caliper_builder::kRunStartFailed, error);
+                    });
             }
             if (!stream_demo_) {
                 const auto error = caliper_host::advance_demo_forks(*active_demo_, *runner_, demo_forks_attempted_);
@@ -733,7 +738,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // been rendered.
         if (pending_live_home_) {
             pending_live_home_ = false;
-            leave_live_page();
+            session_->request_page(AppPage::Landing, [this] {
+                if (page_ == AppPage::Live) leave_live_page();
+            });
         }
         if (pending_detach_) {
             pending_detach_ = false;
@@ -954,7 +961,8 @@ void CaliperApp::sync_alive_host() {
         demo_launch_without_child_.reset();
     } else {
         in.app_launch_without_child.swap(demo_launch_without_child_);
-        const bool select_run = !in.app_launch_without_child;
+        // A press that waits in the command queue has no run yet, thus no earlier run takes its place.
+        const bool select_run = !demo_run_request_.valid() && !in.app_launch_without_child;
 
         auto is_ended_state = [](const std::string& state) {
             return state == "finished" || state == "exited" || state == "failed" || state == "stopped";

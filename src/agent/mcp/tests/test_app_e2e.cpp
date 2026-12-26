@@ -29,6 +29,7 @@
 #include <fstream>
 #include <mutex>
 #include <thread>
+#include "../../../../tests/support/api_start.h"
 #include "../../../../tests/support/test_wait.h"
 #include "../../../../tests/support/platform/test_proc_posix.h"
 
@@ -152,7 +153,7 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
 
     // The app, hidden, with the API on a free port and its own app-data folder.
     SpawnOptions app_opts;
-    app_opts.argv = {kApp, "--hidden", "--api", "--api-port", "0"};
+    app_opts.argv = caliper_test::with_api(work, {kApp, "--hidden"});
     app_opts.env_remove = {"CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_USER_INSTRUMENTS_DIR",
                            "CALIPER_INSTRUMENT_PATH"};
     // The app passes its environment on to any caliper-agent it starts: the
@@ -273,7 +274,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     const fs::path approvals = work / "approvals.txt";
     std::ofstream(approvals).close();
     SpawnOptions app_opts;
-    app_opts.argv = {kApp, "--hidden", "--api", "--api-port", "0"};
+    app_opts.argv = caliper_test::with_api(work, {kApp, "--hidden"});
     app_opts.env_remove = {"CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_USER_INSTRUMENTS_DIR",
                            "CALIPER_INSTRUMENT_PATH"};
     app_opts.env = {{"CALIPER_DATA_DIR", data.string()}, {"CALIPER_TEST_APPROVALS", approvals.string()}, {"CALIPER_HIDDEN", "1"}, {"CALIPER_AGENT_OFFLINE", "1"}};

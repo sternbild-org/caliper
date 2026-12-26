@@ -63,6 +63,7 @@ from ._env_gen import (
     CALIPER_HUB_FILE,
     CALIPER_HUB_URL,
     CALIPER_NETIO,
+    CALIPER_RUN_LINK_FILE,
 )
 from ._machine_budget import control_queue_bytes
 from ._names_gen import PRODUCT_TITLES
@@ -1579,8 +1580,11 @@ class _Listener:
             if not origin_ok(request.headers.get("Origin")):
                 s.counters["refused_origin"] += 1
                 return _response(403, b"Forbidden: Origin\n")
-            token = parse_qs(query, keep_blank_values=True).get(_wire.TOKEN_PARAM, [""])[0]
-            if not hmac.compare_digest(token.encode("utf-8"), s.token.encode("utf-8")):
+            token = parse_qs(query, keep_blank_values=True).get(_wire.TOKEN_PARAM, [""])[0].encode("utf-8")
+            watch = hmac.compare_digest(token, s.token.encode("utf-8"))
+            # The connection keeps this right until it closes. websockets passes the same object to handler().
+            connection.control_token = hmac.compare_digest(token, s._control_token.encode("utf-8"))
+            if not (watch or connection.control_token):
                 s.counters["refused_token"] += 1
                 return _response(403, b"Forbidden: token\n")
             if len(self.conns) >= MAX_CONNECTIONS:
@@ -1643,7 +1647,7 @@ class _Listener:
                 from ._net_controls import peer_caps
                 link.caps = peer_caps(hello.capabilities)
                 if _wire.CAP_CONTROLS in link.caps:
-                    control = link.may_control = ctl.allow
+                    control = link.may_control = ctl.allow and ws.control_token
                 # 3.2 draft: the resources of pieces and their draw halves go to a viewer that
                 # announced "resources" beside "programs", which watch() turns on.
                 if _wire.CAP_PROGRAMS in link.caps and _wire.CAP_RESOURCES in hello.capabilities:
@@ -1962,10 +1966,10 @@ class NetServer:
     It works as a context manager that closes the server on exit.
 
     Attributes:
-        url (str): The link of the viewer page, with the token.
-        stream_url (str): The `ws://` URL of the stream, with the token.
+        url (str): The link of the viewer page, with the watch token.
+        stream_url (str): The `ws://` URL of the stream, with the watch token.
         port (int): The port the server listens on.
-        token (str): The session token.
+        token (str): The watch token. A connection with it changes nothing in the run.
         closed (bool): `True` once the server is stopped.
     """
 
@@ -1980,11 +1984,26 @@ class NetServer:
         self._ended = threading.Event()
         self._last_close = None
 
+    def _make_tokens(self) -> None:
+        """Two independent tokens: a connection with the first one watches the run, and a
+        connection with the second one can also control it."""
+        self.token = secrets.token_urlsafe(24)
+        self._control_token = secrets.token_urlsafe(24)
+
+    def _set_links(self) -> None:
+        """The public links carry the watch token, because an agent can read the output of a run.
+        Only a private file gets a control link: the stream file, and the link file of a managed run."""
+        def links(token):
+            return (f"http://127.0.0.1:{self.port}/?token={token}",
+                    f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={token}")
+        self.url, self.stream_url = links(self.token)
+        self._control_url, self._control_stream_url = links(self._control_token)
+
     def __init__(self, port: int = 0, *, engine=None, control: bool = True):
         port = int(port)
         if not 0 <= port <= 65535:
             raise ValueError(f"port must be in 0..65535, got {port}")
-        self.token = secrets.token_urlsafe(24)
+        self._make_tokens()
         self.counters = collections.Counter()
         self._init_end()
         pid = os.getpid()
@@ -2015,8 +2034,7 @@ class NetServer:
             self._stop_loop()
             raise
         self.port = self._listener.port
-        self.url = f"http://127.0.0.1:{self.port}/?token={self.token}"
-        self.stream_url = f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={self.token}"
+        self._set_links()
         from ._net_controls import ControlsPort
         self.producer.controls = ControlsPort(self, control, native=False)
 
@@ -2387,6 +2405,8 @@ _producer = None                     # the route's server: serve()'s, or connect
 def serve(port: int = 0, control: bool = True) -> NetServer:
     """Start (or return) the stream server of this process. See caliper.serve."""
     import caliper
+    from . import _managed
+    managed = _managed.current() is not None      # before the server starts: a wrong variable raises
     with caliper.LOCK:
         s = current_server()
         if s is not None:
@@ -2405,7 +2425,18 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
         s._stream_file = sf
         s.producer.stream_file = sf
         sf.write()
-    print(s.url, flush=True)
+    # A token goes to standard output only when the script has no private file for its link. The
+    # output of a managed run is a log that run.logs returns to agents, and watch() writes its link
+    # file (caliper._managed), because the app attaches as soon as the file is there.
+    link_file = os.environ.get(CALIPER_RUN_LINK_FILE)
+    if not managed and link_file:
+        try:
+            _managed._write(link_file, s._control_url.encode("utf-8"))
+        except BaseException:
+            s.close()        # nothing names this server
+            raise
+    elif not managed:
+        print(s.url, flush=True)
     from ._assets import note_missing_views
     note_missing_views()
     return s
@@ -2458,7 +2489,7 @@ _private_folder = _platform.host().private_folder
 class StreamFile(_streams.Record):
     """Owner-only discovery record for a listening server on this host.
 
-    The record carries the loopback URL and its token. The pump replaces it
+    The record carries the loopback URL with the control token. The pump replaces it
     atomically when views change, and close removes it. On Linux the record
     holds an owner lock, and its name includes the server's session ID. A
     failure to publish leaves the server and its link working.
@@ -2484,7 +2515,7 @@ class StreamFile(_streams.Record):
         info = {"version": STREAM_FILE_VERSION, "pid": self._pid, "host": _host_name(),
                 "session": s.identity["id"], "script": s.identity["script"],
                 "start_unix_ms": s.identity["start_unix_ms"], "port": s.port,
-                "stream_url": s.stream_url, "control": bool(s.control), "views": list(views)}
+                "stream_url": s._control_stream_url, "control": bool(s.control), "views": list(views)}
         if self._scope is not None:
             info["boot_id"], info["net_ns"] = self._scope
         return json.dumps(info, indent=2, sort_keys=True) + "\n"

@@ -29,6 +29,7 @@
 #include "compute/live/live_source.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -185,8 +186,9 @@ public:
     // The same for a wire protocol v3 stream by its link (caliper_core_live_
     // attach_url: ws://127.0.0.1:<port>/v3/stream?token=..., or the page link
     // http://127.0.0.1:<port>/?token=...). Status::session is the session id.
+    // `producer_runs` is for the app that owns the process of the producer (open_net_source).
     bool attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                    std::string* err);
+                    std::string* err, std::function<bool()> producer_runs = {});
     bool attached() const { return core_ != nullptr; }
     void set_retention(std::shared_ptr<Retention> retention) { retention_ = std::move(retention); }
 
@@ -217,7 +219,8 @@ private:
     void refresh_status(bool reset_window);
     // The common part of attach and attach_url: a hosted core, then `go` on it.
     bool attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),
-                     const std::string& what, const char* prefix, std::string* err);
+                     const std::string& what, const char* prefix, std::string* err,
+                     std::function<bool()> producer_runs = {});
 
     std::shared_ptr<Retention> retention_;
     CaliperCore*       core_ = nullptr;

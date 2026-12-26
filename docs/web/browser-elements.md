@@ -83,7 +83,7 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 
 | Attribute | Meaning |
 |---|---|
-| `src` | The stream's `ws://` URL, with the session token |
+| `src` | The stream's `ws://` URL with a token. The token must give the [right to control](../python/stream-links.md#rights-of-a-link), or every control is disabled |
 | `height` | The largest height of the panel in CSS pixels. The panel scrolls beyond it |
 
 ### Properties and Methods

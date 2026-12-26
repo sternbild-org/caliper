@@ -14,6 +14,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/caliper_versions.gen.h"
 #include "compute/live/audio_gate.h"
+#include "protocol/net/hub.h"
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
@@ -56,20 +57,6 @@ constexpr int kBackoffFirstMs = 250;
 constexpr int kBackoffMaxMs = 2000;
 
 uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
-
-bool valid_token(const std::string& t) {
-    if (t.size() < CALIPER_NET_TOKEN_MIN || t.size() > CALIPER_NET_TOKEN_MAX) return false;
-    for (unsigned char c : t)
-        if (!(std::isalnum(c) || c == '_' || c == '-') || c >= 0x80) return false;
-    return true;
-}
-
-bool valid_session_id(const std::string& s) {
-    if (s.empty() || s.size() > CALIPER_NET_SESSION_ID_MAX) return false;
-    for (unsigned char c : s)
-        if (!(std::isalnum(c) || c == '.' || c == '_' || c == '-') || c >= 0x80) return false;
-    return true;
-}
 
 // What a slot holds (written by the network thread before it publishes).
 struct SlotMeta {
@@ -244,8 +231,10 @@ bool single_evaluation(const std::string& name) {
 
 class NetSourceImpl final : public NetSource {
 public:
-    NetSourceImpl(StreamUrl url, NetDevice device, std::shared_ptr<Retention> retention)
-        : url_(std::move(url)), retention_(std::move(retention)), device_(device) {
+    NetSourceImpl(StreamUrl url, NetDevice device, std::shared_ptr<Retention> retention,
+                  std::function<bool()> producer_runs)
+        : url_(std::move(url)), retention_(std::move(retention)), producer_runs_(std::move(producer_runs)),
+          device_(device) {
         label_ = url_.display;
         client_ = std::make_unique<Client>();
         thread_ = std::thread([this] { run(); });
@@ -991,11 +980,7 @@ private:
     }
 
     // ---- the network thread ---------------------------------------------------------------------
-    bool contains_token(const std::string& text) const {
-        return text.find(url_.token) != std::string::npos ||
-               text.find("?" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos ||
-               text.find("&" CALIPER_NET_TOKEN_PARAM "=") != std::string::npos;
-    }
+    bool contains_token(const std::string& text) const { return caliper_net::holds_token(text, url_.token); }
 
     void set_problem(const std::string& p) {
         std::lock_guard<std::mutex> g(mu_);
@@ -1017,6 +1002,10 @@ private:
     void run() {
         int backoff = kBackoffFirstMs;
         while (!stop_) {
+            if (producer_runs_ && !producer_runs_()) {
+                end_with_process();
+                break;
+            }
             bool attached_this_time = false;
             const bool final = run_connection(&attached_this_time);
             retire_connection();
@@ -1127,6 +1116,17 @@ private:
             client_->abort(CALIPER_NET_CLOSE_NORMAL, "detached", bye);
         }
         return true;
+    }
+
+    // The process of the producer has ended, thus its server cannot come back. The last frames stay.
+    void end_with_process() {
+        fail_final("the process of the script has ended");
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            lost_ = false;
+        }
+        end_controls();
+        publish_connection();
     }
 
     bool fail_final(const std::string& why) {
@@ -2240,6 +2240,7 @@ private:
     // ---- state ------------------------------------------------------------------------------
     const StreamUrl url_;
     std::shared_ptr<Retention> retention_;
+    const std::function<bool()> producer_runs_;   // set before the network thread starts
     NetDevice device_{};
     std::unique_ptr<Client> client_;   // the network thread's; wake() from any thread
     std::thread thread_;
@@ -2319,55 +2320,8 @@ private:
 
 }  // namespace
 
-bool parse_stream_url(const std::string& in, StreamUrl* out, std::string* err) {
-    std::string url = in;
-    while (!url.empty() && (url.back() == ' ' || url.back() == '\n' || url.back() == '\r' || url.back() == '\t'))
-        url.pop_back();
-    while (!url.empty() && (url.front() == ' ' || url.front() == '\t')) url.erase(0, 1);
-    std::string lower = url;
-    for (char& c : lower) c = (char)std::tolower((unsigned char)c);
-    bool page = false;
-    if (lower.rfind("http://", 0) == 0) {
-        url = "ws://" + url.substr(7);   // the page link: same host, port and token
-        page = true;
-    } else if (lower.rfind("https://", 0) == 0 || lower.rfind("wss://", 0) == 0) {
-        *err = "the stream has no TLS: use the ws:// or http:// link on 127.0.0.1";
-        return false;
-    }
-    caliper_net::WsUrl u;
-    if (!caliper_net::parse_ws_url(url, &u, err)) return false;
-    if (u.host != "127.0.0.1" && u.host != "localhost") {
-        *err = "the stream is loopback only (127.0.0.1 or localhost), not " + u.host;
-        return false;
-    }
-    if (!page && u.path != CALIPER_NET_PATH) {
-        *err = "the stream path is " CALIPER_NET_PATH ", not " + u.path;
-        return false;
-    }
-    caliper_net::HttpRequest q;
-    q.query = u.query;
-    StreamUrl s;
-    if (!q.query_param(CALIPER_NET_TOKEN_PARAM, &s.token)) {
-        *err = "the link has no token (…?token=<session token>)";
-        return false;
-    }
-    if (!valid_token(s.token)) {
-        *err = "the token must be 22 to 128 characters of A-Z, a-z, 0-9, _ and -";
-        return false;
-    }
-    if (q.query_param("session", &s.session) && !valid_session_id(s.session)) {
-        *err = "session must be 1 to 63 characters of A-Z, a-z, 0-9, ., _ and -";
-        return false;
-    }
-    s.host = u.host;
-    s.port = u.port;
-    s.display = "ws://" + u.host + ":" + std::to_string(u.port) + CALIPER_NET_PATH;
-    s.ws_url = s.display + "?" CALIPER_NET_TOKEN_PARAM "=" + s.token;
-    *out = s;
-    return true;
-}
-
-std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err, std::shared_ptr<Retention> retention) {
+std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
+                                            std::shared_ptr<Retention> retention, std::function<bool()> producer_runs) {
     StreamUrl u;
     if (!parse_stream_url(url, &u, err)) return nullptr;
     if (!device) {
@@ -2381,7 +2335,7 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = native.adapter ? "invalid renderer device" : reason;
         return nullptr;
     }
-    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention));
+    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention), std::move(producer_runs));
 }
 
 }  // namespace caliper_live

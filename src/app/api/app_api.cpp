@@ -52,7 +52,7 @@ std::string find_blueprint_assets_dir() {
 }  // namespace
 
 bool AppApi::start(const CommandLine& cl, const std::string& capture_unavailable,
-                   const std::string& data_folder, std::ostream& out, std::string* err) {
+                   const std::string& data_folder, StartedBy by, std::ostream& out, std::string* err) {
     if (server_) return true;
     CliContext ctx;
     ctx.caps = host_caps();
@@ -103,18 +103,20 @@ bool AppApi::start(const CommandLine& cl, const std::string& capture_unavailable
         file_.clear();
         file_text_.clear();
     }
-    // A token the app made is on this line only, as Jupyter Server prints the
-    // token it generates. A token from the person's file is never printed: the
-    // line names the file (Jupyter Server logs a configured token as "...").
-    // The API file holds the token for outside agents, whose commands are
-    // reviewed in the app.
+    // A token goes to standard output only when a person asked for the API at a
+    // terminal and gave no file for it, as Jupyter Server prints the token it
+    // generates. With a file, the lines name the file and the API file (Jupyter
+    // Server logs a configured token as "..."). The API file holds the token for
+    // outside agents, whose commands are reviewed in the app.
+    const bool shows_tokens = by == StartedBy::person && cl.api_token_file.empty();
     out << "[api] " << caliper_names::kProductHttpApiTitle << " on " << server_->base_url();
-    if (cl.api_token_file.empty()) out << " with the session token " << server_->token();
-    else out << " with the session token from " << cl.api_token_file;
+    if (shows_tokens) out << " with the session token " << server_->token();
+    else if (!cl.api_token_file.empty()) out << " with the session token from " << cl.api_token_file;
     if (!file_.empty()) out << " (agents read " << file_ << ", whose commands are reviewed)";
     out << std::endl;
-    if (!caliper_api::blueprint_page_html().empty())
-        out << "[api] Instruments in a browser at " << server_->blueprint_url() << "&instrument=<id>" << std::endl;
+    if (caliper_api::blueprint_page_html().empty()) return true;
+    if (shows_tokens) out << "[api] Instruments in a browser at " << server_->blueprint_url() << "&instrument=<id>" << std::endl;
+    else if (!file_.empty()) out << "[api] Instruments in a browser: the link is blueprint_url in " << file_ << std::endl;
     return true;
 }
 

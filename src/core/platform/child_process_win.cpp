@@ -144,6 +144,15 @@ std::vector<std::pair<std::string, std::string>> current_environment() {
 
 std::int64_t current_process_id() { return static_cast<std::int64_t>(GetCurrentProcessId()); }
 
+bool process_runs(std::int64_t pid) {
+    if (pid <= 0 || pid > static_cast<std::int64_t>(MAXDWORD)) return false;
+    const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+    if (!process) return GetLastError() != ERROR_INVALID_PARAMETER;   // this error means that no process has the ID
+    const bool runs = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+    return runs;
+}
+
 std::unique_ptr<ChildProcess> start_child(const ChildSpec& spec, std::string* error) {
     auto failed = [&](const std::string& why) -> std::unique_ptr<ChildProcess> {
         if (error) *error = "The program " + spec.program + " could not start: " + why;

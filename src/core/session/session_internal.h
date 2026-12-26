@@ -38,6 +38,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -298,6 +299,23 @@ struct Session::Impl {
     PageRun page_run(const RunState& attached_run);
     std::shared_ptr<const PageProject> page_project;   // what set_page_project() gave, on the session sequence
     std::string page_tabs_version;
+    std::shared_ptr<const PageInk> page_ink;           // what set_page_ink() gave, with PageInk::taken, on the session sequence
+    std::string page_ink_version;
+    // The pen input of the pages (stroke_commands.cpp).
+    struct PageStroke {
+        std::uint64_t gesture = 0;
+        std::size_t points = 0;
+        bool open = false;
+        PageInk::Taken taken;
+    };
+    std::map<std::string, PageStroke> page_strokes;    // by page of the present browser session
+    std::string stroke_connection;
+    std::shared_ptr<const StrokeInputs> stroke_inputs; // what the ink does not have yet, null for none
+    std::uint64_t stroke_serial = 0;
+    void add_stroke_input(StrokeInput input);
+    void close_page_strokes(const std::string& except = {});
+    // The ink for a window of the person that shows `instrument`, null when the app window shows another one.
+    std::shared_ptr<const PageInk> ink_of(const std::string& instrument) const;
     std::map<std::string, LatePanels> late_panels;     // what set_late_panels() gave, on the session sequence
     bool app_evaluates = false;                        // what set_app_evaluates() gave, on the session sequence
     SessionOptions options;
@@ -440,6 +458,9 @@ struct Session::Impl {
     std::string chat_agent;
     std::set<std::string> chat_session_rules;
     std::set<std::string> mcp_session_rules;
+    // The modes, the saved rules and the rules of this session. A window action that leaves them equal changed nothing.
+    std::tuple<AgentMode, AgentMode, std::vector<AgentRule>, std::set<std::string>, std::set<std::string>>
+    permissions_in_force() const;
     std::vector<std::string> perm_problems;  // the error sentences that the reader kept
     std::size_t perm_errors = 0;             // every error of the file
     std::pair<std::string, ApprovalNote> last_note;
@@ -532,6 +553,7 @@ struct Session::Impl {
     };
     Error command_target(const std::string& instrument, CommandTarget* out);
     CommandOutput interactive_cmd(const CommandContext& ctx);
+    CommandOutput stroke_input(const CommandContext& ctx);
     static ChainContext chain_context(const InstrumentHistory& history, const ShownValues& values);
     void reset_instruments();
     // The blueprint with what it reads as this instrument: its own evaluations, and its programs under
@@ -618,6 +640,7 @@ struct Session::Impl {
     static std::string invocation_key(const CommandInvocation& inv);
     static bool is_python(const Loader& l);
     static bool starts_run(const std::string& name);
+    std::optional<std::string> started_library(const CommandInvocation& inv) const;
     bool runs_python(const CommandInvocation& inv);
     bool python_approved(const CommandInvocation& inv);
     bool is_bound(const std::string& key);

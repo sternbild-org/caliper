@@ -51,7 +51,7 @@ public:
 // The item that drain() runs next: an invocation, or the person's decision on
 // a pending approval, with its approval id.
 struct QueuedItem {
-    enum class Kind { invoke, approve, deny, reply, close };
+    enum class Kind { invoke, approve, deny, reply, window, close };
     Kind kind = Kind::invoke;
     CommandInvocation invocation;  // for invoke
     std::string approval;          // for approve and deny
@@ -142,7 +142,8 @@ public:
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
 private:
     friend class CommandRegistry;
-    enum class Kind { invoke, approve, deny, reply, close };
+    friend class Session;
+    using Kind = QueuedItem::Kind;
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;
@@ -155,6 +156,8 @@ private:
         bool reissue = true; // A queued approval can replace a stale card with a fresh request.
         std::function<void()> reply;
         std::optional<End> end;  // for close
+        // Only the in-process session can supply a window action. No wire invocation carries one.
+        std::function<Error()> window;
     };
     std::future<CommandResult> enqueue(Item item, std::size_t* position = nullptr);
     CommandResult decide(const std::string& id, bool allow, bool reissue);

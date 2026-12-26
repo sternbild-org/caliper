@@ -69,13 +69,13 @@ Individual view rates and viewer `max_rate` settings throttle subscriptions down
 
 ## Remote CUDA Streams
 
-A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to macOS over an SSH tunnel. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a session token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
+A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to macOS over an SSH tunnel. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
 
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
 
-Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with `caliper --url <http-url>`, or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream.
+Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with [`caliper --url -`](stream-links.md#stream-attachment), or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The URL of `caliper.serve()` gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. Pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
 
 Caliper App shows the round-trip time of the stream connection in its status bar. The measurement includes application and SSH tunnel time. See [Session Timing](viewer.md#session-timing).
 
@@ -100,7 +100,7 @@ Network streaming delivers reduced snapshots over loopback on one machine or thr
 
 ## Security
 
-The server binds exclusively to `127.0.0.1`, restricting connections to local processes. Each start generates a random session token that the WebSocket stream requires. Static viewer assets contain no run data and serve without the token, and the page reads its token from its own URL.
+The server binds exclusively to `127.0.0.1`, restricting connections to local processes. Each start makes two random tokens, one to watch the run and one to control it. The WebSocket stream requires one of them. Static viewer assets contain no run data and serve without the token, and the page reads its token from its own URL.
 
 Treat the printed stream link like a password because any local client with that token can read views while the server runs. The server validates the `Host` header on HTTP requests and the `Origin` header on WebSocket upgrades, blocking cross-site requests and DNS rebinding from unrelated browser tabs.
 

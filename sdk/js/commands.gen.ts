@@ -1519,7 +1519,7 @@ export interface EventsWaitArgs {
   job?: number;
   snapshot?: boolean;
   follow?: boolean;
-  kinds?: ("pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session")[];
+  kinds?: ("pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session" | "window")[];
   panels?: string[];
   timeout_s?: number;
   limit?: number;
@@ -1535,7 +1535,7 @@ export interface EventsWaitResultEventsItemEntitiesItem {
 export interface CommandEvent {
   seq: number;
   time: string;
-  kind: "pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session";
+  kind: "pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session" | "window";
   panel: string | null;
   view: string | null;
   origin: "ui" | "builder" | "agent" | "mcp" | "api" | "viewer" | "script";
@@ -1596,6 +1596,7 @@ export interface CommandEvent {
   page?: "landing" | "instrument" | "live" | "blueprint";
   workspace?: string;
   attachment?: string;
+  link?: string;
   entity?: string;
   primitive?: string;
   entities?: EventsWaitResultEventsItemEntitiesItem[];
@@ -2433,6 +2434,7 @@ export interface PageSnapshotArgs {
   follow?: boolean;
   known_completed?: number;
   known_tabs?: string;
+  known_ink?: string;
   cursor_step?: number | null;
 }
 
@@ -2458,6 +2460,28 @@ export interface PageSnapshotResultSave {
   state: "waiting" | "asking" | "saving" | "naming";
   copy?: boolean;
   error?: string;
+}
+
+export interface PageSnapshotResultInkPixels {
+  dtype: "f32";
+  shape: number[];
+  base64: string;
+}
+
+export interface PageSnapshotResultInkTakenValue {
+  gesture: number;
+  points: number;
+  open: boolean;
+}
+
+export interface PageSnapshotResultInk {
+  panel: string;
+  pixels: PageSnapshotResultInkPixels;
+  writable: boolean;
+  updating: boolean;
+  missing: boolean;
+  connected: boolean;
+  taken: Record<string, PageSnapshotResultInkTakenValue>;
 }
 
 export interface PageSnapshotResultBlueprintPiecesItem {
@@ -2507,6 +2531,8 @@ export interface PageSnapshotResult {
   agent?: StatusItem;
   tabs_busy?: boolean;
   save?: PageSnapshotResultSave;
+  ink_version?: string;
+  ink?: PageSnapshotResultInk;
   blueprint?: PageSnapshotResultBlueprint;
   frame?: PageSnapshotResultFrame;
 }
@@ -2551,6 +2577,18 @@ export interface AppDecideSaveArgs {
 
 export interface AppDecideSaveResult {
   question: string;
+}
+
+export interface StrokeInputArgs {
+  window: string;
+  panel: string;
+  gesture: number;
+  action: "ink" | "release" | "cancel" | "clear" | "center" | "stamp";
+  erase?: boolean;
+  radius?: number;
+  points?: number[][];
+  digit?: number;
+  instrument?: string;
 }
 
 export interface Commands {
@@ -2673,6 +2711,7 @@ export interface Commands {
   'selection.input': { args: SelectionInputArgs; result: Record<string, unknown>; value: Record<string, unknown> };
   'app.open_tab': { args: AppOpenTabArgs; result: AppOpenTabResult; value: AppOpenTabResult };
   'app.decide_save': { args: AppDecideSaveArgs; result: AppDecideSaveResult; value: AppDecideSaveResult };
+  'stroke.input': { args: StrokeInputArgs; result: Record<string, unknown>; value: Record<string, unknown> };
 }
 
 export type CommandName = keyof Commands;

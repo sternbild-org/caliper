@@ -327,6 +327,7 @@ export const CODES = {
   "parity.frame": "parity.frame",
   "parity.readback": "parity.readback",
   "parity.target": "parity.target",
+  "permissions.changed": "permissions.changed",
   "permissions.lock_failed": "permissions.lock_failed",
   "permissions.no_principal": "permissions.no_principal",
   "permissions.no_rule": "permissions.no_rule",
@@ -895,6 +896,7 @@ export const PANEL_RENDER_FAILED = "panel.render_failed";
 export const PARITY_FRAME = "parity.frame";
 export const PARITY_READBACK = "parity.readback";
 export const PARITY_TARGET = "parity.target";
+export const PERMISSIONS_CHANGED = "permissions.changed";
 export const PERMISSIONS_LOCK_FAILED = "permissions.lock_failed";
 export const PERMISSIONS_NO_PRINCIPAL = "permissions.no_principal";
 export const PERMISSIONS_NO_RULE = "permissions.no_rule";
