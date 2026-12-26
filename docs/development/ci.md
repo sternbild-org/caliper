@@ -12,7 +12,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, plus merge groups and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
 | Shaders | `.github/workflows/shaders.yml` | Pull requests and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
-| Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) in the checkout. |
+| Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
 | Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
 | WGSL Library | `.github/workflows/wgsl.yml` | Pull requests and pushes to `main` that change `tools/shaders/caliper-wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 | Interpretability | `.github/workflows/interp.yml` | Pull requests and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
@@ -260,6 +260,7 @@ Run the commands from the repository root in a Python environment.
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
+| Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.check_test_design` |
 
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
 The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
@@ -290,7 +291,8 @@ The path is not part of the count, thus a move, a split or a removal passes with
 The message names each new condition and the files that gained a use.
 The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
 `--list` shows the files that still hold conditions.
-Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.
+
+The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. As in the platform check, a move or a split passes. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
 
 ## Documentation Checks
 
@@ -303,10 +305,10 @@ Docs and Deploy Pages run `python tools/check_site.py` after both builds. The ch
 - `python tools/registry.py --check` checks generated files and listed literal copies against `registry/`. This includes the C++ rows, JSON table, Python bindings, TypeScript types and [Caliper MCP Commands](../reference/mcp-commands.md) from `registry/commands.toml`.
 - `python tools/check_api_reference.py` checks that each public symbol has a reference page.
 - `python tools/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
-- `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py`, because that file needs the linters.
+- `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py` and `test_check_test_design.py`, because both files need the linters.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
-The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Playwright. The CTest summary rejects missing results, zero doctest cases and a set of results with no executed test. The acceptance action reports each permitted hardware skip separately.
+The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Playwright. The CTest summary rejects missing results, zero doctest cases and a set of results with no executed test. It also fails when a CTest pass prints a suite skip marker. The acceptance action reports each permitted hardware skip separately.
 
 ## Caliper JS Tests
 

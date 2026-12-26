@@ -21,7 +21,7 @@ jobs:
       # The merge tree can differ from either parent. Use the event's base.
       BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
-      # The platform check needs the event base. Full history
+      # The platform and test design checks need the event base. Full history
       # keeps that base available even for a merge group.
       - uses: actions/checkout@v7
         with:
@@ -51,10 +51,21 @@ jobs:
           node-version: '26'
       - name: Check Caliper JS Imports
         run: |
-          # Only the parser and rule are needed. Run no package lifecycle scripts.
+          # The import and test checks share ESLint. Run no package lifecycle scripts.
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
       - name: Check Platform Conditions
         run: python -m tools.boundaries.check platform --base "${BASE:?}"
+      - name: Check Test Design
+        # The docs extra pins Ruff. Only the linter is needed for the scans.
+        run: |
+          python - <<'PY'
+          import subprocess, sys, tomllib
+          with open("pyproject.toml", "rb") as project:
+              docs = tomllib.load(project)["project"]["optional-dependencies"]["docs"]
+          ruff, = (dep for dep in docs if dep.startswith("ruff=="))
+          subprocess.check_call([sys.executable, "-m", "pip", "install", ruff])
+          PY
+          python -m tools.check_test_design --base "${BASE:?}"
       - name: Check Boundary Fixtures
-        run: python -m unittest tests/commands/tools/test_boundaries.py
+        run: python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py

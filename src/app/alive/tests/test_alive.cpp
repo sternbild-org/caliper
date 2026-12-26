@@ -1843,12 +1843,12 @@ TEST_CASE("alive agent presence: strict priority across PendingApproval, ChatIte
 
 TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with host:port, and Mac Metal local") {
     // Endpoint host:port extractor strips scheme, path, query token, and userinfo.
-    CHECK(extract_endpoint_host_port("ws://100.64.0.12:8765/live?token=secret") == "100.64.0.12:8765");
+    CHECK(extract_endpoint_host_port("ws://192.0.2.12:8765/live?token=secret") == "192.0.2.12:8765");
     CHECK(extract_endpoint_host_port("wss://spark.tailnet:8765/stream?t=1") == "spark.tailnet:8765");
     CHECK(extract_endpoint_host_port("http://127.0.0.1:8080/api") == "127.0.0.1:8080");
     CHECK(extract_endpoint_host_port("https://user:pass@host.example:443/v3") == "host.example:443");
     CHECK(extract_endpoint_host_port("[::1]:8765/live?token=abc") == "[::1]:8765");
-    CHECK(extract_endpoint_host_port("100.64.0.12:8765") == "100.64.0.12:8765");
+    CHECK(extract_endpoint_host_port("192.0.2.12:8765") == "192.0.2.12:8765");
 
     // Local Mac starting never displays "offline".
     ConnectionInput mac_start;
@@ -1870,7 +1870,7 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     gb10.is_network_stream = true;
     gb10.producer_alive = false;
     gb10.starting = true;
-    gb10.endpoint = "ws://100.64.0.12:8765/stream?token=xyz";
+    gb10.endpoint = "ws://192.0.2.12:8765/stream?token=xyz";
     gb10.on_apple_host = false;
     pill = evaluate_connection_pill(gb10);
     CHECK(pill.state == ConnectionRouteState::starting);
@@ -1888,7 +1888,7 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     pill = evaluate_connection_pill(gb10);
     CHECK(pill.state == ConnectionRouteState::reconnecting);
     CHECK(pill.text == "GB10 \xC2\xB7 CUDA \xC2\xB7 reconnecting\xE2\x80\xA6");
-    CHECK(pill.tooltip == "Reconnecting to 100.64.0.12:8765");
+    CHECK(pill.tooltip == "Reconnecting to 192.0.2.12:8765");
 
     // Network ends cleanly -> ended.
     gb10.ended = true;
@@ -1956,7 +1956,7 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     remote_unknown.starting = true;
     remote_unknown.pending = true;
     remote_unknown.producer_alive = false;
-    remote_unknown.endpoint = "ws://100.64.0.12:8765/v3/stream?token=secret_remote_tok";
+    remote_unknown.endpoint = "ws://192.0.2.12:8765/v3/stream?token=secret_remote_tok";
     remote_unknown.on_apple_host = true;
     pill = evaluate_connection_pill(remote_unknown);
     CHECK(pill.state == ConnectionRouteState::starting);
@@ -1978,7 +1978,7 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     pill = evaluate_connection_pill(remote_unknown);
     CHECK(pill.state == ConnectionRouteState::reconnecting);
     CHECK(pill.text == "reconnecting\xE2\x80\xA6");
-    CHECK(pill.tooltip == "Reconnecting to 100.64.0.12:8765");
+    CHECK(pill.tooltip == "Reconnecting to 192.0.2.12:8765");
     check_remote_unknown_clean(pill);
 
     ConnectionInput remote_reconn_no_endpoint = remote_unknown;
