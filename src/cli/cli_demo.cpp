@@ -1,5 +1,6 @@
 // The demo command installs, updates and removes local demos.
 #include "cli/cli_demo.h"
+#include "cli/demo_downloads.h"
 #include "cli/demo_environment.h"
 #include "cli/demo_checkout.h"
 #include "cli/demo_receipt.h"
@@ -41,111 +42,6 @@ namespace caliper_host {
 namespace fs = std::filesystem;
 
 namespace {
-
-std::string pad_right(const std::string& s, size_t width) {
-    return s + std::string(width > s.size() ? width - s.size() : 0, ' ');
-}
-
-std::string resolve_runtime_dir_for_demos(const std::string& override_runtime_dir) {
-    if (!override_runtime_dir.empty()) return override_runtime_dir;
-    return caliper::managed_runtime_dir();
-}
-
-bool all_downloads_eager(const DemoSpec& demo) {
-    if (demo.downloads.empty()) return false;
-    for (const DemoDownloadSpec& dl : demo.downloads) {
-        if (dl.kind != "file" && dl.kind != "huggingface") return false;
-    }
-    return true;
-}
-
-bool download_demo_models(const DemoSpec& demo,
-                          const fs::path& demo_dir,
-                          const DemoEnvironment& environment,
-                          const DemoInstallOptions& opts,
-                          std::ostream& out,
-                          std::ostream& err) {
-    const fs::path repo_dir = demo_dir / "repo";
-    const fs::path models_dir = demo_dir / "models";
-    const auto uv_env = environment.variables();
-
-    for (const DemoDownloadSpec& dl : demo.downloads) {
-        if (demo_cancelled(opts)) {
-            err << "caliper: cancelled\n";
-            return false;
-        }
-        if (!is_safe_demo_subpath(dl.id)) {
-            err << "caliper: invalid download id '" << dl.id << "' in demo '" << demo.id << "'\n";
-            return false;
-        }
-        if (dl.kind == "diffusers" || dl.kind == "torchvision") {
-            // Downloaded on first run into HF_HOME / TORCH_HOME under <demo_dir>/models/.
-            continue;
-        }
-        emit_progress(opts, "Downloading " + (dl.title.empty() ? dl.id : dl.title) + "...");
-        const fs::path dst = models_dir / dl.id;
-        std::error_code ec;
-        if (dl.kind == "file") {
-            if (!is_safe_demo_subpath(dl.source_repo)) {
-                err << "caliper: invalid file download path '" << dl.source_repo << "' in demo '" << demo.id << "'\n";
-                return false;
-            }
-            const fs::path src = repo_dir / dl.source_repo;
-            if (!fs::exists(src, ec)) {
-                err << "caliper: demo '" << demo.id << "' download file missing: " << src.string() << "\n";
-                return false;
-            }
-            fs::create_directories(dst.parent_path(), ec);
-            if (ec) {
-                err << "caliper: could not create model directory " << dst.parent_path().string()
-                    << ": " << ec.message() << "\n";
-                return false;
-            }
-            if (fs::is_directory(src, ec)) {
-                fs::remove_all(dst, ec);
-                ec.clear();
-                fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-            } else {
-                fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-            }
-            if (ec) {
-                err << "caliper: could not copy model file " << src.string() << " to " << dst.string()
-                    << ": " << ec.message() << "\n";
-                return false;
-            }
-        } else if (dl.kind == "huggingface") {
-            fs::create_directories(dst, ec);
-            if (ec) {
-                err << "caliper: could not create model directory " << dst.string() << ": " << ec.message() << "\n";
-                return false;
-            }
-            static const char kHfCode[] =
-                "from huggingface_hub import snapshot_download; import sys; "
-                "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])";
-            std::string captured;
-            const int rc = tool_runner()->run_demo_tool(
-                {environment.python().string(), "-c", kHfCode, dl.source_repo, dst.string()},
-                repo_dir.string(),
-                uv_env,
-                {},
-                opts,
-                out,
-                err,
-                &captured);
-            if (rc != 0) {
-                if (demo_cancelled(opts)) return false;
-                if (opts.json_output && !captured.empty()) err << captured;
-                err << "caliper: failed to download Hugging Face repo '" << dl.source_repo
-                    << "' for demo '" << demo.id << "'\n";
-                return false;
-            }
-        } else {
-            err << "caliper: unsupported download kind '" << dl.kind << "' in demo '" << demo.id << "'\n";
-            return false;
-        }
-    }
-    return true;
-}
 
 bool update_single_demo(const DemoStatus& st,
                         const std::string& runtime_dir,
@@ -203,18 +99,9 @@ bool update_single_demo(const DemoStatus& st,
     }
     if (!environment.install_packages(demo, opts, out, err)) return false;
 
-    const bool should_download_models = !opts.no_models && !demo.downloads.empty();
-    if (should_download_models) {
-        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
-            return false;
-        }
-    }
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return false;
-    }
-    const bool models_downloaded =
-        (!opts.no_models && all_downloads_eager(demo)) ? true : prev.models_downloaded;
+    DemoDownloads downloads(demo, demo_dir, prev.models_downloaded);
+    if (!downloads.run(environment, opts, out, err)) return false;
+    const bool models_downloaded = downloads.complete();
 
     std::string write_err;
     if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
@@ -241,177 +128,7 @@ bool update_single_demo(const DemoStatus& st,
 }
 
 
-caliper_net::Json demo_status_to_json(const DemoStatus& st) {
-    using caliper_net::Json;
-    Json item = Json::object();
-    item.set("id", st.spec.id);
-    item.set("example_id", st.spec.example_id);
-    item.set("title", st.spec.title);
-    item.set("kind", st.spec.kind);
-    item.set("status", demo_status_word(st.status));
-    item.set("summary", st.spec.summary);
-    item.set("bundled_path", st.spec.bundled_path);
-    item.set("repository", st.spec.repository);
-    item.set("pinned_commit", st.spec.commit);
-    item.set("installed_commit", st.installed_commit);
-    item.set("caliper_min", st.spec.caliper_min);
-    item.set("python_version", st.spec.python_version);
-    item.set("license", st.spec.license);
-    Json lics = Json::array();
-    for (const std::string& lic : st.combined_licenses) lics.push(lic);
-    item.set("licenses", std::move(lics));
-    item.set("download_bytes", st.total_download_bytes);
-    item.set("size_estimate", st.any_size_estimate);
-    item.set("size", format_demo_size(st.total_download_bytes, st.any_size_estimate));
-    Json feats = Json::array();
-    for (const std::string& f : st.spec.python_features) feats.push(f);
-    item.set("python_features", std::move(feats));
-    item.set("features_installed", st.features_installed);
-    item.set("demo_dir", st.demo_dir);
-    item.set("models_downloaded", st.models_downloaded);
-    Json dls = Json::array();
-    for (const DemoDownloadSpec& dl : st.spec.downloads) {
-        Json dj = Json::object();
-        dj.set("id", dl.id);
-        dj.set("title", dl.title);
-        dj.set("kind", dl.kind);
-        dj.set("source_repo", dl.source_repo);
-        dj.set("approximate_bytes", dl.approximate_bytes);
-        dj.set("estimate", dl.estimate);
-        dj.set("size_source", dl.size_source);
-        dj.set("license", dl.license);
-        dj.set("gated", dl.gated);
-        dls.push(std::move(dj));
-    }
-    item.set("downloads", std::move(dls));
-    return item;
-}
-
 }  // namespace
-
-const char* demo_status_word(DemoInstallStatus status) {
-    switch (status) {
-        case DemoInstallStatus::BuiltIn: return "built in";
-        case DemoInstallStatus::NotInstalled: return "not installed";
-        case DemoInstallStatus::Installed: return "installed";
-        case DemoInstallStatus::UpdateAvailable: return "update available";
-    }
-    return "not installed";
-}
-
-std::string format_demo_size(std::uint64_t bytes, bool estimate) {
-    if (bytes == 0) return "0 B";
-    const std::string prefix = estimate ? "~" : "";
-    if (bytes < 1000ULL) {
-        return prefix + std::to_string(bytes) + " B";
-    }
-    static const char* const kUnits[] = {"KB", "MB", "GB", "TB"};
-    double value = static_cast<double>(bytes) / 1000.0;
-    size_t unit = 0;
-    while (unit + 1 < 4 && value >= 999.95) {
-        value /= 1000.0;
-        ++unit;
-    }
-    char buf[64];
-    if (value >= 99.95) {
-        const long long rounded = static_cast<long long>(std::llround(value));
-        std::snprintf(buf, sizeof(buf), "%lld %s", rounded, kUnits[unit]);
-    } else {
-        const long long tenths = static_cast<long long>(std::llround(value * 10.0));
-        if (tenths % 10 == 0) {
-            std::snprintf(buf, sizeof(buf), "%lld %s", tenths / 10, kUnits[unit]);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%lld.%lld %s", tenths / 10, tenths % 10, kUnits[unit]);
-        }
-    }
-    return prefix + std::string(buf);
-}
-
-DemoCatalogState probe_demos(const std::string& override_runtime_dir,
-                             const std::string& override_catalog_path,
-                             const SetupEnvironmentState* probed_setup,
-                             std::string* error) {
-    DemoCatalogState state;
-    std::vector<DemoSpec> catalog;
-    if (!load_demo_catalog(&catalog, &state.catalog_source, error, override_catalog_path)) {
-        return state;
-    }
-
-    state.runtime_dir = resolve_runtime_dir_for_demos(override_runtime_dir);
-    if (!state.runtime_dir.empty()) {
-        state.demos_dir = (fs::path(state.runtime_dir) / "demos").string();
-    }
-
-    SetupEnvironmentState local_setup;
-    const SetupEnvironmentState* setup = probed_setup;
-    if (!setup) {
-        local_setup = probe_setup_environment(override_runtime_dir);
-        setup = &local_setup;
-    }
-
-    const std::string git_exe = find_git_executable();
-
-    for (const DemoSpec& spec : catalog) {
-        DemoStatus st;
-        st.spec = spec;
-        st.combined_licenses = compute_combined_licenses(spec);
-        for (const DemoDownloadSpec& dl : spec.downloads) {
-            st.total_download_bytes += dl.approximate_bytes;
-            if (dl.estimate) st.any_size_estimate = true;
-        }
-
-        bool all_feats = true;
-        for (const std::string& feat_id : spec.python_features) {
-            bool found = false;
-            for (const SetupFeatureStatus& sf : setup->features) {
-                if (sf.id == feat_id && sf.installed) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) {
-                all_feats = false;
-                break;
-            }
-        }
-        st.features_installed = all_feats;
-
-        if (spec.kind == "built in") {
-            st.status = DemoInstallStatus::BuiltIn;
-        } else if (state.demos_dir.empty()) {
-            st.status = DemoInstallStatus::NotInstalled;
-        } else {
-            const fs::path demo_dir = fs::path(state.demos_dir) / spec.id;
-            st.demo_dir = demo_dir.string();
-            std::error_code ec;
-            if (!fs::exists(demo_dir, ec)) {
-                st.status = DemoInstallStatus::NotInstalled;
-            } else {
-                const DemoReceipt receipt = DemoReceipt::read(demo_dir);
-                st.models_downloaded = receipt.models_downloaded;
-                if (tool_runner()) {
-                    const fs::path repo_dir = demo_dir / "repo";
-                    const fs::path venv_py = demo_dir / "venv" / "bin" / "python";
-                    if (fs::is_directory(repo_dir, ec)) {
-                        st.installed_commit = DemoCheckout(git_exe, demo_dir).head();
-                    }
-                    const bool has_venv = fs::is_regular_file(venv_py, ec);
-                    if (fs::is_directory(repo_dir, ec) && !spec.commit.empty() &&
-                        receipt.present && receipt.installed_commit == spec.commit &&
-                        st.installed_commit == spec.commit && has_venv) {
-                        st.status = DemoInstallStatus::Installed;
-                    } else {
-                        st.status = DemoInstallStatus::UpdateAvailable;
-                    }
-                } else {
-                    st.status = DemoInstallStatus::UpdateAvailable;
-                }
-            }
-        }
-        state.demos.push_back(std::move(st));
-    }
-    return state;
-}
 
 int install_demo(const std::string& id_or_example_id,
                  const DemoInstallOptions& opts,
@@ -520,17 +237,9 @@ int install_demo(const std::string& id_or_example_id,
     if (!environment.create(demo, opts, out, err)) return 1;
     if (!environment.install_packages(demo, opts, out, err)) return 1;
 
-    const bool run_downloads = !opts.no_models && !demo.downloads.empty();
-    if (run_downloads) {
-        if (!download_demo_models(demo, demo_dir, environment, opts, out, err)) {
-            return 1;
-        }
-    }
-    if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return 1;
-    }
-    const bool models_downloaded = !opts.no_models && all_downloads_eager(demo);
+    DemoDownloads downloads(demo, demo_dir, false);
+    if (!downloads.run(environment, opts, out, err)) return 1;
+    const bool models_downloaded = downloads.complete();
 
     std::string write_err;
     if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
@@ -750,69 +459,7 @@ int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, st
             err << "caliper: " << probe_err << "\n";
             return 1;
         }
-        if (cl.demo_json) {
-            using caliper_net::Json;
-            Json j = Json::object();
-            j.set("demos_dir", state.demos_dir);
-            Json arr = Json::array();
-            for (const DemoStatus& st : state.demos) {
-                arr.push(demo_status_to_json(st));
-            }
-            j.set("demos", std::move(arr));
-            out << j.dump() << "\n";
-            return 0;
-        }
-        if (state.demos.empty()) {
-            out << "no demos available\n";
-            return 0;
-        }
-
-        struct Row {
-            std::string id;
-            std::string kind;
-            std::string status;
-            std::string size;
-            std::string license;
-            std::string title;
-        };
-        std::vector<Row> rows;
-        rows.reserve(state.demos.size());
-        size_t w_id = std::strlen("id");
-        size_t w_kind = std::strlen("kind");
-        size_t w_status = std::strlen("status");
-        size_t w_size = std::strlen("size");
-        size_t w_lic = std::strlen("license");
-        for (const DemoStatus& st : state.demos) {
-            Row r;
-            r.id = st.spec.id;
-            r.kind = st.spec.kind;
-            r.status = demo_status_word(st.status);
-            r.size = format_demo_size(st.total_download_bytes, st.any_size_estimate);
-            r.license = st.combined_licenses.empty() ? "-" : join_demo_strings(st.combined_licenses, ", ");
-            r.title = st.spec.title;
-            w_id = std::max(w_id, r.id.size());
-            w_kind = std::max(w_kind, r.kind.size());
-            w_status = std::max(w_status, r.status.size());
-            w_size = std::max(w_size, r.size.size());
-            w_lic = std::max(w_lic, r.license.size());
-            rows.push_back(std::move(r));
-        }
-
-        out << pad_right("id", w_id) << "  "
-            << pad_right("kind", w_kind) << "  "
-            << pad_right("status", w_status) << "  "
-            << pad_right("size", w_size) << "  "
-            << pad_right("license", w_lic) << "  "
-            << "title\n";
-        for (const Row& r : rows) {
-            out << pad_right(r.id, w_id) << "  "
-                << pad_right(r.kind, w_kind) << "  "
-                << pad_right(r.status, w_status) << "  "
-                << pad_right(r.size, w_size) << "  "
-                << pad_right(r.license, w_lic) << "  "
-                << r.title << "\n";
-        }
-        return 0;
+        return write_demo_report(state, cl.demo_json, out);
     }
 
     DemoInstallOptions opts;
