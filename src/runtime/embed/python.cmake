@@ -5,7 +5,8 @@ if(APPLE)
         sdk/python/src/_native.mm
         sdk/python/src/dlpack_import.cpp
         sdk/python/src/shared_buffer.cpp
-        sdk/python/src/log_ring.cpp)
+        sdk/python/src/log_ring.cpp
+        sdk/python/src/glfw_input.cpp)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/python/src)
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
