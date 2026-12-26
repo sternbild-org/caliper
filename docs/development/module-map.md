@@ -173,6 +173,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_theme_library` gives a piece the theme tokens and color functions of its frame.
 
+`ui_canvas_path` records path commands and recalculates their bounds when the projection changes.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

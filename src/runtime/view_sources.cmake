@@ -64,6 +64,7 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_source_table.cpp
     ${_engine}/ui_vm_args.cpp
     ${_engine}/ui_theme_library.cpp
+    ${_engine}/ui_canvas_path.cpp
     ${_engine}/ui_pick_value.cpp
     ${_engine}/ui_number_format.cpp
     ${_engine}/ui_image_raster.cpp
