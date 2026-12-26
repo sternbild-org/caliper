@@ -32,6 +32,24 @@ struct MemoryBudget {
     bool exceeded = false;
 };
 
+// The piece thread keeps the values and reads of a draw across all its slices.
+class UiStateLibrary {
+public:
+    static void register_library(lua_State* state);
+    void clear();
+    void begin_frame(const nlohmann::json& input);
+    void finish_frame(UiFrameResult& out);
+    const std::vector<UiStateWrite>& writes() const { return state_writes; }
+
+private:
+    static int l_state_get(lua_State* state);
+    static int l_state_set(lua_State* state);
+
+    nlohmann::json working_states = nlohmann::json::object();
+    std::vector<UiStateWrite> state_writes;
+    std::set<std::string> state_reads;
+};
+
 struct UiVm::Impl {
     // Declared first so lua_close() inside ~Impl() always runs while memory is valid.
     MemoryBudget memory;
@@ -136,10 +154,8 @@ struct UiVm::Impl {
 
     const UiFrameInput* active_input = nullptr;
     UiBackend* active_backend = nullptr;
-    nlohmann::json working_states = nlohmann::json::object();
+    UiStateLibrary states;
     UiPickWrites picks;
-    std::vector<UiStateWrite> state_writes;
-    std::set<std::string> state_reads;
     std::set<std::string> param_reads;
     std::set<std::string> key_space_reads;
     std::vector<UiCommandCall> pending_commands;
@@ -154,10 +170,6 @@ struct UiVm::Impl {
     void record_missing_source(std::string slot, std::string label = {});
     void record_empty_source(std::string label);
     void record_nan_source(std::string label);
-    void record_state_read(const std::string& key) {
-        if (state_reads.insert(key).second)
-            guard.record_read(key);
-    }
     void record_param_read(const std::string& key) {
         if (param_reads.insert(key).second)
             guard.record_read(key);
