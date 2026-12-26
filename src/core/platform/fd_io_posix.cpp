@@ -33,16 +33,38 @@ void set_nosigpipe(int fd) {
 namespace {
 
 // Waits for `events` on `fd`. Returns 1 when ready, 0 on timeout, -1 on error;
-// `revents` receives what poll reported.
+// `revents` receives what poll reported. A signal does not end a wait with no
+// time limit.
 int wait_fd(int fd, short events, int timeout_ms, short* revents) {
     pollfd p{};
     p.fd = fd;
     p.events = events;
-    const int r = poll(&p, 1, timeout_ms < 0 ? -1 : timeout_ms);
+    int r;
+    do r = poll(&p, 1, timeout_ms < 0 ? -1 : timeout_ms);
+    while (r < 0 && errno == EINTR && timeout_ms < 0);
     if (r < 0) return errno == EINTR ? 0 : -1;
     *revents = p.revents;
     return r == 0 ? 0 : 1;
 }
+
+// Lets the writes to `fd` wait in the kernel while it exists.
+class BlockingWrites {
+public:
+    explicit BlockingWrites(int fd) : fd_(fd), flags_(fcntl(fd, F_GETFL)) {
+        set_ = flags_ >= 0 && fcntl(fd_, F_SETFL, flags_ & ~O_NONBLOCK) == 0;
+    }
+    ~BlockingWrites() {
+        if (set_) (void)fcntl(fd_, F_SETFL, flags_);
+    }
+    BlockingWrites(const BlockingWrites&) = delete;
+    BlockingWrites& operator=(const BlockingWrites&) = delete;
+    explicit operator bool() const { return set_; }
+
+private:
+    int fd_;
+    int flags_;
+    bool set_ = false;
+};
 
 ssize_t write_without_sigpipe(int fd, const char* data, std::size_t size) {
 #ifdef F_SETNOSIGPIPE
@@ -70,6 +92,24 @@ ssize_t write_without_sigpipe(int fd, const char* data, std::size_t size) {
 #endif
 }
 
+// A write with no time limit waits in write() and not in poll(). A new pipe on
+// macOS has 512 bytes and does not grow while the pipes of the system hold
+// 16 MB, but poll() calculates with at least 16 KiB (bsd/kern/sys_pipe.c of
+// xnu). Thus poll() can report space that a full pipe does not have, and a
+// write that does not wait fails with EAGAIN.
+IoStatus write_fd_waiting(int fd, const char* data, std::size_t size, std::size_t* written) {
+    const BlockingWrites blocking(fd);
+    if (!blocking) return IoStatus::error;
+    ssize_t n;
+    do n = write_without_sigpipe(fd, data, size);
+    while (n < 0 && errno == EINTR);
+    if (n > 0) {
+        *written = static_cast<std::size_t>(n);
+        return IoStatus::ok;
+    }
+    return n < 0 && errno == EPIPE ? IoStatus::eof : IoStatus::error;
+}
+
 }  // namespace
 
 IoStatus read_fd(int fd, char* buffer, std::size_t capacity, std::size_t* got, int timeout_ms) {
@@ -93,6 +133,7 @@ IoStatus write_fd(int fd, const char* data, std::size_t size, std::size_t* writt
     *written = 0;
     if (fd < 0) return IoStatus::error;
     if (size == 0) return IoStatus::ok;
+    if (timeout_ms < 0) return write_fd_waiting(fd, data, size, written);
     short revents = 0;
     const int ready = wait_fd(fd, POLLOUT, timeout_ms, &revents);
     if (ready < 0) return IoStatus::error;
