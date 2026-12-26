@@ -168,6 +168,21 @@ inline std::string published_record(const Session& test) {
     return entry.path;
 }
 
+struct MappedControl {
+    explicit MappedControl(const std::string& token) {
+        fd = shm_open(ctl_name(token).c_str(), O_RDWR, 0);
+        REQUIRE(fd >= 0);
+        void* p = mmap(nullptr, ctl_bytes(), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        REQUIRE(p != MAP_FAILED);
+        mapping = own_mapping(p, ctl_bytes());
+        ctl = static_cast<CaliperLiveControl*>(p);
+    }
+    ~MappedControl() { close(fd); }
+    int fd = -1;
+    std::shared_ptr<void> mapping;
+    CaliperLiveControl* ctl = nullptr;
+};
+
 inline bool shm_exists(const std::string& name) {
     int fd = shm_open(name.c_str(), O_RDONLY, 0);
     if (fd < 0) return false;

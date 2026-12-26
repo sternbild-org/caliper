@@ -132,6 +132,19 @@ std::vector<uint8_t> readback(CaliperCore* core, const char* name, int W, int H)
     return px;
 }
 
+// A viewer of this process wrote its heartbeat into the session, and the script reads it. This stays true until
+// the detach. attached() is 1 only while the heartbeat is younger than CALIPER_LIVE_ATTACH_WINDOW_NS, thus a slow
+// frame between the poll and the read can end it.
+bool heartbeat_arrived(const CaliperLiveClient* c) {
+    int32_t viewer = 0;
+    uint64_t age = 0;
+    REQUIRE(caliper_live_client_viewer(c, &viewer, &age) == 1);
+    return viewer == (int32_t)getpid() && age != UINT64_MAX;   // UINT64_MAX: no heartbeat
+}
+
+// A heartbeat ahead of the clock has the age 0 for as long as a test needs a fresh one.
+constexpr uint64_t kFreshHeartbeat = UINT64_MAX;
+
 CaliperViewInfo view_info(CaliperCore* core, const char* name) {
     CaliperViewInfo vi{};
     vi.struct_size = sizeof vi;
@@ -817,22 +830,30 @@ TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and 
 
     REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
     CHECK(caliper_live_client_attached(c) == 0);   // attach alone writes no heartbeat
-    CHECK(caliper_core_live_poll(core) == 0);
-    CHECK(caliper_live_client_attached(c) == 1);
-    int32_t vpid = 0;
-    uint64_t age = 0;
-    REQUIRE(caliper_live_client_viewer(c, &vpid, &age) == 1);
-    CHECK(vpid == (int32_t)getpid());
-    CHECK(age < CALIPER_LIVE_ATTACH_WINDOW_NS);
+    // A poll writes its own time, and attached() follows the age of that heartbeat at any speed of the computer:
+    // 1 needs an age below the window before the call, and 0 needs an age of at least the window after it.
+    auto poll_and_check = [&] {
+        const uint64_t start = caliper_live_now_ns();
+        CHECK(caliper_core_live_poll(core) == 0);
+        int32_t vpid = 0;
+        uint64_t before = 0, after = 0;
+        REQUIRE(caliper_live_client_viewer(c, &vpid, &before) == 1);
+        CHECK(vpid == (int32_t)getpid());
+        CHECK(before <= caliper_live_now_ns() - start);
+        const int attached = caliper_live_client_attached(c);
+        REQUIRE(caliper_live_client_viewer(c, nullptr, &after) == 1);
+        CHECK((attached ? before < CALIPER_LIVE_ATTACH_WINDOW_NS : after >= CALIPER_LIVE_ATTACH_WINDOW_NS));
+    };
+    poll_and_check();
 
     // Stale: 1.5 s exceeds CALIPER_LIVE_ATTACH_WINDOW_NS (1 s in sdk/c/include/caliper/live.h), thus not attached.
     CaliperLiveControl* ctl = map_ctl(s);
     __atomic_store_n(&ctl->viewer_heartbeat_ns, caliper_live_now_ns() - 1500000000ull, __ATOMIC_RELEASE);
     CHECK(caliper_live_client_attached(c) == 0);
-    caliper_core_live_poll(core);
-    CHECK(caliper_live_client_attached(c) == 1);
+    poll_and_check();
 
     // Measure and report the call cost (one atomic load and one clock read) without a speed gate.
+    __atomic_store_n(&ctl->viewer_heartbeat_ns, kFreshHeartbeat, __ATOMIC_RELEASE);
     const auto t0 = std::chrono::steady_clock::now();
     int sum = 0;
     for (int i = 0; i < 1000000; ++i) sum += caliper_live_client_attached(c);
@@ -850,7 +871,7 @@ TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and 
     // One viewer per session: another live process with a fresh heartbeat
     // holds it; a stale one does not.
     __atomic_store_n(&ctl->viewer_pid, (int32_t)getppid(), __ATOMIC_RELEASE);
-    __atomic_store_n(&ctl->viewer_heartbeat_ns, caliper_live_now_ns(), __ATOMIC_RELEASE);
+    __atomic_store_n(&ctl->viewer_heartbeat_ns, kFreshHeartbeat, __ATOMIC_RELEASE);
     CHECK(caliper_core_live_attach(core, s.c_str()) == 0);
     CHECK(std::string(caliper_core_last_error(core)).find("one viewer per session") != std::string::npos);
     // 1.5 s exceeds CALIPER_LIVE_ATTACH_WINDOW_NS (1 s in sdk/c/include/caliper/live.h).
@@ -932,7 +953,7 @@ TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker li
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     CHECK(core_status(core).pending == 0);
-    CHECK(caliper_live_client_attached(c2) == 1);
+    CHECK(heartbeat_arrived(c2));
     caliper_core_live_detach(core);
 
     // (c) Unknown token: refused. (d) Attach by pid finds our session file.
@@ -1597,7 +1618,7 @@ TEST_CASE("live/app: attach through a hosted core, views live, session ended kee
     // The host's frames apply the snapshot: byte-exact through the app's path.
     REQUIRE(host.poll_until(a, 1) >= 1);
     CHECK(a.status().views == 1);
-    CHECK(caliper_live_client_attached(c) == 1);   // the heartbeat reached the script
+    CHECK(heartbeat_arrived(c));
     CHECK(readback(a.core(), "w", W, H) == map_ref(ramp, W, H, 0, 0.0f, 1.0f));
 
     // Training never waits on the app. With the host not polling at all (a
@@ -1673,8 +1694,9 @@ TEST_CASE("live/app: detach clears the heartbeat at once; the script keeps runni
     REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
     a.poll();
     host.frame(a);
-    CHECK(caliper_live_client_attached(c) == 1);
+    CHECK(heartbeat_arrived(c));
     a.detach();
+    CHECK_FALSE(heartbeat_arrived(c));
     CHECK(caliper_live_client_attached(c) == 0);
     CHECK(a.take_events() == std::vector<Ev>{Ev::Attached, Ev::Detached});
     // The script is untouched: it is still listed and a viewer may attach again.
