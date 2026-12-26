@@ -18,11 +18,13 @@
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/arrow_stream.h"
 #include "runtime/instrument_process/data_connection.h"
+#include "../interface/platform/embed_host.h"
 #include "../support/test_temp.h"
 
 #include <array>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -71,9 +73,9 @@ private:
 
 class ServiceSession {
 public:
-    ServiceSession() {
+    explicit ServiceSession(const std::string& instrument_id = "ai.caliperapp.proxy-fixture") {
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, frames_.fds.data()) == 0);
-        server_ = ipc::Server::start(frames_.fds[0]);
+        server_ = ipc::Server::start(frames_.fds[0], instrument_id);
         REQUIRE(server_ != nullptr);
         connected_ = ipc::start_client(frames_.fds[1]);
         REQUIRE(connected_);
@@ -486,7 +488,7 @@ TEST_CASE("service proxies: a child exit releases a pending data query") {
         int frames[2], input[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, frames) == 0);
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, input) == 0);
-        auto server = ipc::Server::start(frames[0]);
+        auto server = ipc::Server::start(frames[0], "ai.caliperapp.proxy-fixture");
         REQUIRE(server);
         int store = ipc::accept_lane(frames[1]);
         int status = ipc::accept_lane(frames[1]);
@@ -648,7 +650,7 @@ TEST_CASE("service proxies: artifacts keep embedded NUL bytes") {
     }).get();
 }
 
-TEST_CASE("service proxies: the log sink receives the same lines and levels") {
+TEST_CASE("service proxies: the log sink receives the same levels and the lines with the instrument ID") {
     AppStores stores;
     LogCapture capture;
     const ServiceTables<CaliperLogV1> log(CALIPER_LOG_V1);
@@ -664,7 +666,45 @@ TEST_CASE("service proxies: the log sink receives the same lines and levels") {
         ServiceSession session;
         for (const auto& [level, text] : lines) log.proxy->log(level, text.c_str());
     } // Stop drains the log queue, and server teardown joins the sink caller.
-    CHECK(capture.lines == lines);
+    const std::vector<LogLine> identified{{CALIPER_LOG_DEBUG, "[ai.caliperapp.proxy-fixture] detail"},
+                                          {CALIPER_LOG_INFO, "[ai.caliperapp.proxy-fixture] progress 50%"},
+                                          {CALIPER_LOG_WARN, "[ai.caliperapp.proxy-fixture] retry"},
+                                          {CALIPER_LOG_ERROR, "[ai.caliperapp.proxy-fixture] failed"}};
+    CHECK(capture.lines == identified);
+}
+
+TEST_CASE("service proxies: equal messages name the instrument of their connection") {
+    AppStores stores;
+    const auto* log = static_cast<const CaliperLogV1*>(ipc::proxy_table(CALIPER_LOG_V1));
+    const auto send = [&] {
+        // A process has one client, thus the second connection follows the end of the first.
+        for (const char* id : {"ai.caliperapp.hello-world", "ai.caliperapp.mnist"}) {
+            ServiceSession session(id);
+            log->log(CALIPER_LOG_INFO, "sample ready");
+        }
+    };
+    {
+        LogCapture capture;
+        send();
+        CHECK(capture.lines == std::vector<LogLine>{{CALIPER_LOG_INFO, "[ai.caliperapp.hello-world] sample ready"},
+                                                   {CALIPER_LOG_INFO, "[ai.caliperapp.mnist] sample ready"}});
+    }
+    // Without a sink the lines go to standard error, after the time.
+    const auto path = caliper_test::unique_temp_path("service-log").string();
+    std::fflush(stderr);
+    const int saved = caliper_test::save_stderr();
+    const bool redirected = std::freopen(path.c_str(), "w", stderr) != nullptr;
+    send();
+    std::fflush(stderr);
+    caliper_test::restore_stderr(saved);
+    REQUIRE(redirected);
+    std::ifstream file(path);
+    std::vector<std::string> written;
+    for (std::string line; std::getline(file, line);) written.push_back(line.substr(line.find(' ') + 1));
+    file.close();
+    fs::remove(path);
+    CHECK(written == std::vector<std::string>{"[INFO ] [ai.caliperapp.hello-world] sample ready",
+                                              "[INFO ] [ai.caliperapp.mnist] sample ready"});
 }
 
 TEST_CASE("service proxies: a feed tail and an overrun preserve the reader cursor") {
