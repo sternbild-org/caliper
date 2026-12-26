@@ -1,6 +1,6 @@
 # UI Principles
 
-These rules apply to Caliper App, Caliper Web and every instrument. They describe structure, not visual style. The visual direction is a dense technical workstation in the Sternbild palette. It has monochrome parchment on a warm night ground, bronze as the single accent, square corners and 1 px rules. Researchers can have denser panes than first-time users, but the rules hold at any density.
+These rules apply to Caliper App, Caliper Web and every instrument. They describe structure, not visual style. The visual direction is a dense technical workstation in the Sternbild palette. It has monochrome parchment on a warm night ground, square corners, and 1 px rules. Teal marks selection, focus, and live state, while bronze marks primary actions and plot highlights. Researchers can have denser panes than first-time users, but the rules hold at any density.
 
 ## Text
 
