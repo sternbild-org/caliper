@@ -501,9 +501,11 @@ def steps(r):
     r.step("an over-time draw records a warning and keeps drawing while training goes on")
     slow = dict(pieces["digit_ring"])
     slow["name"] = "digit_ring_slow"
-    slow["params"] = list(slow["params"]) + [{"name": "burn", "default": 25000.0, "min": 0.0, "max": 100000.0}]
+    # The program must be above its frame_ms, and no more. 0.1 is the least frame_ms that a piece can state. With
+    # 250 steps a frame took 1.0 ms on a fast Apple GPU, 10 times that. With 25,000 steps it took 109 ms there.
+    slow["params"] = list(slow["params"]) + [{"name": "burn", "default": 250.0, "min": 0.0, "max": 1000.0}]
     slow["derive"] = dict(slow["derive"], time_ms=50.0)
-    slow["draw"] = dict(slow["draw"], frame_ms=4.0, passes=list(slow["draw"]["passes"]) + [
+    slow["draw"] = dict(slow["draw"], frame_ms=0.1, passes=list(slow["draw"]["passes"]) + [
         {"kind": "render", "fragment": "burn_fs", "blend": "alpha", "depth": "none"}
     ])   # a stated frame_ms: a draw half without one has no frame-time warning
     burn_code = """
@@ -536,8 +538,8 @@ fn burn_fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {
         raise Fail(f"slow_ring did not stay running: {draw}; event {warned}")
     if warn.get("code") != "program.draw_over_time" or "slow_ring" not in warn.get("message", ""):
         raise Fail(f"slow_ring warned with {warn}; event {warned}")
-    # The rule of frame_ms names the costliest pass. On a slow GPU the frames of this workspace piece are
-    # heavy (over 250 ms), and the rule of heavy frames warns first. It names the whole draw.
+    # The rule of frame_ms names the costliest pass. If the frames of this workspace piece are heavy (over
+    # 250 ms), the rule of heavy frames warns first. It names the whole draw.
     if not re.fullmatch(r"draw(\.passes\[\d+\])?", warn.get("where", "")):
         raise Fail(f"the warning names no place of the draw: {warn}")
     dr = (c.status("digit_bars") or {}).get("draw") or {}
