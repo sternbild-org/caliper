@@ -34,6 +34,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 |---|---|
 | `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
+| `src/runtime/live/ui_scene_host.cpp` and the other files in `CALIPER_UI_SCENE_SOURCES` | The browser and the native app use the same scene host and viewport components. |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
 | `src/core/blueprint/toml_form.cpp` and the blueprint sources it needs | Compiled unchanged, with toml++: the reader of the library pieces' manifests, which the converter calls |
 | `src/runtime/live/live_unsupported.cpp` | Compiled: the stand-in for the shared-memory attach of `live_core.cpp` and `live_attach.cpp` |
