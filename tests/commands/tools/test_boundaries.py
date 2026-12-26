@@ -10,7 +10,7 @@ from types import ModuleType
 import unittest
 from unittest.mock import patch
 
-from tools import git_base
+from tools.boundaries import git_base
 from tools.boundaries.includes import check as includes
 from tools.boundaries.platform import check as platform
 from tools.boundaries.python import check as python_imports

@@ -22,7 +22,7 @@ The descriptions are the /** ... */ comments right above each declaration, membe
 comments are not part of the reference. The parser knows the conventions of these headers and no more: C
 declarations ended by ';', include guards, '#ifdef __cplusplus' blocks (skipped) and object-like or function-like
 macros. A declaration it cannot read, a header that does not exist and a pattern that matches nothing stop the
-build, so the reference cannot silently fall out of step with the headers. tools/check_api_reference.py imports
+build, so the reference cannot silently fall out of step with the headers. tools/docs/check_api_reference.py imports
 this module to check that every service table entry and every embed, live and live_views function has a comment
 and appears in a generated table.
 """

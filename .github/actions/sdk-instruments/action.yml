@@ -13,4 +13,4 @@ runs:
         set -euo pipefail
         # Native Windows tools need a drive letter when Git Bash passes a path.
         root="${RUNNER_TEMP//\\//}"
-        tools/build_instruments_against_sdk.sh cmake-build-release "$root/instruments" --require-starter
+        tools/package/build_instruments_against_sdk.sh cmake-build-release "$root/instruments" --require-starter

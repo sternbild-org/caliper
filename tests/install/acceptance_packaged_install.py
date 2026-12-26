@@ -2,7 +2,7 @@
 """Clean-prefix acceptance test for packaged Apple Silicon macOS Caliper builds.
 
 Verifies an end-to-end clean-machine installation from a release directory
-produced by tools/package_macos.py without touching /Applications,
+produced by tools/package/package_macos.py without touching /Applications,
 /usr/local, real ~/Library, or /tmp:
 
   1. Isolated clean environment with minimal system PATH and seeded ~/.zprofile
@@ -62,7 +62,7 @@ sys.path.append(str(SUPPORT))
 from api_start import api_args
 from process_end import end_processes
 
-CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
+CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "ci" / "check_macos_min.py"
 CLEAN_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 CPP_FORBIDDEN_LINKS = (
     "libcaliper_embed",
@@ -2049,7 +2049,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--dist-dir",
         type=Path,
         required=True,
-        help="Release directory produced by tools/package_macos.py.",
+        help="Release directory produced by tools/package/package_macos.py.",
     )
     parser.add_argument(
         "--work-dir",

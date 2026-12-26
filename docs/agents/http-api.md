@@ -380,11 +380,11 @@ An id must have 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, and
 {"asset_token":"<asset token>","origin":"ui","token":"<browser session token>"}
 ```
 
-A code that is used, older than 60 seconds or replaced by a newer link answers 401. A second exchange of the code that opened the live session, within the code's 60 seconds, also ends that session, as RFC 6749 (section 4.1.2) asks for a code used twice. After that time, the code is only refused, and the session continues. The viewer token gets `{"origin":"viewer"}` and opens no session, thus the page of the read-only link learns that it reads as before. Any other token answers 403. The page keeps the session token in its memory and removes the code from its address. When the page unloads for good, it sends `DELETE /v0/session` with the session token. That request ends the session and answers `{"ended":true}`.
+A code that is used, older than 60 seconds or replaced by a newer link answers 401. A second exchange of the code that opened the live session, within the code's 60 seconds, also ends that session, as RFC 6749 (section 4.1.2) asks for a code used twice. After that time, the code is only refused, and the session continues. The viewer token gets `{"origin":"viewer"}` and opens no session, thus the page of the read-only link learns that it reads as before. Any other token answers 403. The page keeps the session token in its memory. It removes the code and the instrument id from its address, because it shows the instrument of the app window. When the page unloads for good, it sends `DELETE /v0/session` with the session token. That request ends the session and answers `{"ended":true}`.
 
 ### `GET /v0/blueprint`
 
-Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
+Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. The page of a browser session does not use the instrument id, because it shows the instrument of the app window. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
 
 A request with a missing, wrong, used or expired token gets the same page with the status 401. The page is a file of the build and holds no data of the app. The app refuses its reads too, and the page shows Access refused.
 
@@ -396,7 +396,7 @@ The app serves three module files beside the page. Their requests use the viewer
 - `GET /v0/blueprint/caliper-views.js`
 - `GET /v0/blueprint/caliper-views.wasm`
 
-The HTTP interface serves only these three names from one folder. Each file is at most 64 MiB. The folder comes from `CALIPER_WEB_DIR` if set. Otherwise, the app uses `web/` in app Resources or beside the executable. A source tree can use `sdk/python/caliper/_web`, where `tools/build_wasm.py` writes the files. Missing files return 404, and the instrument renderer cannot start.
+The HTTP interface serves only these three names from one folder. Each file is at most 64 MiB. The folder comes from `CALIPER_WEB_DIR` if set. Otherwise, the app uses `web/` in app Resources or beside the executable. A source tree can use `sdk/python/caliper/_web`, where `tools/package/build_wasm.py` writes the files. Missing files return 404, and the instrument renderer cannot start.
 
 The page shows `WebGPU unavailable` when the browser cannot use WebGPU. A renderer startup failure shows `No blueprint`. A graphics error that stops the page shows `View Stopped` and a `Reload` button. An expired link or session shows `Access refused`. On a viewer link, a missing instrument shows `Missing instrument`. A browser session shows `No instruments` when the project has none, and `No blueprint` when none of them opens.
 
