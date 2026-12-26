@@ -181,7 +181,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_luau_value` converts frame data to Luau values and reads pick keys from the script.
 
-`ui_state_library` keeps the state values, read keys and writes of one draw. A piece can read a value before the host receives the write.
+`ui_state_library` keeps the state values, read keys and writes of one draw. A piece can read its own writes before the draw ends.
 
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
