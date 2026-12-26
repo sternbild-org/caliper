@@ -81,6 +81,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -692,8 +693,10 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 // ---------------------------------------------------------------------------
 // headless mode
 // ---------------------------------------------------------------------------
-static volatile sig_atomic_t g_stop = 0;
-static void on_stop(int) { g_stop = 1; }
+static std::atomic<bool> g_stop{false};
+static_assert(decltype(g_stop)::is_always_lock_free);
+static void on_stop(int) { g_stop.store(true, std::memory_order_relaxed); }
+static bool stop_requested() { return g_stop.load(std::memory_order_relaxed); }
 
 static int run_headless() {
     signal(SIGTERM, on_stop);
@@ -719,7 +722,7 @@ static int run_headless() {
                      !g_opt.url.empty() ? url_display(g_opt.url).c_str() : g_opt.session.c_str());
         const double t0 = CACurrentMediaTime();
         double last_stats = t0;
-        while (!g_stop) {
+        while (!stop_requested()) {
             @autoreleasepool {
                 caliper_core_live_poll(g_core);
                 caliper_core_frame(g_core);
