@@ -37,7 +37,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
-| `src/runtime/live/` | `libcaliper`, `caliper-viewer` | Live sources, views and Caliper Viewer |
+| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
@@ -167,6 +167,26 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_raw_source` resolves a source slot, reads tensor values and checks image dimensions.
 
+`ui_source_table` resolves columns and reads cells from a source for plots and scenes.
+
+`ui_vm_args` checks numeric arguments and converts packed colors for the script libraries.
+
+`ui_theme_library` gives a piece the theme tokens and color functions of its frame.
+
+`ui_canvas_path` records path commands and recalculates their bounds when the projection changes.
+
+`ui_draw_scope` tracks the open plot, canvas or scene and retains the hits of the last complete frame.
+
+`ui_plot_library` registers the plot functions. They read series data and send plot operations to the backend.
+
+`ui_scene_library` registers scene operations and reads the source options for points and lines.
+
+`ui_layout_scope` tracks the layout depth of each piece and closes its open controls at the end of a frame.
+
+`ui_widgets_library` registers the `ui` table. Its callbacks send widgets to the backend and scan requests to the VM.
+
+`ui_canvas_library` registers the canvas functions. They draw paths, place marks and process gestures on the active surface.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.
@@ -176,6 +196,22 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_params_library` gives a piece access to frame parameters and records each read.
 
 `ui_cursor_library` keeps the cursor of one VM and combines its writes across slices of one draw.
+
+`ui_frame_guard` accounts for memory, host calls and source data across all slices of one draw.
+
+`ui_luau_value` converts frame data to Luau values and reads pick keys from the script.
+
+`ui_state_library` keeps the state values, read keys and writes of one draw. A piece can read its own writes before the draw ends.
+
+`ui_sources_library` gives a piece access to series, tensors, tables and resources. Each read uses the data and limits of the active frame.
+
+`ui_picks_library` reads key spaces and masks. It sends changes to the selection and hover state to `ui_pick_writes`.
+
+`ui_cmd_library` checks command arguments and queues the commands of one draw. It keeps the queue across slices.
+
+`ui_vm` owns the Luau state and runs the draw function of one piece. Each new draw resets the frame data. A resumed slice keeps it.
+
+`ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
 `ui_point_source` decodes coordinates, colors and sizes for point plots. `ui_theme_values` resolves the theme colors and metrics for a piece. `ui_imgui_plot3d` owns the 3-D plot context and tracks pointer presses. `ui_imgui_canvas` keeps the canvas bounds, clip rectangle and image count. `ui_text_regions` assigns text regions to windows and surfaces and tracks scroll depth. `ui_imgui_controls` draws the value controls and shares the item strip between tabs and segments.
 
@@ -215,7 +251,9 @@ It uses the interpretation limits, the parameter name limit and the intervention
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
 `_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`. It also finds the run-time compiler of GPU programs that PyTorch installs.
 
-Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
+Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The views and the producer share the versioned tensor layout in `dlpack_import.h`. The view consumes the capsule, and the producer retains it. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
+
+In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` tracks which slots the core can still read. `snapshot_apply` resolves the range of each panel and submits the data. `render_owner_mac.mm` runs frame tasks and updates the optional `heartbeat_panel`. `embedded_window_mac.mm` handles attachment and events. It uses `glfw_input` for keys and `window_probes_mac.mm` for response times and visibility. `log_ring` retains the latest messages from the core.
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 

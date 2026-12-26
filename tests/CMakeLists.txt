@@ -227,11 +227,29 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
     ../src/runtime/interface_engine/tests/test_ui_backend.cpp
     ../src/runtime/interface_engine/tests/test_ui_raw_source.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_table.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm_args.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_path.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plot_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_scene_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_layout_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_widgets_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_pick_value.cpp
     ../src/runtime/interface_engine/tests/test_ui_number_format.cpp
     ../src/runtime/interface_engine/tests/test_ui_image_raster.cpp
     ../src/runtime/interface_engine/tests/test_ui_params_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_cursor_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_frame_guard.cpp
+    ../src/runtime/interface_engine/tests/test_ui_luau_value.cpp
+    ../src/runtime/interface_engine/tests/test_ui_state_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_sources_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_picks_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_cmd_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm.cpp
+    ../src/runtime/interface_engine/tests/test_ui_pick_writes.cpp
     ../src/runtime/interface_engine/tests/test_ui_audio.cpp
     ../src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp
     ../src/runtime/interface_engine/tests/test_ui_display_frame_budget.cpp
@@ -363,6 +381,20 @@ if(APPLE)
 endif()
 
 if(APPLE)
+    # The native Python binding keeps its callbacks private. Exercise them
+    # directly without a Python test hook or a window.
+    add_executable(caliper_python_native_tests
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/glfw_input.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_glfw_input.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/log_ring.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_log_ring.cpp)
+    target_include_directories(caliper_python_native_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/python/src ${CMAKE_SOURCE_DIR}/sdk/c/include)
+    target_link_libraries(caliper_python_native_tests PRIVATE
+        caliper_test_support caliper_test_run_marker caliper::sdk glfw imgui)
+    add_test(NAME caliper_python_native_tests COMMAND caliper_python_native_tests)
+    caliper_headless_test(caliper_python_native_tests)
+
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)
     set_source_files_properties(interface/test_mouse_latency_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

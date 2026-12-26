@@ -194,43 +194,43 @@ This input starts with Text Regions and Value Controls, because these two rows d
 | Number Format Checks | `ui_number_format` (done) | None. The row ends two copies of the format check. | Any | Move |
 | Image Options and Rasterizer | `ui_image_raster` (done) | None. The row ends two copies of the option parser. | Piece | Move |
 | `params` Library | `ui_params_library` (done) | None | Piece | Move |
-| Budget Guards | `ui_frame_guard` | Limit flags, frame counters and peaks | Piece | Owner First |
-| Luau Value Conversion | `ui_luau_value` | None. It writes a guard counter today. | Piece | Owner First |
-| `state` Library | `ui_state_library` | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
-| `sources` Library | `ui_sources_library` | None. It writes guard counters today. | Piece | Owner First |
-| Pick Writes | `ui_pick_writes` | Working picks, hover runs and pending writes | Piece | Owner First |
-| `picks` Library | `ui_picks_library` | None. It writes a guard counter today. | Piece | Owner First |
-| `cmd` Library | `ui_cmd_library` | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
+| Budget Guards | `ui_frame_guard` (done) | Limit flags, frame counters and peaks | Piece | Owner First |
+| Luau Value Conversion | `ui_luau_value` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `state` Library | `ui_state_library` (done) | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
+| `sources` Library | `ui_sources_library` (done) | None. It writes guard counters today. | Piece | Owner First |
+| Pick Writes | `ui_pick_writes` (done) | Working picks, hover runs and pending writes | Piece | Owner First |
+| `picks` Library | `ui_picks_library` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `cmd` Library | `ui_cmd_library` (done) | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
 | `cursor` Library | `ui_cursor_library` (done) | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| UI VM | `ui_vm` | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
+| UI VM | `ui_vm` (done) | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
 
 The script `tools/generate_piece_reference.py` reads the colormap names from `ui_colormap.cpp`.
 
-**`src/runtime/interface_engine/ui_vm_graphics.cpp`**
+**`src/runtime/interface_engine/ui_canvas_library.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
-| Source Table Reader | `ui_source_table` | None | Piece | Move |
-| `theme` Library | `ui_theme_library` | None | Piece | Move |
-| Canvas Path Recorder | `ui_canvas_path` | Recorded path, its bounds and its coordinate space | Piece | Owner First |
-| Draw Scope | `ui_draw_scope` | Open plot, canvas or scene, its hits and its transform depth. The row ends three copies of the hit load. | Piece | Owner First |
-| `plot` Library | `ui_plot_library` | None. It writes the draw scope today. | Piece | Owner First |
-| `scene` Library | `ui_scene_library` | None. It writes the draw scope and a guard counter today. The row ends two copies of the source options. | Piece | Owner First |
-| `canvas` Library | `ui_canvas_library` | None. It includes the gestures. | Piece | Center |
+| Source Table Reader | `ui_source_table` (done) | None | Piece | Move |
+| `theme` Library | `ui_theme_library` (done) | None | Piece | Move |
+| Canvas Path Recorder | `ui_canvas_path` (done) | Recorded path, its bounds and its coordinate space | Piece | Owner First |
+| Draw Scope | `ui_draw_scope` (done) | Open plot, canvas or scene, its hits and its transform depth. The row ends three copies of the hit load. | Piece | Owner First |
+| `plot` Library | `ui_plot_library` (done) | None. It writes the draw scope today. | Piece | Owner First |
+| `scene` Library | `ui_scene_library` (done) | None. It writes the draw scope and a guard counter today. The row ends two copies of the source options. | Piece | Owner First |
+| `canvas` Library | `ui_canvas_library` (done) | None. It includes the gestures. | Piece | Center |
 
-The row `scene` Library follows the row Budget Guards of `ui_vm.cpp`. The name `ui_vm_graphics.cpp` names no component, thus the file goes with the last row.
+The canvas library is the center of the former `ui_vm_graphics.cpp` input. The scene library uses Budget Guards from the VM.
 
-The row Checked Script Arguments also takes the copies of its functions in `ui_vm_widgets.cpp`, and it changes one behavior. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
+The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step of Checked Script Arguments remains. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
 
-**`src/runtime/interface_engine/ui_vm_widgets.cpp`**
+**`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Layout Scopes | `ui_layout_scope` | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| `ui` Library | `ui_widgets_library` | None. It writes the scan request of the frame today. | Piece | Center |
+| Layout Scopes | `ui_layout_scope` (done) | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
+| `ui` Library | `ui_widgets_library` (done) | None. It writes the scan request of the frame today. | Piece | Center |
 
-The row Layout Scopes follows the row Draw Scope of `ui_vm_graphics.cpp`. The name `ui_vm_widgets.cpp` goes with the last row.
+The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout Scopes uses Draw Scope.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
@@ -238,15 +238,15 @@ This input is in the runtime layer, in the module `live`.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Column Readers | `scene_source_columns` | None | Any | Move |
-| Content Digest | `scene_digest` | None | Any | Move |
-| Viewport Overlays | `viewport_overlays` | None | Frame | Move |
-| Viewport Projection | `viewport_projection` | None | Any | Move |
+| Source Column Readers | `scene_source_columns` (done) | None | Any | Move |
+| Content Digest | `scene_digest` (done) | None | Any | Move |
+| Viewport Overlays | `viewport_overlays` (done) | None | Frame | Move |
+| Viewport Projection | `viewport_projection` (done) | None | Any | Move |
 | Source Texture Cache | `source_texture_cache` | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
-| Staged Marks | `staged_marks` | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
-| Viewport Picks | `viewport_picks` | Click pick, hover pick and their requests | Frame | Owner First |
-| Key Masks | `viewport_key_masks` | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
-| Source Snapshot | `scene_source_snapshot` | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
+| Staged Marks | `staged_marks` (done) | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
+| Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
+| Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
+| Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
 | Scene Host | `ui_scene_host` | Viewports, active viewport and camera drag | Frame | Center |
 
 **`src/runtime/live/live_views.cpp`**
@@ -324,17 +324,17 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| DLPack Import | `dlpack_import` | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
-| Shared Buffer | `shared_buffer` | Its buffer and its size | Caller | Move |
-| Log Ring | `log_ring` | Last lines of the log | Any, guarded | Move |
-| Input Translation | `glfw_input` | None | Main | Move |
-| Heartbeat Panel | `heartbeat_panel` | Pixels of the panel | Render | Move |
-| Window Probes | `window_probes`, source file `window_probes_mac.mm` | Open probes, their results and the occlusion log | Any, guarded | Owner First |
-| Snapshot Slots | `snapshot_slots` | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
-| Snapshot Apply | `snapshot_apply` | Last value range of each panel and two fault counts | Any, guarded | Owner First |
-| Render Owner | `render_owner`, source file `render_owner_mac.mm` | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
-| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, test `test_window_real.py` | Window, its size, its scale and the loop flag | Main | Owner First |
-| Native Core | `_native.mm`, tests `test_kinds_offscreen.py` and `test_show_cpu.py` | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
+| DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
+| Shared Buffer | `shared_buffer` (done) | Its buffer and its size | Caller | Move |
+| Log Ring | `log_ring`, test `test_log_ring.cpp` (done) | Last lines of the log | Any, guarded | Move |
+| Input Translation | `glfw_input`, test `test_glfw_input.cpp` (done) | None | Main | Move |
+| Heartbeat Panel | `heartbeat_panel`, test `test_heartbeat_panel.py` (done) | Pixels of the panel | Render | Move |
+| Window Probes | `window_probes`, source file `window_probes_mac.mm`, test `test_window_probes.py` (done) | Open probes, their results and the occlusion log | Any, guarded | Owner First |
+| Snapshot Slots | `snapshot_slots`, test `test_snapshot_slots.py` (done) | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
+| Snapshot Apply | `snapshot_apply`, test `test_snapshot_apply.py` (done) | Last value range of each panel and two fault counts | Any, guarded | Owner First |
+| Render Owner | `render_owner`, source file `render_owner_mac.mm`, test `test_render_owner.py` (done) | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
+| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, tests `test_embedded_window.py` and `test_window_real.py` (done) | Window, its size, its scale and the loop flag | Main | Owner First |
+| Native Core | `_native.mm`, tests `test_native_core.py`, `test_kinds_offscreen.py` and `test_show_cpu.py` (done) | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
 
 **`sdk/python/caliper/_scene.py`**
 

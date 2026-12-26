@@ -55,6 +55,14 @@ if(TARGET caliper_blueprint_runtime)
         src/runtime/live/tests/test_live_panel_gesture.cpp
         src/runtime/live/tests/test_live_points_box.cpp
         src/runtime/live/tests/test_live_point_pick.cpp
+        src/runtime/live/tests/test_scene_source_snapshot.cpp
+        src/runtime/live/tests/test_viewport_picks.cpp
+        src/runtime/live/tests/test_staged_marks.cpp
+        src/runtime/live/tests/test_viewport_key_masks.cpp
+        src/runtime/live/tests/test_viewport_projection.cpp
+        src/runtime/live/tests/test_viewport_overlays.cpp
+        src/runtime/live/tests/test_scene_digest.cpp
+        src/runtime/live/tests/test_scene_source_columns.cpp
         LIBS caliper_blueprint_runtime)
 endif()
 

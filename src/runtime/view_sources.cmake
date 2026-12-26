@@ -15,6 +15,16 @@ set(CALIPER_SCENE_VIEW_SOURCES
     ${_runtime_dir}/live/live_scene.cpp
     ${_runtime_dir}/live/scene_legacy.cpp
     ${_runtime_dir}/live/scene_piece_form.cpp)
+set(CALIPER_UI_SCENE_SOURCES
+    ${_runtime_dir}/live/scene_source_snapshot.cpp
+    ${_runtime_dir}/live/viewport_picks.cpp
+    ${_runtime_dir}/live/staged_marks.cpp
+    ${_runtime_dir}/live/viewport_key_masks.cpp
+    ${_runtime_dir}/live/viewport_projection.cpp
+    ${_runtime_dir}/live/viewport_overlays.cpp
+    ${_runtime_dir}/live/scene_digest.cpp
+    ${_runtime_dir}/live/scene_source_columns.cpp
+    ${_runtime_dir}/live/ui_scene_host.cpp)
 set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_panel_gesture.cpp
     ${_runtime_dir}/live/live_points_box.cpp
@@ -64,14 +74,29 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_colormap.cpp
     ${_engine}/ui_backend.cpp
     ${_engine}/ui_raw_source.cpp
+    ${_engine}/ui_source_table.cpp
+    ${_engine}/ui_vm_args.cpp
+    ${_engine}/ui_theme_library.cpp
+    ${_engine}/ui_canvas_path.cpp
+    ${_engine}/ui_draw_scope.cpp
+    ${_engine}/ui_plot_library.cpp
+    ${_engine}/ui_scene_library.cpp
+    ${_engine}/ui_layout_scope.cpp
     ${_engine}/ui_pick_value.cpp
     ${_engine}/ui_number_format.cpp
     ${_engine}/ui_image_raster.cpp
     ${_engine}/ui_params_library.cpp
     ${_engine}/ui_cursor_library.cpp
+    ${_engine}/ui_frame_guard.cpp
+    ${_engine}/ui_luau_value.cpp
+    ${_engine}/ui_state_library.cpp
+    ${_engine}/ui_sources_library.cpp
+    ${_engine}/ui_picks_library.cpp
+    ${_engine}/ui_cmd_library.cpp
+    ${_engine}/ui_pick_writes.cpp
     ${_engine}/ui_vm.cpp
-    ${_engine}/ui_vm_widgets.cpp
-    ${_engine}/ui_vm_graphics.cpp)
+    ${_engine}/ui_widgets_library.cpp
+    ${_engine}/ui_canvas_library.cpp)
 if(EMSCRIPTEN)
     list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_web.cpp)
 else()
