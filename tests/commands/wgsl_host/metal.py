@@ -8,6 +8,10 @@ from tempfile import TemporaryDirectory
 
 import host
 
+# WGSL leaves the words of the first program open. Metal gets the words of the
+# second program wrong. The comments of defined.wgsl give the reason for each.
+NO_METAL = ("defined.not_a_number", "defined.wrong_on_metal")
+
 
 def dispatches(cases):
     sources = dict(host.programs())
@@ -19,6 +23,8 @@ def dispatches(cases):
 
 def main():
     cases = json.loads((host.TESTS / "expected.json").read_text())["cases"]
+    for name in NO_METAL:
+        del cases[name]
     # One process keeps the Metal queue for the set. Give each run its own
     # result file in the build folder, including when a previous run failed.
     with TemporaryDirectory(dir=Path.cwd()) as folder:

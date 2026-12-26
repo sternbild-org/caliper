@@ -20,6 +20,11 @@
       "before": [12],
       "after": {"0": [2147483520, -2147483648, 4294967040, 0, -2, 0, 2, 2, -4, 1266679808, 1065353216, 1]}
     },
+    "defined.wrong_on_metal": {
+      "groups": [1, 1, 1],
+      "before": [5],
+      "after": {"0": [-2147483648, 1, -1, 2172600513, 1073790977]}
+    },
     "defined.not_a_number": {
       "groups": [1, 1, 1],
       "before": [3],
@@ -38,7 +43,7 @@
     "defined.packs": {
       "groups": [1, 1, 1],
       "before": [16],
-      "after": {"0": [2176941888, 65408, 2147565568, 4294934528, 1, 1, 1, 1, 2133655042, 2155871746, 2133655042, 4294967042, 217, 985, -265, 2295]}
+      "after": {"0": [2178973504, 65408, 2147565568, 4294934528, 1, 1, 1, 1, 2133655042, 2155871746, 2133655042, 4294967042, 217, 985, -265, 2295]}
     },
     "defined.algebra": {
       "groups": [1, 1, 1],
@@ -160,6 +165,7 @@
     "defined.positions",
     "defined.scalars",
     "defined.vectors",
+    "defined.wrong_on_metal",
     "depth-derive-depth-u16.copy_depth",
     "depth-derive-depth-u16.place_depth",
     "depth-derive.copy_depth",

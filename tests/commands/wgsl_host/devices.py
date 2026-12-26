@@ -21,8 +21,9 @@ import host
 
 # The compiler of the NVIDIA driver ends the process on the first program. The
 # SPIR-V writer of Naga refuses an atomic function on an array element. The third
-# program has 128 threads on one axis, and Vulkan on this GPU permits 64 there.
-NO_VULKAN = ("surface-derive.", "bounds.atomic_", "defined.groups")
+# program has 128 threads on one axis, and Vulkan on this GPU permits 64 there. WGSL
+# leaves the words of the last program open.
+NO_VULKAN = ("surface-derive.", "bounds.atomic_", "defined.groups", "defined.not_a_number")
 
 
 class Devices:

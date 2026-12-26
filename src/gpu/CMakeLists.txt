@@ -72,7 +72,7 @@ if(APPLE AND TARGET caliper::wgsl)
     add_test(NAME caliper_wgsl_metal
         COMMAND ${Python3_EXECUTABLE} -Es "${_wgsl_cases}/metal.py" $<TARGET_FILE:caliper_wgsl_metal_tests>)
     # The test opens the default device. Follow the GPU skip convention of gpu_skip.h.
-    set_tests_properties(caliper_wgsl_metal PROPERTIES LABELS "wgsl" SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+    set_tests_properties(caliper_wgsl_metal PROPERTIES LABELS "gfx" SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()
 
 # caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the

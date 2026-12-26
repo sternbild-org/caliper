@@ -194,6 +194,7 @@ def agrees(want, got):
 
 
 def run_cases(run, cases):
+    wrong = []
     for name, case in cases.items():
         before = [words(buffer) for buffer in case["before"]]
         result = run(name, [b"".join(map(pack, b)) for b in before], case["groups"])
@@ -201,7 +202,9 @@ def run_cases(run, cases):
             want = case["after"].get(str(j), before[j])
             for k, (x, y) in enumerate(zip(want, struct.iter_unpack("4s", after), strict=True)):
                 if not agrees(x, y[0]):
-                    raise ValueError(f"{name}: word {k} of buffer {j} is {y[0][::-1].hex()} and not {x}")
+                    wrong.append(f"{name}: word {k} of buffer {j} is {y[0][::-1].hex()} and not {x}")
+    if wrong:
+        raise ValueError("\n".join(wrong))
     print(f"{len(cases)} cases with the defined results")
 
 
