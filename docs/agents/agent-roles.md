@@ -116,4 +116,4 @@ Use **Ask in chat** to send a draft to the side chat. These are examples.
 - The request goes beyond one target, such as a new instrument, a loader, project code, or a long explanation. The agent says so and offers **Ask in chat**.
 - No provider is set up, or the chosen model lacks tool support. In that case, ⌘K can offer **Setup** and **Ask in chat**.
 
-The side chat receives your request together with what Caliper AI knew. This context holds the blueprint fragment of the target, the schema and sample of its data, your selection, and a panel image when the chat agent accepts images. It also holds the conversation so far, with the proposed change marked as not applied. The message appears as a draft in the side chat. Send it to continue with the chat agent.
+The side chat receives your request together with what Caliper AI knew. This context holds the blueprint fragment of the target, the schema and sample of its data, and your selection. It also holds the conversation so far, with the proposed change marked as not applied. The message appears as a draft in the side chat. Send it to continue with the chat agent.
