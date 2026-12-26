@@ -1,36 +1,41 @@
-#include "protocol/base/load_log.h"
-#include "runtime/interface_engine/ui_clock.h"
-#include "runtime/interface_engine/ui_luau_value.h"
-#include "runtime/interface_engine/ui_params_library.h"
-#include "runtime/interface_engine/ui_pick_value.h"
-#include "runtime/interface_engine/ui_raw_source.h"
-#include "runtime/interface_engine/ui_sources_library.h"
-#include "runtime/interface_engine/ui_picks_library.h"
-#include "runtime/interface_engine/ui_vm_internal.h"
-#include "runtime/interface_engine/ui_audio_vm.h"
-#include "runtime/interface_engine/ui_host_modules.h"
+// The VM owns the Luau handles and borrows the input and backend across all slices of one draw.
+#include "runtime/interface_engine/ui_vm.h"
 
 #include "compute/live/audio_gate.h"
+#include "core/source_gate.h"
 #include "protocol/caliper_codes.gen.h"
+#include "runtime/interface_engine/platform/schedule.h"
+#include "runtime/interface_engine/ui_audio_vm.h"
+#include "runtime/interface_engine/ui_clock.h"
+#include "runtime/interface_engine/ui_cmd_library.h"
+#include "runtime/interface_engine/ui_cursor_library.h"
+#include "runtime/interface_engine/ui_host_modules.h"
+#include "runtime/interface_engine/ui_luau_value.h"
+#include "runtime/interface_engine/ui_params_library.h"
+#include "runtime/interface_engine/ui_pick_writes.h"
+#include "runtime/interface_engine/ui_picks_library.h"
+#include "runtime/interface_engine/ui_raw_source.h"
+#include "runtime/interface_engine/ui_sources_library.h"
+#include "runtime/interface_engine/ui_state_library.h"
+#include "runtime/interface_engine/ui_vm_internal.h"
+
+#include "lua.h"
+#include "lualib.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
-#include <cinttypes>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iterator>
 #include <limits>
-#include <optional>
-#include <random>
+#include <memory>
+#include <ratio>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -261,6 +266,17 @@ void UiVm::Impl::close() {
     ready = false;
     active_input = nullptr;
     active_backend = nullptr;
+    reset_frame();
+    last_canvas_hits.clear();
+    anim.clear();
+    gestures.reset();
+    pen_epoch = 0;
+    guard.clear_counts();
+    states.clear();
+    picks.reset();
+}
+
+void UiVm::Impl::reset_frame() {
     plot_open = false;
     scene_open = false;
     canvas_reserved = false;
@@ -275,20 +291,13 @@ void UiVm::Impl::close() {
     active_coord_space = UiCoordSpace::Pixels;
     canvas_transform_depth = 0;
     reset_path_recording();
-    last_canvas_hits.clear();
     staged_canvas_hits.clear();
-    anim.clear();
-    gestures.reset();
-    pen_epoch = 0;
     table_depth = 0;
     tab_bar_depth = 0;
     tab_item_depth = 0;
     disabled_depth = 0;
-    guard.clear_counts();
-    states.clear();
     param_reads.clear();
     key_space_reads.clear();
-    picks.reset();
     commands.clear();
     missing_sources.clear();
     empty_sources.clear();
@@ -782,21 +791,7 @@ bool UiVm::resume_module() {
 
 void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
     impl_->guard.begin_frame(backend.key_mask_readback_bytes());
-    impl_->plot_open = false;
-    impl_->scene_open = false;
-    impl_->canvas_reserved = false;
-    impl_->canvas_explicit_scope = false;
-    impl_->active_canvas_id.clear();
-    impl_->active_plot_hit_key.clear();
-    impl_->active_scene_hit_key.clear();
-    impl_->active_canvas_cached_hit.clear();
-    impl_->active_canvas_cached_hit_x = 0.0f;
-    impl_->active_canvas_cached_hit_y = 0.0f;
-    impl_->active_canvas_cached_hit_has_pos = false;
-    impl_->active_coord_space = UiCoordSpace::Pixels;
-    impl_->canvas_transform_depth = 0;
-    impl_->reset_path_recording();
-    impl_->staged_canvas_hits.clear();
+    impl_->reset_frame();
     // A cursor move or a failed pen draw retires the private drag. The
     // first input in the new scope can itself be another press.
     if (input.props.contains("stroke")) {
@@ -809,19 +804,9 @@ void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
         }
     }
     impl_->gestures.begin_frame();
-    impl_->table_depth = 0;
-    impl_->tab_bar_depth = 0;
-    impl_->tab_item_depth = 0;
-    impl_->disabled_depth = 0;
     impl_->area_depth = 0;
-    impl_->param_reads.clear();
-    impl_->key_space_reads.clear();
     impl_->picks.clear_pending();
-    impl_->commands.clear();
     impl_->pending_scan.reset();
-    impl_->missing_sources.clear();
-    impl_->empty_sources.clear();
-    impl_->nan_sources.clear();
     impl_->states.begin_frame(input.states);
     impl_->picks.begin_frame(input);
     impl_->active_input = &input;

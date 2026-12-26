@@ -238,6 +238,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_sources_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_picks_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_cmd_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm.cpp
     ../src/runtime/interface_engine/tests/test_ui_pick_writes.cpp
     ../src/runtime/interface_engine/tests/test_ui_audio.cpp
     ../src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp

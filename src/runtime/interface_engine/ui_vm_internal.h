@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/base/load_log.h"
 #include "runtime/interface_engine/ui_anim.h"
 #include "runtime/interface_engine/ui_cmd_library.h"
 #include "runtime/interface_engine/ui_cursor_library.h"
@@ -150,6 +151,7 @@ struct UiVm::Impl {
 
     ~Impl();
     void close();
+    void reset_frame();
 
     void record_missing_source(std::string slot, std::string label = {});
     void record_empty_source(std::string label);
