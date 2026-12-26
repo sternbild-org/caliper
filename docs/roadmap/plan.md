@@ -275,11 +275,11 @@ This input is in the runtime layer, in the module `live`.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Point Projection and Pick | `live_point_pick` | None | Any | Move |
-| Points Box | `live_points_box` | Box of the points and its key | Frame | Move |
+| Point Projection and Pick | `live_point_pick` (done) | None | Any | Move |
+| Points Box | `live_points_box` (done) | Box of the points and its key | Frame | Move |
 | Event Details | `live_panel_events` | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
-| Panel Gesture | `live_panel_gesture` | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
+| Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
 | Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_views.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
 | Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
