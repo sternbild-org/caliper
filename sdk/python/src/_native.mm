@@ -1,34 +1,21 @@
-// caliper._native — the Python binding of the embed C ABI (caliper/embed.h) and
-// of the typed live views (caliper/live_views.h), plus the in-process window
-// transport's render thread.
-//
-// One `Core` per process (the embed ABI's rule). It owns:
-//   - the CaliperCore (create/shutdown, a log ring fed by CaliperLogFn),
-//   - either a GLFW window whose NSView is handed to attach_canvas(WINDOW), or
-//     an OFFSCREEN canvas (tests / CI / benchmarks / caliper.render()),
-//   - GLFW input callbacks in poll(), wait_events() and run_event_loop(),
-//   - one render thread for all offscreen draws and for caliper.window().
-//
-// A watch hook can run while the main thread waits in backward. The render
-// thread needs neither Python nor a main-thread pump. In synchronous mode
-// (caliper.offscreen()) it waits for tasks only. Each caller waits for its
-// own result, including the GPU read of a snapshot. There are no extra ticks.
-//
-// In caliper.window() the same loop also ticks at `fps`. It settles GPU reads,
-// applies queued input and the newest snapshot per view, then draws a frame.
-// AppKit still needs the main thread for GLFW events. The callbacks queue
-// input while the render thread owns the canvas.
-//
-// Snapshot memory (SharedBuffer): every slot the window transport hands to
-// torch is a caliper-made MTLBuffer with shared storage, exported as a DLPack
-// capsule (a device buffer or a host pointer), so
-// torch writes it in place and the core reads the same pages: on the GPU for
-// heatmap/image/points (imported zero-copy), on the CPU for stats, series and
-// histogram values. publish_live() retains shared pointers to the device
-// segments. Their release needs no GIL.
-//
-#import <Cocoa/Cocoa.h>
-#include "binding_device.h"
+// The native Python module owns the process core and its UI contexts.
+// Each offscreen call waits for its own render task. A window can also
+// draw periodic frames while the main thread handles AppKit events.
+// Core joins the render thread before it shuts down the canvas.
+#include "compute/device/device_adapter.h"
+#include "dlpack_import.h"
+#include "embedded_window.h"
+#include "heartbeat_panel.h"
+#include "log_ring.h"
+#include "protocol/env_gen.h"
+#include "render_owner.h"
+#include "shared_buffer.h"
+#include "snapshot_apply.h"
+#include "snapshot_slots.h"
+#include "window_probes.h"
+#include <caliper/embed.h>
+#include <caliper/live_views.h>
+#include <caliper/tensor.h>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -37,61 +24,40 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
-#include <caliper/embed.h>
-#include <caliper/live_views.h>
-#include <caliper/tensor.h>
-
-#include "dlpack.h"
-#include "dlpack_import.h"
-#include "embedded_window.h"
-#include "heartbeat_panel.h"
-#include "log_ring.h"
-#include "shared_buffer.h"
-#include "window_probes.h"
-#include "snapshot_slots.h"
-#include "snapshot_apply.h"
-#include "render_owner.h"
-#include "protocol/env_gen.h"
-
-
-#include <algorithm>
-#include <cmath>
-#include <cstdio>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <future>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace nb = nanobind;
 using namespace nb::literals;
 using caliper_py::EmbeddedWindow;
-using caliper_py::now_ms;
-using caliper_py::require_main_thread;
 using caliper_py::RenderOwner;
 using caliper_py::ScopedUiContexts;
 using caliper_py::SharedBuffer;
-using caliper_py::UiContexts;
 using caliper_py::SnapshotApply;
 using caliper_py::SnapshotSlots;
+using caliper_py::UiContexts;
 using caliper_py::core_error;
 using caliper_py::mono_ns;
-
-// THE SWITCH. true: heatmap and image snapshots go through
-// caliper_core_live_apply like points/series/histogram (the typed view layer
-// delegates them to the embed v1.2 view of the same name, so view_info /
-// view_readback keep working). false (or CALIPER_PY_LIVE_APPLY=0): the embed
-// v1.2 route, caliper_core_view_tensor + WAIT_GPU on the frame thread.
-constexpr bool kHeatmapImageViaLiveApply = true;
+using caliper_py::now_ms;
+using caliper_py::require_main_thread;
 
 namespace {
+
+// The typed route delegates heatmaps and images to the embed interface.
+// CALIPER_PY_LIVE_APPLY=0 selects the original synchronous route.
+constexpr bool kHeatmapImageViaLiveApply = true;
 
 template <typename T>
 nb::ndarray<nb::numpy, T> owned_array(std::vector<size_t> shape) {
@@ -280,29 +246,8 @@ public:
     }
 
     nb::ndarray<nb::numpy, uint8_t> view_readback(const std::string& name) {
-        check_live();
-        CaliperViewInfo info{};
-        info.struct_size = sizeof info;
-        std::string err;
-        if (!on_render_thread([&] {
-                const int r = caliper_core_view_info(core_, name.c_str(), &info);
-                if (!r) err = core_error(core_, "view_readback", name);
-                return r;
-            }))
-            throw std::runtime_error(err);
-        auto arr = owned_array<uint8_t>({(size_t)info.height, (size_t)info.width, 4});
-        uint8_t* dst = arr.data();
-        const size_t bytes = (size_t)info.width * info.height * 4;
-        const int ok = on_render_thread([&] {
-            int r;
-            @autoreleasepool {
-                r = caliper_core_view_readback(core_, name.c_str(), dst, bytes);
-            }
-            if (!r) err = core_error(core_, "view_readback", name);
-            return r;
-        });
-        if (!ok) throw std::runtime_error(err);
-        return arr;
+        return readback(name, "view_readback", caliper_core_view_info,
+                        caliper_core_view_readback);
     }
 
     // --- typed live views (caliper/live_views.h) -------------------------------
@@ -472,31 +417,8 @@ public:
     }
 
     nb::ndarray<nb::numpy, uint8_t> live_view_readback(const std::string& name) {
-        check_live();
-        CaliperLiveViewInfo info{};
-        info.struct_size = sizeof info;
-        std::string err;
-        if (!on_render_thread([&] {
-                const int r = caliper_core_live_view_info(core_, name.c_str(), &info);
-                if (!r) err = core_error(core_, "live_view_readback", name);
-                return r;
-            }))
-            throw std::runtime_error(err);
-        if (info.width <= 0 || info.height <= 0)
-            throw std::runtime_error("live_view_readback('" + name + "'): view has no texture");
-        auto arr = owned_array<uint8_t>({(size_t)info.height, (size_t)info.width, 4});
-        uint8_t* dst = arr.data();
-        const size_t bytes = (size_t)info.width * info.height * 4;
-        const int ok = on_render_thread([&] {
-            int r;
-            @autoreleasepool {
-                r = caliper_core_live_view_readback(core_, name.c_str(), dst, bytes);
-            }
-            if (!r) err = core_error(core_, "live_view_readback", name);
-            return r;
-        });
-        if (!ok) throw std::runtime_error(err);
-        return arr;
+        return readback(name, "live_view_readback", caliper_core_live_view_info,
+                        caliper_core_live_view_readback);
     }
 
     bool live_view_remove(const std::string& name) {
@@ -569,7 +491,7 @@ public:
 private:
     static bool heatmap_route() {
         const char* la = std::getenv(caliper_env::kPyLiveApply);
-        return  la && *la ? std::strcmp(la, "0") != 0 : kHeatmapImageViaLiveApply;
+        return la && *la ? std::strcmp(la, "0") != 0 : kHeatmapImageViaLiveApply;
     }
 
     void check_live() const {
@@ -596,6 +518,42 @@ private:
             fut.wait();
         }
         return fut.get();
+    }
+
+    // Read the dimensions on the frame thread, allocate under the GIL,
+    // then copy into the Python array on the frame thread.
+    template <typename Info>
+    nb::ndarray<nb::numpy, uint8_t> readback(
+        const std::string& name, const char* fn,
+        int (*lookup)(CaliperCore*, const char*, Info*),
+        int (*read)(CaliperCore*, const char*, void*, size_t)) {
+        check_live();
+        Info info{};
+        info.struct_size = sizeof info;
+        std::string err;
+        if (!on_render_thread([&] {
+                const int r = lookup(core_, name.c_str(), &info);
+                if (!r) err = core_error(core_, fn, name);
+                return r;
+            }))
+            throw std::runtime_error(err);
+        if constexpr (std::is_same_v<Info, CaliperLiveViewInfo>) {
+            if (info.width <= 0 || info.height <= 0)
+                throw std::runtime_error(std::string(fn) + "('" + name + "'): view has no texture");
+        }
+        auto arr = owned_array<uint8_t>({(size_t)info.height, (size_t)info.width, 4});
+        uint8_t* dst = arr.data();
+        const size_t bytes = (size_t)info.width * info.height * 4;
+        const int ok = on_render_thread([&] {
+            int r;
+            @autoreleasepool {
+                r = read(core_, name.c_str(), dst, bytes);
+            }
+            if (!r) err = core_error(core_, fn, name);
+            return r;
+        });
+        if (!ok) throw std::runtime_error(err);
+        return arr;
     }
 
     CaliperCore* core_ = nullptr;
