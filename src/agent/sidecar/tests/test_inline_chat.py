@@ -21,7 +21,8 @@ from conftest import (COMMAND_TABLE, message, message_text, prompts, read_reques
                       tool_results, tool_use, widget_meta)
 
 from caliper.agent.tools import NOT_FOR_THE_MODEL, load_command_table, parse_command_table, tool_name
-from caliper.agent.inline_chat import (HANDOFF_TOOL, MAX_META_BYTES, WIDGET_MAX_REQUESTS, WIDGET_MAX_TOKENS,
+from caliper.agent.inline_chat import (HANDOFF_TOOL, MAX_META_BYTES, MAX_PROMPT_IMAGE_BYTES,
+                                  WIDGET_MAX_REQUESTS, WIDGET_MAX_TOKENS,
                                   WIDGET_MAX_TOOL_CALLS, ScopeRule, WidgetError, default_scope_file,
                                   parse_widget_meta, prompt_content, widget_tools)
 
@@ -188,6 +189,19 @@ def test_a_widget_field_that_cannot_be_used_refuses_the_session(meta):
         parse_widget_meta(meta, _table(), _rule())
 
 
+def test_widget_metadata_limit_counts_utf8_bytes():
+    meta = widget_meta()
+    widget = meta["caliper"]["widget"]
+    widget["note"] = "é"
+    room = MAX_META_BYTES - len(json.dumps(widget, ensure_ascii=False).encode("utf-8"))
+    widget["note"] += "x" * room
+    commands, rule = _table(), _rule()
+    assert parse_widget_meta(meta, commands, rule) is not None
+    widget["note"] += "x"
+    with pytest.raises(WidgetError, match="larger"):
+        parse_widget_meta(meta, commands, rule)
+
+
 def test_the_widget_tools_have_no_dry_run_and_leave_render_without_vision():
     commands, rule = _table(), _rule()
     scope = tuple(rule.scope("panel", commands))
@@ -205,6 +219,28 @@ def test_the_widget_tools_have_no_dry_run_and_leave_render_without_vision():
 
 def _image_block(png: bytes | None = None) -> dict:
     return {"type": "image", "mimeType": "image/png", "data": base64.b64encode(png or tiny_png(6, 4)).decode()}
+
+
+@pytest.mark.parametrize("extra", [0, 1, 2, 3])
+def test_prompt_image_limit_counts_decoded_bytes(extra):
+    import struct
+    import zlib
+
+    # One Base64 group covers three bytes. Use a private PNG chunk for each padding case.
+    png = tiny_png()
+    size = MAX_PROMPT_IMAGE_BYTES + extra
+    # Each PNG chunk has a four-byte length, type and CRC. IEND has no payload.
+    payload = bytes(size - len(png) - 12)
+    body = b"caLi" + payload
+    chunk = struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body))
+    raw = png[:-12] + chunk + png[-12:]
+    assert len(raw) == size
+    blocks = [{"type": "text", "text": "x"}, _image_block(raw)]
+    if extra:
+        with pytest.raises(WidgetError, match="larger"):
+            prompt_content(blocks, vision=True, max_chars=1)
+    else:
+        assert prompt_content(blocks, vision=True, max_chars=1).parts[-1].data == raw
 
 
 def test_prompt_blocks_become_text_and_images():
