@@ -8,7 +8,8 @@ if(APPLE)
         sdk/python/src/log_ring.cpp
         sdk/python/src/glfw_input.cpp
         sdk/python/src/heartbeat_panel.cpp
-        sdk/python/src/window_probes_mac.mm)
+        sdk/python/src/window_probes_mac.mm
+        sdk/python/src/snapshot_slots.cpp)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/python/src)
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)

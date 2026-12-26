@@ -27,18 +27,6 @@
 // histogram values. publish_live() retains shared pointers to the device
 // segments. Their release needs no GIL.
 //
-// Slot safety (the tearing-free rule): a slot the core may still read is
-// CLAIMED and reported by reading_slots(); the producer never rewrites a
-// claimed slot nor its last published one. Claims (live_views.h rules): the
-// slot being applied; heatmap/image: the current payload while the view shows it
-// (the hover reads it), and the payload before it until
-// caliper_core_live_view_read_done() is 1 when its device update had not retired
-// at adoption; points: the current payload while it is current (drawn every
-// frame) and the previous one until read_done; series/histogram: none (copied
-// at apply). A view that adopts no snapshot keeps its claims. A queued
-// snapshot of a view is taken only once its previous claim cleared. The v1.2
-// route (switch off: caliper_core_view_tensor + WAIT_GPU on this thread) has
-// retired its read when the call returns, so it leaves no claim.
 #import <Cocoa/Cocoa.h>
 #include "binding_device.h"
 #import <QuartzCore/QuartzCore.h>
@@ -69,7 +57,7 @@
 #include "log_ring.h"
 #include "shared_buffer.h"
 #include "window_probes.h"
-#include "protocol/base/thread_safety.h"
+#include "snapshot_slots.h"
 #include "protocol/env_gen.h"
 
 #include <pthread.h>
@@ -100,7 +88,9 @@
 
 namespace nb = nanobind;
 using namespace nb::literals;
+using caliper_py::LiveSnap;
 using caliper_py::SharedBuffer;
+using caliper_py::SnapshotSlots;
 using caliper_py::mono_ns;
 
 // THE SWITCH. true: heatmap and image snapshots go through
@@ -160,248 +150,6 @@ nb::ndarray<nb::numpy, T> owned_array(std::vector<size_t> shape) {
     nb::capsule owner(buf, [](void* p) noexcept { delete[] static_cast<T*>(p); });
     return nb::ndarray<nb::numpy, T>(buf, shape.size(), shape.data(), owner);
 }
-
-// ---------------------------------------------------------------------------
-// A completed snapshot holds shared pointers to the slot buffers until the
-// core applies it. The render thread can release them without the GIL.
-// ---------------------------------------------------------------------------
-struct LiveSnap {
-    std::string name;
-    int32_t kind = 0;
-    int slot = -1;                       // the producer's ring slot (claims)
-    std::shared_ptr<caliper::device::Segment> payload;
-    CaliperDType dtype = CALIPER_DT_F32;
-    int32_t ndim = 0;
-    int64_t shape[4] = {0, 0, 0, 0};
-    std::shared_ptr<caliper::device::Segment> aux;             // POINTS labels (N,) f32 or nil
-    int64_t aux_n = 0;
-    std::shared_ptr<caliper::device::Segment> stats;           // CALIPER_LIVE stats floats, CPU-readable
-    int32_t stats_count = 0;
-    int32_t colormap = 0;
-    float vmin = 0.0f, vmax = 1.0f;
-    uint32_t flags = 0;                  // CALIPER_LIVE_APPLY_*
-    uint64_t series_total = 0;
-    int32_t points_dims = 0;
-    int32_t label_count = 0;
-    uint64_t seq = 0;
-    uint64_t stamp_ns = 0;
-};
-
-// Producers submit complete messages. Only the frame thread takes them.
-// The render queue and the claims share the mutex until the core closes.
-class SnapshotSlots {
-public:
-    struct Counts {
-        uint64_t published, superseded, drawn, deferred_takes, queued;
-    };
-
-    static LiveSnap prepare(const std::string& name, int kind, int slot, const SharedBuffer& payload,
-                            const std::vector<int64_t>& shape, const std::string& dtype,
-                            const SharedBuffer* aux, int64_t aux_n, const SharedBuffer* stats,
-                            int stats_count, int colormap, float vmin, float vmax, uint32_t flags,
-                            uint64_t series_total, int points_dims, int label_count, uint64_t seq,
-                            uint64_t stamp_ns) {
-        if (name.empty()) throw std::invalid_argument("publish_live: empty view name");
-        if (shape.empty() || shape.size() > 4)
-            throw std::invalid_argument("publish_live: payload ndim must be 1..4");
-        DLDataType dl{};
-        size_t item = 0;
-        LiveSnap s;
-        if (!caliper_py::dtype_from_name(dtype, &dl, &s.dtype, &item))
-            throw std::invalid_argument("publish_live: dtype must be 'float32' or 'uint8'");
-        size_t n = 1;
-        for (size_t i = 0; i < shape.size(); ++i) { s.shape[i] = shape[i]; n *= (size_t)shape[i]; }
-        if (n * item > payload.nbytes())
-            throw std::invalid_argument("publish_live: shape exceeds the payload buffer");
-        s.name = name;
-        s.kind = kind;
-        s.slot = slot;
-        s.payload = payload.buffer();
-        s.ndim = (int32_t)shape.size();
-        if (aux) {
-            if ((size_t)aux_n * sizeof(float) > aux->nbytes())
-                throw std::invalid_argument("publish_live: aux_n exceeds the aux buffer");
-            s.aux = aux->buffer();
-            s.aux_n = aux_n;
-        }
-        if (stats) {
-            s.stats = stats->buffer();
-            s.stats_count = std::max(0, std::min<int>(stats_count, (int)(stats->nbytes() / sizeof(float))));
-        }
-        s.colormap = colormap;
-        s.vmin = vmin;
-        s.vmax = vmax;
-        s.flags = flags;
-        s.series_total = series_total;
-        s.points_dims = points_dims;
-        s.label_count = label_count;
-        s.seq = seq;
-        s.stamp_ns = stamp_ns;
-        return s;
-    }
-
-    explicit SnapshotSlots(std::mutex& mutex) : mu_(mutex) {}
-
-    void enqueue(LiveSnap&& s) {
-        const auto& name = s.name;
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = queued_.find(name);
-        if (it != queued_.end()) {
-            it->second = std::move(s);
-            ++superseded_;
-        } else {
-            queued_.emplace(name, std::move(s));
-        }
-        ++published_;
-    }
-
-    void begin_sync(LiveSnap& s) {
-        std::lock_guard<std::mutex> lk(mu_);
-        ++published_;
-        claims_[s.name].taking = s.slot;
-        s.flags |= CALIPER_LIVE_APPLY_WAIT_GPU;  // Synchronous reads retire before return.
-    }
-
-    // The slots of `name` the core may still read (claimed), oldest last.
-    std::vector<int> reading_slots(const std::string& name) {
-        std::lock_guard<std::mutex> lk(mu_);
-        std::vector<int> r;
-        auto it = claims_.find(name);
-        if (it == claims_.end()) return r;
-        for (int s : {it->second.taking, it->second.cur, it->second.prev})
-            if (s >= 0 && std::find(r.begin(), r.end(), s) == r.end()) r.push_back(s);
-        return r;
-    }
-
-    // Claims after an apply attempt (frame thread). `adopted` and `retired` are the results of
-    // adopts() and earlier_reads_retired() before it.
-    void after_apply(const LiveSnap& s, bool ok, bool adopted, bool retired, bool via_live) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = claims_.find(s.name);
-        if (it == claims_.end()) return;   // the view was removed during the apply
-        Claim& c = it->second;
-        c.taking = -1;
-        if (!ok || !adopted) return;    // the view keeps its previous payload, and its claims
-        const bool copies = s.kind == CALIPER_LIVE_KIND_SERIES || s.kind == CALIPER_LIVE_KIND_HISTOGRAM;
-        if (!via_live || copies) {
-            c.cur = -1;
-            c.prev = -1;
-            return;
-        }
-        // A points view draws the payload before this one until a frame with this one retired.
-        // A heatmap or image view left the payload before this one. That payload is free at once
-        // when its device update retired, as in an attached session (live_core.cpp). No earlier
-        // claim is in prev here, because a take waits until prev is clear.
-        const bool texture = s.kind == CALIPER_LIVE_KIND_HEATMAP || s.kind == CALIPER_LIVE_KIND_IMAGE;
-        if (!(texture && retired) && c.cur >= 0 && c.cur != s.slot) c.prev = c.cur;
-        c.cur = s.slot;
-    }
-
-    // Release claims whose GPU reads retired (frame thread; never waits):
-    // read_done == 1 frees every superseded payload. The current one stays
-    // claimed: a points view draws it, and the hover of a heatmap or image reads it.
-    void settle_prev_claims(CaliperCore* core) {
-        std::vector<std::string> names;
-        {
-            std::lock_guard<std::mutex> lk(mu_);
-            for (auto& kv : claims_)
-                if (kv.second.prev >= 0) names.push_back(kv.first);
-        }
-        for (auto& n : names) {
-            if (caliper_core_live_view_read_done(core, n.c_str())) {
-                std::lock_guard<std::mutex> lk(mu_);
-                auto it = claims_.find(n);
-                if (it == claims_.end()) continue;
-                it->second.prev = -1;
-            }
-        }
-    }
-
-    // A points payload can stay in use until the next snapshot's first frame
-    // retires. In synchronous mode, draw until the previous read completes
-    // or the loop reaches its iteration limit.
-    void settle_sync(CaliperCore* core, const std::string& name, caliper_py::LogRing& log) {
-        for (int i = 0; i < 2000; ++i) {
-            {
-                std::lock_guard<std::mutex> lk(mu_);
-                auto it = claims_.find(name);
-                if (it == claims_.end() || it->second.prev < 0) return;
-            }
-            if (caliper_core_live_view_read_done(core, name.c_str())) {
-                std::lock_guard<std::mutex> lk(mu_);
-                claims_[name].prev = -1;
-                return;
-            }
-            caliper_core_frame(core);
-            std::this_thread::sleep_for(std::chrono::microseconds(500));
-        }
-        log.push(2, ("publish_live('" + name + "'): previous payload read still pending after the draw loop").c_str());
-        std::lock_guard<std::mutex> lk(mu_);
-        claims_[name].prev = -1;
-    }
-
-    // The caller holds the common mutex across the input and snapshot queues,
-    // removal of a panel, or the complete read and reset of frame statistics.
-    void take_locked(std::vector<LiveSnap>& draw) CALIPER_REQUIRES(mu_) {
-        for (auto it = queued_.begin(); it != queued_.end();) {
-            Claim& c = claims_[it->first];
-            if (c.prev >= 0) {
-                ++deferred_takes_;
-                ++it;
-                continue;
-            }
-            c.taking = it->second.slot;
-            draw.push_back(std::move(it->second));
-            it = queued_.erase(it);
-        }
-    }
-
-    void drawn_locked(uint64_t count) CALIPER_REQUIRES(mu_) {
-        drawn_ += count;
-    }
-
-    Counts counts_locked() const CALIPER_REQUIRES(mu_) {
-        return {published_, superseded_, drawn_, deferred_takes_, (uint64_t)queued_.size()};
-    }
-
-    void reset_counts_locked() CALIPER_REQUIRES(mu_) {
-        published_ = superseded_ = drawn_ = deferred_takes_ = 0;
-    }
-
-    void forget_locked(const std::string& name) CALIPER_REQUIRES(mu_) {
-        claims_.erase(name);
-        queued_.erase(name);
-    }
-
-    void clear_locked() CALIPER_REQUIRES(mu_) {
-        queued_.clear();
-        claims_.clear();
-    }
-
-private:
-    // Slots of one view the core may still read (the claim rules of src/runtime/live/live_core.cpp):
-    //   heatmap/image  cur while the view shows it (the hover reads it). The payload
-    //                  before it is free when the view adopts cur, if its device
-    //                  update retired by then, else it is prev until read_done;
-    //   points         cur while it is current (drawn every frame), prev until
-    //                  read_done (every superseded payload retired);
-    //   series/hist    copied at apply: nothing.
-    // A view that did not adopt a snapshot (the apply failed, or a paused display dropped it) keeps
-    // the claims that it had.
-    struct Claim {
-        int taking = -1;   // being applied right now
-        int cur = -1;      // the view's current payload
-        int prev = -1;     // the payload before it
-    };
-
-    std::mutex& mu_;
-    std::map<std::string, LiveSnap> queued_ CALIPER_GUARDED_BY(mu_);
-    std::map<std::string, Claim> claims_ CALIPER_GUARDED_BY(mu_);
-    uint64_t published_ CALIPER_GUARDED_BY(mu_) = 0;
-    uint64_t superseded_ CALIPER_GUARDED_BY(mu_) = 0;
-    uint64_t drawn_ CALIPER_GUARDED_BY(mu_) = 0;
-    uint64_t deferred_takes_ CALIPER_GUARDED_BY(mu_) = 0;
-};
 
 // Bounded sample buffer (telemetry).
 struct Samples {
