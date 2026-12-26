@@ -3355,23 +3355,95 @@ def test_native_listen_after_close_fails_at_once():
     assert out == ["listen: the server is closed"]
 
 
-def test_the_python_sender_counts_its_time_for_the_cadence(monkeypatch):
-    # The shared cadence counts the sender thread's time between two passes as part of a pass
-    # (ring.publish_s); the Python sender adds its pump's thread time as the native one does.
-    from caliper._net_ring import NetRing
-    ring = NetRing()
-    calls = []
+@pytest.mark.parametrize("native", [False, True])
+def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(monkeypatch, native):
+    # Each read of this thread clock is one second later than the last one, thus each item that
+    # counts for the shared cadence adds one second to ring.publish_s.
+    from caliper import _net_controls, _net_native, _net_scene, _scene
+    from caliper._convert import plan_show
+    clock = iter(range(1000))
+    monkeypatch.setattr(time, "thread_time", lambda: next(clock))
+    ring = _net._DeliveryRing(None, wake=lambda: None)
+    transport = _net.NetTransport()
+    if native:
+        nio = types.SimpleNamespace(
+            _copy_snapshot=lambda *a: object(), _publish_snapshot=lambda *a: True, series_append=lambda *a: None,
+            series_drop=lambda *a: None, set_views=lambda *a: None, sub_open=lambda *a: True,
+            queued=lambda conn: 0, send=lambda *a: True)
+        producer = _net_native._NativeProducer(ring, {"id": "test-session"}, transport, nio)
+        link = _net_native._NativeLink(producer, 1)
+    else:
+        producer = _net._Producer(ring, {"id": "test-session"}, transport)
+        link = _net.Link(producer)
+    transport.producer = producer
+    link.caps = frozenset((w.CAP_RESOURCES, w.CAP_PROGRAMS, w.CAP_SCENES, w.CAP_SCENE_PIECES))
+    link.attached = True
+    producer.links.add(link)
 
-    def pump_once():
-        calls.append(1)
-        if len(calls) > 1:
-            raise asyncio.CancelledError
-        return True
+    def counted(work, step=None):
+        """The seconds that count for ``work``, in the pass of ``step`` or outside a pass."""
+        before = ring.publish_s
+        if step is not None:
+            ring.open_pass(step)
+        work()
+        if step is not None:
+            ring.close_pass(step, time.perf_counter())
+        while producer.pump_once():
+            pass
+        return ring.publish_s - before
 
-    # Supply the thread clock at the start and end of the first pass and the start of the next.
-    monkeypatch.setattr(time, "thread_time", iter([0, 1, 1]).__next__)
-    srv = types.SimpleNamespace(producer=types.SimpleNamespace(pump_once=pump_once), ring=ring,
-                                counters={"pump_errors": 0}, _ending=threading.Event())
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(_net.NetServer._pump(srv))
-    assert ring.publish_s == 1 and srv.counters["pump_errors"] == 0
+    image = torch.ones(4, 4)
+
+    def show():
+        return ring.take_call("w", plan_show(image, 0), time.perf_counter(), (image, 0))
+
+    def publish_now():
+        with ring.immediate_publish(step=1):
+            assert show()
+
+    show()                                                     # the offer of the view
+    link.subscribe(w.Subscribe(1, "w", 101))
+    assert counted(show, step=1) == 1
+    assert counted(publish_now) == 0
+    assert counted(publish_now, step=2) == 0                   # also while a pass is open
+
+    # The values of a series that a pass moves in one chunk count. A number of the script does not.
+    ring.tap("loss", torch.ones(1))
+    link.subscribe(w.Subscribe(2, "loss", 102))
+    ring.flush(timeout=0)
+    producer.pump_once()
+    assert counted(lambda: ring.tap("loss", torch.ones(1)), step=3) == 1
+    assert counted(lambda: ring.tap("loss", 0.5)) == 0
+
+    # A resource version of a piece is an output of a pass. The status of a program is not.
+    server = types.SimpleNamespace(ring=ring, producer=producer, closed=False)
+    port = _net_controls.ControlsPort(server, allow=True, native=native)
+    sent = []
+    monkeypatch.setattr(port, "_send", lambda target, frame: sent.append(frame))
+    monkeypatch.setattr(port, "_kick", lambda: None)
+    try:
+        for cap, seconds in ((w.CAP_RESOURCES, 1), (w.CAP_PROGRAMS, 0)):
+            before = ring.publish_s
+            port.post(link, b"frame", cap)
+            port.flush()
+            assert ring.publish_s - before == seconds
+        assert len(sent) == 2
+    finally:
+        port.detach()               # else its link stays a viewer of the programs of later tests
+
+    # A batch that a program logs counts. A call of the script follows its own rate.
+    route = _net_scene.route_of(ring)
+    monkeypatch.setattr(route, "_active_view_id", lambda name, locked=False: (True, None))
+    state = _scene.SceneState("s", "3d", "+y", None, 60.0)
+    monkeypatch.setitem(_scene.SCENES, "s", state)
+    link.scenes = _net_scene.LinkScenes()
+    link.scenes.subs[3] = _net_scene.SubQueue(3, "s", 0.0, piece_form=True)
+    route.subs["s"] = {(link, 3): link.scenes.subs[3]}
+
+    def log(by_pass):
+        batch = state.cameras["p"] = _scene.Batch("s", "p", w.PART_CAMERA, state.next_seq(), 0, False, {}, {},
+                                                  None, arrays={}, by_pass=by_pass)
+        route.queue(batch)
+    # The pump of the native sender also makes and sends the frame of the batch.
+    assert counted(lambda: log(True)) == (2 if native else 1)
+    assert counted(lambda: log(False)) == 0

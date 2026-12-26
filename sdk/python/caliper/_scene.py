@@ -51,7 +51,7 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import _wire
+from . import _programs, _wire
 from ._colors_gen import CATEGORICAL_PALETTE, LIVE_COLORMAPS
 from ._convert import _upload, check_range, cmap_index
 
@@ -118,6 +118,7 @@ class Batch:
     refused: bool = False                 # finished and found invalid: never sent
     step: int | None = None               # the run's step at the call (the step of a piece form's RESOURCE)
     packed: Any = None                    # the piece form's resources, packed once (caliper._scene_pieces)
+    by_pass: bool = False                 # the output of a program, which a pass gives (NetRing.sending)
 
     def ready(self) -> bool:
         return all(e.query() for e in self.events)
@@ -1826,6 +1827,7 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
         st.last[key] = (now, step)
     b = _snapshot(st, path, spec, static)
     b.step = _run_step()
+    b.by_pass = _programs._OUTPUT_DRAINING   # a call of the script follows its own rate instead
     if static:
         st.static[key] = b
     for sr in watching:
