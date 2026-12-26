@@ -45,6 +45,8 @@ The element decides once the kind of the view is known. With `renderer="auto"`, 
 
 In every other case the views of the element draw with Canvas 2D. This happens with `renderer="ts"`, in a browser without WebGPU or without an adapter, when the server has no loader or the loader does not list the kind, for a stream given through the `source` property, for several series in one plate, and when the WebAssembly views fail to mount.
 
+If WebGPU fails to start after the loader returns a handle, the element releases the handle and uses Canvas 2D. For a scene, the element shows a notice because only WebGPU can draw scenes.
+
 The element views have no WebGPU path. Thus they draw a heatmap, an image, or a point cloud at Canvas 2D speed even in a browser with WebGPU. They do not draw scenes (see `kind`).
 
 ### Stream Reconnection
@@ -58,7 +60,7 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `dataView` | The resolved data view of the view. If you set it, the view asks the producer for another data view, as the picker does |
 | `renderer` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
-| `pause()`, `resume()`, `step(n = 1)` | Send the control and resolve with the reply of the producer, or with null if this viewer may not control the run |
+| `pause()`, `resume()`, `step(n = 1)` | Return the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
 | `retry()` | Cancels the active reconnect timer and opens a fresh socket at once |
 | `resetView()` | Returns a WebAssembly view to its initial camera fit, axis state, and empty selection. Returns `false` on Canvas 2D |
 | `settled()` | Resolves once pending drawing is done |
@@ -92,10 +94,16 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 |---|---|
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `controls` | The latest CONTROLS of the session, or null |
-| `setParam(name, value)` | Sets a parameter and resolves with the reply, which includes the value after clamping, or with null |
-| `runAction(name)` | Runs an action and resolves with its result after the reply `queued`, or with null |
+| `setParam(name, value)` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
+| `runAction(name)` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
 | `pause()`, `resume()`, `step(n = 1)` | As on `caliper-view` |
 | `debugState()` | Read-only state for tests |
+
+A final reply has the status `ok` or `error`. The producer can refuse a request and return an error. A disconnect also gives each pending call an error. See the [action example](live-page-embed.md#run-control-replies).
+
+### Parameter Replies
+
+Each parameter edit receives one result. Caliper JS sends edits for one parameter at most 30 times per second. When a newer edit replaces an unsent edit inside that delay, the replaced edit receives the reply of the newer edit. That reply carries the value that the producer applied. If the connection closes while an edit waits unsent, that edit ends with the same `not_attached` error reply as a sent edit.
 
 ### Events
 

@@ -54,7 +54,7 @@ For each of up to 16 ranked windows, the service selects valid tokens at indices
 
 ## Attribution Graphs and Publication
 
-`Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default thresholds keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.7`, and `edge_threshold=0.9`. Passing `show_more=True` relaxes pruning to `0.78` and `0.93`. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
+`Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default settings keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.8`, and `edge_threshold=0.98`. These pruning defaults come from the attribution trace command in `registry/commands.toml`, and callers pass explicit thresholds for another graph. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
 
 `Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group.
 
