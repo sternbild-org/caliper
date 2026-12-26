@@ -1833,6 +1833,12 @@ bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
     return has_live_ && !live_.session.empty() && e.session == live_.session;
 }
 
+void LandingScreen::set_attaching(const std::string& link, std::function<void()> cancel) {
+    attaching_ = link.empty() ? std::string() : "Attaching to " + link.substr(0, link.find('?'));
+    cancel_attach_ = std::move(cancel);
+    if (attaching_.empty()) attach_from_row_ = false;
+}
+
 void LandingScreen::draw_sessions(const Context& ctx) {
     if (!ctx.sessions || !ctx.attach) {
         section_heading("Sessions", nullptr);
@@ -1959,14 +1965,17 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     const bool cur_attached = cur && attached(*cur);
     const bool can = cur && (cur_attached || caliper_live::can_attach(*cur));
     const float button_y = ImGui::GetCursorPosY();
-    ImGui::BeginDisabled(!can);
-    // The attached session's row opens its live page.
-    if (caliper_ui::pressed("session:attach",
-            sternbild::primary_button(cur_attached ? "Live Page" : "Attach", ImVec2(0.0f, kPlate), "Enter")))
+    const bool cancel_row = cancel_attach_ && attach_from_row_;
+    const bool cancel_link = cancel_attach_ && !attach_from_row_;
+    ImGui::BeginDisabled(!can && !cancel_row);
+    const char* action = cancel_row ? "session:cancel" : "session:attach";
+    const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
+    if (caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter")))
         attach = true;
-    remember_rect("session:attach");
+    remember_rect(action);
     ImGui::EndDisabled();
-    if (!can) {
+    bool cancel = cancel_row && attach;
+    if (!can && !cancel_row) {
         const char* reason = "no session to attach to";
         if (cur) {
             switch (caliper_live::session_state(*cur)) {
@@ -2003,19 +2012,32 @@ void LandingScreen::draw_sessions(const Context& ctx) {
         });
         stream_link_active_ = ImGui::IsItemActive();
         ImGui::SameLine(0.0f, metric::gap);
-        ImGui::BeginDisabled(stream_link_.empty());
-        const bool clicked = sternbild::word_button("Attach link");
+        ImGui::BeginDisabled(stream_link_.empty() && !cancel_link);
+        const bool clicked = caliper_ui::pressed(cancel_link ? "session:cancel" : "session:attach-link",
+                                                 sternbild::word_button(cancel_link ? "Cancel" : "Attach link"));
         ImGui::EndDisabled();
-        if ((entered || clicked) && !stream_link_.empty()) pending_attach_url_ = stream_link_;
+        if (entered || clicked) {
+            if (cancel_link) cancel = true;
+            else if (!stream_link_.empty()) {
+                attach_from_row_ = false;
+                pending_attach_url_ = stream_link_;
+            }
+        }
     }
 
     // A caliper.serve() stream's row attaches by its stream URL, as a pasted
     // link does; the token in it is never shown. The attached session's row
     // shows its page.
-    if (attach && can) {
+    if (cancel) {
+        auto stop = std::move(cancel_attach_);
+        set_attaching({});
+        stop();
+    } else if (attach && can) {
         if (cur_attached) pending_show_live_ = true;
-        else if (!cur->stream_url.empty() && ctx.attach_url) pending_attach_url_ = cur->stream_url;
-        else if (cur->stream_url.empty()) pending_attach_ = cur->session;
+        else if (!cur->stream_url.empty() && ctx.attach_url) {
+            attach_from_row_ = true;
+            pending_attach_url_ = cur->stream_url;
+        } else if (cur->stream_url.empty()) pending_attach_ = cur->session;
     }
 }
 
@@ -2704,7 +2726,9 @@ void LandingScreen::draw_event_log(float room) {
     // actions (JetBrains keeps its Event Log in the status bar with or without
     // news).
     std::string text = "Event Log";
-    if (newest) {
+    if (!attaching_.empty()) {
+        status_event_ = text = attaching_;
+    } else if (newest) {
         text = newest->event;
         if (!newest->object.empty()) text += "  " + newest->object;
         status_event_ = text;
@@ -2740,8 +2764,9 @@ void LandingScreen::draw_event_log(float room) {
             event_log_open_ = false;
         ImFont* ui = sternbild::fonts().ui;
         ImFont* mono = sternbild::fonts().mono;
+        if (!attaching_.empty()) ImGui::TextUnformatted(attaching_.c_str());
         if (log_.empty()) {
-            faint_line("No events.");
+            if (attaching_.empty()) faint_line("No events.");
         } else if (sternbild::begin_table("##event_log", 4, ImVec2(0.0f, 0.0f),
                                           ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX)) {
             // When is as wide as its widest value ("59 min ago"), so the column

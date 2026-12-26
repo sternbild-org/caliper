@@ -97,6 +97,8 @@ public:
     // connecting. Failed: *err says why (unreachable, refused with an HTTP
     // status, a protocol error).
     virtual Ready wait_ready(int timeout_ms, std::string* err) = 0;
+    // The window supplies the selected run's history when it accepts the stream.
+    virtual void accept_stream(std::shared_ptr<Retention>) {}
     // True until the first attachment or a final failure.
     virtual bool pending() const = 0;
     enum class AttachmentState { pending, attached, reconnecting, ended };
@@ -128,12 +130,17 @@ public:
     virtual std::vector<ProgramAnswer> take_program_answers() { return {}; }
 };
 
+// A window can cancel the initial connection. It selects the run only after the server answers.
+enum class StreamStart { Immediate, Window, WindowWithHistory };
+inline constexpr char kStreamDeviceError[] = "the active renderer has no device for live views";
+
 // Starts the network thread. NULL with *err for a bad URL or a missing device.
 // `producer_runs` is for a caller that owns the process of the producer. The network thread asks it before each
 // connection. After the answer false, the source ends and does not connect: the token of the link ended with the
 // process, and another process can listen on its port.
 std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
                                             std::shared_ptr<Retention> retention = {},
-                                            std::function<bool()> producer_runs = {});
+                                            std::function<bool()> producer_runs = {},
+                                            StreamStart start = StreamStart::Immediate);
 
 }  // namespace caliper_live

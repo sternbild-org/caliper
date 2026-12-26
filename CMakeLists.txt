@@ -1035,6 +1035,13 @@ if(BUILD_TESTS)
     include(src/core/cmake/CaliperOfflineTests.cmake)
     caliper_offline_tests()
     add_subdirectory(tests)
+    if(TARGET caliper_demo_workspace_tests)
+        target_sources(caliper_demo_workspace_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+    endif()
+    if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
+        # The hidden app and the scripted input driver exercise the frame thread together.
+        target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+    endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
     # copy of examples/hello_world against it, using only find_package(caliper-sdk),
