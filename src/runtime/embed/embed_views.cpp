@@ -119,6 +119,14 @@ void caliper_core_destroy_hosted(CaliperCore* core) {
 const char* caliper_core_last_error(CaliperCore* core) {
     return core ? core->last_error.c_str() : "";
 }
+
+void caliper_core_set_error(CaliperCore* core, const char* message) {
+    if (!core) return;
+    try {
+        core->last_error = message ? message : "";
+    } catch (...) {
+    }
+}
 // ===========================================================================
 // v1.2 — built-in tensor views (embed.h). The core draws a host's tensor itself:
 // texture through the process TensorBridge (the SAME bridge instruments use, driven
@@ -535,7 +543,6 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     caliper_stats::add_since(core, name, copies0);
     v->last_update_ms = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - t0).count();
-    core->last_error.clear();
     return 1;
 }
 

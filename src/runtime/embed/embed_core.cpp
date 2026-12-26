@@ -330,7 +330,6 @@ int caliper_core_attach_canvas(CaliperCore* core, void* native_view,
     core->canvas_h = desc->height;
     core->scale = desc->content_scale > 0.0f ? desc->content_scale : 1.0f;
     core->last_frame_time = now_sec();
-    core->last_error.clear();
     core->log(1, "canvas attached: " + std::to_string(core->canvas_w) + "x" +
                      std::to_string(core->canvas_h) + " @" +
                      std::to_string(core->scale) + "x (" +
@@ -522,7 +521,6 @@ int caliper_core_load_instrument(CaliperCore* core, const char* manifest_id) {
     core->active_instrument = idx;
     core->watchdog.reset();
     core->last_frame_time = now_sec();
-    core->last_error.clear();
     core->log(1, std::string("instrument loaded: ") + manifest_id);
     return 1;
 }
@@ -542,7 +540,11 @@ int caliper_core_read_pixels(CaliperCore* core, void* buf, int stride) {
         if (core) core->fail("read_pixels: no canvas / null buffer");
         return 0;
     }
-    return core->renderer->canvas_read_pixels((uint8_t*)buf, stride) ? 1 : 0;
+    if (!core->renderer->canvas_read_pixels((uint8_t*)buf, stride)) {
+        core->fail("read_pixels: canvas readback failed");
+        return 0;
+    }
+    return 1;
 }
 
 
