@@ -1,5 +1,5 @@
 # Canonical registry of Caliper refusal, error, warning, and diagnostic codes.
-# tools/registry.py validates every prefix and entry, verifies listed code
+# tools/registry/registry.py validates every prefix and entry, verifies listed code
 # copies, scans source files for unregistered dotted literals, and generates
 # docs/reference/refusal-codes.md.
 

@@ -1,5 +1,5 @@
 # Canonical registry of Caliper offerings.
-# tools/registry.py validates every entry and checks listed documentation paths.
+# tools/registry/registry.py validates every entry and checks listed documentation paths.
 # The Site and Pages builds generate the site page and header menu from this file.
 
 schema_version = 1

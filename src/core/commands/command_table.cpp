@@ -25,7 +25,7 @@ json parse_or_note(const generated::JsonText& text, const std::string& where, st
     return v;
 }
 
-// The rows are complete: tools/registry.py put each fragment in its place and
+// The rows are complete: tools/registry/registry.py put each fragment in its place and
 // added each derived text and flag. Thus this function only reads them.
 Table build() {
     Table t;

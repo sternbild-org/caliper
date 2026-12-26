@@ -259,10 +259,19 @@ void caliper_core_unload_instrument(CaliperCore* core);
 int  caliper_core_read_pixels(CaliperCore* core, void* buf, int stride);
 
 /**
- * Return the reason for the most recent refusal, or an empty string when there is none. The string
- * is never `NULL` for a live core and stays valid until the next call on that core.
+ * Return the reason for the most recent refusal, or an empty string when no refusal occurred. A
+ * call that succeeds does not clear this text, and only the next refusal replaces it. Read this
+ * text after a call reports a failure. The returned string is never `NULL` for a live core and
+ * stays valid until the next call on that core.
  */
 const char* caliper_core_last_error(CaliperCore* core);
+
+/**
+ * Record `message` as the most recent refusal of `core`, or clear the text when `message` is
+ * `NULL`. The call does nothing when `core` is `NULL`. Wrapper layers above the C interface call
+ * this function, thus one record holds refusals from both the wrapper and the core.
+ */
+void caliper_core_set_error(CaliperCore* core, const char* message);
 
 /* --- Service consumption ------------------------------------------------- */
 
@@ -453,8 +462,8 @@ int caliper_core_frame_stats(CaliperCore* core, CaliperFrameStats* out, int rese
 /**
  * The minor version of this header. It counts additive sections within the current major version.
  */
-/* Copy counters add calls without a change to any previous struct. */
-#define CALIPER_EMBED_VERSION_MINOR 1
+/* Copy counters and caliper_core_set_error add calls without a change to any previous struct. */
+#define CALIPER_EMBED_VERSION_MINOR 2
 /** The patch version of this header. It counts library fixes that change no declaration. */
 #define CALIPER_EMBED_VERSION_PATCH 0
 /**

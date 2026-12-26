@@ -62,7 +62,7 @@ def staged_app(args, work: Path) -> tuple[Path, Path]:
         bundle = Path(args.app).resolve().parent / "Caliper.app"
         if not wheel.is_file() or not bundle.is_dir():
             raise Fail(f"the wheel {wheel} or the bundle {bundle} does not exist")
-        sys.path.insert(0, str(ROOT / "tools"))
+        sys.path.insert(0, str(ROOT / "tools" / "package"))
         import package_macos
         staged = package_macos.stage_bundle(bundle, wheel, work / "package" / "stage")
         return staged / "Contents/MacOS/caliper", staged / "Contents/MacOS/caliper-mcp"

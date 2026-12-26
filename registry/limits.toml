@@ -1,5 +1,5 @@
 # Canonical registry of Caliper product limits.
-# tools/registry.py validates every entry, checks code copies, and generates
+# tools/registry/registry.py validates every entry, checks code copies, and generates
 # docs/reference/limits.md.
 
 schema_version = 1

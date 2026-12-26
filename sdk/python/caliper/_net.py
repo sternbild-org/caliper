@@ -2378,7 +2378,7 @@ def _make_server(port: int, control: bool = True) -> NetServer:
             _said_python_sender = True
             print("caliper: the native network sender (caliper._netio) is not built, so serve() "
                   "sends from Python, which costs a training loop about 5 to 9 % of its steps "
-                  "while a viewer watches; build it with `python tools/build_netio.py`.",
+                  "while a viewer watches; build it with `python tools/package/build_netio.py`.",
                   file=sys.stderr, flush=True)
     return NetServer(port, control=control)
 
@@ -2633,7 +2633,7 @@ def connect(url: str | None = None):
         from . import _netio  # noqa: F401
     except ImportError:
         raise RuntimeError("caliper.connect() needs the native sender (caliper._netio); build it "
-                           "with `python tools/build_netio.py`") from None
+                           "with `python tools/package/build_netio.py`") from None
     with caliper.LOCK:
         p = _producer if _producer is not None and not _producer.closed else None
         if p is None:

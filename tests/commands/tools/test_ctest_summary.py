@@ -1,4 +1,4 @@
-"""Tests for tools/ctest_summary.py."""
+"""Tests for tools/ci/ctest_summary.py."""
 import io
 import os
 import sys
@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "ci"))
 
 import ctest_summary  # noqa: E402
 

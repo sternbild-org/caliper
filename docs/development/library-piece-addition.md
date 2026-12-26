@@ -13,7 +13,7 @@ Follow these steps to add a standalone library piece:
 1. Create `src/compute/programs/library/pieces/<name>/1/piece.toml` with `version = 1` and valid manifest keys.
 2. Add `derive.wgsl`, `draw.wgsl`, or both, plus optional helper functions in `common.wgsl`.
 3. Reconfigure and build the native target to embed the new folder through `programs_text.cmake`.
-4. Run `python3 tools/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
+4. Run `python3 tools/package/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
 5. Run the manifest, native GPU runtime, and browser parity test suites.
 
 `library_piece()` in `src/runtime/draw/library_pieces.cpp` loads only version 1 manifests whose path equals `pieces/<name>/1`. It skips any other version number or folder mismatch at lookup time.

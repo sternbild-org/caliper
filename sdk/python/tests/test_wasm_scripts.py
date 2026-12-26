@@ -1,4 +1,4 @@
-"""tools/build_wasm.py and tools/fetch_wasm.py, the two ways the browser's
+"""tools/package/build_wasm.py and tools/package/fetch_wasm.py, the two ways the browser's
 WebAssembly views reach sdk/python/caliper/_web/ in a checkout.
 
 Runs without torch, the native extensions, Emscripten or the network:
@@ -21,7 +21,7 @@ import pytest
 from _platform import posix_processes, permissions
 
 REPO = Path(__file__).resolve().parents[3]
-SCRIPTS = REPO / "tools"
+SCRIPTS = REPO / "tools" / "package"
 BUILD_WASM = SCRIPTS / "build_wasm.py"
 FETCH_WASM = SCRIPTS / "fetch_wasm.py"
 sys.path.insert(0, str(SCRIPTS))
@@ -117,7 +117,7 @@ def test_build_wasm_without_emscripten_says_what_to_do(tmp_path):
     r = run_build_wasm(tmp_path, "/usr/bin:/bin", "--out", str(tmp_path / "out"))
     assert r.returncode == 2
     assert "emcc is not on PATH" in r.stderr
-    assert PIN in r.stderr and "tools/fetch_wasm.py" in r.stderr
+    assert PIN in r.stderr and "tools/package/fetch_wasm.py" in r.stderr
     assert not (tmp_path / "out").exists()
 
 
@@ -343,7 +343,7 @@ def test_fetch_before_the_first_ci_run(github, checkout, tmp_path):
     assert r.returncode == 1
     assert "has no release yet" in r.stdout
     assert "no build of the views was found" in r.stderr
-    assert "tools/build_wasm.py" in r.stderr and PIN in r.stderr
+    assert "tools/package/build_wasm.py" in r.stderr and PIN in r.stderr
     assert installed(tmp_path / "out") == {}
 
 
@@ -366,7 +366,7 @@ def test_fetch_offline_fails_with_a_clear_message(checkout, tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 1
     assert f"cannot reach 127.0.0.1:{port}" in r.stderr
-    assert "tools/build_wasm.py" in r.stderr
+    assert "tools/package/build_wasm.py" in r.stderr
     assert installed(tmp_path / "out") == {}
 
 
