@@ -1011,10 +1011,9 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          # Only Linux builds the setup, sensor and pressure fixtures in these suites.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^caliper_(cli|platform|machine_budget)_tests$'
+          # Only Linux builds the setup, sensor, pressure and pipe cases in these suites.
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget)_tests|builder_subprocess)$'
           check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
-          check_cases "$BUILD_DIR/src/core/caliper_builder_subprocess_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'
