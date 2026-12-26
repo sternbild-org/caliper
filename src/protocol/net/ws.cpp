@@ -2,21 +2,20 @@
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_reader.h"
+#include "protocol/net/ws_exchange.h"
 #include "protocol/net/ws_output.h"
 #include "protocol/net/ws_poll.h"
 #include "protocol/net/ws_frame.h"
 #include "protocol/net/ws_handshake.h"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
-#include <cstring>
 
 #include "caliper_net_sockets.h"
 
 namespace caliper_net {
 using namespace sockets;
-using ws_handshake::lower;
 using ws_handshake::status_text;
 
 uint64_t monotonic_ms() {
@@ -43,114 +42,6 @@ bool resolve_ipv4(const std::string& host, in_addr* out) {
 
 }  // namespace
 
-// ---- HttpRequest, URLs ------------------------------------------------------------
-
-bool HttpRequest::query_param(const std::string& name, std::string* value) const {
-    size_t i = 0;
-    while (i <= query.size()) {
-        size_t j = query.find('&', i);
-        if (j == std::string::npos) j = query.size();
-        const std::string part = query.substr(i, j - i);
-        const size_t eq = part.find('=');
-        std::string k, v;
-        if (url_decode(part.substr(0, eq), &k) && k == name) {
-            if (eq == std::string::npos) v.clear();
-            else if (!url_decode(part.substr(eq + 1), &v)) return false;
-            *value = v;
-            return true;
-        }
-        i = j + 1;
-    }
-    return false;
-}
-
-bool url_decode(const std::string& in, std::string* out) {
-    out->clear();
-    for (size_t i = 0; i < in.size(); ++i) {
-        const char c = in[i];
-        if (c == '+') {
-            out->push_back(' ');
-        } else if (c == '%') {
-            if (i + 2 >= in.size() || !std::isxdigit((unsigned char)in[i + 1]) ||
-                !std::isxdigit((unsigned char)in[i + 2]))
-                return false;
-            out->push_back((char)std::stoi(in.substr(i + 1, 2), nullptr, 16));
-            i += 2;
-        } else {
-            out->push_back(c);
-        }
-    }
-    return true;
-}
-
-std::string file_name_encode(const std::string& in) {
-    static const char* hex = "0123456789ABCDEF";
-    std::string out;
-    for (unsigned char c : in) {
-        if (std::islower(c) || std::isdigit(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-            out.push_back((char)c);
-        } else {
-            out.push_back('%');
-            out.push_back(hex[c >> 4]);
-            out.push_back(hex[c & 15]);
-        }
-    }
-    return out;
-}
-
-// A URL as an error may show it: without its query and fragment, since a
-// stream link carries the session token in its query.
-static std::string shown_url(const std::string& url) { return url.substr(0, url.find_first_of("?#")); }
-
-bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err) {
-    const std::string scheme = "ws://";
-    if (lower(url.substr(0, scheme.size())) != scheme) {
-        *err = "not a ws:// URL: " + shown_url(url);
-        return false;
-    }
-    std::string rest = url.substr(scheme.size());
-    const size_t frag = rest.find('#');
-    if (frag != std::string::npos) rest.resize(frag);
-    const size_t slash = rest.find_first_of("/?");
-    const std::string authority = rest.substr(0, slash);
-    std::string target = slash == std::string::npos ? "/" : rest.substr(slash);
-    if (target[0] == '?') target = "/" + target;
-    if (authority.empty() || authority.find('@') != std::string::npos) {
-        *err = "no host in " + shown_url(url);
-        return false;
-    }
-    WsUrl u;
-    const size_t colon = authority.rfind(':');
-    if (authority[0] == '[') {
-        *err = "IPv6 hosts are not supported: " + shown_url(url);
-        return false;
-    }
-    if (colon == std::string::npos) {
-        u.host = authority;
-        u.port = 80;
-    } else {
-        u.host = authority.substr(0, colon);
-        const std::string p = authority.substr(colon + 1);
-        if (p.empty() || p.size() > 5 || !std::all_of(p.begin(), p.end(), ::isdigit) ||
-            std::stoul(p) == 0 || std::stoul(p) > 65535) {
-            *err = "bad port in " + shown_url(url);
-            return false;
-        }
-        u.port = (uint16_t)std::stoul(p);
-    }
-    if (u.host.empty()) {
-        *err = "no host in " + shown_url(url);
-        return false;
-    }
-    u.host = lower(u.host);
-    u.target = target;
-    const size_t q = target.find('?');
-    u.path = target.substr(0, q);
-    u.query = q == std::string::npos ? std::string() : target.substr(q + 1);
-    *out = u;
-    return true;
-}
-
 // ---- one connection ---------------------------------------------------------------
 
 class Conn {
@@ -170,8 +61,8 @@ public:
     };
 
     Conn(ConnId id, sock_t fd, Role role, const Options& opt)
-        : id_(id), fd_(fd), role_(role), opt_(opt), output_(role == Role::Client, opt),
-          peer_close_timeout_ms_(opt.close_timeout_ms) {
+        : id_(id), fd_(fd), role_(role), opt_(opt), reader_(role == Role::Server, opt),
+          output_(role == Role::Client, opt), peer_close_timeout_ms_(opt.close_timeout_ms) {
         last_input_ms_ = monotonic_ms();
     }
     ~Conn() { drop_socket(); }
@@ -197,7 +88,7 @@ public:
     }
     size_t queued_bytes() const { return output_.queued_bytes(); }
     size_t queued_messages() const { return output_.queued_messages(); }
-    const HttpRequest& request() const { return req_; }
+    const HttpRequest& request() const { return exchange_.request(); }
     bool dead() const { return phase_ == Phase::Dead; }
     bool reported() const { return reported_; }   // a Request or Open went out
 
@@ -220,8 +111,7 @@ public:
     // ---- client setup -----------------------------------------------------------
     void client_start(const WsUrl& u, const std::string& origin,
                       const std::vector<std::pair<std::string, std::string>>& extra) {
-        key_ = ws_handshake::client_key();
-        output_.queue_raw(ws_handshake::upgrade_request(u, origin, extra, key_));
+        output_.queue_raw(exchange_.start(u, origin, extra));
     }
 
     // ---- events from poll ---------------------------------------------------------
@@ -275,8 +165,8 @@ public:
 
     // ---- server decisions -------------------------------------------------------------
     bool accept(const std::vector<std::pair<std::string, std::string>>& extra, std::vector<Event>& ev) {
-        if (phase_ != Phase::Decide || !req_.websocket) return false;
-        output_.queue_raw(ws_handshake::upgrade_response(req_, extra), true);
+        if (phase_ != Phase::Decide || !request().websocket) return false;
+        output_.queue_raw(ws_handshake::upgrade_response(request(), extra), true);
         phase_ = Phase::Open;
         deadline_ms_ = 0;
         reported_ = true;
@@ -285,9 +175,7 @@ public:
         e.conn = id_;
         ev.push_back(std::move(e));
         // Frames that arrived right behind the request head.
-        if (!leftover_.empty()) {
-            Bytes b;
-            b.swap(leftover_);
+        if (const auto b = exchange_.take_excess(); !b.empty()) {
             feed(b.data(), b.size(), ev);
         }
         return true;
@@ -296,7 +184,7 @@ public:
     bool respond(int status, const std::string& type, const std::string& body,
                  const std::vector<std::pair<std::string, std::string>>& extra, bool hold = false) {
         if (phase_ != Phase::Decide) return false;
-        output_.queue_raw(ws_handshake::http_response(req_, status, type, body, extra, hold));
+        output_.queue_raw(ws_handshake::http_response(request(), status, type, body, extra, hold));
         close_code_ = 0;
         close_reason_ = "HTTP " + std::to_string(status);
         initiated_here_ = true;
@@ -440,7 +328,7 @@ public:
         e.conn = id_;
         e.code = code;
         e.reason = reason;
-        e.http_status = http_status_;
+        e.http_status = exchange_.status();
         e.initiated_here = initiated_here_;
         if (initiated_here_) e.requested = CloseStatus{close_code_, close_reason_};
         e.peer_close = close_received_ ? peer_close_ : CloseStatus{kCloseAbnormal, cause.empty() ? reason : cause};
@@ -523,26 +411,14 @@ private:
     }
 
     void read_head(const uint8_t* p, size_t n, std::vector<Event>& ev) {
-        const size_t before = head_.size();
-        head_.append((const char*)p, n);
-        const size_t from = before >= 3 ? before - 3 : 0;
-        const size_t end = head_.find("\r\n\r\n", from);
-        if (end == std::string::npos) {
-            if (head_.size() > opt_.max_header_bytes) {
-                if (role_ == Role::Server) server_bad_head(431, ev);
-                else die(ev, kCloseAbnormal, "upgrade response head too large");
-            }
-            return;
-        }
-        if (end + 4 > opt_.max_header_bytes) {
+        std::string head;
+        const auto state = exchange_.append_head(p, n, opt_, head);
+        if (state == WsExchange::Head::Partial) return;
+        if (state == WsExchange::Head::TooLarge) {
             if (role_ == Role::Server) server_bad_head(431, ev);
             else die(ev, kCloseAbnormal, "upgrade response head too large");
             return;
         }
-        const std::string head = head_.substr(0, end);
-        leftover_.assign(head_.begin() + (std::ptrdiff_t)(end + 4), head_.end());
-        head_.clear();
-        head_.shrink_to_fit();
         if (role_ == Role::Server) server_head(head, ev);
         else client_head(head, ev);
     }
@@ -550,28 +426,21 @@ private:
     // A request head the server cannot use: answer, then close quietly.
     void server_bad_head(int status, std::vector<Event>& ev) {
         phase_ = Phase::Decide;
-        req_.method = "GET";
+        exchange_.bad_request();
         respond(status, "text/plain; charset=utf-8", std::string(status_text(status)) + "\n", {});
         flush(ev);
     }
 
     void server_head(const std::string& head, std::vector<Event>& ev) {
-        HttpRequest r;
-        if (!ws_handshake::parse_request(head, r)) {
+        if (!exchange_.read_request(head, opt_)) {
             server_bad_head(400, ev);
             return;
         }
-        req_ = r;
-        if (const size_t n = ws_handshake::body_size(req_, opt_)) {
-            body_need_ = (size_t)n;
-            body_.clear();
-            body_.reserve(body_need_);
+        if (exchange_.needs_body()) {
             phase_ = Phase::ReadBody;
             deadline_ms_ = monotonic_ms() + (uint64_t)opt_.body_timeout_ms;
             // Body bytes that arrived right behind the head.
-            if (!leftover_.empty()) {
-                Bytes b;
-                b.swap(leftover_);
+            if (const auto b = exchange_.take_excess(); !b.empty()) {
                 read_body(b.data(), b.size(), ev);
             }
             return;
@@ -580,10 +449,9 @@ private:
     }
 
     void read_body(const uint8_t* p, size_t n, std::vector<Event>& ev) {
-        const size_t take = std::min(n, body_need_ - body_.size());
-        body_.append((const char*)p, take);
+        const size_t take = exchange_.append_body(p, n);
         if (take > 0) deadline_ms_ = monotonic_ms() + (uint64_t)opt_.body_timeout_ms;
-        if (body_.size() < body_need_) return;
+        if (exchange_.needs_body()) return;
         // Bytes beyond the body are dropped: one request per connection.
         report_request(ev);
     }
@@ -597,19 +465,15 @@ private:
         Event e;
         e.type = Event::Type::Request;
         e.conn = id_;
-        e.request = req_;
-        e.request.body = std::move(body_);
-        body_.clear();
-        body_.shrink_to_fit();
+        e.request = exchange_.take_request();
         ev.push_back(std::move(e));
     }
 
     void client_head(const std::string& head, std::vector<Event>& ev) {
         reported_ = true;   // the owner started this connection: it hears how it ends
-        const auto result = ws_handshake::check_response(head, key_);
-        if (!result.error.empty()) {
-            http_status_ = result.refusal_status;
-            die(ev, kCloseAbnormal, result.error);
+        const auto error = exchange_.check_response(head);
+        if (!error.empty()) {
+            die(ev, kCloseAbnormal, error);
             return;
         }
         phase_ = Phase::Open;
@@ -618,9 +482,7 @@ private:
         e.type = Event::Type::Open;
         e.conn = id_;
         ev.push_back(std::move(e));
-        if (!leftover_.empty()) {
-            Bytes b;
-            b.swap(leftover_);
+        if (const auto b = exchange_.take_excess(); !b.empty()) {
             feed(b.data(), b.size(), ev);
         }
     }
@@ -638,98 +500,22 @@ private:
     // message (or control) buffer, unmasked on the way.
     void feed(const uint8_t* p, size_t n, std::vector<Event>& ev) {
         while (n > 0 && (phase_ == Phase::Open || phase_ == Phase::Closing)) {
-            if (!in_payload_) {
-                const size_t want = hdr_need_ - hdr_have_;
-                const size_t take = std::min(want, n);
-                std::memcpy(hdr_ + hdr_have_, p, take);
-                hdr_have_ += take;
-                p += take;
-                n -= take;
-                if (hdr_have_ < hdr_need_) continue;
-                if (!parse_header(ev)) return;
-                continue;
+            auto result = reader_.read(p, n, phase_ == Phase::Open);
+            if (result.error) {
+                fail(result.error, result.reason, ev);
+                return;
             }
-            const size_t take = (size_t)std::min<uint64_t>(payload_left_, n);
-            Bytes& dst = cur_op_ >= 0x8 ? ctrl_ : msg_;
-            const size_t at = dst.size();
-            dst.insert(dst.end(), p, p + take);
-            if (masked_) ws_frame::apply_mask(dst.data() + at, take, mask_, mask_pos_);
-            mask_pos_ += take;
-            payload_left_ -= take;
-            p += take;
-            n -= take;
-            if (payload_left_ == 0) end_frame(ev);
-        }
-    }
-
-    // Parses the header bytes gathered so far. Asks for more (hdr_need_) while
-    // the extended length or the key are missing. False when the connection failed.
-    bool parse_header(std::vector<Event>& ev) {
-        const size_t need = ws_frame::header_size(hdr_);
-        if (hdr_need_ < need) {
-            hdr_need_ = need;
-            return true;
-        }
-        const auto header = ws_frame::decode_header(hdr_);
-        const auto [fin, op, masked, len, pos] = header;
-        hdr_have_ = 0;
-        hdr_need_ = 2;
-        if (const auto error = ws_frame::header_error(hdr_, header, role_ == Role::Server); !error.empty()) {
-            fail(kCloseProtocolError, error, ev);
-            return false;
-        }
-        const bool control = op >= 0x8;
-        if (!control && op == 0) {
-            if (msg_op_ == 0) { fail(kCloseProtocolError, "a continuation without a message", ev); return false; }
-        } else if (!control) {
-            if (msg_op_ != 0) { fail(kCloseProtocolError, "a new message inside a fragmented one", ev); return false; }
-        }
-        if (!control) {
-            if (len > opt_.max_message_bytes || msg_.size() + len > opt_.max_message_bytes) {
-                fail(kCloseTooBig, "message larger than " + std::to_string(opt_.max_message_bytes) + " bytes", ev);
-                return false;
+            if (result.op >= 0x8) {
+                on_control(result.op, result.payload, ev);
+            } else if (result.op) {
+                Event e;
+                e.type = Event::Type::Message;
+                e.conn = id_;
+                e.binary = result.op == 2;
+                e.data.swap(result.payload);
+                ev.push_back(std::move(e));
             }
-            if (op != 0) {
-                msg_op_ = op;
-                msg_.clear();
-                if (fin) msg_.reserve((size_t)len);
-            }
-        } else {
-            ctrl_.clear();
         }
-        masked_ = masked;
-        if (masked) std::memcpy(mask_, hdr_ + pos, 4);
-        mask_pos_ = 0;
-        cur_op_ = op;
-        cur_fin_ = fin;
-        payload_left_ = len;
-        in_payload_ = true;
-        if (len == 0) end_frame(ev);
-        return phase_ != Phase::Dead;
-    }
-
-    void end_frame(std::vector<Event>& ev) {
-        in_payload_ = false;
-        const uint8_t op = cur_op_;
-        if (op >= 0x8) {
-            Bytes c;
-            c.swap(ctrl_);
-            on_control(op, c, ev);
-            return;
-        }
-        if (!cur_fin_) return;   // more fragments follow
-        const uint8_t mop = msg_op_;
-        msg_op_ = 0;
-        if (phase_ != Phase::Open) {   // data after our close: ignored
-            msg_.clear();
-            return;
-        }
-        Event e;
-        e.type = Event::Type::Message;
-        e.conn = id_;
-        e.binary = mop == 2;
-        e.data.swap(msg_);
-        ev.push_back(std::move(e));
     }
 
     void on_control(uint8_t op, const Bytes& payload, std::vector<Event>& ev) {
@@ -796,29 +582,9 @@ private:
     uint64_t last_input_ms_ = 0;
     bool reported_ = false;
 
-    // handshake
-    std::string head_;
-    Bytes leftover_;
-    HttpRequest req_;           // without the body, which goes to the event
-    std::string body_;          // ReadBody: the body so far
-    size_t body_need_ = 0;      // ReadBody: its Content-Length
-    std::string key_;
-    int http_status_ = 0;
+    WsExchange exchange_;
 
-    // frame parser
-    uint8_t hdr_[14] = {};
-    size_t hdr_have_ = 0, hdr_need_ = 2;
-    bool in_payload_ = false;
-    uint64_t payload_left_ = 0;
-    bool masked_ = false;
-    uint8_t mask_[4] = {};
-    size_t mask_pos_ = 0;
-    uint8_t cur_op_ = 0;
-    bool cur_fin_ = false;
-    uint8_t msg_op_ = 0;   // opcode of the message being reassembled, 0 = none
-    Bytes msg_;
-    Bytes ctrl_;
-
+    WsReader reader_;
     WsOutput output_;
 
     bool reading_ = false;   // inside read_some()

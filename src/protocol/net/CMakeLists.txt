@@ -9,6 +9,9 @@ add_library(caliper_sender STATIC sha1.cpp ws.cpp
     ws_frame.cpp
     ws_poll.cpp
     ws_output.cpp
+    ws_exchange.cpp
+    ws_reader.cpp
+    ws_url.cpp
     upgrade.cpp net_sender.cpp)
 target_link_libraries(caliper_sender PUBLIC caliper_wire caliper_system)
 # Both Python and Caliper C++ load the sender as a shared library.
