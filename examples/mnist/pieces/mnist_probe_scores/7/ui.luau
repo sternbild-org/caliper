@@ -1,6 +1,6 @@
 --!strict
 
--- Scores And Measures of Spatial Robustness. It shows what the landscape panel and the training chart publish and
+-- Scores And Measures of Spatial Robustness. It shows what the landscape panel and the demo script publish and
 -- measures the one-pixel shifts of the probe digits:
 --   the class scores at the transform on screen, the wrong grid points of the paper and the worst point
 --     (Engstrom, Tran, Tsipras, Schmidt and Madry, ICML 2019, Section 5);
@@ -362,6 +362,13 @@ local function accuracy_line(label: string, value: number): string
 	return string.format("%s: %.1f%%", label, value * 100)
 end
 
+-- An accuracy of the demo script at the cursor of this window, and the probe step of that value. Two windows can have
+-- two cursors, thus no state holds these values.
+local function accuracy_at_cursor(slot: string): (number, number)
+	local value = sources.tensor(slot)
+	return if value then value.values[1] or -1 else -1, sources.tensor_step(slot) or -1
+end
+
 -- The standard progress bar with the real fraction and one line with the counts.
 local function progress(done: number, total: number, unit: string): ()
 	ui.progress_bar(if total > 0 then done / total else 0.0)
@@ -564,22 +571,22 @@ return {
 		end)
 		ui.area("all_digits", 0.5, band1_y, 0.5, band1_h, SCROLL, function()
 			ui.text_muted("All 512 Digits")
-			local step = state_typed.int("sr_acc_step", -1)
+			local natural, natural_step = accuracy_at_cursor("natural")
+			local random, random_step = accuracy_at_cursor("random")
+			local worst, worst_step = accuracy_at_cursor("worst")
+			local step = math.max(natural_step, random_step, worst_step)
 			ui.text(if step >= 0 then string.format("At step %d", step) else "At step —")
-			ui.text(accuracy_line("Natural", state_typed.number("sr_acc_natural", -1)))
-			ui.text(accuracy_line("Random", state_typed.number("sr_acc_random", -1)))
-			ui.text(accuracy_line("Worst of 10", state_typed.number("sr_acc_worst", -1)))
+			ui.text(accuracy_line("Natural", natural))
+			ui.text(accuracy_line("Random", random))
+			ui.text(accuracy_line("Worst of 10", worst))
 			-- The grid takes two rows in every state, so that nothing moves when its pass starts or ends.
-			local grid: number
-			local shown_grid_step: number
-			if grid_value >= 0 and grid_step >= 0 then
-				grid = if not cur.has_history or cur.step >= grid_step then grid_value else -1
-				shown_grid_step = grid_step
-			elseif grid_run == run then
-				grid = state_typed.number("sr_acc_grid", -1)
+			local grid, shown_grid_step = grid_value, grid_step
+			if grid_value < 0 and grid_run == run then
+				grid = state_typed.number("sr_grid_value", -1)
 				shown_grid_step = state_typed.int("sr_grid_step", -1)
-			else
-				grid, shown_grid_step = -1, -1
+			end
+			if shown_grid_step < 0 or (cur.has_history and cur.step < shown_grid_step) then
+				grid = -1
 			end
 			local shown_grid_digits = if last_digits > 0 then last_digits else count
 			local pass = grid_pass
