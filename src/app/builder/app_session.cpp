@@ -599,6 +599,9 @@ struct AppSession::Impl {
             if (!im->hooks.launch) return std::nullopt;   // app_launch() refuses it
             return im->hooks.started_library ? im->hooks.started_library(id) : std::string();
         }
+        bool shipped_run(const std::string& script, const std::vector<std::string>& args) override {
+            return im->hooks.shipped_run && im->hooks.shipped_run(script, args);
+        }
         cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                        int height) override {
             return im->render_panel(blueprint, data, width, height);

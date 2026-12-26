@@ -79,8 +79,6 @@ constexpr float kCommandWidth = 240.0f;
 bool any_popup_open() {
     return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
-constexpr const char* kRunLabel = "Run";
-constexpr const char* kRunAgainLabel = "Run Again";
 constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
@@ -271,7 +269,9 @@ struct BlueprintPage::Impl {
     std::string clicked_tab, tab_target;
     std::function<void()> new_instrument;   // set_new_instrument()
     std::function<void()> run;              // set_run_control()
-    const char* run_label = kRunLabel;
+    bool run_again = false;
+    cb::PageStop stop;                      // set_run_stop()
+    std::function<void()> stop_run;
     std::string project_name;               // set_project_name()
     bool no_instruments = false;            // the project has no saved instrument (its tabs are empty)
     std::shared_ptr<const std::string> tab_choice;  // Home cancels a choice even if the save question still waits.
@@ -892,8 +892,9 @@ struct BlueprintPage::Impl {
         if (builder && has_blueprint && !from_file)
             bar.group = {BuilderPane::compact_bar_width(), [this](float room, bool in_popup) { builder->page_bar(room, in_popup); }};
         if (run && has_blueprint && !from_file) {
-            bar.actions.push_back({"page:run", run_label});
-            bar.actions.back().primary = true;
+            bar.actions.push_back(caliper_ui::run_action(run_again));
+        } else if (const auto action = caliper_ui::stop_action(stop); action && has_blueprint && !from_file) {
+            bar.actions.push_back(*action);
         }
         if (new_instrument && !from_file) bar.actions.push_back({"page:new-instrument", kNewInstrumentLabel, kNewInstrumentKey});
         if (open_in_browser && has_blueprint) {
@@ -909,6 +910,8 @@ struct BlueprintPage::Impl {
         if (request.action == "page:run") {
             auto fn = run;
             fn();
+        } else if (request.action == "page:stop") {
+            stop_run();
         } else if (request.action == "page:new-instrument") {
             new_instrument();
         } else if (request.action == "page:browser") {
@@ -1691,7 +1694,12 @@ void BlueprintPage::set_new_instrument(std::function<void()> make) { impl_->new_
 
 void BlueprintPage::set_run_control(std::function<void()> run, bool again) {
     impl_->run = std::move(run);
-    impl_->run_label = again ? kRunAgainLabel : kRunLabel;
+    impl_->run_again = again;
+}
+
+void BlueprintPage::set_run_stop(cb::PageStop stop, std::function<void()> press) {
+    impl_->stop = std::move(stop);
+    impl_->stop_run = std::move(press);
 }
 
 void BlueprintPage::set_project_name(std::string name) { impl_->project_name = std::move(name); }
@@ -2015,6 +2023,7 @@ void BlueprintPage::set_save_copy(std::function<bool(const std::string&, std::fu
 void BlueprintPage::set_open_in_browser(std::function<std::string(const std::string&)>) {}
 void BlueprintPage::set_new_instrument(std::function<void()>) {}
 void BlueprintPage::set_run_control(std::function<void()>, bool) {}
+void BlueprintPage::set_run_stop(caliper_builder::PageStop, std::function<void()>) {}
 void BlueprintPage::set_project_name(std::string) {}
 void BlueprintPage::set_dim_names(std::function<std::vector<std::string>(const std::string&)>) {}
 void BlueprintPage::set_live_core(std::function<CaliperCore*()>) {}

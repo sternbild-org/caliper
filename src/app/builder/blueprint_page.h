@@ -52,6 +52,7 @@
 #if CALIPER_WITH_BUILDER
 #include <core/error.h>
 #endif
+#include <core/session/page_tab.h>
 
 #include <core/session/page_ink.h>
 
@@ -238,6 +239,8 @@ public:
     // (`again`). Empty while a run is live and for each page with no run to start. One place holds both, as GitHub
     // Actions' Run workflow and Re-run do. A named press gives it as page:run with both labels.
     void set_run_control(std::function<void()> run, bool again);
+    // The run that did not end, which the page bar offers to stop in the place of Run. A named press gives it as page:stop.
+    void set_run_stop(caliper_builder::PageStop stop, std::function<void()> press);
     // The open project's name, which the page bar and title() give while no
     // instrument is open.
     void set_project_name(std::string name);

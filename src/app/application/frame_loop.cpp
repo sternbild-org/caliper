@@ -242,8 +242,19 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         } else {
             demo_runs_cache_.clear();
         }
+        // A run that a command started has no press here. While the windows show no live run, they wait for it as for
+        // a run of the press, thus the reason of an earlier failure goes.
+        const auto newest = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(),
+                                         [](const auto& run) { return run.managed; });
+        if (newest != demo_runs_cache_.rend() && newest->id != newest_run_) {
+            newest_run_ = newest->id;
+            if (!live_.attached() && (!page_run_ || !page_run_->empty())) {
+                page_run_ = newest_run_;
+                page_run_failure_.reset();
+            }
+        }
         // The run control of the built-in demo in the page bar: "Run" for its first run, "Run Again" after a run
-        // ended, and no control while a run is live (GitHub Actions' Run workflow and Re-run, #302 and #404).
+        // ended (GitHub Actions' Run workflow and Re-run, #302 and #404), and "Stop" while a run of the app is live.
         using RunChoice = caliper_host::DemoRunChoice;
         const auto run_choice =
             active_demo_ && !stream_demo_ && runner_ && session_->session() &&
@@ -264,6 +275,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         } else {
             blueprint_page_->set_run_control({}, false);
         }
+        const caliper_builder::PageStop run_stop = caliper_builder::run_to_stop(demo_runs_cache_);
+        blueprint_page_->set_run_stop(run_stop, [this, run = run_stop.run] {
+            caliper_builder::CommandInvocation stop;
+            stop.name = "run.stop";
+            stop.args = {{"run", run}};
+            stop.origin = caliper_builder::CommandOrigin::ui;
+            if (auto* s = session_->session()) s->queue().submit(std::move(stop));
+        });
 #endif
         note_blueprint_instruments();
         note_drops();
@@ -375,6 +394,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             project.agent = caliper_alive::host_agent_status();
             project.tabs_busy = blueprint_page_->tabs_busy(save_prompt_);
             project.save = save_prompt_.question();
+            if (run_choice != RunChoice::none)
+                project.run = {active_demo_->run_script, active_demo_->run_args, run_choice == RunChoice::again};
+            project.stop = run_stop;
             save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());
             s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());

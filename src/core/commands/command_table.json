@@ -25264,6 +25264,53 @@
             "description": "For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command.",
             "type": "string"
           },
+          "approvals": {
+            "description": "The approval cards of the run starts and forks that this browser session asked for, oldest first. approval.decide decides one. It is present with tabs, and absent for a session that asked for none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "body_lines": {
+                  "description": "The lines of the card.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "command": {
+                  "description": "The command that waits.",
+                  "type": "string"
+                },
+                "detail": {
+                  "description": "The full text of the card.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The ID of the approval.",
+                  "type": "string"
+                },
+                "loss": {
+                  "description": "What the command does, for a card without lines.",
+                  "type": "string"
+                },
+                "what": {
+                  "description": "The command and its target.",
+                  "type": "string"
+                },
+                "who": {
+                  "description": "Who asks, as the card says it.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "command",
+                "who",
+                "what"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "blueprint": {
             "additionalProperties": false,
             "description": "The blueprint part, present when known_blueprint differs.",
@@ -25326,6 +25373,40 @@
             "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number.",
             "minimum": 0,
             "type": "integer"
+          },
+          "decided": {
+            "description": "The answers to the commands of this browser session that waited for an approval, without their output. It is present with approvals.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "approval": {
+                  "description": "The ID of the new card, when the content of the first one changed.",
+                  "type": "string"
+                },
+                "code": {
+                  "description": "The error code of a command that did not run.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The ID of the approval.",
+                  "type": "string"
+                },
+                "message": {
+                  "description": "Why the command did not run.",
+                  "type": "string"
+                },
+                "ok": {
+                  "description": "Whether the command ran.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "ok"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "device": {
             "description": "The accelerator of the computer that runs the app, present with tabs.",
@@ -25496,6 +25577,33 @@
             ],
             "type": "object"
           },
+          "run": {
+            "additionalProperties": false,
+            "description": "The run of the open demo that the page bar offers to start with run.start, by this script and these arguments. It is absent while a run is live, and without a demo.",
+            "properties": {
+              "again": {
+                "description": "Whether a run ended before, thus the control is Run Again.",
+                "type": "boolean"
+              },
+              "args": {
+                "description": "Its arguments.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "script": {
+                "description": "The script, relative to the workspace.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "script",
+              "args",
+              "again"
+            ],
+            "type": "object"
+          },
           "save": {
             "additionalProperties": false,
             "description": "The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question.",
@@ -25531,6 +25639,25 @@
               "id",
               "name",
               "state"
+            ],
+            "type": "object"
+          },
+          "stop": {
+            "additionalProperties": false,
+            "description": "The run that the page bar offers to stop with run.stop: a run that the app started and that did not end. It is absent without such a run, and while the app shows a script that the person started.",
+            "properties": {
+              "run": {
+                "description": "The ID of the run.",
+                "type": "string"
+              },
+              "stopping": {
+                "description": "Whether run.stop asked the run to stop.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "run",
+              "stopping"
             ],
             "type": "object"
           },
@@ -25581,7 +25708,7 @@
             "type": "boolean"
           },
           "tabs_version": {
-            "description": "The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project.",
+            "description": "The version of tabs and of the facts beside it, from workspace to decided: 16 hex digits. It is absent for a viewer, and before the app window listed the project.",
             "type": "string"
           },
           "workspace": {

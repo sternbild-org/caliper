@@ -32,7 +32,7 @@ These rules apply to the text of the interface. [Documentation](code-conventions
 
 An instrument or live page has bars around its panels. Each bar has one purpose, and a new item goes into the bar with its purpose.
 
-- **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. It also holds the name of the page when no tab names it. A page bar without an item does not draw. It shows no reading of the run, the data or the agent.
+- **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. Run, Stop and Run Again have one place, and Stop is there while a run that the app started is live. The browser page has the same control. The page bar also holds the name of the page when no tab names it. A page bar without an item does not draw. After the browser page showed Stop, its page bar stays, because the instrument must not move when a run ends. It shows no reading of the run, the data or the agent.
 - **Tab row.** It holds the instruments of the project and the choice between them. The browser page has the same row, and both windows have the same choice. It holds no control of the run.
 - **Run bar.** It holds the state of the run, its last readings and its controls. It holds no instruction for an instrument, because the panel that takes the input shows it.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.

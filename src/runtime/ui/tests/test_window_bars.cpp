@@ -213,6 +213,71 @@ TEST_CASE("page bar: it draws the actions of its window and gives the pressed on
     CHECK(room >= 200.0f);
 }
 
+TEST_CASE("page bar: Stop names its run and takes one press") {
+    BarsUi ui;
+    CHECK_FALSE(stop_action({}));
+    PageBarInput bar;
+    bar.actions = {*stop_action({"mnist-2", false})};
+    const auto draw = [&](const std::string& press = {}) {
+        return ui.frame([&] { return draw_page_bar(bar, ui.items); }, press).action;
+    };
+    CHECK(bar.actions[0].label == "Stop");
+    CHECK(bar.actions[0].note.find("mnist-2") != std::string::npos);
+    CHECK(draw("page:stop") == "page:stop");
+    bar.actions = {*stop_action({"mnist-2", true})};
+    CHECK(bar.actions[0].label == "Stopping");
+    CHECK(draw("page:stop").empty());
+    CHECK_FALSE(ui.taken);
+}
+
+TEST_CASE("page bar: a double click on Run does not press the Stop that takes its place") {
+    BarsUi ui;
+    PageBarInput bar;
+    const BarAction run = run_action(false);
+    CHECK(run.label == "Run");
+    CHECK(run_action(true).label == "Run Again");
+    const auto draw = [&] { return ui.frame([&] { return draw_page_bar(bar, ui.items); }).action; };
+    ImVec2 at;
+    const auto click = [&] {
+        ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        draw();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        return draw();
+    };
+    const auto later = [&] {   // a later click is no double click
+        ImGui::GetIO().DeltaTime = 2.0f * ImGui::GetIO().MouseDoubleClickTime;
+        draw();
+        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    };
+    bar.actions = {run};
+    draw();
+    const ImRect run_place = ui.items.at("page:run");
+    bar.actions = {*stop_action({"mnist", false})};
+    draw();
+    // The two controls share a place at the right end of the bar.
+    at = ImVec2(run_place.Max.x - 4.0f, run_place.GetCenter().y);
+    REQUIRE(ui.items.at("page:stop").Contains(at));
+    ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+    draw();
+
+    bar.actions = {run};
+    CHECK(click() == "page:run");
+    bar.actions = {*stop_action({"mnist", false})};
+    CHECK(click().empty());
+    later();
+    CHECK(click() == "page:stop");
+    bar.actions = {run};
+    CHECK(click().empty());
+    later();
+    CHECK(click() == "page:run");
+
+    // A page shows the control dim while an earlier press waits.
+    later();
+    bar.actions[0].enabled = false;
+    CHECK(click().empty());
+}
+
 TEST_CASE("page bar: a bar without an item takes no space") {
     BarsUi ui;
     PageBarInput bar;
@@ -222,6 +287,13 @@ TEST_CASE("page bar: a bar without an item takes no space") {
     };
     CHECK(top() == 0.0f);
     CHECK(ui.items.empty());
+    bar.stays = true;   // the items come and go, and the instrument below keeps its place
+    top();
+    CHECK(top() > 0.0f);
+    CHECK(ui.items.empty());
+    bar.stays = false;
+    top();
+    CHECK(top() == 0.0f);
     bar.title = "Class Separation";
     top();
     CHECK(top() > 0.0f);   // ImGui gives the space of a bar to the next frame

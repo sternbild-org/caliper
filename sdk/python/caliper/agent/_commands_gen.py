@@ -2492,6 +2492,35 @@ class PageSnapshotResultTabsItem(TypedDict):
     loss: NotRequired[str]
 
 
+class PageSnapshotResultRun(TypedDict):
+    script: str
+    args: list[str]
+    again: bool
+
+
+class PageSnapshotResultStop(TypedDict):
+    run: str
+    stopping: bool
+
+
+class PageSnapshotResultApprovalsItem(TypedDict):
+    id: str
+    command: str
+    who: str
+    what: str
+    loss: NotRequired[str]
+    detail: NotRequired[str]
+    body_lines: NotRequired[list[str]]
+
+
+class PageSnapshotResultDecidedItem(TypedDict):
+    id: str
+    ok: bool
+    code: NotRequired[str]
+    message: NotRequired[str]
+    approval: NotRequired[str]
+
+
 class StatusItem(TypedDict):
     text: str
     note: NotRequired[str]
@@ -2570,6 +2599,10 @@ class PageSnapshotResult(TypedDict):
     workspace: NotRequired[str]
     allow_all: NotRequired[str]
     device: NotRequired[str]
+    run: NotRequired[PageSnapshotResultRun]
+    stop: NotRequired[PageSnapshotResultStop]
+    approvals: NotRequired[list[PageSnapshotResultApprovalsItem]]
+    decided: NotRequired[list[PageSnapshotResultDecidedItem]]
     link: NotRequired[StatusItem]
     agent: NotRequired[StatusItem]
     tabs_busy: NotRequired[bool]

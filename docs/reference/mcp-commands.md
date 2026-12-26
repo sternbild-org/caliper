@@ -6208,7 +6208,7 @@ The reply supplies the result directly.
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
 | `$.completed` | Required | integer, minimum `0` | The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number. |
-| `$.tabs_version` | Optional | string | The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project. |
+| `$.tabs_version` | Optional | string | The version of tabs and of the facts beside it, from workspace to decided: 16 hex digits. It is absent for a viewer, and before the app window listed the project. |
 | `$.tabs` | Optional | list of object | The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none. |
 | `$.tabs[*].id` | Required | string | The ID of the saved instrument. |
 | `$.tabs[*].name` | Required | string | Its name in the tab. |
@@ -6220,6 +6220,27 @@ The reply supplies the result directly.
 | `$.workspace` | Optional | string | The name of the project folder, present with tabs. |
 | `$.allow_all` | Optional | string | For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command. |
 | `$.device` | Optional | string | The accelerator of the computer that runs the app, present with tabs. |
+| `$.run` | Optional | object | The run of the open demo that the page bar offers to start with run.start, by this script and these arguments. It is absent while a run is live, and without a demo. |
+| `$.run.script` | Required | string | The script, relative to the workspace. |
+| `$.run.args` | Required | list of string | Its arguments. |
+| `$.run.again` | Required | boolean | Whether a run ended before, thus the control is Run Again. |
+| `$.stop` | Optional | object | The run that the page bar offers to stop with run.stop: a run that the app started and that did not end. It is absent without such a run, and while the app shows a script that the person started. |
+| `$.stop.run` | Required | string | The ID of the run. |
+| `$.stop.stopping` | Required | boolean | Whether run.stop asked the run to stop. |
+| `$.approvals` | Optional | list of object | The approval cards of the run starts and forks that this browser session asked for, oldest first. approval.decide decides one. It is present with tabs, and absent for a session that asked for none. |
+| `$.approvals[*].id` | Required | string | The ID of the approval. |
+| `$.approvals[*].command` | Required | string | The command that waits. |
+| `$.approvals[*].who` | Required | string | Who asks, as the card says it. |
+| `$.approvals[*].what` | Required | string | The command and its target. |
+| `$.approvals[*].loss` | Optional | string | What the command does, for a card without lines. |
+| `$.approvals[*].detail` | Optional | string | The full text of the card. |
+| `$.approvals[*].body_lines` | Optional | list of string | The lines of the card. |
+| `$.decided` | Optional | list of object | The answers to the commands of this browser session that waited for an approval, without their output. It is present with approvals. |
+| `$.decided[*].id` | Required | string | The ID of the approval. |
+| `$.decided[*].ok` | Required | boolean | Whether the command ran. |
+| `$.decided[*].code` | Optional | string | The error code of a command that did not run. |
+| `$.decided[*].message` | Optional | string | Why the command did not run. |
+| `$.decided[*].approval` | Optional | string | The ID of the new card, when the content of the first one changed. |
 | `$.link` | Optional | object | The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs. |
 | `$.link.text` | Required | string | What the status bar says. |
 | `$.link.note` | Optional | string | The tooltip of the item. It is absent for an item without one. |

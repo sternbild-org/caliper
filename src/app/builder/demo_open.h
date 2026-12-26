@@ -63,6 +63,11 @@ void start_demo_run(const BuiltInDemo& demo, const std::string& workspace,
 // as the app's own copy of the script. A missing, linked or edited script is the person's own.
 bool shipped_run_script_unchanged(const BuiltInDemo& demo, const std::string& workspace);
 
+// Whether a run of `script` with `args` is the run of the built-in demo: its script and its arguments, with the bytes
+// of the app's own copy in the workspace.
+bool is_shipped_run(const BuiltInDemo& demo, const std::string& workspace, const std::string& script,
+                    const std::vector<std::string>& args);
+
 // Whether the demo's workspace exists and its run script is not the shipped one (changed, missing or linked).
 // It reads the two files again only when the size, the time or the kind of one of them changed since the
 // last call for the same demo, so a page may ask in every frame.
