@@ -11,6 +11,8 @@ from collections import defaultdict
 
 # CI, Workflow Selection and Merging. Build owns macos/windows/linux and Sanitizers owns asan/tsan.
 REQUIRED = {"build", "sanitizers", "identity", "boundaries", "layout"}
+# The GitHub CLI can fail to run or return incomplete or invalid data.
+REQUEST_ERRORS = (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError)
 
 
 def records(endpoint, field):
@@ -56,7 +58,7 @@ def lookup(sha):
         if any(views_passed(run) for run in group if run["path"] == ".github/workflows/web.yml"):
             return group
         return []
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+    except REQUEST_ERRORS:
         # Without evidence of a passed group, the push must run every selected job.
         print("::warning::Could not verify the merge group. Run all checks for this push.")
         return []
@@ -92,7 +94,13 @@ def main():
         print(f"passed={json.dumps(bool(group))}", file=output)
         # Only one workflow on each push publishes the caches of the whole group.
         if os.environ.get("PUBLISH_CACHES") == "true" and group:
-            print(f"archives={json.dumps(archives(group))}", file=output)
+            try:
+                available = archives(group)
+            except REQUEST_ERRORS:
+                # The required checks passed. A later run can replace a missing cache.
+                print("::warning::Could not list cache archives. Skip the cache transfer.")
+                available = []
+            print(f"archives={json.dumps(available)}", file=output)
 
 
 if __name__ == "__main__":

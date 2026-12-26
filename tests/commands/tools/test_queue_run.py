@@ -1,5 +1,9 @@
 """Only the required results of one merge group can replace a push run."""
+import subprocess
+import tempfile
 import unittest
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 from tools.ci import queue_run
@@ -77,3 +81,23 @@ class QueueRunTest(unittest.TestCase):
         selected = queue_run.archives([group()[0]])
         self.assertEqual([(row["runner"], row["artifact"]) for row in selected],
                          [("ubuntu-24.04-arm", 12), ("macos-15", 13)])
+
+    @patch("tools.ci.queue_run.records")
+    @patch("tools.ci.queue_run.subprocess.run")
+    def test_failed_cache_watch_keeps_the_passed_group(self, watch, records):
+        runs = group()
+        web = next(run for run in runs if run["path"] == ".github/workflows/web.yml")
+        web.update(status="in_progress", conclusion=None)
+        jobs = [dict(name=name, conclusion="success") for name in ("web-scope / scope", "views")]
+        responses = {"workflow_runs": runs, "jobs": jobs, "artifacts": []}
+        records.side_effect = lambda endpoint, field: responses[field]
+        command = ["gh", "run", "watch", str(web["id"])]
+        watch.side_effect = subprocess.CalledProcessError(1, command)
+
+        with tempfile.TemporaryDirectory() as temp, patch("sys.stdout", new_callable=StringIO) as log:
+            output = Path(temp) / "output"
+            with patch.dict("os.environ", GITHUB_SHA="landed", GITHUB_OUTPUT=str(output), PUBLISH_CACHES="true"):
+                self.assertIsNone(queue_run.main())
+            watch.assert_called_once_with(command, check=True, stdout=subprocess.DEVNULL)
+            self.assertIn("::warning::", log.getvalue())
+            self.assertEqual(output.read_text().splitlines(), ["passed=true", "archives=[]"])
