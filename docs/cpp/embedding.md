@@ -118,8 +118,9 @@ link. Translate the input of your toolkit into `CaliperInputEvent` values for
 `caliper_core_event`. `examples/embed_host` does this for AppKit and Win32.
 
 The core looks for instruments in `instruments_dir`, then in the folders of
-`CALIPER_INSTRUMENT_PATH`, then in the user instruments folder, and last in an
-`instruments` folder beside the executable.
+`CALIPER_INSTRUMENT_PATH`, then in the user instruments folder, and last in
+bundled instruments. A macOS app bundle uses `Contents/PlugIns` when that folder
+exists, and other binaries use an `instruments` folder beside the executable.
 
 An instrument loads when its Instrument ABI epoch and UI-stack hash match the
 core, and the core provides the required services

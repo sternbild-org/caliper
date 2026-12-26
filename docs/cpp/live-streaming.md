@@ -53,7 +53,7 @@ When a view call writes a local snapshot, the client selects a slot that is free
 
 If every slot is busy, the client increments its drop counter and returns immediately. As a result, a slow viewer drops intermediate frames and never stalls the producer loop.
 
-For [Linux CUDA snapshots](zero-copy-tensors.md#linux-cuda-snapshots), the sender reserves the slot before it starts GPU work. When no slot is free, the call starts no GPU work and keeps no data. The sender then records an event on the caller stream after the writes. It keeps the source tensor and its device copy until the event completes.
+For [Linux CUDA snapshots](zero-copy-tensors.md#linux-cuda-snapshots), the sender reserves the slot before it starts GPU work. When no slot is free, a local-only session starts no GPU work and keeps no data. If a network transport is active, the call copies the tensor to host memory and keeps host data. The sender then records an event on the caller stream after the writes. It keeps the source tensor and its device copy until the event completes.
 
 A separate thread polls the events and never waits for one. For each view, it publishes the newest completed snapshot and gives back the slots of older ones. A snapshot of one view does not wait for another view. In one view, a snapshot waits for the earlier snapshots of that view. The last snapshot needs no further call. Removal, replacement and close prevent publication from the old segment. The sender keeps the mapping until the GPU finishes.
 
