@@ -89,20 +89,3 @@ class Provider(Protocol):
     def capabilities(self, model_id: str) -> Capabilities: ...
     def lower(self, model_id: str, *, tools: bool | None = None, vision: bool | None = None) -> None: ...
     async def aclose(self) -> None: ...
-
-
-@dataclass
-class TurnUsage:
-    """The token counts of one turn, as the pane and the usage log see them."""
-
-    requests: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cache_creation_input_tokens: int = 0
-    cache_read_input_tokens: int = 0
-    per_request: list[dict] = field(default_factory=list)
-
-    def as_dict(self) -> dict:
-        return {"requests": self.requests, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "cache_creation_input_tokens": self.cache_creation_input_tokens,
-                "cache_read_input_tokens": self.cache_read_input_tokens, "per_request": list(self.per_request)}

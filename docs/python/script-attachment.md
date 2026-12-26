@@ -115,10 +115,10 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 
 | Symptom | Cause | Remedy |
 |---|---|---|
-| `attach failed` in the Event Log | Another viewer holds the session, the session closed, or Metal is inactive | Detach the active viewer or select another session |
+| `attach failed` in the Event Log | Another viewer holds the session, the session closed, or the renderer has no device | Detach the active viewer or select another session |
 | `caliper-viewer` exits with status 2 | The session is unknown or the initial attachment failed | Check the session token, `CALIPER_DATA_DIR` and the reported connection error |
 | Session missing from list | Script and viewer use different `CALIPER_DATA_DIR` values | Start the viewer with the same data directory |
 | `Attach` button disabled | Row state is `viewed by <pid>`, `closing`, or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
 | `widget.selection` stays empty during training | Jupyter syncs widget traits only between cells | Wait for cell completion or read `ItemSpace.selection` |
 
-Shared-memory attachment works only on macOS with Metal, on the local host, for the same user, with one viewer per session ([Live Sessions](live-streaming.md#limits)). Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host. For a page with an HTTP or HTTPS `Origin`, the server requires `localhost`, `127.0.0.1` or `[::1]`.
+Shared-memory attachment works on macOS with Metal and on Linux with Vulkan and CUDA ([Live Sessions](live-streaming.md#limits)). It runs on the local machine for the same user, with one viewer per session. Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host. For a page with an HTTP or HTTPS `Origin`, the server requires `localhost`, `127.0.0.1` or `[::1]`.
