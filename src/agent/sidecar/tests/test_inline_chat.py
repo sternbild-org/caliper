@@ -116,14 +116,14 @@ def test_the_rule_reads_the_table_and_not_a_list_of_schemas():
 
 
 def test_the_scope_file_is_checked_as_hostile_input():
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(b"not json")
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(json.dumps({"version": 1, "targets": {}}))
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(json.dumps({"version": 0, "targets": {"panel": {"reads": "blueprint.get"}}}))
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(b" " * (64 << 10) + b"{}")
+    for data in (
+        b"not json",
+        json.dumps({"version": 1, "targets": {}}),
+        json.dumps({"version": 0, "targets": {"panel": {"reads": "blueprint.get"}}}),
+        b" " * (64 << 10) + b"{}",
+    ):
+        with pytest.raises(WidgetError):
+            ScopeRule.parse(data)
     with pytest.raises(WidgetError):
         _rule().scope("galaxy", _table())
 
@@ -131,11 +131,9 @@ def test_the_scope_file_is_checked_as_hostile_input():
 # ---- _meta.caliper.widget --------------------------------------------------------------------------
 
 
-def test_meta_without_a_widget_field_gives_the_general_session():
-    commands, rule = _table(), _rule()
-    assert parse_widget_meta(None, commands, rule) is None
-    assert parse_widget_meta({}, commands, rule) is None
-    assert parse_widget_meta({"other": 1, "caliper": {"usage": True}}, commands, rule) is None
+@pytest.mark.parametrize("meta", [None, {}, {"other": 1, "caliper": {"usage": True}}])
+def test_meta_without_a_widget_field_gives_the_general_session(meta):
+    assert parse_widget_meta(meta, _table(), _rule()) is None
 
 
 def test_meta_gives_each_kind_of_target_with_its_scope():
@@ -156,6 +154,12 @@ def test_meta_gives_each_kind_of_target_with_its_scope():
     # The app may send a smaller scope; it is kept in the table's order.
     w = parse_widget_meta(widget_meta(scope=["panel.patch", "blueprint.get"]), commands, rule)
     assert w.scope == ("blueprint.get", "panel.patch")
+
+
+def _meta_with(**fields):
+    meta = widget_meta()
+    meta["caliper"]["widget"].update(fields)
+    return meta
 
 
 @pytest.mark.parametrize("meta", [
@@ -181,8 +185,8 @@ def test_meta_gives_each_kind_of_target_with_its_scope():
     widget_meta(scope=["no.such"]),
     widget_meta(scope=[]),
     widget_meta(scope="panel.patch"),
-    {"caliper": {"widget": {**widget_meta()["caliper"]["widget"], "pad": "x" * MAX_META_BYTES}}},
-    {"caliper": {"widget": {**widget_meta()["caliper"]["widget"], "deep": json.loads("[" * 40 + "]" * 40)}}},
+    _meta_with(pad="x" * MAX_META_BYTES),
+    _meta_with(deep=json.loads("[" * 40 + "]" * 40)),
 ])
 def test_a_widget_field_that_cannot_be_used_refuses_the_session(meta):
     with pytest.raises(WidgetError):
