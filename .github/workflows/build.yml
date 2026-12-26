@@ -902,7 +902,8 @@ jobs:
     steps:
       # Checkout v7 supports sparse checkout on hosted runners. Keep the
       # upper layers absent even from the compiler's include search path.
-      # The compute fixture reads registry/devices.toml to add its test device.
+      # The compute fixture reads registry/devices.toml to add its test device,
+      # and it imports the device generator from tools/registry.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
@@ -914,6 +915,7 @@ jobs:
             tests/support
             tests/install
             examples/mnist
+            tools/registry
             tools/shaders
             third_party/imgui
             third_party/implot
