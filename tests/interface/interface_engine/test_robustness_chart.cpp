@@ -172,9 +172,9 @@ TEST_CASE("robustness scores: no accuracy shows before its first step") {
     Session session;
     Window window(session, 1);
     window.frame();
-    window.check("At step \u2014");
-    window.check("Natural: \u2014");
-    window.check("Worst of 10: \u2014");
+    window.check(u8"At step \u2014");
+    window.check(u8"Natural: \u2014");
+    window.check(u8"Worst of 10: \u2014");
 }
 
 TEST_CASE("robustness chart: no frame writes a state") {
@@ -193,7 +193,7 @@ TEST_CASE("robustness scores: the grid accuracy shows from its step on, and does
     session.states = {{"sr_grid_step", 201}, {"sr_grid_value", 0.4}};
     Window window(session, 200);
     window.frame();
-    window.check("Grid: \u2014");
+    window.check(u8"Grid: \u2014");
     for (const std::int64_t step : {201, 400}) {
         window.step = step;
         window.frame();
@@ -202,7 +202,7 @@ TEST_CASE("robustness scores: the grid accuracy shows from its step on, and does
     }
     window.step = 200;
     window.frame();
-    window.check("Grid: \u2014");
+    window.check(u8"Grid: \u2014");
 }
 
 TEST_CASE("robustness chart: the chart marks the published grid pass of its own run") {
