@@ -338,65 +338,6 @@ std::string next_evaluation_id() {
     return id;
 }
 
-int l_cmd_run(lua_State* state) {
-    UiVm::Impl* self = UiVm::Impl::from_state(state);
-    self->require_frame(state);
-
-    if (lua_type(state, 1) != LUA_TSTRING)
-        luaL_error(state, "cmd.run command name must be a string");
-    std::size_t nlen = 0;
-    const char* name_raw = lua_tolstring(state, 1, &nlen);
-    const std::string name(name_raw, nlen);
-    if (!is_valid_command_name(name))
-        luaL_error(state, "cmd.run command name must match group.verb (<= 64 bytes)");
-
-    nlohmann::json args = nlohmann::json::object();
-    std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>> buffers;
-    if (!lua_isnoneornil(state, 2)) {
-        if (lua_type(state, 2) != LUA_TTABLE)
-            luaL_error(state, "cmd.run args must be a table or nil");
-        std::vector<const void*> ancestors;
-        CmdJsonBudget budget;
-        budget.max_array_values = self->limits.max_cmd_array_values;
-        budget.max_total_scalars = self->limits.max_cmd_array_values + kCmdArgsMaxContainerEntries;
-        budget.max_buffer_bytes = self->limits.max_cmd_buffer_bytes;
-        budget.buffer_bytes = self->guard.command_bytes();
-        budget.owner = self;
-        budget.buffers = &buffers;
-        args = lua_table_to_cmd_json(state, 2, 1, ancestors, budget);
-    }
-
-    self->guard.consume_command(state);
-
-    if (self->active_input->viewer_only && name != self->active_input->page_command) return 0;
-
-    std::string evaluation_id;
-    std::string parent_evaluation;
-    if (name == "run.eval" && !args.contains("request_id")) {
-        evaluation_id = next_evaluation_id();
-        if (evaluation_id.empty()) luaL_error(state, "This app has no evaluation IDs left.");
-    }
-    if (!lua_isnoneornil(state, 3)) {
-        if (evaluation_id.empty()) luaL_error(state, "A parent evaluation needs run.eval.");
-        std::size_t len = 0;
-        const char* bytes = luaL_checklstring(state, 3, &len);
-        const std::string_view parent(bytes, len);
-        const bool hex = len == 32 && std::all_of(parent.begin(), parent.end(), [](char c) {
-            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-        });
-        if (!hex) luaL_error(state, "A parent evaluation needs an evaluation ID.");
-        const auto reply = args.find("reply");
-        if (reply == args.end() || *reply != "scores")
-            luaL_error(state, "A parent evaluation needs a scores reply.");
-        parent_evaluation.assign(parent);
-    }
-    self->pending_commands.push_back(UiCommandCall{name, std::move(args), std::move(buffers), evaluation_id,
-                                                   std::move(parent_evaluation), self->active_input->run});
-    if (evaluation_id.empty()) return 0;
-    lua_pushlstring(state, evaluation_id.data(), evaluation_id.size());
-    return 1;
-}
-
 int setup_vm_protected(lua_State* state) {
     static const luaL_Reg kSafeLibs[] = {
         {"", luaopen_base},
@@ -423,11 +364,6 @@ int setup_vm_protected(lua_State* state) {
         lua_setglobal(state, name);
     }
 
-    static const luaL_Reg kCmdFuncs[] = {
-        {"run", &l_cmd_run},
-        {nullptr, nullptr},
-    };
-
     register_ui_module(state);
     register_plot_canvas_theme_modules(state);
     register_anim_module(state);
@@ -436,7 +372,7 @@ int setup_vm_protected(lua_State* state) {
     register_sources_library(state);
     register_picks_library(state);
     UiCursorLibrary::register_library(state);
-    register_table_funcs(state, "cmd", kCmdFuncs);
+    UiCmdLibrary::register_library(state);
 
     install_host_modules(state);
     if (caliper_audio::enabled()) {
@@ -539,6 +475,82 @@ int setup_slice_thread(lua_State* state) {
 
 }  // namespace
 
+void UiCmdLibrary::clear() {
+    pending_commands.clear();
+}
+
+void UiCmdLibrary::finish_frame(UiFrameResult& out) {
+    out.commands = std::move(pending_commands);
+    out.commands_queued = out.commands.size();
+}
+
+int UiCmdLibrary::l_cmd_run(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+
+    if (lua_type(state, 1) != LUA_TSTRING)
+        luaL_error(state, "cmd.run command name must be a string");
+    std::size_t nlen = 0;
+    const char* name_raw = lua_tolstring(state, 1, &nlen);
+    const std::string name(name_raw, nlen);
+    if (!is_valid_command_name(name))
+        luaL_error(state, "cmd.run command name must match group.verb (<= 64 bytes)");
+
+    nlohmann::json args = nlohmann::json::object();
+    std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>> buffers;
+    if (!lua_isnoneornil(state, 2)) {
+        if (lua_type(state, 2) != LUA_TTABLE)
+            luaL_error(state, "cmd.run args must be a table or nil");
+        std::vector<const void*> ancestors;
+        CmdJsonBudget budget;
+        budget.max_array_values = self->limits.max_cmd_array_values;
+        budget.max_total_scalars = self->limits.max_cmd_array_values + kCmdArgsMaxContainerEntries;
+        budget.max_buffer_bytes = self->limits.max_cmd_buffer_bytes;
+        budget.buffer_bytes = self->guard.command_bytes();
+        budget.owner = self;
+        budget.buffers = &buffers;
+        args = lua_table_to_cmd_json(state, 2, 1, ancestors, budget);
+    }
+
+    self->guard.consume_command(state);
+
+    if (self->active_input->viewer_only && name != self->active_input->page_command) return 0;
+
+    std::string evaluation_id;
+    std::string parent_evaluation;
+    if (name == "run.eval" && !args.contains("request_id")) {
+        evaluation_id = next_evaluation_id();
+        if (evaluation_id.empty()) luaL_error(state, "This app has no evaluation IDs left.");
+    }
+    if (!lua_isnoneornil(state, 3)) {
+        if (evaluation_id.empty()) luaL_error(state, "A parent evaluation needs run.eval.");
+        std::size_t len = 0;
+        const char* bytes = luaL_checklstring(state, 3, &len);
+        const std::string_view parent(bytes, len);
+        const bool hex = len == 32 && std::all_of(parent.begin(), parent.end(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
+        if (!hex) luaL_error(state, "A parent evaluation needs an evaluation ID.");
+        const auto reply = args.find("reply");
+        if (reply == args.end() || *reply != "scores")
+            luaL_error(state, "A parent evaluation needs a scores reply.");
+        parent_evaluation.assign(parent);
+    }
+    self->commands.pending_commands.push_back(UiCommandCall{
+        name, std::move(args), std::move(buffers), evaluation_id, std::move(parent_evaluation), self->active_input->run});
+    if (evaluation_id.empty()) return 0;
+    lua_pushlstring(state, evaluation_id.data(), evaluation_id.size());
+    return 1;
+}
+
+void UiCmdLibrary::register_library(lua_State* state) {
+    static const luaL_Reg kCmdFuncs[] = {
+        {"run", &l_cmd_run},
+        {nullptr, nullptr},
+    };
+    register_table_funcs(state, "cmd", kCmdFuncs);
+}
+
 void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg* funcs) {
     lua_newtable(L);
     for (const luaL_Reg* f = funcs; f->name && f->func; ++f) {
@@ -596,7 +608,7 @@ void UiVm::Impl::close() {
     param_reads.clear();
     key_space_reads.clear();
     picks.reset();
-    pending_commands.clear();
+    commands.clear();
     missing_sources.clear();
     empty_sources.clear();
     nan_sources.clear();
@@ -1124,7 +1136,7 @@ void UiVm::begin_frame(const UiFrameInput& input, UiBackend& backend) {
     impl_->param_reads.clear();
     impl_->key_space_reads.clear();
     impl_->picks.clear_pending();
-    impl_->pending_commands.clear();
+    impl_->commands.clear();
     impl_->pending_scan.reset();
     impl_->missing_sources.clear();
     impl_->empty_sources.clear();
@@ -1400,8 +1412,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     impl_->cursor.append_write(out.cursor_writes);
     out.audio_actions = audio_frame.take_actions();
     out.scan = std::move(impl_->pending_scan);
-    out.commands = std::move(impl_->pending_commands);
-    out.commands_queued = out.commands.size();
+    impl_->commands.finish_frame(out);
     out.frame_ms = std::chrono::duration<double, std::milli>(
                        caliper_ui::UiClock::now() - impl_->frame_start)
                        .count();

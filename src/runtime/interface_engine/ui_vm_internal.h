@@ -33,6 +33,19 @@ struct MemoryBudget {
     bool exceeded = false;
 };
 
+// The piece thread keeps the queue until the draw ends, across all its slices.
+class UiCmdLibrary {
+public:
+    static void register_library(lua_State* state);
+    void clear();
+    void finish_frame(UiFrameResult& out);
+
+private:
+    static int l_cmd_run(lua_State* state);
+
+    std::vector<UiCommandCall> pending_commands;
+};
+
 struct UiVm::Impl {
     // Declared first so lua_close() inside ~Impl() always runs while memory is valid.
     MemoryBudget memory;
@@ -141,7 +154,7 @@ struct UiVm::Impl {
     UiPickWrites picks;
     std::set<std::string> param_reads;
     std::set<std::string> key_space_reads;
-    std::vector<UiCommandCall> pending_commands;
+    UiCmdLibrary commands;
     std::optional<caliper::LoadStage> pending_scan;
     std::vector<std::string> missing_sources;
     std::vector<std::string> empty_sources;
