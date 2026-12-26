@@ -190,6 +190,8 @@ Caliper App copies the help pages from `docs/` with their relative paths and lin
 
 The entry point in `src/app/main.cpp` starts `CaliperApp`. The [source files](module-map.md#caliper-app-and-public-interfaces) in `src/app/application/` group methods by area. CMake compiles each file separately, but the methods still share the fields of `CaliperApp`. The frame thread still applies deferred actions and releases page resources after the draw.
 
+The start screen fixture supplies the same clock and page code to two executables. `caliper_pages_tests` owns the page cases. `caliper_demo_workspace_tests` exercises the demo commands and the shell.
+
 Most properties do not hold. The table states the state of each property.
 
 | Property | State Today |

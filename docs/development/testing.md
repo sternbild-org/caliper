@@ -309,6 +309,8 @@ The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub sc
 
 The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
 
+`caliper_pages_tests` checks recent projects and the event log. `caliper_demo_workspace_tests` checks demo discovery, workspace updates and launch commands.
+
 Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE '^long$'` to exclude the long cases. Use `-R` with a suite name to select one module.
 
 The device cases have separate entries. The CPU entries exclude the doctest suite `gpu`. The entries `caliper_platform_tests_gpu` and `caliper_audio_wire_tests_gpu` hold the GPU lock. The audio case requires the POSIX live client.
