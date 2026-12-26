@@ -117,6 +117,23 @@ struct EntityData {
     Error error;                    // entity.shape, entity.length or a resolve error
     std::vector<SlotData> slots;    // one per bound slot; a source id gives its geometry arrays
     std::uint64_t generation = 0;
+
+    // Only path produces a positions array. Its values name the input rows,
+    // except after a window, where they name steps instead.
+    TensorData path_row_ids() const {
+        for (const SlotData& pos : slots) {
+            if (pos.slot != "positions" || pos.kind != SlotData::Kind::tensor || pos.column != "positions" ||
+                pos.steps.valid())
+                continue;
+            // An explicit positions binding keeps the path geometry. A whole
+            // path gives each array its own slot.
+            const auto values = pos.geometry.find("values");
+            if (values != pos.geometry.end()) return values->second;
+            for (const SlotData& s : slots)
+                if (s.source == pos.source && s.column == "values") return s.tensor;
+        }
+        return {};
+    }
 };
 
 struct PanelData {

@@ -449,7 +449,7 @@ TEST_CASE("node_editor: graph projection and layout on all five MNIST blueprints
         CHECK(g.count_category(NodeCategory::piece) == 3);
         CHECK(g.count_category(NodeCategory::panel) == 3);
         CHECK(g.count_category(NodeCategory::control) == 2);
-        CHECK(g.count_category(NodeCategory::state) == 46);  // 45 declared + state:cursor
+        CHECK(g.count_category(NodeCategory::state) == 41);  // 40 declared + state:cursor
         CHECK(g.count_edges(EdgeKind::live_bridge) == 10);
         CHECK(g.count_edges(EdgeKind::source_chain) == 3);
         CHECK(g.has_edge("program:robust_draws", "out", "source:robust_draws", "in"));
