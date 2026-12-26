@@ -95,6 +95,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     endif()
     if(TARGET caliper AND NOT WIN32)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+        target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_chromeless_blueprint.cpp)
         # Exercise Open in browser with the app API. Its info endpoint uses the CLI.
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
             ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp)
