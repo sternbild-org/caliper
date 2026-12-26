@@ -238,15 +238,15 @@ This input is in the runtime layer, in the module `live`.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Column Readers | `scene_source_columns` | None | Any | Move |
-| Content Digest | `scene_digest` | None | Any | Move |
-| Viewport Overlays | `viewport_overlays` | None | Frame | Move |
-| Viewport Projection | `viewport_projection` | None | Any | Move |
+| Source Column Readers | `scene_source_columns` (done) | None | Any | Move |
+| Content Digest | `scene_digest` (done) | None | Any | Move |
+| Viewport Overlays | `viewport_overlays` (done) | None | Frame | Move |
+| Viewport Projection | `viewport_projection` (done) | None | Any | Move |
 | Source Texture Cache | `source_texture_cache` | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
-| Staged Marks | `staged_marks` | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
-| Viewport Picks | `viewport_picks` | Click pick, hover pick and their requests | Frame | Owner First |
-| Key Masks | `viewport_key_masks` | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
-| Source Snapshot | `scene_source_snapshot` | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
+| Staged Marks | `staged_marks` (done) | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
+| Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
+| Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
+| Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
 | Scene Host | `ui_scene_host` | Viewports, active viewport and camera drag | Frame | Center |
 
 **`src/runtime/live/live_views.cpp`**
