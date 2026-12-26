@@ -52,6 +52,7 @@ stateDiagram-v2
     [*] --> no_checkpoint
     no_checkpoint --> running : first step()
     running --> pausing : Pause or pause()
+    pausing --> running : Resume
     pausing --> paused : checkpoint holds the run
     paused --> running : Resume or last route loss
     paused --> stepping : Step N
@@ -71,7 +72,7 @@ stateDiagram-v2
 
 A route holds a pause when all controllers disconnect. A controller can reconnect and resume the run. The pause ends on explicit resume, loss of the last route, or `KeyboardInterrupt`. No elapsed limit applies.
 
-The viewer shows “Waiting for data before pause.” with **Stop** while data waits. Stop sends `resume` and shows “Stop requested.” until its reply, then “Stopped.” The producer reports device copy and controller waits on the terminal status stream, with “Press CTRL+C to quit”. The ring retains unfinished device copies after cancellation.
+The run bar shows **Resume** in both `pausing` and `paused`. Select **Resume** to cancel a pending pause or continue from a checkpoint. The producer reports device copy and controller waits on the terminal status stream, with “Press CTRL+C to quit”. The ring retains unfinished device copies after cancellation.
 
 In managed runs launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers the `caliper.checkpoint` and `caliper.stop` actions automatically. Invoking `caliper.stop` flushes pending frames, closes the stream server cleanly, and raises `SystemExit(0)` at the next checkpoint before weights change.
 

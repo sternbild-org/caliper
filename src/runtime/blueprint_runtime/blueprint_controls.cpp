@@ -9,7 +9,7 @@
 //              to `value` or to a state holds the value in the
 //              session's values.
 //   button     bound to action:<name>, it queues the action; bound to
-//              run:pause, it pauses a run that runs and resumes a paused one.
+//              run:pause, it pauses the run or resumes it before or at a checkpoint.
 //   transport  bound to cursor, it controls the time cursor.
 // A widget bound to the script is disabled, with the reason as its tooltip,
 // when no script is attached, when the connection takes no control or when
@@ -338,6 +338,10 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     return false;
 }
 
+bool resumes_run(const cb::RunState& run) {
+    return run.state == "paused" || run.state == "pausing";
+}
+
 bool draw_button_component(const blueprint::Control& c, const blueprint::ControlTarget& t, const ImRect& rect,
                            const BlueprintLook& look, BlueprintLiveHost& host) {
     const LibraryUiComponent* comp = find_library_ui_component(control_component_name(blueprint::ControlKind::button));
@@ -346,7 +350,6 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     const cb::RunState st = host.run_state();
     std::string why = blueprint_button_disabled_reason(t, st);
     const std::string label = blueprint_button_label(c, st);
-    const bool pause = st.state != "paused" && st.state != "pausing";
     std::string bind_kind;
     std::string bind_name;
     if (t.kind == blueprint::ControlTarget::Kind::action) {
@@ -354,7 +357,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
         bind_name = t.name;
     } else if (t.kind == blueprint::ControlTarget::Kind::run_pause) {
         bind_kind = "run_pause";
-        bind_name = pause ? "pause" : "resume";
+        bind_name = resumes_run(st) ? "resume" : "pause";
     } else {
         why = "A button binds an action or run:pause.";
     }
@@ -389,7 +392,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
         if (cmd.name == "run.action" && t.kind == blueprint::ControlTarget::Kind::action) {
             acted |= submit(host, c, cmd.name, {{"name", t.name}});
         } else if (cmd.name == "run.pause" && t.kind == blueprint::ControlTarget::Kind::run_pause) {
-            acted |= submit(host, c, cmd.name, {{"op", pause ? "pause" : "resume"}});
+            acted |= submit(host, c, cmd.name, {{"op", bind_name}});
         }
     }
     return acted;
@@ -414,7 +417,7 @@ std::string blueprint_button_disabled_reason(const blueprint::ControlTarget& t, 
         if (a->running) return "The action runs now.";
         if (a->queued) return "The action waits for a checkpoint.";
     } else {
-        if (st.stop_pending) return "Stop requested.";
+        if (st.stop_pending) return "Resume requested.";
         if (st.state == "none" || !st.step) return "The script has no checkpoint at which to pause.";
     }
     return {};
@@ -422,7 +425,7 @@ std::string blueprint_button_disabled_reason(const blueprint::ControlTarget& t, 
 
 std::string blueprint_button_label(const caliper_builder::blueprint::Control& control, const caliper_builder::RunState& state) {
     const blueprint::ControlTarget t = target_of(control.bind);
-    if (t.kind == blueprint::ControlTarget::Kind::run_pause) return state.state == "pausing" ? "Stop" : state.state != "paused" ? "Pause" : "Resume";
+    if (t.kind == blueprint::ControlTarget::Kind::run_pause) return resumes_run(state) ? "Resume" : "Pause";
     std::string label = control.title.value_or(control.id);
     if (t.kind != blueprint::ControlTarget::Kind::action) return label;
     const cb::RunAction* a = state.attached ? find_action(state, t.name) : nullptr;

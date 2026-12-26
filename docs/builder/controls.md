@@ -10,6 +10,8 @@ A control is a widget in the blueprint that acts on one target. [Blueprint Forma
 | `button` | `action:<name>` or `run:pause` | None | None | `control_button@1` |
 | `transport` | `cursor` | `speed`, `keys` | The cursor | `control_transport@2` |
 
+A panel button bound to `run:pause` shows **Resume** in both `pausing` and `paused`. It cancels a pending pause or releases the script at its checkpoint.
+
 A control bound to a state shows the value of the state, thus `state.set` moves it too. Each `[[control]]` table accepts `closable = false` to prevent close commands (`control.not_closable`). When `[instrument]` sets `layout_locked = true`, every control stays non-closable until the layout unlocks (`layout.locked`).
 
 The `min` and `max` options of a slider may be [references](state-and-references.md#reference-places). The control `step_pick` in the example below reads the first and the newest step of the cursor:
