@@ -67,6 +67,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_blueprint_runtime_tests
         tests/test_main.cpp
         tests/test_blueprint_controls.cpp
+        ${CMAKE_SOURCE_DIR}/tests/interface/test_run_resume.cpp
         tests/test_blueprint_layout.cpp
         tests/test_blueprint_prepare.cpp
         tests/test_panel_snapshot_prepare.cpp
