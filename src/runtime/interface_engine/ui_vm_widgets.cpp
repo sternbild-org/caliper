@@ -564,7 +564,7 @@ int l_ui_scroll(lua_State* state) {
 int l_ui_area(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
-    if (self->draw.canvas_open() && self->draw.explicit_canvas())
+    if (self->draw.explicit_canvas())
         luaL_error(state, "ui.area cannot be called inside canvas.begin");
     if (self->draw.plot_open())
         luaL_error(state, "ui.area cannot be called inside plot.begin");

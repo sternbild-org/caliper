@@ -175,6 +175,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_canvas_path` records path commands and recalculates their bounds when the projection changes.
 
+`ui_draw_scope` tracks the open plot, canvas or scene and retains the hits of the last complete frame.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

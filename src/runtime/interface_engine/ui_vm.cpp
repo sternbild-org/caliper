@@ -2745,7 +2745,7 @@ void UiVm::Impl::reserve_host_bytes(lua_State* state, std::size_t bytes) {
 }
 
 void UiVm::Impl::require_outside_explicit_canvas(lua_State* state) {
-    if (draw.canvas_open() && draw.explicit_canvas())
+    if (draw.explicit_canvas())
         luaL_error(state, "call canvas.finish() before calling ui.* or plot.*");
 }
 
