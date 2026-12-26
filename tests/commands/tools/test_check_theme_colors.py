@@ -1,4 +1,4 @@
-"""Tests for tools/check_theme_colors.py."""
+"""Tests for tools/colors/check_theme_colors.py."""
 
 import sys
 import tempfile
@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "colors"))
 
 import check_theme_colors as chk  # noqa: E402
 

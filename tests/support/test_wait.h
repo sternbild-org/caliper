@@ -1,7 +1,7 @@
 #pragma once
 // Factor for existing waits in tests.
 //
-// The default factor for scaled_wait() is 1. tools/sanitize.sh sets it to 4.
+// The default factor for scaled_wait() is 1. tools/sanitizers/sanitize.sh sets it to 4.
 // This factor applies only to waits that call scaled_wait().
 // CTest entries use TIMEOUT 0 to disable the CTest timeout.
 //

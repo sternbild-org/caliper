@@ -1,4 +1,4 @@
-"""The packaged browser assets (caliper._assets) and tools/build_web.py.
+"""The packaged browser assets (caliper._assets) and tools/package/build_web.py.
 
 Runs without torch or the native extensions."""
 import os
@@ -21,7 +21,7 @@ from caliper._env_gen import (
 REPO = Path(__file__).resolve().parents[3]
 PACKAGE_WEB = REPO / "sdk" / "python" / "caliper" / "_web"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "web_placeholder"
-BUILD_WEB = REPO / "tools" / "build_web.py"
+BUILD_WEB = REPO / "tools" / "package" / "build_web.py"
 PLACEHOLDER_MARK = b"CALIPER PLACEHOLDER ASSET"
 
 
@@ -189,7 +189,7 @@ def test_unsafe_url_paths_are_refused(url):
 
 def test_missing_asset_names_the_build_command(tmp_path, monkeypatch):
     monkeypatch.setenv(CALIPER_WEB_DIR, str(tmp_path))
-    with pytest.raises(_assets.AssetMissing, match="tools/build_web.py") as e:
+    with pytest.raises(_assets.AssetMissing, match="tools/package/build_web.py") as e:
         _assets.read_asset("caliper-widget.js")
     assert isinstance(e.value, FileNotFoundError)
     with pytest.raises(_assets.AssetMissing, match="caliper-view.js"):
@@ -275,7 +275,7 @@ def test_build_web_leaves_the_wasm_views_alone(tmp_path):
     cache = tmp_path / "npm-cache"
     r = run_build_web("--web", web, "--out", out, npm_cache=cache)
     assert r.returncode == 0, r.stderr
-    assert "tools/build_wasm.py" in r.stdout and "tools/fetch_wasm.py" in r.stdout
+    assert "tools/package/build_wasm.py" in r.stdout and "tools/package/fetch_wasm.py" in r.stdout
     for name in _assets.WASM_VIEWS:
         (out / name).write_bytes(b"built elsewhere")
     r = run_build_web("--web", web, "--out", out, "--no-install", npm_cache=cache)
@@ -302,7 +302,7 @@ def test_a_wheel_build_warns_without_the_wasm_views_and_fails_in_ci(tmp_path):
 
     r = run()
     assert r.returncode == 0 and "CMake Warning" in r.stderr, r.stderr
-    assert "tools/build_wasm.py" in r.stderr and "tools/fetch_wasm.py" in r.stderr
+    assert "tools/package/build_wasm.py" in r.stderr and "tools/package/fetch_wasm.py" in r.stderr
     for env in ({"CI": "true"}, {CALIPER_REQUIRE_WEB_VIEWS: "1"}):
         r = run(**env)
         assert r.returncode != 0 and "CMake Error" in r.stderr, (env, r.stderr)
