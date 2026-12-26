@@ -588,7 +588,7 @@ class Link:
     with the seconds until a rate-limited frame is due (None: nothing pending). ``wake`` is set when something new
     may be sendable. Network thread only."""
     caps: frozenset = frozenset()            # 3.1: "controls", "selection" if the peer announced them
-    may_control = False                      # 3.1: a CONTROL from it is accepted
+    may_control = False                      # 3.1: the right to control, which ControlsPort.allow can refuse
     scenes = None                            # 3.2 draft: its scene subscriptions (caliper._net_scene)
 
     def __init__(self, producer: "_Producer", peer: str = ""):
