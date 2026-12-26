@@ -101,8 +101,9 @@ BLUEPRINT_LABEL='^blueprint_runtime$'
 # session. live is the hidden app on a live stream (caliper_app_live_tests and caliper_app_live_controls).
 # The owner of a module with threads adds its label here.
 STRESS_LABELS='^(live|live_session)$'
-# CMake adds linux_sanitizer only in the Mac platform build.
-SKIP_LABELS='^(long|manual|acceptance|slow|soak|linux_sanitizer)$'
+# CMake adds linux_sanitizer only in the Mac platform build. A boundary entry is a Python check of the source
+# files. It starts no instrumented program, and the macos job of the Build workflow runs it.
+SKIP_LABELS='^(long|manual|acceptance|slow|soak|linux_sanitizer|boundary)$'
 SKIP_TESTS='^(builder_agent_py|caliper_cpp_install)$'
 LOG=$B/sanitize-ctest-$STEP.log
 JUNIT=$W/$B/sanitize-junit-$STEP.xml
