@@ -18,7 +18,7 @@ struct FakeRunner : cb::ModelRunner {
     std::vector<cb::RunForkRequest> forks;
     std::vector<std::pair<std::string, double>> stops;
     cb::RunInterpreter interp;   // what interpreter() answers; empty path: none
-    cb::RunInterpreter interpreter() override { return interp; }
+    cb::RunInterpreter interpreter(bool) override { return interp; }
 
     cb::RunEntry* find(const std::string& id) {
         for (auto& e : runs)

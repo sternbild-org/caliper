@@ -4359,6 +4359,30 @@ struct ControlsUi {
 };
 }  // namespace
 
+TEST_CASE("live/controls: the two actions of Caliper Py have names for a person") {
+    ControlsUi ui;
+    ui.source.ctl.actions.resize(3);
+    ui.source.ctl.actions[1].name = "caliper.checkpoint";
+    ui.source.ctl.actions[2].name = "caliper.stop";
+    ++ui.source.ctl.version;
+    std::vector<std::string> labels, sent;
+    caliper_live::ControlsLook look;
+    look.button = [&](const char* label, bool enabled, const char*) {
+        labels.push_back(label);
+        return enabled && labels.back() == "Stop Run";
+    };
+    look.submit = [&](const std::string& op, const std::string& name, const Json&, uint32_t, bool) { sent = {op, name}; };
+    ui.controls.update(&ui.source, ui.source.clock_ns);
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize(ImVec2(1100, 200));
+    ImGui::Begin("controls", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+    caliper_live::draw_run_bar(ui.controls, look, 1080);
+    ImGui::End();
+    ImGui::Render();
+    CHECK(labels == std::vector<std::string>{"Pause", "Step", "save", "Save Checkpoint", "Stop Run"});
+    CHECK(sent == std::vector<std::string>{CALIPER_NET_OP_RUN, "caliper.stop"});
+}
+
 TEST_CASE("live/controls: the driver sees a pause only after the run bar draws it") {
     ControlsUi ui;
     caliper_live::UiDriver driver("state paused");

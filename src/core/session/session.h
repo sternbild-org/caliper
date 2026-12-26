@@ -218,6 +218,14 @@ public:
         (void)id;
         return std::string();
     }
+    // Whether this script with these arguments is the run of the open demo that the app shipped, and the file is
+    // unchanged. The page of the person starts that run as the app window does (RunStartRequest::shipped). The
+    // default knows no demo.
+    virtual bool shipped_run(const std::string& script, const std::vector<std::string>& args) {
+        (void)script;
+        (void)args;
+        return false;
+    }
     // Draws one panel of the open blueprint off screen. The session has found the
     // panel and resolved its data; the host draws `data` and answers
     // {"png_base64", "width", "height"} or panel.render_failed. When `data`
@@ -359,6 +367,12 @@ struct FrameApprovals {
         std::string script;
     };
     std::map<std::string, Review> reviews;
+    // The cards of each browser session of the person, by connection.
+    std::map<std::string, std::shared_ptr<const PageApprovals>> pages;
+    std::shared_ptr<const PageApprovals> page(const std::string& connection) const {
+        const auto it = pages.find(connection);
+        return it == pages.end() ? nullptr : it->second;
+    }
 };
 
 // The status bar, settings and chat read one revision of the permissions.

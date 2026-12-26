@@ -1670,7 +1670,7 @@ source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
+    { file = "src/runtime/blueprint_runtime/approval_strip.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
 ]
 
 [entries."command.failed"]
@@ -2009,7 +2009,7 @@ status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
     { file = "src/core/session/runner_commands.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
+    { file = "src/runtime/blueprint_runtime/approval_strip.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
     { file = "src/core/runner/model_runner.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
 ]
 

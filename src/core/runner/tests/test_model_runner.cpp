@@ -2502,6 +2502,51 @@ TEST_CASE("runner: a shipped start takes the interpreter and the import path fro
     CHECK(runner.running_pids().empty());
 }
 
+TEST_CASE("runner: a shipped start is refused after the script or the interpreter of its card changed") {
+    Workspace w("shipped-review");
+    const std::string marker = w.ws + "/marker.txt";
+    const std::string python = w.ws + "/interpreter";
+    const auto program = [&](const std::string& path, const std::string& text) {
+        std::ofstream(path + ".new") << text;
+        fs::permissions(path + ".new", fs::perms::owner_all);
+        fs::rename(path + ".new", path);
+    };
+    program(python, "#!/bin/sh\necho started > '" + marker + "'\n");
+    cr::ModelRunner::Options options;
+    options.workspace = w.ws;
+    options.python = python;
+    cr::ModelRunner runner(options);
+    struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
+    cb::RunStartRequest request = w.start({});
+    request.shipped = true;
+    request.reviewed_interpreter = runner.interpreter(true);
+    REQUIRE(request.reviewed_interpreter->path == python);
+    cb::RunEntry entry;
+    const auto review = [&](const char* id) {
+        request.id = id;
+        request.reviewed_identity = cb::run_start_identity(python, request.script_path);
+        REQUIRE_FALSE(request.reviewed_identity.empty());
+    };
+    const auto refused = [&] {
+        CHECK(runner.start(request, &entry).code == caliper_codes::kHistoryConflict);
+        CHECK_FALSE(fs::exists(w.ws + "/runs/" + request.id));
+        CHECK_FALSE(fs::exists(marker));
+    };
+
+    review("same");
+    REQUIRE(!runner.start(request, &entry));
+    REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
+    CHECK(fs::exists(marker));
+    fs::remove(marker);
+
+    review("changed-script");
+    std::ofstream(request.script_path) << "print('another program')\n";
+    refused();
+    review("changed-interpreter");
+    program(python, "#!/bin/sh\necho another > '" + marker + "'\n");
+    refused();
+}
+
 TEST_CASE("runner: the interpreter that a card names is the one that the start runs") {
     Workspace w("interpreter-line");
     struct Environment {
@@ -2533,7 +2578,7 @@ TEST_CASE("runner: the interpreter that a card names is the one that the start r
     {
         cr::ModelRunner runner(options);
         struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
-        CHECK(runner.interpreter().path == chosen.path);   // the runner's own answer is the same choice
+        CHECK(runner.interpreter(false).path == chosen.path);   // the runner's own answer is the same choice
         cb::RunStartRequest request = w.start({});
         request.id = "named";
         request.reviewed_interpreter = chosen;

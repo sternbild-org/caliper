@@ -271,6 +271,8 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     project.agent = {"Agent failed", "", StatusTone::error};
     project.tabs_busy = true;
     project.save = SaveQuestion{"7", "Scores", SaveQuestion::State::saving, true, "The disk is full."};
+    project.run = {"mnist.py", {"--steps", "400"}, true};
+    project.stop = {"mnist-2", true};
     b.s->set_page_project(project);
     b.s->publish_frame();
     REQUIRE(held.deferred->ready());
@@ -288,7 +290,8 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     CHECK_FALSE(viewer.deferred->ready());
     const json linked = command_result_value(b.request({{"instrument", "loss"}, {"known_tabs", "0"}}, CommandOrigin::viewer));
     CHECK(linked["instrument"] == "loss");
-    for (const char* field : {"tabs", "tabs_version", "workspace", "allow_all", "device", "link", "agent", "tabs_busy", "save"})
+    for (const char* field : {"tabs", "tabs_version", "workspace", "allow_all", "device", "link", "agent", "tabs_busy", "save", "run",
+                              "stop", "approvals"})
         CHECK_FALSE(linked.contains(field));
 
     // The version is of the content, thus an earlier list has its earlier version again.
@@ -297,6 +300,12 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     project.agent = {};
     project.tabs_busy = false;
     project.save.reset();
+    project.stop.stopping = false;
+    b.s->set_page_project(project);
+    CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).project->stop == PageStop{"mnist-2", false});
+    project.stop = {};
+    CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).project->run == project.run);
+    project.run = {};
     b.s->set_page_project(project);
     CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).tabs_version == page.tabs_version);
 }

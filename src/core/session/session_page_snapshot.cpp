@@ -536,6 +536,12 @@ void Session::set_page_project(PageProject project) {
         m.u64(static_cast<std::uint64_t>(save->state));
         m.u64(save->copy);
     }
+    m.str(project.run.script);
+    m.u64(project.run.args.size());
+    for (const std::string& arg : project.run.args) m.str(arg);
+    m.u64(project.run.again);
+    m.str(project.stop.run);
+    m.u64(project.stop.stopping);
     for (const PageTab& tab : project.tabs) {
         for (const auto* text : {&tab.id, &tab.name, &tab.refusal, &tab.loss}) m.str(*text);
         m.u64(tab.original);
@@ -974,6 +980,24 @@ std::shared_ptr<const FrameApprovals> Session::Impl::read_approvals() {
             review.script = run->state().script;
         }
     }
+    std::map<std::string, PageApprovals> pages;
+    for (const auto& p : next->list->pending) {
+        const std::string& connection = p.invocation.connection;
+        if (browser_owns_run_approval(p, connection))
+            pages[connection].waiting.push_back({p.approval, p.invocation.name,
+                                                 approval_card_text(p, nullptr, next->reviews.at(p.approval).script)});
+    }
+    for (const auto& [id, decision] : next->list->decisions)
+        if (!decision.connection.empty()) pages[decision.connection].decided.emplace(id, decision.result);
+    for (auto& [connection, approvals] : pages) {
+        // An approval has one card and one answer, thus their IDs tell each change.
+        Mix m;
+        for (const auto& card : approvals.waiting) m.str(card.id);
+        m.u64(approvals.waiting.size());
+        for (const auto& [id, answer] : approvals.decided) m.str(id);
+        approvals.version = m.hex();
+        next->pages.emplace(connection, std::make_shared<const PageApprovals>(std::move(approvals)));
+    }
     return next;
 }
 
@@ -1163,7 +1187,8 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->ink = ink;
     if (ink) next->ink_version = page_ink_version;
     next->stroke_inputs = stroke_inputs;
-    if (pages_changed || published->project != next->project || published->ink != ink || published->completed != completed)
+    if (pages_changed || published->project != next->project || published->approvals != next->approvals ||
+        published->ink != ink || published->completed != completed)
         if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
@@ -1172,27 +1197,40 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
 namespace {
 
 struct PageRequest {
-    std::string workspace, wanted, known_blueprint, known_frame;
+    std::string workspace, wanted, connection, known_blueprint, known_frame;
     PageAudience audience;
     std::optional<std::uint64_t> known_completed;
     std::optional<std::string> known_tabs, known_ink;
+    // The version of the project and of the cards of this browser session, empty before the app listed the project.
+    std::string project_version(const std::string& tabs, const FrameApprovals& approvals) const {
+        const auto cards = approvals.page(connection);
+        if (!cards || tabs.empty()) return tabs;
+        Mix m;
+        m.str(tabs);
+        m.str(cards->version);
+        return m.hex();
+    }
     // The parts of an answer that do not belong to its frame. This is the check of the rights to the project: its
-    // instruments, its name and the permissions of its agents are for the person alone, and no part of a viewer link.
-    // The ink is for the person too, because a viewer sees the drawing that the shown result belongs to.
-    PageSnapshot head(std::uint64_t completed, std::shared_ptr<const PageProject> project, const std::string& version,
-                      std::shared_ptr<const PageInk> ink, const std::string& ink_version) const {
+    // instruments, its name and the permissions of its agents are for the person alone, and no part of a viewer link. A
+    // card is for the browser session that asked for its run. The ink is for the person too, because a viewer sees the
+    // drawing that the shown result belongs to.
+    PageSnapshot head(std::uint64_t completed, std::shared_ptr<const PageProject> project, const std::string& tabs,
+                      const FrameApprovals& approvals, std::shared_ptr<const PageInk> ink, const std::string& ink_version) const {
         PageSnapshot out;
         out.completed = completed;
         if (audience == PageAudience::viewer) return out;
-        out.tabs_version = version;
-        if (known_tabs != version) out.project = std::move(project);
+        out.tabs_version = project_version(tabs, approvals);
+        if (known_tabs != out.tabs_version) {
+            out.project = std::move(project);
+            out.approvals = approvals.page(connection);
+        }
         if (!shows(ink.get())) return out;
         out.ink_version = ink_version;
         if (known_ink != ink_version) out.ink = std::move(ink);
         return out;
     }
     PageSnapshot head(const FrameSnapshot& frame) const {
-        return head(frame.completed, frame.project, frame.tabs_version, frame.ink, frame.ink_version);
+        return head(frame.completed, frame.project, frame.tabs_version, *frame.approvals, frame.ink, frame.ink_version);
     }
     bool shows(const PageInk* ink) const { return ink && (wanted.empty() || wanted == ink->instrument); }
     // `shown`: a window shows the instrument, thus the answer has its values, its steps and the run.
@@ -1227,8 +1265,8 @@ CommandOutput PageRequest::answer(const PageRead& read, bool shown, PageSnapshot
 // only after the encoder checks the pinned programs and reads the tensor bytes.
 // A client that states its known_completed also gets an answer after each later command, with no
 // frame part when the page is equal. Thus a command that changes nothing also ends the wait of its window.
-// In the same way, a window of the person that states its known_tabs or its known_ink gets each later list of the tabs
-// and each later ink.
+// In the same way, a window of the person that states its known_tabs or its known_ink gets each later project, each later
+// card and each later ink.
 class PageFollow final : public DeferredResult {
 public:
     PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first,
@@ -1308,7 +1346,8 @@ private:
         return request_.known_completed && frame.completed > *request_.known_completed;
     }
     bool later_tabs(const FrameSnapshot& frame) const {
-        return request_.audience == PageAudience::person && request_.known_tabs && frame.tabs_version != *request_.known_tabs;
+        return request_.audience == PageAudience::person && request_.known_tabs &&
+               request_.project_version(frame.tabs_version, *frame.approvals) != *request_.known_tabs;
     }
     bool later_ink(const FrameSnapshot& frame) const {
         return request_.audience == PageAudience::person && request_.known_ink &&
@@ -1332,14 +1371,15 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const std::string wanted = str_arg(args, "instrument");
     const bool person = ctx.invocation.origin == CommandOrigin::ui;
     const auto audience = person ? PageAudience::person : PageAudience::viewer;
-    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience, {}, {}, {}};
+    PageRequest request{workspace, wanted, ctx.invocation.connection, str_arg(args, "known_blueprint"),
+                        str_arg(args, "known_frame"), audience, {}, {}, {}};
     if (const auto known = args.find("known_completed"); known != args.end()) request.known_completed = known->get<std::uint64_t>();
     if (const auto known = args.find("known_tabs"); known != args.end()) request.known_tabs = known->get<std::string>();
     if (const auto known = args.find("known_ink"); known != args.end()) request.known_ink = known->get<std::string>();
     const auto closed = std::make_shared<std::atomic<bool>>(false);
     const auto head = [&] {
         const auto shown = shown_page({});
-        return request.head(queue->completed(), page_project, page_tabs_version,
+        return request.head(queue->completed(), page_project, page_tabs_version, *read_approvals(),
                             shown.blueprint ? ink_of(shown.instrument.value_or("")) : nullptr, page_ink_version);
     };
 

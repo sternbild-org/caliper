@@ -22,6 +22,7 @@ endif()
 
 add_library(caliper_builder_session STATIC
     ${CALIPER_PAGE_STATE}
+    approval_card.cpp
     instrument_files.cpp
     session_instrument_files.cpp
     context_bundle.cpp

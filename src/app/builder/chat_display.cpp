@@ -5,8 +5,8 @@
 #include "app/builder/chat_display.h"
 #include "app/builder/side_chat_internal.h"
 #include "app/builder/chat_markdown.h"
-#include "app/builder/diff_card.h"
-#include "app/builder/layout_rect.h"
+#include "runtime/blueprint_runtime/diff_card.h"
+#include "runtime/blueprint_runtime/layout_rect.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/ui/control_press.h"
