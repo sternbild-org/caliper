@@ -1519,7 +1519,7 @@ export interface EventsWaitArgs {
   job?: number;
   snapshot?: boolean;
   follow?: boolean;
-  kinds?: ("pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session")[];
+  kinds?: ("pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session" | "window")[];
   panels?: string[];
   timeout_s?: number;
   limit?: number;
@@ -1535,7 +1535,7 @@ export interface EventsWaitResultEventsItemEntitiesItem {
 export interface CommandEvent {
   seq: number;
   time: string;
-  kind: "pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session";
+  kind: "pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session" | "window";
   panel: string | null;
   view: string | null;
   origin: "ui" | "builder" | "agent" | "mcp" | "api" | "viewer" | "script";
@@ -1596,6 +1596,7 @@ export interface CommandEvent {
   page?: "landing" | "instrument" | "live" | "blueprint";
   workspace?: string;
   attachment?: string;
+  link?: string;
   entity?: string;
   primitive?: string;
   entities?: EventsWaitResultEventsItemEntitiesItem[];

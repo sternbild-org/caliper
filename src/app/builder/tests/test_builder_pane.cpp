@@ -261,7 +261,7 @@ void build_dashboard(Rig& r) {
 
 }  // namespace
 
-TEST_CASE("builder pane: dropped files are imported from the builder origin and selected") {
+TEST_CASE("builder pane: one window drop imports and selects its sources") {
     Rig r = rig("pane-drop");
     const BuilderPane& p = *r.pane;
     CHECK(p.fresh() == std::vector<std::string>{"table:run42_metrics", "tensor:attn_weights"});
@@ -277,14 +277,31 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
     const PaneSource* x = p.find_source("tensor:attn_weights");
     REQUIRE(x);
     CHECK(x->shape_text == "f32 2\xc3\x97" "3\xc3\x97" "8\xc3\x97" "8");
-    // The import is one step from the ui origin in the journal.
-    bool found = false;
-    for (const auto& e : r.journal())
-        if (e["name"] == "data.import") {
-            found = true;
-            CHECK(e["origin"] == "ui");
-        }
-    CHECK(found);
+    const auto journal = r.journal();
+    REQUIRE(std::count_if(journal.begin(), journal.end(), [](const json& e) { return e["name"] == "data.import"; }) == 1);
+    const auto& entry = journal.back();
+    CHECK(entry["name"] == "data.import");
+    CHECK(entry["origin"] == "ui");
+    CHECK(entry["ok"] == true);
+    CHECK(entry["args"]["paths"] == p.sent().front().args["paths"]);
+
+    // The drain waited for the worker reply. Another connection sees the end without the file data.
+    cb::CommandInvocation watch;
+    watch.name = "events.wait";
+    watch.origin = cb::CommandOrigin::api;
+    watch.connection = "observer";
+    watch.args = {{"kinds", {"job"}}, {"snapshot", true}};
+    const auto read = r.s->invoke(std::move(watch));
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    const auto& events = read.result().at("events");
+    const auto job = std::find_if(events.begin(), events.end(), [](const json& e) {
+        return e.value("command", "") == "data.import";
+    });
+    REQUIRE(job != events.end());
+    CHECK(job->at("state") == "done");
+    CHECK(job->at("origin") == "ui");
+    CHECK_FALSE(job->contains("result"));
+
     // The filter.
     r.pane->set_filter("attn");
     REQUIRE(p.visible_sources().size() == 1);

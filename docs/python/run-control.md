@@ -88,8 +88,9 @@ Control permissions depend on the transport.
 | Route | Default Control Policy | How to Change |
 |---|---|---|
 | Local shared-memory session | No control channel (view-only) | Use `caliper.serve()` or `caliper.connect()` |
-| Direct `caliper.serve()` | Allowed for any local client with session token | Pass `caliper.serve(control=False)` for read-only |
+| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client |
+| Notebook panel of `caliper.controls()` | Allowed. The kernel gives the control token to the panel, and the notebook file never holds it | Use `caliper.serve(control=False)` before the panel |
 | `caliper serve` hub | Denied (`forbidden`) for all viewers | Start hub with `caliper serve --allow-control` |
 | Caliper App `--api` hub | Denied (`forbidden`) for all viewers | Start the app with `--api --allow-control` |
 
-Every stream connection requires a loopback host and a valid session token. When control is disabled, viewers still inspect the run state, parameter values, actions, and interventions in read-only mode, and any mutation request receives `forbidden`. Linked selection (`caliper.items`) is observational rather than mutating, so viewers can select items regardless of `--allow-control`. Wire details appear in [Run Control Messages](../reference/run-control-messages.md), and Caliper Py call details appear in [Run Control Calls](run-control-calls.md).
+Every stream connection requires a loopback host and a valid access token. When control is disabled, viewers still inspect the run state, parameter values, actions, and interventions in read-only mode, and any mutation request receives `forbidden`. Linked selection (`caliper.items`) is observational rather than mutating, so viewers can select items regardless of `--allow-control`. Wire details appear in [Run Control Messages](../reference/run-control-messages.md), and Caliper Py call details appear in [Run Control Calls](run-control-calls.md).

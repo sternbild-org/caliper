@@ -16,6 +16,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "core/runner/probe_history_series.h"
+#include "core/commands/sha256.h"
 #include "core/platform/child_process.h"
 #include "core/runner/model_runner.h"
 #include "core/runner/run_connection.h"
@@ -47,6 +48,7 @@
 #include <thread>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include "protocol/net/tests/socket_reset.h"
 #include <signal.h>
@@ -326,6 +328,17 @@ auto state_is(const std::string& id, const std::string& state) {
         const cb::RunEntry* e = find(runs, id);
         return e && e->state == state;
     };
+}
+
+// Waits for a run without a limit of time. False when the run ended in another state, because no change follows its end.
+bool reaches(cr::ModelRunner& runner, const std::string& id, const std::string& state) {
+    bool reached = false;
+    runner.wait_for([&](const std::vector<cb::RunEntry>& runs) {
+        const cb::RunEntry* e = find(runs, id);
+        reached = e && e->state == state;
+        return reached || !e || e->state == "exited" || e->state == "failed";
+    });
+    return reached;
 }
 
 // The values of a run source, or none.
@@ -665,6 +678,237 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     runner.set_event_sink(nullptr);
 }
 
+// The link file of a run: in the app data, with a name from the app process, the workspace and the run.
+fs::path link_file_of(const std::string& workspace, const std::string& id) {
+    return fs::path(caliper::app_data_path("run-links")) /
+           (std::to_string(cr::current_process_id()) + "-" + cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
+}
+
+std::string token_of(const std::string& link) {
+    const std::string key = CALIPER_NET_TOKEN_PARAM "=";
+    const std::size_t at = link.find(key);
+    return at == std::string::npos ? std::string() : link.substr(at + key.size());
+}
+
+namespace {
+
+// The lines of a script that write the link of its `server`, as caliper.watch() does.
+const std::string kWritesLink = std::string("link = os.environ['") + caliper_env::kRunLinkFile + "']\n"
+    "with open(link + '.tmp', 'w', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:\n"
+    "    f.write(server._control_url)\n"
+    "os.replace(link + '.tmp', link)\n";
+
+}  // namespace
+
+// Agents read the output of a run with run.logs, and other tools read the workspace. Thus the link that controls
+// the run is only in a private file of the app data, and only while the run lives.
+TEST_CASE("runner: the control link of a run is in no log and in no file of the workspace, and it ends with the run") {
+    Workspace w("runner_private_link");
+    if (w.python.empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper Py");
+        return;
+    }
+    // The script prints the public link of its server, and it ends when it reads a line from the pipe quit in its folder.
+    std::ofstream(w.ws + "/scripts/prints_link.py")
+        << "import os\nimport caliper\nserver = caliper.serve()\nprint('watch', server.url, flush=True)\n"
+           "quit = os.path.join(os.environ['" << caliper_env::kRunDir << "'], 'quit')\nos.mkfifo(quit)\n"
+           << kWritesLink << "open(quit).readline()\n";
+    cr::ModelRunner::Options o;
+    o.workspace = w.ws;
+    o.python = w.python;
+    cr::ModelRunner runner(o);
+    auto opened = cb::Session::open(caliper_test::format_checks, w.ws);
+    REQUIRE(opened.session);
+    struct Guard {   // the session lets go of the runner before it ends
+        cr::ModelRunner& runner;
+        cb::Session& session;
+        ~Guard() {
+            session.set_model_runner(nullptr);
+            runner.shutdown();
+        }
+    } guard{runner, *opened.session};
+    opened.session->set_model_runner(&runner);
+
+    // A file from an earlier run of this name: the runner must not connect to its link.
+    const fs::path link_file = link_file_of(w.ws, "private-link");
+    fs::create_directories(link_file.parent_path());
+    std::ofstream(link_file) << "http://127.0.0.1:1/?token=abcdefghijklmnopqrstuvwxyz";
+    cb::RunStartRequest request;
+    request.script_path = w.ws + "/scripts/prints_link.py";
+    request.script = "scripts/prints_link.py";
+    request.id = "private-link";
+    cb::RunEntry entry;
+    REQUIRE(!runner.start(request, &entry));
+    REQUIRE(reaches(runner, entry.id, "running"));
+    const std::string link = read_file(link_file.string());
+    const std::string control = token_of(link);
+    REQUIRE_FALSE(control.empty());
+    CHECK((fs::status(link_file).permissions() & fs::perms::mask) == (fs::perms::owner_read | fs::perms::owner_write));
+    CHECK((fs::status(link_file.parent_path()).permissions() & fs::perms::mask) == fs::perms::owner_all);
+    const auto logged = [&] {
+        cb::CommandInvocation logs;
+        logs.name = "run.logs";
+        logs.args = {{"run", entry.id}, {"lines", 200}};
+        logs.origin = cb::CommandOrigin::mcp;
+        const auto reply = opened.session->invoke(logs);
+        REQUIRE_MESSAGE(reply.ok, reply.error.message);
+        return reply.result().at("lines").get<std::vector<std::string>>();
+    };
+    std::string watch;
+    for (const std::string& line : logged())
+        if (line.rfind("watch ", 0) == 0) watch = line.substr(6);
+    REQUIRE_FALSE(token_of(watch).empty());
+    CHECK(token_of(watch) != control);
+
+    // Both links name the run. With the link that watches, a command that controls the run makes the app attach
+    // the other one.
+    CHECK(runner.run_for_stream(link) == entry.id);
+    CHECK(runner.run_for_stream(watch) == entry.id);
+    CHECK(runner.run_for_stream("http://127.0.0.1:1/?token=" + control).empty());
+    (void)runner.frame(true, watch);
+    CHECK(runner.list().at(0).attached);
+    cb::Error error;
+    CHECK(runner.control_of(cb::kUserRunId, &error) == nullptr);
+    CHECK(error.code == cb::kRunNotFound);
+    CHECK(runner.control_of(entry.id, &error) != nullptr);
+    CHECK(runner.frame(true, watch) == link);
+
+    std::ofstream(w.ws + "/runs/private-link/quit") << "now\n";
+    REQUIRE(reaches(runner, entry.id, "exited"));
+    CHECK_FALSE(fs::exists(link_file));
+    CHECK(runner.run_for_stream(watch).empty());   // another process can take the port now
+    for (const std::string& line : logged()) CHECK(line.find(control) == std::string::npos);
+    for (const auto& file : fs::recursive_directory_iterator(w.ws))
+        if (file.is_regular_file()) CHECK_MESSAGE(read_file(file.path().string()).find(control) == std::string::npos, file.path().string());
+}
+
+// The name of a link file and of an agent's API file holds the process ID of the app, which owns the file.
+TEST_CASE("runner: the start of a runner removes the files of an ended app and keeps the files of an app that runs") {
+    cr::ChildSpec spec;
+    spec.program = "/bin/sh";
+    spec.args = {"-c", "read line"};
+    int input[2];
+    REQUIRE(::pipe(input) == 0);
+    REQUIRE(::fcntl(input[1], F_SETFD, FD_CLOEXEC) == 0);
+    spec.input_fd = input[0];
+    std::string error;
+    auto running = cr::start_child(spec, &error);   // it waits for its input
+    REQUIRE_MESSAGE(running, error);
+    spec.args = {"-c", "exit 0"};
+    spec.input_fd = -1;
+    auto ended = cr::start_child(spec, &error);
+    REQUIRE_MESSAGE(ended, error);
+    std::int64_t code = 0;
+    REQUIRE(ended->wait(&code));
+    CHECK(cr::process_runs(cr::current_process_id()));
+    CHECK(cr::process_runs(running->pid()));
+    CHECK_FALSE(cr::process_runs(ended->pid()));
+    CHECK_FALSE(cr::process_runs(0));
+
+    const fs::path root = caliper::app_data_dir();
+    fs::create_directories(root / "run-links");
+    const auto files_of = [&](std::int64_t pid) {
+        const std::string id = std::to_string(pid);
+        return std::vector<fs::path>{root / "run-links" / (id + "-0123456789abcdef-train-1.txt"),
+                                     root / ("api-agent-" + id + "-1.json")};
+    };
+    std::vector<fs::path> kept = files_of(running->pid());
+    for (const fs::path& file : files_of(cr::current_process_id())) kept.push_back(file);
+    kept.push_back(root / "run-links" / (std::to_string(ended->pid()) + ".txt"));   // not a name of the runner
+    kept.push_back(root / "run-links" / "notes.txt");
+    for (const auto& files : {kept, files_of(ended->pid())})
+        for (const fs::path& file : files) std::ofstream(file) << "text";
+    {
+        cr::ModelRunner::Options o;
+        o.workspace = fresh_dir("runner_ended_app");
+        cr::ModelRunner runner(o);
+    }
+    for (const fs::path& file : files_of(ended->pid())) CHECK_MESSAGE(!fs::exists(file), file.string());
+    for (const fs::path& file : kept) {
+        CHECK_MESSAGE(fs::exists(file), file.string());
+        fs::remove(file);
+    }
+    ::close(input[1]);
+    ::close(input[0]);
+    CHECK(running->wait(&code));
+}
+
+// Another process can listen on the port of a run after the server of the run closes. Its stream is not the stream of
+// the run, and the link that controls the run goes to no other server.
+TEST_CASE("runner: a stream of another process on the port of a run is not the stream of that run") {
+    Workspace w("runner_same_port");
+    if (w.python.empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper Py");
+        return;
+    }
+    // The script reads the pipe orders in its folder. It closes its server at the first line and crashes at the second.
+    std::ofstream(w.ws + "/scripts/closes.py")
+        << "import os, signal\nimport caliper\nserver = caliper.serve()\n"
+           "path = os.path.join(os.environ['" << caliper_env::kRunDir << "'], 'orders')\nos.mkfifo(path)\n"
+           << kWritesLink <<
+           "with open(path) as orders:\n"
+           "    orders.readline()\n    server.close()\n    orders.readline()\n"
+           "os.kill(os.getpid(), signal.SIGKILL)\n";
+    struct App final : cb::RunControl {
+        cb::RunState state() override { return {}; }
+        cb::Error set_param(const std::string&, const json&) override { return {}; }
+        cb::Error run_action(const std::string&) override { return {}; }
+        cb::Error pause(cb::RunPauseOp, std::int64_t) override { return {}; }
+    } app;
+    cr::ModelRunner::Options o;
+    o.workspace = w.ws;
+    o.python = w.python;
+    cr::ModelRunner runner(o);
+    runner.set_app_control(&app);
+    cb::RunStartRequest request;
+    request.script_path = w.ws + "/scripts/closes.py";
+    request.script = "scripts/closes.py";
+    cb::RunEntry entry;
+    REQUIRE(!runner.start(request, &entry));
+    REQUIRE(reaches(runner, entry.id, "running"));
+    std::ofstream orders(w.ws + "/runs/" + entry.id + "/orders");
+    const fs::path link_file = link_file_of(w.ws, entry.id);
+    const std::string link = read_file(link_file.string());
+    CHECK(runner.frame(false, "") == link);   // the app attaches a new run
+    const auto process_runs = runner.process_check(entry.id);
+    CHECK(process_runs());
+
+    // The server of the run holds its port on 127.0.0.1. The same port number on another address is another server.
+    const std::string token = "another-process-owns-this";
+    const std::string port = std::to_string(cr::stream_port_of(link));
+    const std::string other = "http://127.0.0.1:" + port + "/?token=" + token;
+    CHECK(runner.run_for_stream(other) == entry.id);
+    CHECK(runner.run_for_stream("http://localhost:" + port + "/?token=" + token) == entry.id);
+    CHECK(runner.run_for_stream("http://10.0.0.2:" + port + "/?token=" + token).empty());
+    CHECK(runner.run_for_stream("http://127.0.0.2:" + port + "/?token=" + token).empty());
+
+    const auto is_another_stream = [&] {
+        CHECK(runner.run_for_stream(other).empty());
+        CHECK(runner.frame(true, other).empty());
+        CHECK_FALSE(runner.list().at(0).attached);
+        cb::Error error;
+        CHECK(runner.control_of(cb::kUserRunId, &error) == &app);
+        CHECK(runner.control_of(entry.id, &error) == nullptr);
+        CHECK(error.code == cb::kRunNotReady);
+        CHECK(runner.frame(true, other).empty());   // the app gets no link to attach
+    };
+    // The process still runs after its server closed, and another server takes the port.
+    orders << "close" << std::endl;
+    REQUIRE(runner.wait_for([&](const auto&) { return runner.run_for_stream(other).empty(); }));
+    CHECK(process_runs());
+    caliper_net::Server server;
+    std::string why;
+    REQUIRE_MESSAGE(server.listen(static_cast<std::uint16_t>(std::stoi(port)), &why), why);
+    is_another_stream();
+
+    // A crash ends the run, its link file and the permission of the app to connect with its link.
+    orders << "crash" << std::endl;
+    REQUIRE(reaches(runner, entry.id, "failed"));
+    CHECK_FALSE(process_runs());
+    CHECK_FALSE(fs::exists(link_file));
+    is_another_stream();
+}
+
 TEST_CASE("runner: run.list adds the person's own attached script as user") {
     const std::string ws = fresh_dir("runner_user");
     cr::ModelRunner::Options o;
@@ -845,7 +1089,7 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
         << "import os, sys\nimport caliper\nserver = caliper.serve()\n"
            "run_dir = os.environ['" << caliper_env::kRunDir << "']\n"
            "quit_file = os.path.join(run_dir, 'quit')\nos.mkfifo(quit_file)\n"
-           "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server.url)\n"
+           "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server._control_url)\n"
            "os.replace(os.path.join(run_dir, 'link.tmp'), os.environ['" << caliper_env::kRunLinkFile << "'])\n"
            "with open(quit_file) as f:\n    f.readline()\n"
            "sys.exit(3)\n";
@@ -1001,7 +1245,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // starts the fork only if it reads what is left after its write failed
     // (src/protocol/net/ws.cpp).
     {
-        const std::string link = read_file(t.w.ws + "/runs/base/link.txt");
+        const std::string link = read_file(link_file_of(t.w.ws, "base").string());
         const std::size_t colon = link.find("127.0.0.1:");
         REQUIRE(colon != std::string::npos);
         const int port = std::atoi(link.c_str() + colon + 10);
@@ -1345,7 +1589,7 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
               "done = threading.Event()\n"
               "caliper.action('caliper.stop', done.set)\n"
               "server = caliper.serve(control=True)\n"
-              "Path(os.environ['" << caliper_env::kRunLinkFile << "']).write_text(server.url)\n"
+              "Path(os.environ['" << caliper_env::kRunLinkFile << "']).write_text(server._control_url)\n"
               "while not done.is_set():\n"
               "    with CONTROLS.cond:\n"
               "        CONTROLS.cond.wait_for(lambda: CONTROLS.queue)\n"
@@ -1481,7 +1725,7 @@ from caliper._controls import CONTROLS
 from caliper.interp._service import register_service
 service = register_service()
 server = caliper.serve(control=True)
-Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server.url)
+Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server._control_url)
 while True:
     with CONTROLS.cond:
         CONTROLS.cond.wait_for(lambda: service.pending)
@@ -1551,7 +1795,7 @@ def reordered(route, conn, meta, **kwargs):
 
 CONTROLS._on_control = reordered
 server = caliper.serve(control=True)
-Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server.url)
+Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server._control_url)
 threading.Event().wait()
 )PY";
     script.close();
@@ -2001,7 +2245,7 @@ def main() -> None:
     caliper.action("caliper.stop", stop)
     server = caliper.serve()
     with open(link_file + ".tmp", "w", encoding="utf-8") as f:
-        f.write(server.url)
+        f.write(server._control_url)
     os.replace(link_file + ".tmp", link_file)
 
     while True:
@@ -2293,14 +2537,23 @@ TEST_CASE("runner: the interpreter that a card names is the one that the start r
         cb::RunStartRequest request = w.start({});
         request.id = "named";
         request.reviewed_interpreter = chosen;
-        request.reviewed_interpreter_identity = cb::run_interpreter_identity(chosen.path);
-        REQUIRE_FALSE(request.reviewed_interpreter_identity.empty());
+        request.reviewed_identity = cb::run_start_identity(chosen.path, request.script_path);
+        REQUIRE_FALSE(request.reviewed_identity.empty());
         cb::RunEntry entry;
         REQUIRE(!runner.start(request, &entry));
         REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
         CHECK(read_file(marker) == venv_python + "\n");
 
-        // Replace the interpreter file at the same path. The existing review cannot start it.
+        // Another program at the path of the script. The existing review cannot start it.
+        std::ofstream(request.script_path) << "print('another program')\n";
+        fs::remove(marker);
+        request.id = "changed-script";
+        CHECK(runner.start(request, &entry).code == caliper_codes::kHistoryConflict);
+        CHECK_FALSE(fs::exists(w.ws + "/runs/changed-script"));
+        CHECK_FALSE(fs::exists(marker));
+
+        // Replace the interpreter file at the same path. The review of the new script cannot start it.
+        request.reviewed_identity = cb::run_start_identity(chosen.path, request.script_path);
         const std::string updated = w.ws + "/updated-interpreter";
         std::ofstream(updated) << "#!/bin/sh\nexit 0\n";
         fs::permissions(updated, fs::perms::owner_all);

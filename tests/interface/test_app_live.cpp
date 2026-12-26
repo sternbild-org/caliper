@@ -7,6 +7,7 @@
 #include "core/workspace/workspace_files.h"
 #include "protocol/env_gen.h"
 #include "protocol/net/sha1.h"
+#include "../support/api_start.h"
 #include "../support/app_renderer.h"
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
@@ -160,13 +161,13 @@ Env test_env() {
 // A producer: its hub's stream link (with its token) once it listens.
 // `stream_dir`, when not empty, is where it writes its stream file.
 std::string start_producer(Proc& p, const Env& env, const std::string& stream_dir = {},
-                           std::vector<std::string> args = {}) {
+                           std::vector<std::string> args = {}, const std::optional<std::string>& input = {}) {
     // Use the producer's default tensor dimensions, also checked in the live catalog.
     if (!stream_dir.empty()) {
         args.push_back("--stream-file");
         args.push_back(stream_dir);
     }
-    REQUIRE(p.start(env.producer, args, {}));
+    REQUIRE(p.start(env.producer, args, {}, input));
     REQUIRE_MESSAGE(p.read_until("[producer] hub "), p.text);
     REQUIRE(p.read_until("\n"));
     const size_t at = p.text.find("[producer] hub ") + std::string("[producer] hub ").size();
@@ -205,18 +206,6 @@ bool eventually(Proc& app, F pred);
 // input script stopped first.
 bool app_says(Proc& app, const std::string& needle) {
     return eventually(app, [&] { return app.text.find(needle) != std::string::npos; });
-}
-
-// The token of the app's start line ("with the session token <t>").
-std::string start_token(const Proc& app) {
-    const std::string mark = "with the session token ";
-    const size_t at = app.text.find(mark);
-    if (at == std::string::npos) return {};
-    size_t e = at + mark.size();
-    while (e < app.text.size() &&
-           (std::isalnum((unsigned char)app.text[e]) || app.text[e] == '_' || app.text[e] == '-'))
-        ++e;
-    return app.text.substr(at + mark.size(), e - at - mark.size());
 }
 
 std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::string& script = {}) {
@@ -340,9 +329,9 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
         t.str("detached");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
-                       t.str("ws")},
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -352,7 +341,7 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
     REQUIRE(api.is_object());
     const uint16_t port = api["port"].get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     REQUIRE(token.size() >= 22);
 
     // Home from the live page: the stream stays attached, and its sources stay
@@ -414,9 +403,9 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
         ";worker idle;page landing;touch " + t.str("idle");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0",
-                       "--workspace", t.str("ws")},
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), link + "\n"));
     REQUIRE(has_metal(app));
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     constexpr char attached_prefix[] = "[live] attached: ";
@@ -435,7 +424,7 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     const bool live_ready = wait_for_step([&] { return app.text.find("[ui] page live\n") != std::string::npos; });
     REQUIRE_MESSAGE(live_ready, app.text);
     const uint16_t port = json::parse(std::ifstream(t.str("data/api.json")), nullptr, false)["port"].get<uint16_t>();
-    const auto token = start_token(app);
+    const auto token = caliper_test::api_token(t.path);
     // The attach log can still show the endpoint and pid zero. The catalog identifies the producer.
     const std::string first_session = "attention-" + std::to_string(first.pid);
     const bool first_session_ready = wait_for_step([&] {
@@ -499,9 +488,9 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
                                t.str("home");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
-                       t.str("ws")},
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -511,7 +500,7 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
     REQUIRE(api.is_object());
     const uint16_t port = api["port"].get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     REQUIRE(token.size() >= 22);
     REQUIRE(app_says(app, "[live] attached: attention_train.py (pid " + std::to_string(first.pid) + ")"));
 
@@ -566,16 +555,17 @@ TEST_CASE("app live: a second session of the same hub is a run of its own, and i
     constexpr std::int64_t second_start = 1'000'000;
     Proc first, second;
     const std::string hub = start_producer(first, env, {}, {"--first-step", "1"});
-    const std::string link = start_producer(second, env, {}, {"--hub", hub, "--first-step", std::to_string(second_start)});
+    const std::string link =
+        start_producer(second, env, {}, {"--hub", "-", "--first-step", std::to_string(second_start)}, hub + "\n");
     const auto session = [](const Proc& p) { return "attention-" + std::to_string(p.pid); };
     // The person enters the link of the second session on the page of the sessions.
     const std::string script = "patience event;wait-file " + t.str("ready") +
                                ";press page:home;page landing;key f4;press session:link;type " + link + ";key enter";
     Proc app;
     REQUIRE(app.start(env.exe,
-                      {"--hidden", "--instruments", env.instruments, "--url", hub + "&session=" + session(first), "--api",
-                       "--api-port", "0", "--workspace", t.str("ws")},
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), hub + "&session=" + session(first) + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -583,7 +573,7 @@ TEST_CASE("app live: a second session of the same hub is a run of its own, and i
     }
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const uint16_t port = json::parse(std::ifstream(t.str("data/api.json")), nullptr, false)["port"].get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     ok(port, token, "blueprint.new", {{"title", "Two Streams"}});
     ok(port, token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}, {"history", 65536}});
     ok(port, token, "panel.create", {{"id", "heads"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
@@ -633,9 +623,9 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
                                ";key f4;worker idle;press session:attach";
     Proc app;
     REQUIRE(app.start(env.exe,
-                      {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
-                       t.str("ws")},
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -643,7 +633,7 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     }
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const uint16_t port = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["port"].get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     const auto original = "attention-" + std::to_string(producer.pid);
     const auto first_attached = [&] {
         const auto live = live_entries(port, token);
@@ -689,9 +679,9 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
         ";page blueprint;pane source table:runs_c;touch " + t.str("third");
     Proc app;
     REQUIRE(app.start(env.exe,
-                      {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
-                       t.str("ws")},
-                      app_env(env, t, script)));
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                      "--workspace", t.str("ws")}),
+                      app_env(env, t, script), link + "\n"));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -701,7 +691,7 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
     REQUIRE(api.is_object());
     const uint16_t port = api["port"].get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     REQUIRE(token.size() >= 22);
 
     script_touches(app, t.str("first"));
@@ -754,7 +744,7 @@ struct SaveApp {
     uint16_t port = 0;
     std::string token;
     bool start(const Env& env, const TempDir& t, const std::string& script = {}) {
-        REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
+        REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")}),
                           app_env(env, t, script)));
         if (!has_metal(app)) {
             app.stop();
@@ -765,7 +755,7 @@ struct SaveApp {
         const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
         REQUIRE(api.is_object());
         port = api["port"].get<uint16_t>();
-        token = start_token(app);
+        token = caliper_test::api_token(t.path);
         REQUIRE(token.size() >= 22);
         return true;
     }
@@ -1206,7 +1196,7 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
         std::vector<std::string> e = app_env(env, t);
         e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
         REQUIRE(a.app.start(env.exe,
-                            {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
+                            caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")}),
                             e));
         if (!has_metal(a.app)) {
             a.app.stop();
@@ -1215,7 +1205,7 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
         }
         REQUIRE_MESSAGE(a.app.read_until("[api] Instruments in a browser"), a.app.text);
         a.port = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["port"].get<uint16_t>();
-        a.token = start_token(a.app);
+        a.token = caliper_test::api_token(t.path);
         REQUIRE(a.token.size() >= 22);
     }
     const std::string shared = json::parse(std::ifstream(t.str("data") + "/api.json")).at("token");
@@ -1359,13 +1349,13 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
     std::vector<std::string> e = app_env(env, t);
     e.push_back(std::string(caliper_env::kCommandScript) + "=" + script);
     e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
-    REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
+    REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")}),
                       e));
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
     REQUIRE(api.is_object());
     const uint16_t port = api["port"].get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     REQUIRE_MESSAGE(app_says(app, "instrument.open (agent) waiting"), app.text);
     CHECK(ok(port, token, "blueprint.get")["id"].is_null());
     CHECK(ok(port, token, "blueprint.get")["json"]["instrument"]["title"] == "Draft");
@@ -1388,15 +1378,15 @@ TEST_CASE("app live: a capture for a script has the views of the live page and n
     std::vector<std::string> e = app_env(env, t);
     e.push_back(std::string(caliper_env::kTestUi) + "=where " + views[0] + ";where " + views[1]);
     Proc app;
-    REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0",
-                                "--workspace", t.str("ws")}, e));
+    REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                               "--workspace", t.str("ws")}), e, link + "\n"));
     if (!has_metal(app)) return;
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const uint16_t port = json::parse(std::ifstream(t.str("data/api.json"))).at("port").get<uint16_t>();
     REQUIRE_MESSAGE(script_ended(app), app.text);
     REQUIRE_MESSAGE(app.text.find("[ui] done") != std::string::npos, app.text);
 
-    const json result = ok(port, start_token(app), "capture.frame");
+    const json result = ok(port, caliper_test::api_token(t.path), "capture.frame");
     const auto pixels = check_png(result);
     const auto width = result.at("width").get<std::size_t>();
     const auto background = pixels.front();
@@ -1428,16 +1418,20 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     TempDir t("entropy");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
+    const std::string decisions = t.str("decisions");
+    std::ofstream(decisions).flush();
+    std::vector<std::string> settings = app_env(env, t);
+    settings.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
     Proc producer;
     const std::string link = start_producer(producer, env);
     Proc app;
-    REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--url", link, "--api",
-                                "--api-port", "0", "--workspace", t.str("ws")}, app_env(env, t)));
+    REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
+                                                               "--workspace", t.str("ws")}), settings, link + "\n"));
     if (!has_metal(app)) return;
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const json api = json::parse(std::ifstream(t.str("data/api.json")));
     const uint16_t port = api.at("port").get<uint16_t>();
-    const std::string token = start_token(app);
+    const std::string token = caliper_test::api_token(t.path);
     REQUIRE(token.size() >= 22);
     CHECK(token != api.at("token").get<std::string>());
 
@@ -1486,8 +1480,11 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     // Launching another instrument keeps the stream attached: only Detach on the
     // live page ends it. The catalog keeps the live sources, which keep
     // arriving, and the blueprint opened again draws live data.
-    const auto launched = ok(port, token, "app.launch", {{"id", "ai.caliperapp.hello-world"}});
-    CHECK((launched["status"] == "ACTIVE" || launched["status"] == "PENDING"));
+    // The library starts native code, so the launch waits for a card, also from the person's own scripts.
+    const Http held = http(port, "POST", "/v0/commands/app.launch", token, json{{"id", "ai.caliperapp.hello-world"}}.dump());
+    REQUIRE(held.status == 200);
+    CHECK_MESSAGE(json::parse(held.body)["error"]["code"] == "command.needs_approval", held.body);
+    std::ofstream(decisions, std::ios::app) << "approve app.launch api\n";
     CHECK(eventually(app, [&] {
         const auto instruments = ok(port, token, "app.instruments")["instruments"];
         return std::any_of(instruments.begin(), instruments.end(), [](const auto& entry) {

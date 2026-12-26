@@ -41,6 +41,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -79,7 +80,7 @@ public:
     void choose_launch_workspace(const caliper_host::CommandLine& cl);
     bool initialize();
     void start_session(const caliper_host::CommandLine& cl);
-    void start_api(const caliper_host::CommandLine& cl);
+    void start_api(const caliper_host::CommandLine& cl, caliper_host::AppApi::StartedBy by);
     void attach_at_start(const std::string& link);
     void run(const caliper_host::StopRequest& stop);
     void cleanup();
@@ -167,16 +168,19 @@ private:
     int workspace_blueprint_entry(const std::string& id) const;
     void log_scan(const std::string& dir, int added);
     void launch_from_landing(int idx);
+    std::optional<std::string> started_library(const std::string& id);
     caliper_host::LaunchOutcome launch_by_id(const std::string& id, const caliper_api::CommandSource& source);
     void launch_instrument(int idx);
     void restart_instrument(int idx);
     void enter_instrument(int idx);
     void request_new_instrument();
     bool launch_blueprint_instrument(int idx, std::string* why, const caliper_api::CommandSource& source = {"ui"});
+    void request_blueprint_open(const std::string& id, const caliper_api::CommandSource& source);
     void note_blueprint_open_answers();
     void new_blueprint(const std::string& title);
     void on_drop(std::vector<std::string> paths);
     void note_drops();
+    void show_current_blueprint();
     void open_blueprint_page();
     void mark_blueprint_entry(int idx);
     void note_agent_blueprint();
@@ -209,8 +213,11 @@ private:
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
     void attach_session(const std::string& token);
+    void attach_session_now(const std::string& token);
     void attach_stream(const std::string& link);
     void attach_stream(caliper_host::StreamAttachRequest request);
+    void start_stream_request(caliper_host::StreamAttachRequest request);
+    void attach_stream_now(caliper_host::StreamAttachRequest request);
     void autoattach();
     void show_live_page();
     void leave_live_page();
@@ -228,7 +235,6 @@ private:
 
     void serve_api();
     void api_audio(const caliper_api::Call& c);
-    void api_launch(const caliper_api::Call& c);
     void capture_error(uint64_t t, int status, const std::string& why);
     std::string api_address() const;
 
@@ -285,6 +291,7 @@ private:
     std::optional<caliper_host::BuiltInDemo> active_demo_;
     caliper_builder::blueprint::Blueprint demo_capture_;
     std::set<std::string> demo_forks_attempted_;
+    std::future<caliper_builder::CommandResult> demo_run_request_;   // the start that the command queue holds
     std::string demo_launch_run_id_;
     std::optional<std::string> demo_launch_without_child_;
     bool pending_mnist_script_run_ = false;

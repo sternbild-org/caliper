@@ -1554,7 +1554,7 @@ class EventsWaitArgs(TypedDict):
     job: NotRequired[int]
     snapshot: NotRequired[bool]
     follow: NotRequired[bool]
-    kinds: NotRequired[list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session']]]
+    kinds: NotRequired[list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window']]]
     panels: NotRequired[list[str]]
     timeout_s: NotRequired[float]
     limit: NotRequired[int]
@@ -1570,7 +1570,7 @@ class EventsWaitResultEventsItemEntitiesItem(TypedDict):
 CommandEvent = TypedDict("CommandEvent", {
     "seq": int,
     "time": str,
-    "kind": Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session'],
+    "kind": Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window'],
     "panel": str | None,
     "view": str | None,
     "origin": Literal['ui', 'builder', 'agent', 'mcp', 'api', 'viewer', 'script'],
@@ -1631,6 +1631,7 @@ CommandEvent = TypedDict("CommandEvent", {
     "page": NotRequired[Literal['landing', 'instrument', 'live', 'blueprint']],
     "workspace": NotRequired[str],
     "attachment": NotRequired[str],
+    "link": NotRequired[str],
     "entity": NotRequired[str],
     "primitive": NotRequired[str],
     "entities": NotRequired[list[EventsWaitResultEventsItemEntitiesItem]],
@@ -2644,8 +2645,8 @@ def app_instruments() -> Request[AppInstrumentsResult]:
 
 
 def app_launch(*, id: str) -> Request[AppLaunchResult]:
-    """Opens an instrument page or reports PENDING_APPROVAL for a blueprint review."""
-    return Request("app.launch", _args({"id": id}, {}, {}), "never", False)
+    """Opens an instrument page or returns an approval ID at once."""
+    return Request("app.launch", _args({"id": id}, {}, {}), "never", True)
 
 
 def app_detach(*, attachment: str | None = None) -> Request[AppDetachResult]:
@@ -3028,7 +3029,7 @@ def job_cancel(*, job: int) -> Request[JobCancelResult]:
     return Request("job.cancel", _args({"job": job}, {}, {}), "never", False)
 
 
-def events_wait(*, cursor: int | None = None, job: int | None = None, snapshot: bool | None = None, follow: bool | None = None, kinds: list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session']] | None = None, panels: list[str] | None = None, timeout_s: float | None = None, limit: int | None = None) -> Request[EventsWaitResult]:
+def events_wait(*, cursor: int | None = None, job: int | None = None, snapshot: bool | None = None, follow: bool | None = None, kinds: list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window']] | None = None, panels: list[str] | None = None, timeout_s: float | None = None, limit: int | None = None) -> Request[EventsWaitResult]:
     """Reads session events, pending approvals, job states and app changes."""
     return Request("events.wait", _args({}, {"cursor": cursor, "job": job, "snapshot": snapshot, "follow": follow, "kinds": kinds, "panels": panels, "timeout_s": timeout_s, "limit": limit}, {}), "never", False)
 

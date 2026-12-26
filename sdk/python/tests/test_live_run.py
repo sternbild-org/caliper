@@ -22,6 +22,7 @@ import textwrap
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 import pytest
@@ -366,8 +367,13 @@ def await_message(conn, process):
         pytest.fail(f"the producer exited before it sent a message, exit code {process.exitcode}")
 
 
+def dump_file(name: str, ext: str) -> str:
+    """The file of a view in the dump folder of the viewer: the rule of docs/python/viewer.md, View Dump."""
+    return "".join(f"%{ord(c):02X}" if "A" <= c <= "Z" else quote(c, safe="") for c in name) + ext
+
+
 def dumped(d: Path, name: str, seq: int):
-    j = d / f"{name}.json"
+    j = d / dump_file(name, ".json")
     if not j.exists():
         return None
     info = json.loads(j.read_text())
@@ -457,6 +463,37 @@ def test_viewer_sees_the_session_end_and_keeps_its_frames(tr, tmp_path):
         assert viewer_output(v, log, lambda: "client=exited" in log.read_text()), log.read_text()[-800:]
         line = [ln for ln in log.read_text().splitlines() if "client=exited" in ln][-1]
         assert " views=1" in line        # it keeps what it received
+    finally:
+        end_processes(v)
+
+
+@needs_viewer
+def test_viewer_dump_names_a_file_after_each_view(tr, tmp_path):
+    """The dump folder has the files of each view, for each name that the protocol permits."""
+    # The second name is an encoded text, thus a different name. The next two differ only in case.
+    names = ['../heat "a"', "../heat%20%22a%22", "loss/MLP", "Loss/mlp", "w"]
+    dump = tmp_path / "dump"
+    dump.mkdir()
+    log = tmp_path / "viewer.log"
+    v = tr.launch_viewer(args=("--headless", "--dump-dir", str(dump), "--size", "32x32",
+                               "--stats"), log=str(log))
+    try:
+        attach_or_skip(tr, log)
+        outside = sorted(tmp_path.iterdir())
+        for i, name in enumerate(names):
+            slot = alloc_slots(tr, name, heatmap_spec(2, 3 + i, "cpu"))[0]
+            slot.payload.fill_(0.5)
+            tr.publish(name, slot, meta(0, vmin=0.0, vmax=1.0))
+            assert viewer_output(v, log, lambda name=name: tr.reading_slot(name) == 0)
+        # The viewer writes the views in their order, thus the files of the last one come last.
+        assert viewer_output(v, dump, lambda: dumped(dump, names[-1], 1))
+        files = [dump_file(name, ext) for name in names for ext in (".json", ".rgba")]
+        assert sorted(p.name for p in dump.iterdir()) == sorted(files)
+        assert sorted(tmp_path.iterdir()) == outside
+        for i, name in enumerate(names):
+            info, _ = dumped(dump, name, 1)
+            assert (info["width"], info["height"]) == (3 + i, 2)
+            assert info["file"] == dump_file(name, ".rgba")
     finally:
         end_processes(v)
 

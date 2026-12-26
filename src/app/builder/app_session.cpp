@@ -112,6 +112,21 @@ json parse_object(const std::string& text) {
 
 }  // namespace
 
+cb::CommandInvocation instrument_command(const char* name, const std::string& id, const caliper_api::CommandSource& source) {
+    cb::CommandInvocation inv;
+    inv.name = name;
+    inv.args = {{"id", id}};
+    // From who asked; a name that is not an origin is a program's (api), never
+    // the person's.
+    inv.origin = cb::command_origin_from_name(source.origin).value_or(cb::CommandOrigin::api);
+    inv.agent_turn = source.agent_turn;
+    inv.turn_open = source.turn_open;
+    inv.group = source.group;
+    inv.client = source.client;
+    inv.connection = source.connection;
+    return inv;
+}
+
 // What the API's gateway and its held commands reach the session through:
 // null once the session closes, so a command held by the server after that
 // answers command.shutdown instead of touching a closed session.
@@ -580,6 +595,10 @@ struct AppSession::Impl {
             return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open,
                                        inv.connection});
         }
+        std::optional<std::string> started_library(const std::string& id) override {
+            if (!im->hooks.launch) return std::nullopt;   // app_launch() refuses it
+            return im->hooks.started_library ? im->hooks.started_library(id) : std::string();
+        }
         cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                        int height) override {
             return im->render_panel(blueprint, data, width, height);
@@ -604,6 +623,8 @@ struct AppSession::Impl {
     Hooks hooks;
     std::thread::id frame_thread;
     uint64_t frames = 0;
+    uint64_t stream_wait_job = 0;
+    uint64_t stream_cursor = 0;
 
     mutable std::mutex m;   // everything up to `in_flight`
     std::condition_variable cv;
@@ -1574,6 +1595,32 @@ std::string AppSession::open_error() const {
 
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 
+bool AppSession::ready_for_stream() {
+    auto* s = session();
+    // A stream can still open on its own when the workspace failed to open.
+    if (!s) return !opening() && !open_error().empty();
+    auto& ring = s->events();
+    auto& job = impl_->stream_wait_job;
+    auto& cursor = impl_->stream_cursor;
+    if (job) {
+        const auto updates = ring.read(cursor, {{cb::EventKind::job}, {}, job}, cb::EventRing::kCapacity);
+        cursor = updates.cursor;
+        if (!updates.lost && std::none_of(updates.events.begin(), updates.events.end(),
+                                          [](const cb::Event& e) { return e.end != nullptr; })) return false;
+    }
+    // On the first request, a job end or a gap, include jobs that the drain admitted
+    // in the meantime. Only command jobs have a command owner.
+    const auto current = ring.snapshot({{cb::EventKind::job}, {}});
+    cursor = current.cursor;
+    for (const auto& e : current.events) {
+        if (!e.owner || e.end) continue;
+        job = e.fields.at("job").get<uint64_t>();
+        return false;
+    }
+    job = 0;
+    return true;
+}
+
 bool AppSession::has_command_jobs() const {
     auto* s = impl_->ready_session();
     return s && s->has_command_jobs();
@@ -1704,7 +1751,9 @@ std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_buil
         const bool held = i < c.added_held.size() && c.added_held[i];
         out.emplace_back(cb::rule_runs_code(r.command)
                              ? "Rule error: Always allow " + rule_words(r) + " never applies, because it " +
-                                   (r.command.rfind("run.", 0) == 0 ? "starts a run" : "can run Python")
+                                   (r.command.rfind("run.", 0) == 0  ? "starts a run"
+                                    : r.command == "app.launch"      ? "can start native code"
+                                                                     : "can run Python")
                              : "Always allow " + rule_words(r),
                          held ? "Revoke" : "");
     }
@@ -1739,7 +1788,7 @@ std::string permission_save_note(const caliper_builder::FramePermissions& s) {
                  ", so it grants nothing until you fix them. First error: " + e.first;
         if (errors.back() != '.') errors += '.';
     }
-    // Rules that the file holds for a command that can run Python code: no
+    // Rules that the file holds for a command that can start code: no
     // error of the file, but none of them applies (permissions.h).
     if (const auto& code = s.code_rules; code.count > 0)
         errors += std::string(errors.empty() ? "" : " ") +
@@ -1747,8 +1796,8 @@ std::string permission_save_note(const caliper_builder::FramePermissions& s) {
                                    : std::to_string(code.count) +
                                          " rules of the agent permissions file have an error. First: ") +
                   "Always allow " + rule_words(code.first) +
-                  " never applies, because no rule lets a Python loader or a run start run without a card. The "
-                  "other rules apply.";
+                  " never applies, because no rule lets a Python loader, a run start or an instrument library run "
+                  "without a card. The other rules apply.";
     std::string save = s.save_error;
     if (!save.empty() && save.back() != '.') save += '.';
     // A mode in use that the file does not hold: after a failed save, and
@@ -1772,22 +1821,23 @@ std::vector<std::pair<std::string, std::string>> permission_notice(const caliper
     return notice_lines(s.change);
 }
 
-bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {
+caliper_builder::Error permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {
     namespace cb = caliper_builder;
     // The line is read again from the same change that the act uses, so that
     // a reload since the person's click never makes the button act on another line.
     const cb::AgentPermissionsChange c = s.permission_change();
     const std::vector<std::pair<std::string, std::string>> lines = notice_lines(c);
-    if (line >= lines.size() || lines[line].first != text || lines[line].second.empty()) return false;
+    if (line >= lines.size() || lines[line].first != text || lines[line].second.empty())
+        return cb::Error(caliper_codes::kPermissionsChanged, "The notice no longer has this line with a button.");
     if (line < c.modes.size()) {
         // As the banner's End: Ask, or after a failed save the mode in use
         // saved again, never a looser one.
         const cb::AgentPrincipal who = c.modes[line].who;
         const cb::AgentMode now = s.agent_mode(who);
-        return s.set_agent_mode(who, now == cb::AgentMode::allow_all ? cb::AgentMode::ask : now).ok();
+        return s.set_agent_mode(who, now == cb::AgentMode::allow_all ? cb::AgentMode::ask : now);
     }
-    line -= c.modes.size();
-    return line < c.added.size() && s.revoke_agent_rule(c.added[line]);
+    // Only a mode and an added rule have a button.
+    return s.revoke_agent_rule(c.added.at(line - c.modes.size()));
 }
 
 #else  // !CALIPER_WITH_BUILDER
@@ -1857,6 +1907,22 @@ std::vector<AppSession::Applied> AppSession::take_applied() { return {}; }
 std::shared_ptr<caliper_api::CommandGateway> AppSession::command_gateway() { return nullptr; }
 
 #endif
+
+void AppSession::request_page(caliper_builder::AppPage page, std::function<void()> show) {
+#if CALIPER_WITH_BUILDER
+    if (auto* s = session()) {
+        using Action = cb::Session::WindowAction;
+        s->submit_window_action(page == cb::AppPage::Landing ? Action::home : Action::show, [show = std::move(show)] {
+            show();
+            return cb::Error{};
+        });
+        return;
+    }
+#else
+    (void)page;
+#endif
+    show();
+}
 
 std::string AppSession::workspace_name() const {
     std::filesystem::path folder(workspace());

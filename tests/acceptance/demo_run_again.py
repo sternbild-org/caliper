@@ -67,6 +67,7 @@ from class_separation_instrument import (
     inspect_png_rgba,
     pids_of,
 )
+from api_start import api_args
 from finished_stock import stroke_evidence_result
 from process_end import end_processes
 from stroke_evidence_proof import MNIST_MEAN, MNIST_STD
@@ -366,7 +367,7 @@ def drive(args: argparse.Namespace) -> dict:
 
     try:
         app = subprocess.Popen(
-            [str(app_exe), "--hidden", "--api", "--api-port", "0"],
+            [str(app_exe), "--hidden", *api_args(work / "api-token")],
             env=app_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if args.browser else subprocess.STDOUT,

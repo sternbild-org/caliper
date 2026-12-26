@@ -32,6 +32,7 @@ from class_separation_instrument import (  # noqa: E402
     McpClient,
     find_built,
 )
+from api_start import api_args  # noqa: E402
 from process_end import end_processes  # noqa: E402
 
 TABS = ("digit_occlusion", "stroke_evidence", "decision_boundary", "spatial_robustness", "class_separation")
@@ -143,7 +144,7 @@ def hidden_session(args, work, ui):
     )
     with (work / "app.log").open("w") as app_log, (work / "mcp.jsonl").open("w") as transcript:
         app = subprocess.Popen(
-            [args.app, "--hidden", "--api", "--api-port", "0"],
+            [args.app, "--hidden", *api_args(work / "api-token")],
             cwd=work, env=env, stdout=app_log, stderr=subprocess.STDOUT,
         )
         mcp = None

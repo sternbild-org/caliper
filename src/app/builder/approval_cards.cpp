@@ -107,6 +107,15 @@ void populate_run_start_details(ApprovalCard& c, const cb::CommandInvocation& in
     c.detail += "\n" + c.body_lines.back();
 }
 
+// The card of app.launch names the library file, which its approval is bound to.
+void populate_launch_details(ApprovalCard& c, const json& review) {
+    const std::string library = str_arg(review, "library");
+    c.body_lines.push_back("Native code: " + (library.empty() ? std::string("The app did not name the library file.")
+                                                              : cb::run_card_field_text(library)));
+    c.body_lines.push_back("The library runs with your rights on this computer.");
+    c.detail = c.body_lines.front() + "\n" + c.body_lines.back();
+}
+
 }  // namespace
 
 // ---- one card -----------------------------------------------------------------------------
@@ -171,6 +180,8 @@ std::string approval_what(const cb::CommandInvocation& inv, const cb::OpenBluepr
         if (!script.empty()) target = cb::run_card_field_text(script);
     } else if (n == "run.fork" || n == "run.stop") {
         target = str_arg(a, "run");
+    } else if (n == "app.launch") {
+        target = str_arg(a, "id");
     }
     return target.empty() ? n : n + " \xC2\xB7 " + target;   // ·
 }
@@ -417,6 +428,21 @@ void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
     }
     if (!s) return;
     if (!busy && s->changed()) read_pending(*s, now);
+    // A failed save leaves the approval open and produces no approval event.
+    // The decision can be made again once its refusal arrives.
+    for (auto& c : cards_) {
+        if (busy || c.state != ApprovalState::deciding) continue;
+        auto it = decisions_made_.find(c.id);
+        if (it != decisions_made_.end() && it->second.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
+            const auto result = it->second.get();
+            decisions_made_.erase(it);
+            if (result.ok) continue;
+            c.state = ApprovalState::waiting;
+            // The card still waits for the person, thus it states why the click had no effect.
+            const std::string why = result.error.code + ": " + result.error.message;
+            if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
+        }
+    }
     apply_decisions();
     cards_.erase(std::remove_if(cards_.begin(), cards_.end(),
                                 [&](const ApprovalCard& c) {
@@ -465,6 +491,8 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
     c.loss = approval_loss(inv, open.get());
     if (inv.name == "run.start") {
         populate_run_start_details(c, inv, cb::run_review_interpreter(p.review).value_or(cb::RunInterpreter{}));
+    } else if (inv.name == "app.launch") {
+        populate_launch_details(c, p.review);
     } else if (inv.name.rfind("run.", 0) == 0 || inv.name == "intervene.set" || inv.name == "intervene.clear") {
         c.loss = approval_run_text(inv, review.script);
     }
@@ -528,8 +556,14 @@ std::future<cb::CommandResult> SessionApprovals::decide(const std::string& id, b
     return approve ? q.approve(id) : q.deny(id);
 }
 
-cb::Error SessionApprovals::allow_always(const cb::CommandInvocation& parked, bool saved) {
-    return session_.allow_always(parked, saved ? cb::RuleScope::saved : cb::RuleScope::session);
+std::future<cb::CommandResult> SessionApprovals::allow_always(
+    const ApprovalCard& card, bool saved, std::function<void(const cb::Error&)> recorded) {
+    return session_.submit_window_action(cb::Session::WindowAction::add_rule,
+        [s = &session_, parked = card.invocation, saved, recorded = std::move(recorded)] {
+            const auto error = s->allow_always(parked, saved ? cb::RuleScope::saved : cb::RuleScope::session);
+            recorded(error);
+            return error;
+        }, card.id);
 }
 
 void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
@@ -591,23 +625,18 @@ bool ApprovalCards::decide_rule(const std::string& id, bool saved) {
     if (!source_) return false;
     for (ApprovalCard& c : cards_) {
         if (c.id != id || c.state != ApprovalState::waiting || !c.rules) continue;
-        const cb::Error e = source_->allow_always(c.invocation, saved);
-        if (e) {
-            std::ostringstream o;
-            o << "[approval] " << c.name << ": no rule added: " << e.code;
-            approval_line(hooks_.err, o.str());
-            // The card still waits for the person, thus it states why the click had no effect.
-            const std::string why = e.code + ": " + e.message;
-            if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
-            return false;
-        }
-        if (hooks_.log)
-            hooks_.log(saved ? "rule saved" : "rule for this session", c.name, c.origin == "mcp" ? "mcp" : "side chat");
-        std::ostringstream o;
-        o << "[approval] " << c.id << " " << c.name << " (" << c.origin << ") "
-          << (saved ? "rule saved" : "rule for this session");
-        approval_line(hooks_.err, o.str());
-        return decide(id, true);
+        decisions_made_[id] = source_->allow_always(c, saved,
+            [hooks = hooks_, id, name = c.name, origin = c.origin, saved](const cb::Error& error) {
+                if (error) {
+                    approval_line(hooks.err, "[approval] " + name + ": no rule added: " + error.code);
+                    return;
+                }
+                const char* label = saved ? "rule saved" : "rule for this session";
+                if (hooks.log) hooks.log(label, name, origin == "mcp" ? "mcp" : "side chat");
+                approval_line(hooks.err, "[approval] " + id + " " + name + " (" + origin + ") " + label);
+            });
+        c.state = ApprovalState::deciding;
+        return true;
     }
     return false;
 }

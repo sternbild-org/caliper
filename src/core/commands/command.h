@@ -165,6 +165,12 @@ inline bool is_run_control(std::string_view name) {
     return name == "run.pause" || name == "run.action" || name == "run.set_param";
 }
 
+// These requests affect the app or the producer, outside the document history.
+// They need a journal entry even though they preserve redo.
+inline bool journals_outside_history(std::string_view name) {
+    return is_run_control(name) || name == "app.launch" || name == "app.detach";
+}
+
 // Whether the command takes the argument `instrument`, and without it acts on the open blueprint of the app window. The
 // browser page names the instrument of each control, because the app window can open another one before the command
 // arrives. The page has no command table to read this from.

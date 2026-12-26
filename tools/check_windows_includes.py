@@ -162,7 +162,6 @@ WINDOWS_ONLY = {
     "src/app/api/platform/startup_win.cpp": "src/app/api/platform/startup_posix.cpp",
     "src/app/pages/platform/recent_lock_win.cpp": "src/app/pages/platform/recent_lock_posix.cpp",
     "src/app/pages/tests/platform/test_recent_win.cpp": "src/app/pages/tests/platform/test_recent_posix.cpp",
-    "src/app/platform/stream_win.cpp": "src/app/main.cpp",
     "src/app/platform/background_process_other.cpp": "src/app/platform/background_process_mac.mm",
     "src/app/platform/browser_other.cpp": "src/app/platform/browser_mac.cpp",
     "src/app/platform/desktop_other.cpp": "src/app/platform/desktop_mac.cpp",

@@ -11,6 +11,7 @@ nav:
       - Module Map: module-map.md
       - Data Flow and Threads: data-flow-and-threads.md
       - Owners and Ends: owners-and-ends.md
+      - App Actions: app-actions.md
       - Graphics and Pieces: graphics-and-pieces.md
       - UI Pieces: piece-interfaces.md
   - Extensions:

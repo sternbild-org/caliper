@@ -8,6 +8,7 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "blueprint_test_workspace.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
+#include "../../../../tests/support/library_host.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -195,6 +196,63 @@ TEST_CASE("approval cards: an mcp blueprint edit waits as a card with its diff, 
     CHECK(r.cards->cards().empty());
 }
 
+TEST_CASE("approval cards: a second client sees permission changes without rule data") {
+    namespace cb = caliper_builder;
+    using Action = cb::Session::WindowAction;
+    Rig r("permission-events");
+    auto& s = *r.s;
+    const auto first = cb::read_journal(r.ws + "/journal/commands.jsonl").events.size();
+    const auto cursor = s.events().latest();
+    auto mode = s.submit_window_action(Action::set_mode, [&] {
+        return s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::read_only);
+    });
+    CHECK(s.agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::ask);
+    auto edit = r.submit("panel.patch", y_log_patch(false));
+    r.frame();
+    REQUIRE(mode.get().ok);
+    CHECK(s.agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::read_only);
+    REQUIRE(r.cards->allow_always(r.only().id, true));
+    CHECK(s.saved_agent_rules().empty());
+    r.frame();
+    REQUIRE(r.outcome(edit).ok);
+    REQUIRE(s.saved_agent_rules().size() == 1);
+    auto remove = s.submit_window_action(Action::remove_rule, [&] { return s.revoke_agent_rule({"mcp", "panel.patch"}); });
+    cb::CommandInvocation watch;
+    watch.name = "events.wait";
+    watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
+    watch.origin = cb::CommandOrigin::api;
+    watch.connection = "observer";
+    auto seen = s.queue().submit(watch);
+    r.frame();
+    REQUIRE(remove.get().ok);
+    CHECK(s.saved_agent_rules().empty());
+    const auto result = seen.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& changes = result.result().at("events");
+    REQUIRE(changes.size() == 3);
+    for (auto event : changes) {
+        for (auto field : {"seq", "time", "origin", "kind", "panel", "view"}) event.erase(field);
+        CHECK(event == json{{"command", "window.permissions"}});
+    }
+    const auto journal = cb::read_journal(r.ws + "/journal/commands.jsonl");
+    REQUIRE(journal.error.ok());
+    std::vector<std::string> names;
+    for (auto i = first; i < journal.events.size(); ++i) {
+        const auto& event = journal.events[i];
+        if (event.name.rfind("window.", 0) != 0) continue;
+        CHECK(event.ok);
+        CHECK(event.origin == cb::CommandOrigin::ui);
+        CHECK(event.args.empty());
+        names.push_back(event.name);
+    }
+    CHECK(names == std::vector<std::string>{"window.set_mode", "window.add_rule", "window.remove_rule"});
+    for (const auto& name : names) {
+        watch.name = name;
+        watch.args = json::object();
+        CHECK_FALSE(s.invoke(watch).ok);
+    }
+}
+
 TEST_CASE("approval cards: a governed agent's card offers its rules; Always allow saves one and approves") {
     Rig r("rules");
     // An mcp client's edit: the card offers the three answers.
@@ -207,12 +265,20 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     const std::string file = r.root + "/agent-permissions.json";
     std::ofstream(file) << "{";
     const size_t warnings = r.only().warnings.size();
-    CHECK_FALSE(r.cards->allow_always(r.only().id, true));
-    CHECK_FALSE(r.cards->allow_always(r.only().id, true));
-    r.frame();
+    const auto cursor = r.s->events().latest();
+    for (int click = 0; click < 2; ++click) {
+        CHECK(r.cards->allow_always(r.only().id, true));
+        r.frame();
+    }
     CHECK(r.only().state == ApprovalState::waiting);
     REQUIRE(r.only().warnings.size() == warnings + 1);
     CHECK(r.only().warnings.back().rfind("permissions.read_failed: ", 0) == 0);
+    // The permissions did not change, thus no other client hears of a change.
+    CHECK(r.s->events().read(cursor, {{caliper_builder::EventKind::window}, {}}, 1).events.empty());
+    const auto journal = caliper_builder::read_journal(r.ws + "/journal/commands.jsonl");
+    REQUIRE_FALSE(journal.events.empty());
+    CHECK(journal.events.back().name == "window.add_rule");
+    CHECK(journal.events.back().error == "permissions.read_failed");
     std::filesystem::remove(file);
     CHECK(r.cards->allow_always(r.only().id, true));
     r.frame();
@@ -800,6 +866,28 @@ TEST_CASE("approval cards: the card of run.start names the interpreter and who c
     CHECK(text({"/opt/py/bin/python", "option"}).find("It runs with the Python at /opt/py/bin/python. "
           "The app option for the run Python chose it.") != std::string::npos);
     CHECK(text({}) == approval_run_text(start, "") + " No Python interpreter was found.");
+}
+
+TEST_CASE("approval cards: the card of app.launch names the instrument and its library file") {
+    Rig r("launch-card");
+    const std::string library = r.ws + "/libviewer.so";
+    std::ofstream(library) << "first build";
+    auto host = std::make_shared<caliper_test::LibraryHost>(library);
+    r.s->set_host(host);
+    auto launch = r.submit("app.launch", {{"id", host->kId}});
+    r.frame();
+    const ApprovalCard& card = r.only();
+    CHECK(card.what == "app.launch \xC2\xB7 com.example.viewer");
+    REQUIRE(card.body_lines.size() == 2);
+    CHECK(card.body_lines[0] == "Native code: " + library);
+    CHECK(card.body_lines[1] == "The library runs with your rights on this computer.");
+    CHECK(card.detail.find(library) != std::string::npos);
+    CHECK_FALSE(card.rules);
+    CHECK(host->starts == 0);
+    r.cards->approve(card.id);
+    r.frame();
+    CHECK(r.outcome(launch).ok);
+    CHECK(host->starts == 1);
 }
 
 TEST_CASE("approval cards: Details shows when no Python interpreter was found") {

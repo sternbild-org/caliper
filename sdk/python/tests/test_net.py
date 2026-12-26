@@ -264,10 +264,10 @@ def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
         assert info["script"] == s.identity["script"]
         assert info["start_unix_ms"] == s.identity["start_unix_ms"]
         assert info["port"] == s.port
-        # The same token as the printed link, and nothing more: the stream URL on
-        # loopback, and the server's own control setting.
-        assert info["stream_url"] == s.stream_url
-        assert info["stream_url"].startswith(f"ws://127.0.0.1:{s.port}/v3/stream?token=")
+        # Only this private file gives the right to control. No public name of the server holds its token.
+        assert info["stream_url"] == f"ws://127.0.0.1:{s.port}/v3/stream?token={s._control_token}"
+        assert s._control_token != s.token
+        assert s._control_token not in f"{s.url} {s.stream_url} {s!r} {s.stats()}"
         assert info["control"] is True
         fields = {"version", "pid", "host", "session", "script", "start_unix_ms", "port",
                   "stream_url", "control", "views"}
@@ -343,7 +343,7 @@ def test_stream_file_replaces_a_leftover_without_following_it(mode, tmp_path, mo
         path = streams / f"{os.getpid()}.json"
         assert path.is_file() and not path.is_symlink()
         assert path.stat().st_mode & 0o777 == 0o600
-        assert json.loads(path.read_text())["stream_url"] == s.stream_url
+        assert json.loads(path.read_text())["stream_url"] == s._control_stream_url
         assert target.read_text() == "untouched\n"
     finally:
         s.close()
@@ -353,7 +353,8 @@ def test_stream_file_replaces_a_leftover_without_following_it(mode, tmp_path, mo
 def linux_stream_record(tmp_path, monkeypatch):
     monkeypatch.setenv("CALIPER_DATA_DIR", str(tmp_path))
     server = types.SimpleNamespace(identity={"id": "clp-fixture", "script": "train.py", "start_unix_ms": 1},
-                                   port=54321, stream_url="ws://127.0.0.1:54321/v3/stream?token=fixture",
+                                   port=54321, stream_url="ws://127.0.0.1:54321/v3/stream?token=watch",
+                                   _control_stream_url="ws://127.0.0.1:54321/v3/stream?token=fixture",
                                    control=False)
     record = _net.StreamFile(server, _net._stream_scope())
     assert record.write(())
@@ -1337,7 +1338,7 @@ if sys.stdin.readline().strip() == "exception":
     with subprocess.Popen([sys.executable, "-c", code], env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as child:
         port, token = child.stdout.readline().split()
-        with RawViewer(types.SimpleNamespace(port=int(port), token=token)) as viewer:
+        with RawViewer(types.SimpleNamespace(port=int(port), _control_token=token)) as viewer:
             viewer.send(w.Hello("viewer"))
             viewer.expect(lambda m: isinstance(m, w.Views), "attachment")
             if end == "sigterm":
@@ -2722,7 +2723,7 @@ def test_fatal_close_reads_the_answer_behind_queued_messages(server, attached):
 
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
 def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, monkeypatch):
-    """test_net_ws.cpp has the case of the native sender."""
+    """test_net_ws_posix.cpp has the case of the native sender."""
     monkeypatch.setattr(_net, "WS_WRITE_TIMEOUT_MS", 50)
     blocked = []
     drop = _net._Listener._drop
@@ -3264,7 +3265,7 @@ def test_the_token_is_not_in_a_repr_or_an_error(server):
     tok = server.token
     assert tok in server.url                          # serve() prints the link by design
     for text in (repr(server), str(server)):
-        assert tok not in text and "token=..." in text
+        assert tok not in text and "token=..." in text and server._control_token not in text
     with pytest.raises(ValueError) as e:              # a link connect() cannot use
         caliper.connect(f"ftp://127.0.0.1:1/v3/stream?token={tok}")
     assert tok not in str(e.value)
@@ -3312,9 +3313,9 @@ def test_native_close_from_two_threads_joins_once():
     at exit, say) joins the native threads once and returns in both."""
     from caliper import _netio
     for _ in range(20):
-        nio = _netio.Server(0, "t" * 32, json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1,
-                                                       "start_unix_ms": 1}), "{}", [], 4, 4096,
-                            10_000, 10_000, 30_000)
+        nio = _netio.Server(0, "t" * 32, "c" * 32,
+                            json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1, "start_unix_ms": 1}),
+                            "{}", [], 4, 4096, 10_000, 10_000, 30_000)
         barrier = threading.Barrier(3)
         done = []
 
@@ -3336,9 +3337,9 @@ def test_native_listen_after_close_fails_at_once():
     """listen() on a closed native server raises instead of waiting for a loop
     that has exited."""
     from caliper import _netio
-    nio = _netio.Server(-1, "t" * 32, json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1,
-                                                   "start_unix_ms": 1}), "{}", [], 4, 4096,
-                        10_000, 10_000, 30_000)
+    nio = _netio.Server(-1, "t" * 32, "c" * 32,
+                        json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1, "start_unix_ms": 1}),
+                        "{}", [], 4, 4096, 10_000, 10_000, 30_000)
     nio.close()
     out = []
 

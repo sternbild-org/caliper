@@ -237,10 +237,13 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         };
         h.set_permission_mode = [this](const std::string& name) {
             const auto mode = caliper_builder::agent_mode_from_name(name);
-            if (!session || !mode) return caliper_builder::Error();
-            const caliper_builder::Error e = session->set_agent_mode(caliper_builder::AgentPrincipal::chat, *mode);
-            log(e ? "mode not set" : "side chat mode", caliper_builder::agent_mode_label(*mode), e ? e.code : "");
-            return e;
+            if (!session || !mode) return std::future<caliper_builder::CommandResult>();
+            namespace cb = caliper_builder;
+            return session->submit_window_action(cb::Session::WindowAction::set_mode, [s = session, mode = *mode, log = hooks.log] {
+                const auto e = s->set_agent_mode(cb::AgentPrincipal::chat, mode);
+                if (log) log(e ? "mode not set" : "side chat mode", cb::agent_mode_label(mode), e.code);
+                return e;
+            });
         };
         // The notice of what another writer changed in the permissions file,
         // its buttons and its Dismiss (app_session.h).
@@ -255,8 +258,14 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             return notice;
         };
         h.permission_notice_act = [this](std::size_t line, const std::string& text) {
-            if (session && caliper_host::permission_notice_act(*session, line, text))
-                log("permissions notice act", text, "");
+            if (!session) return;
+            using Action = caliper_builder::Session::WindowAction;
+            const auto action = line < session->permission_change().modes.size() ? Action::set_mode : Action::remove_rule;
+            session->submit_window_action(action, [s = session, line, text, log = hooks.log] {
+                const auto e = caliper_host::permission_notice_act(*s, line, text);
+                if (!e && log) log("permissions notice act", text, "");
+                return e;
+            });
         };
         h.dismiss_permission_notice = [this] {
             if (!session) return;

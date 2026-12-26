@@ -159,17 +159,17 @@ The reply supplies the result directly.
 
 ### `app.launch`
 
-Opens an instrument page or reports PENDING_APPROVAL for a blueprint review. The MCP tool is `app_launch`.
+Opens an instrument page or returns an approval ID at once. The MCP tool is `app_launch`.
 
 **Effect** `change`
 
-**Flags** `frame-thread`
+**Flags** `frame-thread`, `approval`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens an instrument by its manifest id. A launch that starts the native code of an instrument library follows the rule of run.start: the modes Ask and Accept edits need the person's card, which no rule removes. Read only refuses the launch, and Allow all runs it at once. An instrument that is already open starts no code and needs no card. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page.
 
 **Parameters**
 
@@ -180,6 +180,8 @@ Opens an instrument by its manifest id. An attached live session stays attached.
 **Result**
 
 The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
@@ -4083,8 +4085,8 @@ Returns the events that came after a cursor: picks and selections in the app's v
 | `$.job` | Optional | integer, minimum `1` | Positive ID from the command receipt. Omit for all jobs. |
 | `$.snapshot` | Optional | boolean | Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor. |
 | `$.follow` | Optional | boolean | Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately. |
-| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, minItems `1`, maxItems `13` | Only these kinds. Omit for all kinds. |
-| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"` |  |
+| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"`, minItems `1`, maxItems `14` | Only these kinds. Omit for all kinds. |
+| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"` |  |
 | `$.panels` | Optional | list of string, minItems `1`, maxItems `64` | Only events of these panels or controls; events of every panel and of none when absent. |
 | `$.panels[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
 | `$.timeout_s` | Optional | number, minimum `0`, maximum `60`, default `10` | How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once. |
@@ -4099,7 +4101,7 @@ The reply supplies the result directly.
 | `$.events` | Required | list of object | Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete. |
 | `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
 | `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |
-| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"` | What happened. |
+| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"` | What happened. |
 | `$.events[*].panel` | Required | string or null | Panel or control ID, or null outside a panel. |
 | `$.events[*].view` | Required | string or null | Stream name for a pick or selection, or null. |
 | `$.events[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"`, `"viewer"`, `"script"` | Source of the event. The app reports host state as ui. |
@@ -4130,7 +4132,7 @@ The reply supplies the result directly.
 | `$.events[*].text` | Optional | string | run with change action: the text the action returned, or its error message. |
 | `$.events[*].attached` | Optional | boolean | True while a live source is attached, even before it sends its session ID. |
 | `$.events[*].script` | Optional | string | run with change attach: the attached script's name. |
-| `$.events[*].command` | Optional | string | Blueprint, approval or job command, such as panel.create. |
+| `$.events[*].command` | Optional | string | Blueprint, approval, job or local window action, such as panel.create or window.permissions. |
 | `$.events[*].event` | Optional | one of `"do"`, `"undo"`, `"redo"` | blueprint: whether the command was done, undone or redone. |
 | `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument. |
 | `$.events[*].approval` | Optional | string | approval: the approval's id. |
@@ -4160,6 +4162,7 @@ The reply supplies the result directly.
 | `$.events[*].page` | Optional | one of `"landing"`, `"instrument"`, `"live"`, `"blueprint"` | Page on display. |
 | `$.events[*].workspace` | Optional | string | Workspace name without the local path. |
 | `$.events[*].attachment` | Optional | string | Attachment ID, or an empty string when absent. |
+| `$.events[*].link` | Optional | string | Stream link without user information, query or fragment. Only for a local stream request. |
 | `$.events[*].entity` | Optional | string | pick: the entity path of the item picked. |
 | `$.events[*].primitive` | Optional | string | pick: the scene part of the item, such as points or boxes. |
 | `$.events[*].entities` | Optional | list of object, maxItems `256` | select: the items selected by entity; empty when the selection was cleared. |

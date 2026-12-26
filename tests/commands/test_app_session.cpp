@@ -571,7 +571,169 @@ struct FakeRenderer final : caliper_host::PanelRenderSeam {
         return cb::CommandOutput::ok({{"png_base64", "AAAA"}, {"width", width}, {"height", height}});
     }
 };
+
+void open_inline(AppSession& app, const TempDir& t, AppSession::Hooks hooks) {
+    hooks.run_job = [](const std::string&, std::function<void()> work) {
+        work();
+        return std::string();
+    };
+    app.start(options(t.str("ws")), hooks);
+    app.ensure_open();
+    app.frame();
+    REQUIRE_MESSAGE(app.session(), app.open_error());
+}
 }  // namespace
+
+TEST_CASE("app session: Live Home and page selection keep the session and notify a second client") {
+    TempDir t("navigation");
+    std::ostringstream err;
+    AppSession app;
+    auto page = cb::AppPage::Landing;
+    app.request_page(cb::AppPage::Live, [&] { page = cb::AppPage::Live; });
+    CHECK(page == cb::AppPage::Live);
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    open_inline(app, t, hooks);
+    auto& session = *app.session();
+    for (const auto next : {cb::AppPage::Landing, cb::AppPage::Live, cb::AppPage::Blueprint}) {
+        const auto cursor = session.events().latest();
+        app.request_page(next, [&, next] { page = next; });
+        CHECK(page != next);
+        auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
+        watch.connection = "observer";
+        auto read = session.queue().submit(watch);
+        session.queue().drain();
+        CHECK(app.session() == &session);
+        CHECK(page == next);
+        const auto events = read.get().result().at("events");
+        REQUIRE(events.size() == 1);
+        CHECK(events.front().at("command") == (next == cb::AppPage::Landing ? "window.home" : "window.show"));
+    }
+    const auto journal = cb::read_journal(session.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 3);
+    CHECK(journal.events[0].name == "window.home");
+    CHECK(journal.events[1].name == "window.show");
+    CHECK(journal.events[2].name == "window.show");
+}
+
+TEST_CASE("app session: only the local attachment receives the complete link") {
+    TempDir t("stream-link");
+    std::ostringstream err;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    open_inline(app, t, hooks);
+    auto& session = *app.session();
+    const auto cursor = session.events().latest();
+    const std::string link = "wss://user:private@host.example:9000/live?token=key#fragment";
+    const std::string shown = "wss://host.example:9000/live";
+    std::string received;
+    auto attach = session.submit_window_action(cb::Session::WindowAction::attach, [&, link] {
+        received = link;
+        return cb::Error{};
+    }, link);
+    CHECK(received.empty());
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
+    watch.connection = "observer";
+    auto read = session.queue().submit(watch);
+    session.queue().drain();
+    REQUIRE(attach.get().ok);
+    CHECK(received == link);
+    const auto result = read.get();
+    REQUIRE(result.ok);
+    const auto& events = result.result().at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("command") == "window.attach");
+    CHECK(events.front().at("link") == shown);
+    const auto journal = cb::read_journal(session.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "window.attach");
+    CHECK(journal.events.front().args == json{{"link", shown}});
+    CHECK_FALSE(session.invoke(inv("window.attach", {{"link", shown}}, cb::CommandOrigin::api)).ok);
+}
+
+TEST_CASE("app session: a pending stream waits for the command job end on the drain") {
+    TempDir t("stream-wait");
+    const auto path = t.str("input/temperatures.csv");
+    write_text(path, "day,temp\n1,10\n2,11\n");
+    std::ostringstream err;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    open_inline(app, t, hooks);
+    REQUIRE(app.ready_for_stream());
+    auto& s = *app.session();
+    auto& queue = s.queue();
+    auto receipt = queue.submit(inv("data.import", {{"paths", {path}}, {"run", false}}));
+    REQUIRE(queue.drain(1) == 1);
+    const auto accepted = receipt.get();
+    REQUIRE_MESSAGE(accepted.ok, accepted.error.message);
+    REQUIRE_FALSE(app.ready_for_stream());
+    const auto cursor = s.events().latest();
+    queue.wait_for_work();
+    CHECK_FALSE(app.ready_for_stream());  // The worker posted its reply. The drain still owns the end.
+    app.frame();
+    while (!app.ready_for_stream()) {
+        queue.wait_for_work();
+        app.frame();
+    }
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"job", accepted.result().at("job")}, {"follow", true}},
+                     cb::CommandOrigin::api);
+    watch.connection = "observer";
+    auto read = queue.submit(std::move(watch));
+    app.frame();
+    const auto result = read.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& events = result.result().at("events");
+    REQUIRE_FALSE(events.empty());
+    CHECK(events.back().at("state") == "done");
+    CHECK_FALSE(events.back().contains("result"));
+    const auto journal = cb::read_journal(s.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "data.import");
+    CHECK(journal.events.front().ok);
+}
+
+TEST_CASE("app session: a window launch reaches Caliper App on the drain and the next frame reaches another client") {
+    TempDir t("window-launch");
+    std::string shown;
+    std::ostringstream err;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.launch = [&](const std::string& id, const caliper_api::CommandSource& caller) {
+        CHECK(caller.origin == "ui");
+        shown = id;
+        return LaunchOutcome{200, json{{"id", id}, {"version", "1.0.0"}, {"status", "ACTIVE"},
+                                      {"already_open", false}}.dump(), {}};
+    };
+    open_inline(app, t, hooks);
+    auto& s = *app.session();
+    const auto cursor = s.events().latest();
+    auto launch = s.queue().submit(caliper_host::instrument_command("app.launch", "dev.example.one", {"ui"}));
+    CHECK(shown.empty());
+    app.frame();
+    REQUIRE(launch.get().ok);
+    REQUIRE(shown == "dev.example.one");
+    s.events().publish_frame({cb::AppPage::Instrument, s.workspace(), shown, false, {}, {}});
+
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"app"}}, {"follow", true}}, cb::CommandOrigin::api);
+    watch.connection = "observer";
+    auto read = s.queue().submit(std::move(watch));
+    app.frame();
+    const auto result = read.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& events = result.result().at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("instrument") == shown);
+    CHECK(events.front().at("page") == "instrument");
+    const auto journal = cb::read_journal(s.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "app.launch");
+    CHECK(journal.events.front().origin == cb::CommandOrigin::ui);
+    CHECK(journal.events.front().args.at("id") == shown);
+    CHECK(journal.events.front().ok);
+}
 
 TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, capture.frame and panel.render") {
     TempDir t("host");
@@ -592,6 +754,9 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
         if (id == "dev.example.bad") return {409, "dev.example.bad cannot be launched (REFUSED): too new", "app.launch_refused"};
         return {404, "no instrument with the id " + id, "app.instrument_not_found"};
     };
+    h.started_library = [](const std::string& id) {
+        return id == "dev.example.one" ? std::optional<std::string>("/x/libone.so") : std::nullopt;
+    };
     loop.run(options(t.str("ws")), h);
     cb::Session& s = loop.open();
 
@@ -610,6 +775,10 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
     CHECK(refused.error.message.find("too new") != std::string::npos);
     CHECK(refused.error.where == "args.id");
     CHECK(call(s, inv("app.launch", {{"id", "dev.example.none"}})).error.code == "app.instrument_not_found");
+    // From an agent, only the instrument whose library the launch starts needs a card.
+    CHECK(call(s, inv("app.launch", {{"id", "dev.example.one"}}, cb::CommandOrigin::mcp)).error.code ==
+          "command.needs_approval");
+    CHECK(call(s, inv("app.launch", {{"id", "dev.example.bad"}}, cb::CommandOrigin::mcp)).error.code == "app.launch_refused");
 
     // capture.frame waits for the read-back of the next frame.
     const cb::CommandResult frame = call(s, inv("capture.frame"));
@@ -2783,6 +2952,57 @@ TEST_CASE("app session: the status bar and the settings say when the file still 
     fs::remove_all(root, ec);
 }
 
+TEST_CASE("app session: a permission action tells other clients only of a change, and the journal has its result") {
+    using Action = cb::Session::WindowAction;
+    const fs::path root = caliper_test::unique_temp_path("caliper-app-session-permission-result");
+    fs::create_directories(root / "app-data");
+    cb::SessionOptions o;
+    o.permissions_file = (root / "app-data" / "agent-permissions.json").string();
+    cb::Session::Open opened = cb::Session::open(caliper_ui::luau_checks(), (root / "ws").string(), o);
+    REQUIRE(opened.error.ok());
+    cb::Session& s = *opened.session;
+    const auto cursor = s.events().latest();
+    auto applied = [&](std::future<cb::CommandResult> action) {
+        s.queue().drain();
+        return action.get().error.code;
+    };
+    auto write_by_hand = [&](const std::string& text) {
+        std::ofstream(o.permissions_file, std::ios::binary | std::ios::trunc) << text;
+        fs::permissions(o.permissions_file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+    };
+    // The person dismisses the notice while the action of its button waits.
+    write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"}]})");
+    REQUIRE(s.refresh_permissions());
+    auto revoke = s.submit_window_action(Action::remove_rule, [&] {
+        return caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for claude");
+    });
+    s.dismiss_permission_change();
+    CHECK(applied(std::move(revoke)) == "permissions.changed");
+    CHECK(s.saved_agent_rules() == std::vector<cb::AgentRule>{{"claude", "panel.patch"}});
+    CHECK(applied(s.submit_window_action(Action::remove_rule, [&] {
+        return s.revoke_agent_rule({"claude", "panel.create"});
+    })) == "permissions.changed");
+    CHECK(s.events().read(cursor, {{cb::EventKind::window}, {}}, 1).events.empty());
+    // A restriction holds at once, also when the file does not take it.
+    write_by_hand("{");
+    CHECK(applied(s.submit_window_action(Action::set_mode, [&] {
+        return s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::read_only);
+    })) == "permissions.read_failed");
+    CHECK(s.agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::read_only);
+    CHECK(s.events().read(cursor, {{cb::EventKind::window}, {}}, 2).events.size() == 1);
+
+    const auto journal = cb::read_journal(s.workspace() + "/journal/commands.jsonl");
+    std::vector<std::pair<std::string, std::string>> results;
+    for (const auto& entry : journal.events)
+        if (entry.name.rfind("window.", 0) == 0) results.emplace_back(entry.name, entry.error);
+    CHECK(results == std::vector<std::pair<std::string, std::string>>{{"window.remove_rule", "permissions.changed"},
+                                                                      {"window.remove_rule", "permissions.changed"},
+                                                                      {"window.set_mode", "permissions.read_failed"}});
+    s.close();
+    opened.session.reset();
+    fs::remove_all(root);
+}
+
 TEST_CASE("app session: the notice names what another writer changed in agent-permissions.json, and its buttons act") {
     using Notice = std::vector<std::pair<std::string, std::string>>;
     const fs::path root = caliper_test::unique_temp_path("caliper-app-session-notice");
@@ -2807,8 +3027,8 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(s.refresh_permissions());
     CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"Always allow panel.patch for opencode", "Revoke"}});
     // A button acts only on the line that it showed.
-    CHECK_FALSE(caliper_host::permission_notice_act(s, 0, "Always allow panel.create for opencode"));
-    CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for opencode"));
+    CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.create for opencode").code == "permissions.changed");
+    CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for opencode").ok());
     CHECK(file_rules().empty());
     CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions).empty());
     CHECK_FALSE(s.refresh_permissions());
@@ -2817,8 +3037,8 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(s.refresh_permissions());
     CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) ==
           Notice{{"Side chat: Allow all, was Accept edits", "End"}, {"MCP clients: Read only, was Ask", ""}});
-    CHECK_FALSE(caliper_host::permission_notice_act(s, 1, "MCP clients: Read only, was Ask"));
-    CHECK(caliper_host::permission_notice_act(s, 0, "Side chat: Allow all, was Accept edits"));
+    CHECK(caliper_host::permission_notice_act(s, 1, "MCP clients: Read only, was Ask").code == "permissions.changed");
+    CHECK(caliper_host::permission_notice_act(s, 0, "Side chat: Allow all, was Accept edits").ok());
     CHECK(cb::read_agent_permissions(o.permissions_file).file.chat == cb::AgentMode::ask);
     CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"MCP clients: Read only, was Ask", ""}});
     // Dismiss makes the file as read what the person knows; a removal then shows with no button.
@@ -2839,7 +3059,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::mcp, cb::AgentMode::ask).ok());
     CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"Always allow panel.patch for claude", "Revoke"}});
     s.dismiss_permission_change();
-    // A rule for a command that can run Python code is no error of the file,
+    // A rule for a command that can start code is no error of the file,
     // so the other rules apply, but it never applies: the notice and the
     // Settings note say so, and Revoke removes it.
     write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"},
@@ -2851,10 +3071,18 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{code_line, "Revoke"}});
     CHECK(caliper_host::permission_save_note(*s.publish_frame()->permissions) ==
           "A rule of the agent permissions file has an error: Always allow loader.run for claude never applies, "
-          "because no rule lets a Python loader or a run start run without a card. The other rules apply.");
-    CHECK(caliper_host::permission_notice_act(s, 0, code_line));
+          "because no rule lets a Python loader, a run start or an instrument library run without a card. The other "
+          "rules apply.");
+    CHECK(caliper_host::permission_notice_act(s, 0, code_line).ok());
     CHECK(file_rules() == std::vector<cb::AgentRule>{{"claude", "panel.patch"}});
     CHECK(caliper_host::permission_save_note(*s.publish_frame()->permissions).empty());
+    write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"},
+                                             {"agent": "mcp", "command": "app.launch"}]})");
+    CHECK(s.refresh_permissions());
+    const std::string launch_line =
+        "Rule error: Always allow app.launch for MCP clients never applies, because it can start native code";
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{launch_line, "Revoke"}});
+    CHECK(caliper_host::permission_notice_act(s, 0, launch_line).ok());
     write_by_hand(R"({"version": 1, "modes": {"mcp": "allow_all"},
                       "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
@@ -2870,7 +3098,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
                            {"MCP clients: Ask, was Allow all", ""},
                            {"Always allow panel.patch for opencode", "Revoke"},
                            {"Removed: Always allow panel.patch for claude", ""}});
-    CHECK_FALSE(caliper_host::permission_notice_act(s, 0, "MCP clients: Allow all, was Ask"));
+    CHECK(caliper_host::permission_notice_act(s, 0, "MCP clients: Allow all, was Ask").code == "permissions.changed");
     // A file with errors grants nothing and leaves the lines as they were,
     // with no Revoke while there is nothing to revoke.
     write_by_hand(R"({"version": 1, "extra": 1})");

@@ -85,6 +85,14 @@ stop with Ctrl-C
 session clp-41222-9f03ab started (train.py, pid 41222)
 ```
 
+If the name of a script holds the token of the hub, the line reads `session change (private)`.
+
+With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
+
+```text
+viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
+```
+
 The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
 | Key | Value |

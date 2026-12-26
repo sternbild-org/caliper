@@ -18,7 +18,4 @@ std::int64_t process_cpu_us() { return -1; }
 // The live demo needs the network source with interactive interpretation.
 bool supports_live_interpretation(CaliperCore*) { return false; }
 std::string session_link(const std::string&, const std::string&) { return {}; }
-std::string stream_display_text(CaliperCore*, const std::string& text, const std::string& fallback) {
-    return text.empty() ? fallback : text;
-}
 }

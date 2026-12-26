@@ -933,7 +933,8 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
             // Run controls and Detach have no document changes to reconcile.
-            if (is_run_control(e.name) || e.name == "app.detach") {
+            // A launch can submit a separate instrument.open. Only that command changes the document.
+            if (journals_outside_history(e.name) || e.name.rfind("window.", 0) == 0) {
                 if (app) app(e);
                 return;
             }
@@ -1037,6 +1038,59 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
 const std::string& Session::workspace() const { return impl_->workspace; }
 CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
+
+std::future<CommandResult> Session::submit_window_action(WindowAction action, std::function<Error()> apply,
+                                                         std::string detail) {
+    CommandQueue::Item item;
+    item.kind = QueuedItem::Kind::window;
+    if (action == WindowAction::add_rule) item.approval = detail;
+    item.window = [this, action, apply = std::move(apply), detail = std::move(detail)] {
+        if (action == WindowAction::add_rule) {
+            const auto pending = registry().pending_approvals();
+            if (std::none_of(pending.begin(), pending.end(), [&](const auto& p) { return p.approval == detail; }))
+                return Error(caliper_codes::kCommandUnknownApproval, "The approval is no longer pending.");
+        }
+        const bool permission = action == WindowAction::set_mode || action == WindowAction::add_rule ||
+                                action == WindowAction::remove_rule;
+        const auto before = permission ? std::optional(impl_->permissions_in_force()) : std::nullopt;
+        const auto error = apply();
+        JournalEvent entry;
+        Event notice;
+        notice.kind = EventKind::window;
+        switch (action) {
+            case WindowAction::set_mode: entry.name = "window.set_mode"; break;
+            case WindowAction::add_rule: entry.name = "window.add_rule"; break;
+            case WindowAction::remove_rule: entry.name = "window.remove_rule"; break;
+            case WindowAction::run: entry.name = "window.run"; break;
+            case WindowAction::home: entry.name = "window.home"; break;
+            case WindowAction::show: entry.name = "window.show"; break;
+            case WindowAction::clear_jobs: entry.name = "window.clear_jobs"; break;
+            case WindowAction::attach:
+                entry.name = "window.attach";
+                if (!detail.empty()) {
+                    // Only the in-process handler needs the credential. Both records use the same public link.
+                    auto link = detail.substr(0, detail.find_first_of("?#"));
+                    const auto scheme = link.find("://");
+                    const auto host = scheme == std::string::npos ? 0 : scheme + 3;
+                    const auto at = link.rfind('@', link.find('/', host));
+                    if (at != std::string::npos && at >= host) link.erase(host, at + 1 - host);
+                    entry.args["link"] = link;
+                    notice.fields["link"] = link;
+                }
+                break;
+        }
+        entry.ok = !error;
+        entry.error = error.code;
+        impl_->journal->append(entry);
+        // A refused action can leave the permissions as they were, and a restriction holds also after a failed save.
+        if (permission && *before == impl_->permissions_in_force()) return error;
+        // A permission notice reveals neither the principal nor the rule or mode.
+        notice.fields["command"] = permission ? "window.permissions" : entry.name;
+        events().push(std::move(notice));
+        return error;
+    };
+    return queue().enqueue(std::move(item));
+}
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
 
@@ -1050,7 +1104,12 @@ bool Session::history_job_open() const {
     // A shared claim conflicts only with the exclusive claim of a history job.
     return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
 }
-void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
+void Session::request_clear_finished_jobs() {
+    submit_window_action(WindowAction::clear_jobs, [this] {
+        impl_->jobs->clear_finished();
+        return Error{};
+    });
+}
 
 void Session::set_run_control(RunControl* control) {
     impl_->queue->check_sequence();

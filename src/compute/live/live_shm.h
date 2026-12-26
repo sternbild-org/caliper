@@ -12,6 +12,7 @@
 #include <caliper/tensor.h>
 
 #include "protocol/base/app_paths.h"   // caliper::app_data_dir (honours the embed data_dir override)
+#include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
 
 #include <algorithm>
@@ -85,10 +86,7 @@ inline bool same_file(const struct stat& a, const struct stat& b) {
 }
 
 // --- process identity ---------------------------------------------------------
-inline bool pid_alive(int32_t pid) {
-    if (pid <= 0) return false;
-    return kill((pid_t)pid, 0) == 0 || errno != ESRCH;
-}
+using caliper::pid_alive;
 
 uint64_t proc_start_us(int32_t pid);
 

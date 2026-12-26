@@ -117,10 +117,12 @@ void NetSender::History::stamps_slice(uint64_t start, uint64_t stop, std::vector
     }
 }
 
-NetSender::NetSender(int port, std::string token, std::string identity_json, std::string software_json,
+NetSender::NetSender(int port, std::string token, std::string control_token, std::string identity_json,
+                     std::string software_json,
                      std::vector<std::tuple<std::string, std::string, std::string>> assets, int max_connections,
                      size_t series_retain, int handshake_ms, int ping_ms, int idle_ms)
     : token_(std::move(token)),
+      control_token_(std::move(control_token)),
       retain_(series_retain),
       max_conns_(max_connections),
       handshake_ms_(handshake_ms),
@@ -146,6 +148,12 @@ NetSender::~NetSender() { abort(); }
 
 uint16_t NetSender::port() const { return server_->port(); }
 bool NetSender::listening() const { return server_->listening(); }
+
+void NetSender::set_tokens(std::string token, std::string control_token) {
+    std::lock_guard<std::mutex> g(mu_);
+    token_ = std::move(token);
+    control_token_ = std::move(control_token);
+}
 
 uint16_t NetSender::listen(int port) {
     std::promise<std::string> done;
@@ -1224,7 +1232,13 @@ void NetSender::handle(Event& e) {
                 server_->respond(e.conn, 405, "text/plain; charset=utf-8", "Method Not Allowed\n",
                                  {{"Allow", "GET"}, {"Cache-Control", "no-store"}});
             } else if (r.path == CALIPER_NET_PATH) {
-                const int st = wire::upgrade_status(r, token_, port());
+                bool control = false;
+                const int st = wire::upgrade_status(r, [&](const std::string& token) {
+                    // Both comparisons run each time, thus the time does not name the token that is near.
+                    const bool watch = wire::token_equal(token, token_) && !token_.empty();
+                    control = wire::token_equal(token, control_token_) && !control_token_.empty();
+                    return watch || control;
+                }, port());
                 if (st) {
                     ++refused_;
                     server_->reject(e.conn, st);
@@ -1232,6 +1246,7 @@ void NetSender::handle(Event& e) {
                     server_->respond(e.conn, 426, "text/plain; charset=utf-8", "Upgrade Required\n",
                                      {{"Cache-Control", "no-store"}});
                 } else {
+                    if (control) control_upgrades_.insert(e.conn);
                     server_->accept(e.conn);
                 }
             } else {
@@ -1243,6 +1258,7 @@ void NetSender::handle(Event& e) {
             Link l;
             l.id = e.conn;
             l.opened_ms = monotonic_ms();
+            l.control_token = control_upgrades_.erase(e.conn) > 0;
             links_[e.conn] = std::move(l);
             break;
         }
@@ -1266,6 +1282,7 @@ std::optional<Event> NetSender::last_close() const {
 }
 
 void NetSender::closed_link(ConnId id, const Event& result) {
+    control_upgrades_.erase(id);
     auto it = links_.find(id);
     if (it == links_.end()) return;
     Link& link = it->second;
@@ -1354,13 +1371,13 @@ void NetSender::on_message(Link& l, Event& e) {
         l.cap_interventions =
             controls_ && interventions_enabled() && announces(h->capabilities, CALIPER_NET_CAP_INTERVENTIONS);
         l.cap_audio = audio_ && announces(h->capabilities, CALIPER_NET_CAP_AUDIO);
-        l.may_control = l.cap_controls && allow_control_;
+        l.may_control = l.cap_controls && allow_control_ && l.control_token;
         wire::Welcome w;
         w.role = CALIPER_NET_ROLE_PRODUCER;
         w.capabilities = capabilities(l.cap_eval_full_occlude);
         w.software = software_;
         w.session = identity_;
-        if (l.cap_controls) w.control = allow_control_;
+        if (l.cap_controls) w.control = l.may_control;
         queue(l, w);
         wire::Sessions s;
         Json entry = identity_;

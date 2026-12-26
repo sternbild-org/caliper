@@ -401,7 +401,7 @@ TEST_CASE("audio NetSender: capability gating, without_audio, and 26-arg publish
 
     // 2. Default disabled: WELCOME omits "audio" and VIEWS strips kind 9.
     {
-        caliper_net::NetSender ns(0, tok, ident, sw.dump(), {}, 16, CALIPER_NET_SERIES_RETAIN_MIN,
+        caliper_net::NetSender ns(0, tok, "", ident, sw.dump(), {}, 16, CALIPER_NET_SERIES_RETAIN_MIN,
                                   CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS,
                                   CALIPER_NET_IDLE_TIMEOUT_MS);
         ns.set_views_json(mixed, {});
@@ -418,7 +418,7 @@ TEST_CASE("audio NetSender: capability gating, without_audio, and 26-arg publish
 
     // 3. Enabled: audio peer receives kind 9 + 26-arg publish; plain peer gets stripped views and sub_open refusal.
     {
-        caliper_net::NetSender ns(0, tok, ident, sw.dump(), {}, 16, CALIPER_NET_SERIES_RETAIN_MIN,
+        caliper_net::NetSender ns(0, tok, "", ident, sw.dump(), {}, 16, CALIPER_NET_SERIES_RETAIN_MIN,
                                   CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS,
                                   CALIPER_NET_IDLE_TIMEOUT_MS);
         ns.enable_audio(true);

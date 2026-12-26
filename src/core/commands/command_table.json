@@ -177,7 +177,7 @@
         ],
         "type": "object"
       },
-      "brief": "Opens an instrument page or reports PENDING_APPROVAL for a blueprint review.",
+      "brief": "Opens an instrument page or returns an approval ID at once.",
       "destructive": false,
       "effect": "change",
       "examples": [
@@ -220,7 +220,7 @@
         ],
         "type": "object"
       },
-      "summary": "Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page."
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens an instrument by its manifest id. A launch that starts the native code of an instrument library follows the rule of run.start: the modes Ask and Accept edits need the person's card, which no rule removes. Read only refuses the launch, and Allow all runs it at once. An instrument that is already open starts no code and needs no card. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page."
     },
     {
       "agents": false,
@@ -15889,11 +15889,12 @@
                 "chat",
                 "job",
                 "app",
-                "session"
+                "session",
+                "window"
               ],
               "type": "string"
             },
-            "maxItems": 13,
+            "maxItems": 14,
             "minItems": 1,
             "type": "array"
           },
@@ -16014,7 +16015,7 @@
                   "type": "integer"
                 },
                 "command": {
-                  "description": "Blueprint, approval or job command, such as panel.create.",
+                  "description": "Blueprint, approval, job or local window action, such as panel.create or window.permissions.",
                   "type": "string"
                 },
                 "control": {
@@ -16184,7 +16185,8 @@
                     "chat",
                     "job",
                     "app",
-                    "session"
+                    "session",
+                    "window"
                   ],
                   "type": "string"
                 },
@@ -16200,6 +16202,10 @@
                   "description": "program with change refused: the line in the source, or 0.",
                   "minimum": 0,
                   "type": "integer"
+                },
+                "link": {
+                  "description": "Stream link without user information, query or fragment. Only for a local stream request.",
+                  "type": "string"
                 },
                 "message": {
                   "description": "Last job message or program diagnostic.",

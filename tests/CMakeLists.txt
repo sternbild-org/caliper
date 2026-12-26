@@ -103,6 +103,10 @@ if(NOT WIN32)
     else()
         target_compile_definitions(caliper_api_tests PRIVATE CALIPER_TESTS_NO_TORCH_INSTRUMENTS=1)
     endif()
+    if(NOT CALIPER_WITH_BUILDER)
+        # The app that the process cases of Caliper API start has no command layer in this build.
+        target_compile_definitions(caliper_api_tests PRIVATE CALIPER_TESTS_NO_BUILDER=1)
+    endif()
 endif()
 
 # Caliper API's command endpoints over a real builder session
@@ -641,14 +645,12 @@ if(TARGET caliper)
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
             SKIP_RETURN_CODE 77)
-        # Only the hidden viewer needs Metal. The run commands have a headless entry.
-        if(APPLE)
-            add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
-            target_link_libraries(caliper_live_controls_tests PRIVATE caliper_test_support caliper_net)
-            add_test(NAME caliper_app_live_controls COMMAND caliper_live_controls_tests)
-            set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
-                ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
-        endif()
+        # Only the hidden viewer needs a GPU. The run commands have a headless entry.
+        add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
+        target_link_libraries(caliper_live_controls_tests PRIVATE caliper_test_support caliper_net)
+        add_test(NAME caliper_app_live_controls COMMAND caliper_live_controls_tests)
+        set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
+            ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
     endif()
 endif()
 
@@ -988,15 +990,16 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
     endif()
 endif()
 
-# The scene tests of Caliper Py: a script serves a scene, and the hidden app of this build draws it and sends
-# picks. Each file has one case. pytest ends a run that skipped its case with exit code 0, thus the reason that
-# test_scene_app.py gives for a missing Metal device marks the entry as not run. Each other cause fails it.
-# With -qq the last line of the output is this reason, which tools/ctest_summary.py reads.
+# The tests of Caliper Py with the hidden app of this build: a script serves a scene, and the app draws it and
+# sends picks, or the app attaches to a stream of its Sessions list. Each file has one case. pytest ends a run that
+# skipped its case with exit code 0, thus the reason that test_scene_app.py gives for a missing Metal device marks
+# the entry as not run. Each other cause fails it. With -qq the last line of the output is this reason, which
+# tools/ctest_summary.py reads.
 if(APPLE AND _acceptance_python)
-    foreach(_scene_test scene_app scene_pieces_app scene_events)
-        add_test(NAME caliper_${_scene_test}_py COMMAND "${_acceptance_python}" -m pytest -qq -rs -p no:cacheprovider
-            "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_${_scene_test}.py")
-        set_tests_properties(caliper_${_scene_test}_py PROPERTIES LABELS "live" TIMEOUT 0 RESOURCE_LOCK gpu
+    foreach(_app_test scene_app scene_pieces_app scene_events stream_list_app)
+        add_test(NAME caliper_${_app_test}_py COMMAND "${_acceptance_python}" -m pytest -qq -rs -p no:cacheprovider
+            "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_${_app_test}.py")
+        set_tests_properties(caliper_${_app_test}_py PROPERTIES LABELS "live" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
             SKIP_REGULAR_EXPRESSION "SKIPPED .* no Metal device")
     endforeach()
