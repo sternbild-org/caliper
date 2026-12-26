@@ -363,6 +363,17 @@ if(APPLE)
 endif()
 
 if(APPLE)
+    # The native Python binding keeps its callbacks private. Exercise them
+    # directly without a Python test hook or a window.
+    add_executable(caliper_python_native_tests
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/log_ring.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_log_ring.cpp)
+    target_include_directories(caliper_python_native_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/python/src)
+    target_link_libraries(caliper_python_native_tests PRIVATE caliper_test_support caliper_test_run_marker)
+    add_test(NAME caliper_python_native_tests COMMAND caliper_python_native_tests)
+    caliper_headless_test(caliper_python_native_tests)
+
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)
     set_source_files_properties(interface/test_mouse_latency_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

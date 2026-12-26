@@ -64,6 +64,7 @@
 
 #include "dlpack.h"
 #include "dlpack_import.h"
+#include "log_ring.h"
 #include "shared_buffer.h"
 #include "protocol/env_gen.h"
 
@@ -152,27 +153,6 @@ struct ScopedUiContexts {
     ScopedUiContexts(const ScopedUiContexts&) = delete;
     ScopedUiContexts& operator=(const ScopedUiContexts&) = delete;
 };
-
-// --- log ring --------------------------------------------------------------
-struct LogRing {
-    std::mutex mu;
-    std::deque<std::string> lines;
-    size_t cap = 512;
-    bool echo = false;
-    void push(int level, const char* msg) {
-        static const char* kTag[] = {"debug", "info", "warn", "error"};
-        std::string s = std::string(kTag[(level >= 0 && level <= 3) ? level : 1]) + ": " +
-                        (msg ? msg : "");
-        if (echo) std::fprintf(stderr, "[caliper] %s\n", s.c_str());
-        std::lock_guard<std::mutex> lk(mu);
-        lines.push_back(std::move(s));
-        while (lines.size() > cap) lines.pop_front();
-    }
-};
-
-void log_trampoline(void* ud, int level, const char* msg) {
-    static_cast<LogRing*>(ud)->push(level, msg);
-}
 
 // --- GLFW -> ImGuiKey (subset; text input arrives separately as TEXT) -------
 int glfw_to_imgui_key(int k) {
@@ -293,9 +273,8 @@ constexpr int kMaxStats = 8;
 // ---------------------------------------------------------------------------
 class Core {
 public:
-    explicit Core(std::optional<std::string> data_dir) {
-        const char* e = std::getenv(caliper_env::kPyLog);
-        log_.echo = e && *e && std::strcmp(e, "0") != 0;
+    explicit Core(std::optional<std::string> data_dir)
+        : log_(std::getenv(caliper_env::kPyLog)) {
         const char* la = std::getenv(caliper_env::kPyLiveApply);
         heatmap_live_apply_ = la && *la ? std::strcmp(la, "0") != 0 : kHeatmapImageViaLiveApply;
         if (data_dir) data_dir_ = *data_dir;
@@ -304,7 +283,7 @@ public:
         d.renderer = CALIPER_RENDERER_DEFAULT;
         d.data_dir = data_dir ? data_dir_.c_str() : nullptr;
         d.instruments_dir = nullptr;
-        d.log_fn = &log_trampoline;
+        d.log_fn = &caliper_py::LogRing::receive;
         d.crash_fn = nullptr;
         d.userdata = &log_;
         // Keep no binding on the creator. Another thread can own or close the canvas.
@@ -315,7 +294,7 @@ public:
         if (!core_)
             throw std::runtime_error(
                 "caliper_core_create failed (one live core per process; see log_lines()): " +
-                last_log_line());
+                log_.last());
         ui_contexts_ = UiContexts::current();
     }
     ~Core() { close(); }
@@ -509,10 +488,7 @@ public:
         return on_render_thread([&] { return std::string(caliper_core_last_error(core_)); });
     }
 
-    std::vector<std::string> log_lines() {
-        std::lock_guard<std::mutex> lk(log_.mu);
-        return std::vector<std::string>(log_.lines.begin(), log_.lines.end());
-    }
+    std::vector<std::string> log_lines() { return log_.lines(); }
 
     // --- views (embed v1.2), synchronous: a DLPack capsule straight in -------
     void view_tensor(const std::string& name, nb::handle capsule, uint64_t byte_offset_extra,
@@ -1073,11 +1049,6 @@ private:
         return e.empty() ? std::string(fn) + "('" + name + "') failed" : e;
     }
 
-    std::string last_log_line() {
-        std::lock_guard<std::mutex> lk(log_.mu);
-        return log_.lines.empty() ? std::string() : log_.lines.back();
-    }
-
     // Python holds the GIL through startup and join. No caller can start a
     // second owner or submit after the final drain. The loop never needs the
     // GIL, and both waits leave mu_ available to the owner.
@@ -1614,7 +1585,7 @@ private:
     int width_ = 0, height_ = 0;
     float scale_ = 1.f;
     std::string data_dir_;
-    LogRing log_;
+    caliper_py::LogRing log_;
     std::atomic<bool> loop_stop_{false};
 
     // The GIL protects owner changes. Startup publishes render_id_ under mu_.
