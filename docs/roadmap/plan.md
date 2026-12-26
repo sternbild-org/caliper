@@ -128,7 +128,7 @@ The rows of a table stand in the order of the work. A component that uses the co
 
 ##### Done
 
-The split of these inputs is complete. Each component of `ui_vector.cpp` has a test file with its name. The tests of the other inputs exercise the same modules with the same fixtures as before.
+The split of these inputs is complete. Each component of `ui_vector.cpp` and `loop.py` has a test file with its name. The tests of the other inputs exercise the same modules with the same fixtures as before.
 
 | Input | Files Now |
 |---|---|
@@ -140,6 +140,7 @@ The split of these inputs is complete. Each component of `ui_vector.cpp` has a t
 | `sdk/python/caliper/interp/_backend.py` | `_backend.py`, `_features.py` |
 | `sdk/python/caliper/interp/_index.py` | `_index.py`, `_index_build.py` |
 | `src/runtime/interface_engine/ui_vector.cpp` | `ui_plane_geometry`, `ui_affine`, `ui_triangulation`, `ui_vector_path.h`, `ui_vector_hit`, `ui_vector_batch`, `ui_tessellation`, `ui_vector` |
+| `sdk/python/caliper/agent/loop.py` | `_context_estimate.py`, `_provider_errors.py`, `_turn_history.py`, `_turn_usage.py`, `_session_state.py`, `_request_context.py`, `_pane_events.py`, `_model_request.py`, `_tool_result.py`, `_tool_review.py`, `_inline_turn.py`, `_agent_graph.py`, `loop.py` |
 
 The read of `ui_vector.cpp` named seven components. One of them, the draw list cursor, had no user in the product, and its pull request removed it. The split has two more files. `ui_plane_geometry` holds the operations on points that six components use. `ui_vector_path.h` holds the types of a path that the hit tests, the tessellation and the surface share. A name with no suffix means a header, a source file and a test file.
 
@@ -422,28 +423,6 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks the launch requirements separately. Demo Folder distinguishes a new installation from an update in place.
 
 Demo Checkout and Demo Environment each supply one operation for both installation and update. The build embeds `demo_download.py`. The Settings worker calls Demo Installation directly.
-
-**`sdk/python/caliper/agent/loop.py`**
-
-| Component | Files | State It Owns | Thread | Step |
-|---|---|---|---|---|
-| Context Estimate | `_context_estimate.py`, `test_context_estimate.py` (done) | Immutable request size | Any | Move |
-| Provider Errors | `_provider_errors.py`, `test_provider_errors.py` (done) | None | Any | Move |
-| Turn History | `_turn_history.py`, `test_turn_history.py` (done) | None | Any | Move |
-| Turn Usage | `_turn_usage.py`, `test_turn_usage.py` (done) | Request counts, token totals and entries for each request | Event loop | Owner First |
-| Session State | `_session_state.py`, `test_session_state.py` (done) | Settings, history, turn number, review mode, strict mode and inline chat options | Event loop | Owner First |
-| Request Context | `_request_context.py`, `test_request_context.py` (done) | Pending size and last measured prompt | Event loop | Owner First |
-| Pane Events | `_pane_events.py`, `test_pane_events.py` (done) | Reported and open calls, request visibility and reply text flag | Event loop | Owner First |
-| Model Request | `_model_request.py`, `test_model_request.py` (done) | Decision for each attempt. The request borrows the session and provider. | Event loop | Owner First |
-| Tool Result | `_tool_result.py`, `test_tool_result.py` (done) | None. The pane closes each call. | Event loop | Move |
-| Tool Review | `_tool_review.py`, `test_tool_review.py` (done) | Review reply and original text for each approval | Event loop | Owner First |
-| Inline Chat Turn | `_inline_turn.py`, `test_inline_turn.py` (done) | Edit names, transfer to side chat and limit result | Event loop | Owner First |
-| Agent Graph | `_agent_graph.py`, `test_agent_graph.py` (done) | None. The sidecar keeps the graph cache and banner setting. | Caller | Move |
-| Prompt Turn | `loop.py`, `test_loop.py` (done) | Active task, graph run, cancellation request and command group | Event loop | Center |
-
-Package code and tests import each internal name directly from its module. Each name in the documentation or in a public import stays available from its present module. `TurnRunner` stays in `loop.py`.
-
-The agent keeps the sessions and graph cache in `agent.py`. The graph takes the turn as an argument and needs no import from the runner. The tests stay in `src/agent/sidecar/tests/`.
 
 **`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
 
