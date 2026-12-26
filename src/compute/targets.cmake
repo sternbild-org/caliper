@@ -33,6 +33,11 @@ elseif(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The compute backend of the producer. It reaches CUDA through the device adapter only.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
+    if(BUILD_TESTS)
+        # The cases give the backend an adapter that records each launch, thus they need no device.
+        caliper_module_tests(gfx_cuda SOURCES src/compute/gfx/tests/test_cuda_backend.cpp
+            LIBS caliper_gfx caliper_device)
+    endif()
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/live/audio.cmake")

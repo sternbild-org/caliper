@@ -67,11 +67,6 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     endif()
 endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_producer_tests)
-    target_sources(caliper_producer_tests PRIVATE ../gfx/tests/test_cuda_backend.cpp)
-    target_link_libraries(caliper_producer_tests PRIVATE caliper_gfx)
-endif()
-
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
     target_sources(caliper_gfx PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../gfx/vulkan_device.cpp
