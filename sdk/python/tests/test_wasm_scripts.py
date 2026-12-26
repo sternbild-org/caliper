@@ -4,6 +4,7 @@ WebAssembly views reach sdk/python/caliper/_web/ in a checkout.
 Runs without torch, the native extensions, Emscripten or the network:
 build_wasm.py runs against stand-ins for emcc, emcmake, cmake and ninja, and
 fetch_wasm.py against a stand-in for the GitHub API on 127.0.0.1."""
+import importlib.util
 import io
 import json
 import os
@@ -383,8 +384,19 @@ def test_the_workflow_runs_when_a_source_of_the_module_changes():
         return pattern in (source, f"{source}/**") or (
             pattern.endswith("/**") and f"{source}/".startswith(pattern[:-2]))
 
-    for event in ("push", "pull_request"):
-        paths = on[event]["paths"]
-        for source in wasm_views.INPUTS:
-            assert any(covers(p, source) for p in paths), (event, source)
-        assert ".github/workflows/web.yml" in paths
+    paths = on["push"]["paths"]
+    for source in wasm_views.INPUTS:
+        assert any(covers(p, source) for p in paths), source
+    assert ".github/workflows/web.yml" in paths
+    # A pull request starts the workflow for each change, so that the views job has a result on each
+    # pull request. Its scope job skips only a change of docs and the site, and no source is one.
+    assert not {"paths", "paths-ignore", "branches", "branches-ignore"} & set(on["pull_request"])
+    spec = importlib.util.spec_from_file_location(
+        "sanitizer_expectations", REPO / "tools" / "sanitizers" / "sanitizer_expectations.py")
+    scope = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scope)
+    for source in wasm_views.INPUTS:
+        assert scope.classify_paths([source]), source
+    views = flow["jobs"]["views"]
+    assert views["needs"] == "scope" and "needs.scope.outputs.native != 'false'" in views["if"]
+    assert views["steps"][0] == {"if": "needs.scope.result != 'success'", "run": "exit 1"}
