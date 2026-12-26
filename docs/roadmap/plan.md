@@ -390,8 +390,8 @@ The test of the Save prompt gives an answer and reads the action with no window.
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | WebSocket URL | `ws_url` | None | Any | Move |
-| HTTP Upgrade Codec | `ws_handshake` | None | Any | Move |
-| WebSocket Frame Codec | `ws_frame` | None | Any | Move |
+| HTTP Upgrade Codec | `ws_handshake` (done) | None | Any | Move |
+| WebSocket Frame Codec | `ws_frame` (done) | None | Any | Move |
 | Socket Poll | `ws_poll` | Wake socket | Caller. Another thread can signal the socket. | Move |
 | WebSocket Output | `ws_output` | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
@@ -412,8 +412,8 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 | Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
 | Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
-| Demo Checkout | `demo_checkout` | Repository and verified revision | Caller | Owner First |
-| Demo Environment | `demo_environment` | Interpreter and packages of one demo | Caller | Owner First |
+| Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
+| Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
 | Demo Downloads | `demo_downloads`, `demo_download.py` | Model files and result of each transfer | Caller and child process | Owner First |
 | Demo Status | `demo_status` | None | Caller | Move |
 | Demo Report | `demo_report` | None | Caller | Move |
