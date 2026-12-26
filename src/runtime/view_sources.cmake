@@ -80,6 +80,7 @@ else()
     list(APPEND CALIPER_PANEL_SOURCES ${_engine}/platform/worker_native.cpp)
 endif()
 set(CALIPER_PAGE_SOURCES
+    ${_page}/approval_strip.cpp
     ${_page}/blueprint_annotations.cpp
     ${_page}/blueprint_controls.cpp
     ${_page}/blueprint_entities.cpp
@@ -91,7 +92,9 @@ set(CALIPER_PAGE_SOURCES
     ${_page}/blueprint_shortcuts.cpp
     ${_page}/blueprint_transport.cpp
     ${_page}/component_kit.cpp
+    ${_page}/diff_card.cpp
     ${_page}/instrument_draw.cpp
+    ${_page}/page_approval_cards.cpp
     ${_runtime_dir}/loading/workspace_loading_surfaces.cpp)
 unset(_engine)
 unset(_runtime_dir)

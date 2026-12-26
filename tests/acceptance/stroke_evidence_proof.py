@@ -505,7 +505,7 @@ def bar_pixels(image, frame, name, rect, values):
         start, end = 1, h - 14
         background = DENSE_DEEP
     else:
-        # Vertical class_bars in ui_host_modules.cpp. A uniform row reserves
+        # Vertical class_bars in host_modules/class_bars.luau. A uniform row reserves
         # the badge strip only if the chart is tall enough for the badge.
         start = space_2
         inner = h - 2 * space_2

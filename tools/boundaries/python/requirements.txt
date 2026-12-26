@@ -1,2 +1,4 @@
 # The check reads the structured contract reports of this version.
 import-linter==2.7
+# Use the same import rules as the documentation build.
+ruff==0.17.6

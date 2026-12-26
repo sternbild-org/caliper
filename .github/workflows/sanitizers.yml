@@ -91,7 +91,7 @@ jobs:
       - id: build
         name: Build
         run: >-
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
+          tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
@@ -108,11 +108,11 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'main' }}
         run: |
           set +e
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu
+          tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu
           rc=$?
           echo "sanitize.sh exit status $rc. The check of the known failures and sanitizer reports decides the result."
           set -e
-          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
+          python3 tools/sanitizers/sanitizer_expectations.py "$SANITIZER" tools/sanitizers/sanitizer-expectations.txt \
             "cmake-build-$SANITIZER/sanitize-junit-test-cpu.xml" \
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-cpu" \
             --ctest-exit-code "$rc"
@@ -123,27 +123,27 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD != 'stress' }}
         run: |
           set +e
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" "$GPU_STEP"
+          tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" "$GPU_STEP"
           rc=$?
           echo "sanitize.sh exit status $rc. The check of the known failures, GPU coverage, and sanitizer reports decides the result."
           set -e
-          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
+          python3 tools/sanitizers/sanitizer_expectations.py "$SANITIZER" tools/sanitizers/sanitizer-expectations.txt \
             "cmake-build-$SANITIZER/sanitize-junit-$GPU_STEP.xml" \
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-$GPU_STEP" \
             --require-gpu "$GPU_PART" \
             --ctest-exit-code "$rc"
-      # The stress shard repeats the suites of the threaded modules (tools/sanitize.sh, STRESS_LABELS).
+      # The stress shard repeats the suites of the threaded modules (tools/sanitizers/sanitize.sh, STRESS_LABELS).
       # Stop on a failed pass or report. Even a plain assertion needs review here
       # because a single ASan or macOS pass can miss failures under repetition.
       - name: Stress suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'stress' }}
         run: |
           set +e
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-stress
+          tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-stress
           rc=$?
           echo "sanitize.sh exit status $rc. The check of the last pass and of the sanitizer reports decides the result."
           set -e
-          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
+          python3 tools/sanitizers/sanitizer_expectations.py "$SANITIZER" tools/sanitizers/sanitizer-expectations.txt \
             "cmake-build-$SANITIZER/sanitize-junit-test-stress.xml" \
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-stress" \
             --ctest-exit-code "$rc"
@@ -151,7 +151,7 @@ jobs:
             echo "::error title=Stress suites::A pass failed. A failure under repetition needs a classification."
             exit 1
           fi
-      # Each distinct sanitizer report with its first Caliper frame (tools/sanitize-summary.py), for each suite of the shard.
+      # Each distinct sanitizer report with its first Caliper frame (tools/sanitizers/sanitize-summary.py), for each suite of the shard.
       - name: Sanitizer reports
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -169,7 +169,7 @@ jobs:
               echo "$(ls "$dir" | wc -l | tr -d ' ') report files. Each line is one distinct report: count, kind and first Caliper frame."
               echo
               echo '```text'
-              python3 tools/sanitize-summary.py "$dir"
+              python3 tools/sanitizers/sanitize-summary.py "$dir"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           done
@@ -179,7 +179,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ctest-junit"
           cp cmake-build-"$SANITIZER"/sanitize-junit-*.xml "$RUNNER_TEMP/ctest-junit/" 2>/dev/null || true
-          python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+          python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
       # Use !cancelled() to keep diagnostics after a test failure without delaying cancellation.
       - id: upload
         if: ${{ !cancelled() }}
@@ -228,7 +228,7 @@ jobs:
       # The offline CLI fixture creates its own virtual environment with
       # the same version of uv as the installer. The test must find it on PATH.
       - run: |
-          version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
+          version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/package/install.sh)
           python3 -m pip install "uv==${version:?}"
       - uses: ./.github/actions/agent-python
       # The runner imports caliper.interp, which checks its full extra
@@ -252,7 +252,7 @@ jobs:
           CC: clang
           CXX: clang++
         run: >-
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
+          tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/agent-py/bin/python"
@@ -266,8 +266,8 @@ jobs:
         run: |
           build="cmake-build-$SANITIZER"
           rc=0
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu || rc=$?
-          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
+          tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu || rc=$?
+          python3 tools/sanitizers/sanitizer_expectations.py "$SANITIZER" tools/sanitizers/sanitizer-expectations.txt \
             "$build/sanitize-junit-test-cpu.xml" --require-doctest \
             --reports-dir "$build/sanitizer-reports-test-cpu" --ctest-exit-code "$rc"
       - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}

@@ -4,8 +4,8 @@ import argparse
 from importlib import import_module
 from pathlib import Path
 
-from tools.git_base import tree_files
-from tools.native_source import SOURCE_SUFFIXES
+from tools.boundaries.git_base import tree_files
+from tools.boundaries.native_source import SOURCE_SUFFIXES
 
 
 def sources(root, folders):

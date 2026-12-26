@@ -51,7 +51,9 @@ The demo stores instrument blueprints in `examples/mnist/instruments/` and share
 
 In an empty **Chat** with an agent selected, select a starter question to fill the draft. Select **Send** when the draft is ready.
 
-After the run finishes, the control in the page bar shows **Run Again**. Select it to start another run. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The instrument shows a guide while it waits for the new run to connect.
+While the run is live, the control in the page bar shows **Stop**, and the page of **Open in browser** has the same control. Select it to end the run. The script ends after its current step, and the control shows **Stopping** until then. If the script does not end in 10 seconds, Caliper App ends its process. The run keeps its folder in the workspace.
+
+After the run finishes or stops, the control in the page bar shows **Run Again**. Select it to start another run. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The page of **Open in browser** has the same control. There, a review card asks you first, and the run starts after you select **Approve**. The instrument shows a guide while it waits for the new run to connect.
 
 ![The Run Again button at the end of the MNIST run.](../assets/readme/mnist-run-again.webp)
 

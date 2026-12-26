@@ -571,7 +571,7 @@ TEST_CASE("gfx/Metal pieces: the scene view warns on a program over its time and
     cs::Piece slow = ex::attention_field();
     slow.name = "slow_field";
     slow.draw->camera = cs::CameraMode::orbit;
-    slow.draw->frame_ms = 0.5;
+    slow.draw->frame_ms = 0.1;   // the least that a piece can state
     cs::DrawPass loop;
     loop.kind = cs::PassKind::render;
     loop.fragment = "slow";
@@ -581,38 +581,41 @@ TEST_CASE("gfx/Metal pieces: the scene view warns on a program over its time and
 @fragment
 fn slow(in: CaliperFullscreen) -> @location(0) vec4<f32> {
     var x = in.uv.x + in.uv.y;
-    for (var i = 0; i < 20000; i = i + 1) {
+    for (var i = 0; i < 1000; i = i + 1) {
         x = fract(sin(x * 12.9898 + f32(i)) * 43758.5453);
     }
     return vec4<f32>(0.0, 0.0, 0.0, x * 0.0001);
 }
 )";
     // The view measures real GPU times: tower_arcs keeps the largest frame budget, 16 ms, and
-    // slow_field exceeds its 0.5 ms budget by thousands of times on any GPU.
+    // slow_field exceeds its 0.1 ms. Its 1,000 steps took 0.9 to 1.9 ms on a fast Apple GPU, at least
+    // 9 times the budget. A larger count only adds GPU work: with 20,000 steps the frames of a slow GPU
+    // were heavy. The heavy-frame rule is not for a library piece, thus slow_field comes from the
+    // library, and only the rule of its frame_ms applies on any GPU.
     cs::Piece arcs = ex::ring_arcs();
     arcs.draw->frame_ms = cs::piece_limits::kFrameMsMax;
     FixedFeed feed;
     feed.add(arcs, "tower_arcs", 1u << 24);
     feed.add(slow, "slow_field", (1u << 24) + 1);
+    feed.list.back().instance.from = cs::PieceFrom::library;
     rig.view->set_draw_feed(&feed);
-    int frames = 0;
     auto slow_state = [&] {
         for (const cd::DrawRuntime* rt : rig.view->draw_runtimes())
             if (rt->instance().program == "slow_field") return rt->status();
         return cd::DrawStatus{};
     };
-    while (slow_state().warning.ok()) {
+    // kWindowFrames in draw_runtime.cpp: 30 frames over the limit, then one that measures each pass.
+    for (int i = 0; i < 30; ++i) {
         rig.frame();
-        ++frames;
+        CHECK(slow_state().warning.ok());
     }
+    rig.frame();
     const cd::DrawStatus s = slow_state();
-    MESSAGE("scene view: slow_field warned after ", frames, " frames: ", s.warning.message);
+    MESSAGE("scene view: slow_field warned: ", s.warning.message);
     CHECK(s.state == cd::DrawState::running);
     CHECK(s.error.ok());
     CHECK(s.warning.code == cp::kProgramDrawOverTime);
     CHECK(s.warning.where == "draw.passes[1]");
-    // kWindowFrames in draw_runtime.cpp: 30 frames over the limit, then one that measures each pass.
-    CHECK(frames == 31);
     CHECK(feed.states["slow_field"].back() == cd::DrawState::running);
     const std::uint64_t encoded_before = s.frames;
     rig.frame();
@@ -622,6 +625,45 @@ fn slow(in: CaliperFullscreen) -> @location(0) vec4<f32> {
     for (const cd::DrawRuntime* rt : rig.view->draw_runtimes())
         if (rt->instance().program == "tower_arcs") CHECK(rt->status().state == cd::DrawState::running);
     rig.view->set_draw_feed(nullptr);
+}
+
+TEST_CASE("gfx/Recording pieces: the scene view warns on heavy frames together, and on a program over its frame time") {
+    // Each submit has the GPU time that the case gives, thus the case selects the rule on any computer.
+    gfx::Caps caps = gfx::RecordingBackend::default_caps();
+    caps.bits |= gfx::kCapTimestamps;
+    gfx::RecordingBackend backend(caps);
+    caliper_live_views::SceneView view(backend, nullptr);
+    std::string why;
+    REQUIRE_MESSAGE(view.init(&why), why);
+    view.describe(caliper_net::wire::SceneView{CALIPER_NET_SPACE_3D, "+y", ""});
+    cs::Piece arcs = ex::ring_arcs();
+    arcs.draw->frame_ms = 4.0;
+    FixedFeed feed;
+    feed.add(arcs, "tower_arcs", 1u << 24);   // a workspace piece: both rules apply
+    view.set_draw_feed(&feed);
+    const auto draw = [&](int frames, double gpu_ms) {
+        backend.set_gpu_ms(gpu_ms);
+        for (int i = 0; i < frames; ++i) {
+            REQUIRE_MESSAGE(view.render(64, 64, 1.0f, kBackground, &why), why);
+            view.poll();
+        }
+        REQUIRE(view.draw_runtimes().size() == 1);
+        return view.draw_runtimes().front()->status();
+    };
+    // kHeavyMs and kTimeoutMs in draw_runtime.cpp: frames over 250 ms warn when they pass 1 s together.
+    CHECK(draw(2, 400.0).warning.ok());
+    cd::DrawStatus s = draw(1, 400.0);
+    CHECK(s.state == cd::DrawState::running);
+    CHECK(s.warning.code == cp::kProgramDrawOverTime);
+    CHECK(s.warning.where == "draw");
+    CHECK(draw(1, 2.0).warning.ok());   // within its frame_ms again
+    // kWindowFrames in draw_runtime.cpp: 30 frames over the limit, then one that measures each pass.
+    CHECK(draw(30, 10.0).warning.ok());
+    s = draw(1, 10.0);
+    CHECK(s.state == cd::DrawState::running);
+    CHECK(s.warning.code == cp::kProgramDrawOverTime);
+    CHECK(s.warning.where == "draw.passes[0]");   // equal times: the first pass
+    view.set_draw_feed(nullptr);
 }
 
 TEST_CASE("gfx/Recording pieces: a queued program clears its late state when its own submit completes") {

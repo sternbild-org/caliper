@@ -3,7 +3,7 @@
 # Emscripten project, not part of the native build, built with the Emscripten
 # release in emscripten-version.txt; web/wasm/README.md has the build command:
 #
-#   python tools/build_wasm.py
+#   python tools/package/build_wasm.py
 #
 # The output is caliper-views.wasm and its JavaScript glue caliper-views.js,
 # an ES module whose default export is createCaliperViews(moduleArgs).
@@ -92,6 +92,9 @@ target_sources(caliper_view_layer PRIVATE
     ${CALIPER_VM_SOURCES}
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector.cpp
     ${CALIPER_PANEL_SOURCES})
+include("${CALIPER_ROOT}/src/runtime/interface_engine/luau_text.cmake")
+caliper_ui_luau_text_source(_caliper_ui_luau_text_cpp)
+target_sources(caliper_view_layer PRIVATE "${_caliper_ui_luau_text_cpp}")
 # The theme and the fonts read the design tokens (generated header and font files) that the
 # native build uses, from the one declaration in cmake/SternbildTokens.cmake.
 include("${CALIPER_ROOT}/cmake/SternbildTokens.cmake")

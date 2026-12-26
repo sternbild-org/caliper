@@ -47,9 +47,11 @@
 
 #include "fixtures.h"
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -2108,6 +2110,34 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK(q.wait() == 1);
     CHECK_MESSAGE(q.text.find("chmod 600") != std::string::npos, q.text);
     CHECK(q.text.find(person) == std::string::npos);
+    CHECK_FALSE(fs::exists(api_file));
+
+    // A SIGTERM during the start of the API, thus before the first frame, also gives an image and a clean
+    // stop. The token file is a named pipe here, and the shot stands in its read until the test writes.
+    const std::string held_token = t.str("held-token");
+    const std::string held_png = t.str("held.png");
+    REQUIRE(::mkfifo(held_token.c_str(), 0600) == 0);
+    Proc held;
+    REQUIRE(held.start(exe,
+                       {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world", "--size", "640x400",
+                        "--frames", "36000", "--out", held_png, "--api", "--api-port", "0",
+                        "--api-token-file", held_token},
+                       {"CALIPER_DATA_DIR=" + data}));
+    const int writer = ::open(held_token.c_str(), O_WRONLY | O_CLOEXEC);   // returns when the shot opens the pipe
+    // This reader never reads. Without it, a write after the end of the shot raises SIGPIPE in the test.
+    const int reader = ::open(held_token.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    REQUIRE(writer >= 0);
+    REQUIRE(reader >= 0);
+    REQUIRE(held.stop());
+    const std::string token_line = person + "\n";
+    CHECK(::write(writer, token_line.data(), token_line.size()) == (ssize_t)token_line.size());
+    ::close(writer);
+    ::close(reader);
+    CHECK(held.wait() == 0);
+    CHECK(held.text.find("wrote " + held_png + ": ai.caliperapp.hello-world at 640x400 after ") != std::string::npos);
+    CHECK(held.text.find(" after 0 frames") == std::string::npos);
+    CHECK(held.text.find(person) == std::string::npos);
+    CHECK(fs::exists(held_png));
     CHECK_FALSE(fs::exists(api_file));
 }
 

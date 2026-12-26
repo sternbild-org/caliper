@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 
 root, out = map(Path, sys.argv[1:])
-sys.path.insert(0, str(root / "tools"))
+sys.path.insert(0, str(root / "tools" / "registry"))
 import registry_devices as generator
 
 source = root / "registry/devices.toml"

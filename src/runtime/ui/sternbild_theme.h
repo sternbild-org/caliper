@@ -24,7 +24,7 @@ namespace sternbild {
 
 // The values below are read from the generated header of the Sternbild design
 // tokens (cmake/SternbildTokens.cmake). The organization repository owns them:
-// change a value there, never here. tools/check_theme_colors.py fails when a
+// change a value there, never here. tools/colors/check_theme_colors.py fails when a
 // raw colour literal appears in this file outside the region that is marked
 // "colours without a token". The tokens are reached as sternbild::tokens::...
 
