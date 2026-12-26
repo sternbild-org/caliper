@@ -375,3 +375,14 @@ fn groups(ids: IDs) {
         out[at + 2u * count] = slots[255u - ids.i].y + slots[ids.i - 1u].y;
     }
 }
+
+var<workgroup> mirrored: array<u32, 8>;
+
+// Each device of the suites has this workgroup size, thus Vulkan runs it too. An invocation adds
+// to a word that starts at zero in each workgroup and reads the word of another invocation.
+@compute @workgroup_size(8)
+fn mirror(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) i: u32) {
+    mirrored[i] += id.x + 1u;
+    workgroupBarrier();
+    out[id.x] = mirrored[7u - i];
+}

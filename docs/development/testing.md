@@ -859,7 +859,7 @@ When you add a program, add it to `programs.toml`. The test writes the programs 
 
 ## Kernel Comparison on the GPU
 
-`caliper_wgsl_metal` runs the cases of `tests/commands/wgsl_host/expected.json` on Metal. It uses the same WGSL sources, input words, workgroup counts and result checks as the CUDA suite. The Mac and Linux read the same file. Neither device supplies the expected values for the other.
+`caliper_wgsl_metal` runs the cases of `tests/commands/wgsl_host/expected.json` on Metal, through the graphics layer that the app uses. It uses the same WGSL sources, input words, workgroup counts and result checks as the CUDA suite. The Mac and Linux read the same file. Neither device supplies the expected values for the other.
 
 Two programs of that file run only on Linux. WGSL leaves the words of `defined.not_a_number` open, because the conversion of a NaN to an integer gives an indeterminate value. The program `defined.wrong_on_metal` holds the operations that Metal gets wrong, and its comment gives the reason for each one. When a new version of Naga or of macOS corrects an operation, move it to a program that Metal runs.
 

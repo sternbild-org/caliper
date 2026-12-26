@@ -75,6 +75,11 @@
       "before": [18],
       "after": {"0": [32101127, 32103127, 32101255, 32103255, 32101383, 32103383, 511, 511, 511, 511, 511, 511, 256, 256, 256, 256, 256, 256]}
     },
+    "defined.mirror": {
+      "groups": [2, 1, 1],
+      "before": [16],
+      "after": {"0": [8, 7, 6, 5, 4, 3, 2, 1, 16, 15, 14, 13, 12, 11, 10, 9]}
+    },
     "bounds.load_input": {
       "groups": [1, 1, 1],
       "before": [[1, 1, 1, 1, 1], 8],
@@ -160,6 +165,7 @@
     "defined.functions",
     "defined.groups",
     "defined.integers",
+    "defined.mirror",
     "defined.not_a_number",
     "defined.packs",
     "defined.positions",
