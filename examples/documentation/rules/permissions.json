@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "modes": {"chat": "ask", "mcp": "ask"},
+  "rules": [
+    {"agent": "claude", "command": "panel.patch"},
+    {"agent": "claude", "command": "panel.create"},
+    {"agent": "mcp", "command": "run.set_param:lr"}
+  ]
+}

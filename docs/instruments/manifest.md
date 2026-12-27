@@ -68,13 +68,7 @@ Notes:
 An instrument written as a blueprint is a folder that holds its manifest and its blueprint, and no library. The blueprint is a TOML file of sources, panels, controls, state and a layout, in version 4 of the blueprint format (`caliper_blueprint = 4`). The manifest is the sole source of a blueprint instrument's ID because version 4 blueprints carry no `id` key. The builder's `instrument.save` command writes a blueprint-based instrument into a workspace as `instruments/<id>/<id>.caliper.toml` and `instruments/<id>/<id>.blueprint.toml`:
 
 ```toml
-[instrument]
-id = "local.attention-entropy"
-name = "Attention entropy"
-version = "0.1.0"
-summary = "Entropy of each attention head while the model trains."
-kind = "blueprint"
-blueprint = "attention-entropy.blueprint.toml"
+--8<-- "examples/mnist/instruments/class_separation/class_separation.caliper.toml"
 ```
 
 The keys have the same meaning as for a library instrument, with these differences:

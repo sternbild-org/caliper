@@ -35,7 +35,7 @@ Interface Size applies to the app window only. The instrument page of the browse
 You can edit `settings.json` by hand or from a script. To set the size to 110%, save this JSON object.
 
 ```json
-{"interface_size": 110}
+--8<-- "examples/documentation/settings.json"
 ```
 
 Use an integer from the five percentages above. Omit `interface_size` or use `{}` for the default size of 100%. The app reloads the file while it runs. If it cannot read or use the file, it applies the default size and shows an error in Settings. Correct the file or its permissions to apply your choice.

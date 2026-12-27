@@ -78,19 +78,7 @@ Keep the SSH terminal open and paste the printed `http://127.0.0.1:<port>/?token
 You can place the same live views inside your own HTML page. Save the file below as `custom.html` and replace `<port>` and `<token>` with values from your script output. With the token of the control link, the page also controls the script:
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Custom Caliper Page</title>
-  <script type="module" src="http://127.0.0.1:<port>/caliper-view.js"></script>
-</head>
-<body>
-  <caliper-controls src="ws://127.0.0.1:<port>/v3/stream?token=<token>"></caliper-controls>
-  <caliper-view src="ws://127.0.0.1:<port>/v3/stream?token=<token>" view="weights" height="320"></caliper-view>
-  <caliper-view src="ws://127.0.0.1:<port>/v3/stream?token=<token>" view="loss" height="240"></caliper-view>
-</body>
-</html>
+--8<-- "examples/documentation/browser/custom.html"
 ```
 
 Serve `custom.html` from a local HTTP server on `127.0.0.1`, such as `python3 -m http.server 8000 --bind 127.0.0.1`. Then open `http://127.0.0.1:8000/custom.html`. Do not open `custom.html` over `file://`, because browsers enable WebGPU only on `https://` or loopback `http://`.
