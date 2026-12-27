@@ -18,6 +18,11 @@ class Capabilities(NamedTuple):
     registered_storage: bool = False
 
 
+class RegistryUnavailable(NamedTuple):
+    # Cache the diagnostic without retaining the import traceback.
+    message: str
+
+
 class Device(NamedTuple):
     kind: DeviceKind | None
     index: int
@@ -27,7 +32,16 @@ class Device(NamedTuple):
         return self.kind == DeviceKind.CPU
 
     @property
-    def capabilities(self):
+    def capabilities(self) -> Capabilities:
+        # Optional operations can copy to the host without a native registry.
+        report = _capabilities(self.kind, self.index)
+        return Capabilities() if isinstance(report, RegistryUnavailable) else report
+
+    @property
+    def import_capabilities(self) -> Capabilities | RegistryUnavailable:
+        # A GPU program cannot import host storage, even without a registry.
+        if self.host:
+            return Capabilities()
         return _capabilities(self.kind, self.index)
 
 
@@ -46,9 +60,16 @@ def _registry():
     try:
         from . import _netio
         return _netio
-    except (ImportError, OSError):
+    except (ImportError, OSError) as error:
+        netio_error = str(error)
+    try:
         from . import _live
         return _live
+    except (ImportError, OSError) as error:
+        raise ImportError(
+            f"Caliper Py cannot load the device registry from caliper._netio ({netio_error}) "
+            f"or caliper._live ({error})."
+        ) from error
 
 
 @cache
@@ -59,7 +80,9 @@ def _capabilities(kind, index):
         return Capabilities()
     try:
         return Capabilities(**_registry()._device_capabilities(int(kind), index))
-    except (ImportError, OSError, OverflowError):
+    except (ImportError, OSError) as error:
+        return RegistryUnavailable(str(error))
+    except OverflowError:
         return Capabilities()
 
 

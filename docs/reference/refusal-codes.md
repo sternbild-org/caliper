@@ -750,7 +750,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.ui_error` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece raises a runtime Luau error or omits a callable `draw` export. |
 | `program.ui_over_limits` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece frame exceeds a per-frame resource guard: source reads, outbound commands, command arrays and buffers, scene views, source textures and scenes, area depth, or pick masks. |
 | `program.ui_over_memory` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece passes a memory limit: its Luau VM heap, or the native memory of one frame (draw lists, textures, staged scene data, state values). |
-| `program.unavailable` | `src/compute/programs/sandbox.h` | The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent. |
+| `program.unavailable` | `src/compute/programs/sandbox.h` | The producer runtime is closed, unsupported or unannounced. A required native module or the CUDA run-time compiler can also fail to load. |
 | `program.unknown_input` | `src/compute/programs/sandbox.h` | A program names an input tensor handle or live name absent from the producer runtime. |
 | `program.unknown_resource` | `src/compute/programs/pieces.h` | A pass, pick map, or text table names a resource or target ID absent from the piece. |
 | `program.writes_input` | `src/compute/programs/sandbox.h` | A program declares a training input tensor with write access instead of `var&lt;storage, read&gt;`. |
