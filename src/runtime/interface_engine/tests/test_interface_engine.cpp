@@ -10602,6 +10602,44 @@ return {
     CHECK(panel.imgui_errors == 0);
 }
 
+TEST_CASE("class_bars: the fill of each vertical bar has the height of its score") {
+    struct BarBackend final : RecordingBackend {
+        std::vector<std::array<float, 4>> fills;
+        void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t) override { fills.push_back({x, y, w, h}); }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        canvas.begin("bars", 600, 200)
+        class_bars.draw(0, 0, 600, 200, sources.tensor("scores"), {
+            index_base = 0, pred_class = 3, title = "Live Probabilities", orientation = "vertical",
+        })
+        canvas.finish()
+    end,
+}
+)luau"), vm.diagnostic().message);
+    const std::vector<double> scores = {0.02, 0.0, 0.05, 0.5, 0.01, 0.12, 0.03, 0.2, 0.06, 0.01};
+    caliper_ui::UiFrameInput input;
+    input.width = 600;
+    input.height = 200;
+    input.tensors["scores"] = {{10}, "f32", scores};
+    const auto out = vm.frame(input, backend);
+    REQUIRE_MESSAGE(out.ok(), out.error.message);
+    // The ground of the panel comes first, then the track and the fill of each class.
+    REQUIRE(backend.fills.size() == 1 + 2 * scores.size());
+    for (std::size_t c = 0; c < scores.size(); ++c) {
+        CAPTURE(c);
+        const auto& track = backend.fills[1 + 2 * c];
+        const auto& fill = backend.fills[2 + 2 * c];
+        CHECK(track[3] > 100.0f);
+        CHECK(fill[0] == track[0]);
+        CHECK(fill[2] == track[2]);
+        CHECK(fill[3] / track[3] == doctest::Approx(scores[c]).epsilon(1e-4));
+        CHECK(fill[1] + fill[3] == doctest::Approx(track[1] + track[3]).epsilon(1e-4));
+    }
+}
+
 TEST_CASE("mnist_transform_probe v9: live training step increments never abort an in-flight scan and swap the complete map in one frame") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
         / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
@@ -10623,6 +10661,7 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
         std::vector<std::string> texts;
         std::vector<std::uint32_t> rect_colors;
         int map_images = 0;
+        std::vector<std::uint32_t> last_digit_rgba;
         std::vector<std::uint32_t> last_map_rgba;
         int map_w = 0;
         int map_h = 0;
@@ -10714,6 +10753,7 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
             if (w == 28 && h == 28) {
                 digit_top = y;
                 digit_size = disp_w;
+                last_digit_rgba.assign(rgba, rgba + 28 * 28);
             } else {
                 ++map_images;
                 map_w = w;
@@ -10793,6 +10833,18 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
     REQUIRE(backend.map_h == 23);
     const auto digit0_map_rgba = backend.last_map_rgba;
     const std::size_t settled_rects = backend.rect_colors.size();
+    // The image of digit 0 has a bright column and the image of digit 1 a bright row. The cover does not reach the last
+    // row or the last column.
+    const auto draws_the_row = [&] {
+        const auto& pixels = backend.last_digit_rgba;
+        const auto ground = pixels[27 * 28 + 27];
+        return pixels[14 * 28 + 27] != ground && pixels[27 * 28 + 14] == ground;
+    };
+    REQUIRE_FALSE(draws_the_row());
+    REQUIRE(input.states.at("retained") == false);
+    REQUIRE(input.states.at("score_step") == 100);
+    std::array<double, 10> digit0_scores{};
+    for (std::size_t c = 0; c < 10; ++c) digit0_scores[c] = input.states.at("score_" + std::to_string(c)).get<double>();
 
     // Switch to probe_digit = 1 with a 10x10 cover (19x19 = 361 positions, 12 batches) while live training
     // advances model_step on EVERY single batch frame. The scan must never reset completed to 0 mid-scan,
@@ -10820,6 +10872,13 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
             CHECK(backend.map_w == 23);
             CHECK(backend.map_h == 23);
             CHECK(backend.last_map_rgba == digit0_map_rgba);
+            CHECK(draws_the_row());
+            // The first request holds the selected position. The old scores stay until its reply.
+            CHECK(input.states.at("retained") == (comp == 0));
+            CHECK(input.states.at("score_step") == (comp == 0 ? 100 : 101));
+            for (std::size_t c = 0; c < 10; ++c)
+                CHECK(input.states.at("score_" + std::to_string(c)) ==
+                      doctest::Approx(comp == 0 ? digit0_scores[c] : c == 8 ? 0.60 : 0.40 / 9.0));
             CHECK(backend.rect_colors.size() == settled_rects + 2u);
             CHECK(std::any_of(backend.texts.begin(), backend.texts.end(),
                               [](const std::string& t) { return t.find("/361") != std::string::npos; }));

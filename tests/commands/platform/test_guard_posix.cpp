@@ -1,8 +1,8 @@
 #include "../guard_fixture.h"
 #include "runtime/instrument_process/parent_watch.h"
+#include "../../support/platform/test_proc_posix.h"
 #include <csignal>
 #include <future>
-#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -53,30 +53,19 @@ void check_concurrent_fault() {
     sigaction(SIGSEGV, &saved_segv, nullptr);
     sigaction(SIGBUS, &saved_bus, nullptr);
 }
-static char* fault_page = nullptr;
+
+// Starts caliper_guard_child (guard_child_posix.cpp) with the name of its fault. Returns its wait status.
+static int run_guard_child(Proc& child, const char* fault) {
+    REQUIRE(child.start(CALIPER_GUARD_CHILD, {fault}, {}));
+    child.wait();
+    return child.status;
+}
 
 TEST_CASE("guard: the crash reporter of an embedder gets the address of a fault outside guarded regions") {
     if (skip_deliberate_fault()) return;
-    const size_t bytes = size_t(sysconf(_SC_PAGESIZE));
-    void* page = mmap(nullptr, bytes, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    REQUIRE(page != MAP_FAILED);
-    fault_page = static_cast<char*>(page);
-    const pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-        struct sigaction reporter {};
-        reporter.sa_flags = SA_SIGINFO;
-        reporter.sa_sigaction = [](int, siginfo_t* info, void*) { _exit(info->si_addr == fault_page ? 42 : 43); };
-        sigemptyset(&reporter.sa_mask);
-        sigaction(SIGSEGV, &reporter, nullptr);
-        sigaction(SIGBUS, &reporter, nullptr);
-        // The call arms the guard over the reporter. The fault is on a thread with no guarded call.
-        (void)guarded_call([] { std::thread([] { *static_cast<volatile char*>(fault_page) = 1; }).join(); });
-        _exit(1);
-    }
-    int status = 0;
-    REQUIRE(waitpid(pid, &status, 0) == pid);
-    munmap(page, bytes);
+    Proc child;
+    const int status = run_guard_child(child, "embedder");
+    INFO(child.text);
     REQUIRE(WIFEXITED(status));
     CHECK(WEXITSTATUS(status) == 42);
 }
@@ -101,27 +90,12 @@ TEST_CASE("guard: a fault outside any guarded region still terminates") {
 TEST_CASE("guard: a host-internal job that faults still takes the process down") {
     if (skip_deliberate_fault()) return;
     // JobSystem::submit() is the host's own path and stays unguarded on
-    // purpose: a host bug must fail loudly, not become a failed job. A forked
-    // child arms the guard (so its handlers are in place and chaining), then
-    // faults in an unguarded job. Exit code 3 would mean the guard caught it.
-    pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-        if (FILE* sink = std::fopen("/dev/null", "w")) {
-            dup2(fileno(sink), 1);
-            dup2(fileno(sink), 2);
-        }
-        arm_child_guard();
-        JobSystem js;
-        uint64_t id = js.submit("host-internal", [](void*, const CaliperJobControl*) {
-            volatile int* p = nullptr;
-            *p = 1;
-        }, nullptr);
-        js.cancel_all_and_join(true);
-        _exit(js.failed(id) ? 3 : 0);                // not reached
-    }
-    int status = 0;
-    REQUIRE(waitpid(pid, &status, 0) == pid);
+    // purpose: a host bug must fail loudly, not become a failed job. The child
+    // (guard_child_posix.cpp) installs the guard, then faults in an unguarded
+    // job. Exit code 3 would mean the guard caught it.
+    Proc child;
+    const int status = run_guard_child(child, "host-job");
+    INFO(child.text);
     CHECK(WIFSIGNALED(status));
     CHECK(expected_termination_signal(status));
 }

@@ -1,0 +1,119 @@
+name: Merge group result
+# A reusable scope job for the existing workflows. Only their event filters start a run.
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Workflow whose push paths also select its merge group tests.
+        type: string
+      filter:
+        description: Path filter of a workflow that reports on each pull request and merge group.
+        type: string
+        default: ''  # Each caller without a filter keeps the push paths or no path check.
+      native:
+        description: Apply the native scope of Build, Sanitizers and Browser views.
+        type: boolean
+      publish:
+        description: Collect all cache artifacts once per push, including workflows without a matching push filter.
+        type: boolean
+    outputs:
+      passed:
+        description: The required checks passed for the push commit in the merge queue.
+        value: ${{ jobs.scope.outputs.passed }}
+      selected:
+        description: This change needs the tests of the caller.
+        value: ${{ jobs.scope.outputs.selected }}
+      native:
+        description: This change needs the native jobs of the caller.
+        value: ${{ jobs.scope.outputs.native }}
+
+permissions:
+  contents: read  # Build uses checkout for the scope comparison.
+  actions: read  # GitHub Actions REST requires read access to list workflow runs and download artifacts.
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest  # As in Build, the hosted image supplies Git, Python and the GitHub CLI.
+    outputs:
+      passed: ${{ steps.group.outputs.passed }}
+      # A push with proof needs no repeat. A merge group must match the caller's own paths.
+      selected: ${{ steps.group.outputs.passed != 'true' && steps.paths.outputs.match != 'false' }}
+      # Build and Sanitizers exempt jobs only on an explicit negative result from native-scope or a verified push.
+      native: ${{ steps.group.outputs.passed == 'true' && 'false' || steps.decide.outputs.native }}
+      archives: ${{ steps.group.outputs.archives }}
+    steps:
+      # Build checks the event base. Full history includes the base even for a merge group.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false  # The Git comparisons are local, as in Build.
+      # Only pushes to main can reuse a queue result. Pull requests and merge groups always keep their checks.
+      - id: group
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_CACHES: ${{ inputs.publish }}
+        run: python3 tools/ci/queue_run.py
+      # Build's native-scope still owns the exclusions for review events and the full manual run.
+      - id: decide
+        if: inputs.native && steps.group.outputs.passed != 'true'
+        uses: ./.github/actions/native-scope
+      # GitHub merge_group lacks path filters. On a pull request, a path filter of the event would leave a
+      # required check with no result. Thus the workflow of such a check passes its filter to this job.
+      - id: paths
+        if: >-
+          (inputs.paths != '' || inputs.filter != '') &&
+          (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        env:
+          WORKFLOW: ${{ inputs.paths }}
+          FILTER: ${{ inputs.filter }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        shell: bash
+        run: |
+          # Ruby on the GitHub Ubuntu image reads YAML anchors. Git checks both sides of renames.
+          ruby -ryaml -e '
+            paths = ENV.fetch("FILTER").split
+            if paths.empty?
+              # YAML 1.1 reads the trigger key on as true, as in test_wasm_scripts.py.
+              workflow = YAML.safe_load(File.read(ENV.fetch("WORKFLOW")), aliases: true)
+              paths = (workflow["on"] || workflow.fetch(true)).fetch("push").fetch("paths")
+            end
+            # In a path filter of GitHub Actions, * stops at a slash and ** does not. The glob pathspecs of Git agree.
+            changed = IO.popen(["git", "--glob-pathspecs", "diff", "--name-only", "-z", "--no-renames", ENV.fetch("BASE"), "HEAD", "--", *paths], &:read)
+            abort "Cannot read the diff against the event base" unless $?.success?
+            puts "match=#{!changed.empty?}"
+          ' >> "$GITHUB_OUTPUT"
+
+  save:
+    needs: scope
+    # GitHub Actions cannot expand an empty matrix. An exact cache hit needs no transfer.
+    if: needs.scope.outputs.archives != '' && needs.scope.outputs.archives != '[]'
+    strategy:
+      fail-fast: false  # As in Sanitizers, a failure must not cancel independent jobs.
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.archives) }}
+    runs-on: ${{ matrix.runner }}  # actions/cache versions depend on the producer platform and compression.
+    steps:
+      - uses: actions/checkout@v7  # The push revision supplies the cache reader, as in Deploy Pages.
+        with:
+          persist-credentials: false  # All later steps use the read-only Actions grant.
+      # GitHub download-artifact needs the source run and token for a cross-run transfer.
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          artifact-ids: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/queue-cache
+          merge-multiple: true  # As in Build, unpack directly into the consumer directory.
+      # Python 3.12 is the project minimum and supplies tarfile's data filter on all four images.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - id: restore
+        # The setup-python v7 usage guide puts python on PATH on Windows, macOS and Linux.
+        run: python tools/ci/queue_cache.py unpack
+      # Keep the original key, path list and v6 archive format of the restore actions.
+      - uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.restore.outputs.paths }}
+          key: ${{ matrix.key }}

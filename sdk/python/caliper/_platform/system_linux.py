@@ -9,6 +9,24 @@ from .system_other import (
 from .system_posix import app_folder, parent_pid, private_folder
 
 
+def watch_script(pid: int, closed: int):
+    """Report the parent PID when its descriptor becomes readable."""
+    import select
+
+    poll = select.poll()
+    script = os.pidfd_open(pid)
+    poll.register(script, select.POLLIN)
+    poll.register(closed, select.POLLIN)
+
+    def ready():
+        return {pid if fd == script else fd for fd, _ in poll.poll()}
+
+    def forget_close():
+        poll.unregister(closed)
+
+    return ready, forget_close
+
+
 def probe_device(device, active):
     # Only a shared pool keeps the ordinal of its memory decision.
     if active and device.index is None:

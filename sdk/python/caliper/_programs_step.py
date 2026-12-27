@@ -137,6 +137,8 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
         ring = _mod._VIEWS["ring"]
         last = state["step"]
         state["step"] = step
+        if last is not None and step != last + 1:
+            cad.renumbered()
         if last is not None and step <= last:        # the script numbered its steps again
             cad.restart()
             if marks is not None:

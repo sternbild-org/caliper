@@ -3,10 +3,11 @@ engine, tested with a websockets client and the codec caliper/_wire.py. The
 offer in VIEWS, one head of a 4-D attention tensor, reductions and tiles,
 two subscribers with different data views, bad requests that never raise on
 the training thread, watch()'s groups switching source, budgets, offer() and
-update(), and the default data view set from Python. MPS cases skip without
-an MPS device."""
+update(), and the default data view set from Python. No view call waits for
+the device. MPS and CUDA cases skip without the device."""
 from __future__ import annotations
 
+import math
 import os
 
 import numpy as np
@@ -16,7 +17,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 import caliper
-from conftest import DEVICES
+from conftest import ACCELERATORS, DEVICES, requires_cuda
 from caliper import _dataview as dv
 from caliper import _wire as w
 from net_helpers import views_entry
@@ -46,6 +47,127 @@ def named_points_server(server, request):
 
 def arr(s):
     return s.data.array()
+
+
+def _due(ring):
+    """The next call of each view takes a snapshot, however short the time since the last one is."""
+    ring.next_due = ring.tick_next = 0.0
+    for v in ring.views.values():
+        for g in v.groups.values():
+            g.last = -math.inf
+
+
+@pytest.mark.parametrize("device", ACCELERATORS)
+def test_no_view_call_waits_for_the_device(server, device, hold):
+    """Each call returns while the queue of the device is held and a viewer watches the view. The
+    viewer gets the values that the device writes after the hold: those of the same call with host
+    tensors."""
+    x = torch.arange(270, dtype=torch.float32, device=device).reshape(5, 6, 9) % 17
+    ids = torch.arange(90, device=device) % 3
+    host, host_ids = x.cpu(), ids.cpu()
+    listed = host_ids.tolist()
+
+    def views(on, x, ids):
+        points = x.reshape(90, 3)
+        dims = ("channel", "row", "col")
+        return {
+            "heatmap": caliper.show(x[0], f"{on}/heatmap", rate=0),
+            "cast": caliper.show(x[0].half(), f"{on}/cast", rate=0),
+            "image": caliper.show(x[:3].to(torch.uint8), f"{on}/image", rate=0),
+            "mosaic": caliper.show(x, f"{on}/mosaic", rate=0),
+            "points": caliper.points(points, ids, f"{on}/points", rate=0),
+            "host labels": caliper.points(points[:, :2], host_ids, f"{on}/host labels", rate=0),
+            "listed labels": caliper.points(points, listed, f"{on}/listed labels", classes=3, rate=0),
+            "histogram": caliper.histogram(x, f"{on}/histogram", bins=8, rate=0),
+            "pooled": caliper.show(x, f"{on}/pooled", rate=0, dims=dims,
+                                   data_view={"index": {"channel": 1}, "budget": {"max_extent": 4}}),
+            "tiled": caliper.show(x, f"{on}/tiled", rate=0, dims=dims, data_view={"tile": "channel"}),
+            "sampled": caliper.points(points, ids, f"{on}/sampled", rate=0, dims=("point",),
+                                      data_view={"budget": {"max_points": 7}}),
+            "bins": caliper.histogram(x, f"{on}/bins", bins=8, rate=0, dims=dims),
+        }
+
+    async def go():
+        async with Client(server) as c:
+            names = [*views(device, x, ids)]                # the first calls offer the views
+            views("host", host, host_ids)
+            subs = {f"{on}/{name}": i for i, (on, name) in
+                    enumerate(((on, name) for on in (device, "host") for name in names), 1)}
+            for view, sub in subs.items():
+                assert (await c.subscribe(sub, view)).error is None
+
+            async def snapshots(on):
+                return {name: await c.expect(w.Snapshot, pred=lambda m, sub=subs[f"{on}/{name}"]: m.sub == sub)
+                        for name in names}
+
+            # The driver of a CUDA device loads a kernel at its first launch, and that load can wait.
+            _due(server.ring)
+            assert all((*views(device, x + 1, ids).values(), *views("host", host + 1, host_ids).values()))
+            await snapshots(device), await snapshots("host")
+
+            _due(server.ring)
+            taken = hold(lambda: views(device, x + 2, ids))
+            assert all(taken.values()), taken
+            assert all(views("host", host + 2, host_ids).values())
+            got, want = await snapshots(device), await snapshots("host")
+            for name, m in want.items():
+                np.testing.assert_allclose(arr(got[name]), arr(m), rtol=1e-6, err_msg=name)
+                np.testing.assert_allclose(got[name].stats, m.stats, rtol=1e-6, err_msg=name)
+                assert (got[name].aux is None) == (m.aux is None), name
+                if m.aux is not None:
+                    np.testing.assert_array_equal(got[name].aux.array(), m.aux.array(), name)
+    run(go())
+
+
+@pytest.mark.gpu
+@requires_cuda
+def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, monkeypatch):
+    """Two calls of one view run on two streams, and the stream of the first call is held. The two
+    snapshots share no event and no scratch memory. A script can release the tensor of a call after
+    the call. Torch gives its memory to no other tensor before the held stream has read it."""
+    ring, staged, stage = server.ring, [], server.ring._stage
+    monkeypatch.setattr(ring, "_stage", lambda *args: staged.append(stage(*args)) or staged[-1])
+    other = torch.cuda.default_stream()
+
+    def tensor(value):
+        return torch.full((1024, 1024), value, dtype=torch.float16, device="cuda")
+
+    def show(x):
+        _due(ring)
+        return caliper.show(x, "cast", rate=0)
+
+    async def go():
+        async with Client(server) as c:
+            first = tensor(1)
+            caliper.show(first, "cast", rate=0)
+            assert (await c.subscribe(1, "cast")).error is None
+            assert show(first)                         # the driver loads the kernels before the hold
+            await c.expect(w.Snapshot)
+            staged.clear()
+            torch.cuda.empty_cache()                   # no other free block has the size of the tensor
+            given = [tensor(7)]
+            memory = given[0].data_ptr()
+
+            def calls():
+                taken = [show(given[0])]
+                given.clear()
+                with torch.cuda.stream(other):
+                    given.append(tensor(9))
+                    taken.append(show(given[0]))
+                while all(taken) and not staged[1].ready():    # the other stream is not held
+                    pass
+                return taken, [p.ready() for p in staged], given[0].data_ptr()
+
+            # A failed assertion prints its tensors, and that print waits for the device. Thus the
+            # hold contains no assertion.
+            taken, ready, second = cuda_hold(calls)
+            assert taken == [True, True] and ready == [False, True] and second != memory
+            held, free = staged
+            assert held.ready() and held.red.stats.data_ptr() != free.red.stats.data_ptr()
+            for p, value in ((held, 7), (free, 9)):
+                assert (p.stage.data == value).all() and p.stage.stats[:2].tolist() == [value, value]
+            assert (arr(await c.expect(w.Snapshot)) == 9).all()
+    run(go())
 
 
 @pytest.mark.parametrize("device", DEVICES)

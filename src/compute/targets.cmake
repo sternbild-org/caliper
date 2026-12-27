@@ -1,3 +1,6 @@
+# The sandbox and producer use the runtime WGSL compiler when its library is present.
+include(cmake/CaliperWgsl.cmake)
+
 # The host, live reader and producer all use the device registry.
 add_subdirectory(src/compute/device)
 
@@ -33,6 +36,11 @@ elseif(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The compute backend of the producer. It reaches CUDA through the device adapter only.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
+    if(BUILD_TESTS)
+        # The cases give the backend an adapter that records each launch, thus they need no device.
+        caliper_module_tests(gfx_cuda SOURCES src/compute/gfx/tests/test_cuda_backend.cpp
+            LIBS caliper_gfx caliper_device)
+    endif()
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/live/audio.cmake")
@@ -80,9 +88,10 @@ if(BUILD_TESTS)
             caliper_live_posix caliper_test_support)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            # The reach check reads the source path of this local device test.
+            # The reach check reads the source paths of these local device tests.
             target_sources(caliper_live_posix_tests PRIVATE
-                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_linux.cpp")
+                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_linux.cpp"
+                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_cuda_linux.cpp")
             # The Python writer test loads this host function beside the POSIX reader.
             add_library(caliper_live_writer_hold MODULE tests/support/live_writer_hold.c)
             add_dependencies(caliper_live_posix_tests caliper_live_writer_hold)
@@ -102,7 +111,14 @@ if(BUILD_TESTS)
                     DEPENDS tests/support/live_cuda.cu VERBATIM)
                 target_sources(caliper_live_posix_tests PRIVATE "${_live_kernel}")
                 target_link_libraries(caliper_live_posix_tests PRIVATE CUDA::cudart)
-                target_compile_definitions(caliper_live_posix_tests PRIVATE CALIPER_TEST_LIVE_CUDA)
+            else()
+                # The CUDA reader needs the kernel. Without the CUDA toolkit the
+                # target lists its source as an input that no rule compiles.
+                set_source_files_properties(
+                    "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_cuda_linux.cpp"
+                    PROPERTIES HEADER_FILE_ONLY TRUE)
+                # Only the Linux command parser accepts --read-cuda.
+                target_sources(caliper_live_posix_tests PRIVATE src/compute/live/tests/platform/reader_no_cuda_linux.cpp)
             endif()
         else()
             target_sources(caliper_live_posix_tests PRIVATE src/compute/live/tests/platform/test_live_mac.cpp)

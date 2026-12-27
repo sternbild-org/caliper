@@ -1,6 +1,6 @@
 // Translate each compute entry through the public C interface. This process
 // owns each module, writes its text and binding sizes, and fails on any error.
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 #include <fstream>
 #include <iostream>
 #include <iterator>
