@@ -55,6 +55,10 @@ public:
     static TensorResult from_bytes(DType dtype, std::vector<int64_t> shape, std::vector<uint8_t> bytes);
     // An owned tensor of zero bytes, which the caller fills through mutable_data().
     static TensorResult allocate(DType dtype, std::vector<int64_t> shape);
+    // A tensor of the bytes at `data`, which `owner` keeps and nobody changes. Each call gives another
+    // storage_owner(), also for the same bytes.
+    static TensorResult share(std::shared_ptr<const void> owner, const uint8_t* data, DType dtype,
+                              std::vector<int64_t> shape);
     // A tensor mapped from `path` at `offset`; fails unless the file holds all of its bytes.
     static TensorResult map_file(const std::string& path, uint64_t offset, DType dtype, std::vector<int64_t> shape);
 
@@ -73,7 +77,7 @@ public:
     const uint8_t* data() const { return data_; }
     // Stable identity and lifetime of the immutable bytes, shared by history copies.
     std::shared_ptr<const void> storage_owner() const { return storage_; }
-    // The bytes of an owned tensor, for its maker to fill; nullptr for a mapped one.
+    // The bytes of an owned tensor, for its maker to fill; nullptr for a mapped or shared one.
     // Copies share storage, so fill a tensor before handing out copies of it.
     uint8_t* mutable_data();
 

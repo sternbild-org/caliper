@@ -29,7 +29,7 @@ usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>]
 
 Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
 
-The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock coordinates readers and writers. The commands leave the stamp unchanged.
+The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock orders the processes that write the stamp. The commands leave the stamp unchanged.
 
 The command `install` copies files to the user instruments folder. Its source check can also create the schema lock.
 

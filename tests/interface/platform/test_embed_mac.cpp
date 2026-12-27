@@ -1,5 +1,13 @@
-#include "../embed_fixture.h"
+// The Metal part of caliper_embed_tests: the renderer that a refusal names, the views of a Metal
+// buffer and the shutdown with a live device view. The renderer name is a constant, thus the test
+// does not read its expectation from the core. A missing device reports a GPU skip.
+#include "embed_host.h"
+#include "interface/embed_fixture.h"
 #include <dlfcn.h>
+
+namespace caliper_test {
+const char* const kPlatformRenderer = "Metal";
+}
 
 namespace {
 // Minimal Metal through the ObjC runtime C API, resolved at run time from the

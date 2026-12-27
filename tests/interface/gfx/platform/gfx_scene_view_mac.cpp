@@ -19,26 +19,25 @@
 // Compiled as Objective-C++ with ARC on Apple.
 #include <doctest/doctest.h>
 #include "protocol/env_gen.h"
-#include "../../support/gpu_skip.h"
+#include "support/gpu_skip.h"
 
-#ifdef CALIPER_HAVE_METAL
 #import <Metal/Metal.h>
 
-#include "../../support/scene/batch_kind_rows.h"
-#include "../../support/scene/surface_row_fixture.h"
+#include "support/scene/batch_kind_rows.h"
+#include "support/scene/surface_row_fixture.h"
 #include "compute/gfx/metal_backend.h"
 #include "compute/gfx/recording_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/scene_piece_form.h"
 #if defined(CALIPER_HAVE_SCENE_PIECES)
-#include "../../support/gfx/example_draw.h"
+#include "support/gfx/example_draw.h"
 #include "runtime/draw/scene_pieces.h"
 #include "runtime/draw/draw_runtime.h"
 #endif
 #include "protocol/net/wire.h"
 #include "runtime/renderer/host_renderer.h"
-#include "../../support/scene/surface_row_fixture.h"
+#include "support/scene/surface_row_fixture.h"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -47,7 +46,7 @@
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #pragma clang diagnostic ignored "-Wunused-function"
 #include <stb_image_write.h>
-#include "../../support/match_reference.h"
+#include "support/match_reference.h"
 #pragma clang diagnostic pop
 
 #include <algorithm>
@@ -1392,7 +1391,6 @@ TEST_CASE("gfx/Metal scene view: an unchanged frame stays idle and a changed fra
     Hit hit;
     CHECK(take_any_pick(*rig.gfx, view, &hit) == PickResult::Dropped);
 }
-#endif
 
 namespace {
 

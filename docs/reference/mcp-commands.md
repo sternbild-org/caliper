@@ -1212,6 +1212,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
 | `$.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
 | `$.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.transform[*].x` | Optional | object | The extension table of this transform. |
 | `$.history` | Optional | integer, minimum `0`, maximum `65536` | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
 | `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
 
@@ -1295,6 +1296,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.patch.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
 | `$.patch.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
 | `$.patch.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.patch.transform[*].x` | Optional | object | The extension table of this transform. |
 | `$.patch.history` | Optional | integer, minimum `0`, maximum `65536` or null | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
 | `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
 
@@ -1352,6 +1354,7 @@ The command can require approval. Use `approval.result` after the decision.
 | `$.source.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
 | `$.source.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
 | `$.source.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.source.transform[*].x` | Optional | object | The extension table of this transform. |
 | `$.source.history` | Optional | integer, minimum `0`, maximum `65536` | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
 | `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
 | `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
@@ -2036,7 +2039,7 @@ The reply supplies the result directly.
 | `$.source_gate.unavailable` | Required | boolean | At least one bound source has a confirmed absence. |
 | `$.source_gate.step` | Required | integer or null | The selected snapshot step, or null for static sources. |
 | `$.source_gate.title` | Required | string | The shared title for the loading or empty state. |
-| `$.source_gate.detail` | Required | string | The shared readiness count or absent source instruction. |
+| `$.source_gate.detail` | Required | string | The shared text below the title: the readiness count, the absent source, or the next step for the run. |
 | `$.data` | Required | object or null | The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece. |
 
 ## Layout Commands

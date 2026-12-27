@@ -27,7 +27,9 @@
 // the open blueprint's programs, under "<program>/<resource>"
 // (design/programmable-graphics.md, Kept Versions), beside the sources'
 // kept steps, so that the step cursor scrubs them too.
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -38,6 +40,7 @@
 #include <nlohmann/json.hpp>
 
 #include <core/loaders/tensor.h>
+#include <core/session/kept_steps.h>
 #include <core/session/evaluation_scope.h>
 #include <core/blueprint/blueprint.h>
 
@@ -126,7 +129,24 @@ nlohmann::json cursor_json(const CursorState& cursor);
 
 struct CursorSteps {
     CursorState cursor;
-    std::vector<std::int64_t> kept;   // the steps of StepHistory::kept_steps()
+    KeptSteps kept;   // the steps of StepHistory::kept_steps()
+};
+
+// What a reader has of a window from its last read: values of one shape, with no kept step left out between them.
+struct WindowPart {
+    RingMark mark;                    // of that read, with the newest step that the reader has
+    std::int64_t first = 0;           // the oldest step that the reader has
+    DType dtype = DType::f32;         // of each value
+    std::vector<std::int64_t> shape;
+};
+// A window as such a reader gets it.
+struct WindowRead {
+    std::size_t count = 0;            // the values of the window
+    std::int64_t first = 0;           // its oldest step
+    bool all = true;                  // `values` is the complete window, thus the reader drops what it has
+    std::optional<std::int64_t> from; // else what the reader has from this step on is out of date
+    std::vector<std::pair<std::int64_t, TensorData>> values;   // what the reader does not have, oldest first
+    RingMark mark;
 };
 
 // The cursor that the arguments of cursor.set ask for, from `cursor`. A step or play holds the view unless `live`
@@ -138,9 +158,9 @@ CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args);
 // on a tie), cursor.set, a move by `count` kept steps, and a playing cursor advanced by a frame's time,
 // which goes live at `latest`. `play` holds the fraction of a step that a playing cursor has advanced.
 // The caller then keeps the cursor within its first and latest steps.
-std::int64_t nearest_kept_step(const std::vector<std::int64_t>& kept, std::int64_t step);
-void cursor_set(const std::vector<std::int64_t>& kept, const CursorState& wanted, CursorState* cursor, double* play);
-void cursor_step(const std::vector<std::int64_t>& kept, std::int64_t count, CursorState* cursor, double* play);
+std::int64_t nearest_kept_step(const KeptSteps& kept, std::int64_t step);
+void cursor_set(const KeptSteps& kept, const CursorState& wanted, CursorState* cursor, double* play);
+void cursor_step(const KeptSteps& kept, std::int64_t count, CursorState* cursor, double* play);
 void cursor_tick(double seconds, CursorState* cursor, double* play);
 
 // The depth that the sources of `blueprint` request for each live catalog id,
@@ -176,9 +196,16 @@ public:
         if (!value) return std::nullopt;
         return RetainedEvaluation{value->first, 1, value->second};
     }
-    virtual std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
-                                                                    std::int64_t hi) const = 0;
-    virtual std::vector<std::int64_t> kept_steps() const = 0;
+    // The window of the newest `limit` kept values of `source` from `lo` to `hi`, both included, for a reader that has
+    // the part `has` of it. All values have the shape of the newest one, thus the window starts after the newest
+    // value of another shape.
+    virtual WindowRead read_window(const std::string& source, std::int64_t lo, std::int64_t hi, std::size_t limit,
+                                   const WindowPart* has) const = 0;
+    // The kept values of `source` from `lo` to `hi`, oldest first, for a reader that has none of them.
+    std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo, std::int64_t hi) const {
+        return read_window(source, lo, hi, std::numeric_limits<std::size_t>::max(), nullptr).values;
+    }
+    virtual KeptSteps kept_steps() const = 0;
     virtual CursorState cursor() const = 0;
     // The cursor for the data in the frame. A remote frame can lag behind a local cursor move.
     virtual CursorState frame_cursor() const { return cursor(); }
@@ -345,14 +372,17 @@ public:
     // The newest kept value of `source` at or before `step`.
     std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;
     std::optional<RetainedEvaluation> evaluation_at(const std::string& catalog, std::int64_t step) const override;
-    // The kept values of `source` from `lo` to `hi`, both included, oldest first.
-    std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
-                                                            std::int64_t hi) const override;
+    WindowRead read_window(const std::string& source, std::int64_t lo, std::int64_t hi, std::size_t limit,
+                           const WindowPart* has) const override;
     // The window also needs the newest stamps of raw views for panel freshness.
     std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
     // The union of kept source and resource steps within the usable range.
     // A required UI window limits the range to steps all timed bindings can serve.
-    std::vector<std::int64_t> kept_steps() const override;
+    // The history owns the list. A list that a reader has never changes, and a change of the kept steps gives the
+    // next read another version.
+    KeptSteps kept_steps() const override;
+    // The kept steps that the reads of the list and of windows went over until now, for a test of the work of a frame.
+    std::uint64_t visited_steps() const;
 
     // The session has one wanted step, with live, play and speed. A cursor command, play
     // or a new run changes it. Each instrument reads it within the steps that it can
@@ -410,10 +440,10 @@ public:
     std::optional<RetainedEvaluation> evaluation_at(const std::string& catalog, std::int64_t step) const override {
         return history_.evaluation_at(catalog, step);
     }
-    std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
-                                                            std::int64_t hi) const override;
+    WindowRead read_window(const std::string& source, std::int64_t lo, std::int64_t hi, std::size_t limit,
+                           const WindowPart* has) const override;
     std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
-    std::vector<std::int64_t> kept_steps() const override;
+    KeptSteps kept_steps() const override;
     CursorState cursor() const override;
     CursorSteps cursor_steps() const;
     CursorState set_cursor(const CursorState& wanted) override;

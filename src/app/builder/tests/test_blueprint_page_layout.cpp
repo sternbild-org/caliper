@@ -10,6 +10,7 @@
 #include "app/builder/demo_open.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
+#include "../../../../tests/support/attached_run.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/pages/instrument_page.h"
 #include "runtime/live/live_attach.h"
@@ -54,12 +55,14 @@ bool LandingScreen::item_rect(const std::string&, float[4]) const {
 }
 
 using namespace caliper_host;
+using caliper_test::AttachedRun;
 
 namespace {
 
 struct HeadlessPageUi {
     ImGuiContext* prev = ImGui::GetCurrentContext();
     ImGuiContext* ctx = ImGui::CreateContext();
+    bool new_glyphs = false;   // the last frame drew a text for the first time, and the glyph atlas grew
 
     HeadlessPageUi() {
         ImGui::SetCurrentContext(ctx);
@@ -98,8 +101,10 @@ struct HeadlessPageUi {
         ImGui::NewFrame();
         draw();
         ImGui::Render();
+        new_glyphs = false;
         for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
             if (tex->Status == ImTextureStatus_WantCreate || tex->Status == ImTextureStatus_WantUpdates) {
+                new_glyphs = true;
                 tex->SetTexID(static_cast<ImTextureID>(static_cast<intptr_t>(1)));
                 tex->SetStatus(ImTextureStatus_OK);
             } else if (tex->Status == ImTextureStatus_WantDestroy) {
@@ -392,6 +397,135 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
     session.set_model_runner(nullptr);
+}
+
+// The letters that the last frame drew in `area`, without the spaces.
+std::string drawn_words(const ImRect& area) {
+    const auto letter = [](const ImDrawVert& from, const ImDrawVert& to) {
+        auto& pool = ImGui::GetIO().Fonts->Builder->BakedPool;
+        for (int k = 0; k < pool.Size; ++k)
+            for (const auto& glyph : pool[k].Glyphs)
+                if (glyph.Visible && glyph.U0 == from.uv.x && glyph.V0 == from.uv.y && glyph.U1 == to.uv.x && glyph.V1 == to.uv.y)
+                    return std::string(1, static_cast<char>(glyph.Codepoint));
+        return std::string();
+    };
+    std::string words;
+    for (const auto* list : ImGui::GetDrawData()->CmdLists)
+        for (const auto& cmd : list->CmdBuffer)
+            for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {   // a glyph has two triangles, the first with both corners
+                const auto at = [&](unsigned k) { return list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + k]]; };
+                if (area.Contains(at(i).pos)) words += letter(at(i), at(i + 2));
+            }
+    return words;
+}
+
+TEST_CASE("run status: a panel without data and panel.data give the text of the run, with or without an attached script") {
+    const auto ws = blueprint_test::fresh_dir("detached-run");
+    write_live_panel(ws, "loss");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    runs_panel_test::FakeRunner runner;
+    session.set_model_runner(&runner);
+    auto* const detached = session.run_control();   // no script is attached
+    AttachedRun attached;
+    const caliper_live::Attachment attachment;
+    // The words in the panel without their spaces.
+    const auto draw = [&] {
+        LoadingRun run(session.run_control(), attachment, false, false);
+        do ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        while (ui.new_glyphs);
+        float bounds[4];
+        REQUIRE(fixture.page.item_rect("panel:loss", bounds));
+        const ImRect area(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
+        return drawn_words(area);
+    };
+    // The words for the only run of the app's list. No state gives a list without a run.
+    const auto panel = [&](const char* state, bool is_attached) {
+        caliper_builder::RunEntry entry;
+        entry.id = "mnist-1";
+        entry.attached = is_attached;
+        runner.runs.clear();
+        if (state) {
+            entry.state = attached.st.state = state;
+            runner.runs = {entry};
+        }
+        session.set_run_control(is_attached ? &attached : detached);
+        return draw();
+    };
+    const auto answer = [&](const std::string& known = {}) {
+        caliper_builder::CommandInvocation request;
+        request.name = "panel.data";
+        request.args = {{"panel", "loss"}, {"known", known}};
+        auto pending = session.queue().submit(std::move(request));
+        const auto out = fixture.answer(pending);
+        REQUIRE(out.ok);
+        return out.result();
+    };
+    // The same words as in the drawn panel, below its title.
+    const auto words = [&] {
+        const auto gate = answer()["source_gate"];
+        std::string out = "loss" + gate["title"].get<std::string>() + gate["detail"].get<std::string>();
+        out.erase(std::remove(out.begin(), out.end(), ' '), out.end());
+        return out;
+    };
+    const std::pair<std::string, std::string> texts[] = {
+        {"running", "lossWaitingforDataNodataforthesourcelossyet."},
+        {"paused", "lossRunPausedResumetherunformoresteps."},
+        {"finished", "lossRunFinishedScrubtheretainedsteps,orstartanewrun."},
+        {"exited", "lossRunEndedOpenaretainedstep,orstarttherunagain."},
+    };
+    for (const auto& [state, text] : texts)
+        for (const bool is_attached : {true, false}) {
+            CAPTURE(state);
+            CAPTURE(is_attached);
+            CHECK(panel(state.c_str(), is_attached) == text);
+            CHECK(words() == text);
+        }
+    CHECK(panel(nullptr, false) == "lossWaitingforDataRunyourscriptwithPython,andCaliperAppattachestoit.");
+    CHECK(words() == "lossWaitingforDataRunyourscriptwithPython,andCaliperAppattachestoit.");
+    // A script that ended without a last message keeps its old state, and the list of the app has the end.
+    panel("running", true);
+    runner.runs[0].state = "exited";
+    CHECK(draw() == texts[3].second);
+    CHECK(words() == texts[3].second);
+    // A pause gives a new answer to a caller that has the last one.
+    panel("running", true);
+    const std::string version = answer()["version"];
+    CHECK(answer(version)["unchanged"] == true);
+    panel("paused", true);
+    const auto paused = answer(version);
+    CHECK(paused["unchanged"] == false);
+    CHECK(paused["source_gate"]["title"] == "Run Paused");
+    session.set_run_control(detached);
+    session.set_model_runner(nullptr);
+}
+
+TEST_CASE("run status: a source that no run can give keeps its own text in a panel, whatever the run is") {
+    HeadlessPageUi ui;
+    AttachedRun run;
+    caliper::SourceGate gate;
+    gate.total = 1;
+    gate.unavailable = gate.fault = true;
+    gate.missing = "loss";
+    const ImRect area(10, 10, 510, 310);
+    for (const std::string state : {"running", "paused", "finished", "exited"})
+        for (const bool attached : {true, false}) {
+            CAPTURE(state);
+            CAPTURE(attached);
+            run.st.state = state;
+            LoadingRun scope(attached ? &run : nullptr, state);
+            do ui.frame([&] {
+                ImGui::SetNextWindowPos(area.Min);
+                ImGui::SetNextWindowSize(area.GetSize());
+                ImGui::Begin("panel", nullptr, ImGuiWindowFlags_NoDecoration);
+                caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
+                ImGui::End();
+            });
+            while (ui.new_glyphs);
+            CHECK(drawn_words(area) == "SourceUnavailableNodataforthesourceloss.");
+        }
 }
 
 TEST_CASE("a page capture keeps the filter of an image and drops the callbacks that can draw") {
@@ -718,84 +852,6 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
     CHECK(status->title == "Run Failed");
     CHECK(status->detail == "The script ended with exit code 1. The output is in runs/mnist-1/output.log.");
     CHECK(load.run_failed());
-}
-
-// A run whose script sent these values last.
-struct AttachedRun final : caliper_builder::RunControl {
-    caliper_builder::RunState sent;
-    explicit AttachedRun(const std::string& state) { sent.attached = true; sent.state = state; }
-    caliper_builder::RunState state() override { return sent; }
-    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-    caliper_builder::Error run_action(const std::string&) override { return {}; }
-    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-};
-
-TEST_CASE("run status: a loading card states the step of the run bar") {
-    // The data of steps 56 to 64 arrived after the last control report (#445).
-    AttachedRun run("running");
-    run.sent.step = 55;
-    caliper_builder::RunReadout readout;
-    readout.state = "running";
-    readout.step = 64;
-    const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
-    std::optional<caliper_builder::RunReadout> published;
-    const auto detail = [&] {
-        LoadingRun frame(&run, {}, readout);
-        frame.show_step_of(published);
-        CHECK(LoadingRun::readout()->step == LoadingRun::step());
-        ProjectLoading load;
-        return load.report(waiting, {/*session=*/true}).detail;
-    };
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
-    // More data came before the frame was published.
-    published = readout;
-    published->step = 65;
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
-    published.reset();
-    run.sent.state = "stepping";
-    run.sent.steps_left = 15;
-    CHECK(detail() == "Waiting for step 70, now at step 64");
-}
-
-TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") {
-    using namespace std::chrono_literals;
-    StepRate rate;
-    // 0 stands for no value, because each rate of a run that steps is larger.
-    const auto at = [&](std::chrono::milliseconds time, std::optional<std::int64_t> step, bool stepping = true) {
-        return rate.update(stepping, step, StepRate::Clock::time_point(time)).value_or(0.0);
-    };
-    CHECK(at(0ms, 100) == 0.0);
-    CHECK(at(50ms, 102) == doctest::Approx(40.0));
-    CHECK(at(1s, 102) == doctest::Approx(40.0));   // a frame without a new step
-    // The time of a pause is no part of the rate, and the step at the pause is no arrival after it.
-    CHECK(at(2s, 103, false) == 0.0);
-    CHECK(at(60s, 103) == 0.0);
-    CHECK(at(61s, 104) == 0.0);
-    CHECK(at(62s, 106) == doctest::Approx(2.0));
-    // Another run starts again, and so does a new attachment.
-    CHECK(at(63s, 1) == 0.0);
-    CHECK(at(64s, 6) == doctest::Approx(5.0));
-    CHECK(at(65s, std::nullopt, false) == 0.0);
-    CHECK(at(66s, 7) == 0.0);
-    // A run that changes its rate shows the new one after the old arrivals are gone.
-    for (int i = 1; i <= 40; ++i) at(66s + i * 100ms, 7 + i);
-    CHECK(at(66s + 41 * 100ms, 48) == doctest::Approx(10.0));
-}
-
-TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    AttachedRun run("running");
-    const caliper_live::Attachment attachment;
-    {
-        LoadingRun frame(&run, attachment, true, false);
-        CHECK(LoadingRun::phase() == caliper::RunPhase::live);
-    }
-    LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    // The browser page reads the same end from the readout of the snapshot.
-    const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
-    LoadingRun page(&run, {}, published);
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    CHECK(LoadingRun::failure().empty());
 }
 
 TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {

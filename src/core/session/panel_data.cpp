@@ -730,7 +730,8 @@ json panel_data_unchanged(const blueprint::Blueprint& blueprint, const std::stri
 }
 
 json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& data, std::uint64_t catalog_revision,
-                       const PanelDataLimits& limits, caliper::RunPhase run, const std::string& run_failure) {
+                       const PanelDataLimits& limits, bool attached, const std::string& run_state,
+                       const std::string& run_failure) {
     const blueprint::Panel* panel = blueprint.find_panel(data.panel);
     json out = {{"panel", data.panel},
                 {"primitive", panel ? blueprint::to_string(panel->primitive) : ""},
@@ -741,11 +742,14 @@ json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& d
                 {"bounds", json::array()},
                 {"data", nullptr}};
     const auto gate = caliper::source_gate(data.sources);
-    const bool lost = !run_failure.empty() && !gate.complete();
+    std::optional<caliper::WaitText> text;
+    if (!gate.complete())
+        text = run_failure.empty() ? caliper::panel_wait_text(gate, attached, run_state)
+                                   : caliper::WaitText{caliper::kRunFailedTitle, run_failure};
     out["source_gate"] = {{"ready", gate.ready}, {"total", gate.total}, {"complete", gate.complete()},
                           {"unavailable", gate.unavailable}, {"step", gate.step ? json(*gate.step) : json(nullptr)},
-                          {"title", lost ? caliper::kRunFailedTitle : caliper::source_gate_title(gate, run)},
-                          {"detail", lost ? run_failure : caliper::source_gate_detail(gate, run)}};
+                          {"title", text ? text->title : caliper::source_gate_title(gate)},
+                          {"detail", text ? text->detail : caliper::source_gate_detail(gate)}};
     if (data.error || !panel) {
         const Error err =
             data.error ? data.error : Error(caliper_codes::kPanelNotFound, "The blueprint has no panel " + data.panel + ".", "");

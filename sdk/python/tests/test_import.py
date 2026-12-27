@@ -2,10 +2,10 @@ import subprocess
 import sys
 
 import pytest
+from _platform import has_embed_module
 
 
-# CMake builds the Objective-C++ embed module only on macOS.
-requires_embed = pytest.mark.skipif(sys.platform != "darwin", reason="the embed module requires macOS")
+requires_embed = pytest.mark.skipif(not has_embed_module, reason="the embed module requires macOS")
 
 
 @requires_embed
