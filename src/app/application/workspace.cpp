@@ -242,7 +242,6 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
     if (so.chosen) remember_project(workspace_dir_);
     configure_workspace_session(std::move(so));
 #if CALIPER_WITH_BUILDER
-    builtin_demos_ = caliper_host::discover_builtin_demos(caliper::shipped_examples_dir());
     if (!builtin_demos_.empty()) refresh_demo_python_state();
 #endif
     reopen_at_launch();

@@ -90,7 +90,7 @@ A call can also ask for a snapshot of the [pending approvals, jobs and app state
 <!-- BEGIN generated event kinds -->
 | Kind | Cause | Fields |
 |---|---|---|
-| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation`, `instrument` |
+| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `step`, `annotation`, `instrument` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated`, `instrument` |
 | `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key`, `instrument` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `end`, `error`, `point`, `op` |

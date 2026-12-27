@@ -32,8 +32,8 @@ public:
     // methods are inert (false + last_error) on an unopened store.
     bool open(const std::string& path);
 
-    // Deterministic teardown before main returns (see MetricsStore::close()
-    // — static-destructor DuckDB teardown aborts). Idempotent. Streams
+    // Deterministic teardown before main returns, as MetricsStore::close().
+    // Idempotent. Streams
     // already handed out stay valid: they own materialized results, not the
     // connection.
     void close();

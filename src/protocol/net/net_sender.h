@@ -279,7 +279,7 @@ private:
         bool cap_interventions = false;
         bool cap_audio = false;
         bool control_token = false;      // it connected with the control token
-        bool may_control = false;
+        bool control_right = false;      // the handshake gave it the right to control
         std::deque<QueuedFrame> after_views;
         std::map<std::string, SharedBytes> coalesced;
         size_t control_bytes = 0;
@@ -312,6 +312,8 @@ private:
     static const Json& timelines();
     static bool announces(const std::vector<std::string>& caps, const char* cap);
     static std::vector<uint8_t> link_info(const Link& l);
+    // The setting of the script counts at each request, also for a link that is open.
+    bool may_control(const Link& l) const { return allow_control_ && l.control_right; }
     static bool link_has_cap(const Link& l, const std::string& cap);
 
     bool programs_enabled() const;
