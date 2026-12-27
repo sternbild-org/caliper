@@ -368,7 +368,7 @@ int main(int argc, char** argv) {
     auto page_draw = [&](caliper_host::BlueprintRuntime& r, caliper_host::ProjectLoading& load,
                          caliper_builder::RunControl* run, std::optional<caliper_builder::RunReadout> readout = {}) {
         return [&r, &load, run, readout, &s, &c](const ImRect& area) {
-            caliper_host::LoadingRun loading_run(run, {}, readout);
+            caliper_host::LoadingRun loading_run(run, {}, {}, readout);
             std::optional<caliper_host::LoadSurface> status;
             caliper_host::InstrumentWindow window;
             if (run && caliper_host::ProjectLoading::live_sources(s)) {

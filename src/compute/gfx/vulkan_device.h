@@ -6,6 +6,7 @@
 
 #include <array>
 #include <atomic>
+#include <utility>
 
 namespace caliper_gfx {
 
@@ -15,6 +16,9 @@ struct VulkanSurface;
 // The device outlives its buffers. The import owner outlives the Vulkan memory.
 struct VulkanBuffer {
     VulkanBuffer() = default;
+    // A buffer of the caller on the same device. `owner` keeps it, and nothing here destroys it.
+    VulkanBuffer(VkBuffer borrowed, VkDeviceSize bytes, std::shared_ptr<void> owner)
+        : buffer(borrowed), size(bytes), owner_(std::move(owner)) {}
     VulkanBuffer(const VulkanBuffer&) = delete;
     VulkanBuffer& operator=(const VulkanBuffer&) = delete;
     VulkanBuffer(VulkanBuffer&& other) noexcept;
@@ -48,10 +52,13 @@ struct VulkanDevice {
     std::array<uint8_t, VK_UUID_SIZE> uuid{};
     VkDeviceSize host_alignment = 0;
     bool external_fd = false;
+    bool timeline = false;  // timeline semaphores
     std::shared_ptr<std::atomic<unsigned>> validation_messages = std::make_shared<std::atomic<unsigned>>(0);
 
     bool allocate(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string* error);
     bool import_host(VulkanBuffer& out, const ExternalMemory& ext, std::string* error);
+    // The first memory type of `types` with all `wanted` flags, or VK_MAX_MEMORY_TYPES.
+    uint32_t memory_type(uint32_t types, VkMemoryPropertyFlags wanted) const;
 
 private:
     friend std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UUID_SIZE>&,

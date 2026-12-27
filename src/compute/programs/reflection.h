@@ -4,13 +4,16 @@
 // pieces.h (pieces) share. Only the standard library, so that the browser module can compile the checks of graphics.h.
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
+
+struct caliper_wgsl_module;
 
 namespace caliper_builder::programs {
 
 // ---- reflection: the neutral form of caliper_wgsl_binding and
-// caliper_wgsl_entry_point (tools/shaders/caliper-wgsl/include/caliper/wgsl.h),
+// caliper_wgsl_entry_point (src/compute/wgsl/include/caliper/wgsl.h),
 // with the same numbers, so that a host without the compiler's header can
 // still hold one.
 enum class BindingKind : std::uint32_t {
@@ -53,7 +56,7 @@ struct ReflectedEntry {
     std::string name;
     EntryStage stage = EntryStage::compute;
     std::array<std::uint32_t, 3> workgroup_size{};   // compute only; zeros otherwise
-    std::uint32_t workgroup_memory = 0;               // bytes of the var<workgroup> that a compute entry uses
+    std::uint32_t workgroup_memory = 0;               // the var<workgroup> bytes of a compute entry, as WebGPU counts them
     std::vector<ReflectedIo> inputs;                  // in the order of the arguments
     std::vector<ReflectedIo> outputs;                 // in the order of the result's members
 };
@@ -61,6 +64,9 @@ struct ReflectedEntry {
 struct Reflection {
     std::vector<ReflectedBinding> bindings;   // in (group, binding) order
     std::vector<ReflectedEntry> entries;
+    // The editor translates the selected entry after the binding checks.
+    // A host that supplies its own reflection owns its module separately.
+    std::shared_ptr<const caliper_wgsl_module> module;
 };
 
 // ---- verdict

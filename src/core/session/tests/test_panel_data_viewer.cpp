@@ -1332,7 +1332,7 @@ TEST_CASE("viewer_ui_piece selects ui program after draw program and panel.data 
     CHECK(h1["data"]["programs"][0]["params"]["gain"].get<double>() == doctest::Approx(2.75));
 }
 
-TEST_CASE("panel.data: a source without data waits for the run, and says so by the run phase") {
+TEST_CASE("panel.data: the state of the run gives the text of a source without data") {
     sp::Blueprint bp;
     bp.version = 4;
     sp::Panel panel;
@@ -1343,15 +1343,26 @@ TEST_CASE("panel.data: a source without data waits for the run, and says so by t
     pd.panel = "ui_wait";
     pd.sources = {{"probe_logits", "logits", caliper::SourceState::unavailable, {}, false}};
     // No run attached: the person starts one.
-    json none = panel_data_result(bp, pd, 1, {}, caliper::RunPhase::none);
+    json none = panel_data_result(bp, pd, 1, {});
     CHECK(none["source_gate"]["title"] == "Waiting for Data");
     CHECK(none["source_gate"]["detail"] == "Run your script with Python, and Caliper App attaches to it.");
     // A run attached and going on, also before its first step.
-    json live = panel_data_result(bp, pd, 1, {}, caliper::RunPhase::live);
+    json live = panel_data_result(bp, pd, 1, {}, true, "running");
     CHECK(live["source_gate"]["title"] == "Waiting for Data");
     CHECK(live["source_gate"]["detail"] == "No data for the source probe_logits yet.");
     // A run that ended without the source.
-    json ended = panel_data_result(bp, pd, 1, {}, caliper::RunPhase::ended);
-    CHECK(ended["source_gate"]["title"] == "Source Unavailable");
-    CHECK(ended["source_gate"]["detail"] == "No data for the source probe_logits.");
+    json ended = panel_data_result(bp, pd, 1, {}, false, "finished");
+    CHECK(ended["source_gate"]["title"] == "Run Finished");
+    CHECK(ended["source_gate"]["detail"] == "Scrub the retained steps, or start a new run.");
+    // A source that is only late in a paused run: the count stays in its fields.
+    pd.sources = {{"loss", "y", caliper::SourceState::ready, 4, false}, {"probe_logits", "logits", caliper::SourceState::pending, {}, false}};
+    json late = panel_data_result(bp, pd, 1, {}, true, "paused");
+    CHECK(late["source_gate"]["title"] == "Run Paused");
+    CHECK(late["source_gate"]["detail"] == "Resume the run for more steps.");
+    CHECK(late["source_gate"]["ready"] == 1);
+    CHECK(late["source_gate"]["total"] == 2);
+    // A panel with all its data has no text of the run.
+    pd.sources.pop_back();
+    json complete = panel_data_result(bp, pd, 1, {}, true, "paused");
+    CHECK(complete["source_gate"]["detail"] == "1 of 1 sources are ready.");
 }

@@ -4,7 +4,7 @@
 // The WGSL of the program colormap_texture, assembled from
 //   src/gpu/shaders/common/colormap.wgsl
 //   src/gpu/shaders/compute/colormap_texture.wgsl
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 

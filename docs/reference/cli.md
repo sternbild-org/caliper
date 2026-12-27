@@ -29,7 +29,7 @@ usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>]
 
 Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
 
-The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock coordinates readers and writers. The commands leave the stamp unchanged.
+The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock orders the processes that write the stamp. The commands leave the stamp unchanged.
 
 The command `install` copies files to the user instruments folder. Its source check can also create the schema lock.
 
@@ -95,12 +95,12 @@ Leave Caliper App and the SSH tunnel open. In the Mac browser, paste the same HT
 
 | Option | Meaning |
 |---|---|
-| `--api` | Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. Until exit, it also writes the address, a token for outside agents, and the link in `api.json` in the app-data folder with owner-only permissions. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin)). |
+| `--api` | Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. A build without Caliper Web has no such link. At startup, the process tries to write the address, a token for outside agents, and the link to `api.json` in the app-data folder with owner-only permissions. It removes the file on exit. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin)). |
 | `--api-port <n>` | The port, from 0 to 65535. The default is 7341, and 0 takes any free port. It needs `--api`, and you may give it once. |
 | `--api-token-file <file>` | Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file, the name of the connection file for the Caliper Web link, and no token ([Token File](../agents/http-api.md#token-file)). It needs `--api`, and you may give it once. |
 | `--allow-control` | The hub of the HTTP interface forwards viewer controls to the scripts, as `caliper serve --allow-control` does. It needs `--api`. It is off by default. `CALIPER_API=1` alone never turns it on. |
 
-`--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
+`--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. A failed write of `api.json` stops neither of them: the process prints a warning, and outside agents cannot find the HTTP interface ([Connection File Failure](../agents/http-api.md#connection-file-failure)). With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
 
 ### Workspace
 

@@ -11,8 +11,11 @@
 // folder CALIPER_TEST_BLUEPRINT_UI_SHOTS; a normal run never enables it.
 //
 // The script is a list of steps separated by ';':
-//   press <control>      activate a drawn, enabled control by name, with no
-//                        deadline. A field takes focus before the next type.
+//   press <control>      activate a drawn, enabled control by name. A field
+//                        takes focus before the next type. The step waits
+//                        while the app has open work, and stops the script
+//                        when the app is at rest without that control
+//                        (ControlPress::answer()).
 //   wait <frames>        nothing for that many frames
 //   focus <panel>        a click in the middle of a shown panel, which focuses it
 //   leave                the pointer leaves the window (no hover is left behind)
@@ -390,6 +393,8 @@ public:
     void set_platform_button(std::function<void(int, bool, float, float)> f) { platform_button_ = std::move(f); }
     // The waiting cards the approval strip shows (ApprovalTray::shown_waiting()), for `cards`.
     void set_cards(int cards) { draw_.cards = cards; }
+    // The work of the app that can still bring a control (CaliperApp::open_work()), for `press`.
+    void set_open_work(std::vector<caliper_ui::OpenWork> work) { draw_.open_work = std::move(work); }
     // "Save changes to <name>?" for the `save` steps, and the window's close
     // request for `close`; the app sets both.
     void set_save_prompt(SavePrompt* prompt) { save_prompt_ = prompt; }
@@ -405,7 +410,7 @@ public:
     // drain, live poll or chat update can replace what the page showed.
     void finish_draw(BlueprintPage& page, AppSession& app, const JobsTray& tray, ChatPane* chat = nullptr) {
         draw_.complete = true;
-        draw_.pressed = press_.finish();
+        draw_.press = press_.answer(page_, draw_.open_work);
         if (done() || steps_[at_].verb == "press") return;
         draw_.settled = page_ == "blueprint" ? page.layout_settled(save_prompt_) : !tray.layout_pending();
         const Step& s = steps_[at_];
@@ -536,7 +541,11 @@ public:
         if (steps_[at_].verb == "press") {
             const auto& name = steps_[at_].arg;
             if (name.empty()) error_ = "press needs a control name";
-            else if (draw_.pressed) next("pressed " + name);
+            else if (draw_.press.pressed) next("pressed " + name);
+            else {
+                if (!draw_.press.log.empty()) log_.push_back(std::exchange(draw_.press.log, {}));
+                error_ = draw_.press.error;
+            }
             return;
         }
         // After a step of input, frames for the page to act on it and draw
@@ -1766,7 +1775,8 @@ private:
 
     caliper_ui::ControlPress press_;
     struct Draw {
-        bool pressed = false;
+        caliper_ui::ControlPress::Answer press;
+        std::vector<caliper_ui::OpenWork> open_work;
         bool complete = false, command_jobs = false, settled = false;
         std::optional<int> cards;
         std::optional<std::string> save_name;

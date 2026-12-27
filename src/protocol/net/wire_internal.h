@@ -219,7 +219,7 @@ void time_state_to_meta(const TimeState& t, Json& m);
 
 // GPU programs, piece instances and resources (wire_programs.cpp).
 bool program_id_ok(const Json* v);
-bool piece_pin_ok(const Json& v);
+bool library_pin_ok(const Json& v);
 bool param_name_ok(const std::string& s);
 Program decode_program(const Frame& f);
 ProgramState decode_program_state(const Frame& f);

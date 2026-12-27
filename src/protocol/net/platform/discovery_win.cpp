@@ -9,13 +9,11 @@ bool check_token_access(const std::string&, std::string*) {
     return true;
 }
 
-bool write_private_file(const std::string& path, const std::string& text, std::string* err) {
+bool write_private_file(const std::string& path, const std::string& text) {
     // The parent directory supplies the access control list.
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file << text;
-    if (file) return true;
-    *err = "cannot write " + path;
-    return false;
+    return static_cast<bool>(file);
 }
 
 }

@@ -42,7 +42,7 @@ An input of kind `tensor` binds a tensor of the training script. The derive half
 |---|---|
 | `name` | The WGSL name of the generated array |
 | `kind` | `tensor` or `buffer` |
-| `dtype` | For a tensor, `f32` (default), `i32`, `u32`, `u8` or `u16`, or two to five of them joined by `\|`, such as `f32\|u8`. The bound tensor must have one of these types. |
+| `dtype` | For a tensor, `f32` (default), `i32`, `u32`, `u8` or `u16`, or two to five of them joined by `|`, such as `f32|u8`. The bound tensor must have one of these types. |
 | `rank_min`, `rank_max` | For a tensor, the fewest and the most axes, 1 and 8 when absent |
 | `element`, or `struct` with `fields` | For a buffer, the layout that the bound resource must have |
 | `title` | The label of the input in the builder |
@@ -108,7 +108,7 @@ The derive half reads tensors read-only and without a copy. A pass that writes a
 
 Each derive pass is a program of its entry point alone. It binds only the tensor inputs, resources and counters that its entry point uses, and one pass binds at most 8 storage buffers, the default of WebGPU. A piece can thus hold more storage buffers than one pass, such as a mesh with a texture, when it gives the work to several passes. A pass over 8 gives `program.over_web_limits`, which names the pass.
 
-No compute pass of either half may use `var<workgroup>`. The Metal hosts give a compute pass no threadgroup memory, thus such a variable would read zero in Caliper App and hold its values in Caliper Web. `piece.check`, the script, and the app refuse a pass whose entry point uses workgroup memory with `program.workgroup_memory`. A piece keeps partial results in a private resource or a draw buffer instead.
+A compute pass of each half can use `var<workgroup>` for the partial results of one workgroup. The variable starts at zero in each workgroup. A result that another pass reads needs a private resource or a draw buffer.
 
 ### Draw Half
 
@@ -489,6 +489,7 @@ The item is the index of an element of the resource that the item map names. The
 |---|---|
 | `program` | The id of the program |
 | `item` | The element index |
+| `step` | The step of the resource version that the frame showed |
 | `fields` | The fields of the item map for this element, by name, as numbers |
 | `index` | The first four integer fields as tensor indices, and -1 where there are fewer |
 
@@ -611,12 +612,11 @@ The editor, the script and the viewer refuse a piece with a stable code before a
 | `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
 | `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` |
 | `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
-| `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers |
-| `program.workgroup_memory` | An entry point of a compute pass uses `var<workgroup>` |
+| `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers or a compute pass that uses more than 16,384 bytes of `var<workgroup>` |
 | `program.resources_unavailable` | The attached script takes no pieces |
 | `program.browser_refused` | WebGPU refused a module or pipeline in Caliper Web |
 
-The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
+The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The `var<workgroup>` variables of one compute pass use at most 16,384 bytes. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
 
 ## Caliper Web
 
