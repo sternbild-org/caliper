@@ -53,6 +53,37 @@ class RegistryTables(unittest.TestCase):
         with self.assertRaises(ValueError):
             registry.read("env EXAMPLE", self.root)
 
+    def test_selected_settings_keep_declaration_order_across_families(self):
+        self.declare("limits", """
+            [limit.view_rows]
+            status = "active"
+            value = 12
+            [limit.view_columns]
+            status = "retired"
+            [limit.other]
+            status = "active"
+            value = 99
+            [limit.plot_rows]
+            status = "active"
+            value = 7
+        """)
+        table = registry.read("settings plot_rows view_*", self.root)
+        self.assertEqual(table.rows, [("view_rows", "12"), ("plot_rows", "7")])
+        with self.assertRaisesRegex(ValueError, "missing_rows"):
+            registry.read("settings missing_rows view_*", self.root)
+
+    def test_budget_includes_the_memory_share_floor_and_override(self):
+        self.declare("limits", """
+            [limit.sample_queue]
+            status = "active"
+            summary = "Queue capacity."
+            derive = {rule = "ram_share", share = 0.005}
+            floor = "32 MiB"
+            env = "SAMPLE_BYTES"
+        """)
+        table = registry.read("budgets sample", self.root)
+        self.assertEqual(table.rows, [("Queue capacity.", "0.5 percent of physical RAM, floor 32 MiB (SAMPLE_BYTES)")])
+
     def test_copy_uses_the_declared_rule_and_floor_once_per_limit(self):
         self.declare("limits", """
             [limit.example]
