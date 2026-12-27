@@ -22,15 +22,20 @@ default = "raw"
 choices = ["raw", "zscore"]
 ```
 
+<!-- BEGIN checked schemas fields state_var -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | Id | Yes | The id is unique among state variables. The id `cursor` is reserved. |
-| `title` | Text | No | The label that a control or a legend shows. The default is the id. |
-| `type` | `number`, `integer`, `boolean`, `text`, `range` or `list` | Yes | The type of the value. A `list` holds texts. |
-| `default` | Value of the type | No | The default is 0, `false`, the first choice, an empty text, `[min, max]` or an empty list. |
-| `min`, `max` | Number | No | The bounds of a number, an integer or a range |
-| `choices` | 1 to 1,024 values | No | The allowed values of a text or an integer, or the items of a list |
-| `x` | Table | No | Extensions |
+| `id` | `String` | Yes | The id is unique among state variables. The id `cursor` is reserved. |
+| `title` | `String (1 to 256)` | No | The label that a control or a legend shows. |
+| `type` | `number, integer, boolean, text, range, list` | Yes | The type of the value. A `list` holds texts. |
+| `default` | `Any` | No | The initial value. It must match the state type. |
+| `min` | `Number` | No | The lower bound of a number, an integer or a range. |
+| `max` | `Number` | No | The upper bound of a number, an integer or a range. |
+| `choices` | `Array (1 to 1,024) of String (up to 1,024) or Number` | No | The allowed values of a text or an integer, or the items of a list. |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields state_var -->
+
+The title defaults to the id. If you omit `default`, Caliper uses 0, `false`, the first choice, an empty text, `[min, max]` or an empty list, as applicable.
 
 A blueprint holds at most 64 state variables. A text value has at most 1,024 bytes and a list has at most 256 items. A default outside the bounds or the choices is `blueprint.out_of_range`. Two state variables with one id are `blueprint.duplicate_id`, and more than 64 are `blueprint.too_many`.
 
@@ -74,11 +79,13 @@ Exactly one of the keys `control`, `selection` and `state` names the input.
 { state = "<state id>" [, field = "<field>"] [, default = <literal>] }
 ```
 
+<!-- BEGIN checked schemas forms -->
 | Form | Reads |
 |---|---|
 | `control` | The current value of a control. For a parameter control, the session reads the last value from the script. A blueprint annotation uses the pending value first if one exists. |
 | `selection` | One field of the last pick in the panel, as [Pick Fields](scene-entities.md#pick-fields) lists them. With `entity`, only a pick on that entity counts. |
 | `state` | The current value of a state variable. A range state takes `field` with `lo` or `hi`. The built-in state `cursor` takes the fields of the [time cursor](time-cursor.md#cursor). |
+<!-- END checked schemas forms -->
 
 A reference without a value, such as a selection before the first pick, gives its `default`. Without a `default`, a step waits and its panel shows "Waiting for input". An option keeps its own default, and a bound text shows a dash. A `default` is a literal of the type that the place takes, and a reference never holds another reference.
 

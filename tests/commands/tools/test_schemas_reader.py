@@ -38,3 +38,46 @@ class SchemaTables(unittest.TestCase):
         }})
         self.assertEqual(schemas.read("scopes", self.root).rows,
                          [("widget", "z.get, a.get", "a.edit")])
+
+    def test_fields_follow_the_required_list_and_nested_declarations(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "record": {"properties": {
+                "choice": {"enum": ["b", "a"]},
+                "points": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/point"}},
+                "pair": {"type": "object", "properties": {"x": {}, "y": {}}, "required": ["y"]},
+            }, "required": ["points"]},
+            "point": {"type": "integer", "minimum": 0, "maximum": 25},
+        }})
+        table = schemas.read("fields record", self.root)
+        self.assertEqual(table.rows, [
+            ("choice", "b, a", "No"),
+            ("points", "Array (up to 8) of Integer (0 to 25)", "Yes"),
+            ("pair", "{x?, y}", "No"),
+        ])
+
+    def test_control_options_follow_exclusions_for_each_kind(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {"control": {
+            "properties": {"kind": {"enum": ["dial"]},
+                           "options": {"properties": {"step": {}, "label": {}}}},
+            "allOf": [{
+                "if": {"properties": {"kind": {"const": "dial"}}},
+                "then": {"properties": {"bind": {"pattern": "^value$"},
+                                        "options": {"properties": {"label": False}}}},
+            }],
+        }}})
+        self.assertEqual(schemas.read("controls", self.root).rows, [("dial", "value", "step")])
+
+    def test_patch_cannot_omit_a_blueprint_primitive(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "panel": {"oneOf": [{"$ref": "#/$defs/card"}]},
+            "card": {"properties": {"primitive": {"const": "card"}}},
+            "control": {"properties": {"kind": {"enum": ["switch"]}}},
+        }})
+        commands = self.root / schemas.COMMANDS
+        commands.parent.mkdir()
+        commands.write_text("""[[commands]]
+name = "panel.patch"
+args = '{"properties":{"patch":{"properties":{"primitive":{"enum":["other"]}}}}}'
+""", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "panel.patch"):
+            schemas.read("taxonomies", self.root)

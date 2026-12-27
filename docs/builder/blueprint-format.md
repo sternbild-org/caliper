@@ -39,7 +39,7 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 ## Frozen Panel Primitives
 
-The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, each frozen primitive lowers to its built-in stock Luau UI piece (`panel_<primitive>@1`), while `primitive = "ui"` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
+The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
 
 ## Scene Panel
 
@@ -54,6 +54,7 @@ bind = { scene = "live:model" }
 options = { up = "+z", axes = true }
 ```
 
+<!-- by hand: The scene schema omits the axis labels that the data box description names. -->
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `up` | `+x`, `-x`, `+y`, `-y`, `+z` or `-z` | The scene's own | The axis that the view keeps upright |
@@ -63,10 +64,12 @@ options = { up = "+z", axes = true }
 | `labels` | Boolean | `true` | Whether the panel draws the entity labels |
 | `axes` | Boolean | `true` | Whether the panel draws the axes and the ground grid |
 | `scale_bar` | Boolean | `false` | Whether the panel draws a scale bar in the units of the scene |
+| `legend` | `auto` or a Boolean in the schema | See [Legends and Scale Bars](annotations.md#legends-and-scale-bars) | A scene accepts only `auto` at runtime. |
 | `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
 | `views` | At most 16 tables | None | The saved views of the camera |
-| `select` | `{ state, field, entity }` | None | The state that a pick writes |
+| `select` | `{ state, field }` with optional `entity` | None | The state that a pick writes |
 | `x_label`, `y_label`, `z_label` | Text | None | The titles of the axes of the data box |
+| `x` | Table | — | Extensions |
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 
@@ -74,16 +77,21 @@ In the app, the blueprint page draws the panel from the live scene of the attach
 
 ## Controls
 
-The array `control` holds the controls of the blueprint. A control acts on one target.
+The array `control` holds the controls of the blueprint. A control acts on one target. A question mark identifies an optional key in a nested table.
 
+<!-- BEGIN checked schemas fields control -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | Id | Yes | The id of the control. Panels and controls share one set of ids. |
-| `kind` | `slider`, `button`, or `transport` | Yes | The widget |
-| `title` | Text, at most 256 characters | No | The label. The default is the `id`. |
-| `closable` | Boolean | No | Whether a user or a command can close the control. The default is `true`. |
-| `bind` | Target string | Yes | The one target of the control |
-| `options` | Table | No | The options of the kind |
+| `id` | `String` | Yes | The id of the control. Panels and controls share one set of ids. |
+| `kind` | `slider, button, transport` | Yes | The widget |
+| `title` | `String (1 to 256)` | No | The label. |
+| `closable` | `Boolean` | No | Whether a user or a command can close the control. |
+| `bind` | `String (up to 320)` | Yes | The one target of the control |
+| `options` | `{min?, max?, step?, log?, value?, speed?, keys?, x?}` | No | The options of the kind |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields control -->
+
+The label defaults to the `id`. The default for `closable` is `true`.
 
 The `bind` string has one of these forms:
 
@@ -96,11 +104,15 @@ The `bind` string has one of these forms:
 
 Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
+In the table, `…` stands for a name or an ID. Each kind also accepts the extension table `x`.
+
+<!-- BEGIN generated schemas controls -->
 | Kind | Targets | Options |
 |---|---|---|
-| `slider` | `param:<name>`, `value`, `state:<id>` | `min`, `max`, `step`, `log`, `value` |
-| `button` | `action:<name>`, `run:pause` | None |
-| `transport` | `cursor` | `speed`, `keys` |
+| `slider` | `param:…, value, state:…` | `min, max, step, log, value, x` |
+| `button` | `action:…, run:pause` | `x` |
+| `transport` | `cursor` | `speed, keys, x` |
+<!-- END generated schemas controls -->
 
 A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session publishes one `control` event for the final edit. The journal records the final value of a parameter. A slider value that only the session holds gets no journal entry.
 
