@@ -365,6 +365,83 @@ def modules(root: Path) -> Table:
     return Table(("Module", "Targets"), rows, sources, code={"Module", "Targets"})
 
 
+def registrations(source: Path):
+    for args in calls(source, "add_test"):
+        if args[:1] == ["NAME"] and args[2:3] == ["COMMAND"]:
+            yield args[1], args[3], args[4:]
+
+
+def builder_tests(root: Path) -> Table:
+    cmake = "CMakeLists.txt"
+    sources = [cmake]
+    groups = {}
+    for name, command, args in registrations(root / cmake):
+        if not command.startswith("caliper_app_") or not any(arg.startswith("--test-case") for arg in args):
+            continue
+        if "${_name}" in name:
+            # The app declares name|filter pairs. Group the names by case family.
+            cases, = (items[2:] for key, *items in calls(root / cmake, "foreach")
+                      if key == "_case" and items[:2] == ["IN", "ITEMS"])
+            for case in cases:
+                key, _ = case.split("|", 1)
+                groups.setdefault(key.split("_")[0], []).append(name.replace("${_name}", key))
+        else:
+            groups.setdefault(name.removesuffix("_hidden"), []).append(name)
+
+    rows = [(", ".join(names),) for names in groups.values()]
+    for source, *_ in calls(root / cmake, "include"):
+        if not source.startswith("src/app/builder/"):
+            continue
+        sources.append(source)
+        # Include app suites and the headless and GPU splits of the same fixture.
+        tests = list(registrations(root / source))
+        split = {command for _, command, args in tests if any(arg.startswith("--test-suite-exclude=") for arg in args)}
+        names = [name for name, command, args in tests if command in split or "--test-suite=app" in args]
+        if names:
+            rows.append((", ".join(names),))
+    return Table(("Entry",), rows, sources, code={"Entry"})
+
+
+def graphics_tests(root: Path) -> Table:
+    programs = "src/compute/programs/CMakeLists.txt"
+    core = "src/core/CMakeLists.txt"
+    sources = [programs, core]
+    builder = [name for name, _, _ in registrations(root / programs)]
+    template, = (name for name, _, _ in registrations(root / core) if "${module}" in name)
+    for directory in ("src/core/blueprint", "src/core/commands", "src/core/session", "src/agent/mcp"):
+        source = Path(directory) / "CMakeLists.txt"
+        sources.append(source)
+        module, = (key for key, *_ in calls(root / source, "caliper_builder_add_tests") if key == source.parent.name)
+        builder.append(template.replace("${module}", module))
+
+    def fixture(source, file):
+        sources.append(source)
+        target, = (name for name, *files in calls(root / source, "add_executable")
+                   if any(Path(item).name == file for item in files))
+        return [name for name, command, _ in registrations(root / source) if command == target]
+
+    builder.extend(fixture("tests/runtime.cmake", "test_piece_commands.cpp"))
+    rows = [(", ".join(builder),)]
+    for source, file in (("CMakeLists.txt", "test_draw_runtime.cpp"),
+                         ("tests/CMakeLists.txt", "gfx_main.cpp"),
+                         ("src/compute/producer/CMakeLists.txt", "test_producer_derive.cpp"),
+                         ("tests/interface/points_match/CMakeLists.txt", "test_points_match.mm")):
+        rows.append((", ".join(fixture(source, file)),))
+
+    host = "src/runtime/blueprint_runtime/CMakeLists.txt"
+    sources.append(host)
+    # The host runs the regular CPU and GPU cases apart from gallery and long cases.
+    names = [name for name, _, args in registrations(root / host)
+             if ("--test-suite=gpu" in args or any(arg.startswith("--test-suite-exclude=") for arg in args))
+             and not any(arg.startswith("--source-file=") for arg in args)]
+    rows.append((", ".join(names),))
+    for script in sorted((root / "sdk/python/tests").glob("test_programs*pieces.py")):
+        path = script.relative_to(root)
+        sources.append(path)
+        rows.append((path.as_posix(),))
+    return Table(("Entry",), rows, sources, code={"Entry"})
+
+
 def shader_paths(root: Path) -> Table:
     manifest = Path("src/gpu/shaders/manifest.json")
     programs = json.loads((root / manifest).read_text(encoding="utf-8"))["programs"]
@@ -507,6 +584,10 @@ def read(name: str, root: Path) -> Table:
         return abi_toolchains(root)
     if name == "renderer build selection":
         return renderer_selection(root)
+    if name == "builder test entries":
+        return builder_tests(root)
+    if name == "graphics test entries":
+        return graphics_tests(root)
     if name == "shader paths":
         return shader_paths(root)
     if name == "luau pin":
