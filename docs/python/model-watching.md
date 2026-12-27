@@ -50,7 +50,7 @@ With `groups=True`, Caliper also registers grouped `weights`, `activations`, and
 
 ## Built-In Intervention Points
 
-With an optimizer, `watch` enables the `interventions` and `programs` announcements for new connections. Caliper automatically discovers intervention points on `Net`:
+With an optimizer, `watch` enables the `interventions` and `programs` announcements for each connection, also for an open one. Caliper automatically discovers intervention points on `Net`:
 
 | Point Pattern | Scope on `Net` | Example Point |
 |---|---|---|
