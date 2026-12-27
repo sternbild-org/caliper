@@ -129,7 +129,7 @@ Replace `<path>` with a relative path. Use each complete URI as shown.
 |---|---|
 | `caliper://docs/<path>` | Markdown page under the `--docs` folder |
 | `caliper://sdk/<path>` | Header under the `--sdk` folder |
-| `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON. See [Blueprint Schema](#blueprint-schema). |
+| `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON |
 | `caliper://commands/command_table.json` | Command table that defines the tools |
 | `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
 <!-- END checked native_tables resource uris -->
