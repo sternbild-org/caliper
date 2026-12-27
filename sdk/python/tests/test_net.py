@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _platform import records
+from _platform import posix_processes, records
 import torch
 import torch.nn.functional as F
 
@@ -1793,7 +1793,7 @@ def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops,
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
 @pytest.mark.parametrize("end, reason", [
     ("sigterm", w.BYE_CANCELLED), ("exception", w.BYE_ERROR), ("exit", w.BYE_NORMAL),
 ])
@@ -1827,7 +1827,7 @@ if sys.stdin.readline().strip() == "exception":
     assert not list((tmp_path / "streams").glob("*.json"))
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
 def test_a_script_keeps_its_own_sigterm_handler(mode):
     previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
     try:

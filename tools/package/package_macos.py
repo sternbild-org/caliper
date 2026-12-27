@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -35,8 +34,9 @@ import tempfile
 from pathlib import Path
 
 if __package__:
-    from . import wasm_views
+    from . import package_platform, wasm_views
 else:
+    import package_platform
     import wasm_views
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -297,10 +297,10 @@ def _validate_inputs(
     wheel: Path | None,
     cpp_prefix: Path | None = None,
 ) -> None:
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
+    if not package_platform.builds_dmg:
         raise PackageError(
             f"package_macos.py requires Apple Silicon macOS (Darwin arm64), "
-            f"got {platform.system()} {platform.machine()}"
+            f"got {package_platform.host}"
         )
 
     for required in (
