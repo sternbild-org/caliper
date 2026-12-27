@@ -30,7 +30,8 @@ jobs:
       filter: >-
         site/** .github/actions/site-build/** docs/** docs-theme/** mkdocs.yml *.md registry/**
         sdk/** src/** examples/** web/** tools/** tests/commands/tools/** tests/commands/wgsl_host/**
-        pyproject.toml .gitmodules third_party/* cmake/** CMakeLists.txt
+        pyproject.toml .gitmodules third_party/* cmake/** CMakeLists.txt CMakePresets.json
+        tests/** .github/actions/**
         .github/pull_request_template.md .github/workflows/**
         .github/actions/docs-build/** .github/actions/pip-cache/**
 

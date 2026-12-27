@@ -278,6 +278,16 @@ jobs:
             sdk/python/tests tests/acceptance src/core/runner/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
             sdk/python/tests -m "serial and not gpu and not window and not notebook and not timing" --strict-markers
+      # The hub driver starts both native executables and needs the test Python packages.
+      - name: Hub Sessions
+        env:
+          PYTHONPATH: sdk/python
+          CALIPER_TEST_RUN: '1'
+          CALIPER_DATA_DIR: ${{ runner.temp }}/hub-data
+          CALIPER_SESSION: '0'
+        run: |
+          . "$RUNNER_TEMP/acceptance-py/bin/activate"
+          python tests/commands/hub/e2e.py --build cmake-build-release
       # Two default probe intervals (10 steps each) exercise an initial update and its successor.
       # The seeded ten-class example must produce finite losses and
       # improves over 10-class uniform random chance (loss < ln(10), accuracy > 10%).
@@ -465,6 +475,15 @@ jobs:
         if: ${{ !cancelled() && steps.browser-assets.outcome == 'success' }}
         with:
           suites: caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance caliper_browser_run_again_acceptance
+      # The scene server needs Torch and the staged WebAssembly views in the Python package.
+      - name: Browser Scene
+        working-directory: web/wasm/test
+        env:
+          CALIPER_TEST_RUN: '1'
+          CALIPER_DATA_DIR: ${{ runner.temp }}/scene-data
+          PYTHONPATH: ${{ github.workspace }}/sdk/python
+          CALIPER_PYTHON: ${{ runner.temp }}/acceptance-py/bin/python
+        run: node scene.mjs --adapter swiftshader --out "$RUNNER_TEMP/scene.png"
       # The end-to-end fixture needs the native binary and PyArrow.
       - name: Browser Instrument From Caliper App
         working-directory: web
@@ -954,6 +973,7 @@ jobs:
             tests/install
             examples/mnist
             tools/registry
+            tools/ci
             tools/shaders
             third_party/imgui
             third_party/implot
@@ -980,10 +1000,15 @@ jobs:
           . .venv/bin/activate
           cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
           cmake --build --preset release-notorch
-          ctest --preset release-notorch --no-tests=error
+          # The reach job needs both the registered names and the result of each sender test.
+          python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender
+          mkdir -p "$RUNNER_TEMP/ctest-junit"
+          ctest --preset release-notorch --no-tests=error --output-junit "$RUNNER_TEMP/ctest-junit/sender.xml"
+          python tools/ci/check_reach.py record cmake-build-notorch
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
           PYTHONPATH=cmake-build-notorch/sdk/python python -c 'import _live, _netio, _producer'
+      - *inventory
 
   linux:
     needs: [scope, sender]
@@ -1020,6 +1045,8 @@ jobs:
         run: |
           cmake --preset release-notorch -B "$BUILD_DIR" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          # Catch new registrations before the job selects its CPU subset.
+          python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
       # The app link, the module suites, and the builder and Caliper C++ test binaries of the selections below.
       - name: Build
@@ -1076,12 +1103,14 @@ jobs:
           retention-days: 1  # Consumed within this run.
 
   reach:
-    # A shared run ties all three CTest inventories to the same revision.
+    # The Linux job depends on sender. Each inventory must come from the same revision.
     needs: [macos, windows, linux]
     if: ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The summary uses the same Markdown renderer as the bound tables in Docs.
+      - uses: ./.github/actions/pip-cache
       - uses: actions/download-artifact@v8
         with:
           pattern: inventory-*
