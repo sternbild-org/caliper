@@ -1,41 +1,58 @@
-#include "runtime/ui/control_press.h"
-#include "runtime/loading/load_frame.h"
-#include "runtime/interface_engine/ui_clock.h"
-#include "runtime/loading/loading_run.h"
-#include "runtime/loading/view_loading.h"
-#include "runtime/interface_engine/ui_imgui_images.h"
+// Submit a piece to ImGui and collect its input and draw results.
 #include "runtime/interface_engine/ui_imgui_internal.h"
+
+#include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_affine.h"
+#include "runtime/interface_engine/ui_backend.h"
+#include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_context.h"
-#include "runtime/interface_engine/ui_live.h"
+#include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_imgui_controls.h"
+#include "runtime/interface_engine/ui_imgui_images.h"
+#include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/interface_engine/ui_input.h"
+#include "runtime/interface_engine/ui_live.h"
+#include "runtime/interface_engine/ui_point_source.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
-
-#include "protocol/caliper_codes.gen.h"
+#include "runtime/interface_engine/ui_theme_values.h"
+#include "runtime/interface_engine/ui_vector_path.h"
+#include "runtime/loading/load_frame.h"
+#include "runtime/loading/loading_run.h"
+#include "runtime/loading/view_loading.h"
+#include "runtime/scene/label_layout.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/frame_textures.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
 
 #include <imgui.h>
-#include <implot_internal.h>
+#include <imgui_internal.h>
+#include <implot.h>
 #include <implot3d_internal.h>
+#include <implot_internal.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1313,6 +1330,3319 @@ void ImGuiUiBackend::draw_source_texture_quad(
     bool border) const {
     images::draw_source_texture_quad(
         look_.rule, dl, clip_min, clip_max, p0, p1, p2, p3, tex_ref, img_w, img_h, border);
+}
+
+namespace {
+
+ImU32 look_color(ImU32 v, ImU32 fallback) {
+    return v != 0 ? v : fallback;
+}
+
+}  // namespace
+
+// ---- Layout helpers ---------------------------------------------------------
+
+void ImGuiUiBackend::row_begin() {
+    before_item();
+    flow_.begin_group(true);
+}
+
+void ImGuiUiBackend::row_end() {
+    group_end();
+}
+
+void ImGuiUiBackend::same_line(float offset, float spacing) {
+    flow_.same_line(offset, spacing);
+}
+
+void ImGuiUiBackend::column_begin() {
+    group_begin();
+}
+
+void ImGuiUiBackend::column_end() {
+    group_end();
+}
+
+void ImGuiUiBackend::group_begin() {
+    before_item();
+    flow_.begin_group(false);
+}
+
+void ImGuiUiBackend::group_end() {
+    clear_last_field_item();
+    flow_.end_group();
+}
+
+void ImGuiUiBackend::field_row_begin(std::string_view label, std::optional<std::string_view> value_text) {
+    before_item();
+    fields_.begin(*this, look_, flow_, label, value_text);
+}
+
+void ImGuiUiBackend::field_row_end() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    fields_.end(*this, look_, flow_);
+}
+
+void ImGuiUiBackend::separator() {
+    before_item();
+    ImGui::Separator();
+}
+
+void ImGuiUiBackend::spacing() {
+    clear_last_field_item();
+    ImGui::Spacing();
+}
+
+void ImGuiUiBackend::dummy(float w, float h) {
+    before_item();
+    ImGui::Dummy(ImVec2(std::max(0.0f, w), std::max(0.0f, h)));
+}
+
+void ImGuiUiBackend::indent_begin(float w) {
+    if (w > 0.0f)
+        ImGui::Indent(w);
+}
+
+void ImGuiUiBackend::indent_end(float w) {
+    if (w > 0.0f)
+        ImGui::Unindent(w);
+}
+
+void ImGuiUiBackend::disabled_begin(bool disabled) {
+    finish_open_canvas_for_imgui();
+    const bool tokens = disabled && control_chrome_;
+    disabled_tokens_.push_back(tokens);
+    if (tokens) {
+        // The alpha must be 1 before BeginDisabled reads it, so that the tokens are not dimmed twice.
+        ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, look_.faint ? look_.faint : sternbild::col::faint);
+        ImGui::PushStyleColor(ImGuiCol_Border, look_.rule_faint ? look_.rule_faint : sternbild::col::rule_faint);
+        ImGui::PushStyleColor(ImGuiCol_Button, 0);   // the chrome's disabled plate has no fill
+        // A disabled slider or field has no fill either, and its grab is faint ink and not the accent.
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, 0);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, 0);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, 0);
+        ImGui::PushStyleColor(ImGuiCol_SliderGrab, look_.faint ? look_.faint : sternbild::col::faint);
+        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, look_.faint ? look_.faint : sternbild::col::faint);
+    }
+    ImGui::BeginDisabled(disabled);
+}
+
+void ImGuiUiBackend::disabled_end() {
+    finish_open_canvas_for_imgui();
+    ImGui::EndDisabled();
+    if (!disabled_tokens_.empty()) {
+        if (disabled_tokens_.back()) {
+            ImGui::PopStyleColor(8);
+            ImGui::PopStyleVar();
+        }
+        disabled_tokens_.pop_back();
+    }
+}
+
+void ImGuiUiBackend::set_cursor_pos(float x, float y) {
+    finish_open_canvas_for_imgui();
+    ImGui::SetCursorScreenPos(ImVec2(panel_min_.x + x, panel_min_.y + y));
+}
+
+std::pair<float, float> ImGuiUiBackend::cursor_pos() {
+    finish_open_canvas_for_imgui();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    return {pos.x - panel_min_.x, pos.y - panel_min_.y};
+}
+
+void ImGuiUiBackend::set_next_width(float w) {
+    finish_open_canvas_for_imgui();
+    ImGui::SetNextItemWidth(w);
+}
+
+float ImGuiUiBackend::text_width(std::string_view text, bool mono) const {
+    if (text.empty())
+        return 0.0f;
+    ImFont* font = mono ? look_.mono_font : look_.ui_font;
+    const float size = mono
+        ? (look_.mono_size > 0.0f ? look_.mono_size : ImGui::GetFontSize())
+        : (look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize());
+    if (font)
+        return font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.data(), text.data() + text.size()).x;
+    return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+}
+
+float ImGuiUiBackend::frame_height() const {
+    return ImGui::GetFrameHeight();
+}
+
+float ImGuiUiBackend::text_line_height() const {
+    return ImGui::GetTextLineHeight();
+}
+
+bool ImGuiUiBackend::item_hovered(bool allow_disabled) const {
+    return fields_.hovered(allow_disabled);
+}
+
+bool ImGuiUiBackend::item_deactivated_after_edit() const {
+    return fields_.deactivated_after_edit();
+}
+
+bool ImGuiUiBackend::scroll_begin(std::string_view id, float w, float h) {
+    before_item();
+    const std::string id_str = id.empty() ? std::string("##scroll") : std::string(id);
+    body_capture.pause();
+    const bool vis = ImGui::BeginChild(
+        id_str.c_str(),
+        ImVec2(w, h),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoBackground);
+    body_capture.resume();
+    flow_.enter_column();
+    text_regions_.enter_window(true);
+    return vis;
+}
+
+void ImGuiUiBackend::scroll_end() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    flow_.leave_scope();
+    text_regions_.leave_window(true);
+    body_capture.pause();
+    ImGui::EndChild();
+    body_capture.resume();
+}
+
+bool ImGuiUiBackend::area_begin(
+    std::string_view id, float x, float y, float w, float h, const UiAreaOptions& opts) {
+    finish_open_canvas_for_imgui();
+    const auto [bounds, visible] = areas_.begin(
+        id, x, y, w, h, opts, ImRect(panel_min_, panel_max_), flow_, body_capture, text_regions_);
+    panel_min_ = bounds.Min;
+    panel_max_ = bounds.Max;
+    record_rect_item("area", id.empty() ? "##area" : std::string(id), panel_min_, panel_max_);
+    return visible;
+}
+
+void ImGuiUiBackend::area_link_write() {
+    areas_.link_write();
+}
+
+void ImGuiUiBackend::area_link_read(UiLinkReadKind kind, std::string_view id) {
+    areas_.link_read(kind, id);
+}
+
+void ImGuiUiBackend::area_end() {
+    finish_open_canvas_for_imgui();
+    if (const auto parent = areas_.end(look_, flow_, body_capture, text_regions_)) {
+        panel_min_ = parent->Min;
+        panel_max_ = parent->Max;
+    }
+}
+
+std::vector<UiAreaLinkRegion> ImGuiUiBackend::finalize_areas() {
+    return areas_.finish();
+}
+
+bool ImGuiUiBackend::begin_table(std::string_view id, int cols, const UiTableOptions& opts) {
+    before_item();
+    return tables_.begin(id, cols, opts, look_, flow_, body_capture, text_regions_);
+}
+
+void ImGuiUiBackend::table_setup_column(std::string_view label, float width) {
+    tables_.setup_column(label, width);
+}
+
+void ImGuiUiBackend::table_headers_row() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    tables_.headers_row(table_font_);
+}
+
+void ImGuiUiBackend::table_headers_row_swatches(const std::vector<UiTableHeaderSwatch>& swatches) {
+    table_headers_row();
+    tables_.swatches(swatches, look_, table_font_);
+}
+
+void ImGuiUiBackend::table_source_rows(const UiTableSourceRows& rows) {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    tables_.source_rows(rows, look_);
+}
+
+void ImGuiUiBackend::table_next_row() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    tables_.next_row();
+}
+
+bool ImGuiUiBackend::table_next_column() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    return tables_.next_column();
+}
+
+void ImGuiUiBackend::end_table() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    tables_.end(flow_, body_capture, text_regions_);
+}
+
+std::pair<int, bool> ImGuiUiBackend::tabs(
+    std::string_view id,
+    const std::vector<std::string>& items,
+    std::optional<int> current) {
+    before_item();
+    const std::string id_str = id.empty() ? std::string("##tabs") : std::string(id);
+    const bool in_row = flow_.in_row();
+    const auto result = controls::tabs(look_, id_str, items, current, in_row);
+    if (result.bounds)
+        record_rect_item("tabs", id_str, result.bounds->Min, result.bounds->Max);
+    return {result.active, result.changed};
+}
+
+bool ImGuiUiBackend::begin_tab_bar(std::string_view id) {
+    before_item();
+    const std::string id_str = id.empty() ? std::string("##tab_bar") : std::string(id);
+    const bool open = ImGui::BeginTabBar(id_str.c_str());
+    if (open)
+        flow_.enter_column();
+    return open;
+}
+
+bool ImGuiUiBackend::begin_tab_item(std::string_view label) {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    const std::string label_str = label.empty() ? std::string("##tab_item") : std::string(label);
+    return ImGui::BeginTabItem(label_str.c_str());
+}
+
+void ImGuiUiBackend::end_tab_item() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    ImGui::EndTabItem();
+}
+
+void ImGuiUiBackend::end_tab_bar() {
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
+    flow_.leave_scope();
+    ImGui::EndTabBar();
+}
+
+bool ImGuiUiBackend::collapsing_header(std::string_view label, bool default_open) {
+    before_item();
+    const std::string label_str(label);
+    const ImGuiTreeNodeFlags flags =
+        default_open ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
+    const bool open = ImGui::CollapsingHeader(label_str.c_str(), flags);
+    record_last_item("collapsing_header", label_str);
+    return open;
+}
+
+std::pair<float, float> ImGuiUiBackend::avail_size() {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float w = fields_.control_width(std::max(0.0f, avail.x));
+    return {std::max(0.0f, w), std::max(0.0f, avail.y)};
+}
+
+// ---- Widgets & controls -----------------------------------------------------
+
+// The size of a text without wrapping at the height `y`. As in Dear ImGui, a text of more than 2,000 bytes takes its
+// width from the lines between `top` and `bottom` alone, because the measure of each line in each frame costs too much.
+ImVec2 text_block_size(std::string_view content, float y, float top, float bottom) {
+    if (content.size() <= 2000) return ImGui::CalcTextSize(content.data(), content.data() + content.size());
+    const float line_h = ImGui::GetFontSize();
+    ImVec2 size(0, 0);
+    for (std::size_t from = 0; from < content.size(); size.y += line_h) {
+        const std::size_t to = std::min(content.find('\n', from), content.size());
+        if (y + size.y + line_h > top && y + size.y < bottom)
+            size.x = std::max(size.x, ImGui::CalcTextSize(content.data() + from, content.data() + to).x);
+        from = to + 1;
+    }
+    return size;
+}
+
+void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width) {
+    const bool wrap = !width && flow_.wraps_text(mono);
+    before_item();
+    ImFont* font = mono ? look_.mono_font : look_.ui_font;
+    const float size = mono
+        ? (look_.mono_size > 0.0f ? look_.mono_size : 13.0f)
+        : (look_.ui_size > 0.0f ? look_.ui_size : 15.0f);
+    const ImU32 color = muted
+        ? look_color(look_.secondary, sternbild::col::secondary)
+        : look_color(look_.text, sternbild::col::parchment);
+
+    const bool pushed_font = (font != nullptr);
+    if (pushed_font)
+        ImGui::PushFont(font, size);
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    if (wrap)
+        ImGui::PushTextWrapPos(0.0f);
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    const bool one_line = !wrap && !win->SkipItems;
+    const ImVec2 at(win->DC.CursorPos.x, win->DC.CursorPos.y + win->DC.CurrLineTextBaseOffset);
+    const float top = win->DrawList->GetClipRectMin().y, bottom = win->DrawList->GetClipRectMax().y;
+    const ImVec2 full = one_line ? text_block_size(content, at.y, top, bottom) : ImVec2();
+    const float edge = win->DrawList->GetClipRectMax().x - win->DC.CursorPos.x;
+    // ui.text_width() gives the same measure, thus a text fits in its own width.
+    const bool narrow = one_line && width && text_width(content, mono) > *width;
+    // The line is cut at the width of the piece, or when the text check reports it at the visible edge.
+    const bool cut = narrow || (one_line && full.x > edge + static_cast<float>(limits::kLintTextClipTolerancePx));
+    std::string_view under_mouse;   // The complete line there, when it is cut.
+    if (cut) {
+        // The item keeps the size of the full line or the width of the piece, thus the layout does not follow the edge.
+        const ImVec2 item(narrow ? std::max(0.0f, *width) : full.x, full.y);
+        const float room = std::min(item.x, edge);
+        ImGui::ItemSize(item, 0.0f);
+        if (ImGui::ItemAdd(ImRect(at, ImVec2(at.x + item.x, at.y + item.y)), 0)) {
+            // Only the lines in the visible area draw, as Dear ImGui does for a long text. text_bytes() counts these.
+            const float line_h = ImGui::GetFontSize(), mouse = ImGui::GetMousePos().y;
+            float y = at.y;
+            for (std::size_t from = 0; from <= content.size() && y < bottom; y += line_h) {
+                const std::size_t to = std::min(content.find('\n', from), content.size());
+                const std::string_view line = content.substr(from, to - from);
+                from = to + 1;
+                if (y + line_h <= top) continue;
+                const std::string shown = caliper_host::fit_with_ellipsis(
+                    line, room, [&](std::string_view part) { return text_width(part, mono); });
+                ImGui::RenderText(ImVec2(at.x, y), shown.data(), shown.data() + shown.size(), false);
+                if (shown != line && mouse >= y && mouse < y + line_h) under_mouse = line;
+            }
+        }
+    } else {
+        ImGui::TextUnformatted(content.data(), content.data() + content.size());
+    }
+    if (!win->SkipItems) {
+        if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
+            const ImVec2 rmin = ImGui::GetItemRectMin();
+            const ImVec2 rmax = ImGui::GetItemRectMax();
+            const ImVec2 cmin = dl->GetClipRectMin();
+            const ImVec2 cmax = dl->GetClipRectMax();
+            const auto [region_id, check_vert] = text_regions_.window();
+            record_text_item(content, rmin.x, rmin.y, rmax.x, rmax.y, cmin, cmax, region_id, check_vert, false);
+        }
+    }
+    if (wrap)
+        ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    if (pushed_font)
+        ImGui::PopFont();
+    if (!under_mouse.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%.*s", static_cast<int>(under_mouse.size()), under_mouse.data());
+}
+
+bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::button(panel_id_, label_str, width, height);
+    record_last_item("button", label_str);
+    return result;
+}
+
+bool ImGuiUiBackend::small_button(std::string_view label) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::small_button(panel_id_, label_str);
+    record_last_item("small_button", label_str);
+    return result;
+}
+
+std::pair<bool, bool> ImGuiUiBackend::checkbox(std::string_view label, bool value) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::checkbox(panel_id_, label_str, value);
+    record_last_item("checkbox", label_str);
+    return result;
+}
+
+std::pair<bool, bool> ImGuiUiBackend::toggle(std::string_view label, bool value) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::toggle(panel_id_, label_str, value, look_);
+    record_last_item("toggle", label_str);
+    return result;
+}
+
+std::pair<double, bool> ImGuiUiBackend::slider(
+    std::string_view label,
+    double value,
+    double min_v,
+    double max_v) {
+    return slider_ex(label, value, min_v, max_v, UiSliderOptions{});
+}
+
+std::pair<double, bool> ImGuiUiBackend::slider_ex(
+    std::string_view label,
+    double value,
+    double min_v,
+    double max_v,
+    const UiSliderOptions& opts) {
+    before_item();
+    return sliders::draw(*this, fields_, slider_edits, look_, label, value, min_v, max_v, opts);
+}
+
+std::pair<int, bool> ImGuiUiBackend::slider_int(
+    std::string_view label,
+    int value,
+    int min_v,
+    int max_v) {
+    return slider_int_ex(label, value, min_v, max_v, UiSliderOptions{});
+}
+
+std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
+    std::string_view label,
+    int value,
+    int min_v,
+    int max_v,
+    const UiSliderOptions& opts) {
+    before_item();
+    return sliders::draw(*this, fields_, slider_edits, look_, label, value, min_v, max_v, opts);
+}
+
+std::tuple<double, double, bool> ImGuiUiBackend::range(
+    std::string_view label,
+    double lo,
+    double hi,
+    double min_v,
+    double max_v,
+    const UiSliderOptions& opts) {
+    before_item();
+    return sliders::range(*this, fields_, look_, label, lo, hi, min_v, max_v, opts);
+}
+
+std::pair<std::string, bool> ImGuiUiBackend::input_text(
+    std::string_view label,
+    std::string_view value,
+    const UiInputTextOptions& opts) {
+    before_item();
+    const std::string label_str(label);
+    auto result = controls::input_text(panel_id_, label_str, value, opts);
+    record_last_item("input_text", label_str);
+    return result;
+}
+
+std::pair<int, bool> ImGuiUiBackend::combo(
+    std::string_view label,
+    int current,
+    const std::vector<std::string>& items) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::combo(panel_id_, label_str, current, items);
+    if (!items.empty())
+        record_last_item("combo", label_str);
+    return result;
+}
+
+std::pair<int, bool> ImGuiUiBackend::segmented(
+    std::string_view label,
+    int current,
+    const std::vector<std::string>& items) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::segmented(look_, label_str, items, current);
+    if (result.bounds)
+        record_rect_item("segmented", label_str, result.bounds->Min, result.bounds->Max);
+    return {result.active, result.changed};
+}
+
+bool ImGuiUiBackend::selectable(std::string_view label, bool selected) {
+    before_item();
+    const std::string label_str(label);
+    const auto result = controls::selectable(panel_id_, label_str, selected, tables_.open());
+    record_last_item("selectable", label_str);
+    return result;
+}
+
+void ImGuiUiBackend::progress_bar(float fraction, std::optional<std::string_view> label) {
+    before_item();
+    const float width = fields_.control_width(-FLT_MIN);
+    const std::string label_str = label.has_value() ? std::string(*label) : std::string();
+    controls::progress_bar(fraction, width, label ? label_str.c_str() : nullptr);
+    record_last_item("progress_bar", label_str);
+}
+
+void ImGuiUiBackend::tooltip(std::string_view text) {
+    if (item_hovered(/*allow_disabled=*/true)) {
+        const std::string text_str(text);
+        ImGui::SetTooltip("%s", text_str.c_str());
+    }
+}
+
+UiCanvasInput ImGuiUiBackend::image(
+    std::string_view id,
+    int img_w,
+    int img_h,
+    const std::uint32_t* rgba_pixels,
+    float disp_w,
+    float disp_h,
+    bool border) {
+    UiImageOptions opts;
+    opts.border = border;
+    return image_ex(id, img_w, img_h, rgba_pixels, disp_w, disp_h, opts);
+}
+
+UiCanvasInput ImGuiUiBackend::image_ex(
+    std::string_view id,
+    int img_w,
+    int img_h,
+    const std::uint32_t* rgba_pixels,
+    float disp_w,
+    float disp_h,
+    const UiImageOptions& opts) {
+    before_item();
+    return images::rgba(*this, panel_min_, panel_max_, panel_id_, id, img_w, img_h, rgba_pixels, disp_w, disp_h, opts);
+}
+
+UiCanvasInput ImGuiUiBackend::image_source(
+    std::string_view id,
+    const UiSourceImageRequest& req,
+    float disp_w,
+    float disp_h) {
+    before_item();
+    return images::source(*this, panel_min_, panel_max_, id, req, disp_w, disp_h);
+}
+
+namespace {
+
+UiPickKey plot_key(const UiPlotSpec& style, std::size_t idx) {
+    if (idx < style.keys.size())
+        return style.keys[idx];
+    if (style.key.has_value())
+        return *style.key;
+    return UiPickKey::from_int(static_cast<std::int64_t>(idx));
+}
+
+ImPlotMarker marker_from_name(std::string_view name) {
+    if (name == "none") return ImPlotMarker_None;
+    if (name == "circle") return ImPlotMarker_Circle;
+    if (name == "square") return ImPlotMarker_Square;
+    if (name == "diamond") return ImPlotMarker_Diamond;
+    if (name == "up") return ImPlotMarker_Up;
+    if (name == "down") return ImPlotMarker_Down;
+    if (name == "left") return ImPlotMarker_Left;
+    if (name == "right") return ImPlotMarker_Right;
+    if (name == "cross") return ImPlotMarker_Cross;
+    if (name == "plus") return ImPlotMarker_Plus;
+    if (name == "asterisk") return ImPlotMarker_Asterisk;
+    return ImPlotMarker_None;
+}
+
+// Vertices and indices that ImPlot emits for one marker (RenderMarkers in third_party/implot/implot_items.cpp):
+// a fill of n points costs n vertices and (n - 2) * 3 indices, and an outline of m points costs m / 2 * 4
+// vertices and m / 2 * 6 indices.
+std::size_t implot_marker_bytes(ImPlotMarker marker, bool fill, bool line) {
+    int fill_points = 10;  // ImPlotMarker_Auto cycles markers; the circle is the largest.
+    int line_points = 20;
+    switch (marker) {
+        case ImPlotMarker_Square:
+        case ImPlotMarker_Diamond: fill_points = 4; line_points = 8; break;
+        case ImPlotMarker_Up:
+        case ImPlotMarker_Down:
+        case ImPlotMarker_Left:
+        case ImPlotMarker_Right: fill_points = 3; line_points = 6; break;
+        case ImPlotMarker_Asterisk: fill_points = 0; line_points = 6; break;
+        case ImPlotMarker_Plus:
+        case ImPlotMarker_Cross: fill_points = 0; line_points = 4; break;
+        default: break;
+    }
+    std::size_t vtx = 0;
+    std::size_t idx = 0;
+    if (fill && fill_points >= 3) {
+        vtx += static_cast<std::size_t>(fill_points);
+        idx += static_cast<std::size_t>(fill_points - 2) * 3;
+    }
+    if (line) {
+        vtx += static_cast<std::size_t>(line_points / 2) * 4;
+        idx += static_cast<std::size_t>(line_points / 2) * 6;
+    }
+    return vtx * sizeof(ImDrawVert) + idx * sizeof(ImDrawIdx);
+}
+
+// The cheapest marker: one filled square with no outline, which ImPlot draws as one quad.
+void apply_compact_markers(ImPlotSpec& im) {
+    im.Marker = ImPlotMarker_Square;
+    im.MarkerLineColor = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+ImPlotSpec make_implot_style(const UiPlotSpec& s) {
+    ImPlotSpec im;
+    if (s.color.has_value())
+        im.LineColor = ImGui::ColorConvertU32ToFloat4(static_cast<ImU32>(*s.color));
+    if (s.line_weight.has_value())
+        im.LineWeight = *s.line_weight;
+    if (s.fill_color.has_value())
+        im.FillColor = ImGui::ColorConvertU32ToFloat4(static_cast<ImU32>(*s.fill_color));
+    if (s.fill_alpha.has_value())
+        im.FillAlpha = *s.fill_alpha;
+    if (!s.marker.empty())
+        im.Marker = marker_from_name(s.marker);
+    if (s.marker_size.has_value())
+        im.MarkerSize = *s.marker_size;
+    if (s.compact_markers && im.Marker != ImPlotMarker_None)
+        apply_compact_markers(im);
+    return im;
+}
+
+}  // namespace
+
+// ---- ImPlot series & queries -----------------------------------------------
+
+void ImGuiUiBackend::report_plot_pick(
+    const UiPlotSpec& style, const std::string& label_str, std::size_t bi,
+    double x, double y, std::optional<std::size_t>& just_hovered_idx,
+    std::optional<std::size_t>& just_clicked_idx) {
+    const ImGuiIO& io = ImGui::GetIO();
+    UiPickData pk;
+    pk.key = plot_key(style, bi);
+    pk.space = style.key_space;
+    pk.panel = panel_id_;
+    pk.entity = label_str;
+    pk.index = static_cast<std::int64_t>(bi);
+    pk.row = static_cast<std::int64_t>(bi);
+    pk.x = x;
+    pk.y = y;
+    last_mark_pick_.hover_pick = pk;
+    just_hovered_idx = bi;
+
+    const bool clicked = style.selectable &&
+        ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+        !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
+        !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
+    if (clicked) {
+        last_mark_pick_.click_pick = std::move(pk);
+        just_clicked_idx = bi;
+    }
+}
+
+bool ImGuiUiBackend::plot_begin(std::string_view title, const UiPlotOptions& opts) {
+    before_item();
+
+    if (!plot_.begin(title, opts, look_, ImRect(panel_min_, panel_max_),
+                     plot_appearance_history_, plot_body_id_, text_regions_))
+        return false;
+    const ImRect bounds = plot_.bounds();
+    const ImVec2 rmin = bounds.Min;
+    const ImVec2 rmax = bounds.Max;
+    const ImRect clip = plot_.clip();
+    vector_surface_.prepare(capture_plot_canvas_input(rmin, rmax), false);
+
+    ImDrawList* raw_dl = ImPlot::GetPlotDrawList();
+    ImDrawList* vec_dl =
+        (raw_dl && clip.Max.x > clip.Min.x && clip.Max.y > clip.Min.y)
+            ? raw_dl
+            : nullptr;
+    const VectorPointerScreen ptr = vector_surface_.pointer(rmin);
+    vector_surface_.open(ActiveSurfaceKind::Plot, vec_dl, clip.Min, clip.Max, rmin, ptr);
+    return true;
+}
+
+void ImGuiUiBackend::plot_line(
+    std::string_view label,
+    const double* xs,
+    const double* ys,
+    std::size_t count) {
+    if (!plot_.active() || count == 0 || !xs || !ys)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const std::string label_str(label);
+    ImPlot::PlotLine(label_str.c_str(), xs, ys, static_cast<int>(count));
+}
+
+std::size_t ImGuiUiBackend::marker_bytes(const UiPlotSpec& style, bool scatter) const {
+    ImPlotMarker marker = style.marker.empty() ? (scatter ? ImPlotMarker_Circle : ImPlotMarker_None)
+                                               : marker_from_name(style.marker);
+    if (marker == ImPlotMarker_None)
+        return 0;
+    if (style.compact_markers)
+        return implot_marker_bytes(ImPlotMarker_Square, /*fill=*/true, /*line=*/false);
+    // An upper bound: ImPlot draws the fill and the outline unless a color or weight hides one.
+    return implot_marker_bytes(marker, /*fill=*/true, /*line=*/true);
+}
+
+void ImGuiUiBackend::plot_line_ex(
+    std::string_view label,
+    const double* xs,
+    const double* ys,
+    std::size_t count,
+    const UiPlotSpec& style) {
+    if (!plot_.active() || count == 0 || !xs || !ys)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const std::string label_str(label);
+    const ImPlotSpec im = make_implot_style(style);
+    ImPlot::PlotLine(label_str.c_str(), xs, ys, static_cast<int>(count), im);
+}
+
+bool ImGuiUiBackend::plot_is_hovered_zero_lag() const {
+    if (!plot_.active())
+        return false;
+    const ImPlotContext* gp = ImPlot::GetCurrentContext();
+    const ImPlotPlot* cur_plot = gp ? gp->CurrentPlot : nullptr;
+    const ImGuiID plot_id = cur_plot ? cur_plot->ID : 0;
+    const ImGuiContext* g = ImGui::GetCurrentContext();
+    const bool hovered = ImPlot::IsPlotHovered() || (plot_id != 0 && g && g->HoveredId == plot_id);
+    if (!hovered)
+        return false;
+    const ImGuiIO& io = ImGui::GetIO();
+    return ImGui::IsMousePosValid(&io.MousePos) &&
+           io.MousePos.x >= plot_.clip().Min.x && io.MousePos.x <= plot_.clip().Max.x &&
+           io.MousePos.y >= plot_.clip().Min.y && io.MousePos.y <= plot_.clip().Max.y;
+}
+
+void ImGuiUiBackend::plot_scatter(
+    std::string_view label,
+    const double* xs,
+    const double* ys,
+    std::size_t count,
+    const UiPlotSpec& style) {
+    if (!plot_.active() || count == 0 || !xs || !ys)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const std::string label_str(label);
+    ImPlotSpec im = make_implot_style(style);
+    if (style.marker.empty())
+        im.Marker = ImPlotMarker_Circle;
+    if (style.fill_color.has_value())
+        im.MarkerFillColor = ImGui::ColorConvertU32ToFloat4(static_cast<ImU32>(*style.fill_color));
+    if (style.compact_markers)
+        apply_compact_markers(im);
+    ImPlot::PlotScatter(label_str.c_str(), xs, ys, static_cast<int>(count), im);
+
+    if (style.key_space.empty())
+        return;
+
+    const float marker_r = style.marker_size.value_or(4.0f);
+    const float hit_r = std::max(8.0f, marker_r + 5.0f);
+    const float hit_r2 = hit_r * hit_r;
+
+    std::optional<std::size_t> just_hovered_idx;
+    std::optional<std::size_t> just_clicked_idx;
+    if (plot_is_hovered_zero_lag() && !plot_.tool_active()) {
+        const ImGuiIO& io = ImGui::GetIO();
+        float best_d2 = hit_r2;
+        std::optional<std::size_t> best_i;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!std::isfinite(xs[i]) || !std::isfinite(ys[i]))
+                continue;
+            const ImVec2 px = ImPlot::PlotToPixels(xs[i], ys[i]);
+            if (!std::isfinite(px.x) || !std::isfinite(px.y))
+                continue;
+            const float dx = px.x - io.MousePos.x;
+            const float dy = px.y - io.MousePos.y;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 <= best_d2) {
+                best_d2 = d2;
+                best_i = i;
+            }
+        }
+        if (best_i.has_value()) {
+            const std::size_t bi = *best_i;
+            report_plot_pick(style, label_str, bi, xs[bi], ys[bi], just_hovered_idx, just_clicked_idx);
+        }
+    }
+
+    if (!style.auto_highlight)
+        return;
+
+    ImDrawList* pdl = ImPlot::GetPlotDrawList();
+    if (!pdl)
+        return;
+
+    ImPlot::PushPlotClipRect();
+    for (std::size_t idx = 0; idx < count; ++idx) {
+        if (!std::isfinite(xs[idx]) || !std::isfinite(ys[idx]))
+            continue;
+        const ImVec2 px = ImPlot::PlotToPixels(xs[idx], ys[idx]);
+        if (!std::isfinite(px.x) || !std::isfinite(px.y))
+            continue;
+        draw_key_highlight(pdl, style.key_space, plot_key(style, idx),
+            just_hovered_idx.has_value() && *just_hovered_idx == idx,
+            just_clicked_idx.has_value() && *just_clicked_idx == idx,
+            [&](bool is_hov, bool is_sel) {
+                ImU32 ring = 0;
+                ImU32 halo = 0;
+                mark_highlight_colors(is_hov, is_sel, &ring, &halo);
+                if (is_sel) {
+                    pdl->AddCircleFilled(px, marker_r + 7.5f, halo, 24);
+                    pdl->AddCircle(px, marker_r + 5.0f, ring, 24, 2.6f);
+                    pdl->AddCircle(px, marker_r + 7.5f, sternbild::with_alpha(sternbild::col::parchment, 215), 24, 1.2f);
+                } else {
+                    pdl->AddCircleFilled(px, marker_r + 5.0f, halo, 24);
+                    pdl->AddCircle(px, marker_r + 3.0f, ring, 24, 1.8f);
+                }
+            });
+    }
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_scatter_source(std::string_view label, const UiPlotSourcePoints& pts) {
+    if (!plot_.active()) return;
+    const float base = pts.size.value_or(5.0f);
+    const ImU32 color = pts.color.value_or(look_.flat_point ? look_.flat_point : sternbild::col::flat_point);
+    ImPlot::PushPlotClipRect();
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    source_points(pts, false, color, [&](double x, double y, double, ImU32 col, float scale) {
+        const ImVec2 q = ImPlot::PlotToPixels(x, y);
+        const float h = 0.5f * base * scale;
+        dl->AddRectFilled(ImVec2(q.x - h, q.y - h), ImVec2(q.x + h, q.y + h), col);
+    });
+    ImPlot::PopPlotClipRect();
+    ImPlotSpec none;
+    none.Flags = ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit;
+    const std::string label_str = label.empty() ? std::string("##points") : std::string(label);
+    ImPlot::PlotDummy(label_str.c_str(), none);
+}
+
+void ImGuiUiBackend::plot_scatter3d_source(
+    std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) {
+    if (!plot3d_store) return;
+    before_item();
+    const ImVec2 size(opts.width > 0 ? opts.width : ImGui::GetContentRegionAvail().x, opts.height);
+    if (size.x <= 0 || size.y <= 0) return;
+    if (auto view = plot3d_store->draw(label, pts, opts, look_, size))
+        plots3d.push_back(std::move(*view));
+    record_last_item("plot3d", std::string(label));
+}
+
+void ImGuiUiBackend::plot_bars(
+    std::string_view label,
+    const double* xs,
+    const double* ys,
+    std::size_t count,
+    const UiPlotSpec& style) {
+    if (!plot_.active() || count == 0 || !xs || !ys)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const std::string label_str(label);
+    ImPlotSpec im = make_implot_style(style);
+    if (!style.fill_color.has_value() && style.color.has_value())
+        im.FillColor = ImGui::ColorConvertU32ToFloat4(static_cast<ImU32>(*style.color));
+    if (style.horizontal)
+        im.Flags |= ImPlotBarsFlags_Horizontal;
+    ImPlot::PlotBars(label_str.c_str(), xs, ys, static_cast<int>(count), style.bar_size, im);
+
+    if (style.key_space.empty())
+        return;
+
+    const double half_w = 0.5 * style.bar_size;
+    auto bar_screen_rect = [&](std::size_t i, ImVec2* rmin, ImVec2* rmax) -> bool {
+        if (!std::isfinite(xs[i]) || !std::isfinite(ys[i]))
+            return false;
+        double x0 = 0.0;
+        double x1 = 0.0;
+        double y0 = 0.0;
+        double y1 = 0.0;
+        if (style.horizontal) {
+            x0 = std::min(0.0, xs[i]);
+            x1 = std::max(0.0, xs[i]);
+            y0 = ys[i] - half_w;
+            y1 = ys[i] + half_w;
+        } else {
+            x0 = xs[i] - half_w;
+            x1 = xs[i] + half_w;
+            y0 = std::min(0.0, ys[i]);
+            y1 = std::max(0.0, ys[i]);
+        }
+        const ImVec2 p0 = ImPlot::PlotToPixels(x0, y0);
+        const ImVec2 p1 = ImPlot::PlotToPixels(x1, y1);
+        if (!std::isfinite(p0.x) || !std::isfinite(p0.y) || !std::isfinite(p1.x) || !std::isfinite(p1.y))
+            return false;
+        *rmin = ImVec2(std::min(p0.x, p1.x), std::min(p0.y, p1.y));
+        *rmax = ImVec2(std::max(p0.x, p1.x), std::max(p0.y, p1.y));
+        return true;
+    };
+
+    std::optional<std::size_t> just_hovered_idx;
+    std::optional<std::size_t> just_clicked_idx;
+    if (plot_is_hovered_zero_lag() && !plot_.tool_active()) {
+        const ImGuiIO& io = ImGui::GetIO();
+        std::optional<std::size_t> hit_i;
+        for (std::size_t i = 0; i < count; ++i) {
+            ImVec2 rmin;
+            ImVec2 rmax;
+            if (!bar_screen_rect(i, &rmin, &rmax))
+                continue;
+            if (io.MousePos.x >= rmin.x - 1.0f && io.MousePos.x <= rmax.x + 1.0f &&
+                io.MousePos.y >= rmin.y - 1.0f && io.MousePos.y <= rmax.y + 1.0f) {
+                hit_i = i;
+            }
+        }
+        if (hit_i.has_value()) {
+            const std::size_t bi = *hit_i;
+            report_plot_pick(style, label_str, bi, xs[bi], ys[bi], just_hovered_idx, just_clicked_idx);
+        }
+    }
+
+    if (!style.auto_highlight)
+        return;
+
+    ImDrawList* pdl = ImPlot::GetPlotDrawList();
+    if (!pdl)
+        return;
+
+    ImPlot::PushPlotClipRect();
+    for (std::size_t idx = 0; idx < count; ++idx) {
+        ImVec2 rmin;
+        ImVec2 rmax;
+        if (!bar_screen_rect(idx, &rmin, &rmax))
+            continue;
+        draw_key_highlight(pdl, style.key_space, plot_key(style, idx),
+            just_hovered_idx.has_value() && *just_hovered_idx == idx,
+            just_clicked_idx.has_value() && *just_clicked_idx == idx,
+            [&](bool is_hov, bool is_sel) {
+                ImU32 ring = 0;
+                ImU32 halo = 0;
+                mark_highlight_colors(is_hov, is_sel, &ring, &halo);
+                const float pad = is_sel ? 2.5f : 1.5f;
+                pdl->AddRect(
+                    ImVec2(rmin.x - pad, rmin.y - pad),
+                    ImVec2(rmax.x + pad, rmax.y + pad),
+                    halo,
+                    0.0f,
+                    ImDrawFlags_None,
+                    is_sel ? 6.0f : 4.0f);
+                pdl->AddRect(rmin, rmax, ring, 0.0f, ImDrawFlags_None, is_sel ? 2.6f : 1.8f);
+                if (is_sel) {
+                    pdl->AddRect(
+                        ImVec2(rmin.x - 3.5f, rmin.y - 3.5f),
+                        ImVec2(rmax.x + 3.5f, rmax.y + 3.5f),
+                        sternbild::with_alpha(sternbild::col::parchment, 210),
+                        0.0f,
+                        ImDrawFlags_None,
+                        1.2f);
+                }
+            });
+    }
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_shaded(
+    std::string_view label,
+    const double* xs,
+    const double* ys1,
+    const double* ys2,
+    double yref,
+    std::size_t count,
+    const UiPlotSpec& style) {
+    if (!plot_.active() || count == 0 || !xs || !ys1)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const std::string label_str(label);
+    ImPlotSpec im = make_implot_style(style);
+    if (!style.fill_color.has_value() && style.color.has_value())
+        im.FillColor = ImGui::ColorConvertU32ToFloat4(static_cast<ImU32>(*style.color));
+    if (!style.fill_alpha.has_value())
+        im.FillAlpha = 0.25f;
+    if (ys2 != nullptr) {
+        ImPlot::PlotShaded(label_str.c_str(), xs, ys1, ys2, static_cast<int>(count), im);
+    } else {
+        ImPlot::PlotShaded(label_str.c_str(), xs, ys1, static_cast<int>(count), yref, im);
+    }
+}
+
+void ImGuiUiBackend::plot_inf_lines(
+    std::string_view label,
+    const double* coords,
+    std::size_t count,
+    bool horizontal,
+    const UiPlotSpec& style) {
+    if (!plot_.active() || count == 0 || !coords)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const std::string label_str(label);
+    ImPlotSpec im = make_implot_style(style);
+    if (horizontal)
+        im.Flags |= ImPlotInfLinesFlags_Horizontal;
+    ImPlot::PlotInfLines(label_str.c_str(), coords, static_cast<int>(count), im);
+}
+
+namespace {
+
+ImPlotDragToolFlags make_drag_tool_flags(const UiPlotDragOptions& opts) {
+    ImPlotDragToolFlags flags = ImPlotDragToolFlags_None;
+    if (opts.no_fit)
+        flags |= ImPlotDragToolFlags_NoFit;
+    if (opts.no_inputs)
+        flags |= ImPlotDragToolFlags_NoInputs;
+    if (opts.delayed)
+        flags |= ImPlotDragToolFlags_Delayed;
+    return flags;
+}
+
+ImVec4 resolve_drag_tool_color(const UiLookColors& look, const UiPlotDragOptions& opts) {
+    const ImU32 col = opts.color.has_value()
+        ? static_cast<ImU32>(*opts.color)
+        : (look.accent ? look.accent : sternbild::col::bronze);
+    return ImGui::ColorConvertU32ToFloat4(col);
+}
+
+}  // namespace
+
+void ImGuiUiBackend::plot_heatmap(
+    std::string_view label,
+    const double* values,
+    int rows,
+    int cols,
+    const UiHeatmapOptions& opts) {
+    if (!plot_.active() || !values || rows <= 0 || cols <= 0)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+
+    const std::string cmap_name = opts.colormap.empty() ? std::string("viridis") : opts.colormap;
+    const std::uint32_t* lut = lookup_ui_colormap_lut(cmap_name);
+    if (!lut)
+        lut = lookup_ui_colormap_lut("viridis");
+
+    ImPlotColormap cmap_idx = -1;
+    if (lut) {
+        const std::string reg_name = "__caliper_" + cmap_name;
+        cmap_idx = ImPlot::GetColormapIndex(reg_name.c_str());
+        if (cmap_idx == -1) {
+            cmap_idx = ImPlot::AddColormap(
+                reg_name.c_str(),
+                reinterpret_cast<const ImU32*>(lut),
+                256,
+                /*qual=*/true);
+        }
+    }
+
+    const bool pushed_cmap = (cmap_idx != -1);
+    if (pushed_cmap)
+        ImPlot::PushColormap(cmap_idx);
+
+    const std::string label_str(label);
+    const char* fmt_ptr = opts.label_format.empty() ? nullptr : opts.label_format.c_str();
+    const double xmin = opts.x_min.value_or(0.0);
+    const double xmax = opts.x_max.value_or(static_cast<double>(cols));
+    const double ymin = opts.y_min.value_or(0.0);
+    const double ymax = opts.y_max.value_or(static_cast<double>(rows));
+
+    ImPlotSpec spec;
+    if (opts.col_major)
+        spec.Flags |= ImPlotHeatmapFlags_ColMajor;
+
+    ImPlot::PlotHeatmap(
+        label_str.c_str(),
+        values,
+        rows,
+        cols,
+        opts.scale_min,
+        opts.scale_max,
+        fmt_ptr,
+        ImPlotPoint(xmin, ymin),
+        ImPlotPoint(xmax, ymax),
+        spec);
+
+    if (pushed_cmap)
+        ImPlot::PopColormap();
+}
+
+UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
+    std::string_view label,
+    const UiSourceImageRequest& req,
+    const UiHeatmapOptions& opts) {
+    UiSourceMarkPick pick;
+    if (!plot_.active())
+        return pick;
+
+    const std::string label_str(label);
+    const std::string widget_key = "hm:" + plot_.title() + ":" + label_str;
+
+    ImTextureRef tex_ref;
+    int img_w = 0;
+    int img_h = 0;
+    if (!resolve_source_texture_ref(widget_key, req, &tex_ref, &img_w, &img_h))
+        return pick;
+
+    const double xmin = opts.x_min.value_or(0.0);
+    const double xmax = opts.x_max.value_or(static_cast<double>(img_w));
+    const double ymin = opts.y_min.value_or(0.0);
+    const double ymax = opts.y_max.value_or(static_cast<double>(img_h));
+
+    const ImVec2 plot_sz = ImPlot::GetPlotSize();
+    const ImPlotRect lim = ImPlot::GetPlotLimits();
+    const double full_x = std::max(1e-9, std::fabs(xmax - xmin));
+    const double full_y = std::max(1e-9, std::fabs(ymax - ymin));
+    const double lim_x = std::fabs(lim.X.Max - lim.X.Min);
+    const double lim_y = std::fabs(lim.Y.Max - lim.Y.Min);
+    const double vis_x = (std::isfinite(lim_x) && lim_x > 1e-9)
+        ? lim_x
+        : std::max(1e-9, plot_.x_span().value_or(full_x));
+    const double vis_y = (std::isfinite(lim_y) && lim_y > 1e-9)
+        ? lim_y
+        : std::max(1e-9, plot_.y_span().value_or(full_y));
+    const double vis_tex_x = static_cast<double>(img_w) * (vis_x / full_x);
+    const double vis_tex_y = static_cast<double>(img_h) * (vis_y / full_y);
+    const float fb_scale =
+        ImGui::GetIO().DisplayFramebufferScale.x > 0.0f ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
+    const bool magnify =
+        plot_sz.x > 0.0f && plot_sz.y > 0.0f &&
+        std::min(static_cast<double>(plot_sz.x) / std::max(1e-6, vis_tex_x),
+                 static_cast<double>(plot_sz.y) / std::max(1e-6, vis_tex_y)) *
+                static_cast<double>(fb_scale) >=
+            1.0;
+
+    ImDrawList* pdl = ImPlot::GetPlotDrawList();
+    const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
+    if (magnify && pdl && pio.DrawCallback_SetSamplerNearest)
+        pdl->AddCallback(pio.DrawCallback_SetSamplerNearest, nullptr);
+    ImPlot::PlotImage(
+        label_str.c_str(),
+        tex_ref,
+        ImPlotPoint(xmin, ymin),
+        ImPlotPoint(xmax, ymax));
+    if (magnify && pdl && pio.DrawCallback_SetSamplerLinear)
+        pdl->AddCallback(pio.DrawCallback_SetSamplerLinear, nullptr);
+
+    if (img_w > 0 && img_h > 0 && plot_is_hovered_zero_lag()) {
+        const double dx = xmax - xmin;
+        const double dy = ymax - ymin;
+        if (std::fabs(dx) > 1e-12 && std::fabs(dy) > 1e-12) {
+            const ImPlotPoint mp = ImPlot::GetPlotMousePos();
+            // ImPlot::PlotImage maps (xmin, ymax) -> uv(0, 0) and (xmax, ymin) -> uv(1, 1).
+            const double u = (mp.x - xmin) / dx;
+            const double v = (ymax - mp.y) / dy;
+            if (std::isfinite(u) && std::isfinite(v) &&
+                u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0) {
+                const int tx = std::clamp(static_cast<int>(std::floor(u * static_cast<double>(img_w))), 0, img_w - 1);
+                const int ty = std::clamp(static_cast<int>(std::floor(v * static_cast<double>(img_h))), 0, img_h - 1);
+                UiPickData pk = build_source_texel_pick(req, label_str, img_w, img_h, /*channels=*/1, tx, ty);
+                pick.hover_pick = pk;
+
+                const ImGuiIO& io = ImGui::GetIO();
+                const bool clicked = req.selectable && !plot_.tool_active() &&
+                    ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+                    !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
+                    !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
+                if (clicked)
+                    pick.click_pick = std::move(pk);
+            }
+        }
+    }
+
+    const std::string resolved_space = !req.key_space.empty() ? req.key_space : req.source.source_id;
+    if (req.auto_highlight && !resolved_space.empty() && img_w > 0 && img_h > 0 && pdl) {
+        const ImVec2 p0 = ImPlot::PlotToPixels(xmin, ymax);
+        const ImVec2 p1 = ImPlot::PlotToPixels(xmax, ymin);
+        const ImVec2 rmin(std::min(p0.x, p1.x), std::min(p0.y, p1.y));
+        const ImVec2 rmax(std::max(p0.x, p1.x), std::max(p0.y, p1.y));
+        draw_image_rect_highlights(
+            pdl, plot_.clip().Min, plot_.clip().Max, rmin, rmax,
+            resolved_space, req.key, img_w, img_h, true,
+            pick.hover_pick, pick.click_pick);
+    }
+    return pick;
+}
+
+bool ImGuiUiBackend::plot_hovered() {
+    if (!plot_.active()) return false;
+    if (!plot_.no_inputs()) return ImPlot::IsPlotHovered();
+    // ImPlot skips its hover update when its normal input is disabled for a custom gesture.
+    const ImVec2 pos = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize();
+    return ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + size.x, pos.y + size.y));
+}
+
+std::pair<double, double> ImGuiUiBackend::plot_mouse_pos() {
+    if (!plot_.active())
+        return {0.0, 0.0};
+    const ImPlotPoint p = ImPlot::GetPlotMousePos();
+    return {p.x, p.y};
+}
+
+std::tuple<bool, double, double> ImGuiUiBackend::plot_clicked(int mouse_button) {
+    if (!plot_.active() || !ImPlot::IsPlotHovered() || plot_.tool_active())
+        return {false, 0.0, 0.0};
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!ImGui::IsMouseReleased(mouse_button) ||
+        ImGui::IsMouseDragging(mouse_button) ||
+        imgui_mouse_dragged_before_release(io, mouse_button)) {
+        return {false, 0.0, 0.0};
+    }
+    const ImPlotPoint p = ImPlot::GetPlotMousePos();
+    return {true, p.x, p.y};
+}
+
+std::tuple<bool, double, double> ImGuiUiBackend::plot_double_clicked(int mouse_button) {
+    if (!plot_.active() || !ImPlot::IsPlotHovered() || plot_.tool_active())
+        return {false, 0.0, 0.0};
+    if (!ImGui::IsMouseDoubleClicked(mouse_button))
+        return {false, 0.0, 0.0};
+    const ImPlotPoint p = ImPlot::GetPlotMousePos();
+    return {true, p.x, p.y};
+}
+
+std::pair<double, bool> ImGuiUiBackend::plot_drag_line_x(
+    int id,
+    double x,
+    const UiPlotDragOptions& opts) {
+    if (!plot_.active())
+        return {x, false};
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    double val = x;
+    bool clicked = false;
+    bool hovered = false;
+    bool held = false;
+    const bool changed = ImPlot::DragLineX(
+        id,
+        &val,
+        resolve_drag_tool_color(look_, opts),
+        opts.thickness,
+        make_drag_tool_flags(opts),
+        &clicked,
+        &hovered,
+        &held);
+    if (changed || clicked || hovered || held)
+        plot_.activate_tool();
+    return {val, changed};
+}
+
+std::pair<double, bool> ImGuiUiBackend::plot_drag_line_y(
+    int id,
+    double y,
+    const UiPlotDragOptions& opts) {
+    if (!plot_.active())
+        return {y, false};
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    double val = y;
+    bool clicked = false;
+    bool hovered = false;
+    bool held = false;
+    const bool changed = ImPlot::DragLineY(
+        id,
+        &val,
+        resolve_drag_tool_color(look_, opts),
+        opts.thickness,
+        make_drag_tool_flags(opts),
+        &clicked,
+        &hovered,
+        &held);
+    if (changed || clicked || hovered || held)
+        plot_.activate_tool();
+    return {val, changed};
+}
+
+std::tuple<double, double, bool> ImGuiUiBackend::plot_drag_point(
+    int id,
+    double x,
+    double y,
+    const UiPlotDragOptions& opts) {
+    if (!plot_.active())
+        return {x, y, false};
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    double vx = x;
+    double vy = y;
+    bool clicked = false;
+    bool hovered = false;
+    bool held = false;
+    const bool changed = ImPlot::DragPoint(
+        id,
+        &vx,
+        &vy,
+        resolve_drag_tool_color(look_, opts),
+        opts.size,
+        make_drag_tool_flags(opts),
+        &clicked,
+        &hovered,
+        &held);
+    if (changed || clicked || hovered || held)
+        plot_.activate_tool();
+    return {vx, vy, changed};
+}
+
+std::tuple<double, double, double, double, bool> ImGuiUiBackend::plot_drag_rect(
+    int id,
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    const UiPlotDragOptions& opts) {
+    if (!plot_.active())
+        return {x1, y1, x2, y2, false};
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    double rx1 = x1;
+    double ry1 = y1;
+    double rx2 = x2;
+    double ry2 = y2;
+    bool clicked = false;
+    bool hovered = false;
+    bool held = false;
+    const bool changed = ImPlot::DragRect(
+        id,
+        &rx1,
+        &ry1,
+        &rx2,
+        &ry2,
+        resolve_drag_tool_color(look_, opts),
+        make_drag_tool_flags(opts),
+        &clicked,
+        &hovered,
+        &held);
+    if (changed || clicked || hovered || held)
+        plot_.activate_tool();
+    return {rx1, ry1, rx2, ry2, changed};
+}
+
+std::pair<float, float> ImGuiUiBackend::plot_to_pixels(double x, double y) {
+    if (!plot_.active())
+        return {0.0f, 0.0f};
+    const ImVec2 px = ImPlot::PlotToPixels(x, y);
+    return {px.x, px.y};
+}
+
+std::pair<float, float> ImGuiUiBackend::plot_to_local_pixels(double x, double y) {
+    if (!plot_.active())
+        return {0.0f, 0.0f};
+    const ImVec2 px = ImPlot::PlotToPixels(x, y);
+    return {px.x - plot_.bounds().Min.x, px.y - plot_.bounds().Min.y};
+}
+
+std::pair<double, double> ImGuiUiBackend::pixels_to_plot(float px, float py) {
+    if (!plot_.active())
+        return {0.0, 0.0};
+    const ImPlotPoint pt = ImPlot::PixelsToPlot(px, py);
+    return {pt.x, pt.y};
+}
+
+std::pair<double, double> ImGuiUiBackend::local_pixels_to_plot(float lx, float ly) {
+    if (!plot_.active())
+        return {0.0, 0.0};
+    const ImPlotPoint pt = ImPlot::PixelsToPlot(plot_.bounds().Min.x + lx, plot_.bounds().Min.y + ly);
+    return {pt.x, pt.y};
+}
+
+void ImGuiUiBackend::set_next_plot_suppress_pan(bool suppress) {
+    plot_.suppress_next_pan(suppress);
+}
+
+void ImGuiUiBackend::set_next_plot_capture_active(bool active) {
+    plot_.capture_next_input(active);
+}
+
+UiPlotLimits ImGuiUiBackend::plot_limits() {
+    if (!plot_.active())
+        return UiPlotLimits{};
+    const ImPlotRect r = ImPlot::GetPlotLimits();
+    return UiPlotLimits{r.X.Min, r.X.Max, r.Y.Min, r.Y.Max};
+}
+
+void ImGuiUiBackend::plot_draw_line(
+    float x1,
+    float y1,
+    float x2,
+    float y2,
+    std::uint32_t color,
+    float thickness) {
+    if (!plot_.active() || thickness <= 0.0f)
+        return;
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImPlot::PushPlotClipRect();
+    dl->AddLine(ImVec2(x1, y1), ImVec2(x2, y2), static_cast<ImU32>(color), thickness);
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_draw_rect(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color,
+    float thickness) {
+    if (!plot_.active() || thickness <= 0.0f)
+        return;
+    const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
+    const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
+    if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+        return;
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImPlot::PushPlotClipRect();
+    dl->AddRect(p_min, p_max, static_cast<ImU32>(color), 0.0f, thickness, ImDrawFlags_None);
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_draw_rect_filled(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color) {
+    if (!plot_.active())
+        return;
+    const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
+    const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
+    if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+        return;
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImPlot::PushPlotClipRect();
+    dl->AddRectFilled(p_min, p_max, static_cast<ImU32>(color), 0.0f, ImDrawFlags_None);
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_draw_circle(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color,
+    float thickness) {
+    if (!plot_.active() || r <= 0.0f || thickness <= 0.0f)
+        return;
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImPlot::PushPlotClipRect();
+    dl->AddCircle(ImVec2(cx, cy), r, static_cast<ImU32>(color), 0, thickness);
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_draw_circle_filled(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color) {
+    if (!plot_.active() || r <= 0.0f)
+        return;
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImPlot::PushPlotClipRect();
+    dl->AddCircleFilled(ImVec2(cx, cy), r, static_cast<ImU32>(color), 0);
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_draw_text(
+    float x,
+    float y,
+    std::string_view text,
+    std::uint32_t color,
+    bool mono) {
+    if (!plot_.active() || text.empty())
+        return;
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImFont* raw_font = mono ? look_.mono_font : look_.ui_font;
+    ImFont* font = raw_font ? raw_font : ImGui::GetFont();
+    const float raw_size = mono ? look_.mono_size : look_.ui_size;
+    const float font_size = raw_size > 0.0f ? raw_size : ImGui::GetFontSize();
+
+    ImPlot::PushPlotClipRect();
+    const ImVec2 cmin = dl->GetClipRectMin();
+    const ImVec2 cmax = dl->GetClipRectMax();
+    dl->AddText(
+        font,
+        font_size,
+        ImVec2(x, y),
+        static_cast<ImU32>(color),
+        text.data(),
+        text.data() + text.size());
+    if ((color >> 24) != 0u && font) {
+        const ImVec2 sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(), text.data() + text.size());
+        record_text_item(text, x, y, x + sz.x, y + sz.y, cmin, cmax, text_regions_.plot(), true, true);
+    }
+    ImPlot::PopPlotClipRect();
+}
+
+void ImGuiUiBackend::plot_finish() {
+    if (!plot_.active())
+        return;
+    vector_surface_.finish_overlay(ActiveSurfaceKind::Plot);
+    if (ImPlotContext* gp = ImPlot::GetCurrentContext(); gp && gp->CurrentPlot) {
+        if (plot_overlay_hook_ && *plot_overlay_hook_)
+            (*plot_overlay_hook_)();
+        const ImVec2 plot_pos = ImPlot::GetPlotPos();
+        const ImVec2 plot_size = ImPlot::GetPlotSize();
+        plot_.end_plot(*gp, plot_appearance_history_, plot_body_id_);
+
+        const ImVec2 rmin = ImGui::GetItemRectMin();
+        const ImVec2 rmax = ImGui::GetItemRectMax();
+        if (rmax.x > rmin.x && rmax.y > rmin.y) {
+            record_rect_item("plot", plot_.title(), rmin, rmax);
+        } else {
+            record_rect_item(
+                "plot",
+                plot_.title(),
+                plot_pos,
+                ImVec2(plot_pos.x + plot_size.x, plot_pos.y + plot_size.y));
+        }
+    }
+
+    plot_.close();
+}
+
+// ---- Clipped 2-D canvas & 2-D vector surface -------------------------------
+
+namespace {
+
+FillOptions to_vector_fill_opts(const UiCanvasFillOptions& opts) {
+    FillOptions out;
+    out.rule = (opts.rule == UiCanvasFillRule::EvenOdd) ? FillRule::EvenOdd : FillRule::NonZero;
+    out.id = opts.id;
+    out.hit_padding = opts.hit_padding;
+    out.test_hit = opts.key.has_value();
+    return out;
+}
+
+StrokeOptions to_vector_stroke_opts(const UiCanvasStrokeOptions& opts) {
+    StrokeOptions out;
+    switch (opts.join) {
+        case UiCanvasLineJoin::Round: out.join = LineJoin::Round; break;
+        case UiCanvasLineJoin::Bevel: out.join = LineJoin::Bevel; break;
+        case UiCanvasLineJoin::Miter:
+        default: out.join = LineJoin::Miter; break;
+    }
+    switch (opts.cap) {
+        case UiCanvasLineCap::Round: out.cap = LineCap::Round; break;
+        case UiCanvasLineCap::Square: out.cap = LineCap::Square; break;
+        case UiCanvasLineCap::Butt:
+        default: out.cap = LineCap::Butt; break;
+    }
+    out.miter_limit = opts.miter_limit;
+    out.screen_space_width = opts.screen_space;
+    out.id = opts.id;
+    out.hit_padding = opts.hit_padding;
+    out.test_hit = opts.key.has_value();
+    return out;
+}
+
+}  // namespace
+
+UiCanvasInput ImGuiUiBackend::capture_plot_canvas_input(ImVec2 rmin, ImVec2 rmax) const {
+    const ImPlotContext* gp = ImPlot::GetCurrentContext();
+    const ImPlotPlot* cur_plot = gp ? gp->CurrentPlot : nullptr;
+    const ImGuiID plot_id = cur_plot ? cur_plot->ID : 0;
+    const ImGuiContext* g = ImGui::GetCurrentContext();
+    // ImPlot submits its plot rect with ImGuiButtonFlags_AllowOverlap, which defers
+    // plot.Hovered by one frame on pointer entry even after ItemHoverable passes all
+    // window/rect/occlusion checks and sets g->HoveredId = plot_id. Accepting
+    // g->HoveredId == plot_id gives canvas.* inside plot.begin zero-frame hover latency
+    // matching canvas.begin and scene.begin.
+    const bool hovered = ImPlot::IsPlotHovered() || (plot_id != 0 && g && g->HoveredId == plot_id);
+    const bool active = (plot_id != 0 && g && g->ActiveId == plot_id) || (cur_plot && cur_plot->Held);
+    const bool activated =
+        (plot_id != 0 && g && g->ActiveId == plot_id && g->ActiveIdPreviousFrame != plot_id);
+    const bool deactivated =
+        (plot_id != 0 && g && g->ActiveId != plot_id && g->ActiveIdPreviousFrame == plot_id);
+    const bool owns_wheel = hovered || active;
+    return capture_canvas_input_from_flags(
+        rmin, rmax, hovered, active, activated, deactivated, owns_wheel, owns_wheel);
+}
+
+ImDrawList* ImGuiUiBackend::active_surface_draw_list() const {
+    switch (vector_surface_.kind()) {
+        case ActiveSurfaceKind::Canvas:
+            return canvas_.draw_list();
+        case ActiveSurfaceKind::Plot:
+            if (!plot_.active() || plot_.clip().Max.x <= plot_.clip().Min.x ||
+                plot_.clip().Max.y <= plot_.clip().Min.y) {
+                return nullptr;
+            }
+            return ImPlot::GetPlotDrawList();
+        case ActiveSurfaceKind::Scene:
+            if (!scene_.open() || !scene_.draw_list() ||
+                scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y) {
+                return nullptr;
+            }
+            return scene_.draw_list();
+        case ActiveSurfaceKind::None:
+        default:
+            return nullptr;
+    }
+}
+
+ImVec2 ImGuiUiBackend::active_surface_clip_min() const {
+    switch (vector_surface_.kind()) {
+        case ActiveSurfaceKind::Plot: return plot_.clip().Min;
+        case ActiveSurfaceKind::Scene: return scene_.clip().Min;
+        case ActiveSurfaceKind::Canvas:
+        case ActiveSurfaceKind::None:
+        default:
+            return canvas_.clip().Min;
+    }
+}
+
+ImVec2 ImGuiUiBackend::active_surface_clip_max() const {
+    switch (vector_surface_.kind()) {
+        case ActiveSurfaceKind::Plot: return plot_.clip().Max;
+        case ActiveSurfaceKind::Scene: return scene_.clip().Max;
+        case ActiveSurfaceKind::Canvas:
+        case ActiveSurfaceKind::None:
+        default:
+            return canvas_.clip().Max;
+    }
+}
+
+int ImGuiUiBackend::active_surface_region_id() const {
+    switch (vector_surface_.kind()) {
+        case ActiveSurfaceKind::Plot: return text_regions_.plot();
+        case ActiveSurfaceKind::Scene: return text_regions_.scene();
+        case ActiveSurfaceKind::Canvas:
+        case ActiveSurfaceKind::None:
+        default:
+            return text_regions_.canvas();
+    }
+}
+
+void ImGuiUiBackend::finish_open_canvas_for_imgui() {
+    vector_surface_.finish_open_canvas_for_imgui();
+}
+
+TextOptions ImGuiUiBackend::resolve_vector_text_options(const UiCanvasTextOptions& opts) const {
+    TextOptions out;
+    ImFont* raw_font = opts.mono ? look_.mono_font : look_.ui_font;
+    out.font = raw_font ? raw_font : (ImGui::GetCurrentContext() ? ImGui::GetFont() : nullptr);
+    if (opts.size > 0.0f && std::isfinite(opts.size)) {
+        out.font_size = opts.size;
+    } else {
+        const float raw_size = opts.mono ? look_.mono_size : look_.ui_size;
+        out.font_size = raw_size > 0.0f
+            ? raw_size
+            : (ImGui::GetCurrentContext() ? ImGui::GetFontSize() : 13.0f);
+    }
+    out.align_x = opts.align_x;
+    out.align_y = opts.align_y;
+    out.id = opts.id;
+    out.test_hit = opts.key.has_value();
+    return out;
+}
+
+void ImGuiUiBackend::record_canvas_mark_hit_and_highlight(
+    const std::optional<UiPickKey>& key,
+    std::string_view key_space,
+    bool auto_highlight,
+    bool selectable,
+    bool hit) {
+    if (!key.has_value())
+        return;
+    const std::string sp = key_space.empty() ? std::string("default") : std::string(key_space);
+    const UiCanvasInput input = vector_surface_.input();
+    const bool just_hovered = hit && (input.hovered || input.active);
+    const bool just_clicked = hit && input.clicked.left && selectable;
+    if (just_hovered || just_clicked) {
+        UiPickData pk;
+        pk.key = *key;
+        pk.space = sp;
+        pk.panel = panel_id_;
+        if (auto iv = key->as_int()) {
+            pk.index = *iv;
+            pk.row = *iv;
+        }
+        pk.x = static_cast<double>(input.x);
+        pk.y = static_cast<double>(input.y);
+        if (just_hovered)
+            last_mark_pick_.hover_pick = pk;
+        if (just_clicked)
+            last_mark_pick_.click_pick = std::move(pk);
+    }
+    if (auto_highlight) {
+        vector_surface_.flush();
+        draw_key_highlight(vector_surface_.draw_list(), sp, *key, just_hovered, just_clicked,
+            [&](bool is_hov, bool is_sel) {
+                ImU32 ring = 0, halo = 0;
+                mark_highlight_colors(is_hov, is_sel, &ring, &halo);
+                vector_surface_.emit_highlight_last(ring, halo, is_sel ? 2.8f : 1.8f, is_sel ? 7.5f : 4.8f);
+                if (is_sel) vector_surface_.emit_highlight_last(
+                    sternbild::with_alpha(sternbild::col::parchment, 210), 0u, 1.0f, 0.0f);
+            });
+    }
+}
+
+UiCanvasRect ImGuiUiBackend::open_canvas(std::string_view id, float w, float h, bool legacy) {
+    before_item();
+    const std::string id_str = id.empty() ? std::string("##canvas") : std::string(id);
+    const ImRect rect = canvas_.open(id_str.c_str(), w, h, ImRect(panel_min_, panel_max_));
+    vector_surface_.prepare(capture_last_item_canvas_input(rect.Min, rect.Max), legacy);
+    text_regions_.begin_canvas();
+
+    const ImRect clip = canvas_.clip();
+    const VectorPointerScreen ptr = vector_surface_.pointer(rect.Min);
+    const ImVec2 origin = legacy ? ImVec2(0.0f, 0.0f) : rect.Min;
+    vector_surface_.open(ActiveSurfaceKind::Canvas, canvas_.draw_list(), clip.Min, clip.Max, origin, ptr);
+
+    record_rect_item("canvas", id_str, rect.Min, rect.Max);
+    return UiCanvasRect{rect.Min.x, rect.Min.y, rect.GetWidth(), rect.GetHeight()};
+}
+
+UiCanvasInput ImGuiUiBackend::canvas_begin(std::string_view id, float w, float h) {
+    open_canvas(id, w, h, false);
+    return vector_surface_.input();
+}
+
+std::string ImGuiUiBackend::canvas_finish() {
+    return vector_surface_.canvas_finish(canvas_);
+}
+
+void ImGuiUiBackend::canvas_unwind() {
+    vector_surface_.canvas_unwind(canvas_);
+}
+
+std::string ImGuiUiBackend::canvas_hit() const {
+    return vector_surface_.canvas_hit();
+}
+
+UiCanvasRect ImGuiUiBackend::canvas_reserve(std::string_view id, float w, float h) {
+    return open_canvas(id, w, h, true);
+}
+
+UiCanvasInput ImGuiUiBackend::canvas_input() const {
+    return vector_surface_.input();
+}
+
+UiCanvasLocalPointer ImGuiUiBackend::canvas_local_pointer() const {
+    if (vector_surface_.active()) {
+        const VectorLocalPointer vlp = vector_surface_.local_pointer();
+        UiCanvasLocalPointer out;
+        out.hovered = vlp.hovered;
+        out.active = vlp.active;
+        out.x = vlp.x;
+        out.y = vlp.y;
+        out.dx = vlp.dx;
+        out.dy = vlp.dy;
+        out.origin_x = vlp.origin_x;
+        out.origin_y = vlp.origin_y;
+        out.drag_x = vlp.drag_x;
+        out.drag_y = vlp.drag_y;
+        out.down = vlp.down;
+        out.pressed = vlp.pressed;
+        out.dragging = vlp.dragging;
+        out.released = vlp.released;
+        out.clicked = vlp.clicked;
+        out.double_clicked = vlp.double_clicked;
+        return out;
+    }
+    return UiBackend::canvas_local_pointer();
+}
+
+bool ImGuiUiBackend::canvas_push_transform(std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.push_transform()) {
+        if (error_out)
+            *error_out = vector_surface_.last_error();
+        vector_surface_.clear_error();
+        return false;
+    }
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_pop_transform(std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.pop_transform()) {
+        if (error_out)
+            *error_out = vector_surface_.last_error();
+        vector_surface_.clear_error();
+        return false;
+    }
+    return true;
+}
+
+void ImGuiUiBackend::canvas_reset_transform() {
+    if (vector_surface_.active())
+        vector_surface_.reset_transform();
+}
+
+bool ImGuiUiBackend::canvas_translate(float dx, float dy, std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    vector_surface_.translate(dx, dy);
+    return vector_surface_.consume_vector_error(error_out);
+}
+
+bool ImGuiUiBackend::canvas_rotate(float radians, std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    vector_surface_.rotate(radians);
+    return vector_surface_.consume_vector_error(error_out);
+}
+
+bool ImGuiUiBackend::canvas_scale(float sx, float sy, std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    vector_surface_.scale(sx, sy);
+    return vector_surface_.consume_vector_error(error_out);
+}
+
+std::pair<float, float> ImGuiUiBackend::canvas_to_local(float sx, float sy) const {
+    if (vector_surface_.active()) {
+        const ImVec2 lp = vector_surface_.to_local(sx, sy);
+        return {lp.x, lp.y};
+    }
+    return {sx, sy};
+}
+
+std::pair<float, float> ImGuiUiBackend::canvas_to_screen(float lx, float ly) const {
+    if (vector_surface_.active()) {
+        const ImVec2 sp = vector_surface_.to_screen(lx, ly);
+        return {sp.x, sp.y};
+    }
+    return {lx, ly};
+}
+
+std::pair<float, float> ImGuiUiBackend::canvas_to_surface_pixels(float lx, float ly) const {
+    ImVec2 sp(lx, ly);
+    if (vector_surface_.active())
+        sp = vector_surface_.to_screen(lx, ly);
+    ImVec2 origin(0.0f, 0.0f);
+    if (vector_surface_.kind() == ActiveSurfaceKind::Plot)
+        origin = plot_.bounds().Min;
+    else if (vector_surface_.kind() == ActiveSurfaceKind::Scene)
+        origin = scene_.origin();
+    else if (!vector_surface_.legacy())
+        origin = canvas_.bounds().Min;
+    return {sp.x - origin.x, sp.y - origin.y};
+}
+
+bool ImGuiUiBackend::escape_pressed() const {
+    return ImGui::GetCurrentContext() != nullptr && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
+UiGesturePointer ImGuiUiBackend::gesture_pointer() const {
+    UiGesturePointer ptr;
+    if (!ImGui::GetCurrentContext())
+        return ptr;
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool valid_mouse = ImGui::IsMousePosValid(&io.MousePos);
+    ptr.valid = valid_mouse;
+    const UiCanvasInput input = vector_surface_.input();
+    ptr.hovered = input.hovered;
+    ptr.surface_active = input.active;
+
+    ImVec2 origin(0.0f, 0.0f);
+    ImVec2 rmin(0.0f, 0.0f);
+    ImVec2 rmax(0.0f, 0.0f);
+    if (vector_surface_.kind() == ActiveSurfaceKind::Plot) {
+        origin = plot_.bounds().Min;
+        rmin = plot_.bounds().Min;
+        rmax = plot_.bounds().Max;
+    } else if (vector_surface_.kind() == ActiveSurfaceKind::Scene) {
+        origin = scene_.origin();
+        rmin = scene_.origin();
+        rmax = ImVec2(scene_.rect().x + scene_.rect().w, scene_.rect().y + scene_.rect().h);
+    } else {
+        const ImRect bounds = canvas_.bounds();
+        rmin = bounds.Min;
+        rmax = bounds.Max;
+        origin = vector_surface_.legacy() ? ImVec2(0.0f, 0.0f) : bounds.Min;
+    }
+
+    if (valid_mouse) {
+        ptr.screen_x = io.MousePos.x;
+        ptr.screen_y = io.MousePos.y;
+        ptr.local_x = io.MousePos.x - origin.x;
+        ptr.local_y = io.MousePos.y - origin.y;
+    }
+    if (vector_surface_.kind() != ActiveSurfaceKind::Canvas || !vector_surface_.legacy()) {
+        ptr.surface_w = std::max(0.0f, rmax.x - rmin.x);
+        ptr.surface_h = std::max(0.0f, rmax.y - rmin.y);
+    }
+    ptr.left_down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    ptr.left_pressed = input.pressed.left;
+    ptr.left_released = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+    ptr.right_down = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+    ptr.right_pressed = input.pressed.right;
+    ptr.right_released = ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+    ptr.escape_pressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    return ptr;
+}
+
+void ImGuiUiBackend::suppress_surface_navigation() {
+    if (vector_surface_.kind() == ActiveSurfaceKind::Plot && plot_.active()) {
+        plot_.suppress_navigation();
+    } else if (vector_surface_.kind() == ActiveSurfaceKind::Scene && scene_.open() && scene_provider_) {
+        scene_provider_->suppress_left_drag_camera();
+    }
+}
+
+void ImGuiUiBackend::stage_scene_region_gesture(const UiRegionGesture& gesture) {
+    if (vector_surface_.kind() == ActiveSurfaceKind::Scene && scene_.open() && scene_provider_)
+        scene_provider_->stage_region_gesture(gesture);
+}
+
+void ImGuiUiBackend::set_next_scene_suppress_left_drag(bool suppress) {
+    scene_.suppress_next_drag(suppress);
+}
+
+void ImGuiUiBackend::canvas_begin_path() {
+    if (vector_surface_.active())
+        vector_surface_.begin_path();
+}
+
+bool ImGuiUiBackend::canvas_move_to(float x, float y, std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.move_to(x, y))
+        return vector_surface_.consume_vector_error(error_out);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_line_to(float x, float y, std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.line_to(x, y))
+        return vector_surface_.consume_vector_error(error_out);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_quad_to(float cx, float cy, float x, float y, std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.quad_to(cx, cy, x, y))
+        return vector_surface_.consume_vector_error(error_out);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_cubic_to(
+    float c1x,
+    float c1y,
+    float c2x,
+    float c2y,
+    float x,
+    float y,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.cubic_to(c1x, c1y, c2x, c2y, x, y))
+        return vector_surface_.consume_vector_error(error_out);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_arc(
+    float cx,
+    float cy,
+    float r,
+    float a0,
+    float a1,
+    bool ccw,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    if (!vector_surface_.arc_to(cx, cy, r, a0, a1, ccw))
+        return vector_surface_.consume_vector_error(error_out);
+    return true;
+}
+
+void ImGuiUiBackend::canvas_close_path() {
+    if (vector_surface_.active())
+        (void)vector_surface_.close_path();
+}
+
+bool ImGuiUiBackend::canvas_fill(
+    std::uint32_t color,
+    const UiCanvasFillOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.fill(color, to_vector_fill_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_stroke(
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.stroke(color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+void ImGuiUiBackend::canvas_line(
+    float x1,
+    float y1,
+    float x2,
+    float y2,
+    std::uint32_t color,
+    float thickness) {
+    if (thickness <= 0.0f)
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    canvas_.push_clip(*dl);
+    dl->AddLine(ImVec2(x1, y1), ImVec2(x2, y2), static_cast<ImU32>(color), thickness);
+    dl->PopClipRect();
+}
+
+void ImGuiUiBackend::canvas_rect(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color,
+    float thickness) {
+    if (thickness <= 0.0f)
+        return;
+    const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
+    const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
+    if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    canvas_.push_clip(*dl);
+    dl->AddRect(p_min, p_max, static_cast<ImU32>(color), 0.0f, thickness, ImDrawFlags_None);
+    dl->PopClipRect();
+}
+
+void ImGuiUiBackend::canvas_rect_filled(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color) {
+    const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
+    const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
+    if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    canvas_.push_clip(*dl);
+    dl->AddRectFilled(p_min, p_max, static_cast<ImU32>(color), 0.0f, ImDrawFlags_None);
+    dl->PopClipRect();
+}
+
+void ImGuiUiBackend::canvas_circle(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color,
+    float thickness) {
+    if (r <= 0.0f || thickness <= 0.0f)
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    canvas_.push_clip(*dl);
+    dl->AddCircle(ImVec2(cx, cy), r, static_cast<ImU32>(color), 0, thickness);
+    dl->PopClipRect();
+}
+
+void ImGuiUiBackend::canvas_circle_filled(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color) {
+    if (r <= 0.0f)
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    canvas_.push_clip(*dl);
+    dl->AddCircleFilled(ImVec2(cx, cy), r, static_cast<ImU32>(color), 0);
+    dl->PopClipRect();
+}
+
+void ImGuiUiBackend::canvas_polyline(
+    const std::pair<float, float>* pts,
+    std::size_t count,
+    std::uint32_t color,
+    bool closed,
+    float thickness) {
+    if (!pts || count < 2 || thickness <= 0.0f)
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+
+    std::vector<ImVec2> vertices;
+    vertices.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        vertices.emplace_back(pts[i].first, pts[i].second);
+
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    const ImDrawFlags flags = closed ? ImDrawFlags_Closed : ImDrawFlags_None;
+    canvas_.push_clip(*dl);
+    dl->AddPolyline(
+        vertices.data(),
+        static_cast<int>(vertices.size()),
+        static_cast<ImU32>(color),
+        thickness,
+        flags);
+    dl->PopClipRect();
+}
+
+namespace {
+
+// Each line of `text` cut to `width`.
+std::string fit_lines(std::string_view text, float width, const std::function<float(std::string_view)>& width_of) {
+    std::string out;
+    for (std::size_t from = 0; from <= text.size();) {
+        const std::size_t to = std::min(text.find('\n', from), text.size());
+        if (from > 0) out.push_back('\n');
+        out += caliper_host::fit_with_ellipsis(text.substr(from, to - from), width, width_of);
+        from = to + 1;
+    }
+    return out;
+}
+
+// A text that an edge of its canvas cuts: the part that shows, and the place of its anchor from the one of the full text.
+struct CutText {
+    std::string shown;
+    float at = 0.0f;
+};
+
+// Fits a text to the part of its box that is between the two edges, whatever its anchor is. No value when the text fits
+// or when no part of it shows. `left` and `right` are the distances from the anchor to the two edges, and `align` is the
+// part of the width on the left of the anchor.
+std::optional<CutText> cut_at_canvas_edge(std::string_view text, float width, float left, float right, float align,
+                                          float tolerance, const std::function<float(std::string_view)>& width_of) {
+    const float start = -width * align, end = start + width;
+    if (start >= -left - tolerance && end <= right + tolerance) return {};
+    const float from = std::max(start, -left), to = std::min(end, right);
+    if (from >= to) return {};
+    return CutText{fit_lines(text, to - from, width_of), from + (to - from) * align};
+}
+
+// Moves the left and the right edge of a canvas to the part that shows. The window around the canvas can end before
+// the canvas does, for example at its scroll bar or at the end of a table column.
+void clip_to_window(ImVec2& clip_min, ImVec2& clip_max) {
+    const ImRect& window = ImGui::GetCurrentWindowRead()->ClipRect;
+    clip_min.x = std::max(clip_min.x, window.Min.x);
+    clip_max.x = std::min(clip_max.x, window.Max.x);
+}
+
+}  // namespace
+
+void ImGuiUiBackend::canvas_text(
+    float x,
+    float y,
+    std::string_view text,
+    std::uint32_t color,
+    bool mono) {
+    if (text.empty())
+        return;
+    ImDrawList* dl = canvas_.draw_list();
+    if (!dl)
+        return;
+
+    ImFont* raw_font = mono ? look_.mono_font : look_.ui_font;
+    ImFont* font = raw_font ? raw_font : ImGui::GetFont();
+    const float raw_size = mono ? look_.mono_size : look_.ui_size;
+    const float font_size = raw_size > 0.0f ? raw_size : ImGui::GetFontSize();
+
+    const auto size_of = [&](std::string_view part) {
+        return font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, part.data(), part.data() + part.size());
+    };
+    const ImVec2 sz = size_of(text);
+    const ImRect clip = canvas_.clip();
+    ImVec2 clip_min = clip.Min, clip_max = clip.Max;
+    clip_to_window(clip_min, clip_max);
+    const auto cut = cut_at_canvas_edge(
+        text, sz.x, x - clip_min.x, clip_max.x - x, 0.0f,
+        static_cast<float>(limits::kLintTextClipTolerancePx), [&](std::string_view part) { return size_of(part).x; });
+    const std::string_view shown = cut ? std::string_view(cut->shown) : text;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    canvas_.push_clip(*dl);
+    dl->AddText(
+        font,
+        font_size,
+        ImVec2(cut ? x + cut->at : x, y),
+        static_cast<ImU32>(color),
+        shown.data(),
+        shown.data() + shown.size());
+    dl->PopClipRect();
+    if ((color >> 24) != 0u) {
+        record_text_item(text, x, y, x + sz.x, y + sz.y, clip_min, clip_max, text_regions_.canvas(), true, false);
+    }
+}
+
+bool ImGuiUiBackend::canvas_polygon(
+    const std::pair<float, float>* pts,
+    std::size_t count,
+    std::uint32_t color,
+    const UiCanvasFillOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    if (!pts || count == 0)
+        return true;
+    std::vector<ImVec2> vertices;
+    vertices.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        vertices.emplace_back(pts[i].first, pts[i].second);
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.polygon_filled(vertices, color, to_vector_fill_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_polyline_ex(
+    const std::pair<float, float>* pts,
+    std::size_t count,
+    std::uint32_t color,
+    bool closed,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    bool has_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_polyline(pts, count, color, closed, thickness);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    if (!pts || count == 0)
+        return true;
+    std::vector<ImVec2> vertices;
+    vertices.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        vertices.emplace_back(pts[i].first, pts[i].second);
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.polyline_stroked(vertices, closed, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_line_ex(
+    float x1,
+    float y1,
+    float x2,
+    float y2,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    bool has_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_line(x1, y1, x2, y2, color, thickness);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.line(x1, y1, x2, y2, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_bezier_cubic(
+    float x0,
+    float y0,
+    float c1x,
+    float c1y,
+    float c2x,
+    float c2y,
+    float x3,
+    float y3,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.bezier_cubic(
+        x0, y0, c1x, c1y, c2x, c2y, x3, y3, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_bezier_quad(
+    float x0,
+    float y0,
+    float cx,
+    float cy,
+    float x2,
+    float y2,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.bezier_quad(
+        x0, y0, cx, cy, x2, y2, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_rect_ex(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    bool has_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_rect(x, y, w, h, color, thickness);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.rect_stroked(x, y, w, h, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_rect_filled_ex(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color,
+    const UiCanvasFillOptions& opts,
+    bool has_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_rect_filled(x, y, w, h, color);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.rect_filled(x, y, w, h, color, to_vector_fill_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_rounded_rect(
+    float x,
+    float y,
+    float w,
+    float h,
+    float r,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.rounded_rect_stroked(
+        x, y, w, h, r, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_rounded_rect_filled(
+    float x,
+    float y,
+    float w,
+    float h,
+    float r,
+    std::uint32_t color,
+    const UiCanvasFillOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.rounded_rect_filled(x, y, w, h, r, color, to_vector_fill_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_circle_ex(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    bool has_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_circle(cx, cy, r, color, thickness);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.circle_stroked(cx, cy, r, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_circle_filled_ex(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color,
+    const UiCanvasFillOptions& opts,
+    bool has_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_circle_filled(cx, cy, r, color);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.circle_filled(cx, cy, r, color, to_vector_fill_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_ellipse(
+    float cx,
+    float cy,
+    float rx,
+    float ry,
+    std::uint32_t color,
+    float thickness,
+    const UiCanvasStrokeOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.ellipse_stroked(cx, cy, rx, ry, color, thickness, to_vector_stroke_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_ellipse_filled(
+    float cx,
+    float cy,
+    float rx,
+    float ry,
+    std::uint32_t color,
+    const UiCanvasFillOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const bool hit = vector_surface_.ellipse_filled(cx, cy, rx, ry, color, to_vector_fill_opts(opts));
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+bool ImGuiUiBackend::canvas_text_ex(
+    float x,
+    float y,
+    std::string_view text,
+    std::uint32_t color,
+    const UiCanvasTextOptions& opts,
+    bool has_table_opts,
+    std::string* error_out) {
+    if (vector_surface_.use_legacy_canvas_path(has_table_opts)) {
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        canvas_text(x, y, text, color, opts.mono);
+        return true;
+    }
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    const TextOptions topts = resolve_vector_text_options(opts);
+    const ImVec2 sz = vector_surface_.measure_text(text, topts);
+    const float ax = std::isfinite(topts.align_x) ? topts.align_x : 0.0f;
+    const float ay = std::isfinite(topts.align_y) ? topts.align_y : 0.0f;
+    std::optional<CutText> cut;
+    ImVec2 clip_min = active_surface_clip_min(), clip_max = active_surface_clip_max();
+    if (vector_surface_.kind() == ActiveSurfaceKind::Canvas) clip_to_window(clip_min, clip_max);
+    // The edge of the canvas gives a width only to a text that stands level. A plot and a scene cut the texts at their
+    // edge, because their texts move with the data.
+    if (const Affine2D& m = vector_surface_.current_transform();
+        vector_surface_.kind() == ActiveSurfaceKind::Canvas && m.b == 0.0f && m.c == 0.0f && m.a > 0.0f) {
+        const float at = vector_surface_.to_screen(x, y).x;
+        cut = cut_at_canvas_edge(
+            text, sz.x, (at - clip_min.x) / m.a, (clip_max.x - at) / m.a, ax,
+            static_cast<float>(limits::kLintTextClipTolerancePx) / m.a,
+            [&](std::string_view part) { return vector_surface_.measure_text(part, topts).x; });
+    }
+    const bool hit = vector_surface_.draw_text(cut ? x + cut->at : x, y, cut ? std::string_view(cut->shown) : text, color, topts);
+    if (!vector_surface_.has_error() && !text.empty() && (color >> 24) != 0u) {
+        const float lx0 = x - sz.x * ax;
+        const float ly0 = y - sz.y * ay;
+        const float lx1 = lx0 + sz.x;
+        const float ly1 = ly0 + sz.y;
+        const ImVec2 p0 = vector_surface_.to_screen(lx0, ly0);
+        const ImVec2 p1 = vector_surface_.to_screen(lx1, ly0);
+        const ImVec2 p2 = vector_surface_.to_screen(lx1, ly1);
+        const ImVec2 p3 = vector_surface_.to_screen(lx0, ly1);
+        const float sx0 = std::min({p0.x, p1.x, p2.x, p3.x});
+        const float sy0 = std::min({p0.y, p1.y, p2.y, p3.y});
+        const float sx1 = std::max({p0.x, p1.x, p2.x, p3.x});
+        const float sy1 = std::max({p0.y, p1.y, p2.y, p3.y});
+        const bool allow_outside = (vector_surface_.kind() != ActiveSurfaceKind::Canvas);
+        record_text_item(
+            text,
+            sx0,
+            sy0,
+            sx1,
+            sy1,
+            clip_min,
+            clip_max,
+            active_surface_region_id(),
+            true,
+            allow_outside);
+    }
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return true;
+}
+
+std::pair<float, float> ImGuiUiBackend::canvas_text_size(
+    std::string_view text,
+    const UiCanvasTextOptions& opts) const {
+    const ImVec2 sz = vector_surface_.measure_text(text, resolve_vector_text_options(opts));
+    return {sz.x, sz.y};
+}
+
+void ImGuiUiBackend::canvas_image(
+    float x,
+    float y,
+    float w,
+    float h,
+    int img_w,
+    int img_h,
+    const std::uint32_t* rgba_pixels,
+    bool border) {
+    if (!rgba_pixels || img_w <= 0 || img_h <= 0)
+        return;
+    ImDrawList* dl = active_surface_draw_list();
+    if (!dl)
+        return;
+    const ImVec2 clip_min = active_surface_clip_min();
+    const ImVec2 clip_max = active_surface_clip_max();
+
+    if (vector_surface_.use_legacy_canvas_path(false)) {
+        const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
+        const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
+        if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+            return;
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        draw_rgba_image(dl, clip_min, clip_max, p_min, p_max, img_w, img_h, rgba_pixels, border);
+        return;
+    }
+    if (!vector_surface_.active())
+        return;
+
+    const float x0 = std::min(x, x + w);
+    const float x1 = std::max(x, x + w);
+    const float y0 = std::min(y, y + h);
+    const float y1 = std::max(y, y + h);
+    if (x1 <= x0 || y1 <= y0)
+        return;
+
+    vector_surface_.flush();
+
+    const Affine2D& m = vector_surface_.current_transform();
+    const bool axis_aligned_pos =
+        std::fabs(m.b) < 1e-5f && std::fabs(m.c) < 1e-5f &&
+        m.a > 0.0f && m.d > 0.0f;
+    if (axis_aligned_pos) {
+        const ImVec2 s0 = vector_surface_.to_screen(x0, y0);
+        const ImVec2 s1 = vector_surface_.to_screen(x1, y1);
+        if (s1.x <= s0.x || s1.y <= s0.y)
+            return;
+        draw_rgba_image(dl, clip_min, clip_max, s0, s1, img_w, img_h, rgba_pixels, border);
+        return;
+    }
+
+    const bool flip_winding = (m.a * m.d - m.b * m.c) < 0.0f;
+    const std::size_t total_pixels =
+        static_cast<std::size_t>(img_w) * static_cast<std::size_t>(img_h);
+    dl->PushClipRect(clip_min, clip_max, true);
+    if (total_pixels > kTextureUploadMinPixels && image_pool_ != nullptr) {
+        if (ImTextureData* tex = image_pool_->acquire(img_w, img_h, rgba_pixels)) {
+            const ImVec2 c0 = vector_surface_.to_screen(x0, y0);
+            const ImVec2 c1 = vector_surface_.to_screen(x1, y0);
+            const ImVec2 c2 = vector_surface_.to_screen(x1, y1);
+            const ImVec2 c3 = vector_surface_.to_screen(x0, y1);
+            if (flip_winding) {
+                dl->AddImageQuad(
+                    tex->GetTexRef(),
+                    c0, c3, c2, c1,
+                    ImVec2(0.0f, 0.0f), ImVec2(0.0f, 1.0f), ImVec2(1.0f, 1.0f), ImVec2(1.0f, 0.0f));
+            } else {
+                dl->AddImageQuad(
+                    tex->GetTexRef(),
+                    c0, c1, c2, c3,
+                    ImVec2(0.0f, 0.0f), ImVec2(1.0f, 0.0f), ImVec2(1.0f, 1.0f), ImVec2(0.0f, 1.0f));
+            }
+            if (border) {
+                const ImU32 rule_col = look_.rule ? look_.rule : sternbild::col::rule;
+                if (flip_winding)
+                    dl->AddQuad(c0, c3, c2, c1, rule_col, 1.0f);
+                else
+                    dl->AddQuad(c0, c1, c2, c3, rule_col, 1.0f);
+            }
+            dl->PopClipRect();
+            return;
+        }
+    }
+
+    const float disp_w = x1 - x0;
+    const float disp_h = y1 - y0;
+    const float cw = disp_w / static_cast<float>(img_w);
+    const float ch = disp_h / static_cast<float>(img_h);
+    const bool allow_vtx_offset = (dl->Flags & ImDrawListFlags_AllowVtxOffset) != 0;
+
+    for (int r = 0; r < img_h; ++r) {
+        const float ly0 = y0 + static_cast<float>(r) * ch;
+        const float ly1 = y0 + static_cast<float>(r + 1) * ch;
+        const std::uint32_t* row =
+            rgba_pixels + static_cast<std::size_t>(r) * static_cast<std::size_t>(img_w);
+        int c = 0;
+        while (c < img_w) {
+            const std::uint32_t col = row[c];
+            int c_end = c + 1;
+            while (c_end < img_w && row[c_end] == col)
+                ++c_end;
+            if ((col & 0xff000000u) != 0u) {
+                if constexpr (sizeof(ImDrawIdx) == 2) {
+                    if (!allow_vtx_offset &&
+                        static_cast<std::size_t>(dl->_VtxCurrentIdx) + 4u > 65535u) {
+                        c = img_w;
+                        r = img_h;
+                        break;
+                    }
+                }
+                const float lx0 = x0 + static_cast<float>(c) * cw;
+                const float lx1 = x0 + static_cast<float>(c_end) * cw;
+                const ImVec2 q0 = vector_surface_.to_screen(lx0, ly0);
+                const ImVec2 q1 = vector_surface_.to_screen(lx1, ly0);
+                const ImVec2 q2 = vector_surface_.to_screen(lx1, ly1);
+                const ImVec2 q3 = vector_surface_.to_screen(lx0, ly1);
+                if (flip_winding)
+                    dl->AddQuadFilled(q0, q3, q2, q1, static_cast<ImU32>(col));
+                else
+                    dl->AddQuadFilled(q0, q1, q2, q3, static_cast<ImU32>(col));
+            }
+            c = c_end;
+        }
+    }
+    if (border) {
+        const ImU32 rule_col = look_.rule ? look_.rule : sternbild::col::rule;
+        const ImVec2 c0 = vector_surface_.to_screen(x0, y0);
+        const ImVec2 c1 = vector_surface_.to_screen(x1, y0);
+        const ImVec2 c2 = vector_surface_.to_screen(x1, y1);
+        const ImVec2 c3 = vector_surface_.to_screen(x0, y1);
+        if (flip_winding)
+            dl->AddQuad(c0, c3, c2, c1, rule_col, 1.0f);
+        else
+            dl->AddQuad(c0, c1, c2, c3, rule_col, 1.0f);
+    }
+    dl->PopClipRect();
+}
+
+void ImGuiUiBackend::canvas_image_ex(
+    float x,
+    float y,
+    float w,
+    float h,
+    int img_w,
+    int img_h,
+    const std::uint32_t* rgba_pixels,
+    const UiImageOptions& opts) {
+    canvas_image(x, y, w, h, img_w, img_h, rgba_pixels, opts.border);
+    if (!opts.key.has_value())
+        return;
+    ImDrawList* dl = active_surface_draw_list();
+    if (!dl)
+        return;
+    const ImVec2 clip_min = active_surface_clip_min();
+    const ImVec2 clip_max = active_surface_clip_max();
+    const float x0 = std::min(x, x + w);
+    const float x1 = std::max(x, x + w);
+    const float y0 = std::min(y, y + h);
+    const float y1 = std::max(y, y + h);
+    if (x1 <= x0 || y1 <= y0)
+        return;
+
+    const std::string space = opts.key_space.empty() ? std::string("default") : opts.key_space;
+    const ImGuiIO& io = ImGui::GetIO();
+    const UiCanvasInput input = vector_surface_.input();
+    const bool pointer_in_canvas =
+        (input.hovered || input.clicked.left) &&
+        ImGui::IsMousePosValid(&io.MousePos) &&
+        io.MousePos.x >= clip_min.x && io.MousePos.x <= clip_max.x &&
+        io.MousePos.y >= clip_min.y && io.MousePos.y <= clip_max.y;
+
+    bool hit = false;
+    if (vector_surface_.use_legacy_canvas_path(false)) {
+        if (pointer_in_canvas &&
+            io.MousePos.x >= x0 && io.MousePos.x <= x1 &&
+            io.MousePos.y >= y0 && io.MousePos.y <= y1) {
+            hit = true;
+        }
+    } else if (vector_surface_.active()) {
+        const Affine2D& m = vector_surface_.current_transform();
+        const float det = m.a * m.d - m.b * m.c;
+        if (pointer_in_canvas && std::fabs(det) > 1e-8f) {
+            const ImVec2 lp = vector_surface_.to_local(io.MousePos.x, io.MousePos.y);
+            if (lp.x >= x0 && lp.x <= x1 && lp.y >= y0 && lp.y <= y1)
+                hit = true;
+        }
+    }
+
+    std::optional<UiPickData> jh;
+    std::optional<UiPickData> jc;
+    if (hit) {
+        UiPickData pk;
+        pk.key = *opts.key;
+        pk.space = space;
+        pk.panel = panel_id_;
+        if (auto iv = opts.key->as_int()) {
+            pk.index = *iv;
+            pk.row = *iv;
+        }
+        pk.x = static_cast<double>(input.x);
+        pk.y = static_cast<double>(input.y);
+        if (input.hovered) {
+            last_mark_pick_.hover_pick = pk;
+            jh = pk;
+        }
+        if (input.clicked.left && opts.selectable) {
+            last_mark_pick_.click_pick = pk;
+            jc = std::move(pk);
+        }
+    }
+
+    if (vector_surface_.use_legacy_canvas_path(false)) {
+        draw_image_rect_highlights(
+            dl, clip_min, clip_max, ImVec2(x0, y0), ImVec2(x1, y1),
+            space, opts.key, img_w, img_h, opts.auto_highlight, jh, jc);
+    } else if (vector_surface_.active()) {
+        const Affine2D& m = vector_surface_.current_transform();
+        const bool axis_aligned_pos =
+            std::fabs(m.b) < 1e-5f && std::fabs(m.c) < 1e-5f && m.a > 0.0f && m.d > 0.0f;
+        if (axis_aligned_pos) {
+            draw_image_rect_highlights(
+                dl, clip_min, clip_max,
+                vector_surface_.to_screen(x0, y0), vector_surface_.to_screen(x1, y1),
+                space, opts.key, img_w, img_h, opts.auto_highlight, jh, jc);
+        } else {
+            draw_image_quad_highlights(
+                dl, clip_min, clip_max,
+                vector_surface_.to_screen(x0, y0),
+                vector_surface_.to_screen(x1, y0),
+                vector_surface_.to_screen(x1, y1),
+                vector_surface_.to_screen(x0, y1),
+                space, opts.key, img_w, img_h, opts.auto_highlight, jh, jc);
+        }
+    }
+}
+
+UiSourceMarkPick ImGuiUiBackend::canvas_image_source(
+    float x,
+    float y,
+    float w,
+    float h,
+    const UiSourceImageRequest& req) {
+    UiSourceMarkPick pick;
+    ImDrawList* dl = active_surface_draw_list();
+    if (!dl)
+        return pick;
+    const ImVec2 clip_min = active_surface_clip_min();
+    const ImVec2 clip_max = active_surface_clip_max();
+
+    const std::string widget_key =
+        "cimg:" + std::to_string(active_surface_region_id()) + ":" + std::to_string(canvas_.next_image()) +
+        ":" + req.source.source_id;
+    int parsed_w = 0;
+    int parsed_h = 0;
+    int channels = 1;
+    bool chw = false;
+    (void)parse_ui_source_image_dims(req.source, /*scalar_only=*/false, &parsed_w, &parsed_h, &channels, &chw);
+
+    ImTextureRef tex_ref;
+    int img_w = 0;
+    int img_h = 0;
+    if (!resolve_source_texture_ref(widget_key, req, &tex_ref, &img_w, &img_h))
+        return pick;
+
+    const UiCanvasInput input = vector_surface_.input();
+    auto emit_pick_uv = [&](float u, float v) {
+        if (img_w <= 0 || img_h <= 0 || !std::isfinite(u) || !std::isfinite(v))
+            return;
+        if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
+            return;
+        const int tx = std::clamp(static_cast<int>(std::floor(u * static_cast<float>(img_w))), 0, img_w - 1);
+        const int ty = std::clamp(static_cast<int>(std::floor(v * static_cast<float>(img_h))), 0, img_h - 1);
+        UiPickData pk = build_source_texel_pick(req, widget_key, img_w, img_h, channels, tx, ty);
+        if (input.hovered)
+            pick.hover_pick = pk;
+        if (input.clicked.left && req.selectable)
+            pick.click_pick = std::move(pk);
+    };
+
+    const std::string resolved_space = !req.key_space.empty() ? req.key_space : req.source.source_id;
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool pointer_in_canvas =
+        (input.hovered || input.clicked.left) &&
+        ImGui::IsMousePosValid(&io.MousePos) &&
+        io.MousePos.x >= clip_min.x && io.MousePos.x <= clip_max.x &&
+        io.MousePos.y >= clip_min.y && io.MousePos.y <= clip_max.y;
+
+    if (vector_surface_.use_legacy_canvas_path(false)) {
+        const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
+        const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
+        if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+            return pick;
+        if (vector_surface_.active())
+            vector_surface_.flush();
+        draw_source_texture_rect(dl, clip_min, clip_max, p_min, p_max, tex_ref, img_w, img_h, req.border);
+        if (pointer_in_canvas &&
+            io.MousePos.x >= p_min.x && io.MousePos.x < p_max.x &&
+            io.MousePos.y >= p_min.y && io.MousePos.y < p_max.y) {
+            emit_pick_uv(
+                (io.MousePos.x - p_min.x) / (p_max.x - p_min.x),
+                (io.MousePos.y - p_min.y) / (p_max.y - p_min.y));
+        }
+        draw_image_rect_highlights(
+            dl, clip_min, clip_max, p_min, p_max,
+            resolved_space, req.key, img_w, img_h, req.auto_highlight,
+            pick.hover_pick, pick.click_pick);
+        return pick;
+    }
+    if (!vector_surface_.active())
+        return pick;
+
+    const float x0 = std::min(x, x + w);
+    const float x1 = std::max(x, x + w);
+    const float y0 = std::min(y, y + h);
+    const float y1 = std::max(y, y + h);
+    if (x1 <= x0 || y1 <= y0)
+        return pick;
+
+    vector_surface_.flush();
+
+    const Affine2D& m = vector_surface_.current_transform();
+    const bool axis_aligned_pos =
+        std::fabs(m.b) < 1e-5f && std::fabs(m.c) < 1e-5f &&
+        m.a > 0.0f && m.d > 0.0f;
+    ImVec2 s0(0.0f, 0.0f);
+    ImVec2 s1(0.0f, 0.0f);
+    ImVec2 q0(0.0f, 0.0f);
+    ImVec2 q1(0.0f, 0.0f);
+    ImVec2 q2(0.0f, 0.0f);
+    ImVec2 q3(0.0f, 0.0f);
+    if (axis_aligned_pos) {
+        s0 = vector_surface_.to_screen(x0, y0);
+        s1 = vector_surface_.to_screen(x1, y1);
+        if (s1.x <= s0.x || s1.y <= s0.y)
+            return pick;
+        draw_source_texture_rect(dl, clip_min, clip_max, s0, s1, tex_ref, img_w, img_h, req.border);
+    } else {
+        q0 = vector_surface_.to_screen(x0, y0);
+        q1 = vector_surface_.to_screen(x1, y0);
+        q2 = vector_surface_.to_screen(x1, y1);
+        q3 = vector_surface_.to_screen(x0, y1);
+        draw_source_texture_quad(dl, clip_min, clip_max, q0, q1, q2, q3, tex_ref, img_w, img_h, req.border);
+    }
+
+    const float det = m.a * m.d - m.b * m.c;
+    if (pointer_in_canvas && std::fabs(det) > 1e-8f) {
+        const ImVec2 lp = vector_surface_.to_local(io.MousePos.x, io.MousePos.y);
+        if (lp.x >= x0 && lp.x < x1 && lp.y >= y0 && lp.y < y1) {
+            emit_pick_uv((lp.x - x0) / (x1 - x0), (lp.y - y0) / (y1 - y0));
+        }
+    }
+
+    if (axis_aligned_pos) {
+        draw_image_rect_highlights(
+            dl, clip_min, clip_max, s0, s1,
+            resolved_space, req.key, img_w, img_h, req.auto_highlight,
+            pick.hover_pick, pick.click_pick);
+    } else {
+        draw_image_quad_highlights(
+            dl, clip_min, clip_max, q0, q1, q2, q3,
+            resolved_space, req.key, img_w, img_h, req.auto_highlight,
+            pick.hover_pick, pick.click_pick);
+    }
+    return pick;
+}
+
+bool ImGuiUiBackend::canvas_mark(
+    float x,
+    float y,
+    float w,
+    float h,
+    const UiCanvasMarkOptions& opts,
+    std::string* error_out) {
+    if (!vector_surface_.require_active_vector_surface(error_out))
+        return false;
+    vector_surface_.clear_error();
+    FillOptions fopts;
+    fopts.id = opts.id;
+    fopts.hit_padding = opts.hit_padding;
+    fopts.test_hit = true;
+    const bool hit = vector_surface_.rect_filled(x, y, w, h, 0u, fopts);
+    if (!vector_surface_.consume_vector_error(error_out))
+        return false;
+    record_canvas_mark_hit_and_highlight(opts.key, opts.key_space, opts.auto_highlight, opts.selectable, hit);
+    return hit;
+}
+
+// ---- Embedded GPU scene viewports ------------------------------------------
+
+void ImGuiUiBackend::abort_from_checkpoint(void* user) {
+    if (user)
+        static_cast<ImGuiUiBackend*>(user)->scene_abort();
+}
+
+bool ImGuiUiBackend::scene_begin(
+    std::string_view id,
+    float w,
+    float h,
+    const UiSceneOpts& opts) {
+    before_item();
+
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float eff_w = std::max(1.0f, w <= 0.0f ? avail.x : w);
+    const float eff_h = std::max(1.0f, h <= 0.0f ? avail.y : h);
+    const std::string id_str = id.empty() ? std::string("##scene") : std::string(id);
+
+    if (opts.delegate) {
+        if (!scene_delegate_hook_ || !*scene_delegate_hook_)
+            return false;
+        const ImVec2 rmin = ImGui::GetCursorScreenPos();
+        const ImVec2 rmax(rmin.x + eff_w, rmin.y + eff_h);
+        if (!(*scene_delegate_hook_)(rmin.x, rmin.y, rmax.x, rmax.y))
+            return false;
+        record_rect_item("scene", id_str, rmin, rmax);
+        scene_.delegate({rmin, rmax}, {eff_w, eff_h}, {panel_min_, panel_max_});
+        return true;
+    }
+
+    const std::string btn_id = "##scene_vp_" + id_str;
+
+    ImGui::InvisibleButton(
+        btn_id.c_str(),
+        ImVec2(eff_w, eff_h),
+        ImGuiButtonFlags_MouseButtonLeft |
+            ImGuiButtonFlags_MouseButtonRight |
+            ImGuiButtonFlags_MouseButtonMiddle);
+    const ImVec2 rmin = ImGui::GetItemRectMin();
+    const ImVec2 rmax = ImGui::GetItemRectMax();
+
+    const UiCanvasInput canvas_inp = capture_last_item_canvas_input(rmin, rmax);
+    record_rect_item("scene", id_str, rmin, rmax);
+
+    if (!scene_.begin({rmin, rmax}, {panel_min_, panel_max_}, opts, canvas_inp,
+                      scene_provider_, panel_id_, id_str, look_))
+        return false;
+    ImDrawList* dl = scene_.draw_list();
+    text_regions_.begin_scene();
+
+    // Bind VectorSurface to the scene overlay channel (channel 1) in viewport-local pixels.
+    vector_surface_.prepare(scene_.canvas_input(), false);
+    ImDrawList* vec_dl =
+        (dl && scene_.clip().Max.x > scene_.clip().Min.x && scene_.clip().Max.y > scene_.clip().Min.y)
+            ? dl
+            : nullptr;
+    const VectorPointerScreen ptr = vector_surface_.pointer(rmin);
+    vector_surface_.open(ActiveSurfaceKind::Scene, vec_dl, scene_.clip().Min, scene_.clip().Max, rmin, ptr);
+
+    caliper_host::UiCheckpoint::set_active_scene(true, &ImGuiUiBackend::abort_from_checkpoint, this);
+    return true;
+}
+
+void ImGuiUiBackend::scene_points(std::string_view id, const UiScenePoints& pts) {
+    scene_.stage_points(scene_provider_, id, pts);
+}
+
+void ImGuiUiBackend::scene_lines(std::string_view id, const UiSceneLines& lines) {
+    scene_.stage_lines(scene_provider_, id, lines);
+}
+
+void ImGuiUiBackend::scene_points_source(std::string_view id, const UiSceneSourcePoints& pts) {
+    if (!scene_.open() || !scene_provider_)
+        return;
+    scene_provider_->stage_points_source(id, pts);
+}
+
+void ImGuiUiBackend::scene_lines_source(std::string_view id, const UiSceneSourceLines& lines) {
+    if (!scene_.open() || !scene_provider_)
+        return;
+    scene_provider_->stage_lines_source(id, lines);
+}
+
+UiCanvasRect ImGuiUiBackend::scene_rect() const {
+    return scene_.rect();
+}
+
+UiSceneInput ImGuiUiBackend::scene_input() const {
+    return scene_.input();
+}
+
+std::pair<float, float> ImGuiUiBackend::scene_world_to_pixels(double x, double y, double z) const {
+    if (scene_provider_)
+        return scene_provider_->world_to_pixels(x, y, z);
+    return scene_.world_to_pixels(x, y);
+}
+
+std::tuple<double, double, double> ImGuiUiBackend::scene_pixels_to_world(float px, float py, double z) const {
+    if (scene_provider_)
+        return scene_provider_->pixels_to_world(px, py, z);
+    return scene_.pixels_to_world(px, py, z);
+}
+
+void ImGuiUiBackend::scene_draw_line(
+    float x1,
+    float y1,
+    float x2,
+    float y2,
+    std::uint32_t color,
+    float thickness) {
+    if (!scene_.open() || !scene_.draw_list() || thickness <= 0.0f)
+        return;
+    if (scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    scene_.draw_list()->AddLine(
+        ImVec2(scene_.origin().x + x1, scene_.origin().y + y1),
+        ImVec2(scene_.origin().x + x2, scene_.origin().y + y2),
+        static_cast<ImU32>(color),
+        thickness);
+}
+
+void ImGuiUiBackend::scene_draw_rect(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color,
+    float thickness) {
+    if (!scene_.open() || !scene_.draw_list() || thickness <= 0.0f)
+        return;
+    if (scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y)
+        return;
+    const ImVec2 p_min(scene_.origin().x + std::min(x, x + w), scene_.origin().y + std::min(y, y + h));
+    const ImVec2 p_max(scene_.origin().x + std::max(x, x + w), scene_.origin().y + std::max(y, y + h));
+    if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    // Dear ImGui 1.92.8+ AddRect signature: (p_min, p_max, col, rounding, thickness, flags).
+    scene_.draw_list()->AddRect(p_min, p_max, static_cast<ImU32>(color), 0.0f, thickness, ImDrawFlags_None);
+}
+
+void ImGuiUiBackend::scene_draw_rect_filled(
+    float x,
+    float y,
+    float w,
+    float h,
+    std::uint32_t color) {
+    if (!scene_.open() || !scene_.draw_list())
+        return;
+    if (scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y)
+        return;
+    const ImVec2 p_min(scene_.origin().x + std::min(x, x + w), scene_.origin().y + std::min(y, y + h));
+    const ImVec2 p_max(scene_.origin().x + std::max(x, x + w), scene_.origin().y + std::max(y, y + h));
+    if (p_max.x <= p_min.x || p_max.y <= p_min.y)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    scene_.draw_list()->AddRectFilled(p_min, p_max, static_cast<ImU32>(color), 0.0f, ImDrawFlags_None);
+}
+
+void ImGuiUiBackend::scene_draw_circle(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color,
+    float thickness) {
+    if (!scene_.open() || !scene_.draw_list() || r <= 0.0f || thickness <= 0.0f)
+        return;
+    if (scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    scene_.draw_list()->AddCircle(
+        ImVec2(scene_.origin().x + cx, scene_.origin().y + cy),
+        r,
+        static_cast<ImU32>(color),
+        0,
+        thickness);
+}
+
+void ImGuiUiBackend::scene_draw_circle_filled(
+    float cx,
+    float cy,
+    float r,
+    std::uint32_t color) {
+    if (!scene_.open() || !scene_.draw_list() || r <= 0.0f)
+        return;
+    if (scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    scene_.draw_list()->AddCircleFilled(
+        ImVec2(scene_.origin().x + cx, scene_.origin().y + cy),
+        r,
+        static_cast<ImU32>(color),
+        0);
+}
+
+void ImGuiUiBackend::scene_draw_text(
+    float x,
+    float y,
+    std::string_view text,
+    std::uint32_t color,
+    bool mono) {
+    if (!scene_.open() || !scene_.draw_list() || text.empty())
+        return;
+    if (scene_.clip().Max.x <= scene_.clip().Min.x || scene_.clip().Max.y <= scene_.clip().Min.y)
+        return;
+    if (vector_surface_.active())
+        vector_surface_.flush();
+    ImFont* raw_font = mono ? look_.mono_font : look_.ui_font;
+    ImFont* font = raw_font ? raw_font : ImGui::GetFont();
+    const float raw_size = mono ? look_.mono_size : look_.ui_size;
+    const float font_size = raw_size > 0.0f ? raw_size : ImGui::GetFontSize();
+    const ImVec2 pos(scene_.origin().x + x, scene_.origin().y + y);
+    scene_.draw_list()->AddText(
+        font,
+        font_size,
+        pos,
+        static_cast<ImU32>(color),
+        text.data(),
+        text.data() + text.size());
+    if ((color >> 24) != 0u && font) {
+        const ImVec2 sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(), text.data() + text.size());
+        record_text_item(
+            text, pos.x, pos.y, pos.x + sz.x, pos.y + sz.y, scene_.clip().Min, scene_.clip().Max, text_regions_.scene(), true, true);
+    }
+}
+
+void ImGuiUiBackend::scene_pre_render(
+    const std::vector<UiStateWrite>& state_writes,
+    const std::optional<UiPickWrite>& pick_write,
+    const std::vector<UiCursorWrite>& cursor_writes) {
+    if (!scene_.open() || !scene_provider_)
+        return;
+    scene_provider_->pre_render_writes(panel_id_, state_writes, pick_write, cursor_writes);
+}
+
+void ImGuiUiBackend::scene_pre_render_ex(
+    const std::vector<UiStateWrite>& state_writes,
+    const std::vector<UiPickWrite>& pick_writes,
+    const std::vector<UiHoverWrite>& hover_writes,
+    const std::vector<UiCursorWrite>& cursor_writes) {
+    if (!scene_.open() || !scene_provider_)
+        return;
+    scene_provider_->pre_render_writes_ex(panel_id_, state_writes, pick_writes, hover_writes, cursor_writes);
+}
+
+UiSceneInput ImGuiUiBackend::scene_finish() {
+    if (!scene_.open())
+        return scene_.input();
+    vector_surface_.finish_overlay(ActiveSurfaceKind::Scene);
+    if (scene_.finish(scene_provider_, look_) && scene_provider_ && image_pool_)
+        image_pool_->retain_source_texture(scene_provider_->take_viewport_texture_lease());
+    return scene_.input();
+}
+
+void ImGuiUiBackend::scene_abort() {
+    if (!scene_.open())
+        return;
+    vector_surface_.abort_scene();
+    scene_.abort(scene_provider_);
+}
+
+UiThemeTokens ImGuiUiBackend::theme_tokens() const {
+    return caliper_ui::theme_tokens(look_);
+}
+
+std::uint32_t ImGuiUiBackend::theme_series_color(std::size_t index_1based) const {
+    return caliper_ui::theme_series_color(index_1based);
 }
 
 UiLookColors sternbild_ui_look() {

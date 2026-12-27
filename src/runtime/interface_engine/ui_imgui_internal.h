@@ -1,3 +1,6 @@
+// Coordinate the widgets and draw surfaces of one piece on its draw thread.
+// The backend keeps the last mark until the caller takes it. The host owns the frame.
+// If a piece stops early, the backend closes its open surfaces.
 #pragma once
 
 #include "runtime/interface_engine/ui_draw_surface.h"
@@ -184,7 +187,7 @@ public:
         scene_delegate_hook_ = hook;
     }
 
-    // Implemented in ui_imgui_widgets.cpp
+    // Layout and widgets
     void row_begin() override;
     void row_end() override;
     void same_line(float offset, float spacing) override;
@@ -311,7 +314,7 @@ public:
         float disp_w,
         float disp_h) override;
 
-    // Implemented in ui_imgui_graphics.cpp
+    // Plots and draw surfaces
     bool plot_begin(std::string_view title, const UiPlotOptions& opts) override;
     void plot_line(std::string_view label, const double* xs, const double* ys, std::size_t count) override;
     void plot_line_ex(
@@ -731,7 +734,7 @@ public:
     UiThemeTokens theme_tokens() const override;
     std::uint32_t theme_series_color(std::size_t index_1based) const override;
 
-    // Shared helpers implemented in ui_imgui.cpp and ui_imgui_graphics.cpp
+    // Operations that widgets and draw surfaces share
     void finish_open_canvas_for_imgui();
     void report_plot_pick(const UiPlotSpec& style, const std::string& label, std::size_t index,
                           double x, double y, std::optional<std::size_t>& hovered,

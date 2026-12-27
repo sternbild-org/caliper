@@ -154,7 +154,7 @@ The mark (done) identifies a complete row. The word Any in the column Thread mea
 
 The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
-**`src/runtime/interface_engine/ui_imgui_graphics.cpp`**
+**ImGui Graphics**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
@@ -165,24 +165,24 @@ The first five inputs are in the runtime layer, in the module `interface_engine`
 | Plot | `ui_imgui_plot` (done) | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
 | Canvas | `ui_imgui_canvas` (done) | Canvas rectangles and image count | Piece | Owner First |
 | Scene Viewport | `ui_imgui_scene` (done) | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
-| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Last mark pick. The row follows Platform Conditions. | Piece | Move |
+| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Last mark pick | Piece | Move |
 
-The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_graphics.cpp` and `ui_imgui_widgets.cpp` today. The center of the class is `ui_imgui.cpp`. The row ImGui Backend is the last row of this input and of the next input. It moves the member functions that remain in both to `ui_imgui.cpp`, and both inputs end. The row follows Platform Conditions, because that item changes `ui_imgui.cpp`. The read of `ui_imgui.cpp` then confirms the name of the center.
+The graphics and widget components share one backend. The member functions of `ImGuiUiBackend` are in `src/runtime/interface_engine/ui_imgui.cpp`.
 
-**`src/runtime/interface_engine/ui_imgui_widgets.cpp`**
+**ImGui Widgets**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
+| Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. | Piece | Owner First |
 | Text Regions | `ui_text_regions` (done) | Region serial, open regions and scroll depths | Piece | Owner First |
-| Field Row | `ui_imgui_field_row` (done) | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
-| Sliders and Range | `ui_imgui_sliders` (done) | None. Field Row owns the last field item. The sliders share one body. The row follows Platform Conditions. | Piece | Owner First |
+| Field Row | `ui_imgui_field_row` (done) | Open field rows and the last field item. The row ends two copies of the column text. | Piece | Owner First |
+| Sliders and Range | `ui_imgui_sliders` (done) | None. Field Row owns the last field item. The sliders share one body. | Piece | Owner First |
 | Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
-| Area Layout | `ui_imgui_area` (done) | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
-| Table | `ui_imgui_table` (done) | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
-| Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. The row follows Platform Conditions. | Piece | Move |
+| Area Layout | `ui_imgui_area` (done) | Open areas, their order, their children and their links. | Piece | Owner First |
+| Table | `ui_imgui_table` (done) | Open tables and their depth. | Piece | Owner First |
+| Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 
-This input starts with Text Regions and Value Controls, because these two rows do not change `ui_imgui.cpp`. The wrap rule of Flow Layout has a second copy in that file, and the draw functions of Image Widgets stand there today. Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another row. Thus all these rows follow Platform Conditions.
+Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another component.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
