@@ -6,6 +6,7 @@
 #include "runtime/loading/step_rate.h"
 #include "runtime/loading/view_loading.h"
 #include "runtime/loading/workspace_loading.h"
+#include "../../../../tests/support/attached_run.h"
 
 #include <core/session/run_control.h>
 #include <doctest/doctest.h>
@@ -16,6 +17,7 @@
 #include <string>
 
 using namespace caliper_host;
+using caliper_test::AttachedRun;
 
 TEST_CASE("load progress uses the last duration and keeps measured fill during an unknown wait") {
     using caliper::LoadStageId;
@@ -95,27 +97,18 @@ TEST_CASE("ViewLoading: live UI piece counts report real fractions and singular/
     CHECK_FALSE(loading.stage().has_value());
 }
 
-// A run whose script sent these values last.
-struct AttachedRun final : caliper_builder::RunControl {
-    caliper_builder::RunState sent;
-    explicit AttachedRun(const std::string& state) { sent.attached = true; sent.state = state; }
-    caliper_builder::RunState state() override { return sent; }
-    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-    caliper_builder::Error run_action(const std::string&) override { return {}; }
-    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-};
-
 TEST_CASE("run status: a loading card states the step of the run bar") {
     // The data of steps 56 to 64 arrived after the last control report (#445).
-    AttachedRun run("running");
-    run.sent.step = 55;
+    AttachedRun run;
+    run.st.state = "running";
+    run.st.step = 55;
     caliper_builder::RunReadout readout;
     readout.state = "running";
     readout.step = 64;
     const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
     std::optional<caliper_builder::RunReadout> published;
     const auto detail = [&] {
-        LoadingRun frame(&run, {}, readout);
+        LoadingRun frame(&run, {}, {}, readout);
         frame.show_step_of(published);
         CHECK(LoadingRun::readout()->step == LoadingRun::step());
         ProjectLoading load;
@@ -127,8 +120,8 @@ TEST_CASE("run status: a loading card states the step of the run bar") {
     published->step = 65;
     CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
     published.reset();
-    run.sent.state = "stepping";
-    run.sent.steps_left = 15;
+    run.st.state = "stepping";
+    run.st.steps_left = 15;
     CHECK(detail() == "Waiting for step 70, now at step 64");
 }
 
@@ -158,7 +151,8 @@ TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") 
 }
 
 TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    AttachedRun run("running");
+    AttachedRun run;
+    run.st.state = "running";   // the last state that the script sent
     const caliper_live::Attachment attachment;
     {
         LoadingRun frame(&run, attachment, true, false);
@@ -168,7 +162,7 @@ TEST_CASE("run status: a panel without data waits for no run after the frame say
     CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
     // The browser page reads the same end from the readout of the snapshot.
     const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
-    LoadingRun page(&run, {}, published);
+    LoadingRun page(&run, {}, {}, published);
     CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
     CHECK(LoadingRun::failure().empty());
 }
