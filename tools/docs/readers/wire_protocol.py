@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path
 
 from tools.colors import shared_colors
+from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table, wire_frames
 
 MESSAGES = "sdk/js/protocol/messages.ts"
@@ -34,8 +35,14 @@ def _number(key: str, value: str) -> int | float:
 
 
 def _limits(macros: dict[str, str]) -> Table:
-    rows = [(f"CALIPER_NET_{key}", f"{_number(key, value):,}")
-            for key, value in macros.items()]
+    def display(key, value):
+        # The header expresses frame and metadata sizes as shifts in bytes.
+        shift = re.fullmatch(r"\((\d+u?\s*<<\s*\d+)\)", value)
+        if shift and key.endswith("_BYTES"):
+            return eval_cpp_expr(shift[1])
+        return f"{_number(key, value):,}"
+
+    rows = [(f"CALIPER_NET_{key}", display(key, value)) for key, value in macros.items()]
     if not rows:
         raise ValueError(f"{wire_frames.HEADER}: no matching limits")
     return Table(("Constant", "Value"), rows, [wire_frames.HEADER], code={"Constant"})
@@ -214,6 +221,8 @@ def _metadata(name: str, root: Path) -> Table:
             raise ValueError(f"{MESSAGES}: no fields for {name}")
         return Table(("Key", "Type"), rows, sources, code={"Key"})
 
+    if name == "data-view-components":
+        return _column("Component", _fields(text, "DataView"), sources)
     if name == "scene-parts":
         return _parts(text)
     if name == "part-keys":
@@ -383,11 +392,15 @@ def _table(name: str, root: Path) -> Table:
     if name == "recordings":
         group = _group(_macros(root), "MSG_RECORDINGS", "MSG_TIME_STATE")
         return _column("Message", (key.removeprefix("MSG_") for key in group), source, code=False)
-    if name == "errors":
+    if name == "roles":
+        roles = (json.loads(value) for key, value in _macros(root).items() if key.startswith("ROLE_"))
+        return _column("Role", roles, source)
+    if name == "base-errors" or name == "errors":
         macros = _macros(root)
         names = list(macros)
-        draft = names[names.index("MINOR_3_2"):]
-        return _column("Code", (json.loads(macros[key]) for key in draft if key.startswith("ERR_")), source)
+        split = names.index("MINOR_3_2")
+        group = names[:split] if name == "base-errors" else names[split:]
+        return _column("Code", (json.loads(macros[key]) for key in group if key.startswith("ERR_")), source)
     if name == "timeline-capabilities":
         group = _group(_macros(root), "CAP_TIMELINES", "CAP_RECORDINGS")
         return _column("Capability", map(json.loads, group.values()), source)
@@ -401,6 +414,9 @@ def _table(name: str, root: Path) -> Table:
 
 
 def _limit_group(name: str, macros: dict[str, str]) -> Table:
+    if name == "base-resource-limits":
+        return _limits(_group(macros, "MAX_FRAME_BYTES", "ORDER_WAIT_MS")
+                       | {key: value for key, value in macros.items() if key.startswith("INTERPRET_")})
     if name == "limits":
         return _limits(_group(macros, "PATH_MAX", "MAX_TIMELINES")
                        | _group(macros, "SCENE_DEFAULT_MAX_ITEMS", "SCENE_LIMIT_MAX_EXTENT")

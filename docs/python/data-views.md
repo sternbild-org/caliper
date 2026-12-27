@@ -43,14 +43,17 @@ A `caliper.watch(model, optimizer)` call builds composite views automatically. I
 
 A data view decides which tensor elements travel, while the live view kind decides how the viewer draws them. The idea matches a tensor view in PyTorch or a logical view in a database.
 
+<!-- BEGIN checked wire_protocol data-view-components -->
 | Component | Role |
 |---|---|
-| Source | One named tensor offered by a view, with named dimensions and sizes. |
-| Index | Selection of one integer position (which drops the dimension) or a `[start, stop, step]` range (which keeps it). |
-| Reduction | Device-side `mean`, `sum`, `max`, `min`, or `norm` over one dimension. |
-| Mosaic | Layout of one kept heatmap dimension into a 2-D grid of tiles (`tile`). |
-| Budget | Cap that pools a heatmap (`max_extent`) or stride-samples points (`max_points`) to fit display and wire limits. |
-| Resolved Data View | Full data-view dictionary with every default filled in by the producer. |
+| `source` | Name of one tensor that the view offers, with named dimensions and sizes. |
+| `index` | An integer selects one position and drops the dimension. A range of `[start, stop]` or `[start, stop, step]` keeps it. |
+| `reduce` | Device-side reduction with `mean`, `sum`, `max`, `min`, or `norm` over one dimension. |
+| `tile` | Layout of one retained heatmap dimension as a mosaic of tiles in a 2-D grid. |
+| `budget` | Cap that pools a heatmap (`max_extent`) or stride-samples points (`max_points`) to fit display and wire limits. |
+<!-- END checked wire_protocol data-view-components -->
+
+The resolved data view is the full dictionary that the producer returns after it fills in the defaults.
 
 ## Interactive Slicing and Reduction
 

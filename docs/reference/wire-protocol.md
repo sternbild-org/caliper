@@ -103,11 +103,13 @@ The workspace name excludes the local path because every command client can read
 
 ## Roles and Terms
 
-| Role | What it is | What it does |
+<!-- BEGIN checked wire_protocol roles -->
+| Role | Participant | Function |
 |---|---|---|
-| Producer | The training process, through `caliper.serve()` in Caliper Py | Owns the tensors, computes every data view on its own device, and sends snapshots and series values |
-| Viewer | A Caliper JS element, the Jupyter widget, or the app's `NetSource` | Draws what it receives. It computes nothing |
-| Hub | `caliper serve`, a Caliper CLI subcommand | Accepts producers and viewers, holds several sessions and forwards between them |
+| `viewer` | A Caliper JS element, the Jupyter widget, or the app's `NetSource` | Draws what it receives. It computes nothing |
+| `producer` | The training process, through `caliper.serve()` in Caliper Py | Owns the tensors, computes every data view on its own device, and sends snapshots and series values |
+| `hub` | `caliper serve`, a Caliper CLI subcommand | Accepts producers and viewers, holds several sessions and forwards between them |
+<!-- END checked wire_protocol roles -->
 
 The side that opens a connection is its **client**. The side that accepts it is its **server**. A connection has one of three kinds:
 
@@ -262,6 +264,7 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 
 ## Resource Limits
 
+<!-- BEGIN checked wire_protocol base-resource-limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_MAX_FRAME_BYTES` | 67,108,864 (64 MiB) | The largest frame |
@@ -278,11 +281,11 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_MAX_SUBSCRIPTIONS` | 256 | Subscriptions on a connection |
 | `CALIPER_NET_MAX_STATS` | 64 | Entries of `stats` |
 | `CALIPER_NET_DEFAULT_MAX_EXTENT` | 512 | Default `max_extent` |
-| `CALIPER_NET_LIMIT_MAX_EXTENT` | 4096 | Largest `max_extent` |
+| `CALIPER_NET_LIMIT_MAX_EXTENT` | 4,096 | Largest `max_extent` |
 | `CALIPER_NET_DEFAULT_MAX_POINTS` | 100,000 | Default `max_points` |
 | `CALIPER_NET_LIMIT_MAX_POINTS` | 1,000,000 | Largest `max_points` |
 | `CALIPER_NET_MAX_BINS` | 65,536 | Bins of a histogram |
-| `CALIPER_NET_SERIES_RETAIN_MIN` | 4096 | Series values a producer retains, at least |
+| `CALIPER_NET_SERIES_RETAIN_MIN` | 4,096 | Series values a producer retains, at least |
 | `CALIPER_NET_SERIES_MAX_VALUES` | 262,144 | Values in one SERIES message |
 | `CALIPER_NET_MAX_EVENT_INDICES` | 32,768 | Entries of an event's index list |
 | `CALIPER_NET_DEFAULT_RATE_HZ` | 60 | Default `max_rate` |
@@ -291,13 +294,12 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_HANDSHAKE_TIMEOUT_MS` | 10,000 | Wait for HELLO or WELCOME |
 | `CALIPER_NET_PING_INTERVAL_MS` | 20,000 | Interval between PING messages |
 | `CALIPER_NET_PONG_TIMEOUT_MS` | 20,000 | Wait for the matching PONG |
+| `CALIPER_NET_IDLE_TIMEOUT_MS` | 30,000 | Legacy default for callers |
 | `CALIPER_NET_MAX_PARAMS` | 64 | Parameters of a session (3.1) |
 | `CALIPER_NET_MAX_ACTIONS` | 64 | Actions of a session (3.1) |
 | `CALIPER_NET_MAX_CHOICES` | 64 | Choices of a `choice` parameter (3.1) |
 | `CALIPER_NET_TEXT_MAX` | 1,024 | Bytes of a `help` text, a reply's `message` or `details_error` (3.1) |
 | `CALIPER_NET_PARAM_TEXT_MAX` | 4,096 | UTF-8 bytes of a free-text parameter value under `text_params` |
-| `CALIPER_NET_INTERPRET_MAX_BYTES` | 262,144 | Serialized JSON byte cap for an `interpretation` request or result object |
-| `CALIPER_NET_INTERPRET_STRING_MAX` | 4,096 | UTF-8 bytes of a string inside an `interpretation` payload |
 | `CALIPER_NET_CONTROL_RATE_HZ` | 30 | `set` requests a viewer sends per parameter per second, at most (3.1) |
 | `CALIPER_NET_ACTION_WAIT_MS` | 600,000 | A queued action that has not started by then is answered `timeout` (3.1) |
 | `CALIPER_NET_MAX_ITEM_SPACES` | 16 | Item spaces of a session (3.1) |
@@ -308,6 +310,9 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_REPLY_WAIT_MS` | 60,000 | A hub answers a CONTROL `timeout` when the producer has not answered it by then (3.1) |
 | `CALIPER_NET_RELEASE_GRACE_MS` | 10,000 | Legacy constant. By default, a route holds a pause until resume or route removal. |
 | `CALIPER_NET_ORDER_WAIT_MS` | 2,000 | Legacy constant. Earlier data precedes pause without an elapsed limit. |
+| `CALIPER_NET_INTERPRET_MAX_BYTES` | 262,144 | Serialized JSON byte cap for an `interpretation` request or result object |
+| `CALIPER_NET_INTERPRET_STRING_MAX` | 4,096 | UTF-8 bytes of a string inside an `interpretation` payload |
+<!-- END checked wire_protocol base-resource-limits -->
 
 With the defaults, a heatmap snapshot is at most 1 MiB, an image snapshot is at most 1 MiB, and a 2-D points snapshot with values is at most 1.2 MB.
 
@@ -371,6 +376,7 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 
 ## Error Codes
 
+<!-- BEGIN checked wire_protocol base-errors -->
 | Code | Meaning |
 |---|---|
 | `bad_request` | A field is missing or has the wrong type |
@@ -387,6 +393,7 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 | `bad_value` | A `set` value of the wrong type, a fraction for an `integer`, or a choice that is not listed |
 | `timeout` | A queued action did not start within `CALIPER_NET_ACTION_WAIT_MS` |
 | `action_failed` | The action raised an error, and the message gives its text |
+<!-- END checked wire_protocol base-errors -->
 
 ## Security
 
