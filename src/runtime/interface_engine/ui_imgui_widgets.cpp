@@ -1,7 +1,6 @@
-#include "runtime/ui/control_press.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
-#include "runtime/loading/view_loading.h"
+#include "runtime/interface_engine/ui_imgui_controls.h"
 #include "runtime/scene/label_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -16,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,43 +25,10 @@
 namespace caliper_ui {
 namespace {
 
-// The panel publishes the Lua label and its space-free alias.
-std::string widget_name(const std::string& panel, const std::string& label) {
-    const auto requested = ControlPress::panel_press(panel);
-    if (requested.empty()) return {};
-    const auto name = "ui:" + panel + ":" + label;
-    if (requested == name) return name;
-    auto slug = label.substr(0, label.find("##"));
-    for (auto& ch : slug)
-        if (ch == ' ' || ch == '\t') ch = '_';
-    return "ui:" + panel + ":" + slug;
-}
-
 constexpr int kTableStyleColorCount = 5;
 
 ImU32 look_color(ImU32 v, ImU32 fallback) {
     return v != 0 ? v : fallback;
-}
-
-bool has_custom_accent(ImU32 accent) {
-    return accent != 0 && accent != sternbild::col::bronze;
-}
-
-ImU32 selection_mark(ImU32 accent) {
-    return has_custom_accent(accent) ? accent : sternbild::accent().mark;
-}
-
-std::string truncate_utf8(std::string_view s, std::size_t max_bytes) {
-    if (s.size() <= max_bytes)
-        return std::string(s);
-    std::size_t end = max_bytes;
-    if (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0u) == 0x80u) {
-        while (end > 0 && (static_cast<unsigned char>(s[end - 1]) & 0xC0u) == 0x80u)
-            --end;
-        if (end > 0)
-            --end;
-    }
-    return std::string(s.substr(0, end));
 }
 
 template <class T>
@@ -258,8 +223,7 @@ void ImGuiUiBackend::draw_field_label_column(
             const float ty = origin.y + std::floor((row_h - sz.y) * 0.5f);
             dl->AddText(font, font_size, ImVec2(origin.x, ty), secondary, shown.data(), shown.data() + shown.size());
             if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && !win->SkipItems) {
-                const int region_id = window_region_stack_.empty() ? 0 : window_region_stack_.back();
-                const bool check_vert = (scroll_depth_ == 0 && table_scroll_depth_ == 0);
+                const auto [region_id, check_vert] = text_regions_.window();
                 record_text_item(
                     shown,
                     origin.x,
@@ -304,8 +268,7 @@ void ImGuiUiBackend::draw_field_value_column(
             const float ty = origin.y + std::floor((row_h - sz.y) * 0.5f);
             dl->AddText(font, font_size, ImVec2(tx, ty), text_col, shown.data(), shown.data() + shown.size());
             if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && !win->SkipItems) {
-                const int region_id = window_region_stack_.empty() ? 0 : window_region_stack_.back();
-                const bool check_vert = (scroll_depth_ == 0 && table_scroll_depth_ == 0);
+                const auto [region_id, check_vert] = text_regions_.window();
                 record_text_item(
                     shown,
                     tx,
@@ -516,8 +479,7 @@ bool ImGuiUiBackend::scroll_begin(std::string_view id, float w, float h) {
         ImGuiWindowFlags_NoBackground);
     body_capture.resume();
     flow_stack_.push_back(FlowScope{false, 0});
-    window_region_stack_.push_back(next_region_id_++);
-    ++scroll_depth_;
+    text_regions_.enter_window(true);
     return vis;
 }
 
@@ -526,10 +488,7 @@ void ImGuiUiBackend::scroll_end() {
     finish_open_canvas_for_imgui();
     if (!flow_stack_.empty())
         flow_stack_.pop_back();
-    if (window_region_stack_.size() > 1)
-        window_region_stack_.pop_back();
-    if (scroll_depth_ > 0)
-        --scroll_depth_;
+    text_regions_.leave_window(true);
     body_capture.pause();
     ImGui::EndChild();
     body_capture.resume();
@@ -668,9 +627,7 @@ bool ImGuiUiBackend::area_begin(
 
     panel_min_ = area_min;
     panel_max_ = area_max;
-    window_region_stack_.push_back(next_region_id_++);
-    if (opts.scroll)
-        ++scroll_depth_;
+    text_regions_.enter_window(opts.scroll);
 
     record_rect_item("area", id_label.empty() ? child_id : id_label, area_min, area_max);
     const ImRect clipped = scope.child_window->ClipRect;
@@ -731,10 +688,7 @@ void ImGuiUiBackend::area_end() {
     panel_max_ = scope.saved_panel_max;
     flow_stack_ = std::move(scope.saved_flow_stack);
     manual_same_line_pending_ = scope.saved_manual_same_line_pending;
-    if (window_region_stack_.size() > 1)
-        window_region_stack_.pop_back();
-    if (scope.scroll && scroll_depth_ > 0)
-        --scroll_depth_;
+    text_regions_.leave_window(scope.scroll);
 
     if (scope.parent_window && scope.child_window) {
         const AreaChildEntry entry{scope.child_window, scope.order, scope.seq};
@@ -814,7 +768,7 @@ bool ImGuiUiBackend::begin_table(std::string_view id, int cols, const UiTableOpt
     if (!open) return false;
     table_stack_.push_back(TableScope{pushed_style, opts.booktabs, table_scroll_y, opts.row_height, cols});
     if (table_scroll_y)
-        ++table_scroll_depth_;
+        text_regions_.enter_scroll_table();
     ++open_table_depth_;
     flow_stack_.push_back(FlowScope{false, 0});
     return true;
@@ -975,8 +929,8 @@ void ImGuiUiBackend::end_table() {
             ImGui::PopStyleColor(kTableStyleColorCount);
     }
     if (scope.scroll_y) body_capture.resume();
-    if (scope.scroll_y && table_scroll_depth_ > 0)
-        --table_scroll_depth_;
+    if (scope.scroll_y)
+        text_regions_.leave_scroll_table();
     if (!flow_stack_.empty())
         flow_stack_.pop_back();
     --open_table_depth_;
@@ -987,107 +941,12 @@ std::pair<int, bool> ImGuiUiBackend::tabs(
     const std::vector<std::string>& items,
     std::optional<int> current) {
     before_item();
-    if (items.empty())
-        return {1, false};
-
-    const int n = static_cast<int>(items.size());
     const std::string id_str = id.empty() ? std::string("##tabs") : std::string(id);
-
-    ImGui::PushID(id_str.c_str());
-    const ImGuiID storage_key = ImGui::GetID("##tabs_selected");
-    ImGuiStorage* storage = ImGui::GetStateStorage();
-
-    int active = 1;
-    if (current.has_value()) {
-        active = std::max(1, std::min(n, *current));
-    } else {
-        active = std::max(1, std::min(n, storage->GetInt(storage_key, 1)));
-    }
-
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (!window || window->SkipItems) {
-        ImGui::PopID();
-        return {active, false};
-    }
-
-    ImDrawList* dl = window->DrawList;
-    ImFont* font = look_.ui_font ? look_.ui_font : ImGui::GetFont();
-    const float font_size = look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize();
-    const float tab_h = std::max(ImGui::GetFrameHeight(), font_size + 8.0f);
-    const float pad_x = 12.0f;
-
-    const ImU32 plate = look_color(look_.plate, sternbild::col::plate);
-    const ImU32 plate_hover = look_color(look_.plate_hover, sternbild::col::plate_hover);
-    const ImU32 rule = look_color(look_.rule, sternbild::col::rule);
-    const ImU32 mark = selection_mark(look_.accent);
-    const ImU32 text_col = look_color(look_.text, sternbild::col::parchment);
-    const ImU32 secondary = look_color(look_.secondary, sternbild::col::secondary);
-
     const bool in_row = !flow_stack_.empty() && flow_stack_.back().is_row;
-    const float avail_x = ImGui::GetContentRegionAvail().x;
-    const ImVec2 strip_start = ImFloor(ImGui::GetCursorScreenPos());
-
-    bool changed = false;
-    ImVec2 strip_min = strip_start;
-    ImVec2 strip_max = strip_start;
-
-    ImGui::BeginGroup();
-    for (int i = 0; i < n; ++i) {
-        if (i > 0)
-            ImGui::SameLine(0.0f, 0.0f);
-
-        const char* raw = items[static_cast<std::size_t>(i)].c_str();
-        const char* text_end = ImGui::FindRenderedTextEnd(raw);
-        const ImVec2 text_sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, raw, text_end);
-        const float tab_w = std::ceil(text_sz.x + 2.0f * pad_x);
-
-        ImGui::PushID(i);
-        const ImVec2 p_min = ImFloor(ImGui::GetCursorScreenPos());
-        const bool clicked = ImGui::InvisibleButton("##tab_btn", ImVec2(tab_w, tab_h));
-        const bool hovered = ImGui::IsItemHovered();
-        const ImVec2 p_max(p_min.x + tab_w, p_min.y + tab_h);
-
-        if (i == 0)
-            strip_min = p_min;
-        strip_max = p_max;
-
-        if (clicked && active != i + 1) {
-            active = i + 1;
-            changed = true;
-            if (!current.has_value())
-                storage->SetInt(storage_key, active);
-        }
-
-        const bool is_active = (active == i + 1);
-        if (is_active) {
-            dl->AddRectFilled(p_min, p_max, plate);
-            dl->AddRectFilled(p_min, ImVec2(p_max.x, p_min.y + 2.0f), mark);
-            sternbild::rule_v(dl, p_min.x, p_min.y, p_max.y, rule);
-            sternbild::rule_v(dl, p_max.x - 1.0f, p_min.y, p_max.y, rule);
-        } else {
-            if (hovered)
-                dl->AddRectFilled(p_min, p_max, plate_hover);
-            sternbild::rule_h(dl, p_min.x, p_max.x, p_max.y - 1.0f, rule);
-        }
-
-        const ImU32 ink = is_active ? text_col : (hovered ? text_col : secondary);
-        const ImVec2 text_pos(
-            p_min.x + std::floor((tab_w - text_sz.x) * 0.5f),
-            p_min.y + std::floor((tab_h - text_sz.y) * 0.5f));
-        dl->AddText(font, font_size, text_pos, ink, raw, text_end);
-
-        ImGui::PopID();
-    }
-
-    if (!in_row && avail_x > (strip_max.x - strip_min.x)) {
-        const float full_right = std::floor(strip_min.x + avail_x);
-        sternbild::rule_h(dl, strip_max.x, full_right, strip_max.y - 1.0f, rule);
-    }
-    ImGui::EndGroup();
-
-    record_rect_item("tabs", id_str, strip_min, strip_max);
-    ImGui::PopID();
-    return {active, changed};
+    const auto result = controls::tabs(look_, id_str, items, current, in_row);
+    if (result.bounds)
+        record_rect_item("tabs", id_str, result.bounds->Min, result.bounds->Max);
+    return {result.active, result.changed};
 }
 
 bool ImGuiUiBackend::begin_tab_bar(std::string_view id) {
@@ -1213,8 +1072,7 @@ void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool m
             const ImVec2 rmax = ImGui::GetItemRectMax();
             const ImVec2 cmin = dl->GetClipRectMin();
             const ImVec2 cmax = dl->GetClipRectMax();
-            const int region_id = window_region_stack_.empty() ? 0 : window_region_stack_.back();
-            const bool check_vert = (scroll_depth_ == 0 && table_scroll_depth_ == 0);
+            const auto [region_id, check_vert] = text_regions_.window();
             record_text_item(content, rmin.x, rmin.y, rmax.x, rmax.y, cmin, cmax, region_id, check_vert, false);
         }
     }
@@ -1230,87 +1088,33 @@ void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool m
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
     before_item();
     const std::string label_str(label);
-    const bool clicked = pressed(widget_name(panel_id_, label_str), ImGui::Button(label_str.c_str(), ImVec2(width, height)));
+    const auto result = controls::button(panel_id_, label_str, width, height);
     record_last_item("button", label_str);
-    return clicked;
+    return result;
 }
 
 bool ImGuiUiBackend::small_button(std::string_view label) {
     before_item();
     const std::string label_str(label);
-    const bool clicked = pressed(widget_name(panel_id_, label_str), ImGui::SmallButton(label_str.c_str()));
+    const auto result = controls::small_button(panel_id_, label_str);
     record_last_item("small_button", label_str);
-    return clicked;
+    return result;
 }
 
 std::pair<bool, bool> ImGuiUiBackend::checkbox(std::string_view label, bool value) {
     before_item();
     const std::string label_str(label);
-    bool current = value;
-    const bool changed = ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(),
-                                             [&](auto id) { return ImGui::Checkbox(id, &current); });
+    const auto result = controls::checkbox(panel_id_, label_str, value);
     record_last_item("checkbox", label_str);
-    return {current, changed};
+    return result;
 }
 
 std::pair<bool, bool> ImGuiUiBackend::toggle(std::string_view label, bool value) {
     before_item();
     const std::string label_str(label);
-    const char* raw = label_str.c_str();
-    const char* text_end = ImGui::FindRenderedTextEnd(raw);
-    const bool has_visible_label = (text_end > raw);
-
-    ImFont* font = look_.ui_font ? look_.ui_font : ImGui::GetFont();
-    const float font_size = look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize();
-    const ImGuiStyle& st = ImGui::GetStyle();
-
-    constexpr float kTrackWidth = 34.0f;
-    const float h = ImGui::GetFrameHeight();
-    const ImVec2 label_sz = has_visible_label
-        ? font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, raw, text_end)
-        : ImVec2(0.0f, 0.0f);
-    const float gap = has_visible_label ? st.ItemInnerSpacing.x : 0.0f;
-    const float total_w = kTrackWidth + gap + label_sz.x;
-
-    const ImVec2 pos = ImFloor(ImGui::GetCursorScreenPos());
-    const char* id_cstr = label_str.empty() ? "##toggle" : raw;
-    const bool clicked = pressed(widget_name(panel_id_, label_str), ImGui::InvisibleButton(id_cstr, ImVec2(total_w, h)));
-    const bool hovered = ImGui::IsItemHovered();
-    const bool next = clicked ? !value : value;
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (dl) {
-        const ImU32 plate = look_color(look_.plate, sternbild::col::plate);
-        const ImU32 plate_hover = look_color(look_.plate_hover, sternbild::col::plate_hover);
-        const ImU32 rule = look_color(look_.rule, sternbild::col::rule);
-        const ImU32 parchment = look_color(look_.text, sternbild::col::parchment);
-        const ImU32 ground = look_color(look_.ground, sternbild::col::ground);
-
-        const ImVec2 track_min = pos;
-        const ImVec2 track_max(pos.x + kTrackWidth, pos.y + h);
-        const ImU32 track_fill = next ? selection_mark(look_.accent) : (hovered ? plate_hover : plate);
-        dl->AddRectFilled(track_min, track_max, track_fill);
-        dl->AddRect(track_min, track_max, rule, 0.0f, 1.0f);
-
-        const float inset = std::min(3.0f, std::max(1.0f, std::floor(h * 0.15f)));
-        const float thumb_sz = std::max(4.0f, h - 2.0f * inset);
-        const float thumb_x = next ? (track_max.x - inset - thumb_sz) : (track_min.x + inset);
-        const float thumb_y = track_min.y + inset;
-        const ImU32 thumb_col = next ? ground : parchment;
-        dl->AddRectFilled(
-            ImVec2(thumb_x, thumb_y),
-            ImVec2(thumb_x + thumb_sz, thumb_y + thumb_sz),
-            thumb_col);
-
-        if (has_visible_label) {
-            const float text_x = track_max.x + gap;
-            const float text_y = pos.y + std::floor((h - label_sz.y) * 0.5f);
-            dl->AddText(font, font_size, ImVec2(text_x, text_y), parchment, raw, text_end);
-        }
-    }
-
+    const auto result = controls::toggle(panel_id_, label_str, value, look_);
     record_last_item("toggle", label_str);
-    return {next, clicked};
+    return result;
 }
 
 std::pair<double, bool> ImGuiUiBackend::slider(
@@ -1612,7 +1416,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
         const ImU32 frame_col = ImGui::GetColorU32(
             active ? ImGuiCol_FrameBgActive : hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
         const ImU32 rule_col = look_color(look_.rule, sternbild::col::rule);
-        const ImU32 band = has_custom_accent(look_.accent)
+        const ImU32 band = controls::has_custom_accent(look_.accent)
             ? sternbild::with_alpha(look_.accent, 96) : sternbild::col::selection_surface;
         const ImU32 grab_idle = ImGui::GetColorU32(ImGuiCol_SliderGrab);
         const ImU32 grab_act = ImGui::GetColorU32(ImGuiCol_SliderGrabActive);
@@ -1668,29 +1472,9 @@ std::pair<std::string, bool> ImGuiUiBackend::input_text(
     const UiInputTextOptions& opts) {
     before_item();
     const std::string label_str(label);
-    const std::size_t max_len = std::max<std::size_t>(
-        1,
-        std::min<std::size_t>(opts.max_length, limits::kInputTextBytesMax));
-
-    const std::string initial = truncate_utf8(value, max_len);
-    std::vector<char> buf(max_len + 1, '\0');
-    if (!initial.empty())
-        std::memcpy(buf.data(), initial.data(), initial.size());
-
-    ImGuiInputTextFlags flags = ImGuiInputTextFlags_None;
-    if (opts.enter_only)
-        flags |= ImGuiInputTextFlags_EnterReturnsTrue;
-
-    const bool returned = ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(), [&](auto id) {
-        return ImGui::InputTextWithHint(id, opts.hint.c_str(), buf.data(), buf.size(), flags);
-    });
-    const bool changed = opts.enter_only
-        ? (returned || ImGui::IsItemDeactivatedAfterEdit())
-        : returned;
+    auto result = controls::input_text(panel_id_, label_str, value, opts);
     record_last_item("input_text", label_str);
-
-    const std::string out = truncate_utf8(std::string_view(buf.data()), max_len);
-    return {out, changed};
+    return result;
 }
 
 std::pair<int, bool> ImGuiUiBackend::combo(
@@ -1698,35 +1482,11 @@ std::pair<int, bool> ImGuiUiBackend::combo(
     int current,
     const std::vector<std::string>& items) {
     before_item();
-    if (items.empty())
-        return {1, false};
-
-    const int n = static_cast<int>(items.size());
-    int cur = std::max(1, std::min(n, current));
-    bool changed = false;
     const std::string label_str(label);
-    const char* preview = items[static_cast<std::size_t>(cur - 1)].c_str();
-
-    if (ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(),
-                           [&](auto id) { return ImGui::BeginCombo(id, preview); })) {
-        for (int i = 0; i < n; ++i) {
-            ImGui::PushID(i);
-            const bool selected = (cur == i + 1);
-            if (ImGui::Selectable(items[static_cast<std::size_t>(i)].c_str(), selected)) {
-                if (cur != i + 1) {
-                    cur = i + 1;
-                    changed = true;
-                }
-            }
-            if (selected)
-                ImGui::SetItemDefaultFocus();
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-    }
-
-    record_last_item("combo", label_str);
-    return {cur, changed};
+    const auto result = controls::combo(panel_id_, label_str, current, items);
+    if (!items.empty())
+        record_last_item("combo", label_str);
+    return result;
 }
 
 std::pair<int, bool> ImGuiUiBackend::segmented(
@@ -1734,116 +1494,26 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
     int current,
     const std::vector<std::string>& items) {
     before_item();
-    if (items.empty())
-        return {1, false};
-
-    const int n = static_cast<int>(items.size());
-    int cur = std::max(1, std::min(n, current));
-    bool changed = false;
-
     const std::string label_str(label);
-    const char* raw_label = label_str.c_str();
-    const char* label_end = ImGui::FindRenderedTextEnd(raw_label);
-    const bool has_visible_label = (label_end > raw_label);
-
-    ImFont* font = look_.ui_font ? look_.ui_font : ImGui::GetFont();
-    const float font_size = look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize();
-    const float h = ImGui::GetFrameHeight();
-    constexpr float kPadX = 10.0f;
-
-    const ImU32 mark = selection_mark(look_.accent);
-    const ImU32 ground = look_color(look_.ground, sternbild::col::ground);
-    const ImU32 plate = look_color(look_.plate, sternbild::col::plate);
-    const ImU32 plate_hover = look_color(look_.plate_hover, sternbild::col::plate_hover);
-    const ImU32 rule_faint = look_color(look_.rule_faint, sternbild::col::rule_faint);
-    const ImU32 text_col = look_color(look_.text, sternbild::col::parchment);
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 strip_min = ImFloor(ImGui::GetCursorScreenPos());
-    ImVec2 strip_max = strip_min;
-
-    ImGui::PushID(label_str.empty() ? "##segmented" : raw_label);
-    ImGui::BeginGroup();
-    for (int i = 0; i < n; ++i) {
-        if (i > 0)
-            ImGui::SameLine(0.0f, 0.0f);
-
-        const char* item_raw = items[static_cast<std::size_t>(i)].c_str();
-        const char* item_end = ImGui::FindRenderedTextEnd(item_raw);
-        const ImVec2 text_sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, item_raw, item_end);
-        const float seg_w = std::ceil(text_sz.x + 2.0f * kPadX);
-
-        ImGui::PushID(i);
-        const ImVec2 p_min = ImFloor(ImGui::GetCursorScreenPos());
-        const bool clicked = ImGui::InvisibleButton("##seg_btn", ImVec2(seg_w, h));
-        const bool hovered = ImGui::IsItemHovered();
-        const ImVec2 p_max(p_min.x + seg_w, p_min.y + h);
-
-        if (i == 0)
-            strip_min = p_min;
-        strip_max = p_max;
-
-        if (clicked && cur != i + 1) {
-            cur = i + 1;
-            changed = true;
-        }
-
-        const bool selected = (cur == i + 1);
-        if (dl) {
-            const ImU32 fill = selected ? mark : (hovered ? plate_hover : plate);
-            const ImU32 ink = selected ? ground : text_col;
-            // GetColorU32 applies the alpha of a disabled block, as for each other control.
-            dl->AddRectFilled(p_min, p_max, ImGui::GetColorU32(fill));
-            dl->AddRect(p_min, p_max, ImGui::GetColorU32(rule_faint), 0.0f, 1.0f);
-            const ImVec2 text_pos(
-                p_min.x + std::floor((seg_w - text_sz.x) * 0.5f),
-                p_min.y + std::floor((h - text_sz.y) * 0.5f));
-            dl->AddText(font, font_size, text_pos, ImGui::GetColorU32(ink), item_raw, item_end);
-        }
-
-        ImGui::PopID();
-    }
-
-    if (has_visible_label) {
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::AlignTextToFramePadding();
-        const bool pushed_font = (look_.ui_font != nullptr);
-        if (pushed_font)
-            ImGui::PushFont(look_.ui_font, font_size);
-        ImGui::PushStyleColor(ImGuiCol_Text, text_col);
-        ImGui::TextUnformatted(raw_label, label_end);
-        ImGui::PopStyleColor();
-        if (pushed_font)
-            ImGui::PopFont();
-    }
-    ImGui::EndGroup();
-
-    record_rect_item("segmented", label_str, strip_min, strip_max);
-    ImGui::PopID();
-    return {cur, changed};
+    const auto result = controls::segmented(look_, label_str, items, current);
+    if (result.bounds)
+        record_rect_item("segmented", label_str, result.bounds->Min, result.bounds->Max);
+    return {result.active, result.changed};
 }
 
 bool ImGuiUiBackend::selectable(std::string_view label, bool selected) {
     before_item();
     const std::string label_str(label);
-    const ImGuiSelectableFlags flags =
-        (open_table_depth_ > 0) ? ImGuiSelectableFlags_SpanAllColumns : ImGuiSelectableFlags_None;
-    const bool clicked = ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(),
-                                             [&](auto id) { return ImGui::Selectable(id, selected, flags); });
+    const auto result = controls::selectable(panel_id_, label_str, selected, open_table_depth_ > 0);
     record_last_item("selectable", label_str);
-    return clicked;
+    return result;
 }
 
 void ImGuiUiBackend::progress_bar(float fraction, std::optional<std::string_view> label) {
     before_item();
-    caliper_host::ViewLoading::note_panel_loading_surface();
-    const float clamped = std::isnan(fraction)
-        ? 0.0f
-        : std::max(0.0f, std::min(1.0f, fraction));
-    const std::string label_str = label.has_value() ? std::string(*label) : std::string();
-    const char* overlay = label.has_value() ? label_str.c_str() : nullptr;
     const float width = !field_row_stack_.empty() ? field_row_stack_.back().metrics.control_w : -FLT_MIN;
-    ImGui::ProgressBar(clamped, ImVec2(width, 0.0f), overlay);
+    const std::string label_str = label.has_value() ? std::string(*label) : std::string();
+    controls::progress_bar(fraction, width, label ? label_str.c_str() : nullptr);
     record_last_item("progress_bar", label_str);
 }
 

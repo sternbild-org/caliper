@@ -548,6 +548,17 @@ def cuda_session(root, cuda_device):
 
 
 @pytest.fixture
+def demand(cuda_session):
+    """Starts the demand of a reader that polls only when it gets a command.
+
+    The session has its own `attached` again before cuda_session closes it. The test's monkeypatch ends only after
+    that close, and it would put the method of the closed native client back until Python exits.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        yield lambda: patch.setattr(cuda_session, "attached", lambda: True)
+
+
+@pytest.fixture
 def posix_exe():
     exe = os.environ.get("CALIPER_TEST_LIVE_POSIX_EXE")
     if not exe:
@@ -711,13 +722,13 @@ def _finish(reader, expected):
 
 
 @pytest.mark.gpu
-def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe, monkeypatch):
+def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe, demand):
     import caliper
 
     t = cuda_session
     # The fixture polls only when it gets a command. Demand that does not
     # depend on that timing keeps every publish below.
-    monkeypatch.setattr(t, "attached", lambda: True)
+    demand()
     with cuda_reader(posix_exe, t.session, t.session_file, cuda_device) as reader:
         reader_pid, request = reader
         first = _hold(reader, _publish_points(t, cuda_device, 4, 1))
@@ -894,9 +905,9 @@ def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_
 
 
 @pytest.mark.gpu
-def test_cuda_close_keeps_the_last_frame_for_the_reader(cuda_session, cuda_device, monkeypatch, cpu_reader):
+def test_cuda_close_keeps_the_last_frame_for_the_reader(cuda_session, cuda_device, demand, cpu_reader):
     import caliper
-    monkeypatch.setattr(cuda_session, "attached", lambda: True)
+    demand()
     x = torch.full((4, 4), 3.0, device=cuda_device)
     assert caliper.show(x, name="last", rate=0)
     flush_all()
@@ -923,10 +934,10 @@ def test_cuda_close_keeps_the_last_frame_for_the_reader(cuda_session, cuda_devic
 
 
 @pytest.mark.gpu
-def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device, monkeypatch, cpu_reader):
+def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device, demand, cpu_reader):
     import caliper
     from caliper import _ring
-    monkeypatch.setattr(cuda_session, "attached", lambda: True)
+    demand()
     x = torch.full((4, 4), 5.0, device=cuda_device)
     assert caliper.show(x, name="kept", rate=0)
     flush_all()
@@ -955,11 +966,11 @@ def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device
 
 
 @pytest.mark.gpu
-def test_cuda_reentrant_flush_before_copy(cuda_session, cuda_device, monkeypatch):
+def test_cuda_reentrant_flush_before_copy(cuda_session, cuda_device, demand):
     from torch.utils._python_dispatch import TorchDispatchMode
 
     import caliper
-    monkeypatch.setattr(cuda_session, "attached", lambda: True)
+    demand()
     ring = caliper._session_route.ring
     x = torch.ones((4, 4), device=cuda_device)
 
@@ -988,7 +999,7 @@ def test_cuda_reentrant_flush_before_copy(cuda_session, cuda_device, monkeypatch
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("action", ["replace", "close", "write_error", "record_error", "query_error"])
-def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action, posix_exe):
+def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, demand, action, posix_exe):
     import weakref
 
     import caliper
@@ -1059,7 +1070,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
             assert not live._ext().shm_exists(old_name)
             assert not work.event.query()
         else:
-            monkeypatch.setattr(t, "attached", lambda: True)
+            demand()
             assert caliper.flush(timeout=0) == 1
             assert work.failed and ring.poll() == 1
             assert ring._pick("retire", ring._views["retire"]) != idx
@@ -1103,7 +1114,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("netio", ["0", "1"])
-def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, monkeypatch, netio):
+def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, monkeypatch, demand, netio):
     import caliper
     from caliper import _dataview as dv, _wire as w
     from net_helpers import views_entry
@@ -1163,7 +1174,7 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
     bad_device = torch.device("cuda", foreign) if foreign is not None else torch.device("meta")
     bad = torch.empty(7, device=bad_device)
     assert not caliper.points(x[0], bad, name="guard", dims=("point",), rate=0)
-    monkeypatch.setattr(t, "attached", lambda: True)
+    demand()
     with pytest.raises(ValueError, match="labels on"):
         caliper.points(x[0], bad, name="guard", dims=("point",), rate=0)
     server = caliper.serve(port=0)

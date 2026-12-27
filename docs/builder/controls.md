@@ -4,11 +4,15 @@ A control is a widget in the blueprint that acts on one target. [Blueprint Forma
 
 ## Control Kinds
 
-| Kind | Bind | Options | Value | Stock Piece |
+In a target, `…` stands for a name or an ID. The option `x` holds extensions.
+
+<!-- BEGIN checked schemas stock-controls -->
+| Kind | Targets | Options | Value | Piece |
 |---|---|---|---|---|
-| `slider` | `param:<name>`, `value`, or `state:<id>` of a number or an integer | `min`, `max`, `step`, `log`, `value` | Number | `control_slider@2` |
-| `button` | `action:<name>` or `run:pause` | None | None | `control_button@1` |
-| `transport` | `cursor` | `speed`, `keys` | The cursor | `control_transport@2` |
+| `slider` | `param:…, value, state:…` | `min, max, step, log, value, x` | Number. A state target must have type `integer` or `number`. | `control_slider@2` |
+| `button` | `action:…, run:pause` | `x` | None | `control_button@1` |
+| `transport` | `cursor` | `speed, keys, x` | The cursor | `control_transport@2` |
+<!-- END checked schemas stock-controls -->
 
 A control bound to a state shows the value of the state, thus `state.set` moves it too. Each `[[control]]` table accepts `closable = false` to prevent close commands (`control.not_closable`). When `[instrument]` sets `layout_locked = true`, every control stays non-closable until the layout unlocks (`layout.locked`).
 
@@ -35,6 +39,7 @@ A `transport` control moves the [time cursor](time-cursor.md#transport-control).
 
 Six control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) left the blueprint format, and the parser refuses them with `blueprint.unknown_control_kind`. Their interactive widgets stay available inside `primitive = "ui"` panels ([UI Pieces](../development/piece-interfaces.md#layout-and-widgets)), and formatted values also render in `primitive = "text"` panels ([Bound Text](bound-text.md)).
 
+<!-- by hand: The table recommends UI replacements for retired controls. -->
 | Retired Blueprint Kind | UI Piece Replacement |
 |---|---|
 | `range` | `ui.range(label, lo, hi, min, max, opts?)` |

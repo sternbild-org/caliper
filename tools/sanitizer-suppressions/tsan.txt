@@ -58,6 +58,14 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 # libfsst::buildSymbolTable (libfsst.cpp:64), during the checkpoint at the close of the session.
 # The addresses are 0, 0x10, 0x20 and 0x30 bytes into a page. No warning has a "Location is heap
 # block" line, and no frame is common to both stacks.
+# A later report has the same owner with another top frame: one warning in job 161225852113,
+# caliper_app_live_drop in the stress shard. The receiver thread writes the statistics of a
+# snapshot into a slot buffer (NetSourceImpl::on_snapshot, live_net_source.mm:2252). The previous
+# access is a write of 2 bytes by the main thread in libfsst::SymbolTable::finalize (libfsst.hpp),
+# which libfsst::buildSymbolTable calls (libfsst.cpp:244), during the same checkpoint. The address
+# is the first byte of a page. The warning has no "Location is heap block" line, and no frame is
+# common to both stacks. In job 161225852020 of the same run, the same test passed with
+# AddressSanitizer.
 # The other explanation is a write into a slot buffer that is already released. Two facts are
 # against it, and they support a false report but do not prove it. In job 158933833141, the same
 # test passed at the same commit with AddressSanitizer, which reports a write into released Metal
@@ -69,9 +77,9 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 # functions still fails the job. The entries hide two kinds of real fault. One is a race between
 # one of these two functions and any other code. The other is a wild Caliper read or write into
 # the live rows of a sort. A wild access shows a "Location is heap block" line, which a
-# suppression cannot test. The entry for buildSymbolTable hides the same two kinds of fault for the
-# symbol table: a race between this function and any other code, and a wild Caliper access to a
-# live symbol table.
+# suppression cannot test. The entries for buildSymbolTable and SymbolTable::finalize hide the same
+# two kinds of fault for the symbol table: a race between one of these two functions and any other
+# code, and a wild Caliper access to a live symbol table.
 # TSan accepts no suppression by address. Thus another earlier owner needs its own entry with the
 # same evidence: unrelated stacks, no location line, and new memory that the system mapped.
 # The evidence is for macOS only, and tools/sanitizers/sanitize.sh loads this file only there. The entries
@@ -79,6 +87,7 @@ race:invocation function for block in ImGui_ImplMetal_RenderDrawData*
 race_top:duckdb::TupleDataSortKeyScatter
 race_top:duckdb::SortedRun::Sink
 race_top:libfsst::buildSymbolTable
+race_top:libfsst::SymbolTable::finalize
 
 # errno of an Ended Thread
 #

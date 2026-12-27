@@ -1,6 +1,7 @@
 // Exercise text input in a headless pane. The session and ImGui context
 // belong to the test thread. Each draw must use the current diagnostics.
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/ui/control_press.h"
 

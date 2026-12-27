@@ -52,6 +52,8 @@ Outputs, counters, uniform buffers and piece resources are in host memory that t
 
 The renderer of Caliper App uses the Vulkan backend on Linux. The backend selects the Vulkan device with the same UUID as the CUDA device. It needs Vulkan 1.1 and `VK_EXT_external_memory_host`, and it loads the driver at run time. The process of a script does not load Vulkan.
 
+The process keeps the Vulkan instance until it ends, and each canvas makes its device from this instance. The Vulkan loader unloads a driver with its last instance, and the NVIDIA driver cannot load again without limit. There is one instance for each set of extensions and layers. An instance that does not give the CUDA device ends immediately, and the next canvas asks the loader again. If the loader cannot load a driver library, the error of the renderer contains the report of the loader.
+
 The backend can import registered host pages of CUDA. Vulkan checks the address, size, storage usage and memory type before it imports those pages. The allocation must cover the full buffer, including alignment. A descriptor exposes only the requested range.
 
 The backend also takes a Vulkan buffer of its own device as a native buffer. The caller gives an owner, and the backend keeps it until the last submission that reads the buffer ends. On a device with timeline semaphores, a frame can wait for a value of an external semaphore. The renderer uses both for the tensors of instruments ([Platform and Memory](platform-and-memory.md#linux-vulkan-and-cuda-interoperability)).
@@ -79,13 +81,15 @@ Three verification levels prove exactness against `tests/support/shaders/colorma
 
 The graphics layer keeps core WGSL compute shaders in `src/gpu/shaders/` and translates them at developer time into committed headers under `src/gpu/shaders/generated/`. Normal C++ builds include those headers directly without a Rust toolchain. Piece shaders live in `src/compute/programs/library/pieces/` instead and compile at runtime through the piece pipeline.
 
+<!-- BEGIN checked build shader paths -->
 | Path | Role |
 |---|---|
 | `src/gpu/shaders/common/` | Shared integer-key colormap module (`colormap.wgsl`) |
-| `src/gpu/shaders/compute/` | Compute kernels (`colormap_texture.wgsl`, `fill_texture.wgsl`) |
 | `src/gpu/shaders/tests/` | Test-only shader programs (`colormap_probe.wgsl`) |
+| `src/gpu/shaders/compute/` | Compute kernels (`colormap_texture.wgsl`, `fill_texture.wgsl`) |
 | `src/gpu/shaders/manifest.json` | Ordered program list, source lists, target outputs, `hand_written` overrides, and `fast_math` flags |
 | `src/gpu/shaders/generated/` | Committed WGSL, MSL, SPIR-V, uniform, and program table headers in `caliper_gfx::shaders` |
+<!-- END checked build shader paths -->
 
 `tools/shaders/generate.py` concatenates each program's sources in manifest order and runs the Rust crate `tools/shaders/naga-driver/`. Both `tools/shaders/naga-driver/Cargo.toml` and `src/compute/wgsl/Cargo.toml` pin Naga `=31.0.1` with aligned lockfiles so build-time shaders and runtime programs share one translator. For each program, the script writes `<program>_wgsl.h`, `<program>_msl.h`, and `<program>_spv.h`. Across all programs, it writes `uniforms.h` (with `static_assert` layout checks), `programs.h` (`ProgramId`, `EntryDesc`, `BindingDesc`), per-backend tables (`programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`), and `programs.json`.
 
@@ -168,8 +172,9 @@ Scene and view tests run across `caliper_scene_tests`, `caliper_live_camera_test
 - **`easing@1`** (`lib/easing/1.wgsl`): Provides `easing::smooth` and `easing::out_cubic` for stateful draw-buffer transitions.
 - **`pick@1`** (`lib/pick/1.wgsl`): Provides `pick::id`, `pick::selection_count`, `pick::selected`, and `pick::selected_index` over `caliper_selection`.
 
-The library in `src/compute/programs/library/pieces/` has 27 pieces. The table lists 15 of them.
+Each piece below has a `draw` section in its manifest under `src/compute/programs/library/pieces/`.
 
+<!-- BEGIN checked schemas draw-passes -->
 | Piece | Derive Passes | Draw Passes | Camera Mode | Primary Purpose |
 |---|---:|---:|---|---|
 | `arrows@1` | 3 | 2 | `orbit` | Shafts and flat heads from origins and vectors, split across opaque and translucent depth passes |
@@ -179,6 +184,7 @@ The library in `src/compute/programs/library/pieces/` has 27 pieces. The table l
 | `frustum@1` | 1 | 1 | `orbit` | Pinhole camera frustum edges and image-plane outline |
 | `heat_grid@1` | 1 | 1 | `pan_zoom` | Blue-neutral-red 2-D grid of layer-by-token recovery values with cell picks |
 | `image@1` | 2 | 1 | `orbit` | Bilinearly sampled color or gray image quad with opacity control |
+| `image_grid@1` | 2 | 1 | `pan_zoom` | Pages of 2-D images with optional error filters, predicted labels and tile picks |
 | `lines@1` | 6 | 2 | `orbit` | Pixel-width segments, strips, or index-pair edges across opaque and translucent passes |
 | `logit_bars@1` | 1 | 1 | `pan_zoom` | Ten token output probability bars over baseline ghost bars with centered token labels |
 | `mesh@1` | 4 | 5 | `orbit` | Headlight-lit triangle meshes with vertex colors, colormaps, or bilinear textures |
@@ -187,6 +193,7 @@ The library in `src/compute/programs/library/pieces/` has 27 pieces. The table l
 | `segmentation@1` | 3 | 1 | `orbit` | Nearest-sampled class-ID mask colored through the scene class table |
 | `surface@1` | 1 | 4 | `orbit` | Lit height field over a grid with auto-fit data box and NaN hole removal |
 | `token_strip@1` | 3 | 1 | `pan_zoom` | Eight rows of 25 activation-colored token cells across two pages with row picks |
+<!-- END checked schemas draw-passes -->
 
 ### Interpretability Pieces
 

@@ -74,13 +74,14 @@ caliper dev my_viewer/build/instruments
 
 The documentation organizes guides by role: language SDKs, worked examples, custom instruments, visual builder tools, agent interfaces, reference manuals, and contributor internals. Start with [First Look](first-look.md) to play a recorded MNIST epoch in a browser. Read [Architecture](architecture.md) for layer boundaries and the frame loop. Choose Python or C++ to publish tensors. Use the JavaScript guide to display streams and replays. Then use the instrument, builder, agent, reference, and development sections to extend Caliper or contribute code.
 
+<!-- BEGIN checked navigation documentation-map -->
 | Section | Focus |
 |---|---|
 | [First Look](first-look.md) | Interactive WebGPU replay of the first MNIST training epoch |
 | [Architecture](architecture.md) | Layer boundaries, Instrument ABI, frame loop, and Caliper C++ view part |
 | [Caliper Py](../python/index.md) | Python view calls, live sessions, run control, interpretability, and notebooks |
-| [Caliper C++](../cpp/index.md) | C++17 streaming, model watch hooks, embedded views, and C API |
 | [Caliper JS](../web/index.md) | Browser elements, static replays, `caliper serve` hubs, and WebGPU renderers |
+| [Caliper C++](../cpp/index.md) | C++17 streaming, model watch hooks, embedded views, and C API |
 | [Examples](../examples/index.md) | End-to-end workflows for MNIST, Stable Diffusion, and interpretability demos |
 | [Instruments](../instruments/index.md) | C++ instrument lifecycle, manifests, host services, rendering, and trust model |
 | [Builder](../builder/index.md) | Visual workspace, blueprint pane, time cursor, and saved instruments |
@@ -88,3 +89,4 @@ The documentation organizes guides by role: language SDKs, worked examples, cust
 | [Reference](../reference/index.md) | CLI commands, wire protocols, environment variables, piece format, and limits |
 | [Development](../development/index.md) | Source builds, CMake presets, sanitizers, CI workflows, and module map |
 | [Roadmap](../roadmap/plan.md) | Product direction, the user walk, and the plan of the current trajectory |
+<!-- END checked navigation documentation-map -->

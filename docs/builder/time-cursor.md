@@ -38,11 +38,31 @@ Thus arrivals between frames remain available within the history limits.
 
 While the script calls `caliper.step()` in Caliper Py, a live source updates only on the pass steps of the shared cadence, a few times a second on a fast run. The gaps between kept steps are thus as wide as the steps between two passes. A watched series still delivers every value. See [Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence).
 
-| Rule | Value |
+<!-- BEGIN generated schemas history -->
+| Limit | Value |
 |---|---|
-| Depth | `history` is from 0 to 65,536 steps. A source whose root is a live tensor and that has no `from` keeps 64 steps by default. Other sources keep none by default. |
-| Budget | All retained runs share 2 percent of physical RAM with a 768 MiB floor (`CALIPER_HISTORY_BUDGET` overrides it). Published resource versions use at most 512 MiB of that budget with at most 128 resources per run. Sources share at least the other 256 MiB, and one source keeps at most 128 MiB. [Resources and Step History](../agents/pieces.md#resources-and-step-history) gives resource limits. |
-| Reset | A managed run has separate history. A new blueprint or changed chain reads retained live snapshots to fill its source history. |
+| Source history | 0 to 65,536 steps |
+| Default live depth | 64 steps |
+| All runs | 2 percent of physical RAM, at least 768 MiB |
+| Budget override | CALIPER_HISTORY_BUDGET |
+| One source | 128 MiB |
+| All published resources | 512 MiB |
+| Programs per blueprint | 16 |
+| Resources per program | 8 |
+| Resources per run | 128 |
+| One buffer version | 128 MiB |
+| One texture version | 256 MiB |
+<!-- END generated schemas history -->
+
+The default live depth applies to a live tensor source without `from` that uses the standard history path.
+An on-demand evaluation or a source that starts with a script operator has no history by default.
+A chain with a `window` reads kept steps and keeps none of its own.
+Other sources have no default history.
+
+At the minimum total budget, the resource limit leaves at least 256 MiB for sources.
+See [Resources and Step History](../agents/pieces.md#resources-and-step-history) for the rules for published versions.
+Each managed run has separate history.
+A new blueprint or changed chain reads retained live snapshots to fill its source history.
 
 When a finished demo instrument reopens, Caliper restores its run history and published resources.
 Inactive instrument rings share the same source budget. When the data exceeds it, these rings leave before an inactive run does, the oldest rings first.
@@ -76,25 +96,45 @@ An unstamped series has no recorded steps. Caliper keeps its newest value at the
 
 The step `window` stacks the kept steps of another source. It is the first step of a source and reads the kept steps of the source that `from` names. That source must keep all of its steps, or the validator gives `blueprint.no_history`.
 
-| Key | Type | Meaning |
-|---|---|---|
-| `start`, `stop` | Integer step numbers or references | The first and the last step, both included |
-| `steps` | Integer from 1 to 65,536, or a reference | The last N kept steps up to the cursor |
+<!-- BEGIN checked schemas fields transform_window -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `op` | `window` | Yes | Set this key to `window`. |
+| `start` | `Integer (-9,007,199,254,740,991 to 9,007,199,254,740,991) or reference` | No | The first step to include. |
+| `stop` | `Integer (-9,007,199,254,740,991 to 9,007,199,254,740,991) or reference` | No | The last step to include. |
+| `steps` | `Integer (1 to 65,536) or reference` | No | The last N kept steps up to the cursor |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields transform_window -->
 
-`steps` excludes `start` and `stop`, and a window with both is `blueprint.bad_transform`. Without a key, the window holds every kept step. A window never holds a step after the cursor. While the cursor follows the run, a window ends at the newest step that its source shows. Before the source has its first data, the window waits with it. A window over a tensor source gives a tensor with shape (W, ...) in step order. A window binds as the columns `step` and `value`, such as `x = "loss_window.step"`.
+`steps` excludes `start` and `stop`, and a window with both is `blueprint.bad_transform`. When `start`, `stop` and `steps` are absent, the window holds every kept step. A window never holds a step after the cursor. While the cursor follows the run, a window ends at the newest step that its source shows. Before the source has its first data, the window waits with it. A window over a tensor source gives a tensor with shape (W, ...) in step order. A window binds as the columns `step` and `value`, such as `x = "loss_window.step"`.
 
 ## Cursor
 
 The cursor is the built-in state `cursor`. A reference reads its fields. Only the transport, the cursor commands and new steps change them.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `step` | Integer | The step that the panels show |
-| `first` | Integer | The first step that the cursor can hold |
-| `latest` | Integer | The newest step that the app received |
-| `live` | Boolean | Whether the cursor follows the newest step |
-| `playing` | Boolean | Whether the cursor moves toward the newest step |
-| `speed` | Number | The steps for each second of play, from 0.1 to 1,000 |
+The command schema `cursor_state` defines the response fields.
+
+<!-- BEGIN generated schemas cursor -->
+| Field | Type | Required | Command Description |
+|---|---|---|---|
+| `step` | `integer` | Yes | The step that the panels show. |
+| `first` | `integer` | Yes | The first step that a source keeps. |
+| `latest` | `integer` | Yes | The newest step that a source keeps. |
+| `live` | `boolean` | Yes | Whether the cursor follows the newest step. |
+| `playing` | `boolean` | Yes | Whether the cursor plays forward. |
+| `speed` | `number` | Yes | The play speed in steps per second. |
+<!-- END generated schemas cursor -->
+
+The app uses the first step the cursor can show. A source can keep an earlier step outside this range.
+The command description of `latest` refers to a kept step. The two descriptions differ when the app receives a step that no source keeps.
+
+<!-- by hand: The command schema describes source history. The app uses the first usable step and the latest received step. -->
+| Field | Meaning in the App |
+|---|---|
+| `first` | The first step that the cursor can hold |
+| `latest` | The newest step that the app received |
+
+The command `cursor.set` accepts a speed from 0.1 to 1,000 steps per second.
 
 The cursor starts live, and it moves to each new step. During playback it moves through the available range. When windows show different instruments, the play starts at the earliest step that one of them shows. An instrument whose steps start later shows its first one until the play comes to it. It becomes live at the newest step. A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
 
@@ -114,7 +154,8 @@ The transport in Caliper App sends `cursor.set` and `cursor.step` to the session
 
 The browser session shows the same cursor as Caliper App. The session applies cursor commands from both windows in queue order. A viewer link keeps a private cursor and sends its step with `page.snapshot`. That request does not move the session cursor.
 
-| Panel | At the cursor |
+<!-- by hand: No declaration gives the display behavior of each panel at the cursor. -->
+| Panel | At the Cursor |
 |---|---|
 | `series` | The points up to the cursor, and a vertical line at the cursor when it is not live |
 | `heatmap`, `image`, `histogram`, `points`, `table` | The value of each source at the cursor |
