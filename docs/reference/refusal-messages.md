@@ -4,6 +4,20 @@ Before Caliper App loads any instrument code, it runs a pure **negotiation** che
 
 The checks run in this fixed order: **Instrument ABI epoch → minimum host version → UI-stack hash → libtorch version → required services → data schema**. See [Compatibility and Epochs](../development/compatibility-and-epochs.md). The first check that fails wins, and Caliper App shows only one message. These strings are contractual, and the loader and the landing screen reuse them verbatim.
 
+## Registered Codes
+
+A refusal code identifies a problem. The [Refusal Codes](refusal-codes.md) registry gives a summary for each code. The message templates in the next sections use braces for values that Caliper supplies at run time.
+
+For example, the missing service message can start with a code and end with a service ID. In a blueprint diagnostic, `{code}` identifies the error and `{message}` gives the details.
+
+<!-- BEGIN generated refusals app.launch_refused app.instrument_process_service blueprint.unknown_source -->
+| Code | Registry Summary |
+|---|---|
+| `app.launch_refused` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
+| `app.instrument_process_service` | The library requires a service that the instrument process cannot supply. |
+| `blueprint.unknown_source` | A derived source, panel, entity, or control names a source ID absent from the blueprint. |
+<!-- END generated refusals app.launch_refused app.instrument_process_service blueprint.unknown_source -->
+
 ## Negotiation Refusals
 
 <!-- by hand: No declaration pairs each negotiation check with its message template and placeholders. -->
