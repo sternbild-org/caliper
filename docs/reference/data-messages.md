@@ -101,6 +101,6 @@ Coordinates in `detail` are source indices, computed from the [payload axes](dat
 | Series | `step`: the absolute index. `value`, optional | `steps`: a `[start, stop]` range of absolute indices |
 | Histogram | `bin`: the bin index. `lo`, `hi`: the value range of the bin. `count`, optional | `range`: a `[lo, hi]` value range |
 
-A `select` whose `detail` is `{}` clears the selection. A viewer sends at most 30 hover events per second per view, and it drops a hover and does not queue it. The producer keeps at most 256 unread events per connection and drops the oldest.
+A `select` whose `detail` is `{}` clears the selection. A viewer sends at most 30 hover events per second per view, and it drops a hover and does not queue it. The producer keeps at most 256 unread events per open connection. When a connection closes, its unread events move into one shared queue of 256 events. A full queue drops its oldest event by arrival order.
 
 In 3.1, the `detail` of a `select` also carries `space` and `items` when the viewer selects on an axis with an item space. [Selection Flow](linked-selection-messages.md#selection-flow) describes them.

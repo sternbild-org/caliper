@@ -10,6 +10,9 @@
 
 namespace caliper_ui {
 
+inline constexpr float kPi = 3.14159265358979323846f;
+inline constexpr float kHalfPi = kPi / 2.0f;
+
 namespace vector_limits {
 
 inline constexpr std::size_t kVectorBatchTrianglesMax = 16384;

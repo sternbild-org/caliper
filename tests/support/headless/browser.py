@@ -21,13 +21,14 @@ import contextlib
 import functools
 import http.server
 import os
-import sys
 import tempfile
 import threading
 from pathlib import Path
 from typing import Iterator
 
 from playwright.sync_api import Browser, Page, Playwright, sync_playwright
+
+from ..support_platform import canvas_needs_vulkan
 
 # Flag sets measured with Playwright's chrome-headless-shell on macOS (arm64).
 # `--use-angle=metal` alone selects the Metal adapter; `--enable-unsafe-webgpu`
@@ -39,8 +40,7 @@ MODES: dict[str, tuple[str, ...]] = {
     "swiftshader": (
         "--enable-unsafe-webgpu",
         "--use-angle=swiftshader",
-        # On Linux the headless shell needs Vulkan to present the WebGPU canvas.
-        "--enable-features=Vulkan,WebGPU" if sys.platform == "linux" else "--use-webgpu-adapter=swiftshader",
+        "--enable-features=Vulkan,WebGPU" if canvas_needs_vulkan else "--use-webgpu-adapter=swiftshader",
     ),
     "canvas2d": (),
 }
