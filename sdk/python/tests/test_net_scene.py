@@ -639,7 +639,7 @@ def test_warns_once_without_a_network_route(monkeypatch):
             return True
 
     monkeypatch.setenv("CALIPER_SESSION", "0")
-    monkeypatch.setattr(_scene, "_warned", False)
+    monkeypatch.setattr(_scene._scene_routes, "_warned", False)
     route = caliper._attach_transport(Fake())
     try:
         with warnings.catch_warnings(record=True) as rec:
