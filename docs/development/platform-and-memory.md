@@ -2,6 +2,14 @@
 
 Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and on NVIDIA Vulkan for Windows and Linux. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
 
+## Telemetry Interfaces
+
+A platform provider selects the sensors that it can read. The descriptions in `src/core/platform/system_feed.h` give each shared channel its identifier, name and unit. The provider registers the channels in the [feed store](../instruments/services/caliper-feed-v1.md) before it starts its sampler.
+
+The mouse recorder associates GLFW callbacks with ImGui events by event ID. It records when ImGui consumes an event and when the camera first changes. The platform adapter supplies the clock and any native event data.
+
+The renderer uses `FrameStatistics` for frame intervals, update counts and GPU times. The frame thread owns the counters. A completion handler keeps a reference to the GPU samples until the work ends. A reset starts a new measurement window and keeps the totals for the run.
+
 ## Metal Unified Memory
 
 Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap or blit pass. The adapter gives the CPU an address only for CPU-visible storage.
