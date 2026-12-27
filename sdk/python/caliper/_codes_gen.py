@@ -508,6 +508,7 @@ CODES: dict[str, str] = {
     "tensor.shape": "tensor.shape",
     "tensor.size": "tensor.size",
     "tensor.too_large": "tensor.too_large",
+    "thread.not_owner": "thread.not_owner",
     "transform.axis_out_of_range": "transform.axis_out_of_range",
     "transform.bad_record": "transform.bad_record",
     "transform.bad_value": "transform.bad_value",
@@ -572,6 +573,7 @@ PREFIX_SESSION = "session."
 PREFIX_SOURCE = "source."
 PREFIX_STATE = "state."
 PREFIX_TENSOR = "tensor."
+PREFIX_THREAD = "thread."
 PREFIX_TRANSFORM = "transform."
 
 ACP_AGENT_EXITED = "acp.agent_exited"
@@ -1079,6 +1081,7 @@ TENSOR_RANK = "tensor.rank"
 TENSOR_SHAPE = "tensor.shape"
 TENSOR_SIZE = "tensor.size"
 TENSOR_TOO_LARGE = "tensor.too_large"
+THREAD_NOT_OWNER = "thread.not_owner"
 TRANSFORM_AXIS_OUT_OF_RANGE = "transform.axis_out_of_range"
 TRANSFORM_BAD_RECORD = "transform.bad_record"
 TRANSFORM_BAD_VALUE = "transform.bad_value"

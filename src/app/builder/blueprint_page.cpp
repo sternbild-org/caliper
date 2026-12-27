@@ -11,6 +11,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/panel_renderer.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/blueprint_page_layout.h"
@@ -1523,7 +1524,8 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
 }
 
 BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape,
-                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture) {
+                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture,
+                                          bool chromeless) {
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
@@ -1538,7 +1540,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
-    r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
+    if (!chromeless) r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
@@ -2009,7 +2011,9 @@ std::string BlueprintPage::open_title(AppSession&) { return {}; }
 bool BlueprintPage::has_unsaved_blueprint(AppSession&) { return false; }
 bool BlueprintPage::importing() const { return false; }
 void BlueprintPage::enter(AppSession&) {}
-BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
+BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*, bool) {
+    return {};
+}
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 bool BlueprintPage::draws_panels() const { return false; }

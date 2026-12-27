@@ -171,8 +171,10 @@ public:
     // One frame of the page, inside an ImGui frame the caller opened.
     // `escape`: Escape was pressed and nothing else of the app takes it.
     // ImGui can close a popup before draw(), so include the previous frame's state.
+    // A chromeless shot gives the instrument the full canvas, including the space of an open Jobs tray.
     Result draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape = false,
-                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr);
+                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr,
+                bool chromeless = false);
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);

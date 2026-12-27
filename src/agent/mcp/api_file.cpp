@@ -127,11 +127,15 @@ ApiFileRead read_api_file(const std::string& path) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         std::string text, why;
         std::error_code ec;
-        if (!std::filesystem::exists(path, ec)) {
+        // An error here means that the path cannot be read, not that it has no file.
+        if (!std::filesystem::exists(path, ec) && !ec) {
             out.error = {caliper_codes::kMcpNoApiFile,
-                         std::string(caliper_names::kProductHttpApiTitle) +
-                             " is not running: there is no API file. Start the app with --api, or pass "
-                             "--api-file with the file it writes.",
+                         "No file exists at the path of the API file, " + path + ". " +
+                             std::string(caliper_names::kProductHttpApiTitle) +
+                             " does not run, or it runs and could not write the file. If it does not run, start the app "
+                             "with --api. If it runs, make the app-data folder writable or select another folder with " +
+                             caliper_env::kDataDir + ", then start the app again. The program that reads the file needs the same " +
+                             caliper_env::kDataDir + ".",
                          path};
             return out;
         }

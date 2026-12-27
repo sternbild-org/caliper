@@ -92,6 +92,10 @@ caliper --url - < "$LINK_FILE"
 caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
 
+While Caliper App waits for the server, the current page stays open and accepts input. The Event Log shows `Attaching to <link>` without the query string. Click **Cancel** in place of **Attach** or **Attach link** to keep the previous attachment. If the connection fails, the Event Log gives the reason.
+
+A server can answer before it has a session for the link. Caliper App then opens the live page, which shows the reason, for example `the server holds no live session yet`. The session attaches when it starts. If a C++ instrument is open when the server answers, the instrument stays on the screen. Click **Home** and then **Live Page** to see the session.
+
 The file of `CALIPER_RUN_LINK_FILE` is such a file. To type the link at a prompt instead, see [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment).
 
 Both programs also take the link as an argument, `--url <link>`. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
@@ -215,19 +219,23 @@ Linked selections need no extra flag because selecting does not mutate training 
 
 ### Resource Limits
 
+<!-- BEGIN checked registry budgets hub_*_budget hub_series_retained_ring hub_ended_* wire_max_subscriptions wire_max_item_spaces hub_max_* -->
 | Limit | Value | Beyond Limit |
 |---|---|---|
-| Viewer connections | 256 | `ERROR limit`, close code 4005 |
-| Live producer sessions | 64 | `ERROR limit`, close code 4005 |
-| Total TCP connections | 512 | Immediate close |
-| Subscriptions per viewer or script | 256 | `VIEW_REPLY limit` |
-| Ended sessions | 32 (24 hours each) | Oldest evicted |
-| Idle data views per session | 64 | Least recently used evicted |
-| Retained series values per view | 1,048,576 | Oldest values dropped |
-| Total retained hub memory | 2 percent of physical RAM, 1 GiB floor (`CALIPER_HUB_RETAINED_BYTES`) | Eviction order above |
-| Item spaces kept per session | 16 | Extra spaces dropped |
-| Waiting controls per viewer / session | 64 / 1,024 | `CONTROL_REPLY limit` |
-| Send queue per connection | 0.5 percent of physical RAM, 160 MiB floor (`CALIPER_HUB_QUEUE_BYTES`) | Backpressure on data and state, close code 1008 on request floods |
+| Memory budget for retained snapshots, series, scenes, and resources in the hub. | 2 percent of physical RAM, floor 1 GiB (CALIPER_HUB_RETAINED_BYTES) | The hub uses the eviction order above. |
+| Outbound send queue byte budget for one peer connection on the hub. | 0.5 percent of physical RAM, floor 160 MiB (CALIPER_HUB_QUEUE_BYTES) | Backpressure on data and state, close code 1008 on request floods |
+| Per-series circular history target inside the hub before retained memory eviction. | 1048576 | The hub drops the oldest values in each view. |
+| Retention period in milliseconds for an ended session inside the hub. | 86400000 | The hub removes the session after 24 hours. |
+| Maximum concurrent view subscriptions allowed on one wire connection. | 256 | The viewer or script receives `VIEW_REPLY limit`. |
+| Maximum linked-selection item spaces declared by one session. | 16 | The hub drops extra spaces. |
+| Maximum concurrent viewer WebSocket connections served by one hub. | 256 | `ERROR limit`, close code 4005 |
+| Maximum concurrent live producer sessions accepted by one hub. | 64 | `ERROR limit`, close code 4005 |
+| Maximum ended sessions kept for inspection in one hub. | 32 | The hub evicts the oldest session. |
+| Maximum unwatched data-view channels retained per session in the hub. | 64 | The hub evicts the least recently used data view. |
+| Maximum total TCP sockets accepted by one hub, with plain HTTP doors counted. | 512 | Immediate close |
+| Maximum in-flight CONTROL requests that one viewer connection may hold in the hub. | 64 | `CONTROL_REPLY limit` |
+| Maximum routed control requests tracked concurrently per session in the hub. | 1024 | `CONTROL_REPLY limit` |
+<!-- END checked registry budgets hub_*_budget hub_series_retained_ring hub_ended_* wire_max_subscriptions wire_max_item_spaces hub_max_* -->
 
 Slow viewers do not disconnect with close code 1008 when producer data or state exceeds socket throughput. Snapshots, scene batches, resources, controls, selections, view lists, program states, and session lists coalesce or wait until the socket drains. Series subscriptions advance from retained rings. When a producer send queue fills, the hub returns a limit error to the viewer instead of a producer disconnect. Close code 1008 applies only when a peer floods inbound requests or pings and does not read replies.
 
@@ -244,6 +252,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | `caliper-viewer` exits with status 2 | Connection or session attach failed | Verify URL, token, and `&session=` value |
 | The run controls are disabled | The link gives the right to watch | Attach from **Sessions**, or use the link in the [stream file](#rights-of-a-link) or in the hub file |
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
-| `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |
+| `caliper.connect()` finds no file at the path of the hub file | No hub runs, or the hub runs and could not write the file | Start `caliper serve`, or pass the address with the token from your `--token-file` ([`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve)) |
+| `caliper.connect()` needs the native sender `caliper._netio` | The native sender is not built | Build it ([Setup and Build](../development/setup-and-build.md)) |
 
 Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the control token of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.

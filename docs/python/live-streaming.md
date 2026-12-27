@@ -78,6 +78,8 @@ When no slot is available, the producer drops the new snapshot and increments a 
 
 For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately. The ring checks pending writes in order and stops at the first unfinished write. It can publish the last successful snapshot before that write. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
 
+The publisher releases its temporary reference to each ring after the poll. Thus an idle publisher cannot keep a server alive after its route closes.
+
 Caliper never blocks on the viewer's GPU reads. The duration of a viewer slot claim depends on the view kind, as [Platform and Memory](../development/platform-and-memory.md#slot-claims) records.
 
 ## Sampling and Speed
@@ -111,14 +113,16 @@ Caliper App or Caliper Viewer is the primary local mode. Because the viewer runs
 
 Local shared-memory sessions operate on macOS with Metal on Apple silicon. On Linux, Caliper Py can produce a local session, and a CUDA device that reports both pageable-memory attributes writes its slots without a host copy. On Linux, Caliper App attaches to local sessions with Vulkan and CUDA, while Linux has no standalone `caliper-viewer` executable. Windows has no shared-memory path.
 
+<!-- BEGIN generated registry limits live_shm_slots py_default_rate_hz -->
 | Limit | Value |
 |---|---|
-| Platform | macOS with Metal on Apple silicon. Linux for local sessions in Caliper Py without Vulkan or CUDA. Linux with Vulkan and CUDA for attach in Caliper App (no standalone `caliper-viewer`) |
-| Viewers per Local Session | 1 |
-| Slots per View | 3, or 1 for a series |
-| Default Rate Limit | 60 Hz |
-| Verified Torch Version | 2.15.0 |
-| Throughput Kept | 98.3 to 99.5 % in own window, 98.1 to 99.4 % in attach mode |
+| Number of snapshot ring slots per non-series view in shared memory. | 3 |
+| Default snapshot publication rate in hertz for Caliper Py views and scenes. | 60.0 |
+<!-- END generated registry limits live_shm_slots py_default_rate_hz -->
+
+A series uses one slot. On Linux, Caliper Py can start a local session without Vulkan or CUDA.
+
+Throughput stays at 98.3 to 99.5 percent in a separate window and 98.1 to 99.4 percent in attach mode.
 
 The throughput numbers compare 60 Hz live streaming against a commit-matched control on one machine ([Platform and Memory](../development/platform-and-memory.md#live-streaming)).
 

@@ -8,7 +8,6 @@
 #include "support/builder/format_checks.h"
 #include <filesystem>
 #include <fstream>
-#include <ostream>
 #include <string>
 
 #include <core/blueprint/patch.h>
