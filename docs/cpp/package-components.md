@@ -46,14 +46,15 @@ The C interface (`caliper/embed.h`, `caliper/live.h`, and `caliper/live_views.h`
 
 ## Target Comparison
 
-Caliper provides four C and C++ targets for different roles:
+Caliper provides four C and C++ targets for different roles. Include each header from `caliper/`, as in `<caliper/abi.h>`.
 
+<!-- by hand: The install() rules in cmake/CaliperPackage.cmake and cmake/CaliperEmbed.cmake associate targets with headers. -->
 | Component | CMake Target | Public Headers | Primary Role |
 |---|---|---|---|
-| Caliper C++ sending | `Caliper::Caliper` | `<caliper/caliper.hpp>`, `<caliper/torch.hpp>` | Headless view export, scenes, run control, and model watch |
-| Caliper C++ views (C++17) | `Caliper::Embed` | `<caliper/embed.hpp>` and C view headers | In-process native window and offscreen views in C++17 |
-| Caliper C++ view part (C ABI) | `caliper::embed` | `<caliper/embed.h>`, `<caliper/live.h>`, `<caliper/live_views.h>` | Stable C interface for C, C++, Swift, Rust, and other FFI hosts |
-| Caliper SDK | `caliper::sdk` | `<caliper/abi.h>` and service headers | Library instruments loaded inside Caliper App |
+| Caliper C++ sending | `Caliper::Caliper` | `caliper.hpp, torch.hpp` | Headless view export, scenes, run control, and model watch |
+| Caliper C++ views (C++17) | `Caliper::Embed` | `embed.hpp` | Native window and offscreen views in C++17 through the C view headers |
+| Caliper C++ view part (C ABI) | `caliper::embed` | `embed.h, live.h, live_views.h` | Stable C interface for C, C++, Swift, Rust, and other FFI hosts |
+| Caliper SDK | `caliper::sdk` | `abi.h, arrow_c.h, tensor.h` | Library instruments in Caliper App also use the headers in `caliper/services/`. |
 
 Use `Caliper::Caliper`, `Caliper::Embed`, or `caliper::embed` when you build an external program that sends or displays live data. Use [Caliper SDK](../instruments/sdk-package.md) (`caliper-sdk`) when you build a loadable instrument plugin for Caliper App.
 

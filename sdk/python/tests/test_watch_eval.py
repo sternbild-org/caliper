@@ -603,6 +603,8 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
             assert w.CAP_INTERPRETATION in v.welcome.capabilities
             thread.start()
             await v.state(lambda m: m.run["state"] == "running")
+            # The run is running from the checkpoint before its first update. A pause there holds step 0.
+            await until(progress, lambda: train_steps >= 1)
 
             # Pause training and confirm step stops advancing.
             pause_reply = await v.control("pause")
@@ -1020,6 +1022,8 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
             assert w.CAP_INTERPRETATION in v.welcome.capabilities
             thread.start()
             await v.state(lambda m: m.run["state"] == "running")
+            # The run is running from the checkpoint before its first update. A pause there holds step 0.
+            await until(progress, lambda: train_steps >= 1)
 
             pause_reply = await v.control("pause")
             assert pause_reply.status == "ok"

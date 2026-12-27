@@ -163,6 +163,25 @@ std::optional<std::string> Session::Impl::started_library(const CommandInvocatio
     return h ? h->started_library(str_arg(inv.args, "id")) : std::nullopt;
 }
 
+// Whether the browser page of the person asks for the run of the open demo that the app shipped
+// (SessionHost::shipped_run()). That run takes the rules of the press in the app window (RunStartRequest::shipped).
+// The page names the script and its arguments only, thus a start with an id or parameters stays an ordinary one, and so
+// does each start of an agent, of a program and of the Runs pane.
+bool Session::Impl::starts_shipped(const CommandInvocation& inv) const {
+    if (inv.name != "run.start" || inv.origin != CommandOrigin::ui || inv.client != "browser") return false;
+    std::vector<std::string> args;
+    for (const auto& [key, value] : inv.args.items()) {
+        if (key == "script") continue;
+        if (key != "args" || !value.is_array()) return false;
+        for (const json& arg : value) {
+            if (!arg.is_string()) return false;
+            args.push_back(arg.get<std::string>());
+        }
+    }
+    const auto h = current_host();
+    return h && h->shipped_run(str_arg(inv.args, "script"), args);
+}
+
 // Whether an invocation runs a Python loader's script: loader.run of one,
 // or loader.create or loader.update of one with run set.
 bool Session::Impl::runs_python(const CommandInvocation& inv) {

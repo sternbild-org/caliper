@@ -422,6 +422,62 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
     caliper_producer_error_free(&e);
 }
 
+TEST_CASE("a program keeps the values of its workgroup memory after a barrier") {
+    Fixture f;
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
+    // Each invocation of the group stores one value, and another invocation reads it.
+    Desc d(R"(@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+var<workgroup> values: array<u32, 8>;
+@compute @workgroup_size(8)
+fn run(@builtin(local_invocation_index) i: u32) {
+    values[i] = i + 1u;
+    workgroupBarrier();
+    pixels[i] = values[7u - i];
+}
+)", f.w);
+    d.d.input_count = 0;
+    d.d.output_kind = CALIPER_PRODUCER_PIXELS;
+    d.d.width = 8;
+    d.d.height = 1;
+    uint32_t prog = 0;
+    caliper_producer_error e{};
+    if (!compile_or_skip(f.rt, d.d, &prog, &e)) { caliper_producer_error_free(&e); return; }
+    caliper_producer_frame frame{1, 0.0, 1};
+    REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, nullptr, &e) == CALIPER_PRODUCER_OK);
+    caliper_producer_output out{};
+    REQUIRE(caliper_producer_read_output(f.rt, prog, "pixels", &out, &e) == CALIPER_PRODUCER_OK);
+    REQUIRE(out.count == 8);
+    const uint32_t* px = static_cast<const uint32_t*>(caliper_gfx::metal_buffer_contents(out.buffer));
+    for (uint32_t i = 0; i < 8; ++i) CHECK(px[i] == 8 - i);
+    caliper_producer_error_free(&e);
+}
+
+TEST_CASE("a program that needs more workgroup memory than the device has is refused with both sizes") {
+    Fixture f;
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
+    // Sixteen bytes above the memory of the device, the smallest step of Metal.
+    const NSUInteger most = f.device.maxThreadgroupMemoryLength;
+    Desc d(replaced(R"(@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+var<workgroup> values: array<u32, COUNT>;
+@compute @workgroup_size(1)
+fn run(@builtin(local_invocation_index) i: u32) { pixels[i] = values[i]; }
+)", "COUNT", std::to_string(most / 4 + 4)).c_str(), f.w);
+    d.d.input_count = 0;
+    d.d.output_kind = CALIPER_PRODUCER_PIXELS;
+    d.d.width = d.d.height = 1;
+    uint32_t prog = 0;
+    caliper_producer_error e{};
+    const caliper_producer_status s = caliper_producer_compile(f.rt, &d.d, &prog, &e);
+    const std::string code = e.code ? e.code : "", message = e.message ? e.message : "";
+    caliper_producer_error_free(&e);
+    if (code == "program.compiler_unavailable") { MESSAGE("no WGSL compiler in this build"); return; }
+    INFO(message);
+    CHECK(s == CALIPER_PRODUCER_REFUSED);
+    CHECK(code == "program.layer_refused");
+    CHECK(message.find("needs " + std::to_string(most + 16) + " bytes of threadgroup memory") != std::string::npos);
+    CHECK(message.find("the device has " + std::to_string(most)) != std::string::npos);
+}
+
 // A store far outside the output values, at an index the script gives through the input aim:
 // the index that, without bounds checks, lands in the tensor guard, which the pass also binds.
 const char* kFarStore = R"(@group(0) @binding(0) var<storage, read> aim: array<i32>;

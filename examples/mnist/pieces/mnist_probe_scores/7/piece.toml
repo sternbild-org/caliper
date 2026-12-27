@@ -1,0 +1,7 @@
+name = "mnist_probe_scores"
+version = 7
+description = "Class scores at the transform on screen, wrong grid points, accuracy over the probe digits, and one-pixel shift measures retained without blanking during rescans"
+hash = "sha256:ee35d79687dd48f22fee0da645fdf62c184b3fc84b22c114cdbb76f2291cc9bc"
+
+[ui]
+frame_ms = 16

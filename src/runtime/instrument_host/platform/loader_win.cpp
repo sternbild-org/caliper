@@ -48,6 +48,7 @@ struct StampLock::State {
             CloseHandle(h_);
         }
     }
+    std::lock_guard<std::mutex> process_{stamp_mutex()};
     HANDLE h_ = INVALID_HANDLE_VALUE;
     bool locked_ = false;
 };
@@ -55,6 +56,7 @@ struct StampLock::State {
 StampLock::StampLock(const fs::path& dir, Mode mode)
     : state_(std::make_unique<State>(dir / ".caliper-data.lock", mode)) {}
 StampLock::~StampLock() = default;
+bool StampLock::locked() const { return state_->locked_; }
 
 toml::table read_stamp(const fs::path& stamp) {
     // Allow atomic replacement even if this filesystem does not support locks.

@@ -32,6 +32,8 @@ EmbeddedWindow::~EmbeddedWindow() = default;
 void EmbeddedWindow::open_window(int width, int height, const std::string& title, bool activate) {
     if (attached_) throw std::runtime_error("a canvas is already attached (one per core)");
     if (width <= 0 || height <= 0) throw std::invalid_argument("window size must be positive");
+    // Direct Core callers can bypass the Python canvas setup.
+    require_desktop_session();
     @autoreleasepool {
         ScopedUiContexts contexts(ui_contexts_);
         glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
@@ -305,6 +307,16 @@ void require_main_thread(const char* what) {
     if (!pthread_main_np())
         throw std::runtime_error(std::string("caliper: ") + what +
                                  " must be called from the main thread (AppKit/GLFW)");
+}
+
+// Without a desktop session, GLFW can wait for an AppKit launch notification
+// that macOS cannot deliver. The session query does not start AppKit.
+void require_desktop_session() {
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (!session)
+        throw std::runtime_error("A native window requires a macOS desktop session. "
+                                 "Use caliper.offscreen() to draw without a window.");
+    CFRelease(session);
 }
 
 }  // namespace caliper_py

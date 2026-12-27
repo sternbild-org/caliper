@@ -36,11 +36,12 @@ A runtime provider implements both `CatalogProvider` (`list()`, `describe()`, `s
 
 Three host providers live in `src/runtime/catalog_providers/` and register through `register_catalog_providers()` in `src/runtime/catalog_providers/catalog_providers.cpp`:
 
-| Provider File | Class | Source Backend and Concurrency Rule |
-|---|---|---|
-| `src/runtime/catalog_providers/live_catalog.cpp` | `LiveCatalog` | Copies newest live snapshots up to 64 MiB on the frame thread during `update()` |
-| `src/runtime/catalog_providers/feed_catalog.cpp` | `FeedCatalog` | Reads `FeedStore` rings under short per-channel mutexes from any thread |
-| `src/runtime/catalog_providers/metrics_catalog.cpp` | `MetricsCatalog` | Refreshes `MetricsStore` series summaries on a background thread at most every 250 ms |
+<!-- by hand: The add_library() call in src/runtime/catalog_providers/CMakeLists.txt lists the implementations. The includes in catalog_providers.h name the headers. -->
+| Provider File | Class | Default Limit | Source Backend and Concurrency Rule |
+|---|---|---|---|
+| `src/runtime/catalog_providers/live_catalog.cpp` | `LiveCatalog` | 64 MiB per view | Copies the newest live snapshots on the frame thread during `update()` |
+| `src/runtime/catalog_providers/feed_catalog.cpp` | `FeedCatalog` | — | Reads `FeedStore` rings under short per-channel mutexes from any thread |
+| `src/runtime/catalog_providers/metrics_catalog.cpp` | `MetricsCatalog` | 250 ms between updates | A background thread refreshes `MetricsStore` series summaries at most once per interval. |
 
 A new provider for an existing `CatalogKind` edits three to five files under `src/runtime/catalog_providers/`. A new `CatalogKind` edits `src/core/catalog/catalog_entry.h`, `src/core/catalog/catalog_entry.cpp`, `src/core/blueprint/common.cpp`, `registry/commands.toml` and its [generated files](code-conventions.md#generated-files-and-manual-mirrors), `src/core/session/resolve.cpp`, and catalog tests.
 
@@ -48,7 +49,7 @@ A new provider for an existing `CatalogKind` edits three to five files under `sr
 
 To add a live streaming transport in Caliper App, subclass `caliper_live::Source` in `src/compute/live/live_source.h`. Implementations provide metadata (`label()`, `script()`, `producer_alive()`) and view updates (`sync()`). They also implement wait-free snapshot ownership (`take()`, `release_prev()`, `unclaim()`, `drew()`, `heartbeat()`) and follow the two-claim invariant (`current` and `previous`). Interactive transports override `send_event()`, `request_data_view()`, `controls()`, `control_access()`, `send_control()`, `take_control_replies()`, and `supports_interpretation()`.
 
-To add an OS telemetry channel, register it on `FeedStore` inside `src/core/platform/feed_provider_mac.mm` (macOS Mach, IOKit, and AppleSMC) or `src/core/platform/feed_provider_win.cpp` (Windows Win32 and runtime-loaded `nvml.dll`). Both providers sample at 10 Hz (`kPeriodMs = 100`) into 4,096-sample rings (`kRingCapacity = 4096`) on the system steady clock. Providers enforce privilege honesty: probe each sensor at startup and never register or fabricate values for unreadable sensors.
+To add an OS telemetry channel, register it on `FeedStore` inside `src/core/platform/feed_provider_mac.mm` (macOS Mach, IOKit, and AppleSMC) or `src/core/platform/feed_provider_win.cpp` (Windows Win32 and runtime-loaded `nvml.dll`). Both providers sample at 10 Hz (`kPeriodMs = 100`) into 4,096-sample rings (`kRingCapacity = 4096`) on the system steady clock. Providers enforce privilege honesty: probe each sensor at startup and never register or fabricate values for unreadable sensors. The sampler gives each read to `publish()` or `read_failed()`, and both report the result to the `on_read` callback of `feed_provider_start()`. A test waits for that result and not for a time.
 
 ## Named Tensor Publication
 

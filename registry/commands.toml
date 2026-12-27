@@ -8,7 +8,8 @@
 # (src/core/commands/schema.h). {"$use": "<name>"} puts a fragment in that
 # place, and {"$patch": "<name>"} puts its merge patch there. The other keys
 # of that object are laid over the fragment. ${versions.<entry>} takes the
-# value of an entry of registry/versions.toml.
+# value of an entry of registry/versions.toml. ${limits.<entry>} takes the
+# value of an active fixed limit from registry/limits.toml.
 #
 # Keys of a row:
 #   name, brief, summary, result, examples   Each row states them.
@@ -247,7 +248,8 @@ transform = '''
     "max_cells": {"type": "integer", "minimum": 1, "maximum": 262144, "description": "surface: the most cells of the height field, from 1 to 262144; 32768 when absent."},
     "pool": {"type": "string", "enum": ["mean", "max", "min"], "description": "surface: how the cells merge when the tensor has more than max_cells; mean when absent."},
     "columns": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "integer", "minimum": 0}, "description": "path: the two or three column indices that give the coordinates; the first three columns when absent."},
-    "max_points": {"type": "integer", "minimum": 2, "maximum": 1048576, "description": "path: the most points of the polyline, from 2 to 1048576; 65536 when absent."}}}'''
+    "max_points": {"type": "integer", "minimum": 2, "maximum": 1048576, "description": "path: the most points of the polyline, from 2 to 1048576; 65536 when absent."},
+    "x": {"type": "object", "additionalProperties": true, "description": "The extension table of this transform."}}}'''
 source = '''
 {
   "type": "object", "additionalProperties": false, "required": ["id"],
@@ -616,7 +618,7 @@ intervention_spec = '''{"type": "object", "additionalProperties": false, "requir
   "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}}}'''
 intervention = '''{"type": "object", "additionalProperties": false, "required": ["point", "op", "from_step", "until_step", "since_step", "state"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The first step, or null for the next step."}, "until_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The exclusive end step, or null until cleared."}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 16384}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
   "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}, "required": ["source"], "additionalProperties": false}],
-  "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}, "since_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The first step whose data has the intervention, or null while it is pending."}, "state": {"type": "string", "enum": ["pending", "active", "ended"], "description": "pending until the script's next step, active, or ended after until_step."}, "error": {"type": "string", "description": "The execution refusal, when present.", "maxLength": 1024}, "error_code": {"type": "string", "description": "The structured refusal code, when present.", "maxLength": 63}}}'''
+  "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}, "since_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The first step whose data has the intervention, or null while it is pending."}, "state": {"type": "string", "enum": ["pending", "active", "ended"], "description": "Pending before activation, active while the hook applies, or ended after expiry, controller loss or a hook error."}, "error": {"type": "string", "description": "The execution refusal, when present.", "maxLength": 1024}, "error_code": {"type": "string", "description": "The structured refusal code, when present.", "maxLength": 63}}}'''
 # Pieces of the instrument commands (design/instrument-interface.md, Commands).
 orbit = '''
 {
@@ -1835,7 +1837,7 @@ result = '''
         "unavailable": {"type": "boolean", "description": "At least one bound source has a confirmed absence."},
         "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The selected snapshot step, or null for static sources."},
         "title": {"type": "string", "description": "The shared title for the loading or empty state."},
-        "detail": {"type": "string", "description": "The shared readiness count or absent source instruction."}},
+        "detail": {"type": "string", "description": "The shared text below the title: the readiness count, the absent source, or the next step for the run."}},
       "required": ["ready", "total", "complete", "unavailable", "step", "title", "detail"]},
     "data": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}],
       "description": "The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece."}}}'''
@@ -2844,17 +2846,17 @@ destructive = false
 frame_thread = true
 brief = "Returns the attachment status, step, parameters, and actions of a script run."
 summary = """\
-    Returns the state of the script that the app is attached to: whether one is attached, whether the app may \
-    control it and why not, the run's state and step, its parameters with their values, ranges and pending \
-    values, and its actions. It changes nothing."""
+    Returns the state of the script that the app is attached to, or of the run that run names: whether one is \
+    attached, whether the app may control it and why not, the run's state and step, its parameters with their \
+    values, ranges and pending values, and its actions. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "run": {"$use": "run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
+    "run": {"$use": "run_id", "description": "The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["attached", "control", "state", "params", "actions"],
   "properties": {
-    "attached": {"type": "boolean", "description": "Whether a script is attached to the app."},
+    "attached": {"type": "boolean", "description": "Whether a script is connected: the script that the app shows, or the run that the argument run names. The field attached of run.list tells which run the app shows."},
     "script": {"type": "string", "description": "The attached script's name; absent when none is attached."},
     "control": {"type": "boolean", "description": "Whether the app may pause the run, set its parameters and run its actions."},
     "why_not": {"type": "string", "description": "When control is false, the reason in one sentence, such as a stream started without control."},
@@ -3510,17 +3512,19 @@ destructive = false
 frame_thread = true
 brief = "Schedules an intervention on a model probe point."
 summary = """\
-    Sets one intervention on a point of the attached model, applied at the script's next step through the module \
-    hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, \
-    or from from_step until until_step. The result says it is pending; a run event of change intervene reports \
-    the step the script applied it at. intervene.points lists the points."""
+    Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. \
+    Steer stays reserved. The result reports a pending intervention. The script installs the hook at the next step that meets the lower bound from_step, if any. \
+    The script removes the intervention when it processes intervene.clear. If set, until_step excludes that step and all later steps. \
+    Caliper Py checks for connections that can control the run. If it detects none for ${limits.py_programs_linger_s} seconds, it ends all pending and active interventions. \
+    For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. \
+    When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points."""
 args = '''{"$use": "intervention_spec"}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["point", "op", "pending"],
   "properties": {
     "point": {"type": "string", "description": "The point."},
     "op": {"type": "string", "description": "The op sent."},
-    "pending": {"type": "boolean", "description": "True: the intervention waits for the script's next step."}}}'''
+    "pending": {"type": "boolean", "description": "True when the request awaits the script."}}}'''
 examples = ['''{"point": "blocks.0.attn#3", "op": "ablate"}''']
 
 [[commands]]
@@ -3554,8 +3558,8 @@ destructive = false
 frame_thread = true
 brief = "Lists queued, active, and finished interventions on the attached model."
 summary = """\
-    Lists the interventions on the attached model with their points, ops, step ranges and states: pending until \
-    the script's next step, active, or ended after their last step. It changes nothing."""
+    Lists the points, operations, step ranges and states of interventions on the attached model. \
+    Each intervention is pending, active or ended. The command changes nothing."""
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["interventions"],
@@ -3923,7 +3927,7 @@ result = '''
     "blueprint_version": {"type": "string", "description": "The version of the blueprint part: 16 hex digits, empty when no blueprint is open."},
     "frame_version": {"type": "string", "description": "The version of the frame part: 16 hex digits, empty when no blueprint is open."},
     "completed": {"type": "integer", "minimum": 0, "description": "The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number."},
-    "tabs_version": {"type": "string", "description": "The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project."},
+    "tabs_version": {"type": "string", "description": "The version of tabs and of the facts beside it, from workspace to decided: 16 hex digits. It is absent for a viewer, and before the app window listed the project."},
     "tabs": {"type": "array", "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
       "items": {"type": "object", "additionalProperties": false, "required": ["id", "name"],
         "properties": {
@@ -3937,6 +3941,35 @@ result = '''
     "workspace": {"type": "string", "description": "The name of the project folder, present with tabs."},
     "allow_all": {"type": "string", "description": "For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command."},
     "device": {"type": "string", "description": "The accelerator of the computer that runs the app, present with tabs."},
+    "run": {"type": "object", "additionalProperties": false, "required": ["script", "args", "again"],
+      "description": "The run of the open demo that the page bar offers to start with run.start, by this script and these arguments. It is absent while a run is live, and without a demo.",
+      "properties": {
+        "script": {"type": "string", "description": "The script, relative to the workspace."},
+        "args": {"type": "array", "items": {"type": "string"}, "description": "Its arguments."},
+        "again": {"type": "boolean", "description": "Whether a run ended before, thus the control is Run Again."}}},
+    "stop": {"type": "object", "additionalProperties": false, "required": ["run", "stopping"],
+      "description": "The run that the page bar offers to stop with run.stop: a run that the app started and that did not end. It is absent without such a run, and while the app shows a script that the person started.",
+      "properties": {
+        "run": {"type": "string", "description": "The ID of the run."},
+        "stopping": {"type": "boolean", "description": "Whether run.stop asked the run to stop."}}},
+    "approvals": {"type": "array", "description": "The approval cards of the run starts and forks that this browser session asked for, oldest first. approval.decide decides one. It is present with tabs, and absent for a session that asked for none.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["id", "command", "who", "what"],
+        "properties": {
+          "id": {"type": "string", "description": "The ID of the approval."},
+          "command": {"type": "string", "description": "The command that waits."},
+          "who": {"type": "string", "description": "Who asks, as the card says it."},
+          "what": {"type": "string", "description": "The command and its target."},
+          "loss": {"type": "string", "description": "What the command does, for a card without lines."},
+          "detail": {"type": "string", "description": "The full text of the card."},
+          "body_lines": {"type": "array", "items": {"type": "string"}, "description": "The lines of the card."}}}},
+    "decided": {"type": "array", "description": "The answers to the commands of this browser session that waited for an approval, without their output. It is present with approvals.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["id", "ok"],
+        "properties": {
+          "id": {"type": "string", "description": "The ID of the approval."},
+          "ok": {"type": "boolean", "description": "Whether the command ran."},
+          "code": {"type": "string", "description": "The error code of a command that did not run."},
+          "message": {"type": "string", "description": "Why the command did not run."},
+          "approval": {"type": "string", "description": "The ID of the new card, when the content of the first one changed."}}}},
     "link": {"$use": "status_item", "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs."},
     "agent": {"$use": "status_item", "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent."},
     "tabs_busy": {"type": "boolean", "description": "True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise."},

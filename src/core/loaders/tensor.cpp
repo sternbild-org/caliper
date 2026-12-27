@@ -166,6 +166,22 @@ TensorResult TensorData::allocate(DType dtype, std::vector<int64_t> shape) {
     return from_bytes(dtype, std::move(shape), std::move(bytes));
 }
 
+TensorResult TensorData::share(std::shared_ptr<const void> owner, const uint8_t* data, DType dtype,
+                               std::vector<int64_t> shape) {
+    uint64_t numel = 0, nbytes = 0;
+    if (Error e = check_shape(shape, dtype, &numel, &nbytes)) return {e, {}};
+    TensorResult r;
+    r.tensor.storage_ = std::make_shared<Storage>();
+    r.tensor.storage_->shared = std::move(owner);
+    r.tensor.data_ = nbytes ? data : nullptr;
+    r.tensor.dtype_ = dtype;
+    r.tensor.shape_ = std::move(shape);
+    r.tensor.numel_ = numel;
+    r.tensor.nbytes_ = nbytes;
+    r.tensor.valid_ = true;
+    return r;
+}
+
 TensorResult TensorData::map_file(const std::string& path, uint64_t offset, DType dtype, std::vector<int64_t> shape) {
     TensorResult r;
     uint64_t numel = 0, nbytes = 0;

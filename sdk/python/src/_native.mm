@@ -51,6 +51,7 @@ using caliper_py::UiContexts;
 using caliper_py::core_error;
 using caliper_py::mono_ns;
 using caliper_py::now_ms;
+using caliper_py::require_desktop_session;
 using caliper_py::require_main_thread;
 
 namespace {
@@ -606,6 +607,7 @@ NB_MODULE(_native, m) {
 
     m.def("monotonic_ns", []() { return mono_ns(); },
           "clock_gettime_nsec_np(CLOCK_UPTIME_RAW): the clock of the render thread's stamps.");
+    m.def("require_desktop_session", &require_desktop_session);
 
     nb::class_<SharedBuffer>(m, "SharedBuffer",
                              "A caliper-made shared-storage MTLBuffer (zero-filled).")

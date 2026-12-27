@@ -57,9 +57,6 @@ void BuilderTextStrip::draw(const BlueprintRect& rect, const Actions& actions) c
         const float gutter = std::round(extent(L.mono, L.mono_size, "000").x + 18.0f * s);
         const ImRect body(v2(rect.x, head.Max.y), v2(rect.right(), rect.bottom()));
         const float line_h = std::round(extent(L.mono, L.mono_size, "Ag").y + 2.0f * s);
-        std::map<int, const blueprint::Diagnostic*> marks;
-        for (const auto& g : draft.diagnostics())
-            if (g.line > 0 && !marks.count(g.line)) marks[g.line] = &g;
         item("text:body", body);
         float scroll_y = 0.0f;
         const float top_pad = std::round(4.0f * s);
@@ -85,6 +82,11 @@ void BuilderTextStrip::draw(const BlueprintRect& rect, const Actions& actions) c
             int lines = 1;
             for (char c : draft.text())
                 if (c == '\n') ++lines;
+            // set_draft replaces the diagnostics. Only borrow the first error
+            // on each numbered line after the field processes the edit.
+            std::map<int, const blueprint::Diagnostic*> marks;
+            for (const auto& diagnostic : draft.diagnostics())
+                if (diagnostic.line > 0) marks.try_emplace(diagnostic.line, &diagnostic);
             for (int i = 0; i < lines; ++i) {
                 const float y = ed.Min.y + (float)i * lh - scroll_y;
                 if (y + lh < body.Min.y || y > body.Max.y) continue;

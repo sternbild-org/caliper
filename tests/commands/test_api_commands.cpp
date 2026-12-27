@@ -12,6 +12,8 @@
 #include "app/api/api_server.h"
 #include "app/api/session_gateway.h"
 #include "caliper/live_net.h"
+#include "protocol/base/sha256.h"
+#include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "../support/test_temp.h"
@@ -26,6 +28,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -569,7 +572,7 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     std::vector<caliper_builder::RunStartRequest> starts;
     std::vector<caliper_builder::RunForkRequest> forks;
     caliper_builder::RunInterpreter interp;
-    caliper_builder::RunInterpreter interpreter() override {
+    caliper_builder::RunInterpreter interpreter(bool) override {
         std::lock_guard<std::mutex> g(mu);
         return interp;
     }
@@ -602,6 +605,9 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     caliper_builder::RunControl* control_of(const std::string&, caliper_builder::Error* error) override {
         *error = caliper_builder::Error(caliper_builder::kRunNotFound, "There is no run.");
         return nullptr;
+    }
+    caliper_builder::Error show_run(const std::string&) override {
+        return caliper_builder::Error(caliper_builder::kRunNotFound, "There is no run.");
     }
     size_t started() {
         std::lock_guard<std::mutex> g(mu);
@@ -659,6 +665,7 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
              {"app.open_tab", {{"id", "dash"}}},
              {"app.decide_save", {{"question", "1"}, {"decision", "cancel"}}},
              {"run.list", json::object()},
+             {"run.stop", {{"run", "mnist"}}},
              {"approval.decide", {{"approval", "ap-404"}, {"decision", "deny"}}}}) {
         CAPTURE(name);
         const json env = command(port, name, args, "ui");
@@ -1036,12 +1043,40 @@ TEST_CASE("api commands: the blueprint page's WebAssembly views come from one fo
     CHECK(read_response(send_request(port, "GET", "/v0/blueprint/api.json" + q, "")).status == 404);
     CHECK(read_response(send_request(port, "GET", "/v0/blueprint/../caliper-views.wasm" + q, "")).status != 200);
     CHECK(read_response(send_request(port, "GET", "/v0/blueprint/caliper-views.wasm", "")).status == 401);
-    // The page may load them and compile WebAssembly, from its own origin only.
+    // The page may load them and compile WebAssembly, from its own origin only. A page without a script runs none.
     const Response page = read_response(send_request(port, "GET", "/v0/blueprint" + q, ""));
     const std::string& csp = page.headers.at("content-security-policy");
-    CHECK(csp.find("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'") != std::string::npos);
+    CHECK(csp.find("script-src 'self' 'wasm-unsafe-eval';") != std::string::npos);
     CHECK(csp.find("connect-src 'self'") != std::string::npos);
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("api commands: the page policy names the hash of the script in the same answer and permits no other inline script") {
+    // The first hash is a fixed value: printf 'run()' | openssl dgst -sha256 -binary | base64.
+    std::vector<std::string> policies;
+    for (const std::string script : {"run()", "run(2)", "first()\r\nsecond()"}) {
+        CAPTURE(script);
+        caliper_api::Options o;
+        o.viewer_token = "api_viewer_token-0123456789abcdef";
+        o.blueprint_page_html = "<!doctype html><title>Blueprint</title><script type=\"module\">" + script + "</script>";
+        SessionApp app(o);
+        const Response page = read_response(send_request(app.port(), "GET", "/v0/blueprint?token=" + o.viewer_token, ""));
+        const std::string& policy = page.headers.at("content-security-policy");
+        const size_t at = policy.find("script-src ");
+        REQUIRE(at != std::string::npos);
+        const std::string scripts = policy.substr(at, policy.find(';', at) - at);
+        CHECK(scripts.find("unsafe-inline") == std::string::npos);
+        const size_t open = page.body.find("module\">") + 8;
+        std::string text = page.body.substr(open, page.body.find("</script>", open) - open);
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());   // a browser reads CRLF as LF
+        const std::string hex = caliper_host::sha256_hex(text.data(), text.size());
+        std::string digest;
+        for (size_t i = 0; i < hex.size(); i += 2) digest += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
+        CHECK(scripts == "script-src 'self' 'sha256-" + caliper_net::base64_encode(digest.data(), digest.size()) + "' 'wasm-unsafe-eval'");
+        policies.push_back(scripts);
+    }
+    CHECK(policies[0] == "script-src 'self' 'sha256-AvyuiL0SD1mVY3NNxR+V2uo+lhk6RMFrytWmRt6CrJQ=' 'wasm-unsafe-eval'");
+    CHECK(policies[0] != policies[1]);
 }
 
 TEST_CASE("api commands: a build without the views' files answers 404 for them") {

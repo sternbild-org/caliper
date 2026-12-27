@@ -17,6 +17,9 @@ struct AcceptedEvaluations {
         std::size_t combined_depth() const {
             return occlusion_depth && occlusion_depth < depth ? occlusion_depth : depth;
         }
+        bool operator==(const Lane& other) const {
+            return catalog == other.catalog && depth == other.depth && occlusion_depth == other.occlusion_depth;
+        }
     };
     struct Record {
         std::int64_t full_step, scores_step;
@@ -52,8 +55,9 @@ struct AcceptedEvaluations {
     void accept(StepHistorySource& history, const std::string& run, Record record,
                 const Live& current, bool stamped) const;
 
-    // Read both the raw ring and the decisions that govern it under one lock.
-    static EvaluationHistory snapshot(const StepHistory& history, const std::string& catalog);
+    // Read both the raw ring and the decisions that govern it under one lock. The frames share
+    // the part until an evaluation, a pair or the live selection changes.
+    static std::shared_ptr<const EvaluationHistory> snapshot(const StepHistory& history, const std::string& catalog);
 
     // No selection means that this catalog still uses raw history.
     static std::optional<Selection> select(const StepHistorySource& history, const std::string& catalog,
@@ -62,8 +66,8 @@ struct AcceptedEvaluations {
 
 struct EvaluationHistory {
     bool can_claim = false;
-    std::map<std::int64_t, TensorData> raw;
-    std::optional<AcceptedEvaluations> accepted;
+    KeptValues<TensorData> raw;
+    std::shared_ptr<const AcceptedEvaluations> accepted;
     TensorData selected;
 };
 

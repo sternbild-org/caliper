@@ -122,6 +122,30 @@ print(f'PNG OK {path} {w}x{h} distinct>={len(distinct)}')
 
 set(steps 3)
 
+# 0. The link of a hub comes through standard input only, and no output repeats a link.
+set(hub_link "ws://127.0.0.1:1/v3/stream?token=smoke-token-of-no-hub-0000")
+file(WRITE "${run_dir}/empty.txt" "")
+file(WRITE "${run_dir}/no-scheme.txt" "127.0.0.1:1/v3/stream?token=smoke-token-of-no-hub-0000\n")
+foreach(case "argument;2;${hub_link};empty.txt" "nothing;2;-;empty.txt" "no-scheme;1;-;no-scheme.txt")
+    list(GET case 0 name)
+    list(GET case 1 expected)
+    list(GET case 2 value)
+    list(GET case 3 input)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env
+            "CALIPER_DATA_DIR=${run_dir}/app-data"
+            "CALIPER_MNIST_DATA_DIR=${DATA_DIR}"
+            "CALIPER_TEST_NO_WINDOW=1"
+            "${EXE}" --mode connect --url "${value}" --steps 1 --no-eval --device cpu
+        INPUT_FILE "${run_dir}/${input}"
+        RESULT_VARIABLE rc
+        OUTPUT_VARIABLE text
+        ERROR_VARIABLE text)
+    if(NOT rc EQUAL expected OR text MATCHES "smoke-token" OR NOT text MATCHES "error: ")
+        message(FATAL_ERROR "mnist_train --mode connect with the case ${name} exited with ${rc}, expected ${expected}")
+    endif()
+endforeach()
+
 # 1. Headless mode (--mode none --steps 3 --print-lr --no-eval) + CALIPER_RUN_LINK_FILE check.
 set(link_file "${run_dir}/run-link.txt")
 execute_process(

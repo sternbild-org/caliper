@@ -1,6 +1,7 @@
 // Serve the product page and app-shaped snapshots. The WebAssembly views draw the canvas.
 
 import type { Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { instrumentList, type Json } from './command-results.js';
@@ -75,6 +76,9 @@ export const readStateFromStart = (page: Page) => page.addInitScript(() => {
 
 export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<void> {
   const html = fs.readFileSync(path.join(WEB, 'dist', 'blueprint.html'), 'utf8');
+  // The rule of the app: the policy names the hash of the one inline script of the page (page_policy in api_server.cpp).
+  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1];
+  const scriptHash = `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
   await readStateFromStart(page);
   await page.route(`${ORIGIN}/**`, async (route) => {
     const req = route.request();
@@ -86,7 +90,7 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
     });
     if (req.method() === 'GET' && url.pathname === '/v0/blueprint') {
       return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html, headers: {
-        'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; " +
+        'Content-Security-Policy': `default-src 'none'; script-src 'self' ${scriptHash} 'wasm-unsafe-eval'; ` +
           "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; base-uri 'none'; " +
           "form-action 'none'; frame-ancestors 'none'",
       } });

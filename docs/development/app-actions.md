@@ -16,7 +16,7 @@ The table names the operation that needs a command in that case.
 | Action | Place of State Change | Command or Direct Operation | Callers |
 |---|---|---|---|
 | Launch from a row, Enter or the command line | `instruments.cpp`, `launch_from_landing` and `launch_instrument` | `app.launch` by manifest ID in an open session. Direct launch before a session. | Window. Caliper API and agents use the command. |
-| Automatic launch at startup | `application.cpp`, `launch_instrument` before session startup | Direct launch by index | Window |
+| Automatic launch at startup | `application.cpp`, `initialize`, and `instruments.cpp`, `note_blueprint_instruments` | Direct launch by index for ordinary instruments. Demo instruments use the Home action after the feature check. | Window |
 | Launch through the instrument route | `src/app/api/api_server.cpp`, `Route::Launch` | `app.launch`. The app opens a session first if none is open. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
 | Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
@@ -26,7 +26,7 @@ The table names the operation that needs a command in that case.
 | New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |
 | Create, open or restore a workspace | `frame_loop.cpp` and `workspace.cpp`, `open_project_now` and `switch_workspace` | Direct workspace selection and session replacement | Window |
 | Open a demo | `demos.cpp`, `launch_builtin_demo_now` | Direct workspace selection, then `instrument.open` for a saved instrument | Window or an instrument launch |
-| Run or Run Again in the page bar | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | `window.run` for the shipped script. Other starts use `run.start`. | Window for the demo, clients and agents for reviewed starts |
+| Run or Run Again in the page bar | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | `window.run` for the shipped script. Other starts use `run.start`. | Window for the demo, the browser page, clients and agents for reviewed starts |
 | Drop files | `instruments.cpp`, `note_drops`, then `BuilderPane::drop_files` in `src/app/builder/builder_pane.cpp` | `data.import` | Window, Caliper API and agents |
 | Attach from a row, a link or a managed run | `live.cpp`, `make_room_for`, `attach_stream` and `frame_runner` | `window.attach` for a first attachment with a session. Direct replacement of the previous source. | Window and model runner |
 | Show the attached run | `live.cpp`, `show_live_page` | `window.show` | Window |

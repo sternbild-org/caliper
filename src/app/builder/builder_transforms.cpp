@@ -1,6 +1,8 @@
 // A clamp note names the step that changed and the range of its input.
 #include "app/builder/builder_transforms.h"
 
+#include <core/blueprint/format.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -11,20 +13,9 @@ using nlohmann::json;
 
 namespace {
 
-json transform_json(const blueprint::Transform& t) {
-    json j = {{"op", blueprint::to_string(t.op)}};
-    if (!t.axis.empty()) {
-        if (t.axis_list || t.axis.size() > 1) j["axis"] = t.axis;
-        else j["axis"] = t.axis.front();
-    }
-    if (t.index) j["index"] = *t.index;
-    if (t.start) j["start"] = *t.start;
-    if (t.stop) j["stop"] = *t.stop;
-    if (t.step) j["step"] = *t.step;
-    if (t.fn) j["fn"] = *t.fn;
-    if (t.keepdims) j["keepdims"] = *t.keepdims;
-    if (t.mode) j["mode"] = *t.mode;
-    return j;
+json source_transforms(const blueprint::Source& source) {
+    // A patch replaces the whole list, even the fields that Properties cannot edit.
+    return blueprint::to_json(source).value("transform", json::array());
 }
 
 // The size of a step's axis on its input, or -1 when not known.
@@ -79,7 +70,7 @@ bool BuilderTransforms::set_index(const blueprint::Transform& step, const std::v
     const int64_t size = axis_size(shapes, index, axis);
     bool clamped = false;
     const int64_t kept = pane_clamp_index(value, size, &clamped);
-    json t = transform_json(step);
+    json t = blueprint::to_json(step);
     t["index"] = kept;
     t.erase("start");
     t.erase("stop");
@@ -94,7 +85,7 @@ bool BuilderTransforms::set_index(const blueprint::Transform& step, const std::v
 
 bool BuilderTransforms::set_axis(const blueprint::Transform& was, const std::vector<PaneShape>& shapes,
                                  size_t index, int64_t axis, const Apply& apply) {
-    json t = transform_json(was);
+    json t = blueprint::to_json(was);
     if (was.op == blueprint::TransformOp::reduce) {
         // A reduce's axes are a list: the click adds the axis or takes it
         // out, and the last one stays, since a reduce over none is not one.
@@ -125,23 +116,20 @@ bool BuilderTransforms::set_axis(const blueprint::Transform& was, const std::vec
 }
 
 json BuilderTransforms::append(const blueprint::Source& source, const json& step) {
-    json all = json::array();
-    for (const auto& x : source.transforms) all.push_back(transform_json(x));
+    json all = source_transforms(source);
     all.push_back(step);
     return all;
 }
 
 json BuilderTransforms::replace(const blueprint::Source& source, size_t index, const json& step) {
-    json all = json::array();
-    for (size_t i = 0; i < source.transforms.size(); ++i)
-        all.push_back(i == index ? step : transform_json(source.transforms[i]));
+    json all = source_transforms(source);
+    all[index] = step;
     return all;
 }
 
 json BuilderTransforms::remove(const blueprint::Source& source, size_t index) {
-    json all = json::array();
-    for (size_t i = 0; i < source.transforms.size(); ++i)
-        if (i != index) all.push_back(transform_json(source.transforms[i]));
+    json all = source_transforms(source);
+    all.erase(index);
     return all;
 }
 

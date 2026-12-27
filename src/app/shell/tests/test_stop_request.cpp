@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include "app/shell/stop_request.h"
+#include "installed_handler.h"
 
 #include <atomic>
 #include <csignal>
@@ -20,8 +21,7 @@ TEST_CASE("stop request: a signal handler on another thread ends the loop that r
     const auto original = std::signal(SIGTERM, earlier_handler);
     {
         const caliper_host::SignalStop stop({SIGTERM});
-        const auto installed = std::signal(SIGTERM, SIG_IGN);
-        std::signal(SIGTERM, installed);
+        const auto installed = installed_handler(SIGTERM);
         REQUIRE(installed != earlier_handler);
         CHECK_FALSE(stop.request().requested());
         std::atomic<bool> reading{false};
@@ -36,5 +36,6 @@ TEST_CASE("stop request: a signal handler on another thread ends the loop that r
         runtime.join();
     }
     // The object put the earlier handler back.
-    CHECK(std::signal(SIGTERM, original) == earlier_handler);
+    CHECK(installed_handler(SIGTERM) == earlier_handler);
+    std::signal(SIGTERM, original);
 }

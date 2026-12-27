@@ -264,8 +264,7 @@ void caliper_core_shutdown(CaliperCore* core) {
     // Instruments are down; drop the renderer from the bridge BEFORE renderer
     // teardown so no bridge thunk touches a destroyed renderer.
     services_set_renderer(nullptr);
-    // Close DuckDB stores now — leaving them to static dtors races DuckDB's
-    // globals and aborts in malloc at exit.
+    // Close the DuckDB stores now. Nothing else closes them.
     services_shutdown();
     if (core->renderer) core->renderer->canvas_shutdown();  // no-op if unattached
     core->renderer.reset();
