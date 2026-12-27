@@ -23,7 +23,9 @@ const WASM_FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-view
 const MNIST_RECORDING = path.join(REPO, 'examples', 'mnist', 'recording', 'recording.calrec');
 const MNIST_FALLBACK = path.join(WEB, 'docs-embed', 'mnist-fallback.png');
 const EMBED_BUNDLE = path.join(WEB, 'docs-embed', 'caliper-replay.js');
-const VIEW_BUNDLE = path.join(WEB, 'dist', 'caliper-view.js');
+const VIEW_TAG = 'caliper-view';
+const VIEW_FILE = `${VIEW_TAG}.js`;
+const VIEW_BUNDLE = path.join(WEB, 'dist', VIEW_FILE);
 const EXTRA_SHOTS = process.env[CALIPER_REPLAY_SHOTS] ?? '';
 // The views of the MNIST docs pages, in their order, two a row: the activations and the 3-D
 // embedding, then the curves, then the filters and the weight histogram. No lr, which is
@@ -735,24 +737,24 @@ test('<caliper-view> takes a static recording src with a scrubber only when the 
   }
 });
 
-test('<caliper-view> shows no snapshot of a recording at a step before the first one', async ({ page }) => {
+test('a replay panel shows no snapshot of a recording at a step before the first one', async ({ page }) => {
   // The loss gives the timeline the steps 0 to 9, where the filters have no snapshot yet. A page without
   // the WebAssembly views draws the element's own view, and the rule is the same for both.
   const site = await startStaticSite({
     '/index.html': {
       type: 'text/html; charset=utf-8',
       body: `<!doctype html><html><body style="margin:0;padding:12px;background:#181715">
-<script type="module" src="./caliper-view.js"></script>
-<caliper-view src="./rec.calrec" wasm-base="./wasm/" view="filters" height="240"></caliper-view>
+<script type="module" src="./${VIEW_FILE}"></script>
+<${VIEW_TAG} src="./rec.calrec" wasm-base="./wasm/" view="filters" height="240"></${VIEW_TAG}>
 </body></html>`,
     },
-    '/caliper-view.js': { type: 'text/javascript; charset=utf-8', body: fs.readFileSync(VIEW_BUNDLE) },
+    [`/${VIEW_FILE}`]: { type: 'text/javascript; charset=utf-8', body: fs.readFileSync(VIEW_BUNDLE) },
     '/rec.calrec': { type: 'application/octet-stream', body: syntheticRecording([10, 30], 0) },
     ...(WASM_FILES.every((f) => fs.existsSync(path.join(WASM_DIR, f))) ? wasmRoutes('/wasm') : {}),
   });
   try {
     await page.goto(`${site.origin}/index.html`);
-    const view = page.locator('caliper-view');
+    const view = page.locator(VIEW_TAG);
     const picture = view.locator('canvas:not(.overlay)');
     const slider = view.getByRole('slider', { name: 'Replay step' });
     const step = view.locator('.scrub-step');
@@ -786,8 +788,8 @@ test('docs embed replays a recording whose view has no snapshot at the first ste
   try {
     await page.goto(`${site.origin}/index.html`);
     const replay = page.locator('caliper-replay');
-    const filters = replay.locator('caliper-view[view="filters"] canvas:not(.overlay)');
-    await expect(replay.locator('caliper-view[view="loss"] canvas:not(.overlay)')).toBeVisible();
+    const filters = replay.locator(`${VIEW_TAG}[view="filters"] canvas:not(.overlay)`);
+    await expect(replay.locator(`${VIEW_TAG}[view="loss"] canvas:not(.overlay)`)).toBeVisible();
     await expect(filters).toBeHidden();
     await replay.getByRole('slider', { name: 'Recorded training step' }).fill('10');
     await expect(replay.locator('.step')).toHaveText('Step 10 / 30');
