@@ -3608,13 +3608,13 @@ Returns the attachment status, step, parameters, and actions of a script run. Th
 
 **Summary**
 
-Returns the state of the script that the app is attached to: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing.
+Returns the state of the script that the app is attached to, or of the run that run names: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing.
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show. |
+| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows. |
 
 **Result**
 
@@ -3622,7 +3622,7 @@ The reply supplies the result directly.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.attached` | Required | boolean | Whether a script is attached to the app. |
+| `$.attached` | Required | boolean | Whether a script is connected: the script that the app shows, or the run that the argument run names. The field attached of run.list tells which run the app shows. |
 | `$.script` | Optional | string | The attached script's name; absent when none is attached. |
 | `$.control` | Required | boolean | Whether the app may pause the run, set its parameters and run its actions. |
 | `$.why_not` | Optional | string | When control is false, the reason in one sentence, such as a stream started without control. |

@@ -858,6 +858,7 @@ struct ListedRuns final : ModelRunner {
     Error stop(const std::string&, double, RunEntry*) override { return {}; }
     Error logs(const std::string&, int, std::vector<std::string>*) override { return {}; }
     RunControl* control_of(const std::string&, Error*) override { return nullptr; }
+    Error show_run(const std::string&) override { return {}; }
 };
 
 }  // namespace
