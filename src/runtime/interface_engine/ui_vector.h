@@ -1,4 +1,26 @@
+// The canvas of a piece: it turns shapes, paths and texts in local coordinates into triangles of an ImGui draw list, and it
+// tells which of them the pointer hits.
+//
+// The triangles of a path, the hit test of a path and the batch for the draw list have their own components. The key of a
+// data mark, an image and a plot do not belong here. The backend of a piece draws them.
+//
+// From `begin` to `finish` or `unwind`, the surface owns the clip, the pointer of the frame, the transforms, the path and
+// the ID of the last hit. It borrows the draw list for that time. With a null list it draws nothing, and it still counts
+// the triangles and tests the hits.
+//
+// One thread uses a surface from its first call to its last: the frame thread, or the worker that draws a live piece. Each
+// backend has its own surface. Each public operation throws std::logic_error with the code thread.not_owner on another
+// thread, and the destructor does not check.
+//
+// A shape with a value that is not finite draws nothing. `last_error` tells why the surface refused a transform or a point,
+// and it stays until `clear_error` or the next `begin`. A refused transform leaves the current one as it was.
 #pragma once
+
+#include "protocol/base/thread_role.h"
+#include "runtime/interface_engine/ui_affine.h"
+#include "runtime/interface_engine/ui_plane_geometry.h"
+#include "runtime/interface_engine/ui_vector_batch.h"
+#include "runtime/interface_engine/ui_vector_path.h"
 
 #include <imgui.h>
 
@@ -10,52 +32,7 @@
 
 namespace caliper_ui {
 
-inline constexpr float kPi = 3.14159265358979323846f;
-inline constexpr float kHalfPi = kPi / 2.0f;
-
-namespace vector_limits {
-
-inline constexpr std::size_t kVectorBatchTrianglesMax = 16384;
-
-}  // namespace vector_limits
-
-enum class FillRule {
-    NonZero,
-    EvenOdd,
-};
-
-enum class LineJoin {
-    Miter,
-    Round,
-    Bevel,
-};
-
-enum class LineCap {
-    Butt,
-    Round,
-    Square,
-};
-
-// 2-D affine matrix mapping local (x, y) to screen (a*x + c*y + tx, b*x + d*y + ty).
-struct Affine2D {
-    float a = 1.0f;
-    float b = 0.0f;
-    float c = 0.0f;
-    float d = 1.0f;
-    float tx = 0.0f;
-    float ty = 0.0f;
-
-    static Affine2D translation(float dx, float dy);
-    static Affine2D rotation(float radians);
-    static Affine2D scaling(float sx, float sy);
-
-    Affine2D multiply(const Affine2D& rhs) const;
-    ImVec2 apply(float lx, float ly) const;
-    bool invert(Affine2D* out) const;
-    ImVec2 apply_inverse(float sx, float sy) const;
-    float scale_metric() const;
-};
-
+// The pointer of the frame in screen pixels.
 struct VectorPointerScreen {
     bool hovered = false;
     bool active = false;
@@ -70,6 +47,7 @@ struct VectorPointerScreen {
     bool hit_enabled = true;
 };
 
+// The same pointer in the coordinates of the current transform.
 struct VectorLocalPointer {
     float x = 0.0f;
     float y = 0.0f;
@@ -89,25 +67,6 @@ struct VectorLocalPointer {
     bool double_clicked = false;
 };
 
-struct FillOptions {
-    FillRule rule = FillRule::NonZero;
-    std::string id;
-    bool anti_aliased = true;
-    float hit_padding = 0.0f;
-    bool test_hit = false;
-};
-
-struct StrokeOptions {
-    LineJoin join = LineJoin::Miter;
-    LineCap cap = LineCap::Butt;
-    float miter_limit = 4.0f;
-    bool screen_space_width = false;
-    std::string id;
-    bool anti_aliased = true;
-    float hit_padding = 0.0f;
-    bool test_hit = false;
-};
-
 struct TextOptions {
     ImFont* font = nullptr;
     float font_size = 0.0f;
@@ -117,57 +76,6 @@ struct TextOptions {
     bool test_hit = false;
 };
 
-struct VectorCheckpoint {
-    bool active = false;
-    bool clip_pushed = false;
-    int clip_stack_base = 0;
-    ImVec2 clip_min{0.0f, 0.0f};
-    ImVec2 clip_max{0.0f, 0.0f};
-    ImVec2 origin{0.0f, 0.0f};
-    VectorPointerScreen pointer{};
-    bool pointer_inside_clip = false;
-
-    std::size_t transform_depth = 0;
-    Affine2D root_transform{};
-    Affine2D current_transform{};
-    std::vector<Affine2D> transform_stack;
-
-    std::size_t subpath_count = 0;
-    std::size_t tail_subpath_points = 0;
-    bool tail_subpath_closed = false;
-    std::size_t total_path_points = 0;
-
-    std::string live_hit_id;
-    std::size_t primitives = 0;
-    std::size_t vertices_emitted = 0;
-    std::size_t triangles_emitted = 0;
-    std::string last_error;
-
-    // ImDrawList cursor snapshot (valid when draw_list != nullptr).
-    ImDrawList* draw_list = nullptr;
-    int vtx_buffer_size = 0;
-    int idx_buffer_size = 0;
-    int cmd_buffer_size = 0;
-    unsigned int tail_cmd_elem_count = 0;
-    ImDrawCmd tail_cmd{};
-    unsigned int vtx_current_idx = 0;
-    int vtx_write_offset = -1;
-    int idx_write_offset = -1;
-    ImDrawCmdHeader cmd_header{};
-    int clip_rect_stack_size = 0;
-    int texture_stack_size = 0;
-
-private:
-    friend class VectorSurface;
-    struct SavedSubpath {
-        std::vector<ImVec2> points;
-        bool closed = false;
-    };
-    std::vector<SavedSubpath> saved_subpaths_;
-};
-
-// Immediate-mode 2-D vector surface emitting anti-aliased triangles and glyph quads
-// into an ImDrawList (or counting triangles headlessly when dl == nullptr).
 class VectorSurface {
 public:
     VectorSurface() = default;
@@ -176,21 +84,22 @@ public:
     VectorSurface(const VectorSurface&) = delete;
     VectorSurface& operator=(const VectorSurface&) = delete;
 
-    // Lifecycle
+    // Starts a canvas with the clip rectangle of the caller on top of the clip of the list. `origin` is the screen position
+    // of the local point (0, 0).
     void begin(
         ImDrawList* dl,
         ImVec2 clip_min,
         ImVec2 clip_max,
         ImVec2 origin,
         const VectorPointerScreen& pointer);
+    // Gives the waiting triangles to the list. The caller needs it before it draws into the same list itself.
     void flush();
+    // Ends the canvas and returns the ID of the last hit.
     std::string finish();
+    // Ends the canvas and drops the waiting triangles. It has no effect when no canvas is open.
     void unwind();
-    VectorCheckpoint checkpoint() const;
-    void rewind_to(const VectorCheckpoint& cp);
-    bool active() const { return active_; }
+    bool active() const { thread_.check(); return active_; }
 
-    // Transform stack
     bool push_transform();
     bool pop_transform();
     void reset_transform();
@@ -202,10 +111,11 @@ public:
     ImVec2 to_local(float sx, float sy) const;
     VectorLocalPointer local_pointer() const;
 
-    const Affine2D& current_transform() const { return current_transform_; }
-    std::size_t transform_depth() const { return transform_stack_.size(); }
+    // An accessor returns a value. A reference would let its caller read the field later with no check of the thread.
+    Affine2D current_transform() const { thread_.check(); return current_transform_; }
+    std::size_t transform_depth() const { thread_.check(); return transform_stack_.size(); }
 
-    // Path builder (coordinates in local space, transformed on emission into path)
+    // The points are in local coordinates. Each one takes the transform of the moment of its call.
     void begin_path();
     bool move_to(float x, float y);
     bool line_to(float x, float y);
@@ -214,14 +124,15 @@ public:
     bool arc_to(float cx, float cy, float radius, float a0, float a1, bool ccw = false);
     bool close_path();
 
-    std::size_t path_subpath_count() const { return subpaths_.size(); }
-    std::size_t path_point_count() const { return total_path_points_; }
+    std::size_t path_subpath_count() const { thread_.check(); return subpaths_.size(); }
+    std::size_t path_point_count() const { thread_.check(); return total_path_points_; }
 
-    // Path fill and stroke (path is preserved so fill followed by stroke reuses it)
+    // The path stays, thus a stroke can follow a fill of the same path. Each shape returns true when the pointer hits it. A
+    // shape with no ID is no hit, unless its options ask for the test.
     bool fill(std::uint32_t rgba8, const FillOptions& opts = {});
     bool stroke(std::uint32_t rgba8, float width, const StrokeOptions& opts = {});
 
-    // Convenience shapes
+    // These shapes leave the path as it is.
     bool polygon_filled(
         const ImVec2* pts,
         std::size_t count,
@@ -336,7 +247,6 @@ public:
         float width,
         const StrokeOptions& opts = {});
 
-    // Text placed anywhere with active transform and alignment
     ImVec2 measure_text(std::string_view text, const TextOptions& opts = {}) const;
     bool draw_text(
         float x,
@@ -352,34 +262,35 @@ public:
         float ring_width = 2.0f,
         float halo_width = 6.0f);
 
-    ImDrawList* draw_list() const { return dl_; }
+    ImDrawList* draw_list() const { thread_.check(); return batch_.draw_list(); }
 
-    // Per-frame telemetry and error reporting
-    const std::string& live_hit_id() const { return live_hit_id_; }
-    bool pointer_inside_clip() const { return pointer_inside_clip_; }
-    std::size_t primitives_emitted() const { return primitives_; }
-    std::size_t vertices_emitted() const { return vertices_emitted_; }
-    std::size_t triangles_emitted() const { return triangles_emitted_; }
-    bool has_error() const { return !last_error_.empty(); }
-    const std::string& last_error() const { return last_error_; }
-    void clear_error() { last_error_.clear(); }
+    // The counts start at zero with each `begin`.
+    std::string live_hit_id() const { thread_.check(); return live_hit_id_; }
+    bool pointer_inside_clip() const { thread_.check(); return pointer_inside_clip_; }
+    std::size_t primitives_emitted() const { thread_.check(); return primitives_; }
+    std::size_t vertices_emitted() const { thread_.check(); return batch_.counts().vertices; }
+    std::size_t triangles_emitted() const { thread_.check(); return batch_.counts().triangles; }
+    bool has_error() const { thread_.check(); return !last_error_.empty(); }
+    std::string last_error() const { thread_.check(); return last_error_; }
+    void clear_error() { thread_.check(); last_error_.clear(); }
 
 private:
-    struct Subpath {
-        std::vector<ImVec2> points;
-        bool closed = false;
-    };
+    // The path that `emit_highlight_last` draws around.
+    enum class LastEmitSource : std::uint8_t { None, Subpaths, Scratch, TextBox };
 
-    bool consume_primitive();
-    bool start_subpath(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp);
-    bool append_point(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp);
+    // Ends the canvas. The destructor calls it with no check, because an exception there would end the process.
+    void release() CALIPER_REQUIRES(thread_);
+
+    bool consume_primitive() CALIPER_REQUIRES(thread_);
+    bool start_subpath(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp) CALIPER_REQUIRES(thread_);
+    bool append_point(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp) CALIPER_REQUIRES(thread_);
     bool flatten_quad_into(
         std::vector<Subpath>& target,
         std::size_t& point_counter,
         ImVec2 p0,
         ImVec2 p1,
         ImVec2 p2,
-        int depth);
+        int depth) CALIPER_REQUIRES(thread_);
     bool flatten_cubic_into(
         std::vector<Subpath>& target,
         std::size_t& point_counter,
@@ -387,7 +298,7 @@ private:
         ImVec2 p1,
         ImVec2 p2,
         ImVec2 p3,
-        int depth);
+        int depth) CALIPER_REQUIRES(thread_);
     bool append_arc_into(
         std::vector<Subpath>& target,
         std::size_t& point_counter,
@@ -397,115 +308,45 @@ private:
         float a0,
         float a1,
         bool ccw,
-        bool connect_to_existing);
+        bool connect_to_existing) CALIPER_REQUIRES(thread_);
 
     bool emit_fill(
         const std::vector<Subpath>& paths,
         std::uint32_t rgba8,
-        const FillOptions& opts);
+        const FillOptions& opts) CALIPER_REQUIRES(thread_);
     bool emit_stroke(
         const std::vector<Subpath>& paths,
         std::uint32_t rgba8,
         float width,
-        const StrokeOptions& opts);
-    void emit_stroke_geometry(
-        const std::vector<Subpath>& paths,
-        ImU32 draw_col,
-        float geom_width,
-        const StrokeOptions& opts,
-        bool force_close_polys);
+        const StrokeOptions& opts) CALIPER_REQUIRES(thread_);
 
-    bool hit_test_fill(
-        const std::vector<Subpath>& paths,
-        const FillOptions& opts) const;
-    bool hit_test_stroke(
-        const std::vector<Subpath>& paths,
-        float geom_width,
-        const StrokeOptions& opts) const;
+    void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const CALIPER_REQUIRES(thread_);
 
-    ImVec2 white_uv() const;
-    float fringe_scale() const;
-    void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const;
+    caliper_host::ThreadRole thread_;
+    TriangleBatch batch_ CALIPER_GUARDED_BY(thread_);
+    bool active_ CALIPER_GUARDED_BY(thread_) = false;
+    bool clip_pushed_ CALIPER_GUARDED_BY(thread_) = false;
+    int clip_stack_base_ CALIPER_GUARDED_BY(thread_) = 0;
 
-    void flush_batch();
-    void push_tri(
-        ImVec2 p0,
-        ImU32 c0,
-        ImVec2 p1,
-        ImU32 c1,
-        ImVec2 p2,
-        ImU32 c2,
-        ImVec2 uv);
-    void push_quad(
-        ImVec2 p0,
-        ImU32 c0,
-        ImVec2 p1,
-        ImU32 c1,
-        ImVec2 p2,
-        ImU32 c2,
-        ImVec2 p3,
-        ImU32 c3,
-        ImVec2 uv);
-    void push_textured_quad(
-        ImVec2 p0,
-        ImVec2 uv0,
-        ImVec2 p1,
-        ImVec2 uv1,
-        ImVec2 p2,
-        ImVec2 uv2,
-        ImVec2 p3,
-        ImVec2 uv3,
-        ImU32 col);
+    VectorPointerScreen pointer_ CALIPER_GUARDED_BY(thread_){};
+    bool pointer_inside_clip_ CALIPER_GUARDED_BY(thread_) = false;
+    std::string live_hit_id_ CALIPER_GUARDED_BY(thread_);
 
-    struct DrawListSnapshot {
-        bool valid = false;
-        int vtx_buffer_size = 0;
-        int idx_buffer_size = 0;
-        int cmd_buffer_size = 0;
-        unsigned int tail_cmd_elem_count = 0;
-        ImDrawCmd tail_cmd{};
-        unsigned int vtx_current_idx = 0;
-        int vtx_write_offset = -1;
-        int idx_write_offset = -1;
-        ImDrawCmdHeader cmd_header{};
-        int clip_rect_stack_size = 0;
-        int texture_stack_size = 0;
-    };
+    Affine2D root_transform_ CALIPER_GUARDED_BY(thread_){};
+    Affine2D current_transform_ CALIPER_GUARDED_BY(thread_){};
+    std::vector<Affine2D> transform_stack_ CALIPER_GUARDED_BY(thread_);
 
-    ImDrawList* dl_ = nullptr;
-    bool active_ = false;
-    bool clip_pushed_ = false;
-    int clip_stack_base_ = 0;
-    DrawListSnapshot entry_dl_snapshot_{};
-    ImVec2 clip_min_{0.0f, 0.0f};
-    ImVec2 clip_max_{0.0f, 0.0f};
-    ImVec2 origin_{0.0f, 0.0f};
+    std::vector<Subpath> subpaths_ CALIPER_GUARDED_BY(thread_);
+    std::size_t total_path_points_ CALIPER_GUARDED_BY(thread_) = 0;
 
-    VectorPointerScreen pointer_{};
-    bool pointer_inside_clip_ = false;
-    std::string live_hit_id_;
+    std::vector<Subpath> scratch_subpaths_ CALIPER_GUARDED_BY(thread_);
 
-    Affine2D root_transform_{};
-    Affine2D current_transform_{};
-    std::vector<Affine2D> transform_stack_;
+    LastEmitSource last_emit_source_ CALIPER_GUARDED_BY(thread_) = LastEmitSource::None;
+    bool last_emit_was_fill_ CALIPER_GUARDED_BY(thread_) = false;
+    ImVec2 last_text_quad_[4] CALIPER_GUARDED_BY(thread_) = {};
 
-    std::vector<Subpath> subpaths_;
-    std::size_t total_path_points_ = 0;
-
-    std::vector<Subpath> scratch_subpaths_;
-    std::vector<ImDrawVert> batch_verts_;
-    std::vector<std::uint16_t> batch_indices_;
-
-
-    enum class LastEmitSource : std::uint8_t { None, Subpaths, Scratch, TextBox };
-    LastEmitSource last_emit_source_ = LastEmitSource::None;
-    bool last_emit_was_fill_ = false;
-    ImVec2 last_text_quad_[4] = {};
-
-    std::size_t primitives_ = 0;
-    std::size_t vertices_emitted_ = 0;
-    std::size_t triangles_emitted_ = 0;
-    std::string last_error_;
+    std::size_t primitives_ CALIPER_GUARDED_BY(thread_) = 0;
+    std::string last_error_ CALIPER_GUARDED_BY(thread_);
 };
 
 }  // namespace caliper_ui

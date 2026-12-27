@@ -23,12 +23,36 @@ bool write_png(const std::string& path, const uint8_t* rgba, int width, int heig
 
 ## Option Structs
 
-| Struct | Fields and Defaults |
-|---|---|
-| `CoreOptions` | `renderer = CALIPER_RENDERER_DEFAULT`, `data_dir`, `instruments_dir`, `on_log` (`std::function<void(int, const char*)>`), `on_crash` (`std::function<void(const char*, const char*)>`) |
-| `EmbedViewOptions` | `colormap` (`int32_t`, default `Colormap::Viridis`), `cmap` (optional name override), `vmin = 0.0f`, `vmax = 1.0f`, `raw = false`, `wait_gpu = false` |
-| `LiveApplyOptions` | `colormap` (`int32_t`, default `Colormap::Viridis`), `cmap`, `vmin` (`std::optional<float>`), `vmax` (`std::optional<float>`), `raw = false`, `wait_gpu = false`, `stamp_relative = false`, `seq = 0`, `stamp_ns = 0`, `step` (`std::optional<int64_t>`), `stats` (`std::vector<float>`) |
-| `LivePointsOptions` | Inherits `LiveApplyOptions`, plus `points_dims = 3`, `label_count = 0` |
+The optional name in `cmap` overrides `colormap`. A colon after a struct name identifies its base. The table lists inherited fields under the base.
+
+<!-- BEGIN generated cpp_headers fields embed -->
+| Struct | Field | Type | Default |
+|---|---|---|---|
+| CoreOptions | `renderer` | `CaliperRenderer` | `CALIPER_RENDERER_DEFAULT` |
+|  | `data_dir` | `std::string` | `empty` |
+|  | `instruments_dir` | `std::string` | `empty` |
+|  | `on_log` | `std::function<void(int, const char*)>` | `empty` |
+|  | `on_crash` | `std::function<void(const char*, const char*)>` | `empty` |
+| EmbedViewOptions | `colormap` | `int32_t` | `static_cast<int32_t>(caliper::Colormap::Viridis)` |
+|  | `cmap` | `std::string` | `empty` |
+|  | `vmin` | `float` | `0.0f` |
+|  | `vmax` | `float` | `1.0f` |
+|  | `raw` | `bool` | `false` |
+|  | `wait_gpu` | `bool` | `false` |
+| LiveApplyOptions | `colormap` | `int32_t` | `static_cast<int32_t>(caliper::Colormap::Viridis)` |
+|  | `cmap` | `std::string` | `empty` |
+|  | `vmin` | `std::optional<float>` | `unset` |
+|  | `vmax` | `std::optional<float>` | `unset` |
+|  | `raw` | `bool` | `false` |
+|  | `wait_gpu` | `bool` | `false` |
+|  | `stamp_relative` | `bool` | `false` |
+|  | `seq` | `uint64_t` | `0` |
+|  | `stamp_ns` | `uint64_t` | `0` |
+|  | `step` | `std::optional<int64_t>` | `unset` |
+|  | `stats` | `std::vector<float>` | `empty` |
+| LivePointsOptions : LiveApplyOptions | `points_dims` | `int32_t` | `3` |
+|  | `label_count` | `int32_t` | `0` |
+<!-- END generated cpp_headers fields embed -->
 
 ## `Core` Lifecycle and Canvas
 

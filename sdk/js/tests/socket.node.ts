@@ -87,6 +87,7 @@ test('Socket Interpretation Handshake and Payloads', (t) => {
   if (hello.type === 'hello') {
     assert.ok(hello.capabilities.includes(CAP.interpretation));
     assert.ok(hello.capabilities.includes(CAP.finishedRuns));
+    assert.ok(hello.capabilities.includes(CAP.sessionControl));
   }
   const requests: InterpretationRequest[] = [
     { version: 1, method: 'trace.status', params: {} },
@@ -104,6 +105,23 @@ test('Socket Interpretation Handshake and Payloads', (t) => {
       assert.deepEqual(sent.interpretation, interpretation);
     }
   }
+});
+
+test('Socket Control Setting of a Session Behind a Hub', (t) => {
+  const { client, peer, session } = connected(t, { hub: true });
+  const controls = (control?: boolean) => peer.receive({ type: 'controls', run: { state: 'running' }, params: [], actions: [], control });
+  controls(false);
+  assert.deepEqual(client.controlAccess(), { shown: true, allowed: false, reason: 'The script does not let viewers control the run' });
+  assert.equal(client.control({ op: 'pause' }), null);
+  controls();
+  assert.equal(client.controlAccess().allowed, true);
+  // Another session has its own setting.
+  controls(false);
+  const other = { ...session, id: 'other' };
+  peer.receive({ type: 'sessions', sessions: [session, other] });
+  peer.receive({ type: 'views', session: other.id, views: [] });
+  controls();
+  assert.equal(client.controlAccess().allowed, true);
 });
 
 test('Socket Read-Only Queued Callbacks and Final Results', (t) => {

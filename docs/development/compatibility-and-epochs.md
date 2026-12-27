@@ -32,10 +32,11 @@ New capabilities arrive as new service IDs and never change the base contract. T
 
 A library instrument is compatible with a host only when both use the same toolchain family for the platform.
 
-| Platform | Compiler and Runtime | Notes |
+<!-- by hand: cmake/CaliperMacOSTarget.cmake sets the deployment target inside a condition. -->
+| CMake Setting | Default | Toolchain Requirements |
 |---|---|---|
-| macOS arm64 | AppleClang with libc++ | macOS 14 (Sonoma) or later. The default deployment target is 14.0. A build can set a later target. |
-| Windows x64 | MSVC with the dynamic CRT (`/MD`) | Host and instruments with the same dynamic CRT share a heap. |
+| `CMAKE_OSX_DEPLOYMENT_TARGET` | `14.0` | Use AppleClang with libc++ on macOS arm64. The minimum is macOS 14 (Sonoma). A build can set a later target. |
+| `CALIPER_STATIC_CRT` | `OFF` | Use MSVC with the dynamic CRT (`/MD`) on Windows x64. Caliper App and instruments share a heap when they use the same dynamic CRT. |
 
 On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and every instrument agrees: heap, locale, `FILE*`, and `errno`. The CMake option `CALIPER_STATIC_CRT=ON` selects the static runtime (`/MT`) for a build that needs it. On Linux, CMake builds Caliper App with Vulkan, `caliper-instrument-host`, library instruments (`lib<stem>.so`), and Caliper Py extensions.
 
@@ -50,6 +51,7 @@ Every type that crosses the boundary follows the same rules:
 
 ### Excluded Boundary Types
 
+<!-- by hand: The author explains why the ABI excludes these types and gives interchange examples. -->
 | Type | Exclusion Reason | Interchange Type |
 |---|---|---|
 | `torch::Tensor` | The LibTorch C++ binary interface differs between versions and builds, thus it would tie every instrument to one build. | `CaliperTensor`: a raw pointer with dtype, shape, strides, and device. See [Tensor Header](../instruments/tensor-and-arrow-headers.md#tensor-header). |
@@ -62,15 +64,16 @@ The UI contexts do cross, because library instruments write raw ImGui. `caliper.
 
 ## Versioning
 
-Five layers are versioned separately, so a change in one rarely forces a change in another.
+The five layers use separate version schemes. [Current Versions](#current-versions) lists the registered values.
 
+<!-- by hand: This comparison explains which version scheme each author or component controls. -->
 | Layer | Scope | Scheme | Declaration |
 |---|---|---|---|
-| [Instrument ABI Epoch and Service Revisions](#instrument-abi-epoch-and-service-revisions) | Entry points, `CaliperHost` layout, UI-stack pin, and each service table | An integer epoch, 4 now, plus a service ID with a revision suffix | `[compat].abi_epoch` and `[services]` |
-| [Caliper SDK Version](#caliper-sdk-version) | The installed `caliper-sdk` package | Semver (`0.3.0`) | `[build].sdk`, written by the build |
+| [Instrument ABI Epoch and Service Revisions](#instrument-abi-epoch-and-service-revisions) | Entry points, `CaliperHost` layout, UI-stack pin, and each service table | An integer epoch, plus a service ID with a revision suffix | `[compat].abi_epoch` and `[services]` |
+| [Caliper SDK Version](#caliper-sdk-version) | The installed `caliper-sdk` package | Semver | `[build].sdk`, written by the build |
 | [Instrument Versions and Requirements](#instrument-versions-and-requirements) | The instrument and what it requires | Semver, chosen by the instrument's author | `[instrument].version`, `[compat]` and `[services]` |
 | [Stored Data Versions](#stored-data-versions) | The instrument's data folder | An integer of at least 1, chosen by the instrument's author | `[data].schema` |
-| [Blueprint Format](../builder/blueprint-format.md#version-rules) | Blueprint documents for `kind = "blueprint"` instruments | An integer version, `4` now (versions `0` to `3` are retired) | `caliper_blueprint` |
+| [Blueprint Format](../builder/blueprint-format.md#version-rules) | Blueprint documents for `kind = "blueprint"` instruments | An integer version. See [Version Rules](../builder/blueprint-format.md#version-rules) for retired versions. | `caliper_blueprint` |
 
 Caliper App has a host compatibility version, a semver value that an instrument compares against in `[compat].min_host`. It is not the Caliper version that the start screen, the app bundle and the release show. [Manifest](../instruments/manifest.md#schema) lists the keys.
 
@@ -141,6 +144,7 @@ The build records how it built an instrument. `caliper_add_instrument()` copies 
 
 The author sets `[instrument].version` to three decimal components separated by dots. The parser accepts leading zeros and rejects suffixes. For a library instrument, the descriptor compiled into the library must carry the same string. The manifest also states what the instrument requires, and Caliper App checks each requirement before it opens the library:
 
+<!-- by hand: No manifest declaration pairs the requirement keys with the host acceptance rules. -->
 | Requirement | Key | Acceptance Condition |
 |---|---|---|
 | Instrument ABI epoch | `[compat].abi_epoch` | The value equals the epoch of the app. |

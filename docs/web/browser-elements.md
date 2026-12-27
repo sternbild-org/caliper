@@ -18,11 +18,12 @@ One live view of the stream. It has a header and a drawing area. The header show
 
 ### Attributes
 
+<!-- by hand: The observedAttributes getter of CaliperView in sdk/js/element.ts returns the attribute list. -->
 | Attribute | Meaning |
 |---|---|
 | `src` | The stream's `ws://` URL with the session token (`session=<id>` selects a hub session), or a static `.calrec` recording URL |
 | `view` | The view's name. Several series share one plate when the names are separated by commas |
-| `kind` | `heatmap`, `image`, `points`, `series`, `histogram`, or `scene`. Without it, the kind comes from the stream. Only the WebAssembly views draw a scene (the wire protocol `version 3.2` draft) on WebGPU. Where they cannot draw it, the plate shows a notice in its place |
+| `kind` | Caliper JS recognizes `heatmap`, `image`, `points`, `series`, `histogram`, `scene`, `text`, `bars` and `audio`. Without this attribute, the stream supplies the kind. A renderer can support fewer kinds. Only the WebAssembly views draw a scene on WebGPU. If they cannot draw it, the plate shows a notice |
 | `height` | The element's height in CSS pixels, header included. Default 320 (also configurable through `--caliper-view-height`) |
 | `renderer` | `auto` (the default), `wasm` or `ts`: which renderer draws the view, as [Renderer Selection](#renderer-selection) describes |
 | `run-controls` | The header shows Pause or Resume and Step beside the run state if the producer has [controls](../reference/run-control-messages.md#controls) |
@@ -55,19 +56,24 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 
 ### Properties and Methods
 
-| Member | Meaning |
-|---|---|
-| `source` | A stream client to read from instead of the socket named by `src` |
-| `dataView` | The resolved data view of the view. If you set it, the view asks the producer for another data view, as the picker does |
-| `renderer` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
-| `pause()`, `resume()`, `step(n = 1)` | Return the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
-| `retry()` | Cancels the active reconnect timer and opens a fresh socket at once |
-| `resetView()` | Returns a WebAssembly view to its initial camera fit, axis state, and empty selection. Returns `false` on Canvas 2D |
-| `settled()` | Resolves once pending drawing is done |
-| `debugState()` | Read-only state for tests |
+<!-- BEGIN checked interfaces members element CaliperView -->
+| Member | Return Type | Meaning |
+|---|---|---|
+| `source` | `StreamClient | null` | A stream client to read from instead of the socket named by `src` |
+| `dataView` | `DataView | null` | The resolved data view, or the requested data view if the producer did not resolve one yet. Set this property to request a data view, as the picker does |
+| `renderer` | `string | null` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
+| `debugState()` | `Record<string, unknown>` | Read-only state for tests |
+| `resetView()` | `boolean` | Returns a WebAssembly view to its initial camera fit, axis state, and empty selection. Returns `false` on Canvas 2D |
+| `retry()` | `void` | Cancels the active reconnect timer and opens a fresh socket at once |
+| `pause()` | `Promise<ControlReplyMsg | null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
+| `resume()` | `Promise<ControlReplyMsg | null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
+| `step(n = 1)` | `Promise<ControlReplyMsg | null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
+| `settled()` | `Promise<void>` | Resolves once pending drawing is done |
+<!-- END checked interfaces members element CaliperView -->
 
 ### Events
 
+<!-- by hand: CaliperView has no declaration that pairs each event name with its detail type. -->
 | Event | `detail` |
 |---|---|
 | `caliper-select` | A selection made in this view: `{"view", "type": "select", "detail"}`, the detail the producer receives |
@@ -85,6 +91,7 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 
 ### Attributes
 
+<!-- by hand: The observedAttributes getter of CaliperControls in sdk/js/controls.ts returns the attribute list. -->
 | Attribute | Meaning |
 |---|---|
 | `src` | The stream's `ws://` URL with a token. The token must give the [right to control](../python/stream-links.md#rights-of-a-link), or every control is disabled |
@@ -92,14 +99,18 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 
 ### Properties and Methods
 
-| Member | Meaning |
-|---|---|
-| `source` | A stream client to read from instead of the socket named by `src` |
-| `controls` | The latest CONTROLS of the session, or null |
-| `setParam(name, value)` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
-| `runAction(name)` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
-| `pause()`, `resume()`, `step(n = 1)` | As on `caliper-view` |
-| `debugState()` | Read-only state for tests |
+<!-- BEGIN checked interfaces members controls CaliperControls -->
+| Member | Return Type | Meaning |
+|---|---|---|
+| `source` | `StreamClient | null` | A stream client to read from instead of the socket named by `src` |
+| `controls` | `ControlsMsg | null` | The latest CONTROLS of the session, or null |
+| `setParam(name: string, value: ParamValue)` | `Promise<ControlReplyMsg | null>` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
+| `runAction(name: string)` | `Promise<ControlReplyMsg | null>` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
+| `pause()` | `Promise<ControlReplyMsg | null>` | Requests a pause at the next checkpoint |
+| `resume()` | `Promise<ControlReplyMsg | null>` | Resumes a paused run |
+| `step(n = 1)` | `Promise<ControlReplyMsg | null>` | Runs `n` steps, then pauses |
+| `debugState()` | `Record<string, unknown>` | Read-only state for tests |
+<!-- END checked interfaces members controls CaliperControls -->
 
 A final reply has the status `ok` or `error`. The producer can refuse a request and return an error. A disconnect also gives each pending call an error. See the [action example](live-page-embed.md#run-control-replies).
 
@@ -109,6 +120,7 @@ Each parameter edit receives one result. Caliper JS sends edits for one paramete
 
 ### Events
 
+<!-- by hand: CaliperControls has no declaration that pairs each event name with its detail type. -->
 | Event | `detail` |
 |---|---|
 | `caliper-controls-change` | The run state, a parameter or an action changed. The value is the CONTROLS message, or null if the session has none |
@@ -120,27 +132,31 @@ Static replay shell for a recorded Caliper run (`.calrec`) with no server and no
 
 ### Replay Attributes
 
+<!-- by hand: The observedAttributes getter of CaliperReplay in sdk/js/docs-embed.ts returns the attribute list. -->
 | Attribute | Meaning |
 |---|---|
 | `src` | Path to the `.calrec` recording file, resolved relative to the page |
 | `wasm-base` | Folder URL of `caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`. Defaults to the folder of `caliper-replay.js` |
+| `fallback` | Path to a static screenshot image shown when WebGPU or the WebAssembly bundle cannot run |
+| `fallback-text` | Custom notice text that replaces the default fallback cause message |
+| `alt` | Alternative text for the fallback image. Default `Recorded Caliper run` |
 | `views` | Comma-separated list of view names to render in order. Without it, every supported view in the recording renders in recording order |
 | `height` | Height of each view plate in CSS pixels. Default `280`, minimum `160` |
 | `step` | Initial step shown on load: `first` (default), `last`, or a numeric step value |
-| `fallback` | Path to a static screenshot image shown when WebGPU or the WebAssembly bundle cannot run |
-| `alt` | Alternative text for the fallback image. Default `Recorded Caliper run` |
-| `fallback-text` | Custom notice text that replaces the default fallback cause message |
 
 ### Replay Properties and Methods
 
-| Member | Meaning |
-|---|---|
-| `source` | Active `ReplaySource` instance after the WebGPU check succeeds, in `loading` and `live` modes, or `null` |
-| `play()`, `pause()` | Start or pause step playback (one recorded step per display frame) |
-| `reset()` | Pause playback, return to the first step, and reset every plate camera, axis fit, and selection |
-| `seekIndex(index)` | Move the replay cursor to step array index `0..steps.length - 1` |
-| `seekStep(step)` | Move the replay cursor to the latest recorded step at or before `step` |
-| `debugState()` | Read-only state for tests (`mode`, `reason`, `steps`, `stepIndex`, `currentStep`, `playing`, `readyMs`, `fallbackShown`, `views`) |
+<!-- BEGIN checked interfaces members docs-embed CaliperReplay -->
+| Member | Return Type | Meaning |
+|---|---|---|
+| `source` | `ReplaySource | null` | Active `ReplaySource` instance after the WebGPU check succeeds, in `loading` and `live` modes, or `null` |
+| `seekIndex(index: number)` | `void` | Move the replay cursor to step array index `0..steps.length - 1` |
+| `seekStep(step: number)` | `void` | Move the replay cursor to the latest recorded step at or before `step` |
+| `play()` | `void` | Starts step playback (one recorded step per display frame) |
+| `pause()` | `void` | Pauses step playback |
+| `reset()` | `void` | Pause playback, return to the first step, and reset every plate camera, axis fit, and selection |
+| `debugState()` | `Record<string, unknown>` | Read-only state for tests (`mode`, `reason`, `steps`, `stepIndex`, `currentStep`, `playing`, `readyMs`, `fallbackShown`, `views`) |
+<!-- END checked interfaces members docs-embed CaliperReplay -->
 
 ## Viewer Page and Widgets
 

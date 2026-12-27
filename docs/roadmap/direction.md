@@ -22,6 +22,7 @@ Caliper is not an experiment tracker, a plotting library, a game engine or a tra
 
 ## Example Sessions
 
+<!-- by hand: The author selects an example session for each goal. -->
 | Goal | Session |
 |---|---|
 | Debug training | An attention-entropy view over the training steps shows heads that collapse before a loss spike. The engineer lowers the learning rate and watches the run recover. |

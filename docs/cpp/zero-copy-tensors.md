@@ -57,11 +57,13 @@ A copy to host memory applies without a local session and on a device without ei
 
 The header-only adapter `<caliper/torch.hpp>` provides `caliper::from_torch(const torch::Tensor&)`. It detaches the tensor, maps native dtypes directly, and casts unsupported dtypes (`float64` to `F32`, `bool` to `U8`, other integers to `I32`).
 
+<!-- BEGIN checked registry devices torch -->
 | Input Device | Copy at Conversion | Ownership and Host Copy |
 |---|---|---|
-| CPU | Zero bytes | Wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner |
-| MPS (Apple Metal) | Zero bytes for a contiguous tensor with a directly supported dtype | Wraps `storage().data()` as `MTLBuffer` with byte offset `storage_offset() * dtype_size(dt)` and attaches lazy `to_cpu` |
-| CUDA | Zero host bytes | Retains the device tensor for direct Linux snapshots and provides lazy host access |
+| `cpu` | Zero bytes | Wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner |
+| `cuda` | Zero host bytes | Retains the device tensor for direct Linux snapshots and provides lazy host access |
+| `mps` | Zero bytes for a contiguous tensor with a directly supported dtype | Wraps `storage().data()` as an Apple Metal `MTLBuffer` with byte offset `storage_offset() * dtype_size(dt)` and attaches lazy `to_cpu` |
+<!-- END checked registry devices torch -->
 
 For non-contiguous MPS tensors, `from_torch()` calls `.contiguous()` once on the GPU before it reads `storage().data()`. It never calls `.cpu()` or `.item()` during conversion.
 

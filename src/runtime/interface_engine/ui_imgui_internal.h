@@ -1,6 +1,9 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_imgui_canvas.h"
+#include "runtime/interface_engine/ui_imgui_plot3d.h"
+#include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
 
 #include <imgui.h>
@@ -8,9 +11,11 @@
 #include <implot.h>
 #include <implot3d.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -90,17 +95,6 @@ private:
     std::vector<ImTextureData*> dying_;
     std::size_t frame_bytes_ = 0;
     std::shared_ptr<UiTextureRetirement> retirement_;
-};
-
-struct UiPlot3DStore {
-    ImPlot3DContext* context = nullptr;
-    struct Press {
-        bool down = false, restorable = false;
-        float max_d2 = 0;
-        std::array<double, 4> start = {}, last = {};
-    };
-    std::map<ImGuiID, Press> presses;
-    ~UiPlot3DStore() { if (context) ImPlot3D::DestroyContext(context); }
 };
 
 // The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
@@ -342,6 +336,7 @@ public:
         std::size_t count,
         const UiPlotSpec& spec) override;
     void plot_scatter3d_source(std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) override;
+    // The piece lends its store to the backend until the draw ends.
     UiPlot3DStore* plot3d_store = nullptr;
     UiSliderEdits* slider_edits = nullptr;
     std::vector<UiPlot3DView> plots3d;
@@ -744,7 +739,6 @@ public:
 
     UiThemeTokens theme_tokens() const override;
     std::uint32_t theme_series_color(std::size_t index_1based) const override;
-    bool theme_colormap(std::string_view name, double t, std::uint32_t* out_rgba) const override;
 
     // Shared helpers implemented in ui_imgui.cpp and ui_imgui_graphics.cpp
     void finish_open_canvas_for_imgui();
@@ -756,6 +750,7 @@ public:
     bool consume_vector_error(std::string* error_out);
 
     void before_item();
+    UiCanvasRect open_canvas(std::string_view id, float w, float h, bool legacy);
     void clear_last_field_item() { last_field_item_ = {}; }
     void record_last_item(const char* kind, const std::string& label);
     void record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax);
@@ -1006,7 +1001,6 @@ public:
     const std::function<void()>* plot_overlay_hook_ = nullptr;
     std::optional<double> plot_explicit_x_span_;
     std::optional<double> plot_explicit_y_span_;
-    std::size_t canvas_source_image_seq_ = 0;
     bool next_plot_suppress_pan_ = false;
     bool plot_pan_suppressed_ = false;
     bool next_plot_capture_active_ = false;
@@ -1023,15 +1017,13 @@ public:
     ImVec2 plot_clip_min_{0.0f, 0.0f};
     ImVec2 plot_clip_max_{0.0f, 0.0f};
 
+    // None states that this backend has no open canvas. The end of a frame and the destructor read it before they use the
+    // vector surface, thus a surface that refuses the thread gives the piece an error and does not end the process.
     ActiveSurfaceKind active_surface_kind_ = ActiveSurfaceKind::None;
-    bool has_canvas_ = false;
+    ImGuiCanvas canvas_;
     bool canvas_legacy_mode_ = false;
     bool canvas_vector_finished_ = false;
     std::string canvas_saved_hit_;
-    ImVec2 canvas_rect_min_{0.0f, 0.0f};
-    ImVec2 canvas_rect_max_{0.0f, 0.0f};
-    ImVec2 canvas_clip_min_{0.0f, 0.0f};
-    ImVec2 canvas_clip_max_{0.0f, 0.0f};
     UiCanvasInput last_canvas_input_{};
     VectorSurface vector_surface_;
 
@@ -1059,13 +1051,7 @@ public:
     bool fallback_y_down_ = false;
 
     std::vector<UiTextItem> text_items_;
-    int next_region_id_ = 1;
-    std::vector<int> window_region_stack_{0};
-    int scroll_depth_ = 0;
-    int table_scroll_depth_ = 0;
-    int plot_region_id_ = 0;
-    int canvas_region_id_ = 0;
-    int scene_region_id_ = 0;
+    UiTextRegions text_regions_;
 
     std::vector<AreaScope> area_stack_;
     std::vector<std::pair<ImGuiWindow*, std::vector<AreaChildEntry>>> area_children_by_parent_;

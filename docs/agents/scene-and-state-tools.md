@@ -1,23 +1,39 @@
 # Scene and State Tools
 
-An agent edits scenes, cameras, state variables, selections, controls, the time cursor, annotations, and layout locks in the open blueprint of Caliper App with the tools on this page and [Caliper MCP](mcp-server.md). The builder pages describe what each key does. This page says what the tools are for and how they behave. [Tools](mcp-server.md#tools) says where to read the arguments, the result and the codes of each tool.
+An agent uses [Caliper MCP](mcp-server.md) to edit the open blueprint in Caliper App and change the state of the session. The builder pages describe what each key does. [Tools](mcp-server.md#tools) tells you where to find the arguments, result and codes of each tool.
 
 ## Tool Kinds
 
-A tool is an edit, a change or a read. An edit changes the open blueprint. It has a dry run, a diff, an undo step, a journal entry and the review of its origin, like `panel.create`. A change moves state of the session, such as a value or the cursor. It has no undo step and no journal entry, and each mode except read only runs it at once. A read changes nothing.
+The table lists the tools in the order of the [command table](../development/command-addition.md#command-rules-and-tool-order). An edit changes the open blueprint. Like `panel.create`, it has a dry run, a diff, an undo step, a journal entry and a review for its origin. A change moves the cursor or sets a value in the session. It has no undo step or journal entry, and each mode except read only runs it at once. A read changes nothing.
 
+<!-- BEGIN generated commands tools layout control state selection entity annotation cursor camera -->
 | Tool | Kind | Purpose |
 |---|---|---|
-| `entity_set`, `entity_remove` | Edit | Add, replace or remove an entity of a scene panel |
-| `camera_get`, `camera_set` | Read, change | Read or move the camera of a scene panel |
-| `camera_save` | Edit | Save the current camera as a named view |
-| `state_create`, `state_patch`, `state_remove` | Edit | Declare, change or remove a state variable |
-| `state_set`, `state_get` | Change, read | Set a state value, or read the variables with their writers and readers |
-| `selection_set`, `selection_get` | Change, read | Pick an item as a person does, or read the last pick |
-| `control_set` | Change | Set the value of a control |
-| `cursor_get`, `cursor_set`, `cursor_step` | Read, change | Read or move the time cursor |
-| `annotation_set`, `annotation_remove` | Edit | Add, replace or remove an annotation of a panel |
-| `layout_lock` | Edit | Lock or unlock the whole layout of the open blueprint |
+| `layout_place` | `edit` | Places a panel or control beside or in tabs or returns an approval ID at once. |
+| `layout_set` | `edit` | Replaces the blueprint split and tab layout tree or returns an approval ID at once. |
+| `layout_lock` | `edit` | Locks or unlocks the blueprint layout for edits or returns an approval ID at once. |
+| `control_create` | `edit` | Adds a slider, button, or transport control or returns an approval ID at once. |
+| `control_patch` | `edit` | Patches a control kind, title, target, or range or returns an approval ID at once. |
+| `control_remove` | `edit` | Removes a closable control from the blueprint or returns an approval ID at once. |
+| `state_create` | `edit` | Adds a typed shared blueprint state variable or returns an approval ID at once. |
+| `state_patch` | `edit` | Patches a blueprint state variable or its bounds or returns an approval ID at once. |
+| `state_remove` | `edit` | Removes an unused blueprint state variable or returns an approval ID at once. |
+| `state_set` | `change` | Sets the current session value of a shared state variable in the active blueprint. |
+| `state_get` | `read` | Reads the current values, defaults, writers, and readers of blueprint state variables. |
+| `control_set` | `change` | Sets the current session value of a slider control bound to a value or state. |
+| `selection_set` | `change` | Selects or clears an entity item or piece item in a blueprint panel. |
+| `selection_get` | `read` | Returns the picked item fields of the current selection in a blueprint panel. |
+| `entity_set` | `edit` | Adds or replaces a 3D scene panel entity or returns an approval ID at once. |
+| `entity_remove` | `edit` | Removes a 3D scene entity by path from a panel or returns an approval ID at once. |
+| `annotation_set` | `edit` | Adds or replaces a panel annotation or marker or returns an approval ID at once. |
+| `annotation_remove` | `edit` | Removes an annotation by ID from a panel or returns an approval ID at once. |
+| `cursor_get` | `read` | Returns the step history cursor position, playback state, and retained source ranges. |
+| `cursor_set` | `change` | Moves the step history cursor or updates live follow, playback, and speed. |
+| `cursor_step` | `change` | Advances or rewinds the step history cursor by a signed step count. |
+| `camera_get` | `read` | Returns the current 3D orbit camera pose and saved presets of a scene panel. |
+| `camera_set` | `change` | Moves the 3D orbit camera of a scene panel to a pose or named preset. |
+| `camera_save` | `edit` | Saves a 3D scene panel camera pose as a preset or returns an approval ID at once. |
+<!-- END generated commands tools layout control state selection entity annotation cursor camera -->
 
 ## Entity Commands
 

@@ -1771,7 +1771,7 @@ stop(stop_script)
     (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
 ], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
 def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops, status):
-    if any(stops) and os.name != "posix":
+    if any(stops) and not posix_processes:
         pytest.skip("POSIX process signals")
     env = {
         **os.environ,
@@ -1799,10 +1799,16 @@ def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops,
 ])
 def test_interpreter_ends_the_stream(mode, tmp_path, end, reason):
     code = """
-import caliper, contextlib, sys
+import caliper, contextlib, os, select, signal, sys
 with contextlib.redirect_stdout(sys.stderr):
     server = caliper.serve()
+# Python runs the handler of a signal between two bytecodes. A signal that arrives directly before a
+# read thus does not end that read. The signal also writes to this pipe, and that ends the wait below.
+woken, wake = os.pipe()
+os.set_blocking(wake, False)                        # set_wakeup_fd refuses a blocking descriptor
+signal.set_wakeup_fd(wake)
 print(server.port, server.token, flush=True)
+select.select([sys.stdin, woken], [], [])
 if sys.stdin.readline().strip() == "exception":
     raise RuntimeError("producer failed")
 """

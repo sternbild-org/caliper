@@ -42,7 +42,7 @@ struct VulkanDevice {
     VulkanDevice& operator=(const VulkanDevice&) = delete;
     ~VulkanDevice();
 
-    VkInstance instance = VK_NULL_HANDLE;
+    VkInstance instance = VK_NULL_HANDLE;   // of the process, which keeps it for the next device
     VkPhysicalDevice physical = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
@@ -67,7 +67,6 @@ private:
                      const ExternalMemory* ext, std::string* error);
     VkPhysicalDeviceMemoryProperties memory_{};
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
-    PFN_vkDestroyInstance destroy_instance_ = nullptr;
     PFN_vkDestroyDebugUtilsMessengerEXT destroy_messenger_ = nullptr;
     PFN_vkGetPhysicalDeviceExternalBufferProperties external_properties_ = nullptr;
 };

@@ -171,11 +171,12 @@ struct Controls {
     std::vector<ControlParam> params;
     std::vector<ControlAction> actions;
     caliper_net::Json interventions;          // the key "interventions" ({points, active}) as given; null when absent
+    bool refuses_control = false;             // the key "control" is false: the session refuses control
     uint64_t version = 0;                     // grows with every CONTROLS received
 };
 // Whether this viewer may send CONTROL, by the protocol's "Who may control":
 // the server announced `controls` and set WELCOME's `control`, the attached
-// session lists `controls` and is live. `why` says what is missing.
+// session lists `controls`, does not refuse control and is live. `why` says what is missing.
 struct ControlAccess {
     bool allowed = false;
     std::string why;

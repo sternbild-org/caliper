@@ -266,6 +266,12 @@ private:
     std::string build_software_json() const;
     std::function<const void*(void*)> mtl_contents_fn() const;
 
+    // Takes the option of serve() or connect(). True when the setting changed.
+    bool set_control_locked(std::optional<bool> control) {
+        const bool before = allow_control_;
+        allow_control_ = control.value_or(before);
+        return allow_control_ != before;
+    }
     void ensure_net_started_locked(int listen_port, const std::string& assets_dir, int max_connections,
                                    size_t series_retain);
     static void pump_loop_entry(std::weak_ptr<SessionImpl> weak);

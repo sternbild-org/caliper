@@ -844,7 +844,7 @@ target_include_directories(caliper_desktop_settings PRIVATE "${CMAKE_CURRENT_BIN
 target_link_libraries(caliper_desktop_settings PUBLIC caliper_sternbild_ui caliper_workspace_files PRIVATE caliper_net)
 add_library(caliper_demo_workspace STATIC src/app/shell/demo_workspace.cpp src/app/builder/demo_files.cpp)
 target_link_libraries(caliper_demo_workspace PUBLIC caliper_app_paths
-    PRIVATE caliper_workspace_files caliper_wire caliper_sha256 tomlplusplus::tomlplusplus)
+    PRIVATE caliper_cli_setup caliper_workspace_files caliper_wire caliper_sha256 tomlplusplus::tomlplusplus)
 # File names use the C++20 char8_t and u8string types.
 target_compile_features(caliper_demo_workspace PRIVATE cxx_std_20)
 # A verified demo update compares the old blueprint with its canonical
@@ -899,6 +899,7 @@ add_executable(caliper
     src/app/application/workspace.cpp
     ${CALIPER_LANDING_SOURCES}
     src/app/builder/instrument_actions.cpp
+    src/app/builder/save_prompt_view.cpp
     src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp
@@ -1183,6 +1184,10 @@ if(BUILD_TESTS)
             "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
+        add_test(NAME caliper_intervention_limit COMMAND "${Python3_EXECUTABLE}"
+            -m unittest tests.commands.tools.test_intervention_limit
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(caliper_intervention_limit PROPERTIES LABELS "boundary" TIMEOUT 0)
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # The native jobs can test the host services without Torch or a Python extension.
         add_test(NAME caliper_python_host_services COMMAND "${Python3_EXECUTABLE}"

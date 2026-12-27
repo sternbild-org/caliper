@@ -1,6 +1,6 @@
 #pragma once
 // Unit and offline integration tests for Demo Manager (`caliper demo`,
-// src/cli/cli_demo.h, src/cli/cli_demo.cpp, and demo parsing in src/cli/cli.h).
+// src/cli/demo_catalog.h, src/cli/cli_demo.h, and demo parsing in src/cli/cli.h).
 #include <doctest/doctest.h>
 
 #include "cli/cli_demo.h"

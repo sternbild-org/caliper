@@ -8,13 +8,15 @@ Three companion pages hold the rest of the reference. [Caliper AI Startup](inlin
 
 One rule specifies the commands that a widget session can use. Caliper AI and Caliper App use the same rule. The source file is `src/core/commands/inline_chat_scopes.json`. The Python package installs it as `widget_scopes.json` beside the command table.
 
+<!-- BEGIN generated schemas scopes -->
 | Target | Reads | Edits |
 |---|---|---|
-| A panel | `blueprint.get`, `blueprint.validate`, `catalog.describe`, `catalog.sample`, `panel.render` | `panel.patch`, `panel.remove`, `layout.place`, `source.add`, `source.patch` |
-| A selection | The panel reads and `data.query` | `source.add`, `panel.create`, `layout.place` |
-| A dropped file | `blueprint.get`, `catalog.list`, `catalog.describe`, `catalog.sample`, `loader.describe`, `data.query` | `source.add`, `panel.create`, `layout.place` |
-| A property of a panel | `blueprint.get`, `catalog.describe` | `panel.patch` |
-| A property of a source | `blueprint.get`, `catalog.describe` | `source.patch` |
+| `panel` | `blueprint.get, blueprint.validate, catalog.describe, catalog.sample, panel.render` | `panel.patch, panel.remove, layout.place, source.add, source.patch` |
+| `selection` | `blueprint.get, blueprint.validate, catalog.describe, catalog.sample, panel.render, data.query` | `source.add, panel.create, layout.place` |
+| `dropped_file` | `blueprint.get, catalog.list, catalog.describe, catalog.sample, loader.describe, data.query` | `source.add, panel.create, layout.place` |
+| `panel_property` | `blueprint.get, catalog.describe` | `panel.patch` |
+| `source_property` | `blueprint.get, catalog.describe` | `source.patch` |
+<!-- END generated schemas scopes -->
 
 The agent applies this rule to the command table, not to a fixed list. A read must change nothing. An edit must accept a boolean `dry_run` and must not delete or overwrite saved data. The commands `blueprint.set_text`, `blueprint.new`, `blueprint.open`, `instrument.open`, `layout.set`, `layout.lock`, `data.import`, and all `history`, `instrument`, and `preview` commands never enter a scope. The command `panel.render` leaves the scope when the model lacks vision. The agent answers a call to any other command as an unknown tool, and the call never reaches the app.
 

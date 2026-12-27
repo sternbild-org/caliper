@@ -11,6 +11,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/panel_renderer.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/blueprint_page_layout.h"
