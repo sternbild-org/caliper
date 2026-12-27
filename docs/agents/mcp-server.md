@@ -134,7 +134,7 @@ Replace `<path>` with a relative path. Use each complete URI as shown.
 | `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
 <!-- END checked native_tables resource uris -->
 
-All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
+See [Blueprint Schema](#blueprint-schema) for the file name and format version. All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
 
 ### Blueprint Schema
 

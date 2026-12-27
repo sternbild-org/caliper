@@ -1084,42 +1084,42 @@ No agent, MCP tool, or API caller can approve a foreign piece because `provenanc
 
 The table lists UI guards and their limits. The frame host memory guard limits native allocations for one frame. Live panels use elapsed time for **Held** status and frame quality. In Caliper Web, browser frame timing sets when a slice is due. Elapsed time cannot cancel a live piece. Synchronous execution has a Luau step guard. Values marked "to be derived" come from an earlier calibration.
 
-| Guard | Limit | Enforcement and Basis |
-|---|---:|---|
-| `ui.luau` source size (`kSourceBytesMax`) | `262,144 B` (`256 KiB`) | Refused at load and `piece.check`. Bounds the read of an untrusted file. To be derived (`piece_ui_source_max`) |
-| `piece.toml` manifest size (`kManifestBytes`) | `262,144 B` (`256 KiB`) | Refused at load and `piece.check` (`piece_manifest_max_bytes`) |
-| Quality frame budget (`kQualityFrameMs`) | `16.0 ms` (`4.0 ms` default declaration) | `blueprint.check` lint `piece.ui_lint_slow_frame` and the runtime slow-frame mark. The display shares this wait budget across live panels in each frame. Never stops a frame |
-| Synchronous Luau step guard | `16,000,000` safe points | Bounds each module load and draw in synchronous tools and controls |
-| Baseline empty sandboxed VM heap | `257,280 B` Mac / `248,336 B` WASM | Measured on Luau `0.748` with 8 safe libraries and `luaL_sandbox` |
-| Per-VM heap guard (`kMemoryBytesMax`) | `67,108,864 B` (`64 MiB`) | Custom `lua_Alloc` (`LUA_ERRMEM`). A runaway allocation fails inside the piece, not in the app process or the `2,048 MiB` WASM heap (`piece_ui_memory_bytes_max`) |
-| Frame host memory guard (`kFrameHostBytesMax`) | `134,217,728 B` (`128 MiB`) | Native memory that one frame allocates: draw lists, textures, staged scene data, widget records, state values, paths and transforms. Equals the cap on one resource version. To be derived (`piece_ui_frame_host_bytes_max`) |
-| Scene viewport guard (`kSceneViewsMax`) | `32` viewports | Equals `UiSceneHost::kMaxCachedViewports` (`piece_ui_scene_views_max`) |
-| Tensor value guard (`kTensorValuesMax`) | `1,048,576` values | Bounds the native copy of a tensor source outside the Luau heap. To be derived (`piece_ui_tensor_values_max`) |
-| Table row guard (`kTableRowsMax`) | `262,144` rows | Bounds the native copy of table rows outside the Luau heap. To be derived (`piece_ui_table_rows_max`) |
-| Resource element guard (`kResourceElementsMax`) | `131,072` elements | Bounds native copies of resource elements and cursor steps. To be derived (`piece_ui_resource_elements_max`) |
-| Plot source rows and state arrays (`kPlotPointsMax`) | `1,048,576` rows | Rows that one plot call copies from a bound source into native vectors, and the length of a `state.set` array. To be derived (`piece_ui_plot_points_max`) |
-| Retained marks (`kCanvasPrimitivesMax`) | `200,000` marks | Marks that one gesture scope keeps in a frame, and entries of a region `opts.marks` array. To be derived (`piece_ui_canvas_primitives_max`) |
-| Lasso vertices (`kGestureLassoVerticesMax`) | `32,768` vertices | Vertices that one lasso keeps; further points are dropped. To be derived (`piece_ui_gesture_lasso_vertices_max`) |
-| Commands per frame (`kCommandsPerFrameMax`) | `256` commands | One quarter of the `CommandQueue` capacity of `1,024` (`piece_ui_commands_per_frame_max`) |
-| Command flat array guard (`kCmdArrayValuesMax`) | `262,144` numbers | Bounds the native JSON expansion of `cmd.run` arguments. To be derived (`piece_ui_cmd_array_values_max`) |
-| Command binary buffer guard (`kCmdBufferBytesMax`) | `16,777,216 B` (`16 MiB`) | Matches `eval_input_elements_max` and the binary `Section` cap (`piece_ui_cmd_buffer_bytes_max`) |
-| Input text byte cap (`kInputTextBytesMax`) | `4,096 B` (`4 KiB`) | Checked in `ui.input_text` and string `state.set` (`piece_ui_input_text_bytes_max`) |
-| Table column cap (`kTableColumnsMax`) | `256` columns | Checked in `ui.begin_table` (`piece_ui_table_columns_max`) |
-| Choice item cap (`kChoiceItemsMax`) | `1,024` items | Checked in `ui.combo`, `ui.segmented`, and `ui.tabs` (`piece_ui_choice_items_max`) |
-| Batch triangle chunk (`kVectorBatchTrianglesMax`) | `16,384` triangles | Bounds chunks below the 16-bit `ImDrawIdx` limit `65,535` (`piece_ui_vector_batch_triangles_max`) |
-| Luau C stack limit | `8,000` slots | Luau `0.748` (`LUAI_MAXCSTACK`) |
-| Luau call depth limit | `20,000` frames | Luau `0.748` (`LUAI_MAXCALLS`) |
-| C call and pattern depth | `200` frames | Luau `0.748` (`LUAI_MAXCCALLS`) |
-| String pattern capture count | `32` captures | Luau `0.748` (`LUA_MAXCAPTURES`) |
-| Bytecode registers, upvalues, locals | `255` / `200` / `200` | Luau `0.748` (`BytecodeBuilder.h`) |
-| Parser recursion limit | `1,000` levels | Luau `0.748` (`FInt::LuauRecursionLimit`) |
-| Type-solver constraint and recursion limits | `1,000` / `500` | Luau `0.748` (`ConstraintSolver.cpp`) |
-| Type normalizer fuel | `3,000` units | Luau `0.748` (`Normalize.cpp`) |
-| Host animation channel cap (`kAnimChannelsMax`) | `262,144` channels | LRU eviction. The table persists across frames in native memory. To be derived (`piece_ui_anim_channels_max`) |
-| Area depth cap (`kAreaDepthMax`) | `32` levels | Equals `kMaxLayoutDepth`. Each level is a nested `lua_call` below `LUAI_MAXCCALLS` (`piece_ui_area_depth_max`) |
-| Source texture side cap (`kSourceTextureSideMax`) | `8,192` texels | `Backend::create_texture` refuses a larger side on WebGPU (`piece_ui_source_texture_side_max`) |
-| Source texture texel cap (`kSourceTextureTexelsMax`) | `16,777,216` texels | One RGBA8 texture of this size fills the `64 MiB` source texture cache (`piece_ui_source_texture_texels_max`) |
-| Source scene batch vertex cap (`kSourceScenePointsMax`) | `4,194,304` vertices | Equals `Scene::kMaxItems` and the Caliper Net batch ceiling (`piece_ui_source_scene_points_max`) |
+<!-- BEGIN checked registry ui-guards piece_manifest_max_bytes piece_ui_frame_* piece_ui_source_* piece_ui_memory_* piece_ui_gesture_* piece_ui_plot_* piece_ui_canvas_* piece_ui_commands_* piece_ui_input_* piece_ui_table_* piece_ui_choice_* piece_ui_tensor_* piece_ui_resource_* piece_ui_cmd_* piece_ui_scene_* piece_ui_anim_* piece_ui_area_* piece_ui_vector_* -->
+| Setting | Guard | Limit | Enforcement and Basis |
+|---|---|---|---|
+| `piece_ui_frame_ms_default` | `kFrameMsDefault` | 4 ms | Default budget for one panel when its declaration omits `frame_ms`. |
+| `piece_ui_frame_ms_max` | `kFrameMsMax, kQualityFrameMs` | 16 ms | The `blueprint.check` lint `piece.ui_lint_slow_frame` and the runtime use this limit to mark slow frames. Live panels share this budget. It never stops a frame. |
+| `piece_manifest_max_bytes` | `kManifestBytes` | 262,144 B (256 KiB) | The loader and `piece.check` refuse a larger `piece.toml` manifest. |
+| `piece_ui_source_max` | `kSourceBytesMax, kUiFileBytes` | 262,144 B (256 KiB) | The loader and `piece.check` refuse a larger `ui.luau` source file. The limit bounds the read of an untrusted file. To be derived. |
+| `piece_ui_memory_bytes_max` | `kMemoryBytesMax` | 67,108,864 B (64 MiB) | The VM uses a custom `lua_Alloc`. Luau reports `LUA_ERRMEM` at the heap limit. A runaway allocation fails inside the piece and spares the app process and the 2,048 MiB WebAssembly heap. |
+| `piece_ui_frame_host_bytes_max` | `kFrameHostBytesMax` | 134,217,728 B (128 MiB) | One frame can allocate this much native memory for draw lists, textures, staged scene data, widget records, state values, paths and transforms. The cap equals that for one resource version. To be derived. |
+| `piece_ui_gesture_lasso_vertices_max` | `kGestureLassoVerticesMax` | 32,768 | One lasso keeps this many vertices and drops further points. To be derived. |
+| `piece_ui_plot_points_max` | `kPlotPointsMax` | 1,048,576 | Each plot call copies at most this many source rows into native vectors. The same limit applies to the length of a `state.set` array. To be derived. |
+| `piece_ui_canvas_primitives_max` | `kCanvasPrimitivesMax` | 200,000 | One gesture scope retains this many marks per frame. The same limit applies to entries in a region `opts.marks` array. To be derived. |
+| `piece_ui_commands_per_frame_max` | `kCommandsPerFrameMax` | 256 | The command count per frame equals one quarter of the `CommandQueue` capacity of 1,024. |
+| `piece_ui_input_text_bytes_max` | `kInputTextBytesMax` | 4,096 B (4 KiB) | The byte limit applies to `ui.input_text` and to strings in `state.set`. |
+| `piece_ui_table_columns_max` | `kTableColumnsMax` | 256 | The column limit applies to `ui.begin_table`. |
+| `piece_ui_choice_items_max` | `kChoiceItemsMax` | 1,024 | The item limit applies to `ui.combo`, `ui.segmented` and `ui.tabs`. |
+| `piece_ui_tensor_values_max` | `kTensorValuesMax` | 1,048,576 | The value count limits the native copy of a tensor source outside the Luau heap. To be derived. |
+| `piece_ui_table_rows_max` | `kTableRowsMax` | 262,144 | The row count limits native copies of table rows outside the Luau heap. To be derived. |
+| `piece_ui_resource_elements_max` | `kResourceElementsMax` | 131,072 | The element count limits native copies of resource elements and cursor steps. To be derived. |
+| `piece_ui_cmd_array_values_max` | `kCmdArrayValuesMax` | 262,144 | The count of numbers in flat arrays limits the native JSON expansion of `cmd.run` arguments. To be derived. |
+| `piece_ui_cmd_buffer_bytes_max` | `kCmdBufferBytesMax` | 16,777,216 B (16 MiB) | The binary buffer holds the bytes for `eval_input_elements_max` float32 values. Its limit matches the binary `Section` cap. |
+| `piece_ui_scene_views_max` | `kSceneViewsMax` | 32 | The viewport count equals `UiSceneHost::kMaxCachedViewports`. |
+| `piece_ui_anim_channels_max` | `kAnimChannelsMax` | 262,144 | The animation table keeps channels in native memory across frames. It evicts the least recently used channel first. To be derived. |
+| `piece_ui_area_depth_max` | `kAreaDepthMax` | 32 | The area depth equals `kMaxLayoutDepth`. Each level adds a nested `lua_call` below `LUAI_MAXCCALLS`. |
+| `piece_ui_source_texture_side_max` | `kSourceTextureSideMax` | 8,192 | On WebGPU, `Backend::create_texture` refuses a source texture with more texels on either side. |
+| `piece_ui_source_texture_texels_max` | `kSourceTextureTexelsMax` | 16,777,216 | One RGBA8 texture with this many texels fills the 64 MiB source texture cache. |
+| `piece_ui_source_scene_points_max` | `kSourceScenePointsMax` | 4,194,304 | The vertex count per scene batch equals `Scene::kMaxItems` and the Caliper Net batch limit. |
+| `piece_ui_vector_batch_triangles_max` | `kVectorBatchTrianglesMax` | 16,384 | The triangle count per batch keeps each chunk below the 16-bit `ImDrawIdx` limit of 65,535. |
+| `—` | `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
+<!-- END checked registry ui-guards piece_manifest_max_bytes piece_ui_frame_* piece_ui_source_* piece_ui_memory_* piece_ui_gesture_* piece_ui_plot_* piece_ui_canvas_* piece_ui_commands_* piece_ui_input_* piece_ui_table_* piece_ui_choice_* piece_ui_tensor_* piece_ui_resource_* piece_ui_cmd_* piece_ui_scene_* piece_ui_anim_* piece_ui_area_* piece_ui_vector_* -->
+
+On Luau `0.748`, the empty VM heap measured 257,280 B on Mac and 248,336 B in WebAssembly. The sandbox used eight safe libraries and `luaL_sandbox`.
+
+Luau `0.748` sets the C stack limit to 8,000 slots (`LUAI_MAXCSTACK`) and the call depth to 20,000 frames (`LUAI_MAXCALLS`). C calls and patterns have a depth limit of 200 frames (`LUAI_MAXCCALLS`). A string pattern can have up to 32 captures (`LUA_MAXCAPTURES`).
+
+The bytecode limits in `BytecodeBuilder.h` are 255 registers, 200 upvalues and 200 locals. The parser permits 1,000 levels of recursion (`FInt::LuauRecursionLimit`). The type solver permits 1,000 constraints and 500 levels of recursion (`ConstraintSolver.cpp`). The type normalizer has 3,000 units of fuel (`Normalize.cpp`).
 
 Inside the `64 MiB` guard, `UiVm` paces incremental Luau GC and reclaims unreachable tables before large `sources.*` allocations and across frame boundaries. On a guard breach, `UiPanelHost` runs a full GC pass before retry.
 
