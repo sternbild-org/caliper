@@ -18,7 +18,7 @@ flowchart LR
 
 A `.calrec` file holds concatenated binary frames of the [Caliper Net](../reference/wire-protocol.md) (`WELCOME`, `VIEWS`, `SNAPSHOT`, and `SERIES`). `ReplaySource` (`sdk/js/client/replay.ts`) parses those frames once, indexes snapshots by training step, and reconstructs series curves. It also computes one shared box across all 3-D point snapshots so the camera stays steady across steps.
 
-For each view, `ReplaySource` supplies the latest snapshot at or before the selected step. The view stays empty before its first snapshot, even after a backward seek. Static recordings are read-only. The viewer sends no events over the network.
+For each view, `ReplaySource` supplies the latest snapshot at or before the selected step. The view stays empty before its first snapshot, even after a backward seek. `<caliper-replay>` opens with such a view empty and does not wait for its first frame. Static recordings are read-only. The viewer sends no events over the network.
 
 ## Static Page Setup
 

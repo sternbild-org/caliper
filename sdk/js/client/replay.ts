@@ -296,6 +296,15 @@ export class ReplaySource implements StreamClient {
     return !!snaps && !lastAtOrBefore(snaps, this.currentStep);
   }
 
+  /**
+   * True when a WebAssembly view asked for `view` and the cursor is before its first snapshot. The view
+   * subscribes after its WebGPU device starts, thus it can draw, but no frame is due that makes it ready.
+   */
+  subscribedBeforeFirstSnapshot(view: string): boolean {
+    return this.beforeFirstSnapshot(view)
+      && [...this.peers].some((peer) => [...peer.subs.values()].some((sub) => sub.view === view));
+  }
+
   get playing(): boolean {
     return this.playing_;
   }

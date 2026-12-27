@@ -769,6 +769,34 @@ test('<caliper-view> shows no snapshot of a recording at a step before the first
   }
 });
 
+test('docs embed replays a recording whose view has no snapshot at the first step', async ({ page }, info) => {
+  test.skip(info.project.name === 'canvas2d', 'requires WebGPU');
+  const site = await startStaticSite({
+    '/index.html': {
+      type: 'text/html; charset=utf-8',
+      body: `<!doctype html><html><body>
+<script type="module" src="./caliper-replay.js"></script>
+<caliper-replay src="./rec.calrec" views="loss,filters" wasm-base="./wasm/" step="first"></caliper-replay>
+</body></html>`,
+    },
+    '/caliper-replay.js': { type: 'text/javascript; charset=utf-8', body: fs.readFileSync(EMBED_BUNDLE) },
+    '/rec.calrec': { type: 'application/octet-stream', body: syntheticRecording([10, 30], 0) },
+    ...wasmRoutes('/wasm'),
+  });
+  try {
+    await page.goto(`${site.origin}/index.html`);
+    const replay = page.locator('caliper-replay');
+    const filters = replay.locator('caliper-view[view="filters"] canvas:not(.overlay)');
+    await expect(replay.locator('caliper-view[view="loss"] canvas:not(.overlay)')).toBeVisible();
+    await expect(filters).toBeHidden();
+    await replay.getByRole('slider', { name: 'Recorded training step' }).fill('10');
+    await expect(replay.locator('.step')).toHaveText('Step 10 / 30');
+    await expect(filters).toBeVisible();
+  } finally {
+    site.close();
+  }
+});
+
 test('docs embed holds the loading bar until all WebGPU views are ready and reveals whole', async ({ page }, info) => {
   test.skip(info.project.name === 'canvas2d', 'requires WebGPU');
   test.skip(!WASM_FILES.every((f) => fs.existsSync(path.join(WASM_DIR, f))), `needs WebAssembly views in ${WASM_DIR}`);
