@@ -2,6 +2,17 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "live_fixture.h"
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define CALIPER_TEST_SANITIZER
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define CALIPER_TEST_SANITIZER
+#endif
+#endif
+#ifdef CALIPER_TEST_SANITIZER
+#include <sanitizer/common_interface_defs.h>
+#endif
+
 using namespace live_test;
 
 namespace {
@@ -838,8 +849,28 @@ int dying_producer(const char* point, const char* root, const char* token) {
     return 1;
 }
 
+// The runtime of a sanitizer opens its report file at its first message. Without a descriptor for the
+// file, it ends the process and the message is lost. Thus the file is open before the process uses its
+// descriptors. A file without a message goes when the descriptors are free again.
+void open_sanitizer_report() {
+#ifdef CALIPER_TEST_SANITIZER
+    __sanitizer_get_report_path();
+#endif
+}
+void close_empty_sanitizer_report() {
+#ifdef CALIPER_TEST_SANITIZER
+    const char* file = __sanitizer_get_report_path();
+    struct stat st{};
+    if (!file || stat(file, &st) != 0 || st.st_size != 0) return;   // no file, or a file with a message
+    const std::string path = file;
+    __sanitizer_set_report_path(path.substr(0, path.rfind('.')).c_str());   // the runtime adds the process ID
+    unlink(path.c_str());
+#endif
+}
+
 // Uses each free descriptor of this process, except `spare` of them.
 std::vector<int> use_descriptors(size_t spare) {
+    open_sanitizer_report();
     std::vector<int> used;
     for (int fd; (fd = dup(STDIN_FILENO)) >= 0;) used.push_back(fd);
     for (; spare && !used.empty(); --spare) { close(used.back()); used.pop_back(); }
@@ -848,6 +879,7 @@ std::vector<int> use_descriptors(size_t spare) {
 void release(std::vector<int>& used) {
     for (const int fd : used) close(fd);
     used.clear();
+    close_empty_sanitizer_report();
 }
 bool lower_limit() {
     struct rlimit limit{};
@@ -897,15 +929,25 @@ int limited_viewer(const char* root, const char* token) {
     release(used);
     auto connection = caliper_test::connect(root, token, &error);
     if (!connection) return 1;
-    used = use_descriptors(0);
-    connection->request(1);
+    int arrived = 0;
     std::string reason;
-    while (connection->open_requests() && !connection->ended()) {
-        caliper_test::wait_for_producer(connection->descriptor());
-        connection->receive([&](uint64_t, int file, const std::string& why) { if (file < 0) reason = why; });
-    }
-    char reply = names_limit(reason) && !connection->ended() ? '!' : '?';
+    const std::function<void(uint64_t, int, const std::string&)> take =
+        [&](uint64_t, int file, const std::string& why) { if (file < 0) reason = why; else ++arrived; };
+    auto ask = [&] {
+        connection->request(1);
+        while (connection->open_requests() && !connection->ended()) {
+            caliper_test::wait_for_producer(connection->descriptor());
+            connection->receive(take);
+        }
+    };
+    // UndefinedBehaviorSanitizer makes a pipe for its first check of each virtual table. Without a descriptor,
+    // it reports a valid object as invalid or ends the process. With libc++, the call of `take` has this check.
+    // Thus the first view arrives before the limit.
+    ask();
+    used = use_descriptors(0);
+    ask();
     release(used);
+    char reply = arrived == 1 && names_limit(reason) && !connection->ended() ? '!' : '?';
     return transfer(STDOUT_FILENO, &reply, true) ? 0 : 1;
 }
 
