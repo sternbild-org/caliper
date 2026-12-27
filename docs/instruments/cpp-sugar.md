@@ -7,22 +7,7 @@
 You write a class that derives from `caliper::Instrument` and invoke the macro once:
 
 ```cpp
-#include <caliper/caliper.hpp>
-
-class MyInstrument final : public caliper::Instrument {
-public:
-    bool on_init(caliper::Host& host) override { host.log_info("hi"); return true; }
-    void on_frame(const caliper::Frame& f) override { /* draw */ }
-    void on_cleanup() override {}
-};
-
-CALIPER_INSTRUMENT(MyInstrument,
-    .id       = "dev.example.myinstrument",
-    .version  = "0.1.0",
-    .name     = "My Instrument",
-    .summary  = "one-line description",
-    .tag      = "Demo",
-    .services = {CALIPER_LOG_V1, CALIPER_UI_V1})
+--8<-- "examples/fixture_instrument/my_instrument.cpp"
 ```
 
 ### Required Field Order
@@ -87,27 +72,7 @@ Instrument ABI has no user-data pointer, so the thunks use one static active poi
 To drive an instrument, call `caliper_instrument_descriptor()`, then `api.create()`, `api.initialize(self, fx.host())`, `api.frame(self, &fi)` with a `CaliperFrameInfo` (set `struct_size`, `fb_width`, `fb_height`, `dpi_scale`), `api.cleanup(self)` and `api.destroy(self)`. Check the log with `fx.log_contains("hi")`.
 
 ```cpp
-#include <doctest/doctest.h>
-#include <caliper/caliper.hpp>
-#include <caliper/fixture_host.h>
-
-TEST_CASE("instrument: initialize logs and frame is exception-safe") {
-    caliper::testing::FixtureHost fx;
-    const CaliperInstrumentDescriptor* d = caliper_instrument_descriptor();
-
-    void* self = d->api.create();
-    REQUIRE(self != nullptr);
-    REQUIRE(d->api.initialize(self, fx.host()));   // runs on_init
-    CHECK(fx.log_contains("hi"));
-
-    CaliperFrameInfo fi{};
-    fi.struct_size = sizeof fi;
-    fi.fb_width = 640; fi.fb_height = 480; fi.dpi_scale = 2.0f;
-    d->api.frame(self, &fi);                        // runs on_frame
-
-    d->api.cleanup(self);
-    d->api.destroy(self);
-}
+--8<-- "examples/fixture_instrument/tests/test_instrument.cpp"
 ```
 
 ## Full Source

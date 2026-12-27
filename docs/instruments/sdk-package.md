@@ -29,16 +29,10 @@ The SDK install places the `hello_world` and `mnist` example instrument sources 
 
 ## Package Usage
 
-An instrument's `CMakeLists.txt` finds the package and calls `caliper_add_instrument()`:
+Copy `examples/fixture_instrument/` with its manifest and `tests/` folder. Its `CMakeLists.txt` finds the package and calls `caliper_add_instrument()`. The test links the library and calls its descriptor with the [fixture host](cpp-sugar.md#fixture-host-tdd-recipe).
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_instrument LANGUAGES CXX)
-find_package(caliper-sdk 0.3 CONFIG REQUIRED)
-
-caliper_add_instrument(my_instrument
-    SOURCES my_instrument.cpp
-    MANIFEST my_instrument.caliper.toml)
+--8<-- "examples/fixture_instrument/CMakeLists.txt"
 ```
 
 Configure the instrument with the prefix on `CMAKE_PREFIX_PATH` ([Hello World](hello-world.md#build)):
@@ -73,6 +67,7 @@ The UI stack ships as sources because a prebuilt static library would tie every 
 
 ## `caliper_add_instrument()`
 
+<!-- fragment: Load Caliper SDK in the CMake project. Replace `<target>` with the target name and `<source>...` with the source file list. Replace `<stem>` with the common stem of the manifest and library. Replace `<dir>` with the output directory. Keep the optional arguments you need and remove their square brackets. -->
 ```cmake
 caliper_add_instrument(<target>
     SOURCES <source>...
