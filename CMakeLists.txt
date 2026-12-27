@@ -303,7 +303,13 @@ install(FILES
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist_common.hpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.cpp"
+    "${CMAKE_SOURCE_DIR}/examples/mnist/platform.cmake"
     DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk)
+# The standalone instrument selects these headers at configure time. The other
+# platform files belong to the separate mnist_train program.
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/examples/mnist/platform"
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk
+    FILES_MATCHING PATTERN "device_*.hpp" PATTERN "environment_*.hpp")
 
 # Host library: loader/negotiation logic, unit-testable without a renderer.
 # tomlplusplus::tomlplusplus is declared and fetched in cmake/Dependencies.cmake.
@@ -634,6 +640,13 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+
+    if(BUILD_TESTS)
+        caliper_module_tests(viewer_stop KEEP_MAC SOURCES src/runtime/live/tests/test_viewer_stop.mm
+            LIBS libcaliper caliper::sdk "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+        set_source_files_properties(src/runtime/live/tests/test_viewer_stop.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        set_target_properties(caliper_viewer_stop_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    endif()
 endif()
 
 # ============================================================================
@@ -781,7 +794,7 @@ endif()
 # the hub. Headless, like caliper_net, so the unit tests link it directly; the
 # app's side (src/app/api/app_api.cpp) is in the caliper executable.
 add_library(caliper_api STATIC src/app/api/api_server.cpp)
-target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config)
+target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config caliper_sha256)
 set_target_properties(caliper_api PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -1044,6 +1057,21 @@ if(BUILD_TESTS)
     # checkout.
     set(CALIPER_SDK_PROBE_DIR "${CMAKE_BINARY_DIR}/sdk-probe" CACHE PATH
         "Work folder of the caliper_sdk_install test")
+
+    # The standalone MNIST instrument links the LibTorch recorded by the SDK.
+    if(CALIPER_WITH_TORCH)
+        add_test(NAME caliper_sdk_mnist_install COMMAND "${CMAKE_COMMAND}"
+            "-DCALIPER_BUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DWORK_DIR=${CALIPER_SDK_PROBE_DIR}/mnist-install"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DBUILD_TYPE=$<CONFIG>"
+            -P "${CMAKE_SOURCE_DIR}/tests/install/mnist_sdk_install.cmake")
+        # The install commands share a manifest in the build folder.
+        set_tests_properties(caliper_sdk_mnist_install PROPERTIES LABELS "sdk;torch" RESOURCE_LOCK cmake_install)
+    endif()
+
     if(TARGET caliper_embed)
         set(_sdk_probe_with_embed ON)
     else()

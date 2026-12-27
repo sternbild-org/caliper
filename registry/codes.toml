@@ -1670,7 +1670,7 @@ source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
+    { file = "src/runtime/blueprint_runtime/approval_strip.cpp", pattern = '\bcaliper_codes::kCommandDenied\b' },
 ]
 
 [entries."command.failed"]
@@ -2009,7 +2009,7 @@ status = "active"
 copies = [
     { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
     { file = "src/core/session/runner_commands.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
+    { file = "src/runtime/blueprint_runtime/approval_strip.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
     { file = "src/core/runner/model_runner.cpp", pattern = '\bcaliper_codes::kHistoryConflict\b' },
 ]
 
@@ -4076,13 +4076,11 @@ copies = [
 ]
 
 [entries."program.workgroup_memory"]
-summary = "A compute entry point declares `var<workgroup>` shared memory, which the piece sandbox forbids."
+summary = "Former refusal of each `var<workgroup>` variable in a pass of a piece. A pass can now use 16,384 bytes of workgroup memory."
 source = "src/compute/programs/pieces.h"
-status = "active"
-copies = [
-    { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kProgramWorkgroupMemory\b' },
-    { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kProgramWorkgroupMemory\b' },
-]
+status = "retired"
+replaced_by = "program.over_web_limits"
+copies = []
 
 [entries."program.writes_input"]
 summary = "A program declares a training input tensor with write access instead of `var<storage, read>`."

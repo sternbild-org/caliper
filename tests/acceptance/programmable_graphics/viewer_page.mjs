@@ -257,11 +257,71 @@ async function readNotOpen(page, out) {
   out.panels = Object.entries(s.page.panels).map(([id, p]) => ({ id, state: p.state }));
 }
 
+// The policy of the page permits the script of the build. It refuses another inline script, which would run at once here.
+async function checkScriptPolicy(page, lines) {
+  const refused = lines.filter((line) => line.includes('Content Security Policy'));
+  if (refused.length) throw new Error(`The policy of the page refuses a part of the page: ${refused[0]}`);
+  const ran = await page.evaluate(() => new Promise((resolve) => {
+    document.addEventListener('securitypolicyviolation', () => resolve(false), { once: true });
+    const script = document.createElement('script');
+    script.textContent = 'window.__otherInlineScript = true';
+    document.head.append(script);
+    if (window.__otherInlineScript) resolve(true);
+  }));
+  if (ran) throw new Error('The page runs an inline script that is not the script of the build');
+}
+
 async function pressTab(page, id) {
   const canvas = await page.locator('#canvas').boundingBox();
   const tab = await page.evaluate((name) => window.caliperBlueprint.debugState().page.bars[name], `tab:${id}`);
   if (!canvas || !tab) throw new Error(`The page has no tab for ${id}`);
   await page.mouse.click(canvas.x + tab.x + tab.w / 2, canvas.y + tab.y + tab.h / 2);
+}
+
+// Run Again of the page asks with a card. The person approves it there, and the app shows the new run.
+async function pressRun(page, run, verify, captures) {
+  const press = async (name) => {
+    const control = await verify(page.waitForFunction((item) => {
+      const { page: shown } = window.caliperBlueprint.debugState();
+      return !shown.covered && shown.bars[item];
+    }, name, { timeout: 0 }));
+    const canvas = await page.locator('#canvas').boundingBox();
+    const { x, y, w, h } = await control.jsonValue();
+    await page.mouse.click(canvas.x + x + w / 2, canvas.y + y + h / 2);
+  };
+  await press('page:run');
+  const waiting = await verify(page.waitForFunction(() => {
+    const [card] = window.caliperBlueprint.debugState().page.approvals;
+    return card?.state === 'WAITING' && card;
+  }, null, { timeout: 0 }));
+  const card = await waiting.jsonValue();
+  await verify(page.waitForFunction((name) => window.caliperBlueprint.debugState().page.bars[name],
+    `approval:${card.id}:approve`, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-run-card.png'), timeout: 0 });
+  await press(`approval:${card.id}:approve`);
+  await verify(page.waitForFunction((id) => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return shown.run === id && !shown.covered && !shown.bars['page:run'];
+  }, run, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-run-started.png'), timeout: 0 });
+  return card;
+}
+
+// Presses Stop of the page when the app started `run`, and waits until the page has no run to stop.
+async function pressStop(page, run, verify, captures) {
+  const control = await verify(page.waitForFunction((id) => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return shown.run === id && !shown.covered && shown.bars['page:stop'];
+  }, run, { timeout: 0 }));
+  const canvas = await page.locator('#canvas').boundingBox();
+  const { x, y, w, h } = await control.jsonValue();
+  await page.screenshot({ path: path.join(captures, 'browser-stop.png'), timeout: 0 });
+  await page.mouse.click(canvas.x + x + w / 2, canvas.y + y + h / 2);
+  await verify(page.waitForFunction(() => {
+    const { page: shown } = window.caliperBlueprint.debugState();
+    return !shown.bars['page:stop'] && shown.loadState === 'exited';
+  }, null, { timeout: 0 }));
+  await page.screenshot({ path: path.join(captures, 'browser-stopped.png'), timeout: 0 });
 }
 
 // Waits for an instrument, and gives the run and the kept steps that the page shows for it.
@@ -353,15 +413,16 @@ function watchSession(page) {
   return async (instrument, displayed, writes = []) => {
     const facts = await page.evaluate(() => {
       const s = window.caliperBlueprint.debugState();
+      const address = new URLSearchParams(location.search);
       return {
-        linkRemoved: !new URLSearchParams(location.search).has('token'),
+        linkRemoved: !address.has('token') && !address.has('instrument'),
         connected: s.status === 'connected' && s.answer === 'ok',
         instrument: s.instrument,
         displayed: s.displayed,
       };
     });
     if (exchangeStatus.length !== 1 || exchangeStatus[0] !== 200 || !facts.linkRemoved || !snapshots) {
-      throw new Error('Open in Browser did not exchange the launch code for a live browser session');
+      throw new Error('Open in Browser did not exchange its link for a live browser session with a clean address');
     }
     if (!facts.connected || facts.instrument !== instrument || facts.displayed !== displayed) {
       throw new Error('The browser session did not stay connected to the requested instrument');
@@ -865,13 +926,22 @@ async function main() {
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
     if (mode === 'run-again') {
       emit(await runAgain(page, boundary, instrument, original, messages, emit, verify, verifySession, captures));
-      // Each message names an instrument and the window whose tab opens it, and the other window follows. One message asks
-      // for a stroke on the pad.
+      // Each message names an instrument and the window whose tab opens it. The other window follows. One message asks for
+      // a stroke on the pad, and the last two name a run that the page starts and then stops.
       for (let next = (await verify(messages.next())).value; next !== 'end'; next = (await verify(messages.next())).value) {
         const { id, by, draw } = JSON.parse(next);
         if (draw) {
           result = await drawOnPad(page, verify, captures);
           emit(result);
+          continue;
+        }
+        if (by === 'run') {
+          emit({ started: id, card: await pressRun(page, id, verify, captures) });
+          continue;
+        }
+        if (by === 'stop') {
+          await pressStop(page, id, verify, captures);
+          emit({ stopped: id });
           continue;
         }
         if (by === 'page') await pressTab(page, id);
@@ -899,6 +969,8 @@ async function main() {
           const s = window.caliperBlueprint?.debugState();
           return s?.status === 'connected' && !s.page.covered && !document.querySelector('#drawing').inert;
         }, null, { timeout: 0 }));
+        step('check the script policy of the page');
+        await verify(checkScriptPolicy(page, lines));
         step('disconnect the page');
         await page.context().setOffline(true);
         await verify(page.getByText('Disconnected from Caliper server', { exact: true }).waitFor({ timeout: 0 }));

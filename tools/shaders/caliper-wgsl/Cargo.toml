@@ -19,7 +19,7 @@ test-hooks = []
 # The same pin as the developer-time driver (tools/shaders/naga-driver), so that an agent's
 # program and a built-in shader go through one translator. Cargo.lock is the driver's lock
 # with this package's name; change both crates together.
-naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in", "msl-out", "spv-out"] }
+naga = { version = "=31.0.1", default-features = false, features = ["wgsl-in", "msl-out", "spv-out"] }
 
 [profile.release]
 # The C interface catches every panic, which needs unwinding.

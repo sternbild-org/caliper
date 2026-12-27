@@ -19,6 +19,12 @@ bool launch_digest(cudaStream_t, const void*, size_t, uint64_t*);
 using namespace live_test;
 
 namespace {
+bool heartbeat_arrived(const Client& client) {
+    int32_t viewer = 0;
+    uint64_t age = UINT64_MAX;   // no heartbeat
+    return caliper_live_client_viewer(client.get(), &viewer, &age) == 1 && viewer == getppid() && age != UINT64_MAX;
+}
+
 int producer(const char* root, const char* token) {
     if (!prepare_producer()) return 1;
     auto client = open_client(root, token);
@@ -38,7 +44,8 @@ int producer(const char* root, const char* token) {
     while (transfer(STDIN_FILENO, &command, false)) {
         if (producer_command(command, reply, client, token)) return 1;
         if (command == 'q') return caliper_live_client_attached(client.get()) ? 1 : 0;
-        if (command == 'p' && (!caliper_live_client_attached(client.get()) || !publish(view, 22))) return 1;
+        // The heartbeat of the reader came here. The attached state would also need it to be younger than one window.
+        if (command == 'p' && (!heartbeat_arrived(client) || !publish(view, 22))) return 1;
         if (command == 'r') {
             caliper_live_segment_retain(view);
             const auto old = info(view);
@@ -230,6 +237,9 @@ TEST_CASE("live/posix: discovery, snapshots and claims across processes") {
     CHECK(reader->start_unix_ms() == found.start_unix_ms);
     check_reader(test, child);
     reader->heartbeat();
+    // On macOS the list names the viewer only while its heartbeat is fresh. One ahead of the clock has the age 0,
+    // thus the list can take any time.
+    store_release(&MappedControl(test.token).ctl->viewer_heartbeat_ns, UINT64_MAX);
     REQUIRE(caliper_live_list_sessions_in(test.root.c_str(), &found, 1) == 1);
     CHECK(found.viewer_pid == getpid());
     std::vector<SourceView> views;

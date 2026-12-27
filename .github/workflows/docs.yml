@@ -8,10 +8,11 @@ on:
     # the API reference is built from, and the command table, piece
     # definitions, and root docs checked here.
     # Registry checks read manual mirrors across languages. Directory globs include new mirrors.
+    # The tool tests read the jobs and conditions of each workflow.
     paths: ['site/**', '.github/actions/site-build/**', 'docs/**', 'docs-theme/**', 'mkdocs.yml', '*.md', 'registry/**',
             'sdk/**', 'src/**', 'examples/**', 'web/**', 'tools/**', 'tests/commands/tools/**',
             'pyproject.toml', '.gitmodules', 'third_party/*', 'cmake/**', 'CMakeLists.txt',
-            '.github/pull_request_template.md', '.github/workflows/docs.yml',
+            '.github/pull_request_template.md', '.github/workflows/**',
             '.github/actions/docs-build/**', '.github/actions/pip-cache/**']
   workflow_dispatch:
 permissions:

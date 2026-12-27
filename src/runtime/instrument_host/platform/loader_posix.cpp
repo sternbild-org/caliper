@@ -47,6 +47,7 @@ struct StampLock::State {
 StampLock::StampLock(const fs::path& dir, Mode mode)
     : state_(std::make_unique<State>(dir / ".caliper-data.lock", mode)) {}
 StampLock::~StampLock() = default;
+bool StampLock::locked() const { return state_->locked_; }
 
 toml::table read_stamp(const fs::path& stamp) {
     return toml::parse_file(stamp.string());

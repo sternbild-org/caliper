@@ -31,7 +31,7 @@ One live view of the stream. It has a header and a drawing area. The header show
 | `wasm-base` | Folder URL that holds `caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`. Defaults to the stream origin or recording folder |
 | `no-scrubber` | Hides the built-in Play button and step slider when `src` or `source` points to a multi-step `.calrec` recording |
 
-The header shows the run state, such as `running` or `paused at 1200`, when the producer announces a state other than `none`. This is true with or without `run-controls`. Pause, Resume and Step are disabled, with the reason as their tooltip, in three cases: the server does not let this viewer control the run, the session has ended, or the script has not reached a checkpoint yet.
+The header shows the run state, such as `running` or `paused at 1200`, when the producer announces a state other than `none`. This is true with or without `run-controls`. The header disables Pause, Resume, Stop, and Step when control is unavailable, a connection is not ready or drops, or the stream ends. It also disables those buttons when the run finishes or reaches no checkpoint. The tooltip shows the reason in those cases, and the header also disables them while a Stop request waits for a reply.
 
 A linked selection draws the selected points over the other points, which are dimmed. In a heatmap or image, it marks the rows or columns of a selected item with a band, an outline and a bar at the edge of the image. In a series, it puts markers on the selected steps.
 
@@ -43,7 +43,9 @@ Both renderers draw 3-D points inside a box around the data. The edges of the bo
 
 The element decides once the kind of the view is known. With `renderer="auto"`, the default, the WebAssembly views draw the view when the server of the stream serves their loader, the loader lists the kind of the view and the WebGPU of the browser gives an adapter. With `renderer="wasm"`, the WebAssembly views draw the kinds their loader lists, whatever the adapter.
 
-In every other case the views of the element draw with Canvas 2D. This happens with `renderer="ts"`, in a browser without WebGPU or without an adapter, when the server has no loader or the loader does not list the kind, for a stream given through the `source` property, for several series in one plate, and when the WebAssembly views fail to mount.
+In every other case the views of the element draw with Canvas 2D. This happens with `renderer="ts"`, without WebGPU or an adapter in `auto` mode, or when no loader lists the kind. It also happens for a `source` stream other than `ReplaySource`, for several series in one plate, or when the WebAssembly views fail to mount.
+
+If WebGPU fails to start after the loader returns a handle, the element releases the handle and uses Canvas 2D. For a scene, the element shows a notice because only WebGPU can draw scenes.
 
 The element views have no WebGPU path. Thus they draw a heatmap, an image, or a point cloud at Canvas 2D speed even in a browser with WebGPU. They do not draw scenes (see `kind`).
 
@@ -58,7 +60,7 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `dataView` | The resolved data view of the view. If you set it, the view asks the producer for another data view, as the picker does |
 | `renderer` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
-| `pause()`, `resume()`, `step(n = 1)` | Send the control and resolve with the reply of the producer, or with null if this viewer may not control the run |
+| `pause()`, `resume()`, `step(n = 1)` | Return the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
 | `retry()` | Cancels the active reconnect timer and opens a fresh socket at once |
 | `resetView()` | Returns a WebAssembly view to its initial camera fit, axis state, and empty selection. Returns `false` on Canvas 2D |
 | `settled()` | Resolves once pending drawing is done |
@@ -75,7 +77,9 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 
 ## `<caliper-controls>`
 
-The controls of the session: the run state with Pause or Resume and Step, every parameter the script registered and every action. A `number` or `integer` parameter with a range shows a slider and a field for an exact value. The slider uses a log scale if the parameter says so. A parameter without a range shows the field only. A `boolean` shows a toggle, a `choice` shows a menu, and a `text` parameter shows a text area (up to 4,096 UTF-8 bytes, where Return submits and Shift+Return inserts a new line). An action shows a button and its last result. The button is marked busy while the action is queued or running. The controls travel on the WebSocket of the stream, so they work while a notebook cell runs.
+The controls of the session: the run state with Pause or Resume and Step, every parameter the script registered and every action. A `number` or `integer` parameter with a range shows a slider and field, but linear `integer` spans above 10,000 show only the field. The slider uses a log scale if the parameter says so. A parameter without a range shows the field only. A `boolean` shows a toggle, a `choice` shows a menu, and a `text` parameter shows a text area (up to 4,096 UTF-8 bytes, where Return submits and Shift+Return inserts a new line).
+
+An action shows a button and its last result. The button is marked busy while the action is queued or running. The controls travel on the WebSocket of the stream, so they work while a notebook cell runs.
 
 A change is sent as CONTROL. The control then shows the value it asked for, marked `sending`, until the CONTROLS of the producer shows the value as pending (marked `at the next step`) or applied. As a result, every viewer shows what the producer holds. While the user drags a slider, the value goes out at most 30 times a second and ends with the value where the drag stops. Every control is disabled, with the reason as its tooltip, when this viewer may not control the run.
 
@@ -92,10 +96,16 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 |---|---|
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `controls` | The latest CONTROLS of the session, or null |
-| `setParam(name, value)` | Sets a parameter and resolves with the reply, which includes the value after clamping, or with null |
-| `runAction(name)` | Runs an action and resolves with its result after the reply `queued`, or with null |
+| `setParam(name, value)` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
+| `runAction(name)` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
 | `pause()`, `resume()`, `step(n = 1)` | As on `caliper-view` |
 | `debugState()` | Read-only state for tests |
+
+A final reply has the status `ok` or `error`. The producer can refuse a request and return an error. A disconnect also gives each pending call an error. See the [action example](live-page-embed.md#run-control-replies).
+
+### Parameter Replies
+
+Each parameter edit receives one result. Caliper JS sends edits for one parameter at most 30 times per second. When a newer edit replaces an unsent edit inside that delay, the replaced edit receives the reply of the newer edit. That reply carries the value that the producer applied. If the connection closes while an edit waits unsent, that edit ends with the same `not_attached` error reply as a sent edit.
 
 ### Events
 
@@ -125,7 +135,7 @@ Static replay shell for a recorded Caliper run (`.calrec`) with no server and no
 
 | Member | Meaning |
 |---|---|
-| `source` | Active `ReplaySource` instance once live replay starts, or `null` |
+| `source` | Active `ReplaySource` instance after the WebGPU check succeeds, in `loading` and `live` modes, or `null` |
 | `play()`, `pause()` | Start or pause step playback (one recorded step per display frame) |
 | `reset()` | Pause playback, return to the first step, and reset every plate camera, axis fit, and selection |
 | `seekIndex(index)` | Move the replay cursor to step array index `0..steps.length - 1` |
