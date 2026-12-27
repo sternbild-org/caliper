@@ -13,7 +13,7 @@ struct caliper_wgsl_module;
 namespace caliper_builder::programs {
 
 // ---- reflection: the neutral form of caliper_wgsl_binding and
-// caliper_wgsl_entry_point (tools/shaders/caliper-wgsl/include/caliper/wgsl.h),
+// caliper_wgsl_entry_point (src/compute/wgsl/include/caliper/wgsl.h),
 // with the same numbers, so that a host without the compiler's header can
 // still hold one.
 enum class BindingKind : std::uint32_t {

@@ -259,6 +259,8 @@ After the drain, the frame thread updates the live catalog and the programs. It 
 
 The step history owns the list of the kept steps and the version of the list. A read of the list goes over the steps that changed since the last read, and the frames share the list. A frame compares the version, thus a frame with no new step reads no step. A list that a frame holds never changes.
 
+The step history gives the kept evaluations and the accepted pairs of an evaluation source as one part. The frames share the part until an evaluation, a pair or the live selection changes. Only the frames hold a part, and a part never changes. Thus a tensor that the history drops goes with the last frame that has it.
+
 A page keeps the rows of its windows over kept steps. At a new step, the history gives the page the new value, and the page adds one row. The tensors of the frames share the memory of the rows, and a row that a frame holds never changes.
 
 The snapshot holds one page for the instrument of the app window and one page for each other instrument that a browser window shows. `Session::Impl::select_browser_pages` makes the shown instruments equal to the ones that the windows name. `Session::Impl::show_programs` gives the same instruments to the program host, which runs their programs in the script ([Program IDs in the Script](../agents/gpu-programs.md#program-ids-in-the-script)). The page of Caliper Web names no window and no instrument, thus it gets the page of the app window. Its tabs send `instrument.open`. A browser window ends with its waiting request, with another choice or with its browser session. The frame loop gives the connection of the present browser session to `Session::keep_browser_windows` before the session advances playback.

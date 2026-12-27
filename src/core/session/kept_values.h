@@ -2,11 +2,12 @@
 // The values that one ring of the step history keeps, by step, oldest first
 // (history.h). A Value has nbytes().
 //
-// Two readers follow a ring from frame to frame: the list of the kept steps
-// (kept_steps.h) and the rows of a window (window_rows.h). Each keeps the mark
-// of its last read, and changed_from() gives the step from which it reads
-// again. A new newest step and an oldest step that leaves change nothing
-// before them, thus a reader of a long ring goes over the new steps only.
+// Three readers follow a ring from frame to frame: the list of the kept steps
+// (kept_steps.h), the rows of a window (window_rows.h) and the evaluations of a
+// source (retained_evaluation.h). Each keeps the mark of its last read, and
+// changed_from() gives the step from which it reads again. A new newest step
+// and an oldest step that leaves change nothing before them, thus a reader of a
+// long ring goes over the new steps only.
 //
 // The step history calls each function under its lock.
 #include <algorithm>

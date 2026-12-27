@@ -160,7 +160,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 ### Handshake
 
-After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
+After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
 | Server | Accepts | Refuses |
 |---|---|---|
@@ -199,7 +199,7 @@ After WELCOME, the producer sends VIEWS. On this connection the hub acts as the 
 
 ### Keepalive and Closing
 
-A peer sends PING every 20 seconds after the opening exchange. The other peer answers with PONG and copies the nonce from PING. The sender allows 20 seconds for that PONG after the PING leaves its output queue. The sender handles available replies before it checks the deadline. If the matching PONG does not arrive in time, the sender closes with code 4004. A responsive peer can stay connected while it waits for a session or data.
+A peer sends PING every 20 seconds after the opening exchange. Caliper App starts its probes after it accepts the first stream. The other peer answers with PONG and copies the nonce from PING. The sender allows 20 seconds for that PONG after the PING leaves its output queue. The sender handles available replies before it checks the deadline. If the matching PONG does not arrive in time, the sender closes with code 4004. A responsive peer can stay connected while it waits for a session or data.
 
 The protocol uses application PING because browsers cannot send WebSocket control pings. Caliper App and Caliper Viewer use the same exchange to measure round-trip time. See [Session Timing](../python/viewer.md#session-timing).
 
@@ -454,6 +454,6 @@ The table pairs each Caliper Net close code with its [header](#header-listing) n
 | Caliper Net protocol error | Receiver | None | 4000 `CALIPER_NET_CLOSE_PROTOCOL_ERROR` | Reconnects. |
 | Incompatible major version | Receiver | None | 4001 `CALIPER_NET_CLOSE_UNSUPPORTED_MAJOR` | Reports the version error and stops. |
 | Refusal of the client role | Server | None | 4002 `CALIPER_NET_CLOSE_ROLE_REFUSED` | Reports the refusal and stops. |
-| Missing HELLO or WELCOME | Peer that awaits the message | None | 4003 `CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT` | Stops on the first attempt. Reconnects after a previous attachment. |
+| Missing HELLO or WELCOME | Peer that awaits the message | None | 4003 `CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT` | Caliper App waits for the first WELCOME without a deadline. Other viewers stop on the first attempt. An attached viewer reconnects. |
 | No PONG with the same nonce | Peer that sent PING | None | 4004 `CALIPER_NET_CLOSE_IDLE_TIMEOUT` | Reconnects. |
 | Server at its connection limit | Server | None | 4005 `CALIPER_NET_CLOSE_SERVER_FULL` | Stops on the first attempt. Reconnects after a previous attachment. |

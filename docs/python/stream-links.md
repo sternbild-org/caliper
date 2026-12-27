@@ -92,6 +92,10 @@ caliper --url - < "$LINK_FILE"
 caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
 
+While Caliper App waits for the server, the current page stays open and accepts input. The Event Log shows `Attaching to <link>` without the query string. Click **Cancel** in place of **Attach** or **Attach link** to keep the previous attachment. If the connection fails, the Event Log gives the reason.
+
+A server can answer before it has a session for the link. Caliper App then opens the live page, which shows the reason, for example `the server holds no live session yet`. The session attaches when it starts. If a C++ instrument is open when the server answers, the instrument stays on the screen. Click **Home** and then **Live Page** to see the session.
+
 The file of `CALIPER_RUN_LINK_FILE` is such a file. To type the link at a prompt instead, see [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment).
 
 Both programs also take the link as an argument, `--url <link>`. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
@@ -177,7 +181,7 @@ To serve the Caliper Web page from the hub, pass `--assets` with the `_web` fold
 caliper serve --assets "$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')"
 ```
 
-At startup, the hub writes a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) holding its address and control token. The printed viewer link has a watch token, which gives only the [right to watch](#rights-of-a-link). Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
+At startup, the hub tries to write a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) with its address and control token. If the write fails, the hub prints a warning and continues, and `caliper.connect()` does not find it ([`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve)). The printed viewer link has a watch token, which gives only the [right to watch](#rights-of-a-link). Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
 
 ### Producer Connection
 
@@ -244,6 +248,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | `caliper-viewer` exits with status 2 | Connection or session attach failed | Verify URL, token, and `&session=` value |
 | The run controls are disabled | The link gives the right to watch | Attach from **Sessions**, or use the link in the [stream file](#rights-of-a-link) or in the hub file |
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
-| `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |
+| `caliper.connect()` finds no file at the path of the hub file | No hub runs, or the hub runs and could not write the file | Start `caliper serve`, or pass the address with the token from your `--token-file` ([`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve)) |
+| `caliper.connect()` needs the native sender `caliper._netio` | The native sender is not built | Build it ([Setup and Build](../development/setup-and-build.md)) |
 
 Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the control token of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.

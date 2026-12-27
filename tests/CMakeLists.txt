@@ -52,7 +52,7 @@ endif()
 
 # The instrument startup test restores a UI checkpoint after a fault.
 caliper_module_tests(crash_guard KEEP_MAC SOURCES commands/test_crash_guard.cpp
-    LIBS caliper_process_start caliper::ui_stack caliper::sdk_testing caliper_test_run_marker)
+    LIBS caliper_process_start caliper_child_process caliper::ui_stack caliper::sdk_testing caliper_test_run_marker)
 if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
@@ -364,6 +364,19 @@ if(APPLE)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_occluded_window_tests COMMAND caliper_occluded_window_tests)
     set_tests_properties(caliper_occluded_window_tests PROPERTIES TIMEOUT 0 RESOURCE_LOCK gpu)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend AND TARGET caliper_builder_session)
+    add_executable(caliper_no_image_tests support/test_main.cpp interface/test_occluded_window_linux.cpp)
+    target_include_directories(caliper_no_image_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(caliper_no_image_tests PRIVATE caliper_test_support caliper_builder_session
+        caliper_background libcaliper imgui_backends glfw volk::volk caliper_test_run_marker)
+    set_target_properties(caliper_no_image_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    # A window needs a Vulkan device with CUDA interop. The CPU build still compiles the test.
+    if(CALIPER_TEST_VULKAN_CUDA)
+        add_test(NAME caliper_no_image_tests COMMAND caliper_no_image_tests)
+        set_tests_properties(caliper_no_image_tests PROPERTIES LABELS "gpu;spark" TIMEOUT 0 RESOURCE_LOCK gpu)
+    endif()
 endif()
 
 # The colormap by keys against map_f32_to_rgba8 for all 2^32 inputs on each boundary range,

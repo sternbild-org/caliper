@@ -6,7 +6,7 @@
 #include "compute/device/cuda/cuda_storage.h"
 #include "compute/device/device_adapter.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <algorithm>
 #include <atomic>

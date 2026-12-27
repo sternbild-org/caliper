@@ -109,7 +109,7 @@ Because Jupyter delivers widget traits between cell executions, `emb_w.selection
 
 Click **Detach** on the Caliper App live page or in Caliper Viewer. Detachment drops views, releases shared-memory slot claims, and closes the connection to the script. The script continues to run. Other routes can still take snapshots, and the network route can retain series values.
 
-In Caliper App, click **Home** to leave the live page and keep the session attached. Click **Live Page** to return. Attaching another session detaches the current one. Series views keep prior values across detach and reattach, but values logged while no viewer attaches are not recorded on shared-memory sessions.
+In Caliper App, click **Home** to leave the live page and keep the session attached. Click **Live Page** to return. When you select another stream, the current session stays attached until the new stream answers. Click **Cancel** to keep the current session. Series views keep prior values across detach and reattach, but values logged while no viewer attaches are not recorded on shared-memory sessions.
 
 ## Troubleshooting
 

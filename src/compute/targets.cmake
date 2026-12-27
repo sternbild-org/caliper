@@ -1,3 +1,6 @@
+# The sandbox and producer use the runtime WGSL compiler when its library is present.
+include(cmake/CaliperWgsl.cmake)
+
 # The host, live reader and producer all use the device registry.
 add_subdirectory(src/compute/device)
 

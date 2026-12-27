@@ -581,7 +581,7 @@ void tap_scene_event(CaliperCore* core, uint32_t kind, const caliper_live_views:
     if (it != event_taps().end() && it->second) it->second(e);
 }
 
-int attach_url_impl(CaliperCore* core, const std::string& url) {
+int attach_url_impl(CaliperCore* core, const std::string& url, std::unique_ptr<caliper_live::NetSource> net = {}) {
     if (!core->canvas_ready || !core->renderer) {
         core->fail("live_attach_url: attach a canvas first (the renderer's device exists only after attach_canvas)");
         return 0;
@@ -591,22 +591,21 @@ int attach_url_impl(CaliperCore* core, const std::string& url) {
         return 0;
     }
     if (!core->renderer->native_device()) {
-        core->fail("live_attach_url: the active renderer has no device for live views");
+        core->fail(std::string("live_attach_url: ") + caliper_live::kStreamDeviceError);
         return 0;
     }
     std::string err;
     caliper_live::StreamUrl link;
     if (caliper_live::parse_stream_url(url, &link, &err)) core->stream_token = link.token;
-    std::unique_ptr<caliper_live::NetSource> net =
-        caliper_live::open_net_source(url, core->renderer->native_device(), &err, core->live_retention,
-                                      core->live_producer_runs);
-    if (!net) {
-        core->fail("live_attach_url: " + err);
-        return 0;
-    }
-    if (net->wait_ready(kNetAttachWaitMs, &err) == caliper_live::NetSource::Ready::Failed) {
-        core->fail("live_attach_url: " + err);
-        return 0;
+    if (net) {
+        net->accept_stream(core->live_retention);
+    } else {
+        net = caliper_live::open_net_source(url, core->renderer->native_device(), &err, core->live_retention,
+                                            core->live_producer_runs);
+        if (!net || net->wait_ready(kNetAttachWaitMs, &err) == caliper_live::NetSource::Ready::Failed) {
+            core->fail("live_attach_url: " + err);
+            return 0;
+        }
     }
     if (!core->live) core->live = new CaliperLiveState();
     CaliperLiveState* L = core->live;
@@ -927,6 +926,13 @@ void draw_status(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
 }
 
 }  // namespace
+
+bool caliper_live::Attachment::adopt_stream(caliper_host::HostRenderer* renderer, const std::string& url,
+                                            std::unique_ptr<NetSource> source, std::string* err) {
+    return attach_with(renderer, [&](CaliperCore* core, const char*) {
+        return attach_url_impl(core, url, std::move(source));
+    }, url, "live_attach_url: ", err);
+}
 
 // ---------------------------------------------------------------------------
 // C ABI
