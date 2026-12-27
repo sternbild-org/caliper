@@ -18,11 +18,14 @@ def _replay(root: Path, demo: Path) -> Table:
     layout = wire_frames.read("header", root)
     declarations = strip_comments((root / wire_frames.HEADER).read_text(encoding="utf-8"))
     magic = re.search(r"^#define\s+CALIPER_NET_MAGIC\s+(\w+)", declarations, re.M)
-    views = re.search(r"^\s*CALIPER_NET_MSG_VIEWS\s*=\s*(\w+)\s*,", declarations, re.M)
-    if not magic or not views:
+    # The catalog payload uses the lowercase name of its message kind.
+    messages = re.findall(r"^\s*CALIPER_NET_MSG_(\w+)\s*=\s*(\w+)\s*,", declarations, re.M)
+    ids = {name.lower(): int(value.rstrip("uU"), 0) for name, value in messages}
+    catalog_key = "views"
+    if not magic or catalog_key not in ids:
         raise ValueError(f"{wire_frames.HEADER}: missing frame magic or view catalog message ID")
     frame_magic = int(magic[1].rstrip("uU"), 0)
-    catalog_id = int(views[1].rstrip("uU"), 0)
+    catalog_id = ids[catalog_key]
     fields = {name: slice(int(offset), int(offset) + int(size))
               for offset, size, _, name in layout.rows}
     width = max(field.stop for field in fields.values())
@@ -42,7 +45,7 @@ def _replay(root: Path, demo: Path) -> Table:
                     raise ValueError(f"{source}: unexpected sections in the catalog")
                 try:
                     catalog = json.loads(stream.read(header["meta_len"]))
-                    rows = [(view["name"],) for view in catalog["views"]]
+                    rows = [(view["name"],) for view in catalog[catalog_key]]
                 except (KeyError, TypeError, ValueError) as error:
                     raise ValueError(f"{source}: invalid view catalog: {error}") from error
             stream.seek(end)
