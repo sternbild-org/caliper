@@ -36,7 +36,7 @@ A library instrument is compatible with a host only when both use the same toolc
 | CMake Setting | Default | Toolchain Requirements |
 |---|---|---|
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | `14.0` | Use AppleClang with libc++ on macOS arm64. The minimum is macOS 14 (Sonoma). A build can set a later target. |
-| `CALIPER_STATIC_CRT` | `OFF` | Use MSVC with the dynamic CRT (`/MD`) on Windows x64. The host and instruments share a heap when they use the same dynamic CRT. |
+| `CALIPER_STATIC_CRT` | `OFF` | Use MSVC with the dynamic CRT (`/MD`) on Windows x64. Caliper App and instruments share a heap when they use the same dynamic CRT. |
 <!-- END checked build abi toolchains -->
 
 On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and every instrument agrees: heap, locale, `FILE*`, and `errno`. The CMake option `CALIPER_STATIC_CRT=ON` selects the static runtime (`/MT`) for a build that needs it. On Linux, CMake builds Caliper App with Vulkan, `caliper-instrument-host`, library instruments (`lib<stem>.so`), and Caliper Py extensions.

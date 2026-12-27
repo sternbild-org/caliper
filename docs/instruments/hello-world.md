@@ -43,7 +43,7 @@ For LibTorch, pass `TORCH` to `caliper_add_instrument`. This option links the pr
 
 An instrument can use `CURL::libcurl` to download data and `ZLIB::ZLIB` to decompress it. The platform can supply these libraries. The Windows build uses archives from `cmake/Dependencies.cmake`.
 
-DuckDB stays in the host. No DuckDB type crosses Instrument ABI. Use `caliper.metrics.v1`, `caliper.artifacts.v1`, and `caliper.data.v1` instead.
+Caliper App keeps DuckDB private. No DuckDB type crosses Instrument ABI. Use `caliper.metrics.v1`, `caliper.artifacts.v1`, and `caliper.data.v1` instead.
 
 [Caliper SDK Package](sdk-package.md) describes the installed package layout in full.
 
