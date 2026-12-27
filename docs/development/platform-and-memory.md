@@ -1,6 +1,6 @@
 # Platform and Memory
 
-Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and Windows NVIDIA Vulkan. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
+Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and on NVIDIA Vulkan for Windows and Linux. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
 
 ## Metal Unified Memory
 
@@ -71,7 +71,7 @@ Producer CUDA work and Vulkan rendering run on separate queues, so the backend o
 
 On the buffer path, `retire()` still waits on the frame thread if one texture updates before its previous command buffer finishes. The direct path removes that wait completely. When a producer passes a non-NULL stream, the copy and signal run on that stream and the adapter skips its full-device drain. If a device lacks `timelineSemaphore` or Win32 external semaphores, the backend falls back to synchronous mode (`cuCtxSynchronize` and a fence-waited Vulkan submit). Synchronous mode disables the direct path and reports no stream-ordered handoff.
 
-An in-tree `glslang` compiles `colormap.comp` to SPIR-V through `caliper_compile_shader` in `CMakeLists.txt`. Other built-in shaders use the WGSL generation tools. At run time, `tools/shaders/caliper-wgsl/` wraps pinned Naga 31.0.1 behind `tools/shaders/caliper-wgsl/include/caliper/wgsl.h`. `caliper_wgsl_module_create()` validates WGSL, `caliper_wgsl_module_binding()` and `caliper_wgsl_module_entry_point()` reflect metadata, and `caliper_wgsl_translate_msl()` or `caliper_wgsl_translate_spirv()` translate entry points with bounded errors and panic isolation. Callers free owned outputs with `caliper_wgsl_buffer_free()`, `caliper_wgsl_error_free()`, and `caliper_wgsl_module_destroy()`. CMake exposes the library as `caliper::wgsl` via `CALIPER_WGSL_LIBRARY`, `CALIPER_WGSL_DOWNLOAD`, or `CALIPER_WGSL_FROM_SOURCE` (see [Setup and Build](setup-and-build.md#cmake-presets-and-options)).
+An in-tree `glslang` compiles `colormap.comp` to SPIR-V through `caliper_compile_shader` in `CMakeLists.txt`. Other built-in shaders use the WGSL generation tools. At run time, `src/compute/wgsl/` wraps pinned Naga 31.0.1 behind `src/compute/wgsl/include/caliper/wgsl.h`. `caliper_wgsl_module_create()` validates WGSL, `caliper_wgsl_module_binding()` and `caliper_wgsl_module_entry_point()` reflect metadata, and `caliper_wgsl_translate_msl()` or `caliper_wgsl_translate_spirv()` translate entry points with bounded errors and panic isolation. Callers free owned outputs with `caliper_wgsl_buffer_free()`, `caliper_wgsl_error_free()`, and `caliper_wgsl_module_destroy()`. CMake exposes the library as `caliper::wgsl` via `CALIPER_WGSL_LIBRARY`, `CALIPER_WGSL_DOWNLOAD`, or `CALIPER_WGSL_FROM_SOURCE` (see [Setup and Build](setup-and-build.md#cmake-presets-and-options)).
 
 ### Log Lines and Environment Switches
 
@@ -94,6 +94,49 @@ Two environment variables control Vulkan runtime behavior and telemetry:
 - `CALIPER_VULKAN_STATS`: Any value records frame intervals and update stalls and prints `[vulkan] stats: N frames, ms p50 .. p99 .. max ..; updates direct .. buffer ..; kernel waits on a frame ..; retire blocks .. (.. ms total)` at exit.
 
 Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows cannot start, the app prints the backend failure reason and exits with status 1 (see [Rendering](../instruments/rendering.md#no-fallback-renderer)). On WebGPU in Caliper Web (`src/runtime/renderer/webgpu_renderer.cpp`), Caliper destroys released textures once their last submit completes. It also releases texture views at frame end after ImGui drops bind groups and pools released point buffers by power-of-two capacity.
+
+## Linux Vulkan and CUDA Interoperability
+
+On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`) gives the tensor updates to `src/runtime/renderer/vulkan_tensors.cpp`, which contains no OS code. Three parts support that file:
+
+- **Shared Vulkan objects:** `src/compute/gfx/vulkan_share.cpp` makes the images, buffers and timeline semaphores that CUDA imports, and it imports the allocations that CUDA exports. `src/compute/gfx/platform/vulkan_handle.h` is the only part that knows the type of the OS handle.
+- **CUDA side:** `src/compute/device/cuda/cuda_interop.cpp` imports the objects and launches the kernels. `src/compute/device/cuda/platform/interop_linux.cpp` passes the file descriptors to the driver.
+- **Graphics layer:** The Vulkan backend takes a shared buffer as a native buffer, and a frame can wait for a value of a timeline semaphore.
+
+### Direct Images
+
+A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. The renderer first checks the shape, the strides, the alignment and the range of the tensor, because a bad read stops the CUDA context of the model.
+
+Each texture has at most two such images beside the texture of the graphics layer. When a frame drew the front image after its last write, the next update writes the other image and brings it to the front. The `ImTextureID` stays the same, and the draw replaces it with the descriptor of the front image. A CPU upload or an imported update brings the texture of the graphics layer to the front again.
+
+### Event Order
+
+Each texture has one timeline semaphore, and the renderer has one for its frames. An update adds these steps to the stream of the producer, and the frame thread waits for none of them:
+
+1. Wait for the last value of the texture.
+2. Wait for the last frame that drew the target image, if that frame did not finish.
+3. Run the kernel.
+4. Signal the next value of the texture.
+
+The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. A released texture keeps its objects until its last value and its last frame are complete.
+
+After the release of a texture, a frame can hold until the queued work of the model ends. The renderer frees the objects of the texture at the start of a later frame, and CUDA then waits for each stream of its context. The model cannot start new work in this time. An instrument that keeps its textures does not meet this wait, and an update never has it.
+
+If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
+
+### Linux Device Tests
+
+`caliper_gfx_tests` covers these paths on a Linux machine with a desktop session and an NVIDIA GPU. The cases `gfx/Vulkan+CUDA*` compare the pixels with the CPU reference. The cases `gfx/Linux tensors*` need a build with `-DCALIPER_TEST_VULKAN_CUDA=ON` and the CUDA toolkit. They hold a stream, check that no call waits for it, and check that the copy counters stay at zero.
+
+`caliper_gfx_vulkan_tests` covers the shared objects alone. It fails on each message of the validation layer. The graphics suite runs without the layer. [Pixel-Exact Graphics Suite](testing.md#pixel-exact-graphics-suite) gives the manual run with it.
+
+### Messages of the Validation Layer
+
+The Khronos validation layer (version 1.4.328.1) reports three messages for correct uses of shared objects on Linux. Test programs showed the cause of each one. They ran the same work twice and changed only the facts that the layer can see. The product code contains no change for these messages, and no tool filters them.
+
+- **`VUID-VkMemoryAllocateInfo-allocationSize-01742`:** Each import gets a duplicate of the file descriptor, because the driver takes the descriptor of a successful import and closes it. The duplicate can get the number of a descriptor that Vulkan exported before and that the process closed. The layer then compares the import with its record of the old export. With a duplicate at an unused number, the same import gave no message, and Vulkan read the correct values in both runs.
+- **`SYNC-HAZARD-READ-AFTER-WRITE`:** The layer does not track the signals of a semaphore after its export. It then finds no order between the layout change of an image and a copy that waits for the signal of this change. With the same two submissions and a semaphore without an export, it gave no message.
+- **`VUID-VkSubmitInfo-pSignalSemaphores-03242`:** The layer compares the value of a signal with the counter when it retires the submission. If the CPU waited for a later value of CUDA before that, the counter is already higher. When the CPU also waited for the first value, the same signals gave no message.
 
 [](){#windows-verification}
 ## Windows Hardware Verification

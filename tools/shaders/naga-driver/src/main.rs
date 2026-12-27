@@ -19,7 +19,7 @@
 //! generator turns into C++. A parse or validation error is printed with its source location
 //! and the exit status is 1. The output is a function of the input and the pinned Naga only.
 
-#[path = "../../caliper-wgsl/src/pack.rs"]
+#[path = "../../../../src/compute/wgsl/src/pack.rs"]
 mod pack;
 
 use std::collections::BTreeMap;
