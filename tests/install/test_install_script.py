@@ -329,12 +329,12 @@ class InstallScriptTest(unittest.TestCase):
 
         fake_uname.write_text(
             "#!/bin/sh\n"
-            'if [ "${1:-}" = "-s" ]; then echo Linux; else echo aarch64; fi\n',
+            'if [ "${1:-}" = "-s" ]; then echo Linux; else echo x86_64; fi\n',
             encoding="utf-8",
         )
-        bad_os = self._run_install([], bad_arch_env)
-        self.assertEqual(bad_os.returncode, 1)
-        self.assertIn("Linux", bad_os.stderr)
+        linux = self._run_install([], bad_arch_env)
+        self.assertEqual(linux.returncode, 1)
+        self.assertIn("Linux x86_64", linux.stderr)
 
     def test_linux_producer_source_install(self) -> None:
         home = self.root / "linux-home"
