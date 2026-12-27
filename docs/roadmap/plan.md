@@ -248,7 +248,7 @@ This input is in the runtime layer, in the module `live`.
 | Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
 | Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
 | Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
-| Scene Host | `ui_scene_host` | Viewports, active viewport and camera drag | Frame | Center |
+| Scene Host | `ui_scene_host` (done) | Viewports, active viewport and camera drag | Frame | Center |
 
 **`src/runtime/live/live_views.cpp`**
 
