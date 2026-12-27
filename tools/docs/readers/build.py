@@ -16,7 +16,7 @@ from tools.docs.readers import Table
 
 
 def declarations(path: Path, command: str):
-    """Read top-level options and cache entries. Keep variable references as written."""
+    """Only top-level options and cache entries with literal defaults supply table rows."""
     source = packages._strip_cmake_comments(path.read_text(encoding="utf-8"))
     depth = 0
     scope = r"if|foreach|while|function|macro|block"
@@ -33,8 +33,14 @@ def declarations(path: Path, command: str):
         if not args:
             continue
         values = [quoted or plain for quoted, plain in packages.TOKEN_RE.findall(args[1])]
-        if name == "option" or (values[2:3] == ["CACHE"] and "FORCE" not in values):
-            yield values
+        if name == "option":
+            key, _, default = values
+        elif values[2:3] == ["CACHE"] and "FORCE" not in values:
+            key, default = values[:2]
+        else:
+            continue
+        if "$" not in key and "$" not in default:
+            yield key, default
 
 
 def presets(root: Path) -> Table:
@@ -103,7 +109,7 @@ def options(root: Path, *, embed: bool) -> Table:
         sources.append("cmake/CaliperWgsl.cmake")
     rows = []
     for source in sources:
-        for name, _, default in declarations(root / source, "option"):
+        for name, default in declarations(root / source, "option"):
             if not embed or name.startswith(("CALIPER_BUILD_", "CALIPER_WITH_")):
                 rows.append((name, default))
     columns = ("Option", "Declared Default")
@@ -111,11 +117,10 @@ def options(root: Path, *, embed: bool) -> Table:
 
 
 def cache_variables(root: Path) -> Table:
-    sources = ["CMakeLists.txt", "cmake/CaliperWgsl.cmake", packages.CMAKE_DEPS_REL,
-               "src/core/CMakeLists.txt", "tests/CMakeLists.txt"]
+    sources = ["CMakeLists.txt", "cmake/CaliperWgsl.cmake", "src/core/CMakeLists.txt"]
     rows = []
     for source in sources:
-        for name, value, *_ in declarations(root / source, "set"):
+        for name, value in declarations(root / source, "set"):
             if name.startswith("CALIPER_"):
                 rows.append((name, value or '""'))
     columns = ("Variable", "Initial Value")
@@ -159,13 +164,6 @@ def read(name: str, root: Path) -> Table:
         with (root / packages.PYPROJECT_REL).open("rb") as source:
             extras = tomllib.load(source)["project"]["optional-dependencies"]
         return Table(("Extra",), [(f"[{key}]",) for key in extras], [packages.PYPROJECT_REL], code={"Extra"})
-    if name == "conformance options":
-        source = "tests/commands/conformance_main.cpp"
-        text = (root / source).read_text(encoding="utf-8")
-        # Read the adjacent string literals of the usage declaration only.
-        usage, = re.findall(r'^const char\* kUsage\s*=((?:\s*"(?:[^"\\]|\\.)*")+);', text, re.M)
-        flags = re.findall(r"--[\w-]+", usage)
-        return Table(("Option",), [(flag,) for flag in flags], [source], code={"Option"})
     if name == "tasks":
         source = "src/agent/sidecar/conformance/tasks.json"
         tasks = json.loads((root / source).read_text(encoding="utf-8"))["tasks"]

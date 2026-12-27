@@ -337,8 +337,14 @@ The declared default precedes preset overrides and dependency checks.
 | `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer on macOS. The wheel ships it as `caliper/bin/caliper-viewer`. |
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds the example host in `examples/embed_host`. |
 | `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio`, `_producer` and, on macOS, `_native`. |
-| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | The default is `ON` except on Windows. The builder links `caliper_draw_host`, `caliper_builder_blueprint` and `caliper_ui_vm` into `libcaliper` and `caliper_embed`. It adds the DuckDB JSON extension to the core, the embed library and the `caliper` executable. |
 <!-- END checked build embed options -->
+
+The builder has a platform-specific default.
+
+<!-- by hand: CMakeLists.txt sets _caliper_builder_default inside a platform condition. -->
+| Option | Declared Default | Effect |
+|---|---|---|
+| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | The default is `ON` except on Windows. The builder links `caliper_draw_host`, `caliper_builder_blueprint` and `caliper_ui_vm` into `libcaliper` and `caliper_embed`. It adds the DuckDB JSON extension to the core, the embed library and the `caliper` executable. |
 
 Three `FetchContent` downloads run in `cmake/Dependencies.cmake`: `sternbild_tokens` (`sternbild::tokens`), `tomlplusplus` (`caliper_host_lib`), and `doctest` (`caliper::sdk_testing` and tests). With `CALIPER_WITH_BUILDER` on, `cmake/Dependencies.cmake` also downloads `nlohmann/json`. When `CALIPER_BUILD_runtime` is on, `CMakeLists.txt` and `src/runtime/interface_engine/CMakeLists.txt` download `luau` (`0.748`, for `caliper_ui_vm` and pieces) and `nlohmann/json`.
 

@@ -146,9 +146,6 @@ def _json_type(text: str, kind: str) -> str:
         return "string"
     if re.search(rf"^export interface {re.escape(kind)} \{{", text, re.M):
         return "object"
-    alias = re.search(rf"^export type {re.escape(kind)} = (.+);$", text, re.M)
-    if alias:
-        return _json_type(text, alias[1])
     raise ValueError(f"{MESSAGES}: unknown metadata type {kind!r}")
 
 
@@ -212,11 +209,6 @@ def _metadata(name: str, root: Path) -> Table:
         return typed(_fields(text, "SceneViewInfo"))
     if name == "split":
         return _column("Key", _fields(text, "SplitKey"), sources)
-    if name == "program-state":
-        return typed(_fields(text, "ProgramStateMsg"))
-    if name == "program":
-        fields = frame("program_set_geometry").keys() | frame("program_params").keys()
-        return typed({k: v for k, v in _fields(text, "ProgramMsg").items() if k in fields}, variant=True)
     if name == "instance":
         fields = frame("program_set_piece").keys() - frame("program_remove_piece").keys()
         return typed({k: v for k, v in _fields(text, "ProgramMsg").items() if k in fields}, variant=True)

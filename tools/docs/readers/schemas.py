@@ -151,10 +151,10 @@ def stock_piece(root, name, sources):
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
         if manifest["name"] != name:
             raise ValueError(f"{sources[-1]}: expected piece {name}")
-        if "ui" in manifest and path.with_name("ui.luau").is_file():
+        if "ui" in manifest:
             versions.append(manifest["version"])
     if not versions:
-        raise ValueError(f"{LIBRARY}: missing interface manifest or script for {name}")
+        raise ValueError(f"{LIBRARY}: missing interface manifest for {name}")
     return f"{name}@{max(versions)}"
 
 

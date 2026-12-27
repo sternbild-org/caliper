@@ -116,19 +116,19 @@ The tables show the declared defaults and initial cache values. Preset settings,
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds `examples/embed_host` |
 | `CALIPER_BUILD_PYTHON` | `OFF` | Builds the nanobind Caliper Py extensions under `sdk/python/` |
 | `CALIPER_PACKAGE_BUILD` | `OFF` | Omits local source and build-tree fallback paths for distributable packages |
-| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | Builds `src/core/`, Caliper MCP (`caliper-mcp`), builder UI, and DuckDB `json` extension. Defaults to `OFF` on Windows and `ON` elsewhere. |
 | `CALIPER_WGSL_DOWNLOAD` | `OFF` | Downloads the SHA-256 pinned `caliper_wgsl` archive from `CALIPER_WGSL_URL` |
 | `CALIPER_WGSL_FROM_SOURCE` | `OFF` | Builds `caliper_wgsl` with `cargo` via `src/compute/wgsl/build_library.py`. The presets set it to `ON`. |
 <!-- END checked build options -->
 
-The platform determines the default for Metal Performance Shaders.
+The next two defaults depend on the platform.
 
-<!-- by hand: CMakeLists.txt sets the USE_MPS default inside platform conditions. -->
+<!-- by hand: CMakeLists.txt sets USE_MPS and _caliper_builder_default inside platform conditions. -->
 | Option | Declared Default | Effect |
 |---|---|---|
 | `USE_MPS` | `ON, OFF` | Enables Apple Silicon MPS support. Defaults to `ON` on macOS with Metal. |
+| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | Builds `src/core/`, Caliper MCP (`caliper-mcp`), builder UI, and DuckDB `json` extension. Defaults to `OFF` on Windows and `ON` elsewhere. |
 
-The next table lists the initial values of the top-level cache entries.
+These cache entries have fixed initial values.
 
 <!-- BEGIN checked build cache -->
 | Variable | Initial Value | Purpose |
@@ -137,16 +137,12 @@ The next table lists the initial values of the top-level cache entries.
 | `CALIPER_TOP_LAYER` | `app` | Includes the named [layer](system-architecture.md#layers) and its prerequisites. Use `compute` for the SDK and sender without a host. |
 | `CALIPER_WGSL_LIBRARY` | `""` | Uses a prebuilt `libcaliper_wgsl.a` or `caliper_wgsl.lib` directly |
 | `CALIPER_WGSL_URL` | `""` | Release folder of the prebuilt `caliper_wgsl` archives |
-| `CALIPER_SOURCE_CACHE_DIR` | `$ENV{CALIPER_SOURCE_CACHE_DIR}` | Shared folder for downloaded dependency archives. By default, each build folder downloads its own archives. |
-| `CALIPER_TORCH_DIR` | `$ENV{CALIPER_TORCH_DIR}` | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
-| `CALIPER_LIBTORCH_CACHE_DIR` | `$ENV{CALIPER_LIBTORCH_CACHE_DIR}` | Sets the shared LibTorch cache folder across checkouts and worktrees. The fallback is `~/.cache/caliper/libtorch`. |
 | `CALIPER_BUILDER_TEST_PYTHON` | `""` | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests. CMake detects the interpreter when the value is empty. |
-| `CALIPER_CPP_PROBE_DIR` | `${CMAKE_BINARY_DIR}/cpp-probe` | Work folder of the `caliper_cpp_install` test |
 <!-- END checked build cache -->
 
-The build also declares cache entries for specific tests.
+Other entries depend on test conditions, the build folder or the environment.
 
-<!-- by hand: CMakeLists.txt and tests/CMakeLists.txt declare these cache variables inside conditions. -->
+<!-- by hand: CMakeLists.txt, tests/CMakeLists.txt and cmake/Dependencies.cmake use conditions or variable references for these entries. -->
 | Variable | Initial Value | Purpose |
 |---|---|---|
 | `CALIPER_SDK_PROBE_DIR` | `${CMAKE_BINARY_DIR}/sdk-probe` | Work folder of the `caliper_sdk_install` test |
@@ -154,6 +150,10 @@ The build also declares cache entries for specific tests.
 | `CALIPER_ACCEPTANCE_PYTHON` | `""` | Python interpreter with `torch` and Caliper Py for acceptance and runner tests. If empty, CMake uses the builder test interpreter or the Python interpreter that it finds. |
 | `CALIPER_PACKAGED_STAGED` | `""` | A staged `Caliper.app` that holds its caliper wheel, for the packaged-app acceptance |
 | `CALIPER_PACKAGED_WHEEL` | `""` | A prebuilt caliper wheel for the packaged-app acceptance |
+| `CALIPER_SOURCE_CACHE_DIR` | `$ENV{CALIPER_SOURCE_CACHE_DIR}` | Shared folder for downloaded dependency archives. By default, each build folder downloads its own archives. |
+| `CALIPER_TORCH_DIR` | `$ENV{CALIPER_TORCH_DIR}` | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
+| `CALIPER_LIBTORCH_CACHE_DIR` | `$ENV{CALIPER_LIBTORCH_CACHE_DIR}` | Sets the shared LibTorch cache folder across checkouts and worktrees. The fallback is `~/.cache/caliper/libtorch`. |
+| `CALIPER_CPP_PROBE_DIR` | `${CMAKE_BINARY_DIR}/cpp-probe` | Work folder of the `caliper_cpp_install` test |
 
 When `CALIPER_BUILDER_TEST_PYTHON` is empty, `src/core/CMakeLists.txt` probes `src/agent/sidecar/.venv`, `.venv`, and `CALIPER_ACCEPTANCE_PYTHON` in order. It selects the first interpreter that imports `numpy`, `pydantic_ai`, `anthropic`, `openai`, `pytest`, and `acp.schema`. When you pass `-DCALIPER_BUILDER_TEST_PYTHON` explicitly, CMake stops at configure time if any package is absent. Pass both variables together to match the macOS CI lane.
 

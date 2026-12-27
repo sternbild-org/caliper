@@ -451,7 +451,7 @@ The wire protocol says that no message carries code. PROGRAM is the one exceptio
 
 PROGRAM installs, replaces or removes a program. The `params` operation updates parameter values without a new program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
 
-<!-- BEGIN checked wire_protocol program -->
+<!-- by hand: The type of declaration refers to the ProgramDeclaration alias in sdk/js/protocol/messages.ts. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | number | The viewer chooses an unsigned 32-bit integer. PROGRAM_STATE or ERROR echoes it. |
@@ -461,7 +461,6 @@ PROGRAM installs, replaces or removes a program. The `params` operation updates 
 | `declaration` | object | `set` only: the program declaration without `wgsl` |
 | `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
 | `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
-<!-- END checked wire_protocol program -->
 
 The codecs check `output` first. Its `kind` is `geometry`, `pixels` or `tensor`. A tensor output has only `kind` and `shape`. The shape has 1 to 4 positive integers with a product of at most 1,000,000.
 
@@ -475,14 +474,13 @@ The last checks cover optional `entry`, `params` and `builtin`. The declaration 
 
 PROGRAM_STATE carries no section. The script sends one after each PROGRAM, with its `request_id`, and one without `request_id` after a change of a state and at most twice a second while a program runs. A viewer that attaches also gets one, so that it can remove the programs it no longer wants.
 
-<!-- BEGIN checked wire_protocol program-state -->
+<!-- by hand: The type of programs refers to the ProgramStatus alias in sdk/js/protocol/messages.ts. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `programs` | array of objects | At most 16 status items with unique ids, in the order of installation |
 | `request_id` | number, optional | An unsigned 32-bit integer that identifies the PROGRAM that this message answers. |
 | `step` | number, optional | The script's step is an integer. |
 | `step_ms` | number, optional | The base step time in milliseconds |
-<!-- END checked wire_protocol program-state -->
 
 A wire status item requires `id`, `kind` and `state`. The kinds are `geometry`, `pixels`, `tensor`, `operator` and `piece`. The states are `waiting`, `review`, `compiled`, `running`, `refused` and `stopped`. The `program.status` command also reports `host` and can include the viewer's `draw` status.
 

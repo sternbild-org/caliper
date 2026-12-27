@@ -35,3 +35,24 @@ class BuildReader(unittest.TestCase):
         (self.root / "CMakePresets.json").write_text(json.dumps({"configurePresets": presets}))
         with self.assertRaisesRegex(ValueError, "cycle"):
             build.read("presets", self.root)
+
+    def test_build_defaults_require_top_level_literal_declarations(self):
+        path = self.root / "CMakeLists.txt"
+        path.write_text("""
+            if(APPLE)
+              foreach(target IN LISTS targets)
+                option(NESTED "Nested" ON)
+              endforeach()
+              set(LOCAL 1 CACHE STRING "Local")
+            endif()
+            function(configure)
+              option(PRIVATE "Private" ON)
+            endfunction()
+            option(COMPUTED "Platform" ${platform})
+            option(PUBLIC "Build (public)" OFF)
+            set(FILES a.cpp b.cpp)
+            set(FOLDER "${root}/bin" CACHE PATH "Output folder")
+            set(TOOL "" CACHE FILEPATH "Tool")
+        """)
+        self.assertEqual(list(build.declarations(path, "option")), [("PUBLIC", "OFF")])
+        self.assertEqual(list(build.declarations(path, "set")), [("TOOL", "")])
