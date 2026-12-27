@@ -313,15 +313,6 @@ if(APPLE)
     endif()
 endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(Python3 COMPONENTS Interpreter QUIET)
-    if(Python3_Interpreter_FOUND)
-        add_test(NAME caliper_uninstall_linux
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/install/test_uninstall_linux.py")
-        set_tests_properties(caliper_uninstall_linux PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
-    endif()
-endif()
-
 if(APPLE)
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)

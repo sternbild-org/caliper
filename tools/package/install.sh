@@ -971,6 +971,7 @@ linux_before_install() {
   # Subtract the previous install from the baseline. An upgrade still owns
   # unchanged package files, but never takes ownership of a user's additions.
   comm -z -23 "$TMP_DIR/current" "$PREVIOUS_INSTALL" > "$TMP_DIR/unmanaged"
+  : > "$TMP_DIR/copied"
 }
 
 linux_package_paths() {
@@ -1141,25 +1142,44 @@ setup_runtime() {
     --reinstall-package caliper "$@" "$wheel"
 }
 
-install_linux_files() {
+install_linux_files() (
   [ "$RUNTIME_DIR" != "$SOURCE_RUNTIME" ] || return 0
   mkdir -p -- "$PREFIX/bin" "$RUNTIME_DIR/wheels"
-  cp -a --remove-destination -- "$SOURCE_RUNTIME/bin" "$SOURCE_RUNTIME/examples" \
-    "$SOURCE_RUNTIME/demos.json" "$SOURCE_RUNTIME/install.sh" \
-    "$SOURCE_RUNTIME/requirements.lock" "$SOURCE_RUNTIME/uv.lock" "$RUNTIME_DIR/"
+  cd -- "$SCRIPT_DIR"
+  set -- share/caliper/bin share/caliper/examples share/caliper/demos.json \
+    share/caliper/install.sh share/caliper/requirements.lock share/caliper/uv.lock
+  cp -a --remove-destination -- "$@" "$RUNTIME_DIR/"
   installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
   cp --remove-destination -- "$wheel" "$installed_wheel"
   for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
     [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
   done
-  cp -a --remove-destination -- "$SCRIPT_DIR/bin/." "$PREFIX/bin/"
-}
+  cp -a --remove-destination -- bin/. "$PREFIX/bin/"
+  # A change in a shared folder does not prove that the installer made it.
+  # Use the source names of the copies, even for libraries with several links.
+  find bin "$@" "share/caliper/wheels/${wheel##*/}" -print0 > "$TMP_DIR/copied"
+  printf 'share/caliper/wheels\0' >> "$TMP_DIR/copied"
+)
 
 report_linux_install() {
   if [ -n "$TMP_DIR" ] && [ -f "$TMP_DIR/unmanaged" ]; then
     linux_inventory
     printf 'Caliper %s\0' "$(stat -c '%d:%i' -- "$PREFIX")" > "$TMP_DIR/installed"
-    comm -z -23 "$TMP_DIR/current" "$TMP_DIR/unmanaged" >> "$TMP_DIR/installed"
+    # uv creates files only in the private runtime. Keep other files only
+    # if the package copied them or their previous record still matches.
+    # An edit or a change to a hard link can change the time of a user file.
+    awk -v RS='\0' -v ORS='\0' '
+      FILENAME == ARGV[1] { copied[$0] = 1; next }
+      FILENAME == ARGV[2] { owned[$0] = 1; next }
+      {
+        name = $0
+        sub(/^[DF]:[^:]*:[^:]*:[^:]*:/, "", name)
+        if (FILENAME == ARGV[3]) { unmanaged[name] = 1; next }
+        if ($0 in owned || (name in copied && /^F:/)) print
+        else if (!(name in unmanaged) &&
+                 (name in copied || name ~ /^share\/caliper\/(venv|python)(\/|$)/)) print
+      }
+    ' "$TMP_DIR/copied" "$PREVIOUS_INSTALL" "$TMP_DIR/unmanaged" "$TMP_DIR/current" >> "$TMP_DIR/installed"
     mv -T -- "$TMP_DIR/installed" "$RECEIPT"
   fi
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
