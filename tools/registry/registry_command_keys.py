@@ -15,6 +15,7 @@ else:
 # Each binding selects a complete schema or a record inside it. The schema
 # supplies the keys, including those of the items of a list or map.
 FRAGMENTS = (
+    "guard_usage",
     "cursor_source", "diagnostic", "intervention", "intervention_point",
     "step_summary",
 )

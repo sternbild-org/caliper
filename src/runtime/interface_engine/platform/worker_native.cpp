@@ -1,4 +1,5 @@
 #include "runtime/ui/control_press.h"
+#include "core/command_keys.gen.h"
 #include "runtime/interface_engine/ui_live.h"
 
 #include "runtime/interface_engine/ui_service.h"
@@ -16,6 +17,8 @@
 #include <set>
 
 namespace caliper_ui {
+
+namespace cmd = caliper_builder::cmd;
 namespace {
 
 // A future from std::async joins on destruction. Keep canceled jobs until
@@ -525,7 +528,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
     if (provider_) {
         const auto total = result.memory_bytes + provider_->source_texture_memory(input.panel_id) +
                            provider_->key_mask_memory();
-        auto& memory = result.guard_usage["memory_bytes"];
+        auto& memory = result.guard_usage[cmd::GuardUsage::kMemoryBytes];
         memory.used = std::max<std::uint64_t>(memory.used, total);
         memory.limit = limits_.max_memory_bytes;
         memory.ratio = memory.limit ? double(memory.used) / double(memory.limit) : 0;

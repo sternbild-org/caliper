@@ -1,4 +1,5 @@
 #include "runtime/ui/control_press.h"
+#include "core/command_keys.gen.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/loading/loading_run.h"
@@ -40,6 +41,8 @@
 #include <vector>
 
 namespace caliper_ui {
+
+namespace cmd = caliper_builder::cmd;
 namespace {
 
 std::uint64_t fnv1a_init() {
@@ -3448,7 +3451,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             const auto total_bytes = res_out.memory_bytes +
                 impl_->scene_provider->source_texture_memory(active_input->panel_id) +
                 impl_->scene_provider->key_mask_memory();
-            auto& memory_usage = res_out.guard_usage["memory_bytes"];
+            auto& memory_usage = res_out.guard_usage[cmd::GuardUsage::kMemoryBytes];
             memory_usage.used = std::max<std::uint64_t>(memory_usage.used, total_bytes);
             memory_usage.limit = impl_->limits.max_memory_bytes;
             memory_usage.ratio = memory_usage.limit ? double(memory_usage.used) / double(memory_usage.limit) : 0.0;

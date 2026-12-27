@@ -3,6 +3,25 @@
 
 namespace caliper_builder::cmd {
 
+struct GuardUsage {
+    static constexpr char kMemoryBytes[] = "memory_bytes";
+    static constexpr char kFrameHostBytes[] = "frame_host_bytes";
+    static constexpr char kSourceBytes[] = "source_bytes";
+    static constexpr char kSceneViews[] = "scene_views";
+    static constexpr char kTensorValues[] = "tensor_values";
+    static constexpr char kTableRows[] = "table_rows";
+    static constexpr char kResourceElements[] = "resource_elements";
+    static constexpr char kCommands[] = "commands";
+    static constexpr char kCmdArrayValues[] = "cmd_array_values";
+    static constexpr char kCmdBufferBytes[] = "cmd_buffer_bytes";
+    static constexpr char kAnimChannels[] = "anim_channels";
+    static constexpr char kAreaDepth[] = "area_depth";
+    static constexpr char kSourceTextureSide[] = "source_texture_side";
+    static constexpr char kSourceTextureTexels[] = "source_texture_texels";
+    static constexpr char kSourceScenePoints[] = "source_scene_points";
+    static constexpr char kPickMaskBytes[] = "pick_mask_bytes";
+};
+
 struct CursorSource {
     static constexpr char kId[] = "id";
     static constexpr char kFirst[] = "first";
