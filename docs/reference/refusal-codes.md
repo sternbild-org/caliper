@@ -291,7 +291,7 @@ Codes under `chat.*` originate from `src/app/builder/side_chat_agents.cpp`.
 |---|---|---|
 | `chat.no_agent` | `src/app/builder/side_chat_agents.cpp` | Caliper App finds no configured or `PATH` ACP agent executable for side chat. |
 | `chat.no_api` | `src/app/builder/side_chat_agents.cpp` | The side chat or an inline chat cannot start because Caliper API does not run or fails to start. |
-| `chat.no_api_file` | `src/app/application/workspace.cpp` | An inline chat cannot start because Caliper App cannot make the API file of its agent. |
+| `chat.no_api_file` | `src/app/application/workspace.cpp` | The side chat or an inline chat cannot start because Caliper App cannot make the API file of its agent. |
 | `chat.no_mcp` | `src/app/builder/side_chat_agents.cpp` | This build of Caliper App lacks the `caliper-mcp` executable needed for side chat. |
 | `chat.no_provider` | `src/app/builder/inline_chat_app.cpp` | An inline chat cannot start because the settings hold no usable model provider. |
 | `chat.no_workspace` | `src/app/builder/side_chat_agents.cpp` | Side chat requires an open workspace with an absolute directory path. |
