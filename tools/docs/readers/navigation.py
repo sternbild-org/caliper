@@ -73,6 +73,7 @@ def read(name: str, root: Path) -> Table:
             else:
                 raise ValueError(f"docs/{target}/.nav.yml: missing {home}")
         elif section == "Examples":
+            # The guide links to local examples. The site adds external examples at build time.
             for label, page in nav(target):
                 if label:
                     link(label, page, target)
@@ -80,8 +81,11 @@ def read(name: str, root: Path) -> Table:
             for group, children in nav(target):
                 if not isinstance(children, list):
                     continue
-                for label, page in entries(children):
-                    if group == "Examples" or (group == "Reference" and label == "Instrument ABI"):
+                # The first reference introduces the instrument contract.
+                if group in ("Examples", "Reference"):
+                    for label, page in entries(children):
                         link(label, page, target)
+                        if group == "Reference":
+                            break
 
     return Table((column,), rows, sources)
