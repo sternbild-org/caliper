@@ -603,12 +603,6 @@ void CaliperApp::tap_live_events() {
 // (the script exited or died, and the page keeps its last frames);
 // detached (Detach, another session attached, or quitting).
 void CaliperApp::note_live_events() {
-    if (live_.opening_stream()) {
-#if CALIPER_WITH_BUILDER
-        if (session_->ready_for_stream())
-#endif
-            live_.poll_stream();
-    }
     using Event = caliper_live::Attachment::Event;
     for (const Event ev : live_.take_events()) {
         const std::string pid = "pid " + std::to_string(live_pid_);
