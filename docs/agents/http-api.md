@@ -64,6 +64,7 @@ Every token that the app makes is fresh for each run. Each such token has 32 cha
 
 A failed write of `api.json` is not a startup failure. The process prints a warning on standard output, and the HTTP interface continues. The start line then names no connection file:
 
+<!-- output: Caliper App at startup after a connection file write fails. -->
 ```text
 [api] cannot write <API file>; outside agents cannot find the API
 ```

@@ -71,6 +71,7 @@ Caliper does not keep the tensor of such a call to read it later. The script can
 
 Offer a source for a view that must be current in a held run. A callable source always gives the present state. Caliper calls it when a snapshot is due, and one more time when the run holds and the viewer has an older step:
 
+<!-- fragment: Supply the network with its fc1 layer, the data loader and the train_step function. -->
 ```python
 caliper.offer("fc1.weight.hist", lambda: model.fc1.weight, "histogram")
 
