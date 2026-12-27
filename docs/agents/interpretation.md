@@ -57,7 +57,7 @@ Missing resources return structured error codes such as `interpret.missing_dicti
 ## Example Panel Bindings
 
 When a viewer picks a feature node in `attribution_graph@1`, set shared state `selected_node` and call `feature.examples` with `node`.
-When `feature.examples` completes, bind the inputs of `token_strip@1` to `live:examples.<input>`. For example, use `live:examples.tokens` for `tokens`. The title of each input gives its dimensions.
+When `feature.examples` completes, the service publishes five tensors. Bind the inputs of `token_strip@1` to `live:examples.<input>`. For example, use `live:examples.tokens` for `tokens`. The title of each input gives its dimensions.
 
 <!-- BEGIN generated registry inputs token_strip@1 -->
 | Input | Type | Rank | Title and Dimensions |

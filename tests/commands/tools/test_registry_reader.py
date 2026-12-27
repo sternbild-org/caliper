@@ -65,23 +65,6 @@ class RegistryTables(unittest.TestCase):
         table = registry.read("copies api.h", self.root)
         self.assertEqual(table.rows, [("Queue size.", "share (ratio=0.25), floor 32 MiB")])
 
-    def test_cpp_initializers_stay_in_declared_form(self):
-        header = self.root / registry.CPP_HEADER
-        header.parent.mkdir(parents=True)
-        header.write_text("""constexpr int kDefaultCount = 1 << 4;
-struct DrawOptions {
-    int count = kDefaultCount;
-    std::optional<double> scale;
-    std::map<std::string, std::string> labels;
-};
-""", encoding="utf-8")
-        self.assertEqual(registry.read("constants", self.root).rows, [("kDefaultCount", "1 << 4")])
-        self.assertEqual(registry.read("options DrawOptions", self.root).rows, [
-            ("count", "int", "kDefaultCount"),
-            ("scale", "std::optional<double>", "unset"),
-            ("labels", "std::map<std::string, std::string>", "empty"),
-        ])
-
     def test_input_rows_require_the_requested_piece_version(self):
         manifest = self.root / "src/compute/programs/library/pieces/sample/2/piece.toml"
         manifest.parent.mkdir(parents=True)
@@ -92,3 +75,33 @@ struct DrawOptions {
         """, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "expected sample@2"):
             registry.read("inputs sample@2", self.root)
+
+    def test_resources_distinguish_prefixes_and_complete_uris(self):
+        header = self.root / "src/agent/mcp/resources.h"
+        header.parent.mkdir(parents=True)
+        header.write_text("""
+constexpr const char* kExampleUriPrefix = "example://folder/";
+constexpr const char* kOther = "unrelated";
+constexpr const char* kDocumentUri = "example://schema/file";
+""", encoding="utf-8")
+        self.assertEqual(registry.read("resources", self.root).rows,
+                         [("example://folder/",), ("example://schema/file",)])
+
+    def test_agent_commands_keep_the_arguments_and_ignore_help_text(self):
+        source = self.root / "src/agent/acp/agents.cpp"
+        source.parent.mkdir(parents=True)
+        source.write_text("""
+static const std::vector<AgentPreset> presets = {
+    {"sample", "Example", {"client", "{arg}"}, "Run the command."},
+};
+""", encoding="utf-8")
+        self.assertEqual(registry.read("agents", self.root).rows, [("Example", "client {arg}")])
+
+    def test_mcp_options_come_from_the_declared_synopsis(self):
+        source = self.root / "src/agent/mcp/main.cpp"
+        source.parent.mkdir(parents=True)
+        source.write_text(r'''
+static const std::string text = "usage: caliper-mcp [--dir <path>] [--mode a|b]\n"
+    "More help with --dir.\n";
+''', encoding="utf-8")
+        self.assertEqual(registry.read("mcp-options", self.root).rows, [("--dir", "<path>"), ("--mode", "a or b")])

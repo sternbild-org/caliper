@@ -48,7 +48,7 @@ The registry gives these WGSL limits. The workgroup storage limit applies to eac
 | Maximum storage buffers bound in a single WGSL shader stage. | 8 |
 <!-- END generated registry limits wgsl -->
 
-The stage reserves one storage slot for `caliper_selection`. The axis limits of `kWorkgroupAxisMax` apply in addition to the total invocation limit.
+Each draw stage reserves one storage slot for `caliper_selection`. A piece can use the other seven slots. The axis limits of `kWorkgroupAxisMax` apply in addition to the total invocation limit.
 
 <!-- by hand: No declaration combines the sampled texture check, prelude reservations and axis limits. -->
 | Limit Category | Source Constant or Check | Enforced Cap |
@@ -56,49 +56,50 @@ The stage reserves one storage slot for `caliper_selection`. The axis limits of 
 | Sampled textures per draw pass | `check_web_limits()` | 16 total (with `caliper_colormaps` and read targets) |
 | Workgroup invocations and axes | `piece_reflection.cpp` | max `(256, 256, 64)` per axis |
 
-The [piece limits](../reference/piece-format.md#quantitative-limits) give the constants for dispatch, private and published resources, strings and labels. The registered limits below also apply to the piece manifest and its resources.
+The [piece limits](../reference/piece-format.md#quantitative-limits) give the constants for dispatch, private and published resources, strings and labels. The fixed limit for all published resources of one piece is `kPublishedBytesMax`.
+The step history has a separate memory budget. Its floor equals that fixed limit. The table lists the settings that the registry checks in `piece.h`. See [Product Limits](../reference/limits.md) for their units and scope.
 
-<!-- BEGIN generated registry copies src/compute/programs/piece.h -->
-| Limit | Value |
+<!-- BEGIN generated registry settings src/compute/programs/piece.h -->
+| Setting | Value |
 |---|---|
-| Memory share that published piece resources hold together inside step history. | derived_budget (basis=history_budget), floor 512 MiB |
-| Default per-panel quality frame budget in milliseconds when a UI piece omits frame_ms. | 4 |
-| Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check. | 16 |
-| Maximum byte size of one WGSL shader file or program source section. | 65536 |
-| Maximum tensor or buffer inputs bound to one GPU program or piece. | 8 |
-| Maximum configurable memory limit in megabytes for one GPU program or draw half. | 512 |
-| Maximum compute workgroups dispatched along each axis by a GPU program. | 65535 |
-| Maximum named uniform parameters on one GPU program or piece. | 16 |
-| Maximum resources declared by one GPU piece or program. | 8 |
-| Maximum byte size of one published buffer resource version across parts. | 134217728 |
-| Maximum byte size of one published texture resource version across parts. | 268435456 |
-| Maximum element byte stride of one published piece buffer resource. | 256 |
-| Maximum texel width or height of one published texture resource. | 8192 |
-| Maximum byte length of a piece manifest name. | 32 |
-| Maximum integer version number of a piece pin. | 1000000 |
-| Maximum fields declared inside one piece resource struct layout. | 16 |
-| Maximum elements declared in one piece buffer resource. | 33554432 |
-| Maximum byte size of one private derive resource or draw-half buffer. | 67108864 |
-| Maximum compute passes declared in one piece derive half. | 8 |
-| Maximum compute and render passes declared in one piece draw half. | 16 |
-| Maximum persistent buffers kept between frames by one piece draw half. | 4 |
-| Maximum offscreen color targets declared by one piece draw half. | 4 |
-| Maximum library WGSL modules imported by one piece. | 8 |
-| Maximum piece dependencies declared in one piece manifest. | 8 |
-| Maximum total bytes across sample preview files in one piece folder. | 1048576 |
-| Maximum render instances submitted by one draw pass of a piece. | 4194304 |
-| Maximum vertices per instance submitted by one draw pass of a piece. | 65536 |
-| Maximum configurable draw-half frame time limit in milliseconds for a piece. | 16 |
-| Maximum resource fields returned in one piece pick event. | 8 |
-| Maximum literal strings declared in a piece text table. | 4096 |
-| Maximum string entries read from a piece strings_from buffer. | 8224 |
-| Maximum UTF-8 bytes in one piece text table string entry. | 64 |
-| Maximum labels placed and drawn per frame in a scene or piece panel. | 512 |
-| Maximum step-history versions retained for one published piece resource. | 4096 |
-| Maximum UTF-8 byte length of one ui.luau UI piece script source file. | 262144 |
-| Default GPU memory limit in megabytes for one derive program or draw half. | 64 |
-| Default number of published versions retained per GPU piece resource in step history. | 256 |
-<!-- END generated registry copies src/compute/programs/piece.h -->
+| `history_resource_budget` | derived_budget (basis=history_budget), floor 512 MiB |
+| `piece_ui_frame_ms_default` | 4 |
+| `piece_ui_frame_ms_max` | 16 |
+| `program_source_max` | 65536 |
+| `program_max_inputs` | 8 |
+| `program_memory_mb_max` | 512 |
+| `program_workgroups_max` | 65535 |
+| `program_params_max` | 16 |
+| `wire_resource_max_count` | 8 |
+| `wire_resource_version_max_bytes` | 134217728 |
+| `wire_resource_texture_version_max_bytes` | 268435456 |
+| `wire_resource_stride_max` | 256 |
+| `wire_resource_side_max` | 8192 |
+| `wire_piece_name_max` | 32 |
+| `wire_piece_version_max` | 1000000 |
+| `piece_max_fields` | 16 |
+| `piece_buffer_count_max` | 33554432 |
+| `piece_private_resource_bytes` | 67108864 |
+| `piece_max_derive_passes` | 8 |
+| `piece_max_draw_passes` | 16 |
+| `piece_max_draw_buffers` | 4 |
+| `piece_max_targets` | 4 |
+| `piece_max_imports` | 8 |
+| `piece_max_depends` | 8 |
+| `piece_max_sample_bytes` | 1048576 |
+| `piece_max_instances` | 4194304 |
+| `piece_max_vertices` | 65536 |
+| `piece_draw_frame_ms_max` | 16 |
+| `piece_max_pick_fields` | 8 |
+| `piece_max_strings` | 4096 |
+| `piece_max_buffer_strings` | 8224 |
+| `piece_max_string_bytes` | 64 |
+| `piece_max_labels` | 512 |
+| `piece_keep_versions_max` | 4096 |
+| `piece_ui_source_max` | 262144 |
+| `program_default_memory_mb` | 64 |
+| `history_resource_keep_default` | 256 |
+<!-- END generated registry settings src/compute/programs/piece.h -->
 
 ## Piece Verification Suites
 

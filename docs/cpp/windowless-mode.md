@@ -118,7 +118,7 @@ The binary prints the embed library version and routes core and instrument logs 
 | `CALIPER_EMBED_OFFSCREEN` | Set to any non-zero value to run `embed_host` with an offscreen canvas and no window. |
 <!-- END generated registry env CALIPER_EMBED -->
 
-When `CALIPER_EMBED_OFFSCREEN` has a nonempty value other than `0`, `embed_host` runs offscreen with no OS window. `CALIPER_EMBED_INSTRUMENTS` sets `CaliperCoreDesc.instruments_dir`, the first search folder.
+For `CALIPER_EMBED_OFFSCREEN`, “non-zero” means any nonempty string except the exact string `0`. The example does not parse a number. `CALIPER_EMBED_INSTRUMENTS` sets `CaliperCoreDesc.instruments_dir`, the first search folder.
 
 ## Renderer Refusals and CI Verification
 

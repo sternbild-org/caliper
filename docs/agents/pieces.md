@@ -669,8 +669,8 @@ A refusal gives a stable code. The table gives examples for pieces and their ins
 | `program.bad_layout` | A field name or type, or a stride above the limit |
 | `program.bad_pass` | The kind, entry, target or values of a pass |
 | `program.bad_pick` | The item map names no field, or the piece has no pass with `pick` |
-| `program.bad_resource` | A resource has an invalid kind or duplicate ID. A buffer, a texture or the total size of published resources exceeds its limit. |
-| `program.bad_text` | The anchors lack fields, the strings exceed a limit, or the buffer layout is invalid. A nonempty `strings` table accompanies `strings_from`. |
+| `program.bad_resource` | A resource has an invalid kind or count, or a duplicate ID. A buffer, a texture or the total size of published resources exceeds its limit. |
+| `program.bad_text` | The anchors lack fields, the strings exceed a limit, or the buffer layout is invalid. A nonempty `strings` table accompanies `strings_from`, or its published resource exceeds the element limit. |
 | `program.binding_not_allowed` | A file declares a binding, or a pass writes a tensor input |
 | `program.browser_refused` | WebGPU refused a module or pipeline in Caliper Web |
 | `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
@@ -681,7 +681,7 @@ A refusal gives a stable code. The table gives examples for pieces and their ins
 | `program.form_mixed` | A program has keys of the one-pass form and a pin |
 | `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
 | `program.not_built` | The build lacks shader reflection. |
-| `program.over_web_limits` | A pass binds too many storage buffers or uses too much workgroup memory. |
+| `program.over_web_limits` | A pass exceeds a WebGPU limit. Examples include too many storage buffers, sampled textures or inter-stage variables, and too much workgroup memory. |
 | `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
 | `program.resource_too_large` | A texture exceeds the dimensions that the piece declares. |
 | `program.resources_unavailable` | The attached script takes no pieces |

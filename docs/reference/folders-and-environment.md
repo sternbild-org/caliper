@@ -303,6 +303,7 @@ The `caliper` executable writes these to stderr and, for the renderer, to the Ev
 
 On Windows the Vulkan renderer reports how each tensor update traveled. Each distinct message prints once, as `[vulkan] device path: <message>`:
 
+<!-- by hand: The renderer selects each diagnostic from the results of image creation and tensor updates. -->
 | Message | Meaning |
 |---|---|
 | `CUDA interop OK — zero-copy (kernel reads the tensor, writes the image)` | The CUDA kernel wrote the update straight into the Vulkan image. |

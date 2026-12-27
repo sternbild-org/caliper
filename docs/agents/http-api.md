@@ -244,7 +244,7 @@ If a library launch returns HTTP `409` with the error `The previous instrument p
 
 Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. Each other client receives only the content of the page, and this includes a script with the API token. The image excludes the page bar, the status bar, the jobs tray, Activity, chat and approval cards. The rest of the image has the background color.
 
-<!-- by hand: No declaration maps each page and capture scope to the contents of the image. -->
+<!-- by hand: Each page decides which content to draw for a capture. -->
 | Page | Content in the Image |
 |---|---|
 | Landing screen | None |
@@ -486,17 +486,17 @@ Requests that read or change app state wait for the app frame thread, which proc
 
 The API applies these limits to calls and requests.
 
-<!-- BEGIN generated registry limits api -->
-| Limit | Value |
-|---|---|
-| Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | 5000 |
-| Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | 60000 |
-| Maximum byte size of a JSON command request body in Caliper API. | 1048576 |
-| Maximum JSON nesting depth accepted in Caliper API command bodies. | 64 |
-| Maximum concurrent Caliper API calls queued for the frame thread. | 8 |
-| Maximum concurrent command requests served or held in Caliper API. | 32 |
-| Maximum byte size of one served WebAssembly asset file under /v0/blueprint/. | 67108864 |
-<!-- END generated registry limits api -->
+<!-- BEGIN checked registry settings api -->
+| Setting | Value | Application |
+|---|---|---|
+| Frame timeout ms | 5000 | Wait for the frame thread to accept the call. |
+| Launch code life ms | 60000 | Exchange the launch code once within this interval. |
+| Max command body | 1048576 | Count the bytes of the JSON request body. |
+| Max json depth | 64 | Check the depth of the command JSON. |
+| Max pending calls | 8 | Count calls in the queue for the frame thread. |
+| Max commands | 32 | Count active and held command requests together. |
+| Blueprint asset max bytes | 67108864 | Check each WebAssembly asset separately. |
+<!-- END checked registry settings api -->
 
 The HTTP listener shares the WebSocket transport. The transport has these defaults.
 

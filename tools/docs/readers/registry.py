@@ -1,16 +1,16 @@
 """Read the registry declarations and the public guides' copies of their limits."""
 
+import ast
 import json
 import re
 import tomllib
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from tools.boundaries.native_source import STRING_LITERAL, strip_comments
 from tools.docs.generate_piece_reference import SCHEMA_REL
 from tools.docs.readers import Table
 from tools.registry import registry as program
-
-CPP_HEADER = "sdk/cpp/include/caliper/caliper.hpp"
 
 
 def active(root, kind):
@@ -69,14 +69,19 @@ def limit_value(entry):
 
 def limits(root, kind, family):
     source, entries = active(root, "limits")
-    if kind == "copies":
+    if kind == "copies" or "/" in family:
         members = [(key, row) for key, row in entries.items()
                    if any(copy["file"] == family for copy in row.get("copies", ()))]
     else:
         members = [(key, row) for key, row in entries.items() if key.startswith(family + "_")]
-    if kind == "defaults":
-        rows = [(key, limit_value(row)) for key, row in members]
-        return Table(("Setting", "Value"), rows, [source], {"Setting"})
+    if kind == "settings":
+        # File groups span families. Keep their complete identifiers for lookup.
+        if "/" in family:
+            rows = [(key, limit_value(row)) for key, row in members]
+            return Table(("Setting", "Value"), rows, [source], {"Setting"})
+        rows = [(key.removeprefix(family + "_").replace("_", " ").capitalize(), limit_value(row))
+                for key, row in members]
+        return Table(("Setting", "Value"), rows, [source])
     rows = [(row["summary"], limit_value(row)) for _, row in members]
     return Table(("Limit", "Value"), rows, [source])
 
@@ -97,54 +102,57 @@ def inputs(root, pin):
     return Table(("Input", "Type", "Rank", "Title and Dimensions"), rows, [source], {"Input", "Type"})
 
 
-def cpp(root, struct):
-    header = (root / CPP_HEADER).read_text(encoding="utf-8")
-    if not struct:
-        # Show the declared initializer, including unevaluated C++ expressions.
-        rows = re.findall(r"^constexpr\s+\w+\s+(k(?:Default|Series)\w+)\s*=\s*([^;]+);", header, re.M)
-        return Table(("Constant", "Value"), rows, [CPP_HEADER], {"Constant", "Value"})
+def agents(root):
+    source = "src/agent/acp/agents.cpp"
+    text = strip_comments((root / source).read_text(encoding="utf-8"))
+    presets = re.search(r"static const std::vector<AgentPreset>\s+\w+\s*=\s*({.*?})\s*;", text, re.S)
+    if not presets:
+        raise ValueError(f"{source}: missing agent presets")
+    # Only braces outside the string literals delimit lists.
+    brackets = {"{": "[", "}": "]"}
+    literal = re.sub(STRING_LITERAL.pattern + r"|[{}]", lambda m: brackets.get(m[0], m[0]), presets[1])
+    try:
+        rows = [(label, " ".join(argv)) for _, label, argv, _ in ast.literal_eval(literal)]
+    except (SyntaxError, ValueError, TypeError) as error:
+        raise ValueError(f"{source}: expected literal agent presets") from error
+    return Table(("Agent", "Launch Command"), rows, [source], {"Launch Command"})
 
-    if not struct.isidentifier() or not struct.endswith("Options"):
-        raise ValueError(f"invalid options type {struct!r}")
-    body = header.partition(f"struct {struct} {{")[2].partition("};")[0]
-    rows = []
-    for line in body.splitlines():
-        field = line.partition("//")[0].strip()
-        if not field:
-            continue
-        declaration, _, default = field.removesuffix(";").partition("=")
-        field_type, key = declaration.rsplit(None, 1)
-        if not field.endswith(";") or not key.isidentifier():
-            raise ValueError(f"{CPP_HEADER}: unsupported field {field!r}")
-        if not default:
-            if field_type.startswith("std::optional<"):
-                default = "unset"
-            elif field_type == "std::string" or field_type.startswith(("std::vector<", "std::map<")):
-                default = "empty"
-            else:
-                raise ValueError(f"{CPP_HEADER}: no default for {field!r}")
-        rows.append((key, field_type, default.strip()))
-    columns = ("Field", "Type", "Default")
-    return Table(columns, rows, [CPP_HEADER], columns)
+
+def mcp_options(root):
+    source = "src/agent/mcp/main.cpp"
+    text = strip_comments((root / source).read_text(encoding="utf-8"))
+    # The first literal declares the server options. Later lines describe the service.
+    synopsis = re.search(r'static const std::string\s+\w+\s*=\s*"usage: caliper-mcp ([^"\n]+)\\n"', text)
+    option = r"\[(--[\w-]+) ([^\[\]]+)\]"
+    if not synopsis or not re.fullmatch(rf"(?:{option}\s*)+", synopsis[1]):
+        raise ValueError(f"{source}: expected the MCP option synopsis")
+    rows = [(flag, value.replace("|", " or ")) for flag, value in re.findall(option, synopsis[1])]
+    return Table(("Option", "Argument"), rows, [source], {"Option"})
 
 
 def read(name: str, root: Path) -> Table:
     kind, _, family = name.partition(" ")
     if name == "targets":
         table = targets(root)
+    elif name == "agents":
+        table = agents(root)
+    elif name == "mcp-options":
+        table = mcp_options(root)
+    elif name == "resources":
+        source = "src/agent/mcp/resources.h"
+        header = (root / source).read_text(encoding="utf-8")
+        declarations = re.findall(
+            r'^constexpr const char\* \w+Uri(?:Prefix)? = "([^"]+)";', header, re.M)
+        table = Table(("URI or Prefix",), [(uri,) for uri in declarations], [source], {"URI or Prefix"})
     elif name == "schema":
         table = schema(root)
-    elif name == "constants":
-        table = cpp(root, "")
     elif not family:
         raise ValueError(f"unknown registry table {name!r}")
-    elif kind == "options":
-        table = cpp(root, family)
     elif kind == "inputs":
         table = inputs(root, family)
     elif kind in ("codes", "cases"):
         table = codes(root, kind, family)
-    elif kind in ("limits", "defaults", "copies"):
+    elif kind in ("limits", "settings", "copies"):
         table = limits(root, kind, family)
     elif kind == "env":
         source, entries = active(root, kind)

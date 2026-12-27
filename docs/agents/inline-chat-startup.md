@@ -33,13 +33,13 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 The widget limits model requests and tool calls per prompt. It sets the output token limit on each model request.
 The registry gives these defaults.
 
-<!-- BEGIN generated registry defaults agent_widget_turn -->
+<!-- BEGIN generated registry settings agent_widget_turn -->
 | Setting | Value |
 |---|---|
-| `agent_widget_turn_requests` | 6 |
-| `agent_widget_turn_tool_calls` | 8 |
-| `agent_widget_turn_tokens` | 8000 |
-<!-- END generated registry defaults agent_widget_turn -->
+| Requests | 6 |
+| Tool calls | 8 |
+| Tokens | 8000 |
+<!-- END generated registry settings agent_widget_turn -->
 
 The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-compatible server reaches it in `CALIPER_MODEL_API_KEY`. A key never appears in command-line arguments. The `-P` flag keeps the workspace folder off the Python import path.
 
