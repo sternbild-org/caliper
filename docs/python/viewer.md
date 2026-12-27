@@ -11,18 +11,20 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 `caliper-viewer` takes these options. An attach that fails ends with exit status 2.
 
+<!-- BEGIN checked cli options viewer -->
 | Option | Effect |
 |---|---|
 | `--session <token>` | Attach to this session at once |
-| `--url -` | Attach to a network stream by its link, which is the first line of standard input ([Network Streams](stream-links.md#stream-attachment)) |
-| `--url <link>` | The same with the link as an argument, which each user of the computer can read |
+| `--url <link\|->` | Attach to a [network stream](stream-links.md#stream-attachment). With `--url -`, the viewer reads the link from the first line of standard input. With `--url <link>`, each user of the computer can read the link in the command arguments. |
 | `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
-| `--exit-after <s>` | Close the window after `s` seconds |
-| `--size <w>x<h>` | Window size in points, 1280x800 by default |
+| `--exit-after <seconds>` | Close the window after the specified number of seconds |
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
+| `--size <w>x<h>` | Window size in points, 1280x800 by default |
 | `--latency-log <file>` | Write each shared-memory latency sample as `t_ns lat_ms` on one line. This option also sets `--stats`. |
 | `--headless` | Use an offscreen canvas and no window, for CI and tests. It needs `--session` or `--url`, and prints one `received` line for each view when it exits |
 | `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes ([View Dump](#view-dump)) |
+| `--probe-file <file>` | On `SIGUSR1`, the viewer reads one mouse action per line from the file (`move x y` or `click x y`). Coordinates are in points from the top left of the window content. |
+<!-- END checked cli options viewer -->
 
 ### View Dump
 
