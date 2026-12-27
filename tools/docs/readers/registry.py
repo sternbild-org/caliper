@@ -153,7 +153,7 @@ def ui_guards(root, family):
     return Table(("Setting", "Guard", "Limit"), rows, [registry, source], {"Setting", "Guard"})
 
 
-def test_settings(root, family):
+def suite_settings(root, family):
     cache = "CMakeLists.txt"
     tests = "tests/CMakeLists.txt"
     build = ".github/workflows/build.yml"
@@ -273,7 +273,7 @@ def read(name: str, root: Path) -> Table:
     elif kind == "ui-guards":
         table = ui_guards(root, family)
     elif kind == "test-settings":
-        table = test_settings(root, family)
+        table = suite_settings(root, family)
     elif kind == "viewer-settings":
         table = viewer_settings(root, family)
     elif kind in ("codes", "cases"):
