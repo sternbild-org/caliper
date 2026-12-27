@@ -938,7 +938,9 @@ test('data view changes and resizes do not grow what the module holds', { tag: '
     const a = await wasmStats(page, 'attention'), e = await wasmStats(page, 'embedding');
     return {
       heap: Number(a.heapUsed) + Number(e.heapUsed), textures: Number(a.textures) + Number(e.textures),
-      allocations: Number(a.allocations) + Number(e.allocations), retired: Number(a.retiredViews) + Number(e.retiredViews),
+      retired: Number(a.retiredViews) + Number(e.retiredViews),
+      // The buffers of the graphics layer in each module: in use, and in the pool for reuse.
+      used: [a, e].map((s) => Number(s.gfxBuffers)), spare: [a, e].map((s) => Number(s.gfxSpare)),
       // How often the heatmap's texture and the points' render target were made.
       creates: [a, e].map((s) => Number(/creates=(\d+)/.exec(String(s.viewInfo))?.[1] ?? 0)),
     };
@@ -950,17 +952,24 @@ test('data view changes and resizes do not grow what the module holds', { tag: '
   await churn(150);
   const before = await held();
   await churn(300);
+  // Each change releases buffers. The layer keeps a released buffer as one in use until the GPU completed the
+  // last submit that used it, and the check waits for that. If each change leaves a buffer behind, the count
+  // stays above the one before the changes.
+  await expect.poll(async () => (await held()).used.map((n, i) => Math.max(n - before.used[i], 0)),
+                    'buffers in use of the heatmap and the points above the count before the changes').toEqual([0, 0]);
   const after = await held();
   // The short window's growth, and the long window's growth from the highest sample before it.
   const grew = [Math.max(before.heap - start.heap, 0), after.heap - Math.max(start.heap, before.heap)];
-  console.log(`${info.project.name} after 300 data view changes and resizes: heap ${before.heap} -> ${after.heap} bytes, textures ${before.textures} -> ${after.textures}, buffers ${before.allocations} -> ${after.allocations}, released views waiting ${after.retired}, textures made ${before.creates} -> ${after.creates}`);
+  console.log(`${info.project.name} after 300 data view changes and resizes: heap ${before.heap} -> ${after.heap} bytes, textures ${before.textures} -> ${after.textures}, buffers in use ${before.used} -> ${after.used}, in the pools ${before.spare} -> ${after.spare}, released views waiting ${after.retired}, textures made ${before.creates} -> ${after.creates}`);
   console.log(`${info.project.name} heap samples ${start.heap}, ${before.heap}, ${after.heap} bytes: growth over 150 changes ${grew[0]} bytes, over the next 300 changes ${grew[1]} bytes`);
   // Each change waits until the heatmap's header shows the new shape, which the header takes
   // from the module's texture (facts() in web/wasm/src/main.cpp): one texture at least per change.
   expect(after.creates[0] - before.creates[0]).toBeGreaterThanOrEqual(300);
   expect(after.creates[1] - before.creates[1]).toBeGreaterThan(200);
   expect(after.textures).toBe(before.textures);
-  expect(after.allocations).toBeLessThanOrEqual(before.allocations + 4);
+  // More buffers wait for the GPU at one time when it completes later, and the pool then keeps more of them.
+  // Its size thus follows the speed of the GPU, up to 16 (kSparePoolCount in src/compute/gfx/webgpu_backend.h).
+  for (const n of after.spare) expect(n).toBeLessThanOrEqual(16);
   expect(after.retired).toBe(0);
   // The scaling rule of the memory checks in its high-water form: the short window grew
   // max(before - start, 0), the long window grew after - max(start, before), and the check fails

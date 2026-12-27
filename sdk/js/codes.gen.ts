@@ -427,7 +427,6 @@ export const CODES = {
   "program.unavailable": "program.unavailable",
   "program.unknown_input": "program.unknown_input",
   "program.unknown_resource": "program.unknown_resource",
-  "program.workgroup_memory": "program.workgroup_memory",
   "program.writes_input": "program.writes_input",
   "query.timeout": "query.timeout",
   "resolve.bad_transform": "resolve.bad_transform",
@@ -996,7 +995,6 @@ export const PROGRAM_UI_OVER_MEMORY = "program.ui_over_memory";
 export const PROGRAM_UNAVAILABLE = "program.unavailable";
 export const PROGRAM_UNKNOWN_INPUT = "program.unknown_input";
 export const PROGRAM_UNKNOWN_RESOURCE = "program.unknown_resource";
-export const PROGRAM_WORKGROUP_MEMORY = "program.workgroup_memory";
 export const PROGRAM_WRITES_INPUT = "program.writes_input";
 export const QUERY_TIMEOUT = "query.timeout";
 export const RESOLVE_BAD_TRANSFORM = "resolve.bad_transform";

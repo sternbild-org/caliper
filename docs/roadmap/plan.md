@@ -31,16 +31,17 @@ The table gives the entries in the order of the work, with the state of each ent
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
 | 2 | [Ordered Layers](#ordered-layers) | Done, 24 December 2026 | One Reference | | 2 weeks |
 | 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
-| 4 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
-| 5 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
-| 6 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
-| 7 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
-| 8 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
-| 9 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
-| 10 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
-| 11 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
+| 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | The rest of Enforced Boundaries, One Command Path | No estimate before its first item lands. |
+| 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
+| 6 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
+| 7 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
+| 8 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
+| 9 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
+| 10 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
+| 11 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
+| 12 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate).
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet.
 
 ### One Reference
 
@@ -536,6 +537,24 @@ These inputs are one component each, and no row divides them:
 - **`src/compute/live/live_run.cpp`.** One operation checks the shared memory control, claims a reader and transfers the mapping to it.
 - **`src/core/commands/command_table.cpp`.** One immutable table supplies the command names, schemas and JSON form.
 - **`src/core/session/cursor.cpp`.** One value type holds the time cursor and its operations on the retained steps.
+
+### One Place per Fact
+
+Each fact has one place. A reference value lives in its declaration, an example lives in a file that a test runs, and the state of work lives on the project board. Each other copy is generated from that place, or a check holds it against that place. Thus a docs page cannot fall behind the code, and a docs correction rides in the pull request that causes it. No pull request exists only to bring pages up to date.
+
+Today the docs build is strict. Checks hold the links, the repository paths, the command names and the public Python and C symbols of each page. Tools generate the pages of the refusal codes, the MCP commands, the limits, the names, the pieces and the packages. A measurement on 27 December 2026 found 23 reference pages, and 9 of them are written by hand, and no tool holds their tables against the source. The docs hold 432 code blocks with a language mark, and 18 lines include code from a file of the repository. Of the last 60 landings on `main`, 46 changed a source file that a docs page names, and 13 of these changed none of the pages that name it. The Docs check does not run on a merge group, and it is not a required check. This page holds the status of each entry by hand.
+
+- **A Person Can.** A contributor changes a declared value once, and each page that shows the value follows or fails its check. A reader runs an example of a guide as it stands on the page. A person reads the state of each plan item on the project board.
+- **Source.** Architecture properties 1 and 6.
+- **Done When.** A change of a declared value with no change of its page fails the Docs check, and the message names the page and the value. A broken example fails with its page and line. A pull request that changes a source file that a page names, with no change of that page and no stated reason, fails. The Docs check is a required check and passes on the merge group. Each reference page is generated, or a tool holds its tables against the source. This page shows no status that a person wrote by hand.
+- **Pull Requests.** Items 1 and 2 start at once, because they need no other entry. The other items follow in the order of the list.
+    1. **Docs Check on Each Landing.** The Docs check runs on each merge group. Then it becomes a required check, which is a change of the repository rules that the project owner makes.
+    2. **Generated Reference.** Each reference page comes from its declaration through a tool with a check mode, or a check holds its tables against the declaration. One pull request holds one page family. The nine pages that are written by hand come first: the connection, data, data view, linked selection, refusal and run control messages, the wire frames, the wire protocol 3.2 and the reference index. Then come the tables of other pages that state values of the source. Where the only source of a value is a comment, the pull request declares the value first.
+    3. **Examples That Run.** Each code block of a guide comes from a file that a test runs, or the Docs check runs it. A block that shows output or a fragment carries a mark that says so, and the check reports the count of these marks.
+    4. **Change Bound to Its Page.** The Docs check reads which pages name each changed source file. A pull request that changes such a file and none of these pages states in its text that no page changes, with the reason. The check keeps no second map, because each page already names its sources.
+    5. **State on the Board.** Each plan item names one issue, and the project board holds the state of that issue. The status column and the state sentences leave this page, and the Plan Rules change in the same pull request. A Migration State section of a development page stays, because it states a fact of the code that a check holds.
+    6. **Board by Events.** Each pull request names the issues that it closes. The settings of the project board then move an item when its issue or its pull request closes, and the project owner turns these settings on.
+    7. **One Catch-Up.** The pull requests of items 2 and 3 correct the stale statements that their checks find, one time. From then on the checks of this entry hold each page.
 
 ### One Command Path
 
