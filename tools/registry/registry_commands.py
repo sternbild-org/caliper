@@ -382,6 +382,20 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
     return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
 
 
+def render_piece_lists(data: dict[str, Any]) -> str:
+    """Use the command fragments for the three pass lists in the blueprint schema."""
+    fragments = fragment_schemas(data)
+    derive = fragments["piece_derive"]["properties"]["passes"]["items"]["properties"]
+    draw = fragments["piece_draw_pass"]["properties"]
+    lists = {"piece_derive_writes": derive["writes"], "piece_draw_writes": draw["writes"],
+             "piece_draw_reads": draw["reads"]}
+    lines = []
+    for name, spec in lists.items():
+        schema = {key: value for key, value in spec.items() if key != "description"}
+        lines.append(f'    "{name}": {json.dumps(schema)},')
+    return "\n".join(lines) + "\n"
+
+
 def build(data: dict[str, Any]) -> list[Command]:
     """The complete commands in table order.
 

@@ -204,6 +204,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/commands.toml` | `src/core/commands/command_table.json` |
 | `registry/commands.toml` | `src/core/commands/command_rows.gen.h` |
 | `registry/commands.toml` | `src/core/command_keys.gen.h` |
+| `registry/commands.toml` | Pass lists in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
 | `registry/commands.toml` | `src/core/commands/former_names.gen.h` |
 | `registry/commands.toml` | `src/app/api/command_callers.gen.h` |
 | `registry/commands.toml` | `docs/reference/mcp-commands.md` |
