@@ -1,11 +1,14 @@
 #include "stacks.h"
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <string>
+#include <vector>
 
 #include <cerrno>
 #include <memory>
 #include <fcntl.h>
+#include <libproc.h>
 #include <pthread.h>
 #include <signal.h>
 #include <unistd.h>
@@ -54,11 +57,29 @@ bool log_tool(const char* const argv[]) {
         std::fwrite(buffer, 1, count, stderr);
     return result == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
+
+std::vector<pid_t> child_processes() {
+    // Without a buffer the call gives the room that the list can need.
+    std::vector<pid_t> children(size_t(std::max(proc_listchildpids(getpid(), nullptr, 0), 0)));
+    const int count = proc_listchildpids(getpid(), children.data(), int(children.size() * sizeof(pid_t)));
+    children.resize(std::min(children.size(), size_t(std::max(count, 0))));
+    return children;
+}
+
+bool sample_process(pid_t process) {
+    const auto pid = std::to_string(process);
+    const char* argv[] = {"/usr/bin/sample", pid.c_str(), "1", "-mayDie", "-file", "/dev/stdout", nullptr};
+    return log_tool(argv);
+}
 }  // namespace
 
 bool dump_thread_stacks() {
-    const auto pid = std::to_string(getpid());
-    const char* argv[] = {"/usr/bin/sample", pid.c_str(), "1", "-mayDie", "-file", "/dev/stdout", nullptr};
-    return log_tool(argv);
+    // A case that waits for a child shows only the wait. The stacks of the child show the reason.
+    // Read the list first, because each sampler is a child too.
+    const auto children = child_processes();
+    const bool sampled = sample_process(getpid());
+    // A child can end before its turn. The report of this process is complete without it.
+    for (const pid_t child : children) sample_process(child);
+    return sampled;
 }
 }  // namespace caliper_test

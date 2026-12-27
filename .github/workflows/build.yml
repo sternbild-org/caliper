@@ -36,17 +36,12 @@ env:
 jobs:
   scope:
     name: build-scope
-    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
-    outputs:
-      native: ${{ steps.decide.outputs.native }}
-    steps:
-      # Checkout v7 supplies the merge commit and, with full history, its event base.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: decide
-        uses: ./.github/actions/native-scope
+    permissions:
+      contents: read  # Build compares the checkout with the event base.
+      actions: read  # GitHub Actions REST requires read access to verify a push.
+    uses: ./.github/workflows/queue.yml
+    with:
+      native: true  # Keep the native-scope exclusions for reviews and merge groups.
 
   # The release build and the tests of the Mac lane. The jobs macos-debug, macos-long and macos-package run beside it.
   macos-release:
@@ -67,6 +62,7 @@ jobs:
       - &release-tools
         run: brew install ninja uv
       - &mac-libtorch
+        id: libtorch
         uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
@@ -86,6 +82,7 @@ jobs:
         uses: ./.github/actions/agent-python
       # The source WGSL build uses the Cargo graph in the release build folder.
       - &release-cargo
+        id: cargo
         uses: ./.github/actions/main-cache
         with:
           path: |
@@ -236,6 +233,7 @@ jobs:
       # Cache the torchvision MNIST dataset across runs before the example and acceptance suites so CI
       # does not depend on a live mirror more than once.
       - if: &python-ready ${{ !cancelled() && steps.pymods.outcome == 'success' }}
+        id: mnist
         uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
@@ -413,6 +411,7 @@ jobs:
           print("Using the exact PR views from Browser views")
           PY
       - &views-toolchain
+        id: emsdk
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.validate-pr-views.outcome != 'success' }}
         uses: ./.github/actions/main-cache
         with:
@@ -502,6 +501,30 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.libtorch.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.libtorch.outputs.handoff-key }}
+          path: ${{ steps.libtorch.outputs.path }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.mnist.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.mnist.outputs.handoff-key }}
+          path: ${{ steps.mnist.outputs.path }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.emsdk.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.emsdk.outputs.handoff-key }}
+          path: ${{ steps.emsdk.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -530,7 +553,8 @@ jobs:
       - id: sccache
         uses: ./.github/actions/compiler-cache
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
-      - uses: ./.github/actions/main-cache
+      - id: cargo
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -547,6 +571,12 @@ jobs:
       - uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -804,7 +834,8 @@ jobs:
     # the pull request cannot merge before the native checks of the ready revision end.
     name: ${{ github.event.pull_request.draft && 'macos-draft' || 'macos' }}
     needs: [scope, macos-release, macos-debug, macos-long, macos-package]
-    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    # The queue already joined the results on a verified push. Reviews and merge groups keep the required join.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.passed != 'true' }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
       - name: Require each Mac job
@@ -839,7 +870,8 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - uses: ./.github/actions/main-cache
+      - id: libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-win-x64-cpu-release-${{ env.LIBTORCH_VERSION }}
@@ -888,6 +920,12 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.libtorch.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.libtorch.outputs.handoff-key }}
+          path: ${{ steps.libtorch.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -988,7 +1026,7 @@ jobs:
         env: *offline
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
-          caliper_platform_tests caliper_machine_budget_tests
+          caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests
           caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
       # Save after compilation because later test failures leave valid objects.
@@ -1011,10 +1049,10 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          # Only Linux builds the setup, sensor and pressure fixtures in these suites.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^caliper_(cli|platform|machine_budget)_tests$'
+          # Only Linux builds the setup, sensor, pressure and pipe cases in these suites, and the
+          # CUDA backend cases, which use a recording adapter and need no device.
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'
           check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
-          check_cases "$BUILD_DIR/src/core/caliper_builder_subprocess_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'
@@ -1039,7 +1077,7 @@ jobs:
   reach:
     # A shared run ties all three CTest inventories to the same revision.
     needs: [macos, windows, linux]
-    if: ${{ needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

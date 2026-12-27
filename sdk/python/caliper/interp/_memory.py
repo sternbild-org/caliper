@@ -13,7 +13,7 @@ import time
 
 import torch
 
-from .._platform import host
+from .._platform import host, peak_resident_reader
 from .._machine_budget import (
     CleanStop,
     _stream_memory,
@@ -22,10 +22,7 @@ from .._machine_budget import (
     interp_memory_budget_bytes,
 )
 
-try:
-    import resource
-except ImportError:
-    resource = None
+peak_resident_bytes = peak_resident_reader()
 
 
 @contextmanager
@@ -46,15 +43,6 @@ def resident_bytes():
 def physical_footprint():
     """Read the macOS physical footprint, which includes unified device memory."""
     return host().physical_footprint()
-
-
-def peak_resident_bytes():
-    if resource:
-        value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return int(value * host().rss_unit)
-    import psutil
-    info = psutil.Process().memory_info()
-    return int(getattr(info, "peak_wset", info.rss))
 
 
 class MemoryGuard:

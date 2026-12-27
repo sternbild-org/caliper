@@ -120,6 +120,7 @@ int main(int argc, char** argv) {
     if (!caliper_core_attach_canvas(g_core, (void*)hwnd, &canvas)) {
         std::fprintf(stderr, "[embed-host] attach_canvas failed: %s\n",
                      caliper_core_last_error(g_core));
+        caliper_core_shutdown(g_core);
         return 1;
     }
 
@@ -127,6 +128,7 @@ int main(int argc, char** argv) {
     if (!caliper_core_load_instrument(g_core, instrument_id)) {
         std::fprintf(stderr, "[embed-host] load_instrument '%s' failed: %s\n",
                      instrument_id, caliper_core_last_error(g_core));
+        caliper_core_shutdown(g_core);
         return 1;
     }
 

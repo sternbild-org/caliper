@@ -18,4 +18,5 @@ CaliperTensor f32_2d(const float* values, int64_t height, int64_t width);
 Backend vk_backend();
 bool vk_cuda_ready();
 bool vulkan_available();
+void check_dock();
 }

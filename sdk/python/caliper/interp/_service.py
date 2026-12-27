@@ -2,7 +2,6 @@
 from collections import deque
 from contextlib import nullcontext
 from copy import deepcopy
-from inspect import Parameter, signature
 import threading
 import time
 
@@ -34,14 +33,6 @@ _MISSING_RESOURCE_CODES = {
     "index": INTERPRET_MISSING_INDEX,
     "tracer": INTERPRET_MISSING_TRACER,
 }
-
-
-def _accepts_kwarg(fn, name: str) -> bool:
-    parameters = signature(fn).parameters
-    return any(p.kind == Parameter.VAR_KEYWORD for p in parameters.values()) or (
-        name in parameters
-        and parameters[name].kind in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
-    )
 
 
 class InterpretationService:
@@ -246,10 +237,7 @@ class InterpretationService:
             tracer = self._resource("tracer")
             index = self._resource("index") if self.index is not None or self.factories["index"] is not None else None
             tracer.bind_index(index)
-            trace_params = dict(params)
-            if "show_more" in trace_params and not _accepts_kwarg(tracer.trace, "show_more"):
-                trace_params.pop("show_more")
-            graph = tracer.trace(**trace_params)
+            graph = tracer.trace(**params)
             summary = graph.read(node_limit=0, edge_limit=0)
             result = {
                 "state": "done",

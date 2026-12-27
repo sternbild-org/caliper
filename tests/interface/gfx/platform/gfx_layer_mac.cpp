@@ -12,7 +12,6 @@
 #include "protocol/env_gen.h"
 #include "support/gpu_skip.h"
 
-#ifdef CALIPER_HAVE_METAL
 #import <Metal/Metal.h>
 
 #include "compute/gfx/metal_backend.h"
@@ -42,7 +41,7 @@
 #include <unistd.h>
 #include <vector>
 
-// The Metal environment in tests/interface/gfx/gfx_tensor_bridge.cpp supplies the renderer, or nullptr without a device.
+// The Metal environment in gfx_tensor_bridge_mac.cpp supplies the renderer, or nullptr without a device.
 caliper_host::HostRenderer* gfx_metal_renderer();
 
 using namespace caliper_gfx;
@@ -826,5 +825,3 @@ TEST_CASE("gfx/Metal layer: a queued texture write reads only the rows the calle
     CHECK_MESSAGE(d == SIZE_MAX, "the texture differs from the rows written at byte ", d);
     munmap(mem, 2 * page);
 }
-
-#endif  // CALIPER_HAVE_METAL

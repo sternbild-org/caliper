@@ -2,7 +2,7 @@
 // src/gpu/shaders/manifest.json and run the generator again.
 //
 // The table of ProgramDescs for the metal backend, indexed by ProgramId.
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 

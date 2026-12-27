@@ -255,7 +255,7 @@ def parse_widget_meta(meta: Any, commands: list[Command], rule: ScopeRule | None
     if widget is None:
         return None
     try:
-        size = len(json.dumps(widget, ensure_ascii=False))
+        size = len(json.dumps(widget, ensure_ascii=False).encode("utf-8"))
     except (TypeError, ValueError, RecursionError):
         raise WidgetError("_meta.caliper.widget cannot be read.") from None
     if size > MAX_META_BYTES or not _depth(widget, MAX_META_DEPTH):
@@ -400,12 +400,15 @@ def prompt_content(blocks: Any, *, vision: bool, max_chars: int) -> PromptConten
                 raise WidgetError("An image block has no data.")
             if out.images + out.images_left_out >= MAX_PROMPT_IMAGES:
                 raise WidgetError(f"A prompt holds at most {MAX_PROMPT_IMAGES} images.")
+            # Bound the allocation before decode. The last Base64 group can include padding.
             if len(data) > (MAX_PROMPT_IMAGE_BYTES * 4) // 3 + 4:
                 raise WidgetError("An image of the prompt is larger than the sidecar takes.")
             try:
                 raw = base64.b64decode(data, validate=True)
             except (binascii.Error, ValueError):
                 raise WidgetError("An image of the prompt is not valid base64.") from None
+            if len(raw) > MAX_PROMPT_IMAGE_BYTES:
+                raise WidgetError("An image of the prompt is larger than the sidecar takes.")
             media = _image_kind(raw)
             if media is None:
                 raise WidgetError("An image of the prompt is not a PNG, JPEG, GIF or WebP.")
