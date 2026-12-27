@@ -35,7 +35,7 @@ At host start, each platform provider registers the channels that it can read. T
 
 On Linux, the provider reads the aggregate CPU counters from `/proc/stat`. The `sys.cpu.util` percentage excludes idle time, I/O waits and time that the hypervisor takes from the guest. A sample needs two counter values. If a counter decreases or the total does not change, that interval has no CPU sample.
 
-The `sys.mem.used` channel reports the percentage of host memory in use. The provider subtracts `MemAvailable` from `MemTotal` in `/proc/meminfo` and divides the result by `MemTotal`. The host stops the sampler before it releases the store. A restart with the same store keeps the channel history.
+The `sys.mem.used` channel reports the percentage of host memory in use. The provider subtracts `MemAvailable` from `MemTotal` in `/proc/meminfo` and divides the result by `MemTotal`. Caliper App stops the sampler before it releases the store. A restart with the same store keeps the channel history.
 
 macOS channels:
 
