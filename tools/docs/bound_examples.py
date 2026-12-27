@@ -106,15 +106,15 @@ def included_source(body, snippets):
     return next(iter(paths), None)
 
 
-def test_sources(root):
+def collect_test_sources(root):
     """Read test inputs, public header includes and package examples from their owners."""
-    def test_input(name):
+    def is_test_input(name):
         path = Path(name)
         return (("tests" in path.parts and path.suffix in {".py", ".cpp", ".h", ".cmake", ".txt"})
                 or name.startswith(".github/workflows/") and name.endswith(".yml"))
 
     tests = set()
-    for name, text in git_base.tree_texts(root, test_input):
+    for name, text in git_base.tree_texts(root, is_test_input):
         if name.startswith(".github/"):
             for module in re.findall(r"-m (caliper\.examples\.[\w.]+)", text):
                 tests.add(Path("sdk/python", *module.split(".")).with_suffix(".py"))
@@ -167,7 +167,7 @@ def owned(root, source, tests):
 
 def scan(root, pages, checks, *, base=False):
     snippets = Markdown(extensions=["pymdownx.snippets"]).preprocessors["snippet"]
-    tests = set() if base else test_sources(root)
+    tests = set() if base else collect_test_sources(root)
     for page, text in pages:
         try:
             examples = fences(page, text)
