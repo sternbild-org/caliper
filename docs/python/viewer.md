@@ -98,14 +98,16 @@ The header of a window shows the name of the view on the left and a short summar
 
 With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line shows the size, renderer path, sequence number, update count and the drop count for that view in the viewer. For shared memory, it also shows the step-to-screen latency.
 
+<!-- BEGIN checked messages views -->
 | View | Display | Input | Hover |
 |---|---|---|---|
 | Heatmap | Fills its plot area, with a colorbar beside it | Drag pans, wheel zooms, double click fits | Row, column and value |
 | Image | Keeps equal aspect | Same as a heatmap | Row, column and RGBA value |
-| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Points, 2-D | Points on a plane | Drag pans. Wheel zooms about the cursor. | Same as 3-D |
+| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Series | A line over the append index, with the latest value printed | None | Step and value |
 | Histogram | Bars at the bin centers | None | Bin range and count |
+<!-- END checked messages views -->
 
 A heatmap and an image have axes of the source row and column indices. The axes carry the names of the dims as titles, and they follow a pan or a zoom. A heatmap cell uses nearest sampling when it covers a pixel, and thus each cell stays a cell.
 
