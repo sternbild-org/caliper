@@ -114,23 +114,31 @@ These rules apply to every new and changed test, together with the [Design Rules
 
 ## Suite Reference
 
+The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk/instrument/tests/`. The release preset selects the build directory for the full run.
+
+<!-- BEGIN checked build suite reference -->
 | Suite | Location | Command | Notes |
 |---|---|---|---|
-| Native CTest suites | `tests/`, `src/**/tests/`, `sdk/cpp/tests/`, `sdk/instrument/tests/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
-| Builder suites | `src/core/*/tests/`, `src/compute/programs/tests/`, `src/agent/*/tests/` | `ctest --test-dir cmake-build-release -R '^builder_'` | Runs when `CALIPER_WITH_BUILDER=ON`. |
+| Native CTest suites | `cmake-build-release/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
-| Caliper Py | `sdk/python/tests/` | `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | Omit `-m` on a local macOS Metal host. |
-| Caliper Py with the hidden app | `sdk/python/tests/test_scene_app.py`, `test_scene_pieces_app.py`, `test_scene_events.py`, `test_stream_list_app.py` | `ctest --test-dir cmake-build-release -L live -R '_py$'` | macOS only. Runs `caliper_scene_app_py`, `caliper_scene_pieces_app_py`, `caliper_scene_events_py` and `caliper_stream_list_app_py` with the app of the build folder and `CALIPER_ACCEPTANCE_PYTHON`. Without a Metal device each entry reports not run. |
-| Interpretability fixtures | `tests/commands/interp/` | `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers` | 18 `test_*.py` suites for probes, leases, service, and sidecar RPC. |
+| Caliper Py with the hidden app | `sdk/python/tests/test_scene_app.py, sdk/python/tests/test_scene_pieces_app.py, sdk/python/tests/test_scene_events.py, sdk/python/tests/test_stream_list_app.py` | `ctest --test-dir cmake-build-release -L live -R '_py$'` | macOS only. Runs `caliper_scene_app_py`, `caliper_scene_pieces_app_py`, `caliper_scene_events_py` and `caliper_stream_list_app_py` with the app of the build folder and `CALIPER_ACCEPTANCE_PYTHON`. Without a Metal device each entry reports not run. |
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
-| Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
-| Headless browser harness | `tests/interface/headless/` | `python -m pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
-| Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js` and `npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
-| Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
-| Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
-| CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
+| Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js && npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
+| Caliper Web | `web/test/` | `npm test -w web && npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | macOS with a Metal device. |
+| CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
 | CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
+<!-- END checked build suite reference -->
+
+With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^builder_'` for the builder suites. Their sources are in `src/core/*/tests/`, `src/compute/programs/tests/` and `src/agent/*/tests/`.
+
+For Caliper Py, run `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers`. Omit the `-m` expression on a local macOS Metal host.
+
+For the interpretability fixtures, run `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers`. The 18 `test_*.py` suites cover probes, leases, the service and sidecar RPC. Run `pytest -q src/core/runner/tests/test_inference_entry.py` for the CPU subprocess checks of prompt isolation in `caliper.interp._entry`.
+
+Run `python -m pytest tests/interface/headless` for the headless Chromium and JupyterLab screenshot harness. See `tests/support/headless/README.md`.
+
+Run `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` to check the generated MSL, SPIR-V and WGSL. Use `ctest --test-dir cmake-build-release -L wgsl` to run `caliper_wgsl_tests` and the other tests with this label. The shader and WGSL checks use `tools/shaders/`, `src/gpu/shaders/tests/` and `src/compute/programs/tests/`.
 
 Run `npm ci` and `npm run typecheck` at the repository root.
 The Caliper JS project emits declarations because Caliper Web needs the types of its imports.

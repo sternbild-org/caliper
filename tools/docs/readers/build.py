@@ -371,6 +371,63 @@ def registrations(source: Path):
             yield args[1], args[3], args[4:]
 
 
+def suite_reference(root: Path) -> Table:
+    cmake = "CMakePresets.json"
+    agent = Path("src/agent/sidecar/CMakeLists.txt")
+    tests = "tests/CMakeLists.txt"
+    pieces = Path("tests/interface/interp_pieces/CMakeLists.txt")
+    npm = "package.json"
+    gpu = "src/gpu/CMakeLists.txt"
+    sources = [cmake, agent, tests, pieces, npm, gpu]
+    config = json.loads((root / cmake).read_text(encoding="utf-8"))
+    release, = (entry for entry in config["testPresets"] if entry.get("configurePreset") == "release")
+    build, = (row[2] for row in presets(root).rows if row[0] == release["configurePreset"])
+    rows = [(build + "/", "ctest --preset " + release["name"])]
+    ctest = "ctest --test-dir " + build
+
+    for name, _, args in registrations(root / agent):
+        if "pytest" in args:
+            path, = (arg for arg in args if arg.startswith("${CMAKE_CURRENT_SOURCE_DIR}/"))
+            folder = agent.parent / path.removeprefix("${CMAKE_CURRENT_SOURCE_DIR}/")
+            rows.append((folder.as_posix() + "/", f"{ctest} -R '^{name}$'"))
+
+    # The hidden app entries share a label and a suffix. Each uses a different script.
+    cases, = (items for key, *items in calls(root / tests, "foreach") if key == "_app_test")
+    template, = (name for name, _, _ in registrations(root / tests) if "${_app_test}" in name)
+    script, = (arg for name, _, args in registrations(root / tests) if name == template
+               for arg in args if arg.endswith(".py"))
+    label, = (args[args.index("LABELS") + 1] for name, *args in calls(root / tests, "set_tests_properties")
+              if name == template and "LABELS" in args)
+    files = [script.removeprefix("${CMAKE_SOURCE_DIR}/").replace("${_app_test}", case) for case in cases]
+    suffix = template.split("${_app_test}")[1]
+    rows.append((", ".join(files), f"{ctest} -L {label} -R '{suffix}$'"))
+
+    labels = [set(args[args.index("LABELS") + 1].split(";"))
+              for args in calls(root / pieces, "set_tests_properties") if "LABELS" in args]
+    if "interp" not in set.intersection(*labels):
+        raise ValueError(f"{pieces}: no common interp label")
+    rows.append((pieces.parent.as_posix() + "/", f"{ctest} -L interp"))
+
+    for workspace in json.loads((root / npm).read_text(encoding="utf-8"))["workspaces"]:
+        package = Path(workspace) / "package.json"
+        browser = package.with_name("playwright.config.ts")
+        sources.extend([package, browser])
+        scripts = json.loads((root / package).read_text(encoding="utf-8"))["scripts"]
+        commands = [f"npm {key} -w {workspace}" if key == "test" else f"npm run {key} -w {workspace}"
+                    for key in scripts if key == "test" or key.startswith("test:")]
+        folder, = re.findall(r"testDir:\s*['\"]([^'\"]+)['\"]", (root / browser).read_text(encoding="utf-8"))
+        rows.append((f"{workspace}/{folder}/", " && ".join(commands)))
+
+    variables = {args[0]: args[1] for args in calls(root / gpu, "set") if len(args) >= 2}
+    for name, _, args in registrations(root / gpu):
+        for arg in args:
+            if arg.endswith(".py"):
+                file = packages._expand_cmake_vars(arg, variables).removeprefix("${CMAKE_SOURCE_DIR}/")
+                rows.append((Path(file).parent.as_posix() + "/", f"{ctest} -R '^{name}$'"))
+    columns = ("Location", "Command")
+    return Table(columns, rows, sources, code=columns)
+
+
 def builder_tests(root: Path) -> Table:
     cmake = "CMakeLists.txt"
     sources = [cmake]
@@ -584,6 +641,8 @@ def read(name: str, root: Path) -> Table:
         return abi_toolchains(root)
     if name == "renderer build selection":
         return renderer_selection(root)
+    if name == "suite reference":
+        return suite_reference(root)
     if name == "builder test entries":
         return builder_tests(root)
     if name == "graphics test entries":
