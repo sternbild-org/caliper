@@ -548,6 +548,7 @@ Compiled compile_and_reflect_entry(std::string_view wgsl, std::string_view entry
         return out;
     }
     caliper_wgsl_error_free(&error);
+    out.reflection.module.reset(module, caliper_wgsl_module_destroy);
     const std::size_t nb = caliper_wgsl_module_binding_count(module);
     for (std::size_t i = 0; i < nb; ++i) {
         caliper_wgsl_binding b{};
@@ -585,7 +586,6 @@ Compiled compile_and_reflect_entry(std::string_view wgsl, std::string_view entry
         }
         out.reflection.entries.push_back(std::move(r));
     }
-    caliper_wgsl_module_destroy(module);
 #else
     (void)wgsl;
     (void)entry;
@@ -610,21 +610,21 @@ Verdict check_program(const blueprint::Program& p, const Reflection& r) {
             }
         return why;
     }
-    // Metal reserves the name main, and the translation to MSL renames such an
-    // entry point, which the graphics layer then cannot find by its name.
-    if (entry->name == "main") {
-        std::uint32_t line = 0, column = 0;
+    // A writer can refuse a whole entry without a source span. Locate its
+    // declaration, even when a comment or another entry mentions it first.
+    const auto at_entry = [&](Verdict v) {
         for (std::size_t i = 0; i + 1 < toks.size(); ++i)
-            if (toks[i].text == "fn" && toks[i + 1].text == "main") {
-                line = toks[i + 1].line;
-                column = toks[i + 1].column;
+            if (toks[i].text == "fn" && toks[i + 1].text == entry->name) {
+                v.line = toks[i + 1].line;
+                v.column = toks[i + 1].column;
                 break;
             }
-        return fail(kProgramCompileFailed,
-                    "An entry point cannot be named main, because Metal reserves that name; give it another name, "
-                    "such as run.",
-                    "entry", line, column);
-    }
+        return v;
+    };
+    if (entry->name == "main")
+        return at_entry(fail(kProgramCompileFailed,
+                             "An entry point cannot be named main, because Metal reserves that name; give it another name, "
+                             "such as run.", "entry"));
     const auto& ws = entry->workgroup_size;
     const std::uint64_t invocations = std::uint64_t(ws[0]) * ws[1] * ws[2];
     if (invocations == 0 || invocations > lim::kWorkgroupInvocations)
@@ -747,6 +747,27 @@ Verdict check_program(const blueprint::Program& p, const Reflection& r) {
                     "does not use it.",
                     blueprint::kPixelsVar);
     }
+#if defined(CALIPER_BUILDER_PROGRAMS_HAVE_WGSL)
+    // Check the same outputs in library order on every editor. The binding
+    // checks above take precedence, including for textures and samplers.
+    if (r.module) {
+        const char* name = entry->name.c_str();
+        caliper_wgsl_buffer bytes{};
+        caliper_wgsl_error error{};
+        const auto accepted = [&](caliper_wgsl_status status) {
+            caliper_wgsl_buffer_free(&bytes);
+            return status == CALIPER_WGSL_OK;
+        };
+        if (!accepted(caliper_wgsl_translate_msl(r.module.get(), name, CALIPER_WGSL_STAGE_COMPUTE, &bytes, &error)) ||
+            !accepted(caliper_wgsl_translate_spirv(r.module.get(), name, CALIPER_WGSL_STAGE_COMPUTE, &bytes, &error)) ||
+            !accepted(caliper_wgsl_translate_cuda(r.module.get(), name, &bytes, &error))) {
+            Verdict v = fail(kProgramCompileFailed, error.message ? error.message : "The compiler refused the source.",
+                             "wgsl", error.line, error.column);
+            caliper_wgsl_error_free(&error);
+            return v.line ? v : at_entry(std::move(v));
+        }
+    }
+#endif
     return {};
 }
 

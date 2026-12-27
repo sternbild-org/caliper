@@ -52,6 +52,11 @@ if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_posix.cpp)
+    # The host process that ends with a fault, for two cases.
+    add_executable(caliper_guard_child commands/platform/guard_child_posix.cpp)
+    target_link_libraries(caliper_guard_child PRIVATE caliper_jobs caliper_crash_guard)
+    add_dependencies(caliper_crash_guard_tests caliper_guard_child)
+    target_compile_definitions(caliper_crash_guard_tests PRIVATE CALIPER_GUARD_CHILD="$<TARGET_FILE:caliper_guard_child>")
 endif()
 caliper_instrument_fixture(caliper_crash_guard_tests throwing_instrument)
 if(TARGET rebuilt_throwing_instrument)
@@ -291,15 +296,24 @@ set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_S
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
-# The Linux stack test redirects the output of the process-wide signal handler.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/platform/test_thread_stacks_linux.cpp)
+# The Linux stack test redirects the output of the process-wide signal handler. The Mac test
+# samples a child, and the child program belongs to the builder tests.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (APPLE AND CALIPER_WITH_BUILDER))
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp)
+    if(APPLE)
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_mac.cpp)
+        add_dependencies(caliper_thread_stacks_tests caliper_acp_test_child)
+        target_compile_definitions(caliper_thread_stacks_tests PRIVATE
+            CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+    else()
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_linux.cpp)
+    endif()
     target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(caliper_thread_stacks_tests PRIVATE caliper_test_support caliper_test_run_marker)
     set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
     set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
-    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+    caliper_headless_test(caliper_thread_stacks_tests KEEP_MAC TESTS caliper_thread_stacks)
 endif()
 
 if(APPLE)
@@ -633,6 +647,14 @@ if(TARGET caliper)
                      "CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments" "CALIPER_AGENT_OFFLINE=1")
         if(TARGET caliper-viewer)
             list(APPEND _api_env "CALIPER_TEST_VIEWER_EXE=$<TARGET_FILE:caliper-viewer>")
+            add_executable(caliper_viewer_log_tests interface/test_viewer_log.cpp)
+            set_source_files_properties(interface/test_viewer_log.cpp PROPERTIES
+                COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+            target_link_libraries(caliper_viewer_log_tests PRIVATE caliper_test_support caliper_net
+                "-framework Metal" "-framework Foundation")
+            add_test(NAME caliper_viewer_log COMMAND caliper_viewer_log_tests)
+            set_tests_properties(caliper_viewer_log PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
+                ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
         endif()
         set_tests_properties(caliper_cli_api PROPERTIES LABELS "cli;shot;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"

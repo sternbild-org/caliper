@@ -6,6 +6,8 @@ on:
     # The crate, CMake import, C fixtures and generated inputs define the archive test.
     paths: &wgsl-inputs ['src/compute/wgsl/**', 'cmake/CaliperWgsl.cmake', 'src/compute/programs/tests/**',
             'src/gpu/shaders/generated/**', '.github/workflows/wgsl.yml']
+  # GitHub merge_group has no paths filter. The scope job applies the push paths to the combined change.
+  merge_group:
   pull_request:
     # A draft starts no job here. The change to ready starts them on the same revision.
     types: [opened, synchronize, reopened, ready_for_review]
@@ -23,9 +25,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    # The original filters already selected pull requests. A manual request always runs the job.
+    if: github.event_name == 'merge_group' || github.event_name == 'push'
+    permissions:
+      contents: read  # Build compares both trees locally.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+    with:
+      paths: .github/workflows/wgsl.yml
+
   # The prebuilt C interface ships two archives. Check both, even if one fails.
   build:
-    if: github.event.pull_request.draft != true
+    needs: scope
+    # GitHub skips dependents of skipped jobs by default. Preserve the existing review and manual triggers.
+    if: >-
+      ${{ !cancelled() && github.event.pull_request.draft != true &&
+          (needs.scope.result == 'skipped' || needs.scope.outputs.selected == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +65,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: ./.github/actions/main-cache
+      - id: cargo
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -90,6 +107,12 @@ jobs:
             wgsl-out/*.tar.gz
             wgsl-out/*.sha256
           if-no-files-found: error
+      # main-cache requests a handoff only on a queue miss. Cargo finishes the target before this step.
+      - if: steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -99,7 +122,10 @@ jobs:
   # A run from another ref builds and tests but publishes nothing.
   publish:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    # A manual run skips scope. GitHub applies a skip to the whole chain, thus the condition reads the result of build.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest  # Only gh and Python with tomllib are needed for publication.
     permissions:
       contents: write

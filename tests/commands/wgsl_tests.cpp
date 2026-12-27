@@ -104,7 +104,7 @@ std::vector<uint32_t> spirv_of(const caliper_wgsl_module* m, const char* name, c
 
 TEST_CASE("versions") {
     CHECK(caliper_wgsl_abi_version() == CALIPER_WGSL_ABI_VERSION);
-    CHECK(std::string(caliper_wgsl_naga_version()) == "30.0.2");
+    CHECK(std::string(caliper_wgsl_naga_version()) == "31.0.1");
     caliper_wgsl_options o{};
     caliper_wgsl_options_init(&o);
     CHECK(o.max_source_bytes == (1u << 20));
