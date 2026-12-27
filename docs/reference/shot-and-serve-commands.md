@@ -49,7 +49,7 @@ On Linux, the startup message ends after the reason. On macOS and Windows, it in
 `shot` never reads or writes the saved window layout, `imgui.ini`. Every image thus shows the layout of a first run, with each window where its dock role puts it. `CALIPER_DATA_DIR` decides where the stores and the instrument's data folder go:
 
 - When `CALIPER_DATA_DIR` is set and not empty, the stores and the instrument's data folder `data/<id>/` are in that folder, as they are for the app. An image can thus show data that the instrument saved there.
-- When it is not set, `shot` creates a temporary folder under the system's temporary folder (`TMPDIR` on macOS and Linux, `TMP` or `TEMP` on Windows) and uses it as the app-data folder. It removes the folder before it exits. The instrument starts with an empty data folder, and `shot` writes nothing in the real app-data folder.
+- When `CALIPER_DATA_DIR` is empty or unset, `shot` creates its own app-data folder in the temporary folder of the system. The system uses `TMPDIR` on macOS and Linux or `TMP` or `TEMP` on Windows. The instrument starts with an empty data folder. The command tries to remove its temporary folder on exit, even if a check fails.
 
 In both cases `shot` searches the user instruments folder, as the app does, and only reads it. Use `--workspace` or `CALIPER_WORKSPACE` to select the [workspace](cli.md#workspace). The default is `workspace/` in the app-data folder.
 
@@ -84,7 +84,7 @@ For a library instrument, the `shot` process calls `initialize` and `frame` and 
 - The renderer cannot read back the last frame (`caliper: could not read the frame back from the <renderer> renderer`).
 - The image's folder does not exist, or the image cannot be written: `caliper: cannot write <file>: <reason>`.
 
-`shot` checks the output path and its parent folder first. If `CALIPER_DATA_DIR` is empty or unset, `shot` creates its temporary data folder before it searches for the instrument. It tries to remove that folder even on an early exit.
+`shot` checks the output path and its parent folder first. If it needs a temporary data folder, it creates that folder before it searches for the instrument.
 
 If the search finds no match for a workspace ID, `shot` checks the workspace after the renderer starts and any command script ends.
 

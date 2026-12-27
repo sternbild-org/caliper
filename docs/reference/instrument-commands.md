@@ -65,7 +65,7 @@ An instrument passes when it is `READY` or `SHADOWED`. `check` exits with 0 when
 
 For `kind = "library"`, `install` copies the library, its optional `assets/<stem>/` folder and the manifest into the user instruments folder. For `kind = "blueprint"`, it copies the manifest, the blueprint file and any `assets/<stem>/` folder into `<user instruments folder>/<stem>/`. Keep files that the instrument needs beside its library or blueprint in `assets/<stem>/`. Each new asset folder replaces the old folder as a unit. The command excludes other files beside the instrument.
 
-The command installs all selected instruments in one transaction. For a library instrument, `install` first copies each item to a hidden temporary name beside its destination. It then renames the library and assets into place before the manifest. For a blueprint, it prepares one hidden folder and renames the folder as a unit. If a step fails, `install` removes the new files and restores the files that it replaced.
+The command prepares all selected instruments before it replaces any files. For a library instrument, `install` first copies each item to a hidden temporary name beside its destination. It then renames the library and assets into place before the manifest. For a blueprint, it prepares one hidden folder and renames the folder as a unit. If a step fails, `install` tries to remove the new files and restore the files that it replaced.
 
 The output lists the checks without the summary count. Each installed instrument then has one line.
 
