@@ -13,6 +13,7 @@ add_custom_command(OUTPUT "${_download_cpp}"
 add_library(caliper_cli_setup STATIC
     src/cli/demo_catalog.cpp
     src/cli/demo_requirements.cpp
+    src/cli/demo_folder.cpp
     src/cli/demo_receipt.cpp
     src/cli/demo_checkout.cpp
     src/cli/demo_environment.cpp
@@ -76,6 +77,7 @@ if(BUILD_TESTS)
         tests/commands/test_cli.cpp tests/commands/test_instrument_search.cpp
         src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         src/cli/tests/test_demo_requirements.cpp
+        src/cli/tests/test_demo_folder.cpp
         src/cli/tests/test_demo_receipt.cpp
         src/cli/tests/test_demo_checkout.cpp
         src/cli/tests/test_demo_environment.cpp

@@ -2,6 +2,7 @@
 #include "cli/cli_demo.h"
 #include "cli/demo_downloads.h"
 #include "cli/demo_environment.h"
+#include "cli/demo_folder.h"
 #include "cli/demo_checkout.h"
 #include "cli/demo_receipt.h"
 #include "cli/demo_requirements.h"
@@ -68,7 +69,8 @@ bool update_single_demo(const DemoStatus& st,
         return false;
     }
 
-    const fs::path demo_dir(st.demo_dir);
+    const DemoFolder folder(runtime_dir, demo);
+    const auto& demo_dir = folder.path();
     const DemoEnvironment environment(demo_dir, runtime_dir, uv_exe, managed_python, bundled_wheel);
 
     const DemoReceipt prev = DemoReceipt::read(demo_dir);
@@ -82,17 +84,12 @@ bool update_single_demo(const DemoStatus& st,
         return false;
     }
 
-    std::error_code ec;
-    fs::create_directories(demo_dir / "models" / "hf", ec);
-    fs::create_directories(demo_dir / "models" / "torch", ec);
-    if (ec) {
-        err << "caliper: cannot prepare demo folders in " << demo_dir.string() << ": " << ec.message() << "\n";
-        return false;
-    }
+    if (!folder.prepare_update(err)) return false;
 
     DemoCheckout checkout(git_exe, demo_dir);
     if (!checkout.prepare(DemoCheckout::Mode::Update, demo, opts, out, err)) return false;
     const auto& actual_commit = checkout.revision();
+    std::error_code ec;
     if (!fs::is_regular_file(environment.python(), ec)) {
         emit_progress(opts, "Creating Python environment...");
         if (!environment.create(demo, opts, out, err)) return false;
@@ -172,11 +169,9 @@ int install_demo(const std::string& id_or_example_id,
         return 1;
     }
 
-    const fs::path runtime_path(runtime_dir);
-    const fs::path demos_root = runtime_path / "demos";
-    const fs::path demo_dir = demos_root / demo.id;
-    std::error_code ec;
-    if (fs::exists(demo_dir, ec) || fs::is_symlink(demo_dir, ec)) {
+    DemoFolder folder(runtime_dir, demo);
+    const auto& demo_dir = folder.path();
+    if (folder.exists()) {
         err << "caliper: demo '" << demo.id << "' already exists in " << demo_dir.string()
             << "; run 'caliper demo update " << demo.id << "' or 'caliper demo remove " << demo.id << "'\n";
         return 1;
@@ -200,34 +195,7 @@ int install_demo(const std::string& id_or_example_id,
     const std::string managed_python = find_managed_python_for_runtime(opts.override_runtime_dir, runtime_dir);
     const std::string bundled_wheel = find_bundled_wheel(caliper::bundle_resources_dir(), runtime_dir);
 
-    const bool created_runtime_root = !fs::exists(runtime_path, ec);
-    struct FreshInstallCleanup {
-        fs::path demo_dir;
-        fs::path demos_root;
-        fs::path runtime_path;
-        bool created_runtime_root = false;
-        bool armed = true;
-        ~FreshInstallCleanup() {
-            if (!armed) return;
-            std::error_code rm_ec;
-            fs::remove_all(demo_dir, rm_ec);
-            rm_ec.clear();
-            if (fs::is_directory(demos_root, rm_ec) && fs::is_empty(demos_root, rm_ec)) {
-                fs::remove(demos_root, rm_ec);
-            }
-            rm_ec.clear();
-            if (created_runtime_root && fs::is_directory(runtime_path, rm_ec) && fs::is_empty(runtime_path, rm_ec)) {
-                fs::remove(runtime_path, rm_ec);
-            }
-        }
-    } cleanup{demo_dir, demos_root, runtime_path, created_runtime_root, true};
-
-    fs::create_directories(demo_dir / "models" / "hf", ec);
-    if (!ec) fs::create_directories(demo_dir / "models" / "torch", ec);
-    if (ec) {
-        err << "caliper: could not create " << demo_dir.string() << ": " << ec.message() << "\n";
-        return 1;
-    }
+    if (!folder.prepare_install(err)) return 1;
 
     DemoCheckout checkout(git_exe, demo_dir);
     if (!checkout.prepare(DemoCheckout::Mode::Install, demo, opts, out, err)) return 1;
@@ -247,7 +215,7 @@ int install_demo(const std::string& id_or_example_id,
         return 1;
     }
 
-    cleanup.armed = false;
+    folder.keep_installation();
 
     if (opts.json_output) {
         using caliper_net::Json;
@@ -381,68 +349,6 @@ int update_demos(const std::string& optional_id_or_example_id,
         j.set("action", "update");
         j.set("updated", std::move(updated_arr));
         out << j.dump() << "\n";
-    }
-    return 0;
-}
-
-int remove_demo(const std::string& id_or_example_id,
-                const DemoInstallOptions& opts,
-                std::ostream& out,
-                std::ostream& err) {
-    if (!require_tools("caliper demo", err)) return 1;
-    std::vector<DemoSpec> catalog;
-    std::string cat_err;
-    if (!load_demo_catalog(&catalog, nullptr, &cat_err, opts.override_catalog_path)) {
-        err << "caliper: " << cat_err << "\n";
-        return 1;
-    }
-
-    const DemoSpec* demo_ptr = find_demo_by_id(catalog, id_or_example_id);
-    if (!demo_ptr) {
-        err << "caliper: unknown demo: " << id_or_example_id << "\n";
-        return 1;
-    }
-    const DemoSpec& demo = *demo_ptr;
-    if (demo.kind == "built in") {
-        err << "caliper: demo '" << demo.id << "' is built into Caliper App and cannot be removed\n";
-        return 1;
-    }
-
-    const std::string runtime_dir = resolve_runtime_dir_for_demos(opts.override_runtime_dir);
-    if (runtime_dir.empty()) {
-        err << "caliper: demo '" << demo.id << "' is not installed\n";
-        return 1;
-    }
-
-    const fs::path demos_root = fs::path(runtime_dir) / "demos";
-    const fs::path demo_dir = demos_root / demo.id;
-    std::error_code ec;
-    if (!fs::exists(demo_dir, ec) && !fs::is_symlink(demo_dir, ec)) {
-        err << "caliper: demo '" << demo.id << "' is not installed\n";
-        return 1;
-    }
-
-    emit_progress(opts, "Removing " + demo.title + "...");
-    fs::remove_all(demo_dir, ec);
-    if (ec) {
-        err << "caliper: could not remove " << demo_dir.string() << ": " << ec.message() << "\n";
-        return 1;
-    }
-    ec.clear();
-    if (fs::is_directory(demos_root, ec) && fs::is_empty(demos_root, ec)) {
-        fs::remove(demos_root, ec);
-    }
-
-    if (opts.json_output) {
-        using caliper_net::Json;
-        Json j = Json::object();
-        j.set("action", "remove");
-        j.set("id", demo.id);
-        j.set("status", "not installed");
-        j.set("demo_dir", demo_dir.string());
-        out << j.dump() << "\n";
-    } else {
-        out << "removed demo " << demo.id << " from " << demo_dir.string() << "\n";
     }
     return 0;
 }

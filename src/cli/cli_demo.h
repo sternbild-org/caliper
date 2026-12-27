@@ -4,6 +4,7 @@
 // and `caliper demo` CLI entry point, shared with the app settings surface.
 // ============================================================================
 #include "cli/demo_catalog.h"
+#include "cli/demo_folder.h"
 #include "cli/demo_report.h"
 #include "cli/demo_status.h"
 
@@ -52,12 +53,6 @@ int update_demos(const std::string& optional_id_or_example_id,
                  const DemoInstallOptions& opts,
                  std::ostream& out,
                  std::ostream& err);
-
-// Removes an installed external demo from <runtime_dir>/demos/<id>/. Returns 0 on success.
-int remove_demo(const std::string& id_or_example_id,
-                const DemoInstallOptions& opts,
-                std::ostream& out,
-                std::ostream& err);
 
 // Entry point for `caliper demo`.
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);

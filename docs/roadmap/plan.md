@@ -416,7 +416,7 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
 | Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
-| Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
+| Demo Folder | `demo_folder` (done) | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
 | Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
 | Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
