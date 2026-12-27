@@ -300,16 +300,13 @@ def renderer_selection(root: Path) -> Table:
         for name, _, *files in calls(root / source, "add_library"):
             if name in links and name.endswith("_backend"):
                 backend = name.removeprefix("caliper_").removesuffix("_backend")
-                renderer, = (Path(file).stem for file in files if Path(file).parent.name == "platform")
-                # The native files use <backend>_renderer_<os> or <os>_<backend>.
-                platform = renderer.removeprefix(backend + "_renderer_").removesuffix("_" + backend)
-                label = {"mac": "macOS", "win": "Windows"}.get(platform, platform.title())
-                platforms.setdefault(backend, []).append(label)
+                renderer, = (Path(file).name for file in files if Path(file).parent.name == "platform")
+                platforms.setdefault(backend, []).append(renderer)
     layer, = (files for name, _, *files in calls(root / web, "add_library") if name == "caliper_view_layer")
     browser, = (Path(file) for file in layer if file.endswith("_renderer.cpp"))
-    platforms[browser.stem.removesuffix("_renderer")] = [web.parent.as_posix()]
+    platforms[browser.stem.removesuffix("_renderer")] = [browser.name]
     rows = [(backend.title().replace("gpu", "GPU"), ", ".join(labels)) for backend, labels in platforms.items()]
-    return Table(("Backend", "Build Selection"), rows, [*native, web])
+    return Table(("Backend", "Renderer Sources"), rows, [*native, web], code={"Renderer Sources"})
 
 
 def options(root: Path, *, embed: bool) -> Table:
