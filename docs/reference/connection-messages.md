@@ -10,25 +10,28 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 ## `hello`
 
+<!-- by hand: No common schema declares which fields a producer must send in HELLO. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `role` | string | `viewer` or `producer` |
-| `capabilities` | array of strings, optional | The [capabilities](wire-protocol.md#versioning) the client has. Default: none. A 3.1 viewer that shows controls announces `controls`, and one that draws linked selections announces `selection` |
+| `capabilities` | array of strings, optional | The [capabilities](wire-protocol.md#versioning) of the client. The default is none. A viewer announces `controls` for controls, `selection` for linked selections and `session_ends` for end reasons and the lost state. |
 | `software` | object, optional | `{"name", "version"}` of the client, for display and logs |
 | `session` | object, required for a producer | The session identity of the producer: `id` (1 to 63 characters of `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`), `script` (the name of the script), `pid`, and `start_unix_ms` (wall-clock milliseconds when the process started to stream) |
 
 ## `welcome`
 
+<!-- by hand: No schema declares the WELCOME fields for each peer role. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `role` | string | `producer` (for `caliper.serve()`) or `hub` |
-| `capabilities` | array of strings, optional | The capabilities of the server. A producer that reads viewer events announces `events`. A 3.1 producer or hub announces `controls` and `selection` for what it implements |
+| `capabilities` | array of strings, optional | The capabilities of the server. A producer that reads viewer events announces `events`. A producer or hub can also announce `controls`, `selection` and `session_ends` for the features it supports. |
 | `software` | object, optional | `{"name", "version"}` of the server |
 | `session` | object, optional | From a producer, its own session identity. From a hub to a producer, the identity with the id the hub chose. Absent from a hub to a viewer |
 | `control` | boolean, optional | 3.1, sent to a client that announced `controls`. To a viewer: true when the server accepts CONTROL from this connection. From a hub to a producer: true when the hub forwards the controls of its viewers. Absent means false |
 
 ## `bye`
 
+<!-- by hand: No schema declares the keys and types of BYE. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `reason` | string | `normal` (done), `shutdown` (the owner of the stream or the hub ends without a normal close), `cancelled` (a stop request), `replaced` (a producer resumed its session on a new connection) or `error` (after a fatal error) |
@@ -38,6 +41,7 @@ The sender closes the WebSocket right after BYE.
 
 ## `error`
 
+<!-- by hand: No schema declares the keys and types of ERROR. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | string | An [error code](wire-protocol.md#error-codes) |
@@ -48,27 +52,39 @@ The sender closes the WebSocket right after BYE.
 
 ## `ping` and `pong`
 
+<!-- by hand: No schema declares the nonce field for PING and PONG. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `nonce` | integer (uint32) | Chosen by the sender of PING and echoed by PONG |
 
 ## `sessions`
 
+<!-- by hand: No schema declares the type and required presence of the SESSIONS list. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sessions` | array of objects | Every session the server holds |
 
 Each session object has the identity keys `id`, `script`, `pid` and `start_unix_ms`, and these keys:
 
+<!-- by hand: No common schema declares the fields of a SESSIONS entry, including its capabilities. -->
 | Key | Type | Meaning |
 |---|---|---|
-| `state` | string | `live`, `ended`, or `lost` after a disconnect without BYE if the viewer announced `session_ends` |
+| `state` | string | The state of the producer connection, as the table below describes |
 | `end` | string, optional | With `session_ends`, the BYE reason or `lost` after a disconnect without BYE. Absent while the producer remains connected. |
 | `views` | integer | The number of views the session has |
 | `capabilities` | array of strings, optional | The capabilities of the producer |
 
+<!-- BEGIN checked messages sessions -->
+| State | Meaning |
+|---|---|
+| `live` | The producer has an open connection. |
+| `ended` | The session ended. |
+| `lost` | The producer disconnected without BYE and the viewer announced `session_ends`. |
+<!-- END checked messages sessions -->
+
 ## `attach`
 
+<!-- by hand: No schema declares the required nullable session field of ATTACH. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `session` | string or null | The session id to attach to, or null to detach. The key is required |
