@@ -814,10 +814,10 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `HeatmapOpts` | `colormap: string?`, `scale_min: number?`, `scale_max: number?`, `min: number?`, `max: number?`, `label_format: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `col_major: boolean?`, `selectable: boolean?`, `key_space: string?`, `auto_highlight: boolean?` |
 | `PlotDragOpts` | `color: number?`, `thickness: number?`, `size: number?`, `no_fit: boolean?`, `no_inputs: boolean?`, `delayed: boolean?` |
 | `PlotLimits` | `x_min: number`, `x_max: number`, `y_min: number`, `y_max: number` |
-| `CoordSpace` | `"pixels" \| "plot" \| "world"` |
-| `MarkKey` | `number \| string` |
+| `CoordSpace` | `"pixels" | "plot" | "world"` |
+| `MarkKey` | `number | string` |
 | `CanvasMarkOpts` | `key: PickKey?`, `key_space: string?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `DragOpts` | `button: ("left" \| "right")?`, `space: CoordSpace?`, `z: number?`, `axis: ("x" \| "y")?`, `path: { { number } }?`, `min_x: number?`, `max_x: number?`, `min_y: number?`, `max_y: number?`, `snap_x: number?`, `snap_y: number?`, `snap_values: { number }?`, `radius: number?` |
+| `DragOpts` | `button: ("left" | "right")?`, `space: CoordSpace?`, `z: number?`, `axis: ("x" | "y")?`, `path: { { number } }?`, `min_x: number?`, `max_x: number?`, `min_y: number?`, `max_y: number?`, `snap_x: number?`, `snap_y: number?`, `snap_values: { number }?`, `radius: number?` |
 | `DragState` | `active: boolean`, `started: boolean`, `changed: boolean`, `released: boolean`, `cancelled: boolean`, `hovered: boolean`, `dx: number`, `dy: number`, `t: number?` |
 | `GestureMark` | `key: MarkKey`, `x: number`, `y: number`, `z: number?`, `key_space: string?` |
 | `BrushOpts` | `space: CoordSpace?`, `z: number?`, `key_space: string?`, `draw: boolean?`, `clear_on_click: boolean?`, `marks: { GestureMark }?` |
@@ -836,13 +836,13 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `TensorData` | `shape: { number }`, `dtype: string`, `values: { number }`, `truncated: boolean?`, `generation: number?`, `steps: { number }?` |
 | `TableData` | `columns: { string }`, `rows: { { any } }`, `total_rows: number`, `truncated: boolean?` |
 | `ResourceData` | `step: number`, `count: number`, `stride: number`, `width: number`, `height: number`, `fields: { string }`, `values: { any }`, `truncated: boolean?` |
-| `PickKey` | `number \| string` |
-| `PickKeyList` | `{ number } \| { string } \| { PickKey }` |
+| `PickKey` | `number | string` |
+| `PickKeyList` | `{ number } | { string } | { PickKey }` |
 | `PickData` | `key: PickKey?`, `keys: { PickKey }?`, `panel: string?`, `version: number`, `entity: string?`, `space: string?`, `index: number?`, `row_id: number?`, `row: number?`, `column: number?`, `x: number?`, `y: number?`, `z: number?`, `value: number?`, `step: number?`, `annotation: string?`, `program: string?`, `item: number?`, `fields: { [string]: number }?` |
 | `PickTarget` | `PickKey` or `{ clear: boolean?, key: PickKey?, keys: PickKeyList?, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, fields: { [string]: number }? }` |
 | `CursorInfo` | `step: number`, `first: number`, `latest: number`, `live: boolean`, `playing: boolean`, `speed: number`, `has_history: boolean`, `steps: { number }` |
 | `CursorSetOpts` | `step: number?`, `live: boolean?`, `playing: boolean?`, `speed: number?` |
-| `AnimCurve` | `"smooth" \| "out_cubic" \| "linear"` |
+| `AnimCurve` | `"smooth" | "out_cubic" | "linear"` |
 | `AnimOpts` | `duration: number?`, `curve: AnimCurve?`, `from: number?`, `epsilon: number?` |
 | `CanvasRect` | `x: number`, `y: number`, `w: number`, `h: number` |
 | `MouseButtons` | `left: boolean`, `right: boolean`, `middle: boolean` |
@@ -854,7 +854,7 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `ColorbarOpts` | `orientation: string?`, `steps: number?`, `max_ticks: number?`, `label: string?`, `empty: boolean?`, `has_nan: boolean?`, `truncated: boolean?`, `show_labels: boolean?` |
 | `LegendItem` | `key: string?`, `label: string`, `color: number?`, `value: string?`, `active: boolean?`, `muted: boolean?` |
 | `LegendOpts` | `orientation: string?`, `max_items: number?`, `max_height: number?`, `active_key: string?`, `empty_text: string?`, `swatch_size: number?`, `on_click_only: boolean?` |
-| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" \| "vertical")?`, `min_bar_width: number?` |
+| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" | "vertical")?`, `min_bar_width: number?` |
 | `TensorViewOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `colorbar: boolean?`, `show_caption: boolean?`, `title: string?`, `border: boolean?`, `truncated: boolean?`, `max_cells: number?` |
 | `TensorViewState` | `hovered: boolean`, `clicked: boolean`, `row: number?`, `col: number?`, `value: number?`, `is_nan_cell: boolean`, `min: number?`, `max: number?`, `width: number`, `height: number`, `nan_count: number`, `empty: boolean`, `constant: boolean`, `truncated: boolean` |
 

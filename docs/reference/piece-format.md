@@ -44,12 +44,12 @@ Keys of each `[[inputs]]` entry for derive tensors and draw buffer inputs.
 |---|---|---|---|
 | `name` | `string` | Yes | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `kind` | `string` | Yes | enum: `tensor`, `buffer` |
-| `dtype` | `string` | No | pattern `^(f32\|i32\|u32\|u8\|u16)(\\|(f32\|i32\|u32\|u8\|u16)){0,4}$` |
+| `dtype` | `string` | No | pattern `^(f32|i32|u32|u8|u16)(\|(f32|i32|u32|u8|u16)){0,4}$` |
 | `rank_min` | `integer` | No | range `0` to `8` |
 | `rank_max` | `integer` | No | range `0` to `8` |
 | `element` | `string` | No | enum: `f32`, `i32`, `u32`, `vec2&lt;f32&gt;`, `vec4&lt;f32&gt;`, `vec2&lt;u32&gt;`, `vec4&lt;u32&gt;`, `u8`, `u16` |
 | `struct` | `string` | No | pattern `^\[A-Z\]\[A-Za-z0-9_\]{0,31}$` |
-| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$` |
+| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$` |
 | `title` | `string` | No | length `1` to `256` |
 | `optional` | `boolean` | No | None |
 
@@ -76,7 +76,7 @@ Keys of each `[[resources]]` entry for published or private buffers and textures
 | `kind` | `string` | Yes | enum: `buffer`, `texture` |
 | `element` | `string` | No | enum: `f32`, `i32`, `u32`, `vec2&lt;f32&gt;`, `vec4&lt;f32&gt;`, `vec2&lt;u32&gt;`, `vec4&lt;u32&gt;`, `u8`, `u16` |
 | `struct` | `string` | No | pattern `^\[A-Z\]\[A-Za-z0-9_\]{0,31}$` |
-| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$` |
+| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$` |
 | `count` | `integer` | No | range `1` to `134217728` |
 | `counted` | `boolean` | No | None |
 | `width` | `integer` | No | range `1` to `8192` |

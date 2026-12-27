@@ -160,7 +160,7 @@ class HelpersTest(unittest.TestCase):
     def test_markdown_escaping(self):
         self.assertEqual(registry.md_cell("A | B <tag> & C\n  line2"), "A \\| B &lt;tag&gt; &amp; C line2")
         self.assertEqual(registry.md_code("0.1.0"), "`0.1.0`")
-        self.assertEqual(registry.md_code("a|b"), "`a\\|b`")
+        self.assertEqual(registry.md_code("a|b"), "`a|b`")
         self.assertEqual(registry.md_code("x`y"), "`` x`y ``")
 
     def test_replace_marked_block_valid_and_errors(self):

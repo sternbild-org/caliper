@@ -7,6 +7,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
+
+import markdown
+from mkdocs.config import load_config
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(HERE / "docs"))
@@ -16,12 +20,65 @@ import generate_examples_docs as gen_examples
 import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
 import registry
+import registry_binding
 import registry_command_bindings
 import registry_command_docs
 import registry_command_types
 import registry_commands
 import registry_events
 import registry_examples
+
+
+class TableCellTest(unittest.TestCase):
+    def test_code_and_plain_text_keep_their_values_on_the_site(self):
+        site = load_config(config_file=str(HERE.parent / "mkdocs.yml"))
+        plain = "left | right"
+
+        def check(writer, source, expected, code):
+            with self.subTest(writer=writer, value=value):
+                html = markdown.markdown(source, extensions=site.markdown_extensions,
+                                         extension_configs=site.mdx_configs)
+                first_table = re.search(r"<table>.*?</table>", html, re.S)
+                self.assertIsNotNone(first_table)
+                table = ElementTree.fromstring(first_table[0])
+                cells = table.findall("./tbody/tr/td")
+                self.assertEqual(["".join(cell.itertext()) for cell in cells], expected)
+                self.assertEqual([span.text for span in table.iter("code")], code)
+
+        # A pattern can supply its own backslash before a literal pipe.
+        for value in ("a|b|c", "a`b", "a`b|c", r"a\|b|c"):
+            for writer, cell, text in (
+                ("registry", registry.md_code(value), registry.md_cell(plain)),
+                ("packages", gen_pkgs.md_code(value), gen_pkgs.md_cell(plain)),
+                ("source link", registry_binding._github_link(value), registry_binding._md_cell(plain)),
+            ):
+                check(writer, f"| Code | Text |\n|---|---|\n| {cell} | {text} |", [value, plain], [value])
+
+            term = {"term": registry.md_code(value), "summary": plain}
+            check("glossary", registry.render_names_glossary_terms({"terms": {"item": term}}),
+                  [value, plain], [value])
+            field = {"type": "string", "pattern": value, "enum": [value], "description": plain}
+            schema = {"properties": {value: field}}
+            quoted = json.dumps(value)
+            check("command", "\n".join(registry_command_docs._schema_table(schema)),
+                  [f"$.{value}", "Optional", f"one of {quoted}, pattern {quoted}", plain],
+                  [f"$.{value}", quoted, quoted])
+
+            definitions = {name: {} for name, _, _ in gen_piece.SCHEMA_SECTIONS}
+            definitions["piece"] = {"properties": {value: {"$ref": value, "pattern": value, "description": plain}}}
+            piece = gen_piece.render_markdown(dict(defs=definitions, limits=[], arrays={}, enums=[],
+                                                   codes=[], bindings=[], used_in_checks=set()))
+            check("piece", piece, [value, value, "No", f"pattern {value}; {plain}"], [value, value, value])
+            card = gen_piece.render_call_card(f"declare ui: {{\n    item: {value}\n}}",
+                                              'constexpr std::string_view kUiColormapNames[] = {"gray"};')
+            check("call card", card, ["ui.item", value], ["ui.item", value])
+
+            events = {"kinds": {"job": [value]}, "causes": {"job": plain},
+                      "records": {"job": {}}, "meanings": {"job": {}}, "ends": [],
+                      "fields": {"end": {}, value: {"description": plain, "enum": [value]}}}
+            check("event kinds", registry_events.kind_table(events), ["job", plain, value], ["job", value])
+            check("event fields", registry_events.reference(events),
+                  ["job", value, f"{plain} Values are {value}."], ["job", value, value])
 
 
 class McpGeneratorTest(unittest.TestCase):
