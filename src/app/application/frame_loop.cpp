@@ -504,8 +504,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                         // Only a click requests the switch. The normal runner frame opens the live page.
                         ctx.connect_run = [this, id = workspace_run->id] {
                             if (!runner_ || live_.attached()) return;
-                            caliper_builder::Error error;
-                            if (!runner_->control_of(id, &error)) landing_.log("attach failed", id, error.message);
+                            if (const auto error = runner_->show_run(id)) landing_.log("attach failed", id, error.message);
                         };
                     }
                 } else {

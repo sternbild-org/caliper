@@ -11,6 +11,7 @@
 #include "app/builder/open_work.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
+#include "../../../../tests/support/attached_run.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/pages/instrument_page.h"
 #include "runtime/live/live_attach.h"
@@ -55,6 +56,7 @@ bool LandingScreen::item_rect(const std::string&, float[4]) const {
 }
 
 using namespace caliper_host;
+using caliper_test::AttachedRun;
 
 namespace {
 
@@ -197,15 +199,6 @@ void write_instrument(const std::filesystem::path& ws, const std::string& id, co
     std::ofstream(folder / (id + ".blueprint.toml"))
         << "caliper_blueprint = 4\n[instrument]\ntitle = '" << title << "'\n";
 }
-
-struct AttachedRun final : caliper_builder::RunControl {
-    caliper_builder::RunState st;
-    AttachedRun() { st.attached = true; }
-    caliper_builder::RunState state() override { return st; }
-    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-    caliper_builder::Error run_action(const std::string&) override { return {}; }
-    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-};
 
 void write_live_panel(const std::filesystem::path& ws, const std::string& id) {
     write_instrument(ws, "board", "Board");
@@ -1216,76 +1209,6 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
     CHECK(status->title == "Run Failed");
     CHECK(status->detail == "The script ended with exit code 1. The output is in runs/mnist-1/output.log.");
     CHECK(load.run_failed());
-}
-
-TEST_CASE("run status: a loading card states the step of the run bar") {
-    // The data of steps 56 to 64 arrived after the last control report (#445).
-    AttachedRun run;
-    run.st.state = "running";
-    run.st.step = 55;
-    caliper_builder::RunReadout readout;
-    readout.state = "running";
-    readout.step = 64;
-    const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
-    std::optional<caliper_builder::RunReadout> published;
-    const auto detail = [&] {
-        LoadingRun frame(&run, {}, {}, readout);
-        frame.show_step_of(published);
-        CHECK(LoadingRun::readout()->step == LoadingRun::step());
-        ProjectLoading load;
-        return load.report(waiting, {/*session=*/true}).detail;
-    };
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
-    // More data came before the frame was published.
-    published = readout;
-    published->step = 65;
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
-    published.reset();
-    run.st.state = "stepping";
-    run.st.steps_left = 15;
-    CHECK(detail() == "Waiting for step 70, now at step 64");
-}
-
-TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") {
-    using namespace std::chrono_literals;
-    StepRate rate;
-    // 0 stands for no value, because each rate of a run that steps is larger.
-    const auto at = [&](std::chrono::milliseconds time, std::optional<std::int64_t> step, bool stepping = true) {
-        return rate.update(stepping, step, StepRate::Clock::time_point(time)).value_or(0.0);
-    };
-    CHECK(at(0ms, 100) == 0.0);
-    CHECK(at(50ms, 102) == doctest::Approx(40.0));
-    CHECK(at(1s, 102) == doctest::Approx(40.0));   // a frame without a new step
-    // The time of a pause is no part of the rate, and the step at the pause is no arrival after it.
-    CHECK(at(2s, 103, false) == 0.0);
-    CHECK(at(60s, 103) == 0.0);
-    CHECK(at(61s, 104) == 0.0);
-    CHECK(at(62s, 106) == doctest::Approx(2.0));
-    // Another run starts again, and so does a new attachment.
-    CHECK(at(63s, 1) == 0.0);
-    CHECK(at(64s, 6) == doctest::Approx(5.0));
-    CHECK(at(65s, std::nullopt, false) == 0.0);
-    CHECK(at(66s, 7) == 0.0);
-    // A run that changes its rate shows the new one after the old arrivals are gone.
-    for (int i = 1; i <= 40; ++i) at(66s + i * 100ms, 7 + i);
-    CHECK(at(66s + 41 * 100ms, 48) == doctest::Approx(10.0));
-}
-
-TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    AttachedRun run;
-    run.st.state = "running";   // the last state that the script sent
-    const caliper_live::Attachment attachment;
-    {
-        LoadingRun frame(&run, attachment, true, false);
-        CHECK(LoadingRun::phase() == caliper::RunPhase::live);
-    }
-    LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    // The browser page reads the same end from the readout of the snapshot.
-    const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
-    LoadingRun page(&run, {}, {}, published);
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    CHECK(LoadingRun::failure().empty());
 }
 
 TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {

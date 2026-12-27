@@ -627,6 +627,9 @@
   "scene_update_piece_arrays.bin": {
     "error": "bad_request"
   },
+  "scene_update_piece_boolean_hash.bin": {
+    "error": "bad_request"
+  },
   "scene_update_piece_section.bin": {
     "error": "bad_request"
   },

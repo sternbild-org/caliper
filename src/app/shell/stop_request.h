@@ -2,8 +2,10 @@
 // signals that end the process to one.
 #pragma once
 
+#include "core/platform/signal_handler.h"
+
 #include <atomic>
-#include <utility>
+#include <memory>
 #include <vector>
 
 namespace caliper_host {
@@ -24,7 +26,7 @@ private:
 };
 
 // While this object exists, each of its signals makes the request. The
-// destructor puts the earlier handlers back. A process has one handler for
+// destructor puts the earlier actions back. A process has one handler for
 // each signal, thus only one object exists at a time.
 class SignalStop {
 public:
@@ -36,7 +38,7 @@ public:
     const StopRequest& request() const;
 
 private:
-    std::vector<std::pair<int, void (*)(int)>> previous_;
+    std::vector<std::shared_ptr<const caliper::platform::SignalAction>> previous_;
 };
 
 }  // namespace caliper_host
