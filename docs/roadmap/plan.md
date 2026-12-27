@@ -344,15 +344,15 @@ This input is a module of Caliper Py. A Python component has one module and one 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
-| Scene State | `_scene_state.py`, `test_scene_state.py` | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
-| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` | None | Caller | Move |
-| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` | None | Caller | Move |
-| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` | None | Caller | Move |
-| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` | One callable type owns the route cache and the warning flag. | Caller | Move |
-| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
-| Scene Calls | `_scene.py`, `test_scene.py` | None | Caller | Center |
+| Scene State | `_scene_state.py`, `test_scene_state.py` (done) | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
+| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` (done) | None | Caller | Move |
+| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` (done) | None | Caller | Move |
+| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` (done) | None | Caller | Move |
+| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` (done) | One callable type owns the route cache and the warning flag. | Caller | Move |
+| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` (done) | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
+| Scene Calls | `_scene.py`, `test_scene.py` (done) | None | Caller | Center |
 
-The module of each row exists. The cases of the rows are still in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py`. Each row stays open until its component has its test file.
+Each module has a test file. The network tests in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py` also cover these components.
 
 **`sdk/python/caliper/__init__.py`**
 
