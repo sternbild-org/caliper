@@ -16,7 +16,7 @@ Caliper separates five visual taxonomies across its headers and runtimes. Mixed 
 
 ## Frozen Primitive Lowering
 
-`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` calls `draw_panel_component()` for stock content. The component kit in `src/runtime/blueprint_runtime/component_kit.cpp` maps each primitive to its stock Luau piece and selects the newest version. The host still draws the panel frame and progress.
+`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` calls `draw_panel_component()` for stock content. The component kit in `src/runtime/blueprint_runtime/component_kit.cpp` maps each primitive to its stock Luau piece and selects the newest version. `draw_blueprint_panel()` draws the panel frame and the progress overlay.
 
 The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
