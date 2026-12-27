@@ -10,6 +10,7 @@ A training script publishes live heatmaps, scalar curves, 3-D point clouds, and 
 
 Call `caliper.show()` to publish 2-D matrices, RGBA images, or multi-channel mosaics. Naming dimensions with `dims=` and passing `data_view={"tile": "filter"}` lays out all 32 `conv1` filters of `Net` in one grid while letting viewers switch to individual filters:
 
+<!-- fragment: Supply the MNIST model and its conv1 activations for one digit. -->
 ```python
 caliper.show(
     model.conv1.weight.squeeze(1),
@@ -27,6 +28,7 @@ In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `co
 
 Call `caliper.series()` to append scalar metrics such as training loss or batch accuracy. Pass device tensors directly instead of calling `.item()`, because `.item()` forces PyTorch to drain the GPU queue on every batch:
 
+<!-- fragment: Supply the batch output, target labels and the PyTorch functional module as F. -->
 ```python
 loss = F.nll_loss(output, target)
 accuracy = (output.argmax(dim=1) == target).float().mean()
@@ -41,6 +43,7 @@ Caliper detaches scalar tensors that require gradients and buffers the values th
 
 Call `caliper.points()` to display 2-D or 3-D coordinates colored by class label or scalar value. Projecting the 128-unit `fc1` hidden activations of `Net` through a fixed orthonormal `(128, 3)` matrix `proj` updates a live 3-D digit cloud:
 
+<!-- fragment: Supply the hidden states, projection matrix and digit labels for the probe batch. -->
 ```python
 with torch.no_grad():
     coords = hidden @ proj
@@ -53,6 +56,7 @@ caliper.points(coords, probe_y, "embedding", classes=10)
 
 Call `caliper.histogram()` to bin weights, activations, or gradients.
 
+<!-- fragment: Supply the MNIST model with its fc1 layer. -->
 ```python
 caliper.histogram(model.fc1.weight, "fc1.weight.hist", bins=64)
 ```

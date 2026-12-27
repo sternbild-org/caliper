@@ -10,6 +10,7 @@ The Metal backend submits tensor updates and frame draws onto one `MTLCommandQue
 
 Set `CALIPER_METAL_STATS` to any value to record frame intervals, command-buffer GPU times, and update counts per path. Metal reads `GPUStartTime` and `GPUEndTime` for texture updates, view draws, and frames. When `CALIPER_METAL_STATS` is unset, Metal omits statistics samples. Other completion handlers can still run. At shutdown, the renderer prints one summary line to stderr beside copy counters.
 
+<!-- output: Metal renderer at shutdown. -->
 ```text
 [metal] stats: 364 frames, ms p50 20.10 p99 21.21 max 348.49; updates compute 2 compute-imported 478;
 gpu ms update p50 0.014 p99 0.114 max 0.270 (480), view draw p50 0.119 p99 0.390 max 0.528 (239),
@@ -164,6 +165,7 @@ Verify the test machine before you configure:
 
 Initialize submodules once with `./init-submodules.sh` in Git Bash or `init-submodules.bat` in Command Prompt. Then configure and build with `CALIPER_BUILD_INSTRUMENTS=ON` to compile `examples/hello_world` and `examples/mnist` inside the core build.
 
+<!-- recipe -->
 ```bat
 init-submodules.bat
 cmake --preset release -DCALIPER_BUILD_INSTRUMENTS=ON

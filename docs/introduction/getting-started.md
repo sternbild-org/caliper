@@ -12,6 +12,7 @@ Build Caliper App from your local checkout. Follow [Caliper App](installation.md
 
 With the bundled installer, use `caliper setup examples` to add the Python dependencies for the shipped demos. Then use `caliper setup --python` to find the interpreter.
 
+<!-- recipe -->
 ```sh
 caliper setup examples
 caliper setup --python
@@ -24,25 +25,12 @@ With a native build, install Caliper Py with the `examples` extra in your own vi
 A PyTorch script publishes live views with `caliper.show()` for tensor heatmaps and `caliper.series()` for scalar curves. Save the short script below as `first_run.py`. It selects Apple Silicon MPS, CUDA, or CPU automatically and calls two view functions at each step.
 
 ```python
-import time
-import torch
-import caliper
-
-device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
-weights = torch.randn(32, 32, device=device)
-
-for step in range(200):
-    weights = 0.98 * weights + 0.05 * torch.randn_like(weights)
-    loss = weights.pow(2).mean()
-    caliper.show(weights, name="weights")
-    caliper.series(loss.detach(), name="loss")
-    time.sleep(0.05)
-
-caliper.spin(3.0)
+--8<-- "examples/python/first_run.py"
 ```
 
 With a bundled install, run the script with the managed Python interpreter.
 
+<!-- recipe -->
 ```sh
 "$(caliper setup --python)" first_run.py
 ```
@@ -61,6 +49,7 @@ A C++ library instrument (`kind = "library"`) builds as a shared library against
 
 Use `caliper new` to create a starter C++ instrument from the `examples/hello_world/` template. You can also inspect `examples/hello_world/` directly in a source checkout.
 
+<!-- recipe -->
 ```sh
 caliper new my-viewer
 caliper build my_viewer  # macOS and Linux
