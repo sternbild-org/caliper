@@ -896,7 +896,8 @@ do_runtime_only() {
 }
 
 linux_package_usage() {
-  die 'usage: sh install.sh --prefix <dir> [--demos mnist]'
+  die 'usage: sh install.sh --prefix <dir> [--demos mnist]
+       sh <prefix>/share/caliper/install.sh --cli-only [--no-modify-path]'
 }
 
 # The extracted package has a positional interface. Check it before the
@@ -905,6 +906,11 @@ check_linux_package_args() {
   [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || die 'requires Linux aarch64'
   SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_ORIGIN")" && pwd -P)
   case "${1:-}" in
+    --cli-only)
+      [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --no-modify-path ]; } ||
+        linux_package_usage
+      return 0
+      ;;
     --runtime-only)
       shift
       ;;
@@ -921,6 +927,14 @@ check_linux_package_args() {
 }
 
 resolve_linux_layout() {
+  if [ "$CLI_ONLY" -eq 1 ]; then
+    # Only the installed entry identifies the prefix without a release or runtime.
+    case "$SCRIPT_DIR" in
+      */share/caliper) CALIPER_EXE="${SCRIPT_DIR%/share/caliper}/bin/caliper" ;;
+      *) linux_package_usage ;;
+    esac
+    return 0
+  fi
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
     # The app calls the installed copy in share/caliper.
     SOURCE_RUNTIME="$SCRIPT_DIR"
@@ -932,6 +946,14 @@ resolve_linux_layout() {
   [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
   wheel="$1"
   RUNTIME_DIR="$SOURCE_RUNTIME"
+}
+
+linux_cli_only() {
+  # The app is the command. A link at this path would replace its own target.
+  # Report the program directly without a shell profile change.
+  [ -f "$CALIPER_EXE" ] && [ -x "$CALIPER_EXE" ] ||
+    die "Caliper CLI requires an executable at $CALIPER_EXE"
+  printf 'Caliper CLI is available at %s\n' "$CALIPER_EXE"
 }
 
 stage_linux_package() {
@@ -1216,7 +1238,7 @@ main() {
     SETUP_RUNTIME=setup_runtime
     EXPOSE_COMMAND=install_linux_files
     REPORT_INSTALL=report_linux_install
-    COMMAND_ONLY=linux_package_usage
+    COMMAND_ONLY=linux_cli_only
     REMOVE_PACKAGE=linux_package_usage
   else
     trap cleanup EXIT INT TERM
