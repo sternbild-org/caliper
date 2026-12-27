@@ -30,8 +30,10 @@ from api_start import new_token_file
 import caliper
 from caliper import _net_scene, _scene_pieces, _wire as w
 
+import test_net_scene
 from test_net_scene import NATIVE, Viewer, run
-from test_net_scene import _forget_scenes  # noqa: F401  (fixture)
+
+_forget_scenes = test_net_scene._forget_scenes
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
 pytestmark = [
