@@ -45,7 +45,7 @@ def log_scene(scene) -> int:
 
 
 def attach(url, tmp, name, api_port):
-    app = App(url, os.path.join(tmp, name), f"where {SCENE}; wait 60; where {SCENE}; wait 400",
+    app = App(url, os.path.join(tmp, name), f"where {SCENE}; wait 60; where {SCENE}",
               api_port=api_port)
     line = app.wait_for(lambda l: l.startswith(f"[ui] where {SCENE} "), count=2)
     assert line is not None, "\n".join(app.lines[-40:])

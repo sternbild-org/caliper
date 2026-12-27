@@ -405,7 +405,7 @@ def test_the_app_draws_a_scene_from_caliper_serve(monkeypatch):
         sub.wait_for("surface", "path", "current")
 
         # A late attach: the app receives the reset, the static box and the batches held.
-        app = App(s.stream_url, tmp, "where landscape; wait 40; where landscape; wait 400")
+        app = App(s.stream_url, tmp, "where landscape; wait 40; where landscape")
         line = app.wait_for(lambda l: l.startswith("[ui] where landscape "), count=2)
         assert line is not None, "\n".join(app.lines[-40:])
         where = Where(line)

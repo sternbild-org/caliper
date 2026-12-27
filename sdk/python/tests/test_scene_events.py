@@ -35,7 +35,7 @@ from test_scene_app import AppLog, needs_app
 pytestmark = needs_app
 RADIUS = 0.12
 UI = ("hover world 0.5 0.5; wait 10; pick world 0.5 0.5; wait 10; "
-      "rect world 0.45 0.45 0.55 0.55; wait 10; wait 400")
+      "rect world 0.45 0.45 0.55 0.55")
 
 
 class App(AppLog):
