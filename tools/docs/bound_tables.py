@@ -2,10 +2,8 @@
 """Write generated tables and check the facts and table counts in docs/."""
 
 import argparse
-import re
 import sys
 from collections import Counter
-from dataclasses import dataclass
 from importlib import import_module
 from itertools import zip_longest
 from pathlib import Path
@@ -19,44 +17,9 @@ if not __package__:
 from tools.boundaries import git_base
 from tools.docs.check_api_reference import DIRECTIVE
 from tools.docs.check_doc_references import outside_fences
+from tools.docs.markers import blocks, single
 from tools.docs.readers import Table
 from tools.registry import registry
-
-MARKER = re.compile(r"<!-- (BEGIN|END) (generated|checked) (.+?) -->")
-HAND = re.compile(r"<!-- by hand: (.+?) -->")
-
-
-@dataclass(frozen=True)
-class Block:
-    start: int
-    end: int
-    state: str
-    key: str
-
-
-def blocks(lines: dict[int, str]):
-    """Pair the markers before any replacement. A block cannot have two owners."""
-    opened = None
-    seen = set()
-    for number, line in lines.items():
-        match = MARKER.fullmatch(line)
-        if not match:
-            if re.match(r"\s*<!--\s*(?:BEGIN|END)\s+(?:generated|checked)\b", line):
-                raise ValueError(f"line {number}: invalid marker {line!r}")
-            continue
-        edge, state, key = match.groups()
-        if edge == "BEGIN":
-            if opened or line in seen:
-                raise ValueError(f"line {number}: nested or duplicate block {key}")
-            opened = number, state, key
-            seen.add(line)
-        else:
-            if not opened or opened[1:] != (state, key):
-                raise ValueError(f"line {number}: unmatched marker {line}")
-            yield Block(opened[0], number, state, key)
-            opened = None
-    if opened:
-        raise ValueError(f"line {opened[0]}: missing END for {opened[2]}")
 
 
 def table_starts(lines: dict[int, str], parser: TableProcessor) -> set[int]:
@@ -71,6 +34,7 @@ def table_starts(lines: dict[int, str], parser: TableProcessor) -> set[int]:
 def count_tables(lines, spans, parser):
     starts = table_starts(lines, parser)
     states = {i: block.state for block in spans for i in starts if block.start < i < block.end}
+    hand_error = "by hand needs a reason directly above an independent table"
     # A registry banner inside a block applies only to that block.
     whole_page = False
     for i, line in lines.items():
@@ -78,11 +42,15 @@ def count_tables(lines, spans, parser):
             whole_page = True
         if DIRECTIVE.fullmatch(line) or line.startswith("<!-- c-api "):
             whole_page = True
-        if line.lstrip().startswith("<!-- by hand"):
-            reason = HAND.fullmatch(line)
-            if not reason or not reason[1].strip() or i + 1 not in starts or i + 1 in states:
-                raise ValueError(f"line {i}: by hand needs a reason directly above an independent table")
-            states[i + 1] = "by hand"
+        try:
+            marker = single(line, i, {"by hand"})
+        except ValueError:
+            raise ValueError(f"line {i}: {hand_error}") from None
+        if marker:
+            kind, reason = marker
+            if not reason or i + 1 not in starts or i + 1 in states:
+                raise ValueError(f"line {i}: {hand_error}")
+            states[i + 1] = kind
     default = "generated" if whole_page else "no marker"
     return Counter(states.get(i, default) for i in starts)
 
@@ -155,7 +123,7 @@ def compare(body: str, table: Table, generated: bool, parser: TableProcessor):
 
 def process_page(root: Path, path: str, text: str, parser: TableProcessor, *, write=False, base=False):
     lines = dict(outside_fences(text))
-    spans = list(blocks(lines))
+    spans = list(blocks(lines, {"generated", "checked"}))
     counts = count_tables(lines, spans, parser)
     if base:
         return counts
