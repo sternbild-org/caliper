@@ -15,7 +15,7 @@ An Instrument hands a tensor descriptor to the bridge, and a GPU pass turns that
 
 Caliper Py calls `__dlpack_device__()` to read the device type and index without a transfer. The generated table maps the type to a Caliper device kind. The native registry reports which operations the adapter supports at that index. This query does not consume the tensor capsule.
 
-A local session can use a shared buffer or write a slot on the caller's stream. A stream needs access to the shared pages. The publisher waits for the completion event before it publishes the slot. A network sender can use a host copy when a local slot cannot accept the tensor.
+A local session can use a shared buffer or write a slot on the caller's stream. A stream needs access to the shared pages. The publisher waits for the completion event before it publishes the slot. The network route does not use the slot. It queues its own copy into pinned host memory.
 
 ## Terms
 
@@ -65,7 +65,7 @@ For any CPU tensor, the bridge stages pixels through host memory. The native bri
 
 A local Python session uses shared snapshot slots when the CUDA device supports pageable memory access and uses host page tables. The Linux wheel supplies the POSIX client. Caliper reserves space for each view and touches its data pages before PyTorch imports the slots. A DLPack `kDLCUDA` tensor uses the address of its slot in the mapping on the source tensor's CUDA device.
 
-The producer uses `copy_` and `aminmax` to write the snapshot and its range on the calling thread's CUDA stream. The publisher polls a `torch.cuda.Event` on that stream and publishes the slot after completion. A CPU reader in another process can then read the shared bytes. An unsupported CUDA device skips the local snapshot. If a network route is active, it uses its own host snapshot plan.
+The producer uses `copy_` and `aminmax` to write the snapshot and its range on the calling thread's CUDA stream. The publisher polls a `torch.cuda.Event` on that stream and publishes the slot after completion. A CPU reader in another process can then read the shared bytes. An unsupported CUDA device skips the local snapshot. An active network route still takes its own snapshot.
 
 A [GPU program](../agents/gpu-programs.md#linux-cuda-inputs) of a Linux script reads each CUDA input at its own address, with no copy and no special allocation. Its outputs are in host memory that the script registers with CUDA.
 

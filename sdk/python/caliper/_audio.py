@@ -125,6 +125,7 @@ class _AudioPending:
     cadence: dict | None = None
     event: Any = None
     shared_event: bool = False
+    by_pass: bool = False                     # audio follows its own rate, not the passes
 
     def ready(self) -> bool:
         return True

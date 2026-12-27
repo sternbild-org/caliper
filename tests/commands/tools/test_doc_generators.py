@@ -16,6 +16,7 @@ import generate_examples_docs as gen_examples
 import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
 import registry
+import registry_command_bindings
 import registry_command_docs
 import registry_command_types
 import registry_commands
@@ -127,6 +128,31 @@ class McpGeneratorTest(unittest.TestCase):
             row["callers"] = bad
             with self.assertRaisesRegex(ValueError, "panel.data.*callers"):
                 registry_commands.validate(data)
+
+    def test_trace_defaults_binding_reads_trace_command_schema(self):
+        defaults_path = self.root / registry_command_bindings.TRACE_DEFAULTS_REL
+        rendered = defaults_path.read_text(encoding="utf-8")
+        self.assertIn("TRACE_NODE_THRESHOLD = 0.8", rendered)
+        self.assertIn("TRACE_EDGE_THRESHOLD = 0.98", rendered)
+
+        data = registry.load_registry(self.root, "commands")
+        row = next(
+            r
+            for r in data["commands"]
+            if r["name"].startswith("trace.") and "node_threshold" in r.get("args", "")
+        )
+        orig_args = row["args"]
+        args = json.loads(orig_args)
+        del args["properties"]["node_threshold"]["default"]
+        row["args"] = json.dumps(args)
+        with self.assertRaisesRegex(ValueError, "node_threshold"):
+            registry_command_bindings.render_trace_defaults(data)
+
+        args = json.loads(orig_args)
+        args["properties"]["edge_threshold"]["default"] = 1.5
+        row["args"] = json.dumps(args)
+        with self.assertRaisesRegex(ValueError, "edge_threshold"):
+            registry_command_bindings.render_trace_defaults(data)
 
     def test_drift_in_each_output_fails(self):
         for target in registry.HANDLERS["commands"].full_targets:

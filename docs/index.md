@@ -4,7 +4,7 @@ Caliper produces live visualizations of machine learning models and draws tensor
 
 Caliper works through several interfaces: the desktop app and the browser, libraries for Python, C++ and JavaScript, and interfaces for agents and tools. The [Interfaces](https://sternbild-org.github.io/caliper/interfaces/) page lists every one with its documentation.
 
-A script can pass tensors to `caliper.show()`, `caliper.points()`, `caliper.series()`, and `caliper.histogram()`. It passes a model to `caliper.watch()`. View calls can skip snapshots when a route is busy. A copy from CUDA to host memory can delay the call.
+A script can pass tensors to `caliper.show()`, `caliper.points()`, `caliper.series()`, and `caliper.histogram()`. It passes a model to `caliper.watch()`. View calls can skip snapshots when a route is busy. A call does not wait for the device, apart from the cases in [Non-Blocking Training](python/network-streaming.md#non-blocking-training).
 
 This repository builds Caliper `0.1.0`. The build also has these technical versions:
 

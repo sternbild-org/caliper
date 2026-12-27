@@ -6522,6 +6522,26 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^VIEW_SAMPLES = (?P<value>\d+)\b' },
 ]
 
+[limit.py_cadence_pattern_steps]
+summary = "Most recent steps without a pass in which the cadence looks for a repeated pattern of the step times."
+source = "Five steps for each phase of the longest period, because phase dispersion minimization loses accuracy with more bins (Stellingwerf 1978, section II f)."
+status = "active"
+class = "tuning"
+value = 500
+copies = [
+    { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_period_max]
+summary = "Longest period in steps that the cadence looks for in the step times."
+source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
+status = "active"
+class = "tuning"
+value = 100
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^PATTERN_PERIOD_MAX = (?P<value>\d+)\b' },
+]
+
 [limit.py_cadence_change_band]
 summary = "Hysteresis band before the cadence controller decreases steps between passes."
 source = "Documented 25 percent deadband in `docs/agents/gpu-programs.md` to prevent cadence oscillation."
@@ -6822,17 +6842,12 @@ copies = [
 ]
 
 [limit.py_interp_pruning_thresholds]
-summary = "Default and expanded cumulative-influence pruning thresholds for attribution graphs."
-source = "Matches `docs/python/interpretability.md` (`0.7`/`0.9` default and `0.78`/`0.93` expanded) in `sdk/python/caliper/interp/_graph.py`."
-status = "active"
+summary = "Former default and expanded pruning thresholds for attribution graphs."
+source = "The attribution trace command in `registry/commands.toml` owns the 0.8 node and 0.98 edge defaults of `prune_graph` in circuit-tracer. Callers supply explicit thresholds instead of an expanded option."
+status = "retired"
+replaced_by = "command_table_trace_defaults"
 class = "tuning"
-derive = { rule = "derived", default_node = 0.7, default_edge = 0.9, show_more_node = 0.78, show_more_edge = 0.93 }
-copies = [
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_NODE_THRESHOLD = 0\.7$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_EDGE_THRESHOLD = 0\.9$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_NODE_THRESHOLD = 0\.78$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_EDGE_THRESHOLD = 0\.93$' },
-]
+copies = []
 
 [limit.py_interp_layout_pair_budget]
 summary = "Maximum edge-pair comparisons allowed during attribution graph layout optimization."
