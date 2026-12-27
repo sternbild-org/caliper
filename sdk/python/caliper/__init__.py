@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import atexit
 import os
-import signal
 import sys
 import threading
 import time
@@ -43,7 +42,7 @@ import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _env_gen
+from . import _env_gen, _platform
 
 # A process that the app's model runner started ends when the app ends, also when the app crashes
 # before the script calls watch() or param(). Without CALIPER_RUN_APP_PID nothing of this loads.
@@ -193,17 +192,12 @@ def _set_routes() -> None:
 
 
 def _update_sigterm() -> None:
-    # Only the main thread can install a Python signal handler. A script
-    # with its own handler (including SIG_IGN) owns the shutdown decision.
-    if os.name == "posix" and threading.current_thread() is threading.main_thread():
-        handler = signal.getsignal(signal.SIGTERM)
+    def active():
         # The network route stays alive through the drain after close()
         # clears the route list. A second stop must still reach it.
-        active = _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
-        if active and handler == signal.SIG_DFL:
-            signal.signal(signal.SIGTERM, _terminate)
-        elif not active and handler is _terminate:
-            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        return _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+
+    _platform.update_sigterm(active, _terminate)
 
 
 def _auto_routes() -> tuple:

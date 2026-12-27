@@ -137,9 +137,7 @@ CAUSE_ABORTED = "output aborted"
 
 def _socket_error_text(error: OSError) -> str:
     """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
-    if sys.platform == "win32":
-        return f"socket error {error.winerror or error.errno}"
-    return os.strerror(error.errno) if error.errno else str(error)
+    return _platform.socket_error_text(error)
 
 
 class _Fatal(Exception):
