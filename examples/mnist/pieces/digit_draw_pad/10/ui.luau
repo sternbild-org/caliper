@@ -71,6 +71,10 @@ local run: string? = nil
 local gesture_number = 0
 local epoch: number? = nil
 local dragging = false
+-- A point is a place in the pad. Thus the pad keeps its size and its place while a stroke is open, also when a review
+-- card makes the panel smaller. After the stroke it takes the size of the panel.
+local pad_size = 0
+local pad_x_offset = 0
 local READ_ONLY = "Read-only view: model evaluation is unavailable."
 local NO_RESULT = "No result at this step"
 -- These texts appear with the first ink. A new glyph holds a frame until its upload, thus the empty pad
@@ -450,8 +454,10 @@ return {
         local w = math.max(120, math.floor(avail_w))
         local h = math.max(240, math.floor(avail_h))
         local banner_h = 46
-        local pad_size = math.clamp(math.min(w, h - banner_h - 250), 140, 326)
-        local pad_x_offset = math.max(0, math.floor((w - pad_size) * 0.5))
+        if not dragging or pad_size == 0 then
+            pad_size = math.clamp(math.min(w, h - banner_h - 250), 140, 326)
+            pad_x_offset = math.max(0, math.floor((w - pad_size) * 0.5))
+        end
 
         -- Reserve the original layout. Process the controls and ink before painting the result.
         local banner_x, banner_y = ui.cursor_pos()
@@ -515,7 +521,6 @@ return {
         local is_stroke = use_gesture and (gesture.active or gesture.released)
         if use_gesture and gesture.cancelled then
             act({ window = window, gesture = gesture_number, action = "cancel" })
-            dragging = false
         elseif is_stroke then
             local px, py = rounded(x * cell_scale), rounded(y * cell_scale)
             local k = find_stroke(window)
@@ -526,9 +531,9 @@ return {
             end
             if gesture.released then
                 act({ window = window, gesture = gesture_number, action = "release" })
-                dragging = false
             end
         end
+        if not gesture.active then dragging = false end
         if can_eval then paint_input() end
 
         if pen and can_draw then
