@@ -59,6 +59,7 @@ import argparse
 import asyncio
 import collections
 from concurrent.futures import Future
+import contextlib
 import json
 import math
 import os
@@ -582,10 +583,12 @@ def launch_viewers(url, views, codec, k, tmp, tag, keep_busy):
     for i in range(k):
         out = os.path.join(tmp, f"{tag}-v{i}.json")
         err = open(out + ".stderr", "w")
-        p = subprocess.Popen([sys.executable, NET_CLIENT, "--url", url, "--views", ",".join(views),
-                              "--codec", codec, "--out", out], stdout=subprocess.PIPE, stderr=err,
-                             text=True)
+        p = subprocess.Popen([sys.executable, NET_CLIENT, "--views", ",".join(views), "--codec", codec, "--out", out],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
         err.close()
+        with contextlib.suppress(BrokenPipeError):   # a viewer that ended is reported below
+            with p.stdin:
+                p.stdin.write(url + "\n")
         procs.append((p, out))
     waiting = {p.stdout: (p, out) for p, out in procs}
     while waiting:
