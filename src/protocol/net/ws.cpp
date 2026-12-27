@@ -584,7 +584,11 @@ public:
                 std::string p;
                 p.push_back(char(code >> 8));
                 p.push_back(char(code & 0xff));
-                p += reason.substr(0, 123);
+                // RFC 6455 sections 5.5 and 5.5.1 allow 125 bytes for the code and UTF-8 reason.
+                size_t n = std::min(reason.size(), 125 - p.size());
+                // A continuation byte (10xxxxxx) at the cut belongs to the preceding character.
+                while (n > 0 && n < reason.size() && (reason[n] & 0xc0) == 0x80) --n;
+                p.append(reason, 0, n);
                 if (priority) drop_unsent_data();
                 // Reserve the two terminal frames even when data fills the send queue.
                 if (bye) {

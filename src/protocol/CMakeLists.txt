@@ -14,6 +14,7 @@ if(BUILD_TESTS)
     caliper_module_tests(net KEEP_MAC
         SOURCES net/tests/test_net_wire.cpp
         LIBS caliper_net)
+    target_sources(caliper_net_tests PRIVATE net/tests/test_ws_close_reason.cpp)
     # The socket fixtures use POSIX file descriptors and loopback sockets.
     if(NOT WIN32)
         target_sources(caliper_net_tests PRIVATE net/tests/platform/test_net_ws_posix.cpp
