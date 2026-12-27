@@ -18,6 +18,7 @@ FRAGMENTS = (
     "step_summary",
 )
 ARGUMENTS = (
+    "catalog.list", "catalog.sample",
 )
 RESULTS = (
     "history.list", "history.undo",
@@ -34,10 +35,22 @@ def _record(schema: dict[str, Any]) -> dict[str, Any]:
     return schema["properties"]
 
 
+# Only these fields supply constants in addition to their JSON names.
+VALUES = {
+    "CatalogListArgs": ("limit",),
+    "CatalogSampleArgs": ("limit",),
+}
+
+
 def _keys(name: str, fields: dict[str, Any]) -> list[str]:
     lines = [f"struct {name} {{"]
-    for field in fields:
-        lines.append(f"    static constexpr char {cpp_const_name(field)}[] = {json.dumps(field)};")
+    for field, prop in fields.items():
+        key = cpp_const_name(field)
+        lines.append(f"    static constexpr char {key}[] = {json.dumps(field)};")
+        if field in VALUES.get(name, ()):
+            for attr in ("minimum", "maximum", "default"):
+                if attr in prop:
+                    lines.append(f"    static constexpr auto {key}{attr.title()} = {prop[attr]};")
     return [*lines, "};", ""]
 
 

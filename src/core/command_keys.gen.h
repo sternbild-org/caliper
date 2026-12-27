@@ -12,6 +12,25 @@ struct StepSummary {
     static constexpr char kAt[] = "at";
 };
 
+struct CatalogListArgs {
+    static constexpr char kKind[] = "kind";
+    static constexpr char kPrefix[] = "prefix";
+    static constexpr char kLimit[] = "limit";
+    static constexpr auto kLimitMinimum = 1;
+    static constexpr auto kLimitMaximum = 1000;
+    static constexpr auto kLimitDefault = 100;
+};
+
+struct CatalogSampleArgs {
+    static constexpr char kId[] = "id";
+    static constexpr char kLimit[] = "limit";
+    static constexpr auto kLimitMinimum = 1;
+    static constexpr auto kLimitMaximum = 1000;
+    static constexpr auto kLimitDefault = 20;
+    static constexpr char kStart[] = "start";
+    static constexpr char kCount[] = "count";
+};
+
 struct HistoryListResult {
     static constexpr char kUndo[] = "undo";
     static constexpr char kRedo[] = "redo";
