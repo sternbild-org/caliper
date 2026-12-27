@@ -8,7 +8,7 @@ This page describes two Caliper CLI subcommands. `caliper shot` writes a PNG of 
 
 ## `caliper shot`
 
-Draws the Caliper App instrument page for one instrument without a window, and writes the last frame as a PNG. It draws the same page that the app draws for the instrument. The page has the page bar and the status bar. While a job runs or a failure is kept, it also has the jobs tray's strip above the status bar. All three are absent when `CALIPER_CHROMELESS=1`. The dock space fills the area they leave, with docking by role and the instrument's own frame. The tray's strip appears once a job has run for half a second. Thus a shot of an instrument that starts a job when it launches needs more than 30 frames to show it.
+Draws the Caliper App instrument page for one instrument without a window, and writes the last frame as a PNG. It draws the same page that the app draws for the instrument. The page has the page bar and the status bar. While a job runs or a failure is kept, it also has the jobs tray's strip above the status bar. For a library instrument, all three are absent when `CALIPER_CHROMELESS=1`. `CALIPER_CHROMELESS=1` does not hide them on a blueprint page. The dock space fills the area they leave, with docking by role and the instrument's own frame. The tray's strip appears once a job has run for half a second. Thus a shot of an instrument that starts a job when it launches needs more than 30 frames to show it.
 
 `shot` finds the instrument in [the search order](cli.md#search-order), with the `--instruments` folders first. It launches a library instrument in process, draws the frames at about 60 a second, and writes the last one:
 
@@ -23,19 +23,29 @@ wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 f
 | `--out <file.png>` | The image to write. Its folder must exist, and a file already there is replaced. Required. |
 | `--size <W>x<H>` | The size of the image in pixels, each side from 1 to 16384. The default is `1600x1000`. |
 | `--frames <N>` | The number of frames drawn, from 1 to 100000. The image is the last one. The default is 60, one second. |
+| `--instruments <dir>` | Adds a development folder before `CALIPER_INSTRUMENT_PATH` and the installed folders. You may give this option more than once ([App Startup](cli.md#app-startup)). |
+| `--workspace <dir>` | Names the builder workspace folder in place of `CALIPER_WORKSPACE` and `<app_data>/workspace/`. You may give it once ([Workspace](cli.md#workspace)). |
+| `--api` | Serves [Caliper API](cli.md#caliper-api) while `shot` draws frames, and writes `api.json` in the active data folder. Takes no value. |
+| `--api-port <n>` | Sets the Caliper API port, from 0 to 65535 (default 7341). Requires `--api`, and you may give it once ([Caliper API](cli.md#caliper-api)). |
+| `--api-token-file <file>` | Reads the access token for Caliper API from the first line of `<file>`. Requires `--api`, and you may give it once ([Caliper API](cli.md#caliper-api)). |
+| `--allow-control` | Forwards viewer controls on the Caliper API stream to scripts. Requires `--api` and takes no value ([Caliper API](cli.md#caliper-api)). |
 
-Each option takes its value as the next argument or after `=`, as in `--size=800x500`, and you may give it once. Any of them with another subcommand is a usage error.
+Each value option takes its value as the next argument or after `=`, as in `--size=800x500`. `--launch`, `--out`, `--size`, and `--frames` apply only to `shot`, and you may give each one once. `--api` and `--allow-control` take no value.
 
 The page is drawn at a scale of 1, so a 1600x1000 image shows what a window of 1600 by 1000 points shows on a display without scaling. The image is opaque. As in the app, an instrument's windows do not appear in the first frame and are docked in place from the second. Give enough frames for the instrument to load what it shows.
 
-Nothing appears on screen. `shot` draws into the renderer's offscreen canvas, the canvas that the Caliper C++ view part uses in `CALIPER_CANVAS_OFFSCREEN` mode, and reads the frame back from it. It creates no window. On macOS the process has no Dock icon and no menu bar. The offscreen canvas needs Metal on macOS or Vulkan on Windows or Linux, and there is no fallback renderer. When that renderer cannot start, or with `CALIPER_RENDERER=gl`, `shot` prints `caliper: shot cannot draw offscreen: ` followed by the renderer reason (for example `caliper: shot cannot draw offscreen: the Metal renderer could not start (no Metal device)` with a no-fallback notice, as [Renderer Refusals](refusal-messages.md#renderer-refusals) describes) and exits with 1.
+Nothing appears on screen. `shot` draws into the renderer's offscreen canvas, the canvas that the Caliper C++ view part uses in `CALIPER_CANVAS_OFFSCREEN` mode, and reads the frame back from it. It creates no window. On macOS the process has no Dock icon and no menu bar. The offscreen canvas needs Metal on macOS or Vulkan on Windows or Linux, and there is no fallback renderer.
+
+When the renderer cannot start or `CALIPER_RENDERER=gl` is set, `shot` prints `caliper: shot cannot draw offscreen: ` plus the reason and exits with 1. On macOS and Windows, a start refusal appends a no-fallback notice ([Renderer Refusals](refusal-messages.md#renderer-refusals)). On Linux, a start refusal omits that notice, and `CALIPER_RENDERER=gl` prints `unset it to use Vulkan on Linux`.
 
 `shot` never reads or writes the saved window layout, `imgui.ini`. Every image thus shows the layout of a first run, with each window where its dock role puts it. `CALIPER_DATA_DIR` decides where the stores and the instrument's data folder go:
 
 - When `CALIPER_DATA_DIR` is set and not empty, the stores and the instrument's data folder `data/<id>/` are in that folder, as they are for the app. An image can thus show data that the instrument saved there.
 - When it is not set, `shot` creates a temporary folder under the system's temporary folder (`TMPDIR` on macOS and Linux, `TMP` or `TEMP` on Windows) and uses it as the app-data folder. It removes the folder before it exits. The instrument starts with an empty data folder, and `shot` writes nothing in the real app-data folder.
 
-In both cases `shot` searches the user instruments folder, as the app does, and only reads it. `--workspace` and `CALIPER_WORKSPACE` name the builder's workspace as they do for the app ([Workspace](cli.md#workspace)). Without them the workspace is `workspace/` in the app-data folder, which is the temporary one when `CALIPER_DATA_DIR` is not set. It opens only when a command script, a blueprint-based instrument, or a Caliper API command needs it. The session's `capture.frame` reads the canvas back at the end of the next frame. `shot` loads the display face only when `CALIPER_DISPLAY_FONT` names it, because only the landing screen's wordmark uses it.
+In both cases `shot` searches the user instruments folder, as the app does, and only reads it. `--workspace` and `CALIPER_WORKSPACE` name the builder's workspace as they do for the app ([Workspace](cli.md#workspace)). Without them the workspace is `workspace/` in the app-data folder, which is the temporary one when `CALIPER_DATA_DIR` is not set. It opens when a command script, a blueprint-based instrument, or a Caliper API command needs it. It also opens on frame 2 when `--workspace` or `CALIPER_WORKSPACE` is set, or when `<workspace>/session/state.json` exists.
+
+The session's `capture.frame` reads the canvas back at the end of the next frame. `shot` loads the display face only when `CALIPER_DISPLAY_FONT` names it, because only the landing screen's wordmark uses it.
 
 For an instrument written as a blueprint, `shot` draws the blueprint page. The instrument is one of these:
 
@@ -59,8 +69,12 @@ For a library instrument, the `shot` process calls `initialize` and `frame` and 
 - It faults in a frame and is quarantined: `caliper: <id> was quarantined: <reason>`.
 - The renderer cannot draw offscreen, as described above.
 - The image's folder does not exist, or the image cannot be written: `caliper: cannot write <file>: <reason>`.
+- Caliper API cannot start with `--api`: `caliper: cannot start Caliper API: <reason>`.
+- The workspace cannot open for a blueprint shot: `caliper: cannot open the workspace for <id>: <reason>`.
+- `shot` cannot create a temporary data folder when `CALIPER_DATA_DIR` is unset: `caliper: cannot create a temporary data folder for the shot`.
+- The renderer cannot read the last frame back: `caliper: could not read the frame back from the <renderer> renderer`.
 
-`shot` checks the id and the image's folder before it draws or creates anything.
+`shot` checks the output path and its parent folder before it creates anything. When `CALIPER_DATA_DIR` is unset, `shot` creates the temporary data folder before it checks the id, and removes it on early exit. For a workspace blueprint id outside the search folders, `shot` checks existence after the renderer starts and any command script finishes.
 
 ## `caliper serve`
 
@@ -75,7 +89,7 @@ Runs the [Caliper Net](wire-protocol.md) hub. Producers, such as training script
 
 The options with a value also take the form `--port=<n>`. They apply only to `serve`, except `--allow-control`, which takes no value and also applies with `--api` (see [Caliper API](cli.md#caliper-api)). The token is never given on the command line, where other users could read it from the process list. Without `--token-file`, the hub makes a random token of 32 characters (24 random bytes) for this run.
 
-`serve` prints the viewer link and the producer address. Then it prints one line for each session that starts, resumes, ends or is forgotten:
+`serve` prints the viewer link and the producer address. With `--assets <dir>`, it also prints `serving the viewer page from <dir>`. Then it prints one line for each session that starts, resumes, ends, or is forgotten. It also prints `connection <id> closed: role=<role> code=<code> local=<true|false>` when a connection closes:
 
 ```text
 viewers   http://127.0.0.1:7340/?token=<token>
@@ -87,7 +101,7 @@ session clp-41222-9f03ab started (train.py, pid 41222)
 
 If the name of a script holds the token of the hub, the line reads `session change (private)`.
 
-With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
+With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link. If the hub cannot write the hub file, the line prints `(the token is in <token file>)` instead:
 
 ```text
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
@@ -104,4 +118,4 @@ The **hub file** tells producers on the same machine where the hub is. It is `hu
 | `stream_url` | `ws://127.0.0.1:<port>/v3/stream`, without the token |
 | `url` | The viewer link, with the token |
 
-SIGINT (Ctrl-C) or SIGTERM stops the hub. The hub sends BYE `shutdown` on every connection, closes them with code 1001, removes the hub file, prints `hub stopped` and exits with 0. It exits with 1 when the port is taken, the token file cannot be used, or the `--assets` folder does not exist. When the default port is taken, another hub is probably running, so start this one with `--port`.
+SIGINT (Ctrl-C) or SIGTERM stops the hub. The hub sends BYE `shutdown` on every connection, closes them with code 1001, removes the hub file, prints `hub stopped` and exits with 0. It exits with 1 when the port is taken, the token file cannot be used, or the `--assets` folder does not exist. On Windows, `caliper serve` exits with 1 before anything starts ([Windows Limits](cli.md#windows-limits)). It exits with 2 for a wrong command line. When the default port is taken, another hub is probably running, so start this one with `--port`.
