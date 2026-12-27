@@ -23,15 +23,17 @@ The producer applies the index, reduces the data, and applies the budget before 
 
 The table lists common view calls and the views they produce. One call can produce more than one kind of view.
 
+<!-- BEGIN checked python_api view functions -->
 | Call | View Kind | Visual Representation | Typical Data |
 |---|---|---|---|
-| `caliper.show()` | Heatmap | 2-D pseudocolor grid or tiled mosaic with colorbar | Weight matrices, filter grids, attention maps, feature maps |
-| `caliper.show()` | Image | Equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`) | Input images, rendered frames, visual reconstructions |
+| `caliper.show()` | Heatmap or Image | A heatmap shows a 2-D pseudocolor grid or tiled mosaic with a colorbar. An image shows an equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`). | Heatmaps show weight matrices, filter grids, attention maps and feature maps. Use the image view for input images, rendered frames and visual reconstructions. |
 | `caliper.points()` | Points | Interactive 2-D plane or 3-D point cloud colored by class or scalar | Hidden-layer embeddings, latent projections |
 | `caliper.series()` | Series | Append-only curve over step index with retained history | Loss, accuracy, learning rate, scalar metrics |
 | `caliper.histogram()` | Histogram | Distribution bars over value ranges | Weight, activation, and gradient distributions |
 | `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
-| `caliper.watch()` | Model Watch | Optional `loss` and `lr` series, `model` scene, and grouped tensor views | Whole-model training and inference monitoring |
+<!-- END checked python_api view functions -->
+
+Use `caliper.watch()` to monitor the whole model during training or inference. It can combine grouped tensor views, the `model` scene and the `loss` and `lr` series.
 
 Heatmaps and images share the `caliper.show()` entry point. Without `dims` or `data_view`, `show` checks the shape of a three-dimensional tensor. It treats a final axis of size 3 or 4 as color if the dtype is `uint8` or the first axis has a size other than 1, 3, or 4. Otherwise a first axis of size 3 or 4 selects a channel-first image. For other three-dimensional inputs, `show` draws a single channel as a heatmap and multiple channels as a mosaic.
 
