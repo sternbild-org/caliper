@@ -21,8 +21,8 @@
 
 namespace {
 
-constexpr float kPi = 3.14159265358979323846f;
-constexpr float kHalfPi = 1.57079632679489661923f;
+using caliper_ui::kHalfPi;
+using caliper_ui::kPi;
 
 struct HeadlessVectorImGui {
     ImGuiContext* ctx = nullptr;
@@ -2356,4 +2356,36 @@ TEST_CASE("ui_vector: flush submits buffered triangles while preserving active s
     CHECK(dl->VtxBuffer.Size > vtx_after_flush);
 
     env.end_window();
+}
+
+TEST_CASE("ui_vector: the top right arc of a rounded rectangle meets both sides") {
+    HeadlessVectorImGui env;
+    ImDrawList* dl = env.begin_window();
+    const int first = dl->VtxBuffer.Size;
+    const ImVec2 lo(100.0f, 100.0f);
+    const ImVec2 hi(900.0f, 700.0f);
+    constexpr float radius = 200.0f;
+
+    caliper_ui::VectorSurface surface;
+    surface.begin(dl, lo, hi, {}, {});
+    caliper_ui::FillOptions opts;
+    opts.anti_aliased = false;  // Keep the contour vertices without a fringe.
+    surface.rounded_rect_filled(lo.x, lo.y, hi.x - lo.x, hi.y - lo.y, radius, IM_COL32_WHITE, opts);
+    surface.finish();
+
+    // The triangles can list the arc endpoints in any order.
+    float top_end = lo.x;
+    float right_start = hi.y;
+    for (int i = first; i < dl->VtxBuffer.Size; ++i) {
+        const ImVec2 p = dl->VtxBuffer[i].pos;
+        if (p.y == lo.y)
+            top_end = std::max(top_end, p.x);
+        if (p.x == hi.x)
+            right_start = std::min(right_start, p.y);
+    }
+    env.end_window();
+
+    // Each tangent point is one radius from the corner. Both coordinates round to exact floats here.
+    CHECK(hi.x - top_end == radius);
+    CHECK(right_start - lo.y == radius);
 }

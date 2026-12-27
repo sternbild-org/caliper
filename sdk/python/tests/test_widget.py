@@ -14,7 +14,7 @@ import types
 from pathlib import Path
 
 import pytest
-from _platform import posix_processes
+from _platform import chromium_webgpu, posix_processes
 
 import caliper
 from caliper import _assets
@@ -249,8 +249,7 @@ def changed(png1: bytes, png2: bytes) -> bool:
 
 @pytest.mark.skipif(not posix_processes, reason="the harness manages POSIX process groups")
 @needs_anywidget
-# Chromium uses Metal on macOS and the software WebGPU adapter on Linux.
-@pytest.mark.parametrize("mode", ["metal" if sys.platform == "darwin" else "swiftshader", "canvas2d"])
+@pytest.mark.parametrize("mode", [chromium_webgpu, "canvas2d"])
 def test_widget_draws_in_jupyterlab(tmp_path, mode):
     """The widget draws a real view of caliper.serve() inside its cell, keeps
     updating, takes the data view chosen in its picker or set from Python, and

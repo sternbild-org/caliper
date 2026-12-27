@@ -129,6 +129,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
 | CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
+| GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | macOS with a Metal device. |
 | CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
 
 Run `npm ci` and `npm run typecheck` at the repository root.
@@ -168,7 +169,7 @@ The network, CLI, app session and API suites use `RUN_SERIAL` for tests that nee
 
 Caliper sets `TIMEOUT 0` for its CTest entries. This explicit value disables the CTest timeout. The `--stop-time` option sets a stop time for the CTest run. CI job limits also apply. Some older tests still have their own wait limits, as [Old Tests](#old-tests) states. [CTest TIMEOUT](https://cmake.org/cmake/help/latest/prop_test/TIMEOUT.html)
 
-The shared doctest listener and the root pytest hook use the 60-second notice interval from Rust libtest. The notice gives the test name and available thread stacks. The test continues after the notice. [Rust libtest interval](https://github.com/rust-lang/rust/blob/main/library/test/src/time.rs#L13) · [Rust libtest event loop](https://github.com/rust-lang/rust/blob/main/library/test/src/lib.rs#L414-L434)
+The shared doctest listener and the root pytest hook use the 60-second notice interval from Rust libtest. The notice gives the test name and available thread stacks. On macOS the notice of a doctest case also gives the stacks of each child process. The test continues after the notice. [Rust libtest interval](https://github.com/rust-lang/rust/blob/main/library/test/src/time.rs#L13) · [Rust libtest event loop](https://github.com/rust-lang/rust/blob/main/library/test/src/lib.rs#L414-L434)
 
 ## Sanitizers and Thread Safety
 
@@ -336,7 +337,7 @@ The build makes the `hello_world` instrument and `throwing_instrument` first, be
 
 ## Pixel-Exact Graphics Suite
 
-`caliper_gfx_tests` checks the path from a tensor to a texture and the scene core. It needs a graphical session because it opens a hidden window. The cases in `tests/interface/gfx/gfx_tensor_bridge.cpp` compare GPU pixels with a CPU reference.
+`caliper_gfx_tests` checks the path from a tensor to a texture and the scene core. It needs a graphical session because it opens a hidden window. The cases in `tests/interface/gfx/platform/gfx_tensor_bridge_mac.cpp` and `tests/interface/gfx/platform/gfx_tensor_bridge_win.cpp` compare GPU pixels with a CPU reference.
 
 The suite runs on the backend that the platform offers:
 
@@ -531,8 +532,8 @@ An entry that needs the renderer of the hidden app checks the startup message fo
 | `caliper_app_session`, `caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
 | `caliper_app_route` | The route of an outside agent against the real app, started with `--hidden --api --api-port 0 --api-token-file <file> --workspace`. It imports a Parquet file and a safetensors file, builds, saves and opens the three-panel instrument, and captures a non-blank frame through Caliper API. Then it runs `caliper-mcp` and `caliper shot --launch` against the app. |
 | `caliper_side_by_side_runs` | Two hidden apps side by side, each with its own data folder, workspace and managed run of `src/core/runner/tests/stand_in_run.py`. The first run stops and its app closes while the second run continues, and the second run ends at its own stop. The entry runs on macOS and Linux with the Python of `caliper_runner`. |
-| `caliper_app_live_entropy` and five `caliper_app_live_*` entries | The case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`, macOS), and the landing screen and live page of the hidden app. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, a second session of one hub, Home from the live page, dropped files, and a capture of the live page. |
-| `caliper_app_save_new`, `caliper_app_save_dialog`, `caliper_app_save_open`, `caliper_app_save_close` | Save, discard and cancellation before a new instrument, a tab change or a window close. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
+| `caliper_app_live_entropy` and five `caliper_app_live_*` entries | The landing screen and live page of the hidden app on macOS and Linux, and the case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`). The case of the keys F4 and F5 needs the File menu, which only the macOS app has. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, a second session of one hub, Home from the live page, dropped files, and a capture of the live page. |
+| `caliper_app_save_new`, `caliper_app_save_dialog`, `caliper_app_save_open`, `caliper_app_save_close` | Save, discard and cancellation before a new instrument, a tab change or a window close. The entries run on macOS and Linux. The cases of the key F3 need the File menu, which only the macOS app has. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
 | `caliper_app_restore` | A second app process opens the project. The client checks the unsaved edits and both history stacks through undo and redo. |
 | `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
 | `caliper_side_chat`, `caliper_side_chat_gpu`, `caliper_chat_pane`, `caliper_side_chat_app` | The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
@@ -589,7 +590,7 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 |---|---|---|
 | Builder | `builder_programs`, `builder_blueprint`, `builder_session`, `builder_commands`, `builder_mcp` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `tests/commands/test_piece_commands.cpp`) |
 | Draw runtime | `caliper_gfx_draw_tests` | The draw half on the recording backend of the graphics layer: install, the order of the passes, a skipped pass, the checks before anything is made, a pass that does not compile, the layout of a version, the reset rules of the draw buffers, the warning after 30 slow frames and its clear under budget, the late frames judged by their GPU time or three in a row, the heavy frames in a row, the frame whose time the backend no longer keeps, the time rules of library, workspace and inline pieces, the stop at the 30 s hang guard, an index version with no elements, the copy that a pick keeps of its frame's version, the draw memory, the decode of PROGRAM with the hash and the origin, and the draw host with its camera conflict (`src/runtime/draw/tests/test_draw_runtime.cpp`) |
-| Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/gfx_pieces.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
+| Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/platform/gfx_pieces_mac.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
 | Derive half | `caliper_producer_tests`, `caliper_producer_gpu_tests` | The derive half in the producer runtime on Metal: passes in order with the contents kept, clears and counters, read-only tensors, bounds, sizes, slow passes, long passes waited to GPU completion, failed command buffers, device loss, a rebind and a texture |
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
 | Host | `caliper_blueprint_runtime`, `caliper_blueprint_runtime_gpu` | The `programs` cases: the item map gives the fields and the index of an item and refuses an item past the count, the text table gives a label at each valid anchor, and a piece in a scene panel is picked at its pixel, writes a select state and places its labels |
@@ -836,7 +837,7 @@ ctest --preset release
 
 A CTest label selects a specific group:
 
-- `gfx`: `caliper_gfx_tests`, `caliper_gfx_views_tests`, `caliper_shader_tests`, and match suites.
+- `gfx`: `caliper_gfx_tests`, `caliper_gfx_views_tests`, `caliper_shader_tests`, `caliper_wgsl_metal`, and match suites.
 - `torch`: `caliper_torch_tests`.
 - `cli`: Command-line tests.
 - `shot`: `caliper shot` runs.
@@ -861,6 +862,12 @@ When you add a program, add it to `programs.toml`. The test writes the programs 
 
 ## Kernel Comparison on the GPU
 
+`caliper_wgsl_metal` runs the cases of `tests/commands/wgsl_host/expected.json` on Metal, through the graphics layer that the app uses. It uses the same WGSL sources, input words, workgroup counts and result checks as the CUDA suite. The Mac and Linux read the same file. Neither device supplies the expected values for the other.
+
+Two programs of that file run only on Linux. WGSL leaves the words of `defined.not_a_number` open, because the conversion of a NaN to an integer gives an indeterminate value. The program `defined.wrong_on_metal` holds the operations that Metal gets wrong, and its comment gives the reason for each one. When a new version of Naga or of macOS corrects an operation, move it to a program that Metal runs.
+
+The Linux suite also generates one program for each ordered pair of six integer operators. It prints the seed for repeat runs. Each program runs on the processor with the sanitizers, on CUDA and on Vulkan. All bits of the three results must agree.
+
 `caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. The kernels must also give the results of `expected.json` and must not change an input.
 
 Integers must have equal bytes. Numbers of the type `f32` follow the accuracy that WGSL permits:
@@ -870,7 +877,7 @@ Integers must have equal bytes. Numbers of the type `f32` follow the accuracy th
 - A value below the normal range is equal to zero. The depth piece tests such a value against zero, thus its inputs hold none.
 - Two NaN values are equal.
 
-The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Four kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. The test compares these four kernels with their host form, which is the same text on the processor, by the same rule.
+The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Five kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. WGSL leaves the words of `defined.not_a_number` open. The test compares these five kernels with their host form, which is the same text on the processor, by the same rule.
 
 ## Chat Captures
 

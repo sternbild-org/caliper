@@ -404,15 +404,13 @@ impl<'a> Writer<'a> {
                 };
                 format!("m_{name}{result}({})", args.join(", "))
             }
-            E::As { expr, kind, convert } => {
+            E::Bitcast { expr, .. } => format!("bits<{}>({})", self.value_type(s, e)?, value(*expr)?),
+            E::As { expr, target } => {
                 let x = value(*expr)?;
-                if convert.is_none() {
-                    format!("bits<{}>({x})", self.value_type(s, e)?)
-                } else if matches!(self.resolved(s, *expr), TypeInner::Matrix { .. }) {
+                if matches!(self.resolved(s, *expr), TypeInner::Matrix { .. }) {
                     x
                 } else {
-                    let ty = scalar(Scalar { kind: *kind, width: convert.unwrap() })?;
-                    format!("to_{ty}({x})")
+                    format!("to_{}({x})", scalar(*target)?)
                 }
             }
             E::ArrayLength(p) => {
@@ -427,6 +425,7 @@ impl<'a> Writer<'a> {
             | E::RayQueryVertexPositions { .. }
             | E::RayQueryProceedResult
             | E::RayQueryGetIntersection { .. }
+            | E::HitObjectQuery { .. }
             | E::SubgroupBallotResult
             | E::SubgroupOperationResult { .. }
             | E::CooperativeLoad { .. }
@@ -578,10 +577,13 @@ impl<'a> Writer<'a> {
                 | Statement::ImageAtomic { .. }
                 | Statement::RayQuery { .. }
                 | Statement::RayPipelineFunction(_)
+                | Statement::HitObject { .. }
                 | Statement::SubgroupBallot { .. }
                 | Statement::SubgroupGather { .. }
                 | Statement::SubgroupCollectiveOperation { .. }
-                | Statement::CooperativeStore { .. } => return unsupported(statement),
+                | Statement::SubgroupBallotFindBit { .. }
+                | Statement::CooperativeStore { .. }
+                | Statement::DebugPrintf { .. } => return unsupported(statement),
             }
         }
         Ok(())

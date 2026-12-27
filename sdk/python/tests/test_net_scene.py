@@ -1283,3 +1283,350 @@ def test_frame_bytes_and_batch_limits(monkeypatch):
     monkeypatch.setattr(w, "RESOURCE_TEXTURE_VERSION_MAX_BYTES", 1024)
     with pytest.raises(ValueError, match="texture resource"):
         sc.image("over_tex", torch.zeros(32, 32, dtype=torch.uint8))
+
+
+# ---------------------------------------------------------------------------
+# concurrency: calls and first subscription share one scene order
+# ---------------------------------------------------------------------------
+def test_static_batch_during_first_subscription(server, monkeypatch):
+    sc = caliper.scene("race_static")
+    pts = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=torch.float32)
+    orig_snapshot = _scene._snapshot
+    in_snapshot = threading.Event()
+    join_done = threading.Event()
+    errors: list[BaseException] = []
+
+    def paused_snapshot(st, path, spec, static):
+        result = orig_snapshot(st, path, spec, static)
+        if st.name == "race_static" and path == "anchor":
+            in_snapshot.set()
+            join_done.wait()
+        return result
+
+    monkeypatch.setattr(_scene, "_snapshot", paused_snapshot)
+
+    def log_anchor():
+        try:
+            assert sc.points("anchor", pts, static=True) is True
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            in_snapshot.set()
+
+    async def body():
+        async with Viewer(server) as v:
+            await v.expect(w.Views, lambda m: any(x["name"] == "race_static" for x in m.views))
+            worker = threading.Thread(target=log_anchor)
+            worker.start()
+            await asyncio.to_thread(in_snapshot.wait)
+            try:
+                await v.subscribe(1, "race_static")
+            finally:
+                join_done.set()
+            await asyncio.to_thread(worker.join)
+            assert not errors, errors
+            assert sc.points("marker", torch.zeros(1, 3)) is True
+            seen_paths = []
+            while True:
+                msg = await v.expect(w.SceneUpdate)
+                seen_paths.append(msg.path)
+                if msg.path == "marker":
+                    break
+            assert "anchor" in seen_paths
+            assert seen_paths.index("anchor") < seen_paths.index("marker")
+
+    run(body())
+
+
+@pytest.mark.parametrize("kind", ["batch", "transform", "camera", "classes", "clear"])
+def test_scene_calls_during_first_subscription_reach_viewer(server, monkeypatch, kind):
+    name = f"race_{kind}"
+    sc = caliper.scene(name)
+    assert sc.points("seed", torch.zeros(2, 3), static=True) is True
+    orig_finish = _net_scene.finish
+    at_finish = threading.Event()
+    call_done = threading.Event()
+    triggered = False
+    errors: list[BaseException] = []
+
+    def paused_finish(item):
+        nonlocal triggered
+        if not triggered and isinstance(item, _scene.Batch) and item.scene == name and item.path == "seed":
+            triggered = True
+            at_finish.set()
+            call_done.wait()
+        return orig_finish(item)
+
+    monkeypatch.setattr(_net_scene, "finish", paused_finish)
+
+    def run_scene_call():
+        try:
+            at_finish.wait()
+            if kind == "batch":
+                assert sc.points("anchor", torch.ones(2, 3), static=True) is True
+            elif kind == "transform":
+                assert sc.transform("rig", translation=(1.0, 2.0, 3.0), static=True) is True
+            elif kind == "camera":
+                assert sc.camera("cam", width=4, height=3, focal=2.0, static=True) is True
+            elif kind == "classes":
+                assert sc.classes({1: "car"}) is True
+            else:
+                assert sc.clear("seed", static=True) is True
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            call_done.set()
+
+    async def body():
+        async with Viewer(server) as v:
+            await v.expect(w.Views, lambda m: any(x["name"] == name for x in m.views))
+            worker = threading.Thread(target=run_scene_call)
+            worker.start()
+            try:
+                await v.subscribe(1, name)
+            finally:
+                at_finish.set()
+            await asyncio.to_thread(worker.join)
+            assert not errors, errors
+            assert sc.points("marker", torch.zeros(1, 3)) is True
+            received = []
+            while True:
+                msg = await v.expect(
+                    object,
+                    lambda m: isinstance(m, (w.SceneUpdate, w.SceneTransforms, w.SceneClasses, w.SceneClear)),
+                )
+                received.append(msg)
+                if isinstance(msg, w.SceneUpdate) and msg.path == "marker":
+                    break
+            if kind == "batch":
+                assert any(isinstance(m, w.SceneUpdate) and m.path == "anchor" for m in received)
+            elif kind == "transform":
+                assert any(isinstance(m, w.SceneTransforms) and "rig" in m.paths for m in received)
+            elif kind == "camera":
+                assert any(isinstance(m, w.SceneUpdate) and m.path == "cam" and m.part == "camera" for m in received)
+            elif kind == "classes":
+                assert any(isinstance(m, w.SceneClasses) and [c["id"] for c in m.classes] == [1] for m in received)
+            else:
+                seed_indices = [i for i, m in enumerate(received) if isinstance(m, w.SceneUpdate) and m.path == "seed"]
+                clear_indices = [
+                    i for i, m in enumerate(received)
+                    if isinstance(m, w.SceneClear) and not m.reset and m.path == "seed" and m.static
+                ]
+                assert not seed_indices or (clear_indices and clear_indices[-1] > seed_indices[-1])
+
+    run(body())
+
+
+def test_concurrent_scene_calls_produce_unique_ordered_seq(server, monkeypatch):
+    sc = caliper.scene("seq_order")
+    route = _net_scene.route_of(server.ring)
+    queued_seqs: list[int] = []
+    orig_queue = route.queue
+
+    def record_queue(item):
+        if item.scene == "seq_order":
+            queued_seqs.append(item.seq)
+        return orig_queue(item)
+
+    monkeypatch.setattr(route, "queue", record_queue)
+
+    async def body():
+        async with Viewer(server) as v:
+            await v.subscribe(1, "seq_order")
+            await v.state(1, 0)
+
+            orig_snapshot = _scene._snapshot
+            a_snapped = threading.Event()
+            b_queued = threading.Event()
+
+            def ordered_snapshot(st, path, spec, static):
+                batch = orig_snapshot(st, path, spec, static)
+                if st.name == "seq_order" and path == "first":
+                    a_snapped.set()
+                    b_queued.wait()
+                return batch
+
+            monkeypatch.setattr(_scene, "_snapshot", ordered_snapshot)
+            errors: list[BaseException] = []
+
+            def run_first():
+                try:
+                    sc.points("first", torch.zeros(2, 3), static=True)
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    a_snapped.set()
+
+            def run_second():
+                try:
+                    a_snapped.wait()
+                    sc.points("second", torch.ones(2, 3), static=True)
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    b_queued.set()
+
+            t1 = threading.Thread(target=run_first)
+            t2 = threading.Thread(target=run_second)
+            t1.start()
+            t2.start()
+            await asyncio.to_thread(t1.join)
+            await asyncio.to_thread(t2.join)
+            monkeypatch.setattr(_scene, "_snapshot", orig_snapshot)
+            assert not errors, errors
+            assert queued_seqs == [1, 2]
+
+            queued_seqs.clear()
+            start_seq = sc._s.seq
+            n_threads = 4
+            per_thread = 25
+            barrier = threading.Barrier(n_threads)
+
+            def worker(tid: int):
+                try:
+                    barrier.wait()
+                    for i in range(per_thread):
+                        mod = i % 5
+                        if mod == 0:
+                            sc.points(f"t{tid}/p{i}", torch.zeros(1, 3), static=True)
+                        elif mod == 1:
+                            sc.transform(f"t{tid}/tr{i}", translation=(float(i), 0.0, 0.0))
+                        elif mod == 2:
+                            sc.camera(f"t{tid}/c{i}", width=4, height=3, focal=2.0)
+                        elif mod == 3:
+                            sc.classes({tid: f"cls_{tid}_{i}"})
+                        else:
+                            sc.clear(f"t{tid}/p{i - 4}", static=True)
+                except BaseException as exc:
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(tid,)) for tid in range(n_threads)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                await asyncio.to_thread(t.join)
+            assert not errors, errors
+            total = n_threads * per_thread
+            assert len(queued_seqs) == total
+            assert len(set(queued_seqs)) == total
+            assert queued_seqs == list(range(start_seq + 1, start_seq + total + 1))
+            assert sc._s.seq == start_seq + total
+
+    run(body())
+
+
+def test_scene_lock_excludes_tensor_work_and_copies_references_only(monkeypatch):
+    import collections
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(caliper, "_routes", ())
+    monkeypatch.setattr(caliper, "_auto_routes", lambda: ())
+    sc = caliper.scene("lock_contract")
+    st = sc._s
+    assert hasattr(st, "lock")
+
+    class TrackedLock:
+        def __init__(self, inner):
+            self._inner = inner
+            self.held = False
+            self.entries = 0
+
+        def __enter__(self):
+            self._inner.acquire()
+            self.held = True
+            self.entries += 1
+            return self
+
+        def __exit__(self, *exc):
+            self.held = False
+            self._inner.release()
+
+        def locked(self) -> bool:
+            return self._inner.locked()
+
+    tracked = TrackedLock(st.lock)
+    st.lock = tracked
+
+    observed = {"snapshot": 0, "compose": 0, "finish": 0, "transforms": 0, "tensor_work_while_locked": 0}
+    orig_snapshot = _scene._snapshot
+    orig_compose = _scene._compose
+    orig_finish = _net_scene.finish
+    orig_transforms = _net_scene._transforms
+    orig_numpy = torch.Tensor.numpy
+    orig_clone = torch.Tensor.clone
+
+    def check_snapshot(state, path, spec, static):
+        assert not state.lock.locked()
+        observed["snapshot"] += 1
+        return orig_snapshot(state, path, spec, static)
+
+    def check_compose(d, translation, rotation, scale, matrix):
+        assert not st.lock.locked()
+        observed["compose"] += 1
+        return orig_compose(d, translation, rotation, scale, matrix)
+
+    def check_finish(item):
+        assert not st.lock.locked()
+        observed["finish"] += 1
+        return orig_finish(item)
+
+    def check_transforms(sub, view, items, static, state):
+        assert not st.lock.locked()
+        observed["transforms"] += 1
+        return orig_transforms(sub, view, items, static, state)
+
+    def check_numpy(tensor, *args, **kwargs):
+        if tracked.held:
+            observed["tensor_work_while_locked"] += 1
+        return orig_numpy(tensor, *args, **kwargs)
+
+    def check_clone(tensor, *args, **kwargs):
+        if tracked.held:
+            observed["tensor_work_while_locked"] += 1
+        return orig_clone(tensor, *args, **kwargs)
+
+    monkeypatch.setattr(_scene, "_snapshot", check_snapshot)
+    monkeypatch.setattr(_scene, "_compose", check_compose)
+    monkeypatch.setattr(_net_scene, "finish", check_finish)
+    monkeypatch.setattr(_net_scene, "_transforms", check_transforms)
+    monkeypatch.setattr(torch.Tensor, "numpy", check_numpy)
+    monkeypatch.setattr(torch.Tensor, "clone", check_clone)
+
+    assert sc.points("p", torch.tensor([[1.0, 2.0, 3.0]], dtype=torch.float32), static=True) is True
+    assert sc.transform("rig", translation=torch.tensor([1.0, 2.0, 3.0]), static=True) is True
+    assert sc.camera("cam", width=4, height=3, focal=2.0, static=True) is True
+    assert sc.classes({0: "ground"}) is True
+    assert observed["snapshot"] == 1
+    assert observed["compose"] == 1
+    assert observed["tensor_work_while_locked"] == 0
+
+    stored_batch = st.static[("p", w.PART_POINTS)]
+    stored_pos_ptr = stored_batch.tensors["positions"].data_ptr()
+    stored_camera = st.cameras["cam"]
+    stored_classes = st.classes
+    assert stored_batch.arrays is None
+    assert st.transforms["rig"].values is None
+
+    class StubLink:
+        caps = {w.CAP_SCENES, w.CAP_SCENE_PIECES}
+        scenes = None
+        wake = threading.Event()
+        stats = collections.Counter()
+
+    link = StubLink()
+    route = _net_scene.SceneRoute(SimpleNamespace(_wake=lambda: None))
+    entries_before_join = tracked.entries
+    route.join(link, SimpleNamespace(sub=1, view="lock_contract", interval=0.0))
+
+    assert tracked.entries > entries_before_join
+    assert observed["finish"] >= 2
+    assert observed["transforms"] >= 1
+    assert observed["tensor_work_while_locked"] == 0
+
+    q = link.scenes.subs[1]
+    queued_batches = [item for item in q.state if isinstance(item, _scene.Batch)]
+    queued_classes = [item for item in q.state if isinstance(item, w.SceneClasses)]
+    assert stored_batch in queued_batches
+    assert stored_camera in queued_batches
+    assert stored_batch.tensors["positions"].data_ptr() == stored_pos_ptr
+    assert queued_classes and queued_classes[0].classes is stored_classes.classes

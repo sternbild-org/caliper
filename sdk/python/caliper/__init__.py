@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import atexit
 import os
-import signal
 import sys
 import threading
 import time
@@ -43,7 +42,7 @@ import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _env_gen
+from . import _env_gen, _platform
 
 # A process that the app's model runner started ends when the app ends, also when the app crashes
 # before the script calls watch() or param(). Without CALIPER_RUN_APP_PID nothing of this loads.
@@ -193,17 +192,12 @@ def _set_routes() -> None:
 
 
 def _update_sigterm() -> None:
-    # Only the main thread can install a Python signal handler. A script
-    # with its own handler (including SIG_IGN) owns the shutdown decision.
-    if os.name == "posix" and threading.current_thread() is threading.main_thread():
-        handler = signal.getsignal(signal.SIGTERM)
+    def active():
         # The network route stays alive through the drain after close()
         # clears the route list. A second stop must still reach it.
-        active = _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
-        if active and handler == signal.SIG_DFL:
-            signal.signal(signal.SIGTERM, _terminate)
-        elif not active and handler is _terminate:
-            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        return _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+
+    _platform.update_sigterm(active, _terminate)
 
 
 def _auto_routes() -> tuple:
@@ -1628,6 +1622,26 @@ def log_lines() -> list[str]:
     return w.core.log_lines() if w is not None and not w.closed else []
 
 
+def _close_details() -> None:
+    ctl = globals().get("_CTL")
+    if ctl is None:
+        return
+    # Python runs a signal handler only after a native call returns. Wait again after each Ctrl-C
+    # so interpreter exit does not leave caliper.details in native code.
+    interrupt = None
+    while True:
+        try:
+            ctl._details_worker.close()
+            break
+        except KeyboardInterrupt as e:
+            interrupt = e
+    if interrupt is not None:
+        raise interrupt
+
+
+atexit.register(_close_details)
+
+
 def _native_core():
     """The live ``_native.Core`` (or None), for benchmarks and tests."""
     w = _window
@@ -1797,6 +1811,13 @@ from . import _programs                                        # noqa: E402
 from ._controls_selection import ItemSpace                    # noqa: E402
 from ._controls_types import Action, Param                       # noqa: E402
 _CTL = _controls.CONTROLS
+
+
+def _stop_details() -> None:
+    _CTL._details_worker.close(wait=False)
+
+
+atexit.register(_stop_details)
 
 
 def step(step=None) -> None:
@@ -2021,9 +2042,12 @@ def items(space: str, details=None) -> ItemSpace:
       item.
 
     The function runs on the thread `caliper.details`, never on the training thread, and has 2
-    seconds. It must read only data that the loop does not change in place, such as labels or
-    arrays that the script computed before. Details cover the first 32 selected items and at most
-    16 fields. Each value is a number, a string of at most 256 bytes, a boolean or `None`.
+    seconds. At script exit, the package starts no new details call and waits for the call in
+    progress with no time limit. A function that never returns keeps the process alive until a stop
+    of a managed run sends `SIGTERM` and `SIGKILL`. The function must read only data that the loop
+    does not change in place, such as labels or arrays that the script computed before. Details
+    cover the first 32 selected items and at most 16 fields. Each value is a number, a string of at
+    most 256 bytes, a boolean or `None`.
 
     A session has at most 16 item spaces. Python code also receives each select event through
     `server.on_event`, `server.events()`, `widget.selection` and `on_select`. Its `detail` has

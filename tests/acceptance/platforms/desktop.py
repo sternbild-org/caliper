@@ -20,6 +20,11 @@ MODEL_MODULES = ("torchvision", "caliper._netio")
 PROGRAM_MODULES = (*MODEL_MODULES, "caliper._producer", "numpy")
 
 
+def x11_session():
+    """The driver of the installed Linux package needs a desktop session of X11."""
+    return sys.platform == "linux" and bool(os.environ.get("DISPLAY"))
+
+
 class NoGpu(Exception):
     """The model interpreter has no supported GPU."""
 

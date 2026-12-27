@@ -238,6 +238,7 @@ private:
         std::uint64_t first = 0, total = 0;    // the window [first, total) at the last look
         std::vector<float> values;             // its values and stamps, for the comparison
         std::vector<std::int64_t> stamps;
+        bool missing_stamp = false;           // Reuse the result while the view stays unchanged.
         std::uint64_t history_epoch = 0;       // StepHistory::epoch() at the last look
         // Values of the epoch left the view before the track saw them, so no source has them.
         bool lost = false;
