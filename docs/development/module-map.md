@@ -89,7 +89,7 @@ A node key has the form `<kind>:<id>`, and the editor registers screen rectangle
 | Source to panel or entity | `Panel::bind`, `Entity` | `panel.patch`, `entity.set` |
 | Control or pick to state | `Control::bind`, `options.select` | `control.patch`, `panel.patch` |
 
-The patch commands accept no `x` key. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
+The patch commands cannot change the root `x` table of the blueprint. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
 
 ### Caliper C++ Tensor Views
 

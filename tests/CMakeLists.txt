@@ -1021,6 +1021,11 @@ set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 S
 endif()
 endif()  # APPLE (live tests)
 
+# The hosted core needs a renderer object even for CPU data with no draw.
+if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
+    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
+endif()
+
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
 # as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
