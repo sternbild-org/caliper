@@ -4,6 +4,7 @@
 // it into the value store for references to the built-in state `cursor`,
 // and add one `cursor` event for each change that a command makes.
 #include "protocol/caliper_codes.gen.h"
+#include "core/events_gen.h"
 
 #include <core/session/interactive_commands.h>
 
@@ -43,8 +44,12 @@ void push_cursor_event(EventSink* events, const CursorState& c, const std::strin
     Event e;
     e.kind = EventKind::cursor;
     e.origin = command_origin_name(origin);
-    e.fields = {{"change", change},          {"step", c.step},       {"first", c.first},
-                {"latest", c.latest},        {"playing", c.playing}, {"speed", c.speed}};
+    e.fields = {{event_field::kChange, change},
+                {event_field::kStep, c.step},
+                {event_field::kFirst, c.first},
+                {event_field::kLatest, c.latest},
+                {event_field::kPlaying, c.playing},
+                {event_field::kSpeed, c.speed}};
     events->push(std::move(e));
 }
 

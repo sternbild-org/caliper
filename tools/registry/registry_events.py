@@ -82,6 +82,12 @@ def header(data: dict[str, Any]) -> str:
              "enum class EndReason { " + ", ".join(data["ends"]) + " };",
              "inline constexpr const char* kEndReasons[] = {" + json.dumps(list(data["ends"]))[1:-1] + "};", ""]
     lines.extend(_names("event_origin", data["envelope"]["origin"]["enum"]))
+    lines.extend(_names("event_verb", data["fields"]["event"]["enum"]))
+    # A producer can emit a partial record. Its keys come from the same
+    # field declarations as the complete records and the public schema.
+    kinds = ("state", "control", "cursor", "session", "blueprint", "program", "pick", "select")
+    fields = dict.fromkeys(key for kind in kinds for key in tags[kind])
+    lines.extend(_names("event_field", [*data["envelope"], *fields]))
     for kind, fields in records(data, common_only=True):
         members = []
         for name, spec in fields.items():

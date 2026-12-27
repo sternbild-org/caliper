@@ -5,6 +5,7 @@
 // its host reports. An item that no host reports has host none, and its state
 // is review in a foreign blueprint whose provenance lacks its hash, else waiting.
 #include "protocol/caliper_codes.gen.h"
+#include "core/events_gen.h"
 
 #include <compute/programs/sandbox.h>
 #include <core/session/piece_commands.h>
@@ -88,23 +89,25 @@ void push_program_event(EventSink& sink, const ProgramStatus& s, std::string_vie
     e.kind = EventKind::program;
     e.panel = s.panel;
     e.origin = s.host == "script" ? "script" : "ui";
-    e.fields = {{"program", s.id}, {"change", std::string(change)}, {"host", s.host == "none" ? "viewer" : s.host}};
+    e.fields = {{event_field::kProgram, s.id},
+                {event_field::kChange, std::string(change)},
+                {event_field::kHost, s.host == "none" ? "viewer" : s.host}};
     const std::optional<ProgramError>& diag =
         change == "compiled"
             ? std::nullopt
             : (change == "warned" ? (s.warning ? s.warning : (s.draw ? s.draw->warning : std::nullopt))
                                   : (s.error ? s.error : (s.draw ? s.draw->error : std::nullopt)));
-    if (!instrument.empty()) e.fields["instrument"] = instrument;
+    if (!instrument.empty()) e.fields[event_field::kInstrument] = instrument;
     if (diag) {
-        e.fields["code"] = diag->code;
-        e.fields["message"] = diag->message;
-        e.fields["line"] = diag->line;
-        e.fields["column"] = diag->column;
+        e.fields[event_field::kCode] = diag->code;
+        e.fields[event_field::kMessage] = diag->message;
+        e.fields[event_field::kLine] = diag->line;
+        e.fields[event_field::kColumn] = diag->column;
     }
     // An instance's half and its pass (design/programmable-graphics.md, Status and Events).
     if (!s.half.empty()) {
-        e.fields["half"] = s.half;
-        e.fields["pass"] = s.pass ? json(*s.pass) : json(nullptr);
+        e.fields[event_field::kHalf] = s.half;
+        e.fields[event_field::kPass] = s.pass ? json(*s.pass) : json(nullptr);
     }
     sink.push(std::move(e));
 }

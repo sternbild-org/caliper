@@ -16,6 +16,7 @@
 // release of the readers at the close of a session, thus a reader that leaves
 // its wait for the close finds the end in the ring.
 #include <core/session/events.h>
+#include "core/events_gen.h"
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
 
@@ -499,7 +500,7 @@ CommandOutput events_wait_command(const CommandContext& context, EventRing& ring
 Event session_end_event(const End& end) {
     Event e;
     e.kind = EventKind::session;
-    e.fields = {{"end", end_reason_name(end.reason)}, {"reason", end.message}};
+    e.fields = {{event_field::kEnd, end_reason_name(end.reason)}, {event_field::kReason, end.message}};
     return e;
 }
 
@@ -591,14 +592,14 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
 
 void note_journal_event(EventSink& sink, const JournalEvent& event, const std::string& instrument) {
     if (!event.ok) return;
-    const bool history = event.event == "undo" || event.event == "redo";
-    if (!history && !(event.event == "do" && changes_open_blueprint(event.name))) return;
+    const bool history = event.event == event_verb::kUndo || event.event == event_verb::kRedo;
+    if (!history && !(event.event == event_verb::kDo && changes_open_blueprint(event.name))) return;
     Event e;
     e.kind = EventKind::blueprint;
     e.origin = command_origin_name(event.origin);
     e.panel = history ? std::string() : blueprint_event_panel(event);
-    e.fields = {{"command", event.name}, {"event", event.event}};
-    if (!instrument.empty()) e.fields["instrument"] = instrument;
+    e.fields = {{event_field::kCommand, event.name}, {event_field::kEvent, event.event}};
+    if (!instrument.empty()) e.fields[event_field::kInstrument] = instrument;
     sink.push(std::move(e));
 }
 

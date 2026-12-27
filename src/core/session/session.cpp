@@ -3,6 +3,7 @@
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
+#include "core/events_gen.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
@@ -308,8 +309,8 @@ CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
     e.kind = EventKind::control;
     e.origin = command_origin_name(inv.origin);
     e.panel = inv.source_panel.empty() ? bind : inv.source_panel;
-    e.fields = json{{"control", e.panel}, {"bind", bind},
-                    {"value", parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
+    e.fields = json{{event_field::kControl, e.panel}, {event_field::kBind, bind},
+                    {event_field::kValue, parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
     events->push(std::move(e));
     return out;
 }
