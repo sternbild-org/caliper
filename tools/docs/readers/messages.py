@@ -1,4 +1,8 @@
-"""Read Caliper Net wire constants. In-memory members do not declare JSON keys."""
+"""Read Caliper Net wire constants. In-memory members do not declare JSON keys.
+
+One Command Path item 14, Checked Input, supplies the missing message
+declarations. Until then this reader checks only declared fields.
+"""
 
 import re
 from itertools import groupby

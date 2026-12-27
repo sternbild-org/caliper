@@ -838,11 +838,11 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `TensorData` | `{ shape: { number }, dtype: string, values: { number }, truncated: boolean?, generation: number?, steps: { number }? }` |
 | `TableData` | `{ columns: { string }, rows: { { any } }, total_rows: number, truncated: boolean? }` |
 | `ResourceData` | `{ step: number, count: number, stride: number, width: number, height: number, fields: { string }, values: { any }, truncated: boolean? }` |
-| `PickKey` | `number \| string` |
-| `PickKeyList` | `{ number } \| { string } \| { PickKey }` |
-| `ColumnRef` | `string \| number` |
+| `PickKey` | `number | string` |
+| `PickKeyList` | `{ number } | { string } | { PickKey }` |
+| `ColumnRef` | `string | number` |
 | `PickData` | `{ key: PickKey?, keys: { PickKey }?, panel: string?, version: number, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, program: string?, item: number?, fields: { [string]: number }? }` |
-| `PickTarget` | `number \| string \| { read clear: boolean?, read key: PickKey?, read keys: PickKeyList?, read entity: string?, read space: string?, read index: number?, read row_id: number?, read row: number?, read column: number?, read x: number?, read y: number?, read z: number?, read value: number?, read step: number?, read annotation: string?, read fields: { [string]: number }? }` |
+| `PickTarget` | `number | string | { read clear: boolean?, read key: PickKey?, read keys: PickKeyList?, read entity: string?, read space: string?, read index: number?, read row_id: number?, read row: number?, read column: number?, read x: number?, read y: number?, read z: number?, read value: number?, read step: number?, read annotation: string?, read fields: { [string]: number }? }` |
 | `SliderOpts` | `{ logarithmic: boolean?, format: string? }` |
 | `InputTextOpts` | `{ hint: string?, max_length: number?, enter_only: boolean? }` |
 | `TableOpts` | `{ borders: boolean?, row_bg: boolean?, resizable: boolean?, scroll_y: boolean?, fixed_fit: boolean?, booktabs: boolean?, width: number?, height: number?, row_height: number? }` |
@@ -851,18 +851,18 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `AreaOpts` | `{ order: number?, bg: number?, border: boolean?, padding: number?, scroll: boolean?, interactive: boolean? }` |
 | `PlotOpts` | `{ width: number?, height: number?, x_label: string?, y_label: string?, x_min: number?, x_max: number?, y_min: number?, y_max: number?, x_log: boolean?, y_log: boolean?, legend: boolean?, panel_style: boolean?, no_inputs: boolean?, auto_fit_x: boolean?, auto_fit_y: boolean?, log_ticks_x: boolean?, log_ticks_y: boolean?, log_x_min: number?, log_x_max: number?, log_y_min: number?, log_y_max: number? }` |
 | `PlotScatterSourceOpts` | `{ x: ColumnRef?, y: ColumnRef?, color_col: ColumnRef?, size_col: ColumnRef?, color: number?, size: number? }` |
-| `MarkKey` | `number \| string` |
+| `MarkKey` | `number | string` |
 | `PlotScatter3DOpts` | `PlotScatterSourceOpts & { z: ColumnRef?, width: number?, height: number?, x_label: string?, y_label: string?, z_label: string?, fit: boolean? }` |
 | `PlotSpec` | `{ read color: number?, read line_weight: number?, read fill_color: number?, read fill_alpha: number?, read marker: string?, read marker_size: number?, read bar_size: number?, read horizontal: boolean?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read auto_highlight: boolean?, read selectable: boolean? }` |
 | `CanvasRect` | `{ x: number, y: number, w: number, h: number }` |
 | `MouseButtons` | `{ left: boolean, right: boolean, middle: boolean }` |
 | `ModKeys` | `{ ctrl: boolean, shift: boolean, alt: boolean, super: boolean }` |
-| `CoordSpace` | `"pixels" \| "plot" \| "world"` |
+| `CoordSpace` | `"pixels" | "plot" | "world"` |
 | `FillOpts` | `{ read rule: string?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read screen_space: boolean?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
 | `StrokeOpts` | `{ read join: string?, read cap: string?, read miter_limit: number?, read screen_space: boolean?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
 | `CanvasTextOpts` | `{ read mono: boolean?, read size: number?, read align_x: number?, read align_y: number?, read id: string?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
 | `CanvasMarkOpts` | `{ read key: PickKey?, read key_space: string?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read auto_highlight: boolean?, read selectable: boolean? }` |
-| `DragOpts` | `{ button: ("left" \| "right")?, space: CoordSpace?, z: number?, axis: ("x" \| "y")?, path: { { number } }?, min_x: number?, max_x: number?, min_y: number?, max_y: number?, snap_x: number?, snap_y: number?, snap_values: { number }?, radius: number? }` |
+| `DragOpts` | `{ button: ("left" | "right")?, space: CoordSpace?, z: number?, axis: ("x" | "y")?, path: { { number } }?, min_x: number?, max_x: number?, min_y: number?, max_y: number?, snap_x: number?, snap_y: number?, snap_values: { number }?, radius: number? }` |
 | `DragState` | `{ active: boolean, started: boolean, changed: boolean, released: boolean, cancelled: boolean, hovered: boolean, dx: number, dy: number, t: number? }` |
 | `GestureMark` | `{ key: MarkKey, x: number, y: number, z: number?, key_space: string? }` |
 | `BrushOpts` | `{ space: CoordSpace?, z: number?, key_space: string?, draw: boolean?, clear_on_click: boolean?, marks: { GestureMark }? }` |
@@ -878,7 +878,7 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `PlotLimits` | `{ x_min: number, x_max: number, y_min: number, y_max: number }` |
 | `CursorInfo` | `{ step: number, first: number, latest: number, live: boolean, playing: boolean, speed: number, has_history: boolean, steps: { number } }` |
 | `CursorSetOpts` | `{ step: number?, live: boolean?, playing: boolean?, speed: number? }` |
-| `AnimCurve` | `"smooth" \| "out_cubic" \| "linear"` |
+| `AnimCurve` | `"smooth" | "out_cubic" | "linear"` |
 | `AnimOpts` | `{ duration: number?, curve: AnimCurve?, from: number?, epsilon: number? }` |
 | `SceneOpts` | `{ key_space: string?, camera: string?, interactive: boolean?, y_down: boolean?, center_x: number?, center_y: number?, half_height: number?, lock_view: boolean?, target: { number }?, distance: number?, azimuth: number?, elevation: number?, up: string?, axes: boolean?, labels: boolean?, scale_bar: boolean?, program: string?, panel: string?, live_scene: string?, delegate: boolean? }` |
 | `ScenePointsOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read radii: { number }?, read size: number?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read size_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
@@ -888,7 +888,7 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `ColorbarOpts` | `{ read orientation: string?, read steps: number?, read max_ticks: number?, read label: string?, read empty: boolean?, read has_nan: boolean?, read truncated: boolean?, read show_labels: boolean? }` |
 | `LegendItem` | `{ read key: string?, read label: string, read color: number?, read value: string?, read active: boolean?, read muted: boolean? }` |
 | `LegendOpts` | `{ read orientation: string?, read max_items: number?, read max_height: number?, read active_key: string?, read empty_text: string?, read swatch_size: number?, read on_click_only: boolean? }` |
-| `ClassBarsOpts` | `{ read orientation: ("horizontal" \| "vertical")?, read labels: { read [number]: string }?, read true_class: number?, read pred_class: number?, read index_base: number?, read retained: boolean?, read max_bars: number?, read min_bar_width: number?, read is_logits: boolean?, read title: string?, read empty_text: string?, read truncated: boolean?, read show_values: boolean? }` |
+| `ClassBarsOpts` | `{ read orientation: ("horizontal" | "vertical")?, read labels: { read [number]: string }?, read true_class: number?, read pred_class: number?, read index_base: number?, read retained: boolean?, read max_bars: number?, read min_bar_width: number?, read is_logits: boolean?, read title: string?, read empty_text: string?, read truncated: boolean?, read show_values: boolean? }` |
 | `TensorViewOpts` | `{ read width: number?, read height: number?, read colormap: string?, read min: number?, read max: number?, read colorbar: boolean?, read show_caption: boolean?, read title: string?, read border: boolean?, read truncated: boolean?, read max_cells: number? }` |
 | `TensorViewState` | `{ read hovered: boolean, read clicked: boolean, read row: number?, read col: number?, read value: number?, read is_nan_cell: boolean, read min: number?, read max: number?, read width: number, read height: number, read nan_count: number, read empty: boolean, read constant: boolean, read truncated: boolean }` |
 <!-- END generated ui_luau types -->
@@ -1125,7 +1125,7 @@ Inside the `64 MiB` guard, `UiVm` paces incremental Luau GC and reclaims unreach
 
 ## Type-Check Step
 
-The Luau static type checker plays the same load-time validation role for `ui.luau` that Naga (`tools/shaders/caliper-wgsl/`) plays for WGSL. No `ui.luau` file compiles to bytecode or runs in a VM until static analysis succeeds with zero errors. Both `piece.check` and blueprint panel load invoke this same checker so authors and agents receive immediate diagnostics.
+The Luau static type checker plays the same load-time validation role for `ui.luau` that Naga (`src/compute/wgsl/`) plays for WGSL. No `ui.luau` file compiles to bytecode or runs in a VM until static analysis succeeds with zero errors. Both `piece.check` and blueprint panel load invoke this same checker so authors and agents receive immediate diagnostics.
 
 The checker runs `Luau::Frontend` with `Luau::SolverMode::New` and `Luau::Mode::Strict` completely in memory. A custom `FileResolver` serves only `"ui.luau"` from `readSource` and returns `std::nullopt` from `resolveModule`, which forbids every `require` import. A custom `ConfigResolver` forces `Luau::Mode::Strict` unconditionally regardless of workspace configuration files.
 

@@ -1,4 +1,7 @@
-"""Read active codes and their summaries. The registry has no message templates."""
+"""Read active codes and their summaries. The registry has no message templates.
+
+One Command Path item 13, Errors to the Caller, supplies the templates.
+"""
 
 import tomllib
 from pathlib import Path

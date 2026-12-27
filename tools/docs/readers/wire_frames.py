@@ -1,4 +1,8 @@
-"""Read the Caliper Net frame declarations and golden fixtures."""
+"""Read the Caliper Net frame declarations and golden fixtures.
+
+The C and Python type tables must agree until One Command Path item 14,
+Checked Input, gives them a shared declaration.
+"""
 
 import ast
 import json
@@ -125,8 +129,8 @@ def fixture_layout(root: Path) -> Table:
     versions = {}
     invalid = []
     # The generator docstrings list the root files and their immediate subfolders.
-    # A pair can occupy two lines or use the short form "<name>.bin, .json".
-    pattern = r"^[ \t]+((?:\w+/)?[\w<>]+\.(?:bin|json))(?:, (\.\w+))?[ \t]+"
+    # A description can start on the next line. A pair can use the short form "<name>.bin, .json".
+    pattern = r"^[ \t]+((?:\w+/)?[\w<>]+\.(?:bin|json))(?:, (\.\w+))?(?=\s|$)"
     for module in sorted(folder.glob("gen*.py")):
         source = module.relative_to(root)
         sources.append(source)

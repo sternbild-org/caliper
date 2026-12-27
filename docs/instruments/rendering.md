@@ -28,7 +28,7 @@ Instruments written in C++ render only through ImGui and ImPlot and never issue 
 | Backend | Renderer Sources | Update Path | Notes |
 |---|---|---|---|
 | Metal | `metal_renderer_mac.mm` | A compute pass (`f32` with a colormap) or blit (`u8`) reads the MPS `MTLBuffer` in place. | Default on macOS, without CPU staging |
-| Vulkan | `vulkan_renderer_win.cpp, linux_vulkan.cpp` | With CUDA interop on Windows, a CUDA kernel writes the Vulkan image directly ([Windows Update Ladder](#windows-update-ladder)). | Default on Windows and optional on Linux. See [Platform and Memory](../development/platform-and-memory.md). |
+| Vulkan | `vulkan_renderer_win.cpp, linux_vulkan.cpp` | With CUDA interop, a CUDA kernel writes the Vulkan image directly ([Windows Update Ladder](#windows-update-ladder), [Linux Update Paths](#linux-update-paths)). | Default on Windows, and on Linux in a build with Vulkan. See [Platform and Memory](../development/platform-and-memory.md). |
 | WebGPU | `webgpu_renderer.cpp` | A WGSL compute pass applies a colormap to the CPU snapshot and writes the texture. | Caliper JS in the browser only, from `web/wasm` ([WebGPU Backend](#webgpu-backend)) |
 <!-- END checked build renderer build selection -->
 
@@ -72,6 +72,16 @@ With paired CUDA interop, Windows Vulkan tests two device rungs for each CUDA te
 
 Every rung produces output byte-identical to the CPU reference. When Direct refuses a tensor, the backend uses Buffer, and if Buffer also fails, the update returns `false`. The backend logs each reason once when it first happens ([Design Decisions](../introduction/architecture.md#design-decisions)).
 
+## Linux Update Paths
+
+The Linux renderer pairs with the CUDA device that has the same UUID as its Vulkan device. It has one device path for each source of values, and `HostRenderer::last_device_path()` reports it.
+
+- **CUDA tensor** (`direct-cmap` for `f32`, `direct-blit` for `u8` with 1 to 4 channels): A CUDA kernel on the stream of the producer reads the tensor in place and writes an image that Vulkan shares.
+- **Imported allocation** (`compute-imported` for `f32`, `blit-imported` for `u8` with 4 channels): A Vulkan program reads the allocation at a byte offset and writes the texture.
+- **CPU tensor:** The bridge converts the tensor on the CPU and uploads `RGBA8` bytes.
+
+A tensor can come with a CUDA stream. The update then starts behind the work of that stream, and neither the instrument nor the frame thread waits. If the devices cannot share images and events, the renderer grants no stream order and no import. The bridge then copies each CUDA tensor without a stream through host memory. [Platform and Memory](../development/platform-and-memory.md#linux-vulkan-and-cuda-interoperability) gives the details.
+
 ## One-Way Data Flow
 
 Data flows strictly from tensors to pixels to ImGui ([Design Decisions](../introduction/architecture.md#design-decisions)). Caliper provides no render-to-tensor interface, performs no hot-path readback, and allows no custom shader injection from C++ instruments. `HostRenderer::debug_readback_rgba8()` exists strictly for test verification. Model loops always read their own tensors and never read renderer outputs.
@@ -93,6 +103,7 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 | Route | Copies per Update | Bytes |
 |---|---|---|
 | MPS tensor, imported allocation, shared-memory slot, in-process window slot | 0 | 0 |
+| CUDA tensor on Linux, and on the direct rung on Windows | 0 | 0 |
 | Points from an `MTLBuffer` (across repeated redraws) | 0 | 0 |
 | CPU tensor to a heatmap or image view (`caliper_core_view_tensor` or bridge texture) | 1 | `width * height * 4` |
 | CPU points payload (layer copy at import, native or browser) | 1 per buffer | `N * 12`, plus `N * 4` for values |

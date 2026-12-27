@@ -60,15 +60,15 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 <!-- BEGIN checked interfaces members element CaliperView -->
 | Member | Return Type | Meaning |
 |---|---|---|
-| `source` | `StreamClient \| null` | A stream client to read from instead of the socket named by `src` |
-| `dataView` | `DataView \| null` | The resolved data view, or the requested data view if the producer did not resolve one yet. Set this property to request a data view, as the picker does |
-| `renderer` | `string \| null` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
+| `source` | `StreamClient | null` | A stream client to read from instead of the socket named by `src` |
+| `dataView` | `DataView | null` | The resolved data view, or the requested data view if the producer did not resolve one yet. Set this property to request a data view, as the picker does |
+| `renderer` | `string | null` | What draws the view: `wasm` for the WebAssembly views, `canvas2d` for the views of the element |
 | `debugState()` | `Record<string, unknown>` | Read-only state for tests |
 | `resetView()` | `boolean` | Returns a WebAssembly view to its initial camera fit, axis state, and empty selection. Returns `false` on Canvas 2D |
 | `retry()` | `void` | Cancels the active reconnect timer and opens a fresh socket at once |
-| `pause()` | `Promise<ControlReplyMsg \| null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
-| `resume()` | `Promise<ControlReplyMsg \| null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
-| `step(n = 1)` | `Promise<ControlReplyMsg \| null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
+| `pause()` | `Promise<ControlReplyMsg | null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
+| `resume()` | `Promise<ControlReplyMsg | null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
+| `step(n = 1)` | `Promise<ControlReplyMsg | null>` | Returns the final [control reply](live-page-embed.md#run-control-replies), or `null` if the client cannot send the request |
 | `settled()` | `Promise<void>` | Resolves once pending drawing is done |
 <!-- END checked interfaces members element CaliperView -->
 
@@ -104,13 +104,13 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 <!-- BEGIN checked interfaces members controls CaliperControls -->
 | Member | Return Type | Meaning |
 |---|---|---|
-| `source` | `StreamClient \| null` | A stream client to read from instead of the socket named by `src` |
-| `controls` | `ControlsMsg \| null` | The latest CONTROLS of the session, or null |
-| `setParam(name: string, value: ParamValue)` | `Promise<ControlReplyMsg \| null>` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
-| `runAction(name: string)` | `Promise<ControlReplyMsg \| null>` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
-| `pause()` | `Promise<ControlReplyMsg \| null>` | Requests a pause at the next checkpoint |
-| `resume()` | `Promise<ControlReplyMsg \| null>` | Resumes a paused run |
-| `step(n = 1)` | `Promise<ControlReplyMsg \| null>` | Runs `n` steps, then pauses |
+| `source` | `StreamClient | null` | A stream client to read from instead of the socket named by `src` |
+| `controls` | `ControlsMsg | null` | The latest CONTROLS of the session, or null |
+| `setParam(name: string, value: ParamValue)` | `Promise<ControlReplyMsg | null>` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
+| `runAction(name: string)` | `Promise<ControlReplyMsg | null>` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
+| `pause()` | `Promise<ControlReplyMsg | null>` | Requests a pause at the next checkpoint |
+| `resume()` | `Promise<ControlReplyMsg | null>` | Resumes a paused run |
+| `step(n = 1)` | `Promise<ControlReplyMsg | null>` | Runs `n` steps, then pauses |
 | `debugState()` | `Record<string, unknown>` | Read-only state for tests |
 <!-- END checked interfaces members controls CaliperControls -->
 
@@ -152,7 +152,7 @@ Static replay shell for a recorded Caliper run (`.calrec`) with no server and no
 <!-- BEGIN checked interfaces members docs-embed CaliperReplay -->
 | Member | Return Type | Meaning |
 |---|---|---|
-| `source` | `ReplaySource \| null` | Active `ReplaySource` instance after the WebGPU check succeeds, in `loading` and `live` modes, or `null` |
+| `source` | `ReplaySource | null` | Active `ReplaySource` instance after the WebGPU check succeeds, in `loading` and `live` modes, or `null` |
 | `seekIndex(index: number)` | `void` | Move the replay cursor to step array index `0..steps.length - 1` |
 | `seekStep(step: number)` | `void` | Move the replay cursor to the latest recorded step at or before `step` |
 | `play()` | `void` | Starts step playback (one recorded step per display frame) |

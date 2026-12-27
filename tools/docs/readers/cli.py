@@ -1,4 +1,9 @@
-"""Read Caliper CLI help literals at each call. Reject computed help with ValueError."""
+"""Read Caliper CLI help literals at each call. Reject computed help with ValueError.
+
+The help literals in cli.h and viewer_main.mm are temporary sources.
+One Command Path item 11, Generated Command Surfaces, replaces them with
+option declarations.
+"""
 
 import json
 import re

@@ -126,6 +126,8 @@ With a source selected, Properties shows its id, its catalog id and its shape. F
 
 A slice's or a reduce's axis is a choice of every axis of the step's input, each with its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number. A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
 
+When you add, change or remove a transform, Properties keeps all fields of the other transforms. These fields include state references and `x` extensions.
+
 An index outside a slice's axis range is set to the nearer end, such as `3` for a `7` typed on an axis of 4. The field then says `7 is outside 0–3` until the next change of the transforms. A negative index counts from the end, as the blueprint format says.
 
 With nothing focused, Properties shows the blueprint's title, description, Lock layout flag, numbers of panels and sources, and file (plus its workspace id when saved). Text and numbers apply as you type.

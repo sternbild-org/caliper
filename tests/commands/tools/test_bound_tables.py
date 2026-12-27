@@ -15,8 +15,8 @@ from tools.docs.readers import Table
 from tools.registry import registry
 
 PLAIN = "Kind | Value\n--- | ---\none | 1\n"
-GENERATED = "| Kind | Value |\n|---|---|\n| `a\\|b` | &lt;one&gt; |\n"
-CHECKED = "| Kind | Note | Value |\n|---|---|---|\n| `a\\|b` | A `|` in prose. | &lt;one&gt; |\n"
+GENERATED = "| Kind | Value |\n|---|---|\n| `a|b` | &lt;one&gt; |\n"
+CHECKED = "| Kind | Note | Value |\n|---|---|---|\n| `a|b` | A `|` in prose. | &lt;one&gt; |\n"
 
 
 def block(state, body, key="sample kinds"):
@@ -27,7 +27,7 @@ class BoundTables(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve()  # the tool resolves its root, and the temporary folder of macOS is a link
         self.page = self.root / "docs/example.md"
         self.page.parent.mkdir()
         self.page.write_text(PLAIN)

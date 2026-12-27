@@ -1,6 +1,8 @@
 """Read Caliper Net tables from local declarations and golden frames.
 
 Each call owns its data and raises ValueError for an invalid declaration.
+One Command Path item 14, Checked Input, replaces separate message
+declarations with a shared source.
 """
 
 import ast

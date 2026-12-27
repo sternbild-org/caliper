@@ -284,7 +284,13 @@ cmake --build cmake-build-release --target mnist_train
 ./cmake-build-release/examples/mnist/mnist_train --mode offscreen --steps 20 --png out/mnist-offscreen.png
 ```
 
-`--mode connect` requires `--url <hub_url>` to send the run to an active Caliper hub. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
+`--mode connect` sends the run to an active Caliper hub. With `--url -`, the program reads the link of the hub from the first line of standard input. Write the link `url` of the [hub file](../python/stream-links.md#hub-startup) into a private file, and pass that file:
+
+```sh
+./cmake-build-release/examples/mnist/mnist_train --mode connect --url - < "$LINK_FILE"
+```
+
+The program accepts no link as an argument, because each user of the computer can read the arguments of a process. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
 
 `--mode window` opens a native macOS window through AppKit, while `--mode offscreen` renders without a window on macOS and Windows. Pass `--hidden` or set `CALIPER_TEST_NO_WINDOW=1` (or `CALIPER_HIDDEN=1`) to run `--mode window` with no visible window. When `CALIPER_RUN_DIR` and `CALIPER_RUN_LINK_FILE` are set, `mnist_train` defaults to `--mode none`, and `Session::serve()` writes the stream link file atomically. The program then prints no link.
 
@@ -315,7 +321,7 @@ Inspect the seven views from `sdk/python/caliper/examples/mnist.py` alongside th
 
 During the agent intervention, watch the confusion matrix diagonal and off-diagonal cells when `conv1#3` switches off. Digits that rely on the stroke direction of that filter lose recall on the diagonal. Off-diagonal confusion cells grow, and new wrong predictions appear in the `image_grid@1` panel. After the script clears `conv1#3`, diagonal values recover and those added errors disappear.
 
-The training script uses `caliper.watch` for `loss` and `lr` and `caliper.series` for `accuracy`. It uses `caliper.show` for `conv1.filters` and `conv1.act`, `caliper.points` for `embedding`, and `caliper.histogram` for `fc1.weight.hist`.
+The training script uses `caliper.watch` for `loss` and `lr` and `caliper.series` for `accuracy`. It uses `caliper.offer` for `conv1.filters`, `conv1.act`, `embedding` and `fc1.weight.hist`.
 
 <!-- BEGIN checked blueprint_instances mnist replay -->
 | View | What to Inspect |
@@ -366,7 +372,13 @@ The watch publishes the training loss and learning rate. It also lets Caliper Ap
 --8<-- "sdk/python/caliper/examples/mnist.py:watch"
 ```
 
-The training loop uses `caliper.show` for the first convolution's filters and `caliper.histogram` for the first linear layer's weights.
+The script offers four views of the model. Each source is a callable that gives the present state, thus a paused run shows the filters, the weights and the probe results of its own step. The function `probe` computes the results of the probe digits one time for each step.
+
+```python
+--8<-- "sdk/python/caliper/examples/mnist.py:offers"
+```
+
+The training loop updates the filters and the weight histogram in each step, and the probe views with each probe.
 
 ```python
 --8<-- "sdk/python/caliper/examples/mnist.py:views"

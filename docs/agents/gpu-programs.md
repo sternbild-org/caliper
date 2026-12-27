@@ -134,6 +134,23 @@ Capture and interpretability runs skip step marks. In other runs on Metal, the s
 
 From the completion times, it measures two times for each cycle between two passes. The base step time `b` is the median of the last 9 cycles. The overhead `D` is the mean of the last 8 cycles without the largest and the smallest. It is the time that a pass adds to the wall clock. Control pauses, actions, and interpretation requests inside `caliper.step()` reset the open cycle and do not count as program overhead.
 
+`D` is never less than the time that the script measures for the work of the pass itself. This is the time of the training thread in the view calls of the pass and the CPU time of the sender thread for what the pass gave to it. The sender time counts only for its origin, as in [QVM (Arnold, Vechev and Yahav, OOPSLA 2008, section 4)](https://doi.org/10.1145/1449764.1449776). Snapshots, series chunks and the outputs of the programs count. The work that the sender does without a pass does not count: numbers that the script adds to a series at each step, scene calls of the script, audio, the messages of a viewer, and a snapshot that the library publishes at once outside the passes.
+
+In each cycle, `D` is the time of the first half less the time of as many steps of the second half. A loop can also do more work in some steps, for example at each second step. The two halves then hold different numbers of slow steps, and that difference is not a cost of the pass. N keeps the passes at the same place of such a pattern, thus the error has the same sign in each cycle, and a mean does not remove it.
+
+The script therefore looks for the period of the pattern and removes the mean curve of the period from `b` and `D`. It uses phase dispersion minimization, the method of [R. F. Stellingwerf, *The Astrophysical Journal* 224, 953 (1978)](https://doi.org/10.1086/156444). The search uses the last 500 steps of the second halves. It tries each period from 2 to 100 steps, because many training loops report the loss at each 100th step. The method loses accuracy with fewer than 5 steps for each phase, thus a period of 100 steps needs 500 steps. The significance test of the paper decides, with a probability of 1 %. In a simulated loop of 20,000 steps, the search adds 1.1 to 2.2 microseconds of processor time to each step, measured on a Mac and on a DGX Spark. A short run searches more often: in a run of the MNIST demo with 400 steps on a Mac, it took 4.1 to 5.8 microseconds for each step.
+
+Two more rules are not from the paper. They are necessary because the passes depend on the result of the search:
+
+- **Repeat between two passes:** A new period must also be significant in the steps between two passes alone. Without this rule, a simulated loop of equal steps that the GPU limits got periods of 17 to 58 steps, because the script sees the marks after a pass late.
+- **Missing places of the pattern:** When N is near the period, the second halves can miss some steps of the pattern for a long time. The script then keeps the pattern that it knows. Without this rule, N rose to 170 for a time in a simulated loop with a slow step at each 32nd step, where the right N is 24.
+
+The method has three limits. In each case, N can stay above the right value, thus the passes cost less than their share and the views update less often. The numbers are medians of simulated loops:
+
+- **Slow steps at random places:** They have no period, thus their time stays in `D` when they fall in the first half of a cycle. When 2 % of the steps took 8 times as long, N was 2 times the right value.
+- **A long period with short cycles:** The script finds a period only when half a cycle is longer than the period. When each 100th step took 10 times as long and the right N was 16, N was 6 times the right value. When the right N was 64 or more, N was at most 1.2 times the right value.
+- **A period of more than 100 steps:** The script does not look for it. When each 120th step took 10 times as long and the right N was 64, N was 2.9 times the right value.
+
 Then N follows from this rule:
 
 ```text

@@ -15,7 +15,7 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 | Option | Effect |
 |---|---|
 | `--session <token>` | Attach to this session at once |
-| `--url <link\|->` | Attach to a [network stream](stream-links.md#stream-attachment). With `--url -`, the viewer reads the link from the first line of standard input. With `--url <link>`, each user of the computer can read the link in the command arguments. |
+| `--url <link|->` | Attach to a [network stream](stream-links.md#stream-attachment). With `--url -`, the viewer reads the link from the first line of standard input. With `--url <link>`, each user of the computer can read the link in the command arguments. |
 | `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
 | `--exit-after <seconds>` | Close the window after the specified number of seconds |
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
@@ -188,7 +188,7 @@ The app stays attached to the ended session on any page until you detach or atta
 
 The run bar shows the run state, the parameters and the actions to all viewers. It changes them only when all of these conditions are true. If one is not true, all controls are off and the bar gives the reason:
 
-- The server lets this viewer control. The `caliper.serve()` of a script does, unless it refuses controls. A hub does only when it starts with `--allow-control`, either as `caliper serve --allow-control` or as the `--api` stream of the app with `--allow-control` ([Hub Setup](stream-links.md#hub-setup)).
+- The server lets this viewer control. The `caliper.serve()` of a script does, unless it refuses controls. A hub does only when it starts with `--allow-control`, either as `caliper serve --allow-control` or as the `--api` stream of the app with `--allow-control`. The viewer also needs a link with the [right to control](stream-links.md#rights-of-a-link).
 - The script takes controls, because it announced them.
 - The session is live. The controls of an ended session stay visible and are off.
 

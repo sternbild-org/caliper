@@ -4,7 +4,7 @@ kind: concept
 
 # Network Streaming
 
-Network streams use a loopback WebSocket. A CUDA transfer to host memory can delay the training thread. Viewers include notebook widgets, Caliper JS, Caliper App, and the hub.
+Network streams use a loopback WebSocket. The training thread queues each device copy and does not wait for the device. Viewers include notebook widgets, Caliper JS, Caliper App, and the hub.
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ In a browser, each `<caliper-view>` element selects its renderer per view ([Rend
 
 ## Device-Side Reduction
 
-Training tensors can exceed what a viewer needs to draw. Under the default budget, a heatmap pools to at most 512 by 512 values, or 1 MiB ([Data Views](data-views.md)). For MPS, the network route reduces tensors on the device before it copies each snapshot into pinned host memory. For CUDA, `sdk/python/caliper/_convert.py` detaches tensors and copies them to the CPU before data views and wire encoding. It also copies same-device point labels to the CPU before wire encoding.
+Training tensors can exceed what a viewer needs to draw. Under the default budget, a heatmap pools to at most 512 by 512 values, or 1 MiB ([Data Views](data-views.md)). The network route reduces an MPS or CUDA tensor on its device and then copies the snapshot into pinned host memory. Point labels on the same device take the same path. Casts and reductions thus use memory of the device until the copy ends.
 
 The producer computes tensor reductions. See the MPS measurements in [Platform and Memory](../development/platform-and-memory.md#live-streaming).
 
@@ -58,11 +58,20 @@ Series use deltas. Scene resources also have their own delivery order. Each seri
 
 The producer retains the newest 1,048,576 values per series whether or not a viewer subscribes, exceeding the protocol minimum of 4,096. A viewer that joins late receives that retained history first and then continues with live deltas. Because every delta carries an absolute index, a late viewer draws the exact same curve.
 
-The producer sends snapshots only for views with active subscriptions. For a named CUDA view, offer registration or refresh can copy tensors to the CPU before the producer checks for a subscription.
+The producer sends snapshots only for views with active subscriptions.
 
 ## Non-Blocking Training
 
-An MPS view call queues device-side reduction and a non-blocking copy into pinned host memory. A CUDA view call can wait for the copy to the CPU. Encoding and socket I/O run outside the training thread. A slow viewer or a disconnect never blocks training. Pass `loss.detach()` or `loss` directly to avoid the GPU synchronization in `loss.item()`.
+A view call does not wait for the operations of an MPS or CUDA device. The training thread queues the reduction and a copy into pinned host memory, and it records an event. The network thread reads the copy after this event. The call can wait only in these cases:
+
+- The CUDA driver loads a kernel at its first launch in a process, and this load can wait for the device.
+- A list or tuple holds device tensors in place of numbers. Python reads each number, and each read waits. Pass one tensor to avoid this.
+- Caliper Py has no adapter for the device of a tensor. The call then copies the tensor to the CPU and waits for that copy.
+- `caliper.series()` also writes to a [local CUDA session](zero-copy-tensors.md#linux-cuda-session). The call then copies the value to the CPU and waits for that copy.
+
+On CUDA, the operations run on the current stream of the calling thread. If a script writes a tensor on another stream, it must order the two streams, as for each PyTorch operation.
+
+Encoding and socket I/O run outside the training thread. A slow viewer or a disconnect never blocks training. Pass `loss.detach()` or `loss` directly to avoid the GPU synchronization in `loss.item()`.
 
 To minimize GIL contention, `caliper._netio` moves HTTP serving, framing, coalescing, and socket sends onto a C++ thread ([Native Modules](native-modules.md)). Due views snapshot together on a shared tick. When a watched script calls `caliper.step()` with GPU programs active, the adaptive cadence controller sets those ticks. Fast loops typically tick a few times per second while every series value arrives in batches ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). Scripts without `caliper.step()` tick on the clock at up to 60 Hz.
 
@@ -76,7 +85,7 @@ A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to 
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
 
-Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with [`caliper --url -`](stream-links.md#stream-attachment), or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The URL of `caliper.serve()` gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. Pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
+Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with [`caliper --url -`](stream-links.md#stream-attachment), or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The printed URL gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. For a hub with `--allow-control`, read the link `url` from its [hub file](stream-links.md#hub-startup). Pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
 
 Caliper App shows the round-trip time of the stream connection in its status bar. The measurement includes application and SSH tunnel time. See [Session Timing](viewer.md#session-timing).
 
@@ -93,7 +102,7 @@ Network streaming delivers reduced snapshots over loopback on one machine or thr
 
 The native sender closes the connection with code 1008 if the peer floods it with requests and leaves replies unread.
 
-The server runs on macOS and the Linux aarch64 training build. It binds to `127.0.0.1`. Remote viewers connect through SSH port forwarding. MPS copies data after reduction on the device. CUDA copies data to the CPU for the snapshot.
+The server runs on macOS and the Linux aarch64 training build. It binds to `127.0.0.1`. Remote viewers connect through SSH port forwarding. The sender copies each reduced MPS or CUDA snapshot once into pinned host memory.
 
 Browsers draw snapshots and run no model code or library instruments. Browsers copy snapshots from WebAssembly memory to the browser GPU process. Tests run headless Chromium on SwiftShader and Apple GPUs at device pixel ratios of 1 and 2. Without WebGPU, the browser uses Canvas 2D.
 

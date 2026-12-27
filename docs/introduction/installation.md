@@ -7,7 +7,7 @@ kind: procedure
 Build Caliper from a local source checkout. This page gives the steps for Caliper App, Caliper Py and the Linux CUDA producer. Caliper includes two main parts.
 
 1. **Caliper App** provides the native desktop application and **Caliper CLI**. On macOS and Linux, use `caliper serve --assets <dir>` with the **Caliper Web** files.
-2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. When Caliper Py prepares a CUDA snapshot, the training thread can wait for copies to the CPU.
+2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. Caliper Py queues each snapshot on the device of its tensor.
 
 Every `caliper` subcommand runs through the app executable. The Caliper Py wheel installs the `caliper` Python package and **Caliper AI** (`caliper-agent`). The macOS wheel also includes **Caliper Viewer** (`caliper-viewer`). The Linux aarch64 training wheel includes the native network module `caliper._netio`.
 

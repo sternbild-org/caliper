@@ -427,17 +427,21 @@ def suite_reference(root: Path) -> Table:
 
 def builder_tests(root: Path) -> Table:
     cmake = "CMakeLists.txt"
-    sources = [cmake]
+    modules = "cmake/CaliperModuleTests.cmake"
+    sources = [cmake, modules]
+    template, = (value for key, value in calls(root / modules, "set") if key == "target")
     groups = {}
     for name, command, args in registrations(root / cmake):
         if not command.startswith("caliper_app_") or not any(arg.startswith("--test-case") for arg in args):
             continue
         if "${_name}" in name:
-            # The app declares name|filter pairs. Group the names by case family.
-            cases, = (items[2:] for key, *items in calls(root / cmake, "foreach")
-                      if key == "_case" and items[:2] == ["IN", "ITEMS"])
-            for case in cases:
-                key, _ = case.split("|", 1)
+            # The page lists each declared name once across platforms. The filters can differ.
+            cases, = (items for key, *items in calls(root / cmake, "set") if key == "_app_live_cases")
+            for args in calls(root / cmake, "list"):
+                if args[:2] == ["APPEND", "_app_live_cases"]:
+                    cases.extend(args[2:])
+            filters = dict(case.split("|", 1) for case in cases)
+            for key in filters:
                 groups.setdefault(key.split("_")[0], []).append(name.replace("${_name}", key))
         else:
             groups.setdefault(name.removesuffix("_hidden"), []).append(name)
@@ -450,7 +454,8 @@ def builder_tests(root: Path) -> Table:
         # Include app suites and the headless and GPU splits of the same fixture.
         tests = list(registrations(root / source))
         split = {command for _, command, args in tests if any(arg.startswith("--test-suite-exclude=") for arg in args)}
-        names = [name for name, command, args in tests if command in split or "--test-suite=app" in args]
+        names = [template.replace("${module}", module) for module, *_ in calls(root / source, "caliper_module_tests")]
+        names.extend(name for name, command, args in tests if command in split or "--test-suite=app" in args)
         if names:
             rows.append((", ".join(names),))
     return Table(("Entry",), rows, sources, code={"Entry"})

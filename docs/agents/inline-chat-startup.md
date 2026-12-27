@@ -22,9 +22,9 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 | `--tools <list>` | Limit tools to a comma-separated list of command names and groups |
 | `--widget-scopes <path>` | The [scope rule](inline-chat.md#tool-scope). The default file is `widget_scopes.json` beside the command table in the package, or `src/core/commands/inline_chat_scopes.json` in the source tree. Without a rule, the agent refuses widget sessions. |
 | `--preset <id>` | A provider preset, which sets the provider and base URL ([Presets](#presets)) |
-| `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
+| `--provider claude|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |
-| `--model-tools yes\|no`, `--model-vision yes\|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
+| `--model-tools yes|no`, `--model-vision yes|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
 | `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The table below gives the default. See [Answers](inline-chat-protocol.md#answers). |
 | `--no-compaction` | Disable compaction on the server |
 | `--usage-log <path>` | Append the token counts for each request to a JSON Lines file |
@@ -115,7 +115,7 @@ For the Ollama preset, both test requests go to the Ollama chat endpoint with th
 | `--refresh` | Probe again even when a fresh cache entry exists |
 | `--list-models` | List server models only, with no test requests |
 | `--no-vision-probe` | Skip the image request |
-| `--set tools=yes\|no\|auto`, `--set vision=yes\|no\|auto`, `--set context_length=<tokens>\|auto` | User override stored in the cache until set to `auto`. Sends no network request |
+| `--set tools=yes|no|auto`, `--set vision=yes|no|auto`, `--set context_length=<tokens>|auto` | User override stored in the cache until set to `auto`. Sends no network request |
 
 The capability cache has these limits.
 

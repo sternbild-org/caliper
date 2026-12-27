@@ -226,6 +226,7 @@ TEST_CASE("gallery: five MNIST exemplars retain same-frame links at two sizes") 
                     gestures[0]["fy2"] = .5117091932;
                 }
                 gestures.push_back({{"op", "key"}, {"key", "LeftArrow"}, {"expect_linked_change", true}});
+                gestures.push_back({{"op", "key"}, {"key", "End"}, {"expect_linked_change", true}});
             } else if (std::string(spec.name) != "spatial_robustness") {
                 gestures[0]["expect_linked_change"] = true;
             }
