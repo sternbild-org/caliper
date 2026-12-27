@@ -7,7 +7,9 @@
 #include <string>
 
 TEST_CASE("Builder labels keep whole UTF-8 characters at the ellipsis") {
-    HeadlessLandingUi ui;
+    struct LabelUi : HeadlessLandingUi {
+        ~LabelUi() { sternbild::release_fonts(); }
+    } ui;
     ui.frame([] {
         auto* font = ImGui::GetFont();
         const float size = ImGui::GetFontSize();
