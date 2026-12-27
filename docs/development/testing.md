@@ -821,6 +821,14 @@ Each driver reads the state from the last complete draw because a command can en
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
 
+A test that starts the app reads the end of a step from the output of the app. Both drivers print a line with the prefix `[ui]` after each step. If the script stops, the last line starts with `[ui] stopped`. The app also prints a line after it writes each of these files:
+
+- The API file: `[api] Instruments in a browser: ` on standard output.
+- The results of `CALIPER_COMMAND_SCRIPT`: `[session] script done: ` on standard error.
+- The link of Open in browser in `CALIPER_TEST_OPEN_URL`: `[ui] pressed page:browser` on standard error.
+
+Wait for the line, and then read the file. The pipe keeps each line from the start of the app. A file watch can start after the write, and then the test waits without an end.
+
 In the live driver, `click`, `set` and `toggle` act only on an enabled control of the run bar. If the control stays disabled, the step stops the script. The error then gives the reason that the bar shows in the tooltip of the control. To check an expected refusal, use `disabled <control>`, for example `disabled pause`. This step waits until the bar draws the control as disabled. It writes the reason to the log, and the script goes on.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
