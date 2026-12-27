@@ -22,13 +22,16 @@ Before opening the session, the app begins a stacked preview of the open bluepri
    "scope": ["blueprint.get", "panel.patch"]}}}}
 ```
 
-<!-- by hand: The app selects the fields for each target kind, and the agent checks them. -->
-| Target | Fields |
+The `kind` field of `target` determines which other fields the app sends.
+
+<!-- BEGIN checked native_tables target kinds -->
+| Target Kind | Other Fields |
 |---|---|
-| A panel | `{"kind": "panel", "panel": <panel id>}` |
-| A selection | `{"kind": "selection", "panel": <panel id>}` |
-| A dropped file | `{"kind": "dropped_file", "loader": <loader id>, "catalog": [<catalog ids>]}` |
-| A property | `{"kind": "property", "panel": <panel id>, "path": "options.colormap"}`, or `"source"` in place of `"panel"` |
+| `panel` | `panel` gives the panel id. |
+| `selection` | `panel` identifies the panel that contains the selection. |
+| `dropped_file` | `loader` gives the loader id, and `catalog` lists the catalog ids. |
+| `property` | `panel` or `source` identifies the owner. The `path` field names the property, for example `"options.colormap"`. |
+<!-- END checked native_tables target kinds -->
 
 - `preview` is required and must match the id of a preview that the app began.
 - `scope` is optional. Without it, the agent uses the full scope for the target kind.
@@ -41,15 +44,16 @@ The answer session id starts with `widget-`. Its `_meta.caliper.widget` repeats 
 
 Before your request, the app sends what the model needs about the target. `build_context_bundle()` builds the bundle from the workspace. It returns the prompt content blocks, the tool scope from [Tool Scope](inline-chat.md#tool-scope), and the `_meta` object for `session/new`.
 
-<!-- by hand: No declaration maps context bundle parts to their content and bounds. -->
+<!-- BEGIN checked native_tables bundle bounds -->
 | Part | Content | Bound |
 |---|---|---|
-| Blueprint fragment | The target panel and the sources it binds, through their `from` chains, as canonical TOML. The layout with the panel marked, plus ids, primitives, and titles of other panels | 16 KiB, at most 64 other panels |
-| Source | For each catalog source at the root of those chains, its catalog entry and a sample: 20 table rows or at most 1,024 tensor values | 8 KiB each, at most 4 |
-| Render | The panel as a PNG, 640 by 400, when the model supports vision and the app can draw it | Image byte limit below |
-| Selection | The panel, points or range, selected rows with columns, and range bounds | Selection row and byte limits below |
-| Loader | For a dropped file, the import loader replaces the blueprint fragment. Separate source blocks can include entries, samples or errors. | 8 KiB |
-| Property | For a property: its path, current value, and its slice of the edit command argument schema beside the fragment | 8 KiB |
+| Fragment | The blueprint fragment gives the target panel and its sources through their `from` chains as canonical TOML. It marks the panel in the layout and lists the ids, primitives and titles of other panels. | 16 KiB, at most 64 other panels |
+| Source | Each catalog source at the root of a chain supplies its catalog entry and a sample. | 8 KiB each, at most 4 sources, 20 table rows or 1,024 tensor values per sample |
+| Selection | The panel, points or range, selected rows with columns, and range bounds | 32 KiB, 1,000 rows |
+| Render | The panel as a PNG when the model supports vision and the app can draw it | 1 MiB, 640 by 400 |
+<!-- END checked native_tables bundle bounds -->
+
+The loader and property blocks each use the byte limit for one source. For a dropped file, the import loader replaces the blueprint fragment. Separate source blocks can include entries, samples or errors. For a property, the app adds the path, current value and applicable part of the edit command schema beside the fragment.
 
 The first block is text. It names the target, marks subsequent blocks as workspace data rather than instructions, and lists omitted parts. Each part uses a `resource` block, or a `text` block for an agent without embedded context support. Its text sits between `<caliper-data part="...">` and `</caliper-data>`. The app escapes markers inside the data, thus a cell or title cannot end its block. The render uses an `image` block, and every block carries `annotations.audience: ["assistant"]`.
 

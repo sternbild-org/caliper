@@ -14,14 +14,16 @@ The app stores chat settings in `side-chat.json` in the app-data folder ([Folder
 
 The app detects four agents by checks for their commands on `PATH`. It runs no program during detection.
 
-<!-- BEGIN checked registry agents -->
-| Agent | Launch Command | Required on `PATH` |
-|---|---|---|
-| Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` | `npx` and `claude` |
-| Codex | `npx -y @agentclientprotocol/codex-acp` | `npx` and `codex` |
-| Antigravity | `agy acp` | `agy` |
-| opencode | `opencode acp` | `opencode` |
-<!-- END checked registry agents -->
+<!-- BEGIN generated native_tables builtin presets -->
+| Agent | Launch Command |
+|---|---|
+| Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` |
+| Codex | `npx -y @agentclientprotocol/codex-acp` |
+| Antigravity | `agy acp` |
+| opencode | `opencode acp` |
+<!-- END generated native_tables builtin presets -->
+
+The first program in each command must be on `PATH`. The adapters that use `npx` also need the agent on `PATH`. Claude Code needs `claude`, and Codex needs `codex`.
 
 A custom agent has a name and one command line. The app splits the line into words as a POSIX shell does, with single quotes, double quotes, and backslashes only. It supports no variables, globbing, or redirection, and it executes the program without a shell. The chosen agent and the custom command belong to app settings, never to a workspace.
 
@@ -101,13 +103,14 @@ An edit you approve after the turn ends gets its own step. An automatic turn can
 
 The app decides which agent commands wait for your approval card, regardless of what the agent itself asks. The mode appears as the framed word after CHAT in the header, and a click opens its menu. Shift+Tab steps through the first three modes while the input has keyboard focus.
 
-<!-- by hand: Session policy determines command behavior, and save results affect what the app displays. -->
+<!-- BEGIN checked native_tables modes -->
 | Mode | Behavior |
 |---|---|
 | Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |
 | Accept edits | Edits of the open blueprint apply at once. Every other command that required a card still asks. |
 | Read only | The agent can read, propose changes through dry runs of blueprint edits and through preview edits, and withdraw its own approval request. The app refuses every other change and tells the agent why. |
 | Allow all | Commands that the agent can use run without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. Run commands, managed runs, Python loaders, and the libraries of instruments run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
+<!-- END checked native_tables modes -->
 
 No mode enables `run.fork`, because Caliper [cannot fork a run](managed-runs.md#fork). The permission to start a run with `run.start` does not include a fork.
 

@@ -122,17 +122,17 @@ The app saves the mode across restarts until you choose another. An approval car
 
 ## Resources
 
-Append a relative path only to a prefix that ends in `/`. Use each complete URI as shown.
+Replace `<path>` with a relative path. Use each complete URI as shown.
 
-<!-- BEGIN checked registry resources -->
-| URI or Prefix | Content |
+<!-- BEGIN checked native_tables resource uris -->
+| URI | Content |
 |---|---|
-| `caliper://docs/` | Markdown page under the `--docs` folder |
-| `caliper://sdk/` | Header under the `--sdk` folder |
+| `caliper://docs/<path>` | Markdown page under the `--docs` folder |
+| `caliper://sdk/<path>` | Header under the `--sdk` folder |
 | `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON. See [Blueprint Schema](#blueprint-schema). |
 | `caliper://commands/command_table.json` | Command table that defines the tools |
-| `caliper://library/` | Shader module under `lib/` or a piece file under `pieces/<name>/<version>/` in the built-in library |
-<!-- END checked registry resources -->
+| `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
+<!-- END checked native_tables resource uris -->
 
 All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
 

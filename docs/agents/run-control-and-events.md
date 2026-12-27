@@ -20,12 +20,14 @@ The commands `run.set_param`, `run.action` and `run.pause` have the effect class
 
 The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
+<!-- BEGIN checked native_tables modes -->
 | Mode | A `run` command |
 |---|---|
 | Ask | Asks for a card |
 | Accept edits | Asks for a card |
 | Read only | Refused with `command.denied` |
 | Allow all | Runs |
+<!-- END checked native_tables modes -->
 
 The card states the change and the script, such as "Set parameter lr to 0.005 in train.py. The change applies at the next step." Its buttons are `Allow once`, `Allow <words> for this session` (or `Allow always for this session` without a target), `Always allow <words>` (or `Always allow <command>` without a target), and `Deny`. For `run.set_param` and `run.action`, both rule buttons name the target, such as "Allow changes of lr for this session" and "Always allow changes of lr".
 
