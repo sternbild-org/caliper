@@ -4,6 +4,7 @@
 // case also needs a CUDA device with the UUID of the Vulkan device. Missing devices report a GPU skip.
 #include "support/gfx/tensor_matrix.h"
 #include "compute/device/cuda/cuda_driver.h"
+#include <cmath>
 #include <utility>
 
 using caliper_test::vk_backend;
