@@ -315,8 +315,9 @@ def drive(args: argparse.Namespace) -> dict:
         browser_steps = []
         replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run absent"]
         kept_ink = ["press tab:stroke_evidence", "tab stroke_evidence"]
-        stop = [f"wait-file {work / 'run3_wanted'}", "press page:run", f"wait-file {work / 'run3_live'}", "item page:run absent",
-                "press page:stop", "item page:run present", "shot-event after-stop", f"touch {work / 'run3_stopped'}"]
+        stop = [f"wait-file {work / 'run3_wanted'}", "item page:run present", "press page:run", f"wait-file {work / 'run3_live'}",
+                "item page:stop present", "item page:run absent", "press page:stop", "item page:run present", "shot-event after-stop",
+                f"touch {work / 'run3_stopped'}"]
     ui_steps = [
         "patience event",
         "setup dismiss",
