@@ -1793,7 +1793,7 @@ def connect(url: str | None = None):
 
     Raises:
         ValueError: When the URL has no token or names a host other than 127.0.0.1 or localhost.
-        RuntimeError: When no URL is given and there is no hub file, or when the native sender
+        RuntimeError: When no URL is given and no hub file can be read, or when the native sender
             (`caliper._netio`) is not built.
     """
     from ._net import connect as _connect

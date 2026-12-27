@@ -2611,7 +2611,7 @@ def test_connect_finds_the_hub(hub, monkeypatch, tmp_path):
     hub.wait_for(lambda m: isinstance(m, w.Views))
     assert conn.connected
     monkeypatch.setenv("CALIPER_HUB_FILE", str(tmp_path / "missing.json"))
-    with pytest.raises(RuntimeError, match="no hub runs"):
+    with pytest.raises(RuntimeError, match="no file exists at the path of the hub file"):
         _net.hub_stream_url()
     with pytest.raises(ValueError):
         _net.hub_stream_url("ws://example.com:7340/v3/stream?token=abc")
