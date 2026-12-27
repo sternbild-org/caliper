@@ -559,10 +559,10 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 <!-- BEGIN generated driver_grammar blueprint -->
 | Step | Meaning |
 |---|---|
-| `panel <id>` | wait until the open blueprint's scene panel &lt;id&gt; draws its live scene |
-| `pick_panel <id> <fx> <fy>` | a pick at the fraction (fx, fy) of the scene panel's content (BlueprintPage::pick_scene), once the panel draws its live scene |
-| `held [<kind>]` | wait until a call of events.wait waits on the event ring (a long poll), with a kind one whose filter takes events of that kind |
-| `drag_panel <id> <fx0> <fy0> <fx1> <fy1> <frames> [left\|right\|middle] [stale]` | once the panel draws its scene, a drag with that button (left without one) across its content from (fx0, fy0) to (fx1, fy1), fractions of it, one move each frame for &lt;frames&gt; frames; each frame logs the time since the frame before and what the panel drew: "drag &lt;k&gt; ms &lt;time&gt; &lt;the probe of scene_probe&gt;". With `stale`, as a window that got no cursor moves before the press: the pointer was last seen at (fx1, fy1), and the press at (fx0, fy0) comes through the platform's callback (platform_button) |
+| panel &lt;id&gt; | wait until the open blueprint's scene panel &lt;id&gt; draws its live scene |
+| pick_panel &lt;id&gt; &lt;fx&gt; &lt;fy&gt; | a pick at the fraction (fx, fy) of the scene panel's content (BlueprintPage::pick_scene), once the panel draws its live scene |
+| held [&lt;kind&gt;] | wait until a call of events.wait waits on the event ring (a long poll), with a kind one whose filter takes events of that kind |
+| drag_panel &lt;id&gt; &lt;fx0&gt; &lt;fy0&gt; &lt;fx1&gt; &lt;fy1&gt; &lt;frames&gt; [left\|right\|middle] [stale] | once the panel draws its scene, a drag with that button (left without one) across its content from (fx0, fy0) to (fx1, fy1), fractions of it, one move each frame for &lt;frames&gt; frames; each frame logs the time since the frame before and what the panel drew: "drag &lt;k&gt; ms &lt;time&gt; &lt;the probe of scene_probe&gt;". With `stale`, as a window that got no cursor moves before the press: the pointer was last seen at (fx1, fy1), and the press at (fx0, fy0) comes through the platform's callback (platform_button) |
 <!-- END generated driver_grammar blueprint -->
 
 For example, `pick_panel <id> 0.5 0.5` requests a pick at the center of the scene panel's content.

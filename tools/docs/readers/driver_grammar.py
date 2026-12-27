@@ -27,4 +27,5 @@ def read(name: str, root: Path) -> Table:
         if not step or not meaning.strip():
             raise ValueError(f"{HEADER}: incomplete blueprint step {entry!r}")
         rows.append((step, " ".join(meaning.split())))
-    return Table(("Step", "Meaning"), rows, [HEADER], code={"Step"})
+    # Code spans on the site display the backslashes that escape pipes between options.
+    return Table(("Step", "Meaning"), rows, [HEADER])
