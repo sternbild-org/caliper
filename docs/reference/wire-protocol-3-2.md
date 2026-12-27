@@ -177,7 +177,7 @@ The resources hold the bytes that the piece's derive half writes, and the produc
 | `arrows@1` | `arrows` | Origin, color bits, vector, source index | 32 |
 | `arrows@1` | `info` | Value range and flags | 12 |
 | `boxes@1` | `boxes` | Center, half size, rotation, colors, source index, label index | 64 |
-| `boxes@1` | `names` | Label text. The update keys retain the host labels. | 64 |
+| `boxes@1` | `names` | Label text. The update also carries labels in its metadata. | 64 |
 | `depth@1` | `pixels` | Scaled f32 bits in an `r32uint` texture | 4 |
 | `depth@1` | `info` | Size, identity pose, finite range | 96 |
 | `image@1` | `pixels` | The texels of an `rgba8unorm` texture whose `width` and `height` are the image's, one packed RGBA a pixel, row by row; a gray image repeats its value in red, green, and blue with alpha 255 | 4 |
@@ -744,7 +744,7 @@ SCENE_UPDATE covers each part and image form, stamps, split updates and piece bu
 
 SNAPSHOT examples include stamped, static and empty frames, a bar chart and an audio clip (`audio_snapshot`). SERIES shows one stamp per value, one for all and a decimated series. The fixtures also cover CONTROLS with a stamp, TEXT, each recording message and each CURSOR operation.
 
-PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_operator`, `program_params`, `program_params_operator` and removal. Piece examples include both halves, the draw half alone and `program_remove_piece`. PROGRAM_STATE examples include replies, independent reports, piece instances and `program_state_operator`. The control fixtures cover each form of `intervene`, its CONTROL_REPLY and CONTROLS with `interventions`.
+PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_operator`, `program_params`, `program_params_operator` and removal. Piece examples include both halves, the draw half alone and `program_remove_piece`. PROGRAM_STATE examples include replies, independent reports, `program_state_piece` and `program_state_operator`. The control fixtures cover each form of `intervene`, its CONTROL_REPLY and CONTROLS with `interventions`.
 
 RESOURCE examples include buffers, structures, an empty counted buffer and textures. The files `resource_texture_r8`, `resource_texture_r32` and `resource_texture_wide` cover other formats and an 8,192-texel row. The files `resource_narrow_u8` and `resource_narrow_u16` show narrow elements. The frames `resource_split_0` through `resource_split_2` carry one version. The frames `resource_split_orphan`, `resource_split_short` and `resource_split_differs` are valid alone but fail the sequence rules.
 
