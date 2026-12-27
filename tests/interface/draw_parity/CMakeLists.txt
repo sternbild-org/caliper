@@ -90,6 +90,26 @@ function(caliper_draw_parity_targets)
         set_tests_properties(caliper_ui_parity_app PROPERTIES
             LABELS "gfx;draw_parity;ui_parity;long" SKIP_RETURN_CODE 77 TIMEOUT 0 RESOURCE_LOCK gpu)
     endif()
+
+    # The Spark gate runs both Vulkan exporters. Compare their snapshots only after
+    # both finish, even when CTest runs the gate in parallel.
+    if(TARGET caliper_vulkan_backend AND TEST caliper_ui_parity_app)
+        add_test(NAME caliper_instrument_page_parity
+            COMMAND npm run test:browser -w web -- --project=swiftshader --grep @long
+                --reporter=list,./check-results.mjs
+                --output "${CMAKE_BINARY_DIR}/tests/page_parity/results"
+                test/session_page_parity.spec.ts test/session_ui_parity.spec.ts
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(caliper_instrument_page_parity PROPERTIES
+            LABELS "gfx;draw_parity;long;spark" TIMEOUT 0
+            DEPENDS "caliper_draw_parity_dashboard_app;caliper_ui_parity_app")
+        # A missing capture or WebAssembly module must fail the device gate.
+        set_property(TEST caliper_instrument_page_parity PROPERTY ENVIRONMENT
+            "CALIPER_REQUIRE_PARITY_APP=1"
+            "CALIPER_DASHBOARD_PARITY_DIR=${CMAKE_BINARY_DIR}/tests/draw_parity/dashboard_out"
+            "CALIPER_UI_PARITY_DIR=${CMAKE_BINARY_DIR}/tests/ui_parity/out"
+            "CALIPER_SHOTS=${CMAKE_BINARY_DIR}/tests/page_parity/shots")
+    endif()
 endfunction()
 
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL caliper_draw_parity_targets)

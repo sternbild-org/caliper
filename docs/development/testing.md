@@ -225,6 +225,8 @@ The [reach table](ci.md#reach-of-checks) names the local gate for each test that
 
 On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
 
+The Spark gate also compares [instrument pages](#instrument-page-parity) with Caliper Web. Install the browser dependencies and build the WebAssembly views from the same checkout as the native tools. If you use a separate output folder, set `CALIPER_WASM_DIR` to its absolute path. Run the full Spark selection above because the browser needs both native captures.
+
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
 ## Local Real-Model Gate
@@ -361,6 +363,10 @@ Their metadata records original camera matrices and pick identities where the fi
 A pick check reads the piece's ID target at the saved pixel and checks the expected item.
 `tests/support/match_references/README.md` describes the reference source and update procedure.
 The current renderer cannot write replacement references through these tests.
+
+On Linux, `caliper_scene_view_pictures` and `caliper_library_pictures` draw the scene fixtures and library pieces through Vulkan. The fixtures in `tests/support/fixtures/pictures/` supply the library inputs. The [reference profiles](../../tests/support/match_references/README.md#environment-profiles) select the expected images before the tests apply the same pixel rules. An unlisted case or device uses the base image. A missing image in a selected profile fails the test.
+
+The original renderer cannot supply Vulkan images for the NVIDIA GB10. The Vulkan profile in `tests/support/match_references/profiles/vulkan-nvidia-gb10-580.159.03/provenance.json` records two identical captures with driver 580.159.03. These images check for changes to that output. They do not establish agreement with Metal.
 
 `web/test/scenes.spec.ts` checks that every scene fixture draws pieces, produces nonclear pixels and has no notes.
 `web/test/draw_parity.spec.ts` compares the same scenes between the app and browser, including color, IDs and picks.
@@ -661,6 +667,8 @@ The browser applies each snapshot to the WebAssembly module. For the active dash
 `web/test/session_ui_parity.spec.ts` compares captured UI pieces with `caliper_ui_parity_app`. It replays the recorded clicks, wheel input, and drag on the browser canvas. It compares healthy, interaction and vector panels before and after input. It also compares the error card and its reported error. The comparisons check the widget bounds and local states from the native report.
 
 Both comparisons apply the same color and alpha rule to interior pixels in each region. Both hosts draw text with ImGui, and the tests include text pixels. The tests report edge differences and the share of identical pixels. The `macos-long` job keeps these metrics and the failure captures.
+
+On the DGX Spark, both native tools use Vulkan. The CTest entry `caliper_instrument_page_parity` runs both browser specs on SwiftShader after the tools write their captures. The same [color rule](#draw-parity) applies to both platforms. Missing captures or WebAssembly views fail the comparison. The metrics and pictures go to `tests/page_parity/shots` in the build folder.
 
 ### Dashboard Viewer Acceptance
 
