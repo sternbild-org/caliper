@@ -1,8 +1,6 @@
 // The one request that the signal handler reaches, and the handler.
 #include "app/shell/stop_request.h"
 
-#include <csignal>
-
 namespace caliper_host {
 
 namespace {
@@ -14,11 +12,11 @@ extern "C" void on_stop_signal(int) { signal_request.request(); }
 }  // namespace
 
 SignalStop::SignalStop(const std::vector<int>& signals) {
-    for (const int signal : signals) previous_.emplace_back(signal, std::signal(signal, on_stop_signal));
+    for (const int signal : signals) previous_.push_back(caliper::platform::set_signal_handler(signal, on_stop_signal));
 }
 
 SignalStop::~SignalStop() {
-    for (const auto& [signal, handler] : previous_) std::signal(signal, handler);
+    for (const auto& earlier : previous_) caliper::platform::restore_signal_action(earlier);
 }
 
 const StopRequest& SignalStop::request() const { return signal_request; }

@@ -1,6 +1,6 @@
 # MNIST
 
-MNIST is the built-in PyTorch demo in Caliper App (`examples/mnist/`). It trains the published MNIST network from PyTorch and inspects live representations across desktop, browser, notebook, and agent workflows. For the C++ instrument that trains the same network with LibTorch (`examples/mnist/mnist.cpp`), see [MNIST Example](../instruments/mnist-example.md).
+MNIST is the built-in PyTorch demo in Caliper App (`examples/mnist/`). It trains the published MNIST network from PyTorch and inspects live representations across desktop, browser, notebook, and agent workflows. For the C++ instrument that trains a different MNIST network with LibTorch (`examples/mnist/mnist.cpp`), see [MNIST Example](../instruments/mnist-example.md).
 
 ## Question and Model
 
@@ -51,7 +51,9 @@ The demo stores instrument blueprints in `examples/mnist/instruments/` and share
 
 In an empty **Chat** with an agent selected, select a starter question to fill the draft. Select **Send** when the draft is ready.
 
-After the run finishes, the control in the page bar shows **Run Again**. Select it to start another run. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The instrument shows a guide while it waits for the new run to connect.
+While the run is live, the control in the page bar shows **Stop**, and the page of **Open in browser** has the same control. Select it to end the run. The script ends after its current step, and the control shows **Stopping** until then. If the script does not end in 10 seconds, Caliper App ends its process. The run keeps its folder in the workspace.
+
+After the run finishes or stops, the control in the page bar shows **Run Again**. Select it to start another run. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The page of **Open in browser** has the same control. There, a review card asks you first, and the run starts after you select **Approve**. The instrument shows a guide while it waits for the new run to connect.
 
 ![The Run Again button at the end of the MNIST run.](../assets/readme/mnist-run-again.webp)
 
@@ -99,12 +101,14 @@ A late viewer receives up to 2,048 complete probe frames at the default 512-digi
 
 Two Luau UI pieces ([UI Pieces](../development/piece-interfaces.md)) in `examples/mnist/pieces/` render the instrument beside a step transport bar and a pause control. Both pieces read the shared `selected_digit` and `projection_space` states and stay synchronized when you click a digit or move the step cursor.
 
+<!-- BEGIN checked blueprint_instances mnist panels-and-controls class_separation -->
 | Panel or Control | Implementation | Role |
 |---|---|---|
-| `class_projection` | `mnist_class_axes@9` (`ui`) | GPU point cloud (`points@1`), optional digit trail (`lines@1`), class-axis handles, probe step control, and separation caption. |
-| `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), 10-class output bars, clickable `10x10` confusion matrix, and loss or accuracy curves. |
-| `step_transport` | `transport` (`cursor`) | Keyboard and play controls over kept steps in `StepHistory`. |
-| `run_pause_btn` | `button` (`run:pause`) | Pauses or resumes the active run. |
+| `class_projection` | `mnist_class_axes@9 (ui)` | GPU point cloud (`points@1`), optional digit trail (`lines@1`), class-axis handles, probe step control, and separation caption. |
+| `digit_inspector` | `mnist_digit_inspector@5 (ui)` | Stitched `28x28` digit (`ui.image`), 10-class output bars, clickable `10x10` confusion matrix, and loss or accuracy curves. |
+| `step_transport` | `transport (cursor)` | Keyboard and play controls over kept steps in `StepHistory`. |
+| `run_pause_btn` | `button (run:pause)` | Pauses or resumes the active run. |
+<!-- END checked blueprint_instances mnist panels-and-controls class_separation -->
 
 In `class_projection`, `scene.begin` renders all 512 probe digits with `scene.points` (`points@1`) and the selected digit trail with `scene.lines` (`lines@1`). The scene sets `lock_view = true`, so the pan-zoom camera does not move the view, and a drag on a class-axis handle (`0..9`) rotates the axes. A click on any digit sets `selected_digit` from `inp.pick.index` and highlights that point, its trail, and its `28x28` image. A toolbar toggle switches between `Probabilities` (the default softmax simplex) and centered `Logits`, while the caption lists live milestones and confused digits.
 
@@ -198,7 +202,7 @@ python -m caliper.examples.mnist --mode app
 caliper --workspace examples/mnist
 ```
 
-Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@9`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
+Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@10`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad. The pad keeps its size and its place while a stroke is open. When a review card makes the panel smaller, the pad takes its new size after the release.
 
 Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@6`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
@@ -280,7 +284,13 @@ cmake --build cmake-build-release --target mnist_train
 ./cmake-build-release/examples/mnist/mnist_train --mode offscreen --steps 20 --png out/mnist-offscreen.png
 ```
 
-`--mode connect` requires `--url <hub_url>` to send the run to an active Caliper hub. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
+`--mode connect` sends the run to an active Caliper hub. With `--url -`, the program reads the link of the hub from the first line of standard input. Write the link `url` of the [hub file](../python/stream-links.md#hub-startup) into a private file, and pass that file:
+
+```sh
+./cmake-build-release/examples/mnist/mnist_train --mode connect --url - < "$LINK_FILE"
+```
+
+The program accepts no link as an argument, because each user of the computer can read the arguments of a process. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
 
 `--mode window` opens a native macOS window through AppKit, while `--mode offscreen` renders without a window on macOS and Windows. Pass `--hidden` or set `CALIPER_TEST_NO_WINDOW=1` (or `CALIPER_HIDDEN=1`) to run `--mode window` with no visible window. When `CALIPER_RUN_DIR` and `CALIPER_RUN_LINK_FILE` are set, `mnist_train` defaults to `--mode none`, and `Session::serve()` writes the stream link file atomically. The program then prints no link.
 
@@ -311,22 +321,41 @@ Inspect the seven views from `sdk/python/caliper/examples/mnist.py` alongside th
 
 During the agent intervention, watch the confusion matrix diagonal and off-diagonal cells when `conv1#3` switches off. Digits that rely on the stroke direction of that filter lose recall on the diagonal. Off-diagonal confusion cells grow, and new wrong predictions appear in the `image_grid@1` panel. After the script clears `conv1#3`, diagonal values recover and those added errors disappear.
 
-| View or Panel | Producer Call or Source | What to Inspect |
+The training script uses `caliper.watch` for `loss` and `lr` and `caliper.series` for `accuracy`. It uses `caliper.offer` for `conv1.filters`, `conv1.act`, `embedding` and `fc1.weight.hist`.
+
+<!-- BEGIN checked blueprint_instances mnist replay -->
+| View | What to Inspect |
+|---|---|
+| `loss` | Negative log-likelihood curve during training. Drops steeply in epoch 1 and levels off over later epochs. |
+| `lr` | Effective learning-rate curve and slider. Decays by `0.7` after each epoch. |
+| `accuracy` | Batch accuracy curve during training. Rises past 90 percent early and approaches 99 percent test accuracy. |
+| `conv1.filters` | Mosaic of 32 `3x3` first-layer weights (`rdbu`). Random noise turns into oriented edge detectors. |
+| `conv1.act` | 32 ReLU feature maps for fixed digit `0`. Separate channels isolate vertical, horizontal, and diagonal strokes. |
+| `embedding` | 512 probe digits from `fc1` in 3-D across 10 classes. Mixed points split into distinct digit clusters. |
+| `fc1.weight.hist` | Distribution of `fc1` weights. Tracks weight spread and stability across all 14 epochs. |
+<!-- END checked blueprint_instances mnist replay -->
+
+The agent computes the confusion matrix with WGSL and shows it in a `heatmap` panel. The diagonal shows per-digit recall. Bright cells off the diagonal expose confused pairs such as `4` and `9`. In a `scene` panel, `image_grid@1` shows pages of misclassified probe digits with their true and predicted labels.
+
+The `conv1#3` intervention in `caliper.watch` sets the output of filter `3` to zero on each forward pass. Accuracy changes for individual digits and returns to its baseline after the agent clears the intervention.
+
+Class Separation links the projection and the inspector to the same digit.
+
+<!-- BEGIN checked blueprint_instances mnist panels class_separation -->
+| Panel | Implementation | What to Inspect |
 |---|---|---|
-| `loss` | `caliper.watch` | Negative log-likelihood curve during training. Drops steeply in epoch 1 and levels off over later epochs. |
-| `lr` | `caliper.watch` | Effective learning-rate curve and slider. Decays by `0.7` after each epoch. |
-| `accuracy` | `caliper.series` | Batch accuracy curve during training. Rises past 90 percent early and approaches 99 percent test accuracy. |
-| `conv1.filters` | `caliper.show` | Mosaic of 32 `3x3` first-layer weights (`rdbu`). Random noise turns into oriented edge detectors. |
-| `conv1.act` | `caliper.show` | 32 ReLU feature maps for fixed digit `0`. Separate channels isolate vertical, horizontal, and diagonal strokes. |
-| `embedding` | `caliper.points` | 512 probe digits from `fc1` in 3-D across 10 classes. Mixed points split into distinct digit clusters. |
-| `fc1.weight.hist` | `caliper.histogram` | Distribution of `fc1` weights. Tracks weight spread and stability across all 14 epochs. |
-| Confusion matrix | WGSL compute + `heatmap` | Diagonal shows per-digit recall. Bright off-diagonal cells expose confused pairs such as `4` and `9`. |
-| Misclassified tiles | `image_grid@1` + `scene` | Paginated grid of wrong probe predictions with true and predicted digit labels. |
-| `conv1#3` toggle | `caliper.watch` intervention | Zeros filter `3` during forward passes. Shifts per-digit accuracy and recovers after clearance. |
-| `class_projection` | `mnist_class_axes@9` (`ui`) | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
-| `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
-| Stroke Evidence | `digit_draw_pad@9`, `conv_layer_maps@5`, `pool_and_channel_detail@6`, `dense_layer_response@6`, `stroke_evidence@6` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
-| Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@4`, `morph_boundary_stage@7` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
+| `class_projection` | `mnist_class_axes@9 (ui)` | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
+| `digit_inspector` | `mnist_digit_inspector@5 (ui)` | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
+<!-- END checked blueprint_instances mnist panels class_separation -->
+
+Stroke Evidence and Decision Boundary use `run.eval` to request predictions from the model.
+
+<!-- BEGIN checked blueprint_instances mnist programs stroke_evidence decision_boundary -->
+| Instrument | Programs and Pieces | What to Inspect |
+|---|---|---|
+| Stroke Evidence | `digit_draw_pad@10, conv_layer_maps@5, pool_and_channel_detail@6, dense_layer_response@6, stroke_evidence@6` | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
+| Decision Boundary | `probe_digit_bank, probe_digit_meta, morph_digit_selector@4, morph_boundary_stage@7` | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
+<!-- END checked blueprint_instances mnist programs stroke_evidence decision_boundary -->
 
 ## Model and Training Views
 
@@ -343,7 +372,13 @@ The watch publishes the training loss and learning rate. It also lets Caliper Ap
 --8<-- "sdk/python/caliper/examples/mnist.py:watch"
 ```
 
-The training loop uses `caliper.show` for the first convolution's filters and `caliper.histogram` for the first linear layer's weights.
+The script offers four views of the model. Each source is a callable that gives the present state, thus a paused run shows the filters, the weights and the probe results of its own step. The function `probe` computes the results of the probe digits one time for each step.
+
+```python
+--8<-- "sdk/python/caliper/examples/mnist.py:offers"
+```
+
+The training loop updates the filters and the weight histogram in each step, and the probe views with each probe.
 
 ```python
 --8<-- "sdk/python/caliper/examples/mnist.py:views"

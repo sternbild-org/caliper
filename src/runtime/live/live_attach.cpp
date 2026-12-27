@@ -113,6 +113,45 @@ std::string SessionList::root() const { return data_root(root_.c_str()); }
 
 // ---- Attachment ----------------------------------------------------------------
 
+Attachment::Attachment() = default;
+Attachment::~Attachment() {
+    stream_ready_ = {};   // its owner ends with this object
+    detach();
+}
+
+void Attachment::begin_stream(caliper_host::HostRenderer* renderer, const std::string& url, bool history,
+                              std::function<bool()> producer_runs, StreamReady ready) {
+    cancel_stream();
+    std::string err;
+    if (!renderer) err = "no renderer";
+    else if (!renderer->native_device()) err = kStreamDeviceError;
+    else opening_ = open_net_source(url, renderer->native_device(), &err, {}, producer_runs,
+                                    history ? StreamStart::WindowWithHistory : StreamStart::Window);
+    if (!opening_) return ready({}, std::move(err));
+    producer_runs_ = std::move(producer_runs);
+    stream_ready_ = std::move(ready);
+}
+
+void Attachment::poll_stream() {
+    if (!opening_) return;
+    const bool stopped = producer_runs_ && !producer_runs_();
+    if (!stopped && !opening_->answered()) return;
+    // The callback may detach the old core and collect its events here.
+    auto ready = std::move(stream_ready_);
+    auto source = std::move(opening_);
+    producer_runs_ = {};
+    if (stopped) return ready({}, "the process of the script has ended");
+    std::string err;
+    if (source->wait_ready(0, &err) == NetSource::Ready::Failed) return ready({}, std::move(err));
+    ready(std::move(source), {});
+}
+
+void Attachment::cancel_stream() {
+    opening_.reset();
+    producer_runs_ = {};
+    if (auto ready = std::exchange(stream_ready_, {})) ready({}, {});
+}
+
 bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string& session,
                         std::string* err) {
     return attach_with(renderer, &caliper_core_live_attach, session, "live_attach: ", err);
@@ -123,7 +162,7 @@ bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::str
     return attach_with(renderer, &caliper_core_live_attach_url, url, "live_attach_url: ", err, std::move(producer_runs));
 }
 
-bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),
+bool Attachment::attach_with(caliper_host::HostRenderer* renderer, const std::function<int(CaliperCore*, const char*)>& go,
                              const std::string& what, const char* prefix, std::string* err,
                              std::function<bool()> producer_runs) {
     if (core_) {
@@ -180,6 +219,7 @@ void Attachment::draw(float x, float y, float w, float h, float scale) {
 }
 
 void Attachment::detach() {
+    cancel_stream();
     if (!core_) return;
     // destroy_hosted detaches first: the views' imports are released while the
     // bridge still has its renderer, and the source unmaps, clearing the

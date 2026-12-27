@@ -44,7 +44,7 @@ nlohmann::json command_table_to_json();
 // indents, sorted keys and a final newline.
 std::string command_table_json_text();
 
-// The result paths allowed to stay open, as check_closed_command_schema()
+// The argument and result paths that can stay open, as check_closed_command_schema()
 // names them, keyed by command: {"blueprint.get", "result.json"}.
 std::vector<std::pair<std::string, std::string>> command_table_open_paths();
 

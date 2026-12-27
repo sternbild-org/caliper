@@ -27,13 +27,15 @@ if(NOT SKBUILD)
         platform/linux_vulkan.cpp
         ../live/live_vulkan.cpp
         vulkan_display.cpp
+        vulkan_tensors.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp)
     target_compile_definitions(caliper_vulkan_backend
         PUBLIC CALIPER_HAVE_VULKAN=1
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper_vulkan_slot
-        PRIVATE caliper_device caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_tensor_extent caliper_colormaps
+                caliper::ui_stack imgui_backends glfw)
     target_include_directories(caliper_vulkan_backend PRIVATE ${CMAKE_SOURCE_DIR}/src)
     set_target_properties(caliper_vulkan_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

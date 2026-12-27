@@ -1,4 +1,4 @@
-// caliper_wgsl_tests: the runtime WGSL compiler (tools/shaders/caliper-wgsl) through its C
+// caliper_wgsl_tests: the runtime WGSL compiler (src/compute/wgsl) through its C
 // interface, include/caliper/wgsl.h. A valid compute program validates, reports its bindings and
 // translates to MSL and SPIR-V; built-in programs with one entry point translate byte for byte
 // as the developer-time driver translated them when the caller asks for the driver's unchecked
@@ -10,7 +10,7 @@
 #include <doctest/doctest.h>
 #include "support/test_notice.h"
 
-#include "caliper/wgsl.h"
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include "gpu/shaders/generated/fill_texture_msl.h"
 #include "gpu/shaders/generated/fill_texture_spv.h"
@@ -104,7 +104,7 @@ std::vector<uint32_t> spirv_of(const caliper_wgsl_module* m, const char* name, c
 
 TEST_CASE("versions") {
     CHECK(caliper_wgsl_abi_version() == CALIPER_WGSL_ABI_VERSION);
-    CHECK(std::string(caliper_wgsl_naga_version()) == "30.0.2");
+    CHECK(std::string(caliper_wgsl_naga_version()) == "31.0.1");
     caliper_wgsl_options o{};
     caliper_wgsl_options_init(&o);
     CHECK(o.max_source_bytes == (1u << 20));

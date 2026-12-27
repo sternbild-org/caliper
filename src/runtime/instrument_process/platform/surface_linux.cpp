@@ -91,7 +91,7 @@ public:
             close(pair[1]);
             return fail(entry, strerror(error));
         }
-        services_ = service::Server::start(socket_);
+        services_ = service::Server::start(socket_, entry.manifest.id);
         if (!services_) {
             close(pair[1]);
             return fail(entry, "Could not open the instrument service channel.");

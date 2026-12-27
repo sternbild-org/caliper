@@ -1,6 +1,5 @@
 """Unit tests for tools/registry/registry.py."""
 
-import ast
 import contextlib
 import io
 import os
@@ -160,7 +159,7 @@ class HelpersTest(unittest.TestCase):
     def test_markdown_escaping(self):
         self.assertEqual(registry.md_cell("A | B <tag> & C\n  line2"), "A \\| B &lt;tag&gt; &amp; C line2")
         self.assertEqual(registry.md_code("0.1.0"), "`0.1.0`")
-        self.assertEqual(registry.md_code("a|b"), "`a\\|b`")
+        self.assertEqual(registry.md_code("a|b"), "`a|b`")
         self.assertEqual(registry.md_code("x`y"), "`` x`y ``")
 
     def test_replace_marked_block_valid_and_errors(self):
@@ -327,7 +326,7 @@ class DocsWorkflowTest(unittest.TestCase):
     def test_a_change_of_each_registry_output_starts_the_drift_check(self):
         workflow = (HERE.parent / ".github/workflows/docs.yml").read_text(encoding="utf-8")
         self.assertIn("- run: python tools/registry/registry.py --check\n", workflow)
-        paths = ast.literal_eval(re.search(r"^    paths: (\[.*?\])$", workflow, re.DOTALL | re.MULTILINE)[1])
+        paths = re.search(r"^      filter: >-\n((?: {8}\S.*\n)+)", workflow, re.MULTILINE)[1].split()
         # In a path filter of GitHub Actions, * stops at a slash and ** does not.
         filters = [re.compile(re.escape(p).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")) for p in paths]
         outputs = {target.rel for handler in registry.HANDLERS.values()
@@ -4142,6 +4141,36 @@ copies = [
                     code, 2, f"{case_name}: expected exit 2, got {code}; stderr={stderr!r}"
                 )
                 self.assertIn("registry: ", stderr)
+
+
+class TraceDefaultsRegistryTest(unittest.TestCase):
+    def test_pruning_thresholds_owned_by_commands_registry(self):
+        repo_root = HERE.parent
+        limits_data = registry.load_registry(repo_root, "limits")
+        registry.validate_limits(limits_data)
+        entry = limits_data["limit"]["py_interp_pruning_thresholds"]
+        self.assertEqual(entry["status"], "retired")
+        self.assertEqual(entry["replaced_by"], "command_table_trace_defaults")
+        self.assertEqual(entry["copies"], [])
+        self.assertNotIn("derive", entry)
+        self.assertNotIn("value", entry)
+
+        limits_md = (repo_root / "docs/reference/limits.md").read_text(encoding="utf-8")
+        active_part, _, retired_part = limits_md.partition("## Retired Limits")
+        self.assertNotIn("`py_interp_pruning_thresholds`", active_part)
+        self.assertIn(
+            "| `py_interp_pruning_thresholds` | `tuning` | `command_table_trace_defaults` |",
+            retired_part,
+        )
+
+        commands_data = registry.load_registry(repo_root, "commands")
+        generated = (repo_root / "sdk/python/caliper/_trace_defaults_gen.py").read_text(encoding="utf-8")
+        self.assertEqual(
+            generated,
+            registry.registry_command_bindings.render_trace_defaults(commands_data),
+        )
+        self.assertIn("TRACE_NODE_THRESHOLD = 0.8", generated)
+        self.assertIn("TRACE_EDGE_THRESHOLD = 0.98", generated)
 
 
 if __name__ == "__main__":

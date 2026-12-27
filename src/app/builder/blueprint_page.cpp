@@ -80,8 +80,6 @@ constexpr float kCommandWidth = 240.0f;
 bool any_popup_open() {
     return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
-constexpr const char* kRunLabel = "Run";
-constexpr const char* kRunAgainLabel = "Run Again";
 constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
@@ -272,7 +270,9 @@ struct BlueprintPage::Impl {
     std::string clicked_tab, tab_target;
     std::function<void()> new_instrument;   // set_new_instrument()
     std::function<void()> run;              // set_run_control()
-    const char* run_label = kRunLabel;
+    bool run_again = false;
+    cb::PageStop stop;                      // set_run_stop()
+    std::function<void()> stop_run;
     std::string project_name;               // set_project_name()
     bool no_instruments = false;            // the project has no saved instrument (its tabs are empty)
     std::shared_ptr<const std::string> tab_choice;  // Home cancels a choice even if the save question still waits.
@@ -893,8 +893,9 @@ struct BlueprintPage::Impl {
         if (builder && has_blueprint && !from_file)
             bar.group = {BuilderPane::compact_bar_width(), [this](float room, bool in_popup) { builder->page_bar(room, in_popup); }};
         if (run && has_blueprint && !from_file) {
-            bar.actions.push_back({"page:run", run_label});
-            bar.actions.back().primary = true;
+            bar.actions.push_back(caliper_ui::run_action(run_again));
+        } else if (const auto action = caliper_ui::stop_action(stop); action && has_blueprint && !from_file) {
+            bar.actions.push_back(*action);
         }
         if (new_instrument && !from_file) bar.actions.push_back({"page:new-instrument", kNewInstrumentLabel, kNewInstrumentKey});
         if (open_in_browser && has_blueprint) {
@@ -910,6 +911,8 @@ struct BlueprintPage::Impl {
         if (request.action == "page:run") {
             auto fn = run;
             fn();
+        } else if (request.action == "page:stop") {
+            stop_run();
         } else if (request.action == "page:new-instrument") {
             new_instrument();
         } else if (request.action == "page:browser") {
@@ -1055,7 +1058,7 @@ struct BlueprintPage::Impl {
             const auto snapshot = from_file ? nullptr : frame;
             const auto* page = from_file && frame ? frame->file.frame.get() : snapshot ? snapshot->page.get() : nullptr;
             const std::optional<cb::RunState> no_run;
-            LoadingRun loading_run(page ? page->run_state : no_run);
+            LoadingRun loading_run(page ? page->run_state : no_run, page ? page->load_state : std::string());
             if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
             else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
@@ -1516,7 +1519,8 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
 }
 
 BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape,
-                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture) {
+                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture,
+                                          bool chromeless) {
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
@@ -1531,7 +1535,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
-    r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
+    if (!chromeless) r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
@@ -1692,7 +1696,12 @@ void BlueprintPage::set_new_instrument(std::function<void()> make) { impl_->new_
 
 void BlueprintPage::set_run_control(std::function<void()> run, bool again) {
     impl_->run = std::move(run);
-    impl_->run_label = again ? kRunAgainLabel : kRunLabel;
+    impl_->run_again = again;
+}
+
+void BlueprintPage::set_run_stop(cb::PageStop stop, std::function<void()> press) {
+    impl_->stop = std::move(stop);
+    impl_->stop_run = std::move(press);
 }
 
 void BlueprintPage::set_project_name(std::string name) { impl_->project_name = std::move(name); }
@@ -1997,7 +2006,9 @@ std::string BlueprintPage::open_title(AppSession&) { return {}; }
 bool BlueprintPage::has_unsaved_blueprint(AppSession&) { return false; }
 bool BlueprintPage::importing() const { return false; }
 void BlueprintPage::enter(AppSession&) {}
-BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
+BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*, bool) {
+    return {};
+}
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 bool BlueprintPage::draws_panels() const { return false; }
@@ -2016,6 +2027,7 @@ void BlueprintPage::set_save_copy(std::function<bool(const std::string&, std::fu
 void BlueprintPage::set_open_in_browser(std::function<std::string(const std::string&)>) {}
 void BlueprintPage::set_new_instrument(std::function<void()>) {}
 void BlueprintPage::set_run_control(std::function<void()>, bool) {}
+void BlueprintPage::set_run_stop(caliper_builder::PageStop, std::function<void()>) {}
 void BlueprintPage::set_project_name(std::string) {}
 void BlueprintPage::set_dim_names(std::function<std::vector<std::string>(const std::string&)>) {}
 void BlueprintPage::set_live_core(std::function<CaliperCore*()>) {}

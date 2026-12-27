@@ -296,8 +296,7 @@ def test_serve_writes_its_link_into_the_link_file_and_prints_nothing(tmp_path, m
     with caliper.serve() as server:
         written = link.read_text() == server._control_url
         assert written                   # a failure message holds no link
-        if sys.platform != "win32":
-            assert stat.S_IMODE(link.stat().st_mode) == 0o600
+        permissions.check_mode(link, 0o600)
         assert [p.name for p in tmp_path.iterdir()] == ["link"]
         port, tokens = str(server.port), (server.token, server._control_token)
     out, err = capfd.readouterr()        # the complete output of the process, also of native code

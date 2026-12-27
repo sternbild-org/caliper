@@ -14,12 +14,15 @@ The app stores chat settings in `side-chat.json` in the app-data folder ([Folder
 
 The app detects four agents by checks for their commands on `PATH`. It runs no program during detection.
 
-| Agent | Launch Command | Required on `PATH` |
-|---|---|---|
-| Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` | `npx` and `claude` |
-| Codex | `npx -y @agentclientprotocol/codex-acp` | `npx` and `codex` |
-| Antigravity | `agy acp` | `agy` |
-| opencode | `opencode acp` | `opencode` |
+<!-- by hand: The presets vector is local to known_agents() in src/agent/acp/agents.cpp. -->
+| Agent | Launch Command |
+|---|---|
+| Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` |
+| Codex | `npx -y @agentclientprotocol/codex-acp` |
+| Antigravity | `agy acp` |
+| opencode | `opencode acp` |
+
+The first program in each command must be on `PATH`. The adapters that use `npx` also need the agent on `PATH`. Claude Code needs `claude`, and Codex needs `codex`.
 
 A custom agent has a name and one command line. The app splits the line into words as a POSIX shell does, with single quotes, double quotes, and backslashes only. It supports no variables, globbing, or redirection, and it executes the program without a shell. The chosen agent and the custom command belong to app settings, never to a workspace.
 
@@ -51,16 +54,33 @@ The connection file belongs to the session and is never `api.json`. Its token be
 
 Outside build mode, the pane fills the right column, and Selection sits to its left on the live page. In build mode on the blueprint page, it sits under Properties ([Builder Pane](../builder/builder-pane.md)). The header shows CHAT, the app mode for the chat agent (see [Modes](#modes)), the agent name, and Shared GPU when it applies (see [Local Models](#local-models)). It also shows the agent version, the agent mode, and a state tag. A FAULTS chip marks dropped agent messages, and Restart appears when the agent must start again.
 
+<!-- by hand: No declaration maps side chat tags to their state conditions and available actions. -->
 | Tag | State | Action |
 |---|---|---|
 | STARTING | The agent starts and opens its session | |
 | RUNNING | A turn runs | Cancel in the input row |
-| STALLED | The agent sent no output for 30 seconds in a turn (`CALIPER_ACP_SILENCE_MS` overrides the limit) | Cancel, Restart |
+| STALLED | The agent sent no output before the silence limit expired | Cancel, Restart |
 | STOPPING | A cancel waits for the agent to end the turn | Restart |
 | LOGIN | The agent needs a login | Restart |
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
 | FAILED | The agent failed to start, for example because it speaks another protocol version | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
+
+The default silence limit applies to an active turn. Output from the agent resets the timer.
+
+<!-- BEGIN generated registry limits acp_silence -->
+| Limit | Value |
+|---|---|
+| Silence watchdog for ACP initialization, session setup, and active agent turns. | silence_watchdog (default_ms=30000, heartbeats=3, heartbeat_ms=10000) |
+<!-- END generated registry limits acp_silence -->
+
+Use this variable to change the limit.
+
+<!-- BEGIN generated registry env CALIPER_ACP_SILENCE -->
+| Variable | Effect |
+|---|---|
+| `CALIPER_ACP_SILENCE_MS` | Sets the silence limit in milliseconds or duration syntax for ACP setup requests and before the side chat marks a turn `STALLED`. |
+<!-- END generated registry env CALIPER_ACP_SILENCE -->
 
 The conversation holds your messages, the agent text, its thoughts as one line, and its plan. Each tool call appears as a row with its command name or title and its status (`pending`, `running`, `done`, `failed`, or `stopped`). The usual turn labels are DONE, STOPPED, DECLINED, LIMIT and FAILED. The app displays an unrecognized stop reason from a successful response if it has 1 to 64 bytes.
 
@@ -82,12 +102,13 @@ An edit you approve after the turn ends gets its own step. An automatic turn can
 
 The app decides which agent commands wait for your approval card, regardless of what the agent itself asks. The mode appears as the framed word after CHAT in the header, and a click opens its menu. Shift+Tab steps through the first three modes while the input has keyboard focus.
 
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | Mode | Behavior |
 |---|---|
 | Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |
 | Accept edits | Edits of the open blueprint apply at once. Every other command that required a card still asks. |
 | Read only | The agent can read, propose changes through dry runs of blueprint edits and through preview edits, and withdraw its own approval request. The app refuses every other change and tells the agent why. |
-| Allow all | Commands run without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. Run commands, managed runs, Python loaders, and the libraries of instruments run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
+| Allow all | Commands that the agent can use run without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. Run commands, managed runs, Python loaders, and the libraries of instruments run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
 
 No mode enables `run.fork`, because Caliper [cannot fork a run](managed-runs.md#fork). The permission to start a run with `run.start` does not include a fork.
 
@@ -103,6 +124,7 @@ An agent with its own file access can edit `agent-permissions.json`, thus the fi
 
 ### File Schema
 
+<!-- by hand: The parser determines the JSON fields and validation rules without a complete schema. -->
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `version` | integer | Yes | Always `1`. |

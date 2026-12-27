@@ -27,24 +27,31 @@ bind = { x = "loss_window.step", z = "loss_window.value" }
 options = { mode = "strip", y = "max", own = ["z"], width_px = 2.0 }
 ```
 
+<!-- BEGIN checked schemas fields entity -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `path` | 1 to 8 segments of `[a-z0-9_-]`, joined by `/` | Yes | The name of the entity. It is unique in the panel. |
-| `draw` | `points`, `lines` or `surface` | Yes | The draw kind |
-| `title` | Text | No | The name in the legend and the tooltip. The default is the path. |
-| `bind` | Source id, or a table of slots | Yes | A source id binds each array of a geometry source to the slot of the same name. |
-| `options` | Table | No | The options of the draw kind |
-| `pose` | `{ position, rotation, scale }` | No | A translation, a quaternion `[x, y, z, w]` and a scale, all literals |
+| `path` | `String (1 to 255)` | Yes | The name of the entity. It is unique in the panel. It has 1 to 8 segments of `[a-z0-9_-]`, with `/` between them. |
+| `draw` | `points, lines, surface` | Yes | The draw kind |
+| `title` | `String (1 to 256)` | No | The name in the legend and the tooltip. |
+| `bind` | `String or Object` | Yes | A source id or a table of slots. A source id binds each array of a geometry source to the slot of the same name. |
+| `options` | `entity_options` | No | The options of the draw kind |
+| `pose` | `{position?, rotation?, scale?}` | No | A translation (`position`), a quaternion (`rotation`) in the order `[x, y, z, w]` and a `scale`. All values are literals. |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields entity -->
+
+The title defaults to the path. A question mark identifies an optional key in the pose.
 
 The entities stand under the root `blueprint/` of the scene of the panel, thus the entity `terrain` has the path `blueprint/terrain` there. The commands `entity.set` and `entity.remove` edit one entity. `panel.create` and `panel.patch` also take the array `entity`.
 
 ## Draw Kinds
 
+<!-- BEGIN checked schemas draws -->
 | Draw | Slots | Options |
 |---|---|---|
-| `points` | `positions` (N, 3), or `x`, `y` and `z` (N) each. Also `values` (N), `colors` and `radii` (N). | `colormap`, `vmin`, `vmax`, `size_px`, `shape`, `x`, `y`, `z`, `own`, `depth_offset`, `highlight`, `visible` |
-| `lines` | The slots of `points` without `radii` | The options of `points` without `size_px` and `shape`, plus `mode` (`strip` or `segments`) and `width_px` |
-| `surface` | `height` (R, C), which is required. Also `values` (R, C), `x` (R) and `y` (C). | `colormap`, `vmin`, `vmax`, `depth_offset`, `highlight`, `visible` |
+| `points` | `positions` (N, 3), or `x`, `y` and `z` (N) each. Also `values` (N), `colors` and `radii` (N). | `colormap, vmin, vmax, size_px, shape, x, y, z, own, depth_offset, highlight, visible` |
+| `lines` | The slots of `points` without `radii` | `colormap, vmin, vmax, width_px, mode (strip, segments), x, y, z, own, depth_offset, highlight, visible` |
+| `surface` | `height` (R, C), which is required. Also `values` (R, C), `x` (R) and `y` (C). | `colormap, vmin, vmax, depth_offset, highlight, visible` |
+<!-- END checked schemas draws -->
 
 Positions need either `positions` or at least two of `x`, `y` and `z`. An axis without a slot takes the option of the same name. The option holds a number in data units, or `min` or `max` of the data box. Thus `y = "max"` puts the loss line on the back wall of the box. The option `own` lists the axes that map the data range of the entity onto the box.
 
@@ -62,7 +69,8 @@ A wrong shape or length does not stop the panel. The entity draws nothing, the p
 
 A pick on an entity gives a set of fields. The `pick` event carries them in its key `fields`, a `selection` reference reads one of them, and the panel option `select` writes one into a [state variable](state-and-references.md).
 
-| Field | Meaning | Draw kinds |
+<!-- by hand: No declaration maps the fields of a pick to the draw kinds that supply them. -->
+| Field | Meaning | Draw Kinds |
 |---|---|---|
 | `entity` | The path of the entity | All |
 | `index` | The item, or the vertex nearest to the pick on a line | `points`, `lines` |

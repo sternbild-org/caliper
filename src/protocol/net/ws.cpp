@@ -874,7 +874,7 @@ bool Client::connect(const std::string& url, std::string* err, const std::string
     tune_socket(fd);
     conn_ = std::make_unique<Conn>(1, fd, Conn::Role::Client, opt_);
     conn_->mark_reported();
-    conn_->set_deadline(monotonic_ms() + (uint64_t)std::max(1, connect_timeout_ms));
+    if (connect_timeout_ms >= 0) conn_->set_deadline(monotonic_ms() + (uint64_t)std::max(1, connect_timeout_ms));
     const int r = ::connect(fd, (sockaddr*)&a, sizeof a);
     if (r == 0) {
         conn_->set_phase(Conn::Phase::AwaitUpgrade);

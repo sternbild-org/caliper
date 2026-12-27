@@ -6,8 +6,10 @@
 #include "compute/live/audio_gate.h"
 #include "core/commands/former_names.gen.h"
 #include "core/names_gen.h"
+#include "protocol/base/sha256.h"
 #include "protocol/net/control_gate.h"
 #include "protocol/net/json.h"
+#include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 
 #include <algorithm>
@@ -20,6 +22,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -81,6 +84,27 @@ bool read_blueprint_asset(const std::string& dir, const std::string& name, std::
     out->assign(static_cast<size_t>(n), '\0');
     f.seekg(0);
     return static_cast<bool>(f.read(out->data(), n));
+}
+
+// The content security policy of the blueprint page `html`. Its one inline script is the script of the build, and the
+// policy names the hash of that script in the page that this server answers, thus no other inline script runs. VS Code
+// does the same for its callback page (src/vs/server/node/webClientServer.ts, _getScriptCspHashes). A browser reads each
+// CRLF of a page as LF before it computes the hash.
+std::string page_policy(const std::string& html) {
+    constexpr std::string_view kOpen = "<script type=\"module\">";
+    std::string script_hash;
+    if (const size_t open = html.find(kOpen); open != std::string::npos) {
+        const size_t begin = open + kOpen.size();
+        std::string script = html.substr(begin, html.find("</script>", begin) - begin);
+        for (size_t at = 0; (at = script.find("\r\n", at)) != std::string::npos;) script.erase(at, 1);
+        const std::string hex = caliper_host::sha256_hex(script.data(), script.size());
+        std::string digest;
+        for (size_t i = 0; i < hex.size(); i += 2) digest += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
+        script_hash = " 'sha256-" + caliper_net::base64_encode(digest.data(), digest.size()) + "'";
+    }
+    return "default-src 'none'; script-src 'self'" + script_hash + " 'wasm-unsafe-eval'; "
+           "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; "
+           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 }
 
 size_t header_count(const HttpRequest& r, const char* name) {
@@ -818,6 +842,7 @@ struct Server::Impl {
     };
 
     const Options& opt;
+    const std::string blueprint_policy = page_policy(opt.blueprint_page_html);
     std::unique_ptr<caliper_net::Hub> hub;
     std::thread hub_thread;
 
@@ -946,10 +971,7 @@ struct Server::Impl {
     // token, is never sent as a referrer. It loads the WebAssembly views from its
     // own origin (GET /v0/blueprint/<name>), which compile under wasm-unsafe-eval.
     void answer_page(ConnId c, int status, std::vector<std::pair<std::string, std::string>> extra = {}) {
-        extra.emplace_back("Content-Security-Policy",
-                           "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
-                           "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; "
-                           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        extra.emplace_back("Content-Security-Policy", blueprint_policy);
         extra.emplace_back("Referrer-Policy", "no-referrer");
         answer(c, status, "text/html; charset=utf-8", opt.blueprint_page_html, std::move(extra));
     }

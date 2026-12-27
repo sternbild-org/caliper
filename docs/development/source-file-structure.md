@@ -6,6 +6,7 @@ Each rule states a property that a reader can see in the file. Each rule has a r
 
 ## References
 
+<!-- by hand: The authors chose each reference and the rules that follow it. No source declares this choice. -->
 | Reference | Used For |
 |---|---|
 | LLVM Coding Standards | The comment at the top of a file, the include order, private headers and library layers |
@@ -296,6 +297,7 @@ The bytes that the build embeds are the bytes of the old strings, thus the chang
 
 A tool checks a rule where a tool can decide it. A person judges the rest in the pull request. No check counts lines, functions or files.
 
+<!-- by hand: The table assigns each rule to the tool that checks it. No source declares this assignment. -->
 | Rule | Tool |
 |---|---|
 | Layer order, module directions and the public interface of a module | `checkdeps` with the `DEPS` files and the `PUBLIC_HEADER` property |

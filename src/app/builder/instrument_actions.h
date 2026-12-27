@@ -32,8 +32,8 @@ public:
     ProjectTabs tabs;
     // Reads the marks of the tabs for this frame and gives the list to the session. The frame loop calls it one time in
     // each frame, before the session publishes the frame. `page_drawn` says that the app window draws the page of the open
-    // instrument, thus the person sees its data. `project` has the parts that the caller knows: the link, the agent and
-    // what the tabs and the question about unsaved changes wait for.
+    // instrument, thus the person sees its data. `project` has the parts that the caller knows: the link, the agent,
+    // the run to stop, and what the tabs and the question about unsaved changes wait for.
     void mark_tabs(AppSession& app, bool page_drawn, caliper_builder::PageProject project);
     void bind(LandingScreen::Context& ctx, AppSession& app, SavePrompt& prompt);
     // A file action on a saved instrument, from Instruments' Inspector or a
@@ -85,6 +85,7 @@ private:
     std::string source_, error_, open_copy_;
     bool published_ = false;
     bool custom_id_ = false;
+    bool enter_waits_ = false;   // Return came while the list loads; a changed name or ID clears it
     std::array<char, caliper_builder::blueprint::limits::kIdChars + 1> target_{};
     // A Unicode scalar uses at most four UTF-8 bytes.
     std::array<char, 4 * caliper_builder::blueprint::limits::kTitleChars + 1> title_{};

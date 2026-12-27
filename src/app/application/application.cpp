@@ -249,6 +249,10 @@ bool CaliperApp::initialize() {
     // renderer is up so the first instrument frame can vend textures.
     caliper_host::services_set_renderer(renderer_.get());
 
+#if CALIPER_WITH_BUILDER
+    // The first scan needs the demo folders to identify their instruments.
+    builtin_demos_ = caliper_host::discover_builtin_demos(caliper::shipped_examples_dir());
+#endif
     // Scan for instruments in the search order: the development folders
     // (--instruments, then CALIPER_INSTRUMENT_PATH), the workspace's
     // blueprint-based instruments, the user instruments folder, then the
@@ -258,15 +262,21 @@ bool CaliperApp::initialize() {
     // yet stays uncreated.
     scan_instruments();
 
-    // Dev hook: CALIPER_AUTOLAUNCH=<manifest id> skips the landing page
-    // and launches that instrument immediately — reproduces a row launch
-    // for headless debugging/CI and seeds the future `caliper dev` workflow.
+    // A demo needs the feature check that starts with the session.
+    // Keep its instrument folder because a later scan can change the index.
     if (const char* want_id = std::getenv(caliper_env::kAutolaunch)) {
         const int i = loader_->find(want_id);
         if (i >= 0) {
             caliper_host::StderrLine() << "[autolaunch] " << want_id;
             landing_.log("autolaunch", want_id);
-            launch_instrument(i);
+#if CALIPER_WITH_BUILDER
+            const auto& entry = loader_->at(i);
+            launch_.demo = demo_for_instrument(entry);
+            if (!launch_.demo.empty())
+                pending_demo_instrument_ = std::filesystem::path(entry.folder).filename().string();
+            else
+#endif
+                launch_instrument(i);
         }
     }
 
@@ -460,8 +470,7 @@ void CaliperApp::cleanup() {
     // destroyed renderer.
     blueprint_page_->shutdown();
     caliper_host::services_set_renderer(nullptr);
-    // Close the DuckDB stores NOW — leaving them to static destructors
-    // races DuckDB's globals and aborts in malloc at exit.
+    // Close the DuckDB stores now. Nothing else closes them.
     caliper_host::services_shutdown();
     caliper_host::mouse_latency_stop();
     renderer_->shutdown();

@@ -43,7 +43,7 @@ Each host passes `LuauChecks` to `Session::open` and to blueprint validation. Th
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 
-Under `src/`, foundation folders (`gfx`, `scene`, `renderer`, `net`, `api`) include no application folder (`pages`, `builder`, `live`, `blueprint_runtime`, `embed`). No two module folders include each other. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
+Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. Both `src/runtime/renderer/` and `src/app/api/` use headers from `src/compute/live/`. The embed core and the tensor bridge use the renderer interfaces. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
 
 `caliper_gfx` and `caliper_scene` compile both as native C++17 and with Emscripten for WebAssembly. The producer in `src/compute/producer/` uses `src/compute/gfx/`, `src/compute/programs/`, and `caliper::wgsl`, and never GLFW windows, ImGui, `libcaliper`, or the LibTorch C++ binary interface.
 
@@ -51,7 +51,7 @@ The top `CMakeLists.txt` defines four link tiers under `src/`:
 
 1. **Instrument host (`caliper_host_lib`)** checks manifests, negotiates services and loads instruments. The separate `caliper_stores` target keeps DuckDB types private. The `caliper_jobs` target uses `caliper_crash_guard`.
 2. **Portable headless subsystems (`caliper_net`, `caliper_api`, `caliper_gfx`, `caliper_scene`):** Depend on no window chrome or ML runtime, so headless tests and `web/wasm/` compile them directly.
-3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). Only `libcaliper` exposes `sdk/c/include/` (`sdk/c/include/caliper/embed.h`) for the Caliper C++ view part, while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
+3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). The targets `libcaliper`, `caliper_embed`, `caliper_wire`, and `caliper_live_ownership` expose `sdk/c/include/` (which holds `sdk/c/include/caliper/embed.h`), while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
 4. **Caliper App (`caliper`):** The target compiles `src/app/main.cpp` and the source files in `src/app/application/`. It links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
 
 Two scripts check host hygiene. CI checks instrument names. The Windows include check runs on request.
@@ -88,7 +88,7 @@ These rules hold for each thing that a second thread, process or test can see:
 
 No C++ exception crosses a public header. Public functions in `src/core/` and `src/runtime/draw/` never throw C++ exceptions. Functions return plain value structs whose empty `code` field denotes success, thus callers handle failures uniformly across C++, Caliper MCP, Caliper API, and WebAssembly.
 
-General builder interfaces return `caliper_builder::Error` (`src/core/error.h`) with three fields. `code` is a stable lowercase dotted identifier, `message` is one plain English sentence, and `where` locates the fault (`panel[2].bind.y`, `line:column`, or filename). Piece validation, WGSL compilation, and draw-runtime calls return `caliper_builder::programs::Verdict` (`src/compute/programs/reflection.h`), which adds 1-based `line` and `column` fields (0 when absent). Across Instrument ABI, `sdk/instrument/include/caliper/caliper.hpp` catches every C++ exception at the boundary and reports it through `caliper.log.v1`.
+General builder interfaces return `caliper_builder::Error` (`src/core/error.h`) with four fields: `code`, `message`, `where`, and an optional `job` ID. `code` is a stable lowercase dotted identifier, `message` is one plain English sentence, and `where` locates the fault (`panel[2].bind.y`, `line:column`, or filename). Piece validation, WGSL compilation, and draw-runtime calls return `caliper_builder::programs::Verdict` (`src/compute/programs/reflection.h`), which adds 1-based `line` and `column` fields (0 when absent). Across Instrument ABI, `sdk/instrument/include/caliper/caliper.hpp` catches every C++ exception at the boundary and reports it through `caliper.log.v1`.
 
 Every refusal code uses the lowercase `domain.reason` form with ASCII letters, digits, and underscores. The repository defines every domain prefix and refusal code once in `registry/codes.toml`. [Refusal Codes](../reference/refusal-codes.md) is the generated canonical list of active prefixes, codes, sources, and retired entries. `tools/registry/registry.py` validates every entry, checks code copies and unregistered literals, and generates that reference page.
 
@@ -148,18 +148,71 @@ Source files, comments, tests, commit messages, and documentation hold no sprint
 
 Never edit generated artifacts by hand. Update the canonical source file, run its generator script, and commit both in the same pull request. CI checks every generated artifact for drift. Code holds no raw literal of a value that a registry defines, and it reads the generated constant.
 
+<!-- by hand: The other generators have no common declaration for inputs, commands and outputs. -->
 | Canonical Source | Generator and Check Command | Generated Outputs |
 |---|---|---|
 | `tools/colors/shared_colors.json`, `cmake/SternbildTokens.cmake` | `python3 tools/colors/shared_colors.py --write` and `--check` (also run by `tools/colors/check_theme_colors.py`) | C++ (`src/gpu/colormaps/colormap_coeffs.h`, `src/gpu/colormaps/colormap_tables.h`, `src/core/blueprint/colormaps.cpp`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/scene/scene_palette.h`), TypeScript (`sdk/js/colors/palette.gen.ts`, `sdk/js/colors/colormaps.gen.ts`), HTML token blocks (`web/src/page/index.html`, `web/src/blueprint/index.html`), Python (`sdk/python/caliper/_colors_gen.py`) for all 16 colormaps, Sternbild v2 tokens, and the categorical palette |
 | `src/gpu/shaders/`, `src/gpu/shaders/manifest.json` | `python3 tools/shaders/generate.py` and `--check` (uses `tools/shaders/naga-driver/`) | `src/gpu/shaders/generated/` (WGSL, MSL, SPIR-V headers, `uniforms.h`, `programs.h`, `programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`, `programs.json`) |
-| `registry/commands.toml` | `python3 tools/registry/registry.py --write` and `--check` | `src/core/commands/command_rows.gen.h`, `src/core/commands/former_names.gen.h`, `src/core/commands/command_table.json`, `src/app/api/command_callers.gen.h`, `sdk/python/caliper/agent/_commands_gen.py`, `sdk/python/caliper/_probes_gen.py`, `sdk/js/commands.gen.ts` and [Caliper MCP Commands](../reference/mcp-commands.md) (`docs/reference/mcp-commands.md`) |
 | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` | `python3 tools/docs/generate_piece_reference.py --write` and `--check` | [Piece Format](../reference/piece-format.md) (`docs/reference/piece-format.md`) |
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `sdk/js/`, `web/src/`, `web/wasm/` | `python3 tools/package/build_web.py` (`--check`) and `python3 tools/package/build_wasm.py` (or `tools/package/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
-| `registry/events.toml` | `python3 tools/registry/registry.py --write` and `--check` | C++ event types and codecs, [Event Kinds](../agents/run-control-and-events.md#events), and [Command Events](../reference/wire-protocol.md#command-events) |
-| `registry/devices.toml` | `python3 tools/registry/registry.py --write` and `--check` | Device tables in `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py` and `sdk/js/devices.gen.ts`. Generated blocks retain the public values and constructors in `device_v1.h`, `caliper.hpp` and `embed.hpp`. The startup hook in `_load_stages.py` needs its own generated default because it runs before package import. The loader host in `loader_host.py` needs its own generated host name because it runs without the package. |
-| `registry/versions.toml`, `registry/env.toml`, `registry/names.toml`, `registry/limits.toml`, `registry/codes.toml` | `python3 tools/registry/registry.py --write` and `--check` (also run as CTest `caliper_registry`) | `src/protocol/env_gen.h`, `sdk/python/caliper/_env_gen.py`, `sdk/js/env.gen.ts`, `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, `sdk/js/names.gen.ts`, `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, `sdk/js/codes.gen.ts`, [Naming](../reference/naming.md), [Product Limits](../reference/limits.md), [Refusal Codes](../reference/refusal-codes.md) (`docs/reference/refusal-codes.md`), [Registries](../reference/registries.md), and generated blocks in [Compatibility and Epochs](compatibility-and-epochs.md), [Folders and Environment](../reference/folders-and-environment.md), and [Glossary](../reference/glossary.md) |
+
+Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registries](../reference/registries.md) index lists the registries and their outputs.
+
+<!-- by hand: HANDLERS in tools/registry/registry.py constructs output lists with RegistryHandler calls. -->
+| Registry | Output |
+|---|---|
+| `registry/versions.toml` | `cmake/caliper_versions.gen.cmake` |
+| `registry/versions.toml` | `src/protocol/caliper_versions.gen.h` |
+| `registry/versions.toml` | `sdk/python/caliper/_versions_gen.py` |
+| `registry/versions.toml` | `sdk/js/versions.gen.ts` |
+| `registry/versions.toml` | `docs/development/compatibility-and-epochs.md` |
+| `registry/env.toml` | `src/protocol/env_gen.h` |
+| `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
+| `registry/env.toml` | `sdk/js/env.gen.ts` |
+| `registry/env.toml` | `docs/reference/folders-and-environment.md` |
+| `registry/names.toml` | `src/core/names_gen.h` |
+| `registry/names.toml` | `sdk/python/caliper/_names_gen.py` |
+| `registry/names.toml` | `sdk/js/names.gen.ts` |
+| `registry/names.toml` | `docs/reference/naming.md` |
+| `registry/names.toml` | `docs/reference/glossary.md` |
+| `registry/limits.toml` | `docs/reference/limits.md` |
+| `registry/codes.toml` | `src/protocol/caliper_codes.gen.h` |
+| `registry/codes.toml` | `sdk/python/caliper/_codes_gen.py` |
+| `registry/codes.toml` | `sdk/js/codes.gen.ts` |
+| `registry/codes.toml` | `docs/reference/refusal-codes.md` |
+| `registry/demos.toml` | `src/cli/demos_gen.h` |
+| `registry/demos.toml` | `src/cli/demos.gen.json` |
+| `registry/demos.toml` | `sdk/python/caliper/_demos_gen.py` |
+| `registry/devices.toml` | `src/compute/devices_gen.h` |
+| `registry/devices.toml` | `src/compute/devices.gen.cmake` |
+| `registry/devices.toml` | `sdk/python/caliper/_devices_gen.py` |
+| `registry/devices.toml` | `sdk/js/devices.gen.ts` |
+| `registry/devices.toml` | `sdk/instrument/include/caliper/services/device_v1.h` |
+| `registry/devices.toml` | `sdk/cpp/include/caliper/caliper.hpp` |
+| `registry/devices.toml` | `sdk/python/caliper/_load_stages.py` |
+| `registry/devices.toml` | `sdk/python/caliper/loader_host.py` |
+| `registry/devices.toml` | `sdk/cpp/include/caliper/embed.hpp` |
+| `registry/events.toml` | `src/core/events_gen.h` |
+| `registry/events.toml` | `src/core/events_json.gen.h` |
+| `registry/events.toml` | `docs/agents/run-control-and-events.md` |
+| `registry/events.toml` | `docs/reference/wire-protocol.md` |
+| `registry/commands.toml` | `src/core/commands/command_table.json` |
+| `registry/commands.toml` | `src/core/commands/command_rows.gen.h` |
+| `registry/commands.toml` | `src/core/commands/former_names.gen.h` |
+| `registry/commands.toml` | `src/app/api/command_callers.gen.h` |
+| `registry/commands.toml` | `docs/reference/mcp-commands.md` |
+| `registry/commands.toml` | `sdk/python/caliper/agent/_commands_gen.py` |
+| `registry/commands.toml` | `sdk/python/caliper/_probes_gen.py` |
+| `registry/commands.toml` | `sdk/python/caliper/_trace_defaults_gen.py` |
+| `registry/commands.toml` | `sdk/js/commands.gen.ts` |
+
+The CTest entry `caliper_registry` also runs the registry check. The registry generates [Caliper MCP Commands](../reference/mcp-commands.md), [Event Kinds](../agents/run-control-and-events.md#events), and [Command Events](../reference/wire-protocol.md#command-events).
+
+Other registry outputs include [Naming](../reference/naming.md), [Product Limits](../reference/limits.md), and [Refusal Codes](../reference/refusal-codes.md). The registry also generates blocks in [Compatibility and Epochs](compatibility-and-epochs.md), [Folders and Environment](../reference/folders-and-environment.md), and [Glossary](../reference/glossary.md).
+
+For devices, generated blocks retain the public values and constructors in `device_v1.h`, `caliper.hpp` and `embed.hpp`. The startup hook in `_load_stages.py` needs its own generated default because it runs before package import. The loader host in `loader_host.py` needs its own generated host name because it runs without the package.
 
 Two cross-language subsystems remain manual mirrors and require synchronized edits plus parity tests whenever their contracts change:
 
@@ -187,6 +240,38 @@ These rules keep the documentation correct and in one place:
 - **Published result.** After a docs or site change merges, check the published page when the Deploy Pages workflow ends.
 
 CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, `tools/docs/generate_piece_reference.py --check`, `tools/registry/registry.py --check`, and `tools/docs/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
+
+### Bound Tables
+
+Each Markdown table in `docs/` has one of four states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. Write a table by hand if it gives a judgment or if a fact has no declaration. A table with no marker still needs a decision.
+
+The product and the page must use the same declaration for a fact. A reader can use a registry, schema, preset, navigation file or other data file in TOML, JSON or YAML. It can also use a generated file, a `.d.luau` file or a TypeScript declaration file.
+
+In a C or C++ header, read declarations at file, namespace or class scope. Use enums, struct fields and their initial values, `constexpr` values, `#define` constants and function signatures. In a C or C++ source file, read only constants at file scope. The same rule applies to Objective-C++.
+
+In Python and TypeScript, use module declarations for literal assignments, signatures and class fields. Use the syntax tree for Python. In CMake, read only top-level `option()` and cache variable declarations. Exclude computed values and commands inside conditions, functions and loops.
+
+Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks.
+
+Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
+
+```markdown
+<!-- BEGIN generated <reader> <name> -->
+<!-- END generated <reader> <name> -->
+
+<!-- BEGIN checked <reader> <name> -->
+<!-- END checked <reader> <name> -->
+```
+
+Put `<!-- by hand: <reason> -->` directly above each table by hand. Explain the judgment or name the place that holds the fact without a declaration. Split a mixed table only if the parts stay clear. Otherwise, write the full table by hand.
+
+Pages with a `Generated by` banner keep their generator. The site build also generates tables from Python docstrings and C headers. The registry program keeps its blocks on the pages that it names.
+
+For a new source, add a Python module in `tools/docs/readers/`. Use its file name without `.py` for `<reader>`. Use `<name>` to select a table from that source. Define `read(name: str, root: Path) -> Table` in the module. Read the declaration from the repository at `root` each time the function runs. Use a schema, registry, header declaration or fixture.
+
+Import `Table` from `tools.docs.readers`. Return `Table(columns, rows, sources, code)` with column names, rows of text and paths relative to the repository root. The optional `code` argument names the columns that contain code. The tool supplies the Markdown. For a checked block, return only the columns of fact. Use the same column names and row order on the page.
+
+Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check --base <commit>` to compare the tables with their sources. The check reports the count for each state. It fails if a block has no owner or if a fact differs. It also fails if the total number of tables with no marker increases from the base commit.
 
 ## Commits and Pull Requests
 

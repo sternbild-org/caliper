@@ -18,6 +18,7 @@
 
 #include "protocol/base/thread_role.h"
 #include "runtime/interface_engine/ui_affine.h"
+#include "runtime/interface_engine/ui_plane_geometry.h"
 #include "runtime/interface_engine/ui_vector_batch.h"
 #include "runtime/interface_engine/ui_vector_path.h"
 

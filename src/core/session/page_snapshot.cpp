@@ -45,7 +45,7 @@ json resource_json(const SnapshotResource& r) {
 }
 
 // The kept steps as runs of [first, stride, count]: steps kept at an even stride take one run.
-json step_runs(const std::vector<std::int64_t>& steps) {
+json step_runs(const KeptSteps& steps) {
     json runs = json::array();
     std::size_t i = 0;
     while (i < steps.size()) {
@@ -219,16 +219,18 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
     constexpr std::uint64_t kMaxKeptSteps =
         std::uint64_t(blueprint::limits::kSources) * std::uint64_t(blueprint::limits::kHistorySteps) +
         std::uint64_t(kResourceRingsMax) * kResourceKeepMax;
+    std::vector<std::int64_t> kept_steps;
     for (const json& run : *steps) {
         if (!run.is_array() || run.size() != 3 || !run[0].is_number_integer() || !run[1].is_number_integer() ||
             !run[2].is_number_unsigned())
             return r.fail(path + ".kept_steps", "a run is not [first, stride, count]");
         const std::int64_t first = run[0].get<std::int64_t>(), stride = run[1].get<std::int64_t>();
         const std::uint64_t count = run[2].get<std::uint64_t>();
-        if (count == 0 || count > kMaxKeptSteps - f->kept_steps.size())
+        if (count == 0 || count > kMaxKeptSteps - kept_steps.size())
             return r.fail(path + ".kept_steps", "more steps than the history keeps");
-        for (std::uint64_t k = 0; k < count; ++k) f->kept_steps.push_back(first + static_cast<std::int64_t>(k) * stride);
+        for (std::uint64_t k = 0; k < count; ++k) kept_steps.push_back(first + static_cast<std::int64_t>(k) * stride);
     }
+    f->kept_steps = std::move(kept_steps);
     const json* resources = r.array(o, "resources", path);
     if (!resources) return false;
     for (std::size_t i = 0; i < resources->size(); ++i) {
@@ -618,6 +620,88 @@ bool status_from(Reader& r, const json& value, const char* key, const std::strin
     return true;
 }
 
+json run_json(const PageRun& run) { return {{"script", run.script}, {"args", run.args}, {"again", run.again}}; }
+
+bool texts_from(Reader& r, const json& value, const char* key, const std::string& path, std::vector<std::string>* out) {
+    const json* texts = r.array(value, key, path);
+    for (std::size_t i = 0; texts && i < texts->size(); ++i) {
+        if (!(*texts)[i].is_string()) return r.fail(path + "." + key + "[" + std::to_string(i) + "]", "not a string");
+        out->push_back((*texts)[i].get<std::string>());
+    }
+    return texts != nullptr;
+}
+
+bool run_from(Reader& r, const json& value, const std::string& path, PageRun* out) {
+    const auto it = value.find("run");
+    if (it == value.end()) return true;
+    const std::string rp = path + ".run";
+    if (!it->is_object()) return r.fail(rp, "not an object");
+    return r.str(*it, "script", rp, &out->script) && texts_from(r, *it, "args", rp, &out->args) &&
+           r.boolean(*it, "again", rp, &out->again);
+}
+
+void approvals_json(const PageApprovals& approvals, json& out) {
+    json cards = json::array(), decided = json::array();
+    for (const PageApprovals::Card& card : approvals.waiting) {
+        json o = {{"id", card.id}, {"command", card.command}, {"who", card.text.who}, {"what", card.text.what}};
+        if (!card.text.loss.empty()) o["loss"] = card.text.loss;
+        if (!card.text.detail.empty()) o["detail"] = card.text.detail;
+        if (!card.text.body_lines.empty()) o["body_lines"] = card.text.body_lines;
+        cards.push_back(std::move(o));
+    }
+    for (const auto& [id, answer] : approvals.decided) {
+        json o = {{"id", id}, {"ok", answer.ok}};
+        if (!answer.ok) o.update({{"code", answer.error.code}, {"message", answer.error.message}});
+        if (!answer.approval.empty()) o["approval"] = answer.approval;
+        decided.push_back(std::move(o));
+    }
+    out["approvals"] = std::move(cards);
+    out["decided"] = std::move(decided);
+}
+
+bool approvals_from(Reader& r, const json& value, const std::string& path, std::shared_ptr<const PageApprovals>* out) {
+    if (!value.contains("approvals")) return true;
+    PageApprovals approvals;
+    const json* cards = r.array(value, "approvals", path);
+    const json* decided = cards ? r.array(value, "decided", path) : nullptr;
+    if (!decided) return false;
+    for (std::size_t i = 0; i < cards->size(); ++i) {
+        const std::string cp = path + ".approvals[" + std::to_string(i) + "]";
+        const json& x = (*cards)[i];
+        PageApprovals::Card card;
+        if (!x.is_object()) return r.fail(cp, "not an object");
+        if (!r.str(x, "id", cp, &card.id) || !r.str(x, "command", cp, &card.command) ||
+            !r.str(x, "who", cp, &card.text.who) || !r.str(x, "what", cp, &card.text.what) ||
+            (x.contains("loss") && !r.str(x, "loss", cp, &card.text.loss)) ||
+            (x.contains("detail") && !r.str(x, "detail", cp, &card.text.detail)) ||
+            (x.contains("body_lines") && !texts_from(r, x, "body_lines", cp, &card.text.body_lines)))
+            return false;
+        approvals.waiting.push_back(std::move(card));
+    }
+    for (std::size_t i = 0; i < decided->size(); ++i) {
+        const std::string dp = path + ".decided[" + std::to_string(i) + "]";
+        const json& x = (*decided)[i];
+        std::string id;
+        CommandResult answer;
+        if (!x.is_object()) return r.fail(dp, "not an object");
+        if (!r.str(x, "id", dp, &id) || !r.boolean(x, "ok", dp, &answer.ok) ||
+            (x.contains("code") && !r.str(x, "code", dp, &answer.error.code)) ||
+            (x.contains("message") && !r.str(x, "message", dp, &answer.error.message)) ||
+            (x.contains("approval") && !r.str(x, "approval", dp, &answer.approval)))
+            return false;
+        approvals.decided.emplace(std::move(id), std::move(answer));
+    }
+    *out = std::make_shared<const PageApprovals>(std::move(approvals));
+    return true;
+}
+
+bool stop_from(Reader& r, const json& value, const std::string& path, PageStop* out) {
+    const auto it = value.find("stop");
+    if (it == value.end()) return true;
+    if (!it->is_object()) return r.fail(path + ".stop", "not an object");
+    return r.str(*it, "run", path + ".stop", &out->run) && r.boolean(*it, "stopping", path + ".stop", &out->stopping);
+}
+
 json ink_json(const PageInk& ink) {
     auto pixels = TensorData::allocate(DType::f32, {kInkCells, kInkCells});
     std::memcpy(pixels.tensor.mutable_data(), ink.pixels.data(), ink.pixels.size() * sizeof(float));
@@ -680,6 +764,9 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
         if (!s.project->agent.text.empty()) o["agent"] = status_json(s.project->agent);
         if (s.project->tabs_busy) o["tabs_busy"] = true;
         if (s.project->save) o["save"] = save_json(*s.project->save);
+        if (!s.project->run.script.empty()) o["run"] = run_json(s.project->run);
+        if (const PageStop& stop = s.project->stop; !stop.run.empty()) o["stop"] = {{"run", stop.run}, {"stopping", stop.stopping}};
+        if (s.approvals) approvals_json(*s.approvals, o);
     }
     if (!s.ink_version.empty()) o["ink_version"] = s.ink_version;
     if (s.ink) o["ink"] = ink_json(*s.ink);
@@ -740,7 +827,8 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                 (!value.contains("device") || r.str(value, "device", path, &project.device)) &&
                 status_from(r, value, "link", path, &project.link) && status_from(r, value, "agent", path, &project.agent) &&
                 (!value.contains("tabs_busy") || r.boolean(value, "tabs_busy", path, &project.tabs_busy)) &&
-                save_from(r, value, path, &project.save))
+                save_from(r, value, path, &project.save) && run_from(r, value, path, &project.run) &&
+                stop_from(r, value, path, &project.stop) && approvals_from(r, value, path, &s.approvals))
                 s.project = std::make_shared<const PageProject>(std::move(project));
         }
         if (value.contains("ink_version")) r.str(value, "ink_version", path, &s.ink_version);
