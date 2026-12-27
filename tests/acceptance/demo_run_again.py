@@ -61,6 +61,8 @@ from threading import Event, Thread
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
+
 from class_separation_instrument import (
     AgentSession,
     DEFAULT_DATA_DIR,
