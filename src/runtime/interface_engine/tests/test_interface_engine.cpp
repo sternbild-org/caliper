@@ -5719,6 +5719,7 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
             in.tensors["labels"] = make_tensor({512}, std::vector<double>(512, 3.0));
             in.tensors["eval_reply"] = make_tensor({1, 12}, std::vector<double>(12, 0.0));
             in.tensors["eval_reply"].generation = 1;
+            for (const char* name : {"natural", "random", "worst"}) in.tensors[name] = make_tensor({}, {0.98});
             // The landscape has published the scores of digit 0, so the class bars draw.
             in.states["sr_digit"] = 0;
             for (int c = 0; c < 10; ++c) in.states["sr_score_" + std::to_string(c)] = c == 3 ? 0.91 : 0.01;

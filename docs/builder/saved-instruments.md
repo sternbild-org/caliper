@@ -39,7 +39,7 @@ The workspace keeps the open blueprint and its undo history on disk. An orderly 
 
 ## Instrument Processes
 
-On macOS, a native library instrument, such as the C++ MNIST instrument, runs in its own host process. A crash stops only that host process, and a hang leaves the app responsive with a **Stop** action. After a fault, the app shows a fault card with a **Restart** action and keeps your workspace open. Blueprint-based instruments run in the app process, because the app validates each blueprint before it draws it. [Trust Model](../instruments/trust-model.md) describes the process model.
+On macOS, a native library instrument, such as the C++ MNIST instrument, runs in its own host process. A crash stops only that host process, and a hang leaves the app responsive with a **Stop** action. After a fault, the app returns to the landing screen and keeps your workspace open. The Inspector shows `QUARANTINED`, the fault reason, and a **Restart** button when the instrument can restart. Blueprint-based instruments run in the app process, because the app validates each blueprint before it draws it. [Trust Model](../instruments/trust-model.md) describes the process model.
 
 ## Demo Script
 

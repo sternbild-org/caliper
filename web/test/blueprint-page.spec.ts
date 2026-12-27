@@ -242,7 +242,7 @@ test.describe('WebGPU Instrument Page', () => {
 
       const launchCode = 'stopped-view-launch-code';
       const sessionToken = 'stopped-view-session-token';
-      const cleanUrl = `${ORIGIN}/v0/blueprint?instrument=${instrument}`;
+      const cleanUrl = `${ORIGIN}/v0/blueprint`;
       const sessionRequests: string[] = [];
       type DeviceProbe = typeof window & { fixtureGpuDevices: GPUDevice[] };
       if (fault === 'device') {
@@ -275,7 +275,7 @@ test.describe('WebGPU Instrument Page', () => {
           }
           return route.fulfill({ json: answer });
         });
-        await page.goto(`${cleanUrl}&token=${launchCode}`);
+        await page.goto(`${cleanUrl}?token=${launchCode}&instrument=${instrument}`);
       } else {
         await openBlueprint(page, instrument);
       }

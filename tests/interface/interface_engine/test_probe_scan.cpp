@@ -87,7 +87,7 @@ struct Probe {
     int next_id = 1;  // first position of the next request that a reply answers
 
     explicit Probe(bool observe_measures = false) {
-        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/6/ui.luau");
+        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/7/ui.luau");
         if (observe_measures) {
             const auto entry = source.find("local function measure_scan(");
             REQUIRE(entry != std::string::npos);
@@ -453,7 +453,7 @@ TEST_CASE("probe scores: the scores of a digit and the grid accuracy show only f
         for (const char* stored : {"sr_land_run", "sr_grid_run"}) p.input.states[stored] = "first";
         p.input.states["sr_wrong"] = 55;
         p.input.states["sr_pred"] = 4;
-        p.input.states["sr_acc_grid"] = 0.75;
+        p.input.states["sr_grid_value"] = 0.75;
         p.input.states["sr_grid_step"] = 8;
         p.frame();
         const bool own = run == "first";
@@ -706,7 +706,6 @@ TEST_CASE("grid pass: a window that cannot evaluate shows the progress of the pa
     }
     CHECK(writes == 512 / 64);
     page.input.states = app.input.states;
-    page.input.states["sr_acc_grid"] = app.input.states.at("sr_grid_value");   // as the accuracy chart writes it
     page.frame();
     CHECK_MESSAGE(page.backend.shows("Grid: 99.4% at step 10"), page.backend.all_texts());
     CHECK(page.sent.empty());
@@ -752,7 +751,7 @@ TEST_CASE("probe scores: changing probe_digit and running a second grid pass kee
     for (int c = 0; c < 10; ++c) p.input.states["sr_score_" + std::to_string(c)] = (c == 4) ? 0.82 : 0.02;
     p.input.states["sr_land_done"] = 13;
     p.input.states["sr_land_total"] = 13;
-    p.input.states["sr_acc_grid"] = 0.75;
+    p.input.states["sr_grid_value"] = 0.75;
     p.input.states["sr_grid_step"] = 8;
     p.frame();
     REQUIRE(p.backend.progress_bars == 0);

@@ -92,10 +92,11 @@ On macOS, Restart starts a new instrument host after any of these faults. In an 
 
 ### Process Messages
 
-These messages describe the instrument host on macOS. The app remains responsive after each one. Select Restart after the app reaps the old host and both service workers finish.
+These messages describe the instrument host on macOS and on Linux with Vulkan. The app remains responsive after each one. Select Restart after the app reaps the old host and both service workers finish.
 
 | Message template | When it fires | What to do |
 |------------------|---------------|------------|
+| `{reason}` | The renderer in the instrument process could not start. The row shows the reason from [`HostRenderer::start_error()`](#renderer-startup). | Correct the cause and select Restart. |
 | `Instrument process exited ({status}).` | The instrument host exited without a more specific fault. `{status}` is the process status. | Inspect the instrument host log, fix the cause, and select Restart. |
 | `Instrument process exited during cleanup ({status}).` | The instrument host exited with a nonzero status during Home or quit cleanup. | Inspect the cleanup path. Select Restart if the instrument remains in the catalog. |
 | `The instrument process disconnected.` | The frame socket closed or failed while the app sent a request. | Select Restart. Report the fault if the instrument did not initiate the disconnect. |
@@ -103,7 +104,9 @@ These messages describe the instrument host on macOS. The app remains responsive
 | `The previous instrument process is still closing.` | The previous host for this instrument still needs cleanup. The Event Log records a refused launch from the Instruments list. The HTTP API can return this message with status `409`. | If the old host still runs, you can use Stop in the Inspector. Launch again after cleanup. |
 
 !!! note
-    The Instruments section omits shadowed copies with the `Demo` tag. Other rows can show `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED` or `SHADOWED` in the Status column. When you select the row, the Inspector's Status field shows the exact `status_text` from the tables above, and **Launch** is disabled. On macOS, the Inspector offers **Restart** after process cleanup. An in-process host offers Restart after an exception or asks for a host restart after a signal. The Event Log shows `launch failed` with the reason, `quarantined`, `restart` and `restart failed`. The landing screen reads the statuses every frame, so a quarantine during a session shows at once.
+    The Instruments section omits shadowed copies with the `Demo` tag. Other rows can show `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED` or `SHADOWED` in the Status column. When you select the row, the Inspector's Status field shows the exact `status_text` from the tables above, and **Launch** is disabled. On macOS, the Inspector offers **Restart** after process cleanup. An in-process host offers Restart after an exception or asks for a host restart after a signal.
+
+    The Event Log shows `launch failed` with the reason, `QUARANTINED`, `restart`, and `restart failed`. The landing screen reads the statuses every frame, so a quarantine during a session shows at once.
 
 ## Blueprint-Based Instruments
 

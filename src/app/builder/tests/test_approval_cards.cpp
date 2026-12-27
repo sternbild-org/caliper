@@ -6,11 +6,14 @@
 #include "app/builder/approval_cards.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/diff_card.h"
+#include "runtime/blueprint_runtime/page_approval_cards.h"
 #include "blueprint_test_workspace.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "../../../../tests/support/library_host.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/work_area.h"
 
 #include <core/blueprint/format.h>
 #include <core/commands/queue.h>
@@ -369,12 +372,201 @@ TEST_CASE("approval cards: an edit that conflicts after the blueprint changed un
     CHECK(r.cards->approve(id));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(r.outcome(f).error.code == "history.conflict");
+    const CommandResult refusal = r.outcome(f);
+    CHECK(refusal.error.code == "history.conflict");
     CHECK(r.only().state == ApprovalState::conflict);
     CHECK(r.only().error == "history.conflict");
     CHECK(r.activity.back()[2] == "history.conflict");
     CHECK(std::string(approval_state_tag(ApprovalState::conflict)) == "CONFLICT");
-    r.frame(2.1);
+    // The card keeps the reason in the session's words, until the next card comes.
+    CHECK(r.only().refused());
+    CHECK_FALSE(r.only().message.empty());
+    CHECK(r.only().message == refusal.error.message);
+    r.frame(3600.0);
+    CHECK(r.only().id == id);
+    auto next = r.submit("panel.patch", y_log_patch(true));
+    r.frame();
+    CHECK(r.only().state == ApprovalState::waiting);
+    CHECK(r.only().id != id);
+}
+
+TEST_CASE("approval cards: a browser page gives each card the outcome that the app window gives it") {
+    using caliper_builder::Error;
+    PageApprovalCards page;
+    caliper_builder::PageApprovals session;
+    const auto wait = [&](const std::string& id) {
+        session.waiting.push_back({id, "run.start", {"Caliper Web", "run.start \xC2\xB7 mnist.py", "", "detail", {"Python", "Start"}}});
+    };
+    const auto answer = [&](const std::string& id, CommandResult result) {
+        session.waiting.clear();
+        session.decided[id] = std::move(result);
+    };
+    wait("ap-1");
+    page.read(session, 1.0);
+    REQUIRE(page.cards().size() == 1);
+    CHECK(page.cards()[0].state == ApprovalState::waiting);
+    CHECK(page.cards()[0].body_lines == std::vector<std::string>{"Python", "Start"});
+    CHECK_FALSE(page.cards()[0].rules);
+    CHECK_FALSE(page.allow_always("ap-1", false));
+
+    // One decision for each card. A decision that the app refused, or that did not reach it, gives the buttons back.
+    CHECK(page.approve("ap-1"));
+    CHECK_FALSE(page.deny("ap-1"));
+    CHECK(page.cards()[0].state == ApprovalState::deciding);
+    auto decisions = page.take_decisions();
+    REQUIRE(decisions.size() == 1);
+    CHECK(decisions[0].id == "ap-1");
+    CHECK(decisions[0].approve);
+    CHECK(page.take_decisions().empty());
+    page.refuse_decision("ap-1", Error("", "This page has no connection with Caliper App."));
+    CHECK(page.cards()[0].state == ApprovalState::waiting);
+    CHECK(page.cards()[0].warnings == std::vector<std::string>{"This page has no connection with Caliper App."});
+    CHECK(page.approve("ap-1"));
+    page.read(session, 1.5);   // a snapshot from before the decision changes nothing
+    CHECK(page.cards()[0].state == ApprovalState::deciding);
+
+    CommandResult ran;
+    ran.ok = true;
+    answer("ap-1", ran);
+    page.read(session, 2.0);
+    CHECK(page.cards()[0].state == ApprovalState::approved);
+    page.frame(3.9);
+    CHECK(page.cards().size() == 1);
+    page.frame(4.0);
+    CHECK(page.cards().empty());
+
+    // The content changed: the new card takes the place of the first one at once.
+    wait("ap-2");
+    page.read(session, 5.0);
+    CommandResult reissued = CommandResult::failure("", Error("command.needs_approval", "The content changed."));
+    reissued.approval = "ap-3";
+    answer("ap-2", reissued);
+    wait("ap-3");
+    page.read(session, 6.0);
+    page.frame(6.0);
+    REQUIRE(page.cards().size() == 1);
+    CHECK(page.cards()[0].id == "ap-3");
+
+    // A refusal after the approval stays with its reason until the next card.
+    answer("ap-3", CommandResult::failure("", Error("history.conflict", "The script changed.")));
+    page.read(session, 7.0);
+    page.frame(3600.0);
+    REQUIRE(page.cards().size() == 1);
+    CHECK(page.cards()[0].state == ApprovalState::conflict);
+    CHECK(page.cards()[0].message == "The script changed.");
+    wait("ap-4");
+    page.read(session, 3601.0);
+    REQUIRE(page.cards().size() == 1);
+    answer("ap-4", CommandResult::failure("", Error("command.denied", "The person denied it.")));
+    page.read(session, 3602.0);
+    CHECK(page.cards()[0].state == ApprovalState::denied);
+    page.frame(3604.0);
+    CHECK(page.cards().empty());
+
+    // A start that the app refused before it made a card.
+    page.refuse_start("mnist.py", Error("run.script_refused", "There is no script mnist.py."), 3605.0);
+    REQUIRE(page.cards().size() == 1);
+    CHECK(page.cards()[0].refused());
+    CHECK(page.waiting() == 0);
+    CHECK(page.cards()[0].what == "run.start \xC2\xB7 mnist.py");
+    CHECK(page.cards()[0].message == "There is no script mnist.py.");
+    page.close_refused(page.cards()[0].id);
+    CHECK(page.cards().empty());
+    // The session has no answer to a card that it withdrew.
+    wait("ap-5");
+    page.read(session, 3606.0);
+    session.waiting.clear();
+    page.read(session, 3607.0);
+    CHECK(page.cards()[0].state == ApprovalState::withdrawn);
+}
+
+TEST_CASE("approval cards: the strip shows why an approved command did not run until the person's next press") {
+    Rig r("refusal-strip");
+    ImGuiContext* context = ImGui::CreateContext();
+    struct Guard {
+        ImGuiContext* c;
+        ~Guard() { ImGui::DestroyContext(c); }
+    } guard{context};
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.DisplaySize = ImVec2(420.0f, 900.0f);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    ApprovalStrip strip(*r.cards);
+    const auto draw = [&](double dt = 0.2) {
+        r.frame(dt);
+        strip.frame(r.now);
+        ImGui::NewFrame();
+        strip.draw();
+        ImGui::Render();
+        for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
+            if (tex->Status != ImTextureStatus_WantCreate && tex->Status != ImTextureStatus_WantUpdates) continue;
+            tex->SetTexID((ImTextureID)(intptr_t)1);
+            tex->SetStatus(ImTextureStatus_OK);
+        }
+    };
+    const auto press = [&](bool down) { io.AddMouseButtonEvent(ImGuiMouseButton_Left, down); };
+    const auto drawn = [] {
+        const ImGuiWindow* window = ImGui::FindWindowByName("##caliper_approvals");
+        return window && window->Active;
+    };
+    // The area with the reason, a child of the strip.
+    const auto reason = []() -> const ImGuiWindow* {
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (w->Active && std::string(w->Name).find("##approval.card.warnings") != std::string::npos) return w;
+        return nullptr;
+    };
+    io.AddMousePosEvent(20.0f, 20.0f);   // a press outside the strip counts too
+
+    // The strip opens when a card waited for the open delay.
+    const auto open_strip = [&] {
+        draw();
+        draw(2 * JobsTrayPresence::kOpenDelay);
+        REQUIRE(strip.shown_waiting() == 1);
+    };
+    auto call = r.submit("panel.patch", y_log_patch(false));
+    open_strip();
+    ok(*r.s, "panel.patch", y_log_patch(false));   // the shown change no longer applies
+    REQUIRE(r.cards->approve(r.only().id));
+
+    // A press in the frame that brings the refusal does not close it, because the person has not seen it.
+    press(true);
+    draw();
+    REQUIRE(r.only().refused());
+    press(false);
+    draw(3600.0);
+    draw(3600.0);
+    REQUIRE(r.only().refused());
+    CHECK(drawn());
+    const ImGuiWindow* area = reason();
+    REQUIRE(area);
+    // The whole reason is on the card: more than one line at this width, and nothing to scroll.
+    const BlueprintLook look = house_blueprint_look();
+    const auto lines = wrap_card_text(r.only().message, area->Size.x, [&](const std::string& text) {
+        return card_text_extent(look.ui, look.small_size, text).x;
+    });
+    CHECK(lines.size() > 1);
+    CHECK(area->ContentSize.y == doctest::Approx(20.0f * (float)lines.size()));
+    CHECK(area->ScrollMax.y == 0.0f);
+
+    press(true);
+    draw();
+    CHECK(r.cards->cards().empty());
+    CHECK_FALSE(drawn());
+    press(false);
+    draw();
+
+    // An approved card has nothing to read. It goes as before, and a press does not close it earlier.
+    auto good = r.submit("panel.patch", y_log_patch(true));
+    open_strip();
+    REQUIRE(r.cards->approve(r.only().id));
+    draw();
+    REQUIRE(r.only().state == ApprovalState::approved);
+    press(true);
+    draw();
+    CHECK(r.cards->cards().size() == 1);
+    press(false);
+    draw(ApprovalCards::kKeepDecided);
     CHECK(r.cards->cards().empty());
 }
 
@@ -468,24 +660,24 @@ TEST_CASE("approval cards: a new panel's card lists its keys, and the origins re
 
     CommandInvocation inv;
     inv.origin = CommandOrigin::agent;
-    CHECK(approval_who(inv) == "Side chat");
+    CHECK(caliper_builder::approval_who(inv) == "Side chat");
     inv.preview = "widget-1";
-    CHECK(approval_who(inv) == "Caliper AI");
+    CHECK(caliper_builder::approval_who(inv) == "Caliper AI");
     inv.origin = CommandOrigin::api;
-    CHECK(approval_who(inv) == "Caliper API");
+    CHECK(caliper_builder::approval_who(inv) == "Caliper API");
     // The app's own UI, and its browser page (client browser) by the product's name.
     CommandInvocation person;
     person.origin = CommandOrigin::ui;
-    CHECK(approval_who(person) == "App");
+    CHECK(caliper_builder::approval_who(person) == "App");
     person.client = "browser";
-    CHECK(approval_who(person) == "Caliper Web");
+    CHECK(caliper_builder::approval_who(person) == "Caliper Web");
     inv.name = "history.undo";
     inv.args = {{"steps", 2}};
-    CHECK(approval_what(inv, nullptr) == "history.undo \xC2\xB7 2 steps");
-    CHECK(approval_loss(inv) == "2 steps undone");
+    CHECK(caliper_builder::approval_what(inv, nullptr) == "history.undo \xC2\xB7 2 steps");
+    CHECK(caliper_builder::approval_loss(inv) == "2 steps undone");
     inv.name = "loader.run";
     inv.args = {{"id", "rows"}};
-    CHECK(approval_loss(inv) == "Tables of loader rows replaced");
+    CHECK(caliper_builder::approval_loss(inv) == "Tables of loader rows replaced");
 }
 
 TEST_CASE("approval cards: nothing is read while a long command holds the registry") {
@@ -727,6 +919,18 @@ TEST_CASE("approval cards: what collapses as the window shrinks, and the minimum
         CHECK(L.cards[0].deny.empty());
         CHECK(L.cards[0].diff.empty());
         CHECK(L.cards[0].body.h == m.line);
+        CHECK(L.cards[0].warnings.empty());
+        // A refused card: the whole reason under that line.
+        in.cards[0].message = "The Python interpreter or the script changed before launch. Review the run again.";
+        in.width = m.min_card;
+        const ApprovalStripLayout refused = layout_approval_strip(in, m, measure());
+        check_strip(refused, in, m);
+        CHECK(refused.cards[0].approve.empty());
+        CHECK(refused.cards[0].body.h == m.line);
+        const auto lines = wrap_card_text(in.cards[0].message, refused.cards[0].warnings.w,
+                                          [&](const std::string& text) { return measure()(text, WidgetFont::label); });
+        CHECK(lines.size() > 1);
+        CHECK(refused.cards[0].warnings.h == doctest::Approx(m.line * (float)lines.size()));
     }
     // No card, no strip.
     ApprovalLayoutInput none;
@@ -778,21 +982,21 @@ TEST_CASE("approval cards: a run command's card states the change and the script
     set.name = "run.set_param";
     set.args = {{"name", "lr"}, {"value", 0.001}};
     set.origin = CommandOrigin::mcp;
-    CHECK(approval_what(set, nullptr) == "run.set_param \xC2\xB7 lr");
-    CHECK(approval_run_text(set, "train.py") == "Set parameter lr to 0.001 in train.py. The change applies at the next step.");
+    CHECK(caliper_builder::approval_what(set, nullptr) == "run.set_param \xC2\xB7 lr");
+    CHECK(caliper_builder::approval_run_text(set, "train.py") == "Set parameter lr to 0.001 in train.py. The change applies at the next step.");
     CommandInvocation act;
     act.name = "run.action";
     act.args = {{"name", "save"}};
-    CHECK(approval_run_text(act, "train.py") == "Run action save in train.py at the next step.");
+    CHECK(caliper_builder::approval_run_text(act, "train.py") == "Run action save in train.py at the next step.");
     CommandInvocation p;
     p.name = "run.pause";
     p.args = {{"op", "pause"}};
-    CHECK(approval_run_text(p, "train.py") == "Pause train.py at the next step.");
+    CHECK(caliper_builder::approval_run_text(p, "train.py") == "Pause train.py at the next step.");
     p.args = {{"op", "resume"}};
-    CHECK(approval_run_text(p, "") == "Resume the attached script.");
+    CHECK(caliper_builder::approval_run_text(p, "") == "Resume the attached script.");
     p.args = {{"op", "step"}, {"count", 5}};
-    CHECK(approval_run_text(p, "train.py") == "Run 5 steps of train.py, then pause.");
-    CHECK(approval_run_text(act, "x").size() > 0);
+    CHECK(caliper_builder::approval_run_text(p, "train.py") == "Run 5 steps of train.py, then pause.");
+    CHECK(caliper_builder::approval_run_text(act, "x").size() > 0);
     CHECK(approval_always_label("run.set_param:lr") == "Always allow changes of lr");
     CHECK(approval_session_label("run.set_param:lr") == "Allow changes of lr for this session");
     CHECK(approval_always_label("run.action:save") == "Always allow action save");
@@ -805,11 +1009,11 @@ TEST_CASE("approval cards: an intervention's card states the point and the scrip
     set.name = "intervene.set";
     set.args = {{"point", "head"}, {"op", "ablate"}};
     set.origin = CommandOrigin::mcp;
-    CHECK(approval_run_text(set, "train.py") == "Ablate head in train.py from the next step.");
+    CHECK(caliper_builder::approval_run_text(set, "train.py") == "Ablate head in train.py from the next step.");
     CommandInvocation clear;
     clear.name = "intervene.clear";
     clear.args = {{"all", true}};
-    CHECK(approval_run_text(clear, "") == "Clear every intervention in the attached script at the next step.");
+    CHECK(caliper_builder::approval_run_text(clear, "") == "Clear every intervention in the attached script at the next step.");
     CHECK(approval_session_label("intervene.set:head") == "Allow interventions on head for this session");
 }
 
@@ -820,38 +1024,38 @@ TEST_CASE("approval cards: a start, a fork and a stop of a managed run state the
     start.args = {{"script", "scripts/train.py"},
                   {"args", {"--epochs", "5"}},
                   {"params", json::array({{{"name", "lr"}, {"value", 0.01}}, {{"name", "opt"}, {"value", "adam"}}})}};
-    CHECK(approval_what(start, nullptr) == "run.start \xC2\xB7 scripts/train.py");
-    CHECK(approval_run_text(start, "") ==
+    CHECK(caliper_builder::approval_what(start, nullptr) == "run.start \xC2\xB7 scripts/train.py");
+    CHECK(caliper_builder::approval_run_text(start, "") ==
           "Start scripts/train.py as a new managed run, with the arguments --epochs 5 and the parameters lr=0.01 "
           "opt=adam. The script runs as Python code on this computer.");
     start.args = {{"script", "train.py"}, {"id", "base"}};
-    CHECK(approval_run_text(start, "") ==
+    CHECK(caliper_builder::approval_run_text(start, "") ==
           "Start train.py as the managed run base, with no arguments and no parameters. The script runs as Python code "
           "on this computer.");
     CommandInvocation fork;
     fork.name = "run.fork";
     fork.args = {{"run", "base"}, {"params", json::array({{{"name", "lr"}, {"value", 0.001}}})}};
-    CHECK(approval_what(fork, nullptr) == "run.fork \xC2\xB7 base");
-    CHECK(approval_run_text(fork, "train.py") ==
+    CHECK(caliper_builder::approval_what(fork, nullptr) == "run.fork \xC2\xB7 base");
+    CHECK(caliper_builder::approval_run_text(fork, "train.py") ==
           "Fork the run base at its next checkpoint, with the parameters lr=0.001. The fork runs train.py as Python "
           "code beside its parent.");
     fork.args = {{"run", "base"}};
-    CHECK(approval_run_text(fork, "") ==
+    CHECK(caliper_builder::approval_run_text(fork, "") ==
           "Fork the run base at its next checkpoint, with no changed parameters. The fork runs its script as Python "
           "code beside its parent.");
     CommandInvocation stop;
     stop.name = "run.stop";
     stop.args = {{"run", "base"}};
-    CHECK(approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 10 seconds.");
+    CHECK(caliper_builder::approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 10 seconds.");
     stop.args = {{"run", "base"}, {"kill_after_s", 2.5}};
-    CHECK(approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 2.5 seconds.");
+    CHECK(caliper_builder::approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 2.5 seconds.");
 }
 
 TEST_CASE("approval cards: the card of run.start names the interpreter and who chose it") {
     CommandInvocation start;
     start.name = "run.start";
     start.args = json{{"script", "train.py"}};
-    const auto text = [&](const caliper_builder::RunInterpreter& interpreter) { return approval_run_text(start, "", &interpreter); };
+    const auto text = [&](const caliper_builder::RunInterpreter& interpreter) { return caliper_builder::approval_run_text(start, "", &interpreter); };
     const std::string tail = "The script runs as Python code on this computer.";
     CHECK(text({"/app/python/bin/python", "managed"}).find(tail + " It runs with the Python at "
           "/app/python/bin/python. Caliper chose its managed Python.") != std::string::npos);
@@ -865,7 +1069,7 @@ TEST_CASE("approval cards: the card of run.start names the interpreter and who c
           "environment variable CALIPER_RUN_PYTHON chose it.") != std::string::npos);
     CHECK(text({"/opt/py/bin/python", "option"}).find("It runs with the Python at /opt/py/bin/python. "
           "The app option for the run Python chose it.") != std::string::npos);
-    CHECK(text({}) == approval_run_text(start, "") + " No Python interpreter was found.");
+    CHECK(text({}) == caliper_builder::approval_run_text(start, "") + " No Python interpreter was found.");
 }
 
 TEST_CASE("approval cards: the card of app.launch names the instrument and its library file") {

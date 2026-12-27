@@ -245,6 +245,11 @@ private:
         const std::string& name;
         uint64_t epoch = 0;
 
+        CallEpoch capture() {
+            std::lock_guard<std::mutex> lk(session.mu_);
+            const auto it = session.views_.find(name);
+            return capture_locked(it == session.views_.end() ? nullptr : &it->second);
+        }
         CallEpoch capture_locked(const ViewRecord* view);
         ~InitialViewCall();
     };
@@ -269,10 +274,13 @@ private:
     void drop_conn_locked(caliper_net::ConnId conn);
     void reconcile_groups_locked(const std::string& name, const OfferDesc& offer);
 
+    bool series_publish_f32(const InitialViewCall& initial, CallEpoch call, const float* values,
+                            size_t count, const SeriesOptions& opts);
     bool effective_audio_locked() const;
-    bool audio_publish_f32(const std::string& name, const float* samples, int64_t frames,
+    std::optional<CallEpoch> begin_audio(InitialViewCall& initial, const AudioOptions& opts, uint64_t now);
+    bool audio_publish_f32(const InitialViewCall& initial, CallEpoch call, const float* samples, int64_t frames,
                            int64_t channels, int sample_rate, const AudioOptions& opts, uint64_t now);
-    bool publish_audio_group_snapshot(int64_t group_id, const std::string& view_name);
+    bool publish_audio_group_snapshot(int64_t group_id, const std::string& name);
     void sync_views();
     std::shared_ptr<caliper_net::NetSender::Snap> make_net_snap(const std::string& view_name, uint64_t seq,
                                                                 uint64_t stamp_ns,
