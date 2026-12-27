@@ -1409,7 +1409,7 @@ copies = [
 ]
 
 [entries."caliper.no_api_file"]
-summary = "The Caliper AI client finds no `api.json` file on disk."
+summary = "The Caliper AI client finds no file at the path of `api.json`, or it cannot read the file. In the first case, Caliper API does not run, or it runs and could not write the file."
 source = "sdk/python/caliper/agent/caliper_api.py"
 status = "active"
 copies = [
@@ -3023,7 +3023,7 @@ copies = [
 ]
 
 [entries."mcp.no_api_file"]
-summary = "Caliper MCP finds no `api.json` file because Caliper App does not run with `--api` or cannot write the file."
+summary = "Caliper MCP finds no file at the path of `api.json`. Caliper API does not run, or it runs and could not write the file."
 source = "src/agent/mcp/api_file.cpp"
 status = "active"
 copies = [

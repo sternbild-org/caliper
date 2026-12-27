@@ -244,6 +244,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | `caliper-viewer` exits with status 2 | Connection or session attach failed | Verify URL, token, and `&session=` value |
 | The run controls are disabled | The link gives the right to watch | Attach from **Sessions**, or use the link in the [stream file](#rights-of-a-link) or in the hub file |
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
-| `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |
+| `caliper.connect()` finds no file at the path of the hub file | No hub runs, or the hub runs and could not write the file | Start `caliper serve`, or pass the address with the token from your `--token-file` ([`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve)) |
+| `caliper.connect()` needs the native sender `caliper._netio` | The native sender is not built | Build it ([Setup and Build](../development/setup-and-build.md)) |
 
 Every server and hub listens only on `127.0.0.1`, verifies `Host` and `Origin` headers, and requires an access token on WebSocket upgrades. Treat each link as a private secret. A local client with a printed link can read the views of the script. A client with the control link of a script, or with the control token of a hub that has `--allow-control`, can pause scripts, change registered parameters and start registered actions.

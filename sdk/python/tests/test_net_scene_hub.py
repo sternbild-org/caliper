@@ -75,6 +75,30 @@ def hub(tmp_path, monkeypatch):
                 proc.terminate()
 
 
+def test_connect_names_both_causes_of_an_absent_hub_file(tmp_path, monkeypatch):
+    # No file can have a name in a link without a target. This also holds for the root user.
+    (tmp_path / "data").symlink_to(tmp_path / "absent")
+    hub_file = tmp_path / "data" / "hub.json"
+    monkeypatch.setenv("CALIPER_HUB_FILE", str(hub_file))
+    monkeypatch.delenv("CALIPER_HUB_URL", raising=False)
+    env = dict(os.environ, CALIPER_AGENT_OFFLINE="1")
+    token_file = new_token_file(tmp_path / "hub-token")
+    with subprocess.Popen([EXE, "serve", "--port", "0", "--token-file", token_file], env=env, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            # The hub writes this line when it listens, after the failed write.
+            assert proc.stderr.readline() == f"caliper: cannot write {hub_file}; producers must be given the hub's address\n"
+            with pytest.raises(RuntimeError) as error:
+                caliper.connect()
+            assert proc.poll() is None, "caliper serve exited"
+        finally:
+            proc.terminate()
+    assert str(error.value) == (
+        f"caliper.connect(): no file exists at the path of the hub file, {hub_file}. No hub runs, or the hub runs and "
+        "could not write the file. If no hub runs, start one with `caliper serve`. If the hub runs, pass its URL with the "
+        "token from your --token-file. If it has no --token-file, start it again with --token-file <file>.")
+
+
 def _kind(m) -> str:
     if isinstance(m, w.SceneUpdate):
         return f"{m.path}:{m.part}"

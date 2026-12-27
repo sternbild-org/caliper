@@ -189,7 +189,10 @@ def read_api_file(path: Path) -> Endpoint:
             data = f.read(MAX_API_FILE_BYTES + 1)
     except FileNotFoundError:
         raise ApiFileError(CALIPER_NO_API_FILE,
-                           f"{PRODUCT_TITLES['http_api']} is not running: there is no API file. Start Caliper with the API on.") from None
+                           f"No file exists at the path of the API file, {path}. {PRODUCT_TITLES['http_api']} does not run, "
+                           "or it runs and could not write the file. If it does not run, start the app with --api. If it "
+                           f"runs, make the app-data folder writable or select another folder with {CALIPER_DATA_DIR}, then "
+                           f"start the app again. The program that reads the file needs the same {CALIPER_DATA_DIR}.") from None
     except OSError as exc:
         raise ApiFileError(CALIPER_NO_API_FILE, f"The API file cannot be read: {exc.strerror or 'error'}.") from None
     endpoint = parse_api_file(data)
