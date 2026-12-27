@@ -43,13 +43,12 @@ The script can supply details for an item space from a static table or a functio
 
 The limits below apply to each `details` object.
 
-<!-- BEGIN generated messages details -->
+<!-- by hand: Comments on the detail limits in sdk/c/include/caliper/live_net.h name the quantities. -->
 | Quantity | Maximum |
 |---|---|
 | Items in a selection's details | 32 |
 | Fields in a selection's details | 16 |
 | Bytes of a string in the details | 256 |
-<!-- END generated messages details -->
 
 The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. In Caliper JS, the view that sent a nonempty selection shows the details table if it receives details and has both `link` and `details`. It never sends code or names of fields to compute.
 

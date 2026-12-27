@@ -63,7 +63,7 @@ bind = { scene = "live:model" }
 options = { up = "+z", axes = true }
 ```
 
-<!-- by hand: The scene schema omits the axis labels that the data box description names. -->
+<!-- by hand: See the scene options in src/core/blueprint/schema/caliper-blueprint-v4.schema.json and Data Box in docs/builder/scene-entities.md. -->
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `up` | `+x`, `-x`, `+y`, `-y`, `+z` or `-z` | The scene's own | The axis that the view keeps upright |

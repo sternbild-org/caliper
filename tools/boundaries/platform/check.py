@@ -1,6 +1,6 @@
-"""Check OS and GPU branches in shared C, C++, Objective-C and CUDA sources."""
+"""Check OS and GPU branches in shared C, C++, Objective-C and CUDA sources, and OS branches in shared Python."""
 
-from collections import Counter, defaultdict
+import ast
 from pathlib import PurePosixPath
 import re
 
@@ -37,6 +37,13 @@ COMMENTS = re.compile(
 # C23 and C++23 also permit elifdef and elifndef.
 CONDITION = re.compile(r"^[ \t]*#[ \t]*((?:if|elif)(?:n?def)?\b[^\n]*)", re.M)
 
+# No build step selects a Python file, thus Python reads the OS name in a
+# platform package: a folder named platform, _platform or platforms, or a
+# name that ends in _platform. The device name check keeps GPU names out
+# of Caliper Py.
+PYTHON_PACKAGES = {"platform", "_platform", "platforms"}
+PYTHON_OS = {("sys", "platform"), ("os", "name"), ("platform", "system"), ("sys", "getwindowsversion")}
+
 
 def shared(name):
     path = PurePosixPath(name)
@@ -60,33 +67,38 @@ def conditions(source):
             yield " ".join(directive.split())
 
 
-def count(texts):
-    """Count each condition in each file. The condition is the detail, thus it does not name a path."""
+def shared_python(name):
+    path = PurePosixPath(name)
+    if path.suffix != ".py" or path.parts[0] not in FOLDERS:
+        return False
+    return not any(part in PYTHON_PACKAGES or part.endswith("_platform") for part in path.parts[:-1])
+
+
+def python_conditions(path, source):
+    """Yield each read of the OS name: an attribute of its module, or the name that an import binds."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        raise ValueError(f"{path}: {error}") from error
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if (node.value.id, node.attr) in PYTHON_OS:
+                yield f"{node.value.id}.{node.attr}"
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if (node.module, alias.name) in PYTHON_OS:
+                    yield f"{node.module}.{alias.name}"
+
+
+def scan(root):
+    """Yield each OS or GPU condition in shared code with its file. Shared code holds none."""
     checked = False
-    files = defaultdict(Counter)
-    for path, text in texts:
+    for path, text in git_base.tree_texts(root, shared):
         checked = True
         for condition in conditions(text):
-            files[condition][path] += 1
+            yield path, f"#{condition}"
     if not checked:
         raise ValueError("No shared sources for platform conditions")
-    return files
-
-
-def uses(root):
-    """Yield the files that still hold conditions, for the work that removes them."""
-    files = sum(count(git_base.tree_texts(root, shared)).values(), Counter())
-    for path, total in sorted(files.items()):
-        yield f"{path}: {total}"
-
-
-def check(root, base):
-    commit = git_base.resolve(root, base, "The platform condition check")
-    now = count(git_base.tree_texts(root, shared))
-    then = count(git_base.base_texts(root, commit, shared))
-    files = sum(now.values(), Counter())
-    print(f"platform: {files.total()} conditions in {len(files)} files, compared with {commit[:12]}")
-    return [
-        f"#{condition}: {current} uses, {base_count} at the base. More uses in: {', '.join(paths)}"
-        for condition, current, base_count, paths in git_base.growth(now, then)
-    ]
+    for path, text in git_base.tree_texts(root, shared_python):
+        for condition in python_conditions(path, text):
+            yield path, condition

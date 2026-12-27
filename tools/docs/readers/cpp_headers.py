@@ -65,13 +65,9 @@ def _fields(text, source, owner):
     return Table(columns, rows, [source], code=set(columns) - {"Struct"})
 
 
-def _declarations(text, owner, section):
+def _declarations(text, owner):
     """Yield direct public declarations, without nested classes or function bodies."""
-    # Some implementations give the name of an unused parameter in a comment.
-    text = re.sub(r"/\*(\w+)\*/(?=\s*[,)])", r"\1", text)
     code = strip_comments(text)
-    # Keep source positions for the section headings. Braces in literals do not
-    # start or end a body.
     for literal in (CPP_STRING, CHAR_LITERAL):
         code = literal.sub(lambda m: " " * len(m[0]), code)
     scope = rf"class\s+{owner}" if owner else r"namespace\s+caliper::adapters"
@@ -79,15 +75,6 @@ def _declarations(text, owner, section):
     if not match:
         raise ValueError(f"missing {owner or 'adapter namespace'}")
     body = code[match.end():_end(code, match.end() - 1)]
-    region = range(len(body))
-    if section:
-        # Core has separate canvas and live stream attachment sections.
-        original = text[match.end():match.end() + len(body)]
-        heading = re.search(rf"// -+ {section} -+(.+?)(?=// -+ |\Z)", original, re.S)
-        if not heading:
-            raise ValueError(f"missing {section} section")
-        region = range(*heading.span(1))
-
     public = not owner
     start = pos = 0
     token = re.compile(r"\b(public|protected|private)\s*:|[;{(]")
@@ -98,14 +85,13 @@ def _declarations(text, owner, section):
             continue
         if edge[1]:
             public = edge[1] == "public"
-        elif public and edge.start() in region:
+        elif public:
             yield " ".join(body[start:edge.start()].split())
         start = pos
 
 
-def _calls(text, owner="", *, constructor=False, section=""):
-    # Only the platform wrapper comparison includes constructors in the public instance interface.
-    for declaration in _declarations(text, owner, section):
+def _calls(text, owner=""):
+    for declaration in _declarations(text, owner):
         if "(" not in declaration or declaration.endswith(("= delete", "= default")):
             continue
         opening = declaration.index("(")
@@ -113,10 +99,8 @@ def _calls(text, owner="", *, constructor=False, section=""):
         if head.startswith(("~", "static ")) or head.endswith("operator="):
             continue
         if head == owner:
-            if not constructor:
-                continue
-            result, name = "", owner
-        elif head.startswith("operator "):
+            continue
+        if head.startswith("operator "):
             result, name = head.removeprefix("operator "), head
         else:
             result, name = head.rsplit(" ", 1)
@@ -142,28 +126,11 @@ def read(name: str, root: Path) -> Table:
     if operation == "methods" and owner:
         columns = (f"Method on `{owner}`", "Return Type")
         rows = list(_calls((root / source).read_text(encoding="utf-8"), owner))
-    elif operation == "attachments" and owner:
-        columns = ("Attachment Call",)
-        calls = _calls((root / source).read_text(encoding="utf-8"), owner, section="Live stream attachment")
-        rows = [(f"{owner.lower()}.{call}",) for call, _ in calls if call.startswith("attach")]
     elif operation == "entry_points" and not owner:
         columns = ("Entry Point",)
         source = Path(f"sdk/instrument/include/caliper/adapters/{header}.hpp")
         sources = [source]
         rows = [(call,) for call, _ in _calls((root / source).read_text(encoding="utf-8"))]
-    elif operation == "members" and owner:
-        columns = ("Member",)
-        folder = root / "sdk/instrument/platform"
-        sources = [p.relative_to(root) for p in sorted(folder.glob(f"{header}_*.hpp"))]
-        rows = []
-        for path in sources:
-            calls = _calls((root / path).read_text(encoding="utf-8"), owner, constructor=True)
-            members = [(call,) for call, _ in calls]
-            if not members:
-                raise ValueError(f"{path}: no instance calls for {owner}")
-            if rows and members != rows:
-                raise ValueError(f"{owner} calls differ between {sources[0]} and {path}")
-            rows = members
     else:
         raise ValueError(f"unknown C++ table {name!r}")
     if not rows:

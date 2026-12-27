@@ -114,6 +114,10 @@ Each error has a code and one plain sentence. A message that comes from the comp
 
 [GPU Programs](../reference/refusal-codes.md#gpu-programs) in Refusal Codes lists the codes.
 
+If Caliper Py cannot load a native module that a program needs, the program reports `program.unavailable`.
+The message names the module and gives the import error.
+If the device lacks storage that the producer can import, the program reports `program.import_refused`.
+
 Without the compiler library, `program.create` applies the edit with the warning `program.not_checked`, and no program runs. A host reports its codes in the status item and in a `program` event. The common codes are `program.unknown_input`, `program.import_refused`, `program.over_memory`, `program.layer_refused`, `program.over_budget`, `program.slow_pass`, `program.pass_failed`, `program.device_lost` and `program.unavailable`.
 
 ## Program Status

@@ -34,7 +34,7 @@
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
 #include "app/builder/instrument_actions.h"
-#include "runtime/ui/save_question.h"
+#include "app/builder/save_prompt_view.h"
 
 #include <core/session/page_tab.h>
 
@@ -261,9 +261,7 @@ public:
     // Inside the ImGui frame, after the page: the modal question while open. The dialog of the instrument actions asks
     // for a name in this window, thus the question itself does not draw then.
     void draw() {
-        auto shown = question();
-        if (shown && shown->state == caliper_builder::SaveQuestion::State::naming) shown.reset();
-        if (const auto a = caliper_ui::draw_save_question(shown)) answer(*a);
+        if (const auto a = draw_save_prompt(question())) answer(*a);
     }
 
 private:

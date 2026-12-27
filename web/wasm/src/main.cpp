@@ -226,7 +226,6 @@ void publish() {
     put("encodeMs", g.enc_sum / n);
     put("gpuMs", g.renderer ? g.renderer->gpu_ms_mean() : 0.0);
     put("textures", g.renderer ? (double)g.renderer->texture_count() : 0.0);
-    put("allocations", g.renderer ? (double)g.renderer->allocation_count() : 0.0);
     put("retiredViews", g.renderer ? (double)g.renderer->retired_view_count() : 0.0);
     put("dispatches", g.renderer ? (double)g.renderer->colormap_dispatches() : 0.0);
     put("rendererPath", g.renderer ? g.renderer->last_device_path() : "");

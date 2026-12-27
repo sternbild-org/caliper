@@ -36,13 +36,12 @@ A runtime provider implements both `CatalogProvider` (`list()`, `describe()`, `s
 
 Three host providers live in `src/runtime/catalog_providers/` and register through `register_catalog_providers()` in `src/runtime/catalog_providers/catalog_providers.cpp`:
 
-<!-- BEGIN checked native_tables runtime providers -->
+<!-- by hand: The add_library() call in src/runtime/catalog_providers/CMakeLists.txt lists the implementations. The includes in catalog_providers.h name the headers. -->
 | Provider File | Class | Default Limit | Source Backend and Concurrency Rule |
 |---|---|---|---|
 | `src/runtime/catalog_providers/live_catalog.cpp` | `LiveCatalog` | 64 MiB per view | Copies the newest live snapshots on the frame thread during `update()` |
 | `src/runtime/catalog_providers/feed_catalog.cpp` | `FeedCatalog` | — | Reads `FeedStore` rings under short per-channel mutexes from any thread |
 | `src/runtime/catalog_providers/metrics_catalog.cpp` | `MetricsCatalog` | 250 ms between updates | A background thread refreshes `MetricsStore` series summaries at most once per interval. |
-<!-- END checked native_tables runtime providers -->
 
 A new provider for an existing `CatalogKind` edits three to five files under `src/runtime/catalog_providers/`. A new `CatalogKind` edits `src/core/catalog/catalog_entry.h`, `src/core/catalog/catalog_entry.cpp`, `src/core/blueprint/common.cpp`, `registry/commands.toml` and its [generated files](code-conventions.md#generated-files-and-manual-mirrors), `src/core/session/resolve.cpp`, and catalog tests.
 

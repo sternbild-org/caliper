@@ -14,25 +14,8 @@ from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table
 
 C = api.load_hook(Path(__file__).resolve().parents[3])
-EMBED = "sdk/c/include/caliper/embed.h"
 CPP = "sdk/cpp/include/caliper/caliper.hpp"
 SUGAR = "sdk/instrument/include/caliper/caliper.hpp"
-
-
-def events(root: Path) -> Table:
-    header = C.parse_header(str(root / EMBED))
-    kinds, = (d for d in header.of("enum") if d.name == "CaliperEventType")
-    event, = (d for d in header.of("struct") if d.name == "CaliperInputEvent")
-    fields = {name for member in event.members for name in member.names}
-    rows = []
-    for kind in kinds.members:
-        # The enum comments also name types such as ImGuiKey. Only fields are inputs.
-        names = [name for name in re.findall(r"`(\w+)`", kind.doc) if name in fields]
-        if not names:
-            raise ValueError(f"{EMBED}: no input fields for {kind.name}")
-        rows.append((kind.name, ", ".join(names)))
-    columns = ("Event", "Fields Read")
-    return Table(columns, rows, [EMBED], code=columns)
 
 
 def services(root: Path, catalog: bool) -> Table:
@@ -202,7 +185,7 @@ def transports(header: str, owner: str, first: str, last: str) -> Table:
     return Table(("Transport",), [(name,) for name, _ in calls], [CPP], code={"Transport"})
 
 
-def element(root: Path, module: str, owner: str, attributes: bool) -> Table:
+def element(root: Path, module: str, owner: str) -> Table:
     if not re.fullmatch(r"[\w-]+", module):
         raise ValueError(f"unknown element module {module!r}")
     source = f"sdk/js/{module}.ts"
@@ -210,22 +193,6 @@ def element(root: Path, module: str, owner: str, attributes: bool) -> Table:
     body = re.search(rf"^export class {re.escape(owner)} extends HTMLElement\s*\{{(.*?)^\}}", code, re.M | re.S)
     if not body:
         raise ValueError(f"{source}: missing element {owner}")
-    if attributes:
-        # The browser hook declares a literal array. A computed list has no static table.
-        getter = re.search(
-            r"^\s*static get observedAttributes\(\): string\[\]\s*\{\s*return[ \t]+"
-            r"(\[[^\]]*\])\s*;?\s*\}", body[1], re.M,
-        )
-        if not getter:
-            raise ValueError(f"{source}: expected a literal {owner}.observedAttributes list")
-        try:
-            names = ast.literal_eval(getter[1])
-        except (ValueError, SyntaxError) as error:
-            raise ValueError(f"{source}: invalid {owner}.observedAttributes list") from error
-        if not names or not all(isinstance(name, str) for name in names):
-            raise ValueError(f"{source}: expected attribute names in {owner}.observedAttributes")
-        return Table(("Attribute",), [(name,) for name in names], [source], code={"Attribute"})
-
     # The public instance signatures have a return type. A getter represents
     # its property once. The browser calls the lifecycle callbacks itself.
     rows = []
@@ -245,8 +212,6 @@ def read(name: str, root: Path) -> Table:
         return strip_comments((root / CPP).read_text(encoding="utf-8"))
 
     match name.split():
-        case ["events"]:
-            return events(root)
         case ["services" | "catalog" as kind]:
             return services(root, catalog=kind == "catalog")
         case ["wrappers"]:
@@ -263,7 +228,7 @@ def read(name: str, root: Path) -> Table:
             return methods(header(), owner, first, last)
         case ["transports", owner, first, last]:
             return transports(header(), owner, first, last)
-        case ["attributes" | "members" as kind, module, owner]:
-            return element(root, module, owner, attributes=kind == "attributes")
+        case ["members", module, owner]:
+            return element(root, module, owner)
         case _:
             raise ValueError(f"unknown interface table {name!r}")

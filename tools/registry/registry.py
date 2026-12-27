@@ -392,6 +392,7 @@ _CUSTOM_ELEMENTS_DEFINE_RE = re.compile(
 _MD_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 LIMITS_DOC_REL = "docs/reference/limits.md"
+LIMITS_PYTHON_REL = "sdk/python/caliper/_limits_gen.py"
 LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "limit"})
 LIMITS_ENTRY_KEYS: frozenset[str] = frozenset(
     {
@@ -2843,6 +2844,17 @@ def _format_limit_override(entry: dict[str, Any]) -> str:
     return ", ".join(md_code(name) for name in env)
 
 
+def render_limits_python(data: dict[str, Any]) -> str:
+    """Render the fixed limits that declare a copy in the Caliper Py binding."""
+    lines = [f"# {gen_banner('limits')}", ""]
+    for limit_id, entry in data["limit"].items():
+        if entry["status"] != "active" or "value" not in entry:
+            continue
+        if any(copy["file"] == LIMITS_PYTHON_REL for copy in entry["copies"]):
+            lines.append(f"{limit_id.upper()} = {entry['value']!r}")
+    return "\n".join(lines) + "\n"
+
+
 def render_limits_page(data: dict[str, Any]) -> str:
     """Render docs/reference/limits.md from registry/limits.toml."""
     limits: dict[str, Any] = data["limit"]
@@ -3124,7 +3136,10 @@ HANDLERS: dict[str, RegistryHandler] = {
     "limits": RegistryHandler(
         name="limits",
         validate=validate_limits,
-        full_targets=(FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),),
+        full_targets=(
+            FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            FullTarget(rel=LIMITS_PYTHON_REL, render=render_limits_python),
+        ),
         check_copies=check_limits_copies,
     ),
     "examples": RegistryHandler(

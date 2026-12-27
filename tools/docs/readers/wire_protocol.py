@@ -63,33 +63,6 @@ def _column(title, values, sources, *, code=True):
     return Table((title,), rows, sources, code={title} if code else ())
 
 
-def _base_messages(root: Path) -> Table:
-    """Expand the direction at the start of each comment with the enum legend."""
-    header = (root / wire_frames.HEADER).read_text(encoding="utf-8")
-    enum = re.search(r"Direction:([^/]+)\*/\s*typedef enum CaliperNetMessageType\s*\{([^}]*)\}", header)
-    if not enum:
-        raise ValueError(f"{wire_frames.HEADER}: missing message enum or direction legend")
-    legend = dict(re.findall(r"\b([A-Z]) (?:= (?:the|its) )?([a-z]+)", enum[1]))
-    route = r"[A-Z] -> [A-Z](?:/[A-Z])*"
-    rows = []
-    for line in enum[2].splitlines():
-        line = line.strip()
-        if not line or line.startswith("/*"):
-            continue
-        member = re.fullmatch(r"CALIPER_NET_MSG_(\w+)\s*=\s*(\w+),?\s*/\*\s*(.*?)\s*\*/", line)
-        if not member:
-            raise ValueError(f"{wire_frames.HEADER}: invalid message declaration {line!r}")
-        key, value, comment = member.groups()
-        direction = re.match(rf"(either|{route}(?:, {route})*)(?:\s|$)", comment)
-        if not direction:
-            raise ValueError(f"{wire_frames.HEADER}: missing direction for {key}")
-        words = re.sub(r"\b[A-Z]\b", lambda m: legend[m[0]], direction[1])
-        rows.append((f"0x{_number(key, value):04x}", key.lower(), words.replace(" -> ", " to ").replace("/", " or ")))
-    if not rows or len({row[0] for row in rows}) != len(rows):
-        raise ValueError(f"{wire_frames.HEADER}: missing or duplicate base message IDs")
-    return Table(("Id", "Name", "Direction"), rows, [wire_frames.HEADER], code={"Id", "Name"})
-
-
 def _colormaps(root: Path) -> Table:
     entries = shared_colors.load_definitions(root)["colormaps"]["entries"]
     constants = {key: _number(key, value) for key, value in _macros(root).items() if key.startswith("COLORMAP_")}
@@ -140,46 +113,7 @@ def _parts(text: str) -> Table:
     return Table(columns, rows, [MESSAGES], code=columns)
 
 
-def _properties(body: str) -> dict[str, str]:
-    return {key: kind + (" | undefined" if optional else "")
-            for key, optional, kind in re.findall(r"^  (\w+)(\??): (.+?);[ \t]*$", body, re.M)}
-
-
-def _fields(text: str, interface: str) -> dict[str, str]:
-    """Read direct fields only. Nested records have their own indentation."""
-    body = re.search(rf"^export interface {interface} \{{\n(.*?)^\}}", text, re.M | re.S)
-    if not body:
-        raise ValueError(f"{MESSAGES}: missing {interface}")
-    fields = _properties(body[1])
-    # A message discriminator represents the frame type, outside its metadata.
-    fields.pop("type", None)
-    return fields
-
-
-def _json_type(text: str, kind: str) -> str:
-    """Project a TypeScript field onto JSON. The prose gives narrower wire constraints."""
-    if kind in ("string", "boolean", "number"):
-        return kind
-    if kind == "string[]":
-        return "array of strings"
-    if kind.endswith("[]"):
-        return "array of objects" if _json_type(text, kind[:-2]) == "object" else "array"
-    if kind.startswith(("{", "Record<")):
-        return "object"
-    if " | " in kind:
-        types = dict.fromkeys(_json_type(text, value) for value in kind.split(" | "))
-        return " or ".join(types)
-    if re.fullmatch(r"'[^']*'", kind):
-        return "string"
-    if re.search(rf"^export interface {re.escape(kind)} \{{", text, re.M):
-        return "object"
-    alias = re.search(rf"^export type {re.escape(kind)} = (.+);$", text, re.M)
-    if alias:
-        return _json_type(text, alias[1])
-    raise ValueError(f"{MESSAGES}: unknown metadata type {kind!r}")
-
-
-def _metadata(name: str, root: Path) -> Table:
+def _piece_form(root: Path) -> Table:
     sources = []
 
     def frame(stem):
@@ -187,93 +121,23 @@ def _metadata(name: str, root: Path) -> Table:
         sources.append(source)
         return json.loads((root / source).read_text(encoding="utf-8"))["meta"]
 
-    if name == "piece-form":
-        # The decoder renames the wire key for array names. Read it on the wire.
-        plain = frame("scene_update_points")
-        bundled = frame("scene_update_points_bundle")
-        rows = []
-        for key, value in bundled.items():
-            if key in plain:
-                continue
-            if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
-                kind = "array of strings"
-            elif isinstance(value, dict):
-                kind = "object"
-            elif isinstance(value, str):
-                kind = "string"
-            else:
-                raise ValueError(f"{sources[-1]}: unknown piece field {key}")
-            rows.append((key, kind))
-        return Table(("Key", "Type"), rows, sources, code={"Key"})
-
-    sources.append(MESSAGES)
-    text = (root / MESSAGES).read_text(encoding="utf-8")
-    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
-
-    def typed(fields, *, variant=False):
-        # A field on a union of operations may be required by one operation.
-        # In that case the operation rules stay in the description.
-        rows = []
-        for key, field in fields.items():
-            kind = _json_type(text, field.removesuffix(" | undefined"))
-            if not variant and field.endswith(" | undefined"):
-                kind += ", optional"
-            rows.append((key, kind))
-        if not rows:
-            raise ValueError(f"{MESSAGES}: no fields for {name}")
-        return Table(("Key", "Type"), rows, sources, code={"Key"})
-
-    if name == "data-view-components":
-        return _column("Component", _fields(text, "DataView"), sources)
-    if name == "scene-parts":
-        return _parts(text)
-    if name == "part-keys":
-        params = re.search(r"^export interface SceneUpdateMsg \{\n.*?^  params: \{\n(.*?)^  \};", text, re.M | re.S)
-        if not params:
-            raise ValueError(f"{MESSAGES}: missing scene parameters")
-        fields = _properties(re.sub("^  ", "", params[1], flags=re.M))
-        if set(fields) != set().union(*_part_lists(text, "PART_KEYS").values()):
-            raise ValueError(f"{MESSAGES}: scene parameters differ from PART_KEYS")
-        return typed(fields, variant=True)
-    if name == "scene-view":
-        return typed(_fields(text, "SceneViewInfo"))
-    if name == "split":
-        return _column("Key", _fields(text, "SplitKey"), sources)
-    if name == "program-state":
-        return typed(_fields(text, "ProgramStateMsg"))
-    if name == "program":
-        fields = frame("program_set_geometry").keys() | frame("program_params").keys()
-        return typed({k: v for k, v in _fields(text, "ProgramMsg").items() if k in fields}, variant=True)
-    if name == "instance":
-        fields = frame("program_set_piece").keys() - frame("program_remove_piece").keys()
-        return typed({k: v for k, v in _fields(text, "ProgramMsg").items() if k in fields}, variant=True)
-    if name == "resource":
-        # The decoded data array is the payload section, separate from the keys.
-        return typed({k: v for k, v in _fields(text, "ResourceMsg").items() if not v.startswith("Uint8Array")})
-    if name == "text":
-        fields = set()
-        for meta in (frame("text"), frame("text_stamp")):
-            fields.update(meta)
-            fields.update(section["name"] for section in meta["sections"])
-        return _column("Field", (k for k in _fields(text, "TextMsg") if k in fields), sources)
-
-    if name == "scene-clear":
-        return typed(_group(_fields(text, "SceneClearMsg"), "path", "reset"))
-    update = _fields(text, "SceneUpdateMsg")
-    common = _group(update, "sub", "stamp_ns") | _group(update, "static", "cursor")
-    if name == "scene-common":
-        return typed(common)
-    if name == "scene-update":
-        return typed(_group(update, "path", "part") | _group(update, "axes", "items")
-                     | {k: v for k, v in update.items() if v.startswith("SplitKey")})
-    if name == "scene-classes":
-        fields = _fields(text, "SceneClassesMsg")
-        return typed({k: v for k, v in fields.items() if k not in common and v.endswith("[]")})
-    if name == "transforms":
-        fields = _fields(text, "SceneTransformsMsg")
-        return _column("Field", (k for k, v in fields.items() if k not in common and ("Array" in v or v == "string[]")),
-                       sources)
-    raise ValueError(f"unknown wire protocol table {name!r}")
+    # The decoder renames the wire key for array names. Read it on the wire.
+    plain = frame("scene_update_points")
+    bundled = frame("scene_update_points_bundle")
+    rows = []
+    for key, value in bundled.items():
+        if key in plain:
+            continue
+        if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+            kind = "array of strings"
+        elif isinstance(value, dict):
+            kind = "object"
+        elif isinstance(value, str):
+            kind = "string"
+        else:
+            raise ValueError(f"{sources[-1]}: unknown piece field {key}")
+        rows.append((key, kind))
+    return Table(("Key", "Type"), rows, sources, code={"Key"})
 
 
 def _resources(root: Path) -> Table:
@@ -374,8 +238,6 @@ def _mesh(root: Path) -> Table:
 
 
 def _table(name: str, root: Path) -> Table:
-    if name == "base-messages":
-        return _base_messages(root)
     if name == "live-wire-colormaps":
         return _colormaps(root)
     if name == "dtypes":
@@ -412,7 +274,12 @@ def _table(name: str, root: Path) -> Table:
 
     if name.endswith("-limits") or name == "limits":
         return _limit_group(name, _macros(root))
-    return _metadata(name, root)
+    if name == "piece-form":
+        return _piece_form(root)
+    if name == "scene-parts":
+        text = (root / MESSAGES).read_text(encoding="utf-8")
+        return _parts(re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S))
+    raise ValueError(f"unknown wire protocol table {name!r}")
 
 
 def _limit_group(name: str, macros: dict[str, str]) -> Table:

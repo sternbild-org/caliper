@@ -23,14 +23,13 @@ Each native extension isolates one runtime subsystem behind a narrow nanobind bo
 
 ## Extension Overview
 
-<!-- BEGIN checked build python extensions -->
+<!-- by hand: The nanobind_add_module() calls in sdk/python/CMakeLists.txt, sdk/python/netio/module.cmake and src/runtime/embed/python.cmake select the sources. -->
 | Module | Source File | Primary Role | Load Trigger |
 |---|---|---|---|
 | `caliper._native` | `sdk/python/src/_native.mm` | In-process `libcaliper` core, window, offscreen canvas, and Metal rendering | `caliper.window()`, `caliper.offscreen()`, or native constants |
 | `caliper._live` | `sdk/python/src/_live.cpp` | POSIX shared-memory live session client, DLPack slots, and discovery | First view call (default) or `caliper.session()` |
 | `caliper._netio` | `sdk/python/src/_netio.cpp` | GIL-free WebSocket server and hub client for the Caliper Net wire protocol | `caliper.serve()` or `caliper.connect()` |
 | `caliper._producer` | `sdk/python/src/_producer.mm, sdk/python/src/_producer.cpp` | Headless WGSL compute for programs, pieces, and operators | First GPU program or piece sent to a watched run |
-<!-- END checked build python extensions -->
 
 The `_producer` module uses the Objective-C++ source on macOS and the C++ source on Linux.
 
@@ -61,6 +60,11 @@ When it creates a sender without `caliper._netio`, `caliper.serve()` uses the Py
 ## GPU Derive Runtime
 
 `sdk/python/caliper/_programs.py` loads `caliper._producer` on demand. Both platforms use `sdk/python/src/_producer_binding.inc` to call the runtime in `src/compute/producer/`. The platform bindings retain DLPack capsules. The adapter checks each tensor and its byte range. Scripts that only stream ordinary views do not need this module.
+
+For a tensor on an accelerator, Caliper Py reads the device registry through `caliper._netio` or `caliper._live`.
+If neither module loads, the program reports `program.unavailable` with both import errors.
+If `caliper._producer` also fails to load, its import error takes precedence.
+The producer can identify unsupported CPU storage without the registry.
 
 On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread runs CUDA kernels in the CUDA context of PyTorch, on a stream of the producer. Both backends use `caliper-wgsl` to translate shaders. On Linux, NVRTC then compiles the kernel. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
 

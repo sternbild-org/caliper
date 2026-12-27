@@ -151,10 +151,10 @@ def stock_piece(root, name, sources):
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
         if manifest["name"] != name:
             raise ValueError(f"{sources[-1]}: expected piece {name}")
-        if "ui" in manifest and path.with_name("ui.luau").is_file():
+        if "ui" in manifest:
             versions.append(manifest["version"])
     if not versions:
-        raise ValueError(f"{LIBRARY}: missing interface manifest or script for {name}")
+        raise ValueError(f"{LIBRARY}: missing interface manifest for {name}")
     return f"{name}@{max(versions)}"
 
 
@@ -389,44 +389,6 @@ def draw_library(root, *, passes=False):
     return Table(("Piece", "Purpose"), rows, sources, {"Piece"})
 
 
-def shader_imports(root):
-    library = "src/compute/programs/library/lib"
-    rows = []
-    sources = []
-    for path in sorted((root / library).glob("*/*.wgsl")):
-        sources.append(path.relative_to(root))
-        module = path.parent.name
-        items = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.startswith(("fn ", "const ")):
-                continue
-            declaration = re.match(rf"(fn|const)\s+{re.escape(module)}__(\w+)\s*(?:\(([^)]*)\))?", line)
-            if not declaration or (declaration[1] == "fn" and declaration[3] is None):
-                raise ValueError(f"{sources[-1]}: unsupported declaration {line}")
-            name = declaration[2]
-            if declaration[1] == "fn":
-                params = re.findall(r"(\w+)\s*:", declaration[3])
-                name += "(" + ", ".join(params) + ")"
-            items.append(name)
-        if not items:
-            raise ValueError(f"{sources[-1]}: no module declarations")
-        rows.append((f"{module}@{path.stem}", ", ".join(items)))
-    if not rows:
-        raise ValueError(f"{library}: no shader modules")
-    columns = ("Module", "Items")
-    return Table(columns, rows, sources, columns)
-
-
-def prelude(root):
-    source = "src/compute/programs/draw_prelude.wgsl"
-    text = (root / source).read_text(encoding="utf-8")
-    rows = re.findall(r"^@group\((\d+)\)\s+@binding\((\d+)\)\s+var(?:<[^>]+>)?\s+(\w+):\s*([^;]+);",
-                      text, re.MULTILINE)
-    if not rows:
-        raise ValueError(f"{source}: missing draw bindings")
-    return Table(("Group", "Binding", "Name", "Type"), rows, [source], {"Name", "Type"})
-
-
 def capabilities(root):
     source = "sdk/python/caliper/agent/capabilities.py"
     for node in ast.parse((root / source).read_text(encoding="utf-8")).body:
@@ -442,10 +404,6 @@ def read(name: str, root: Path) -> Table:
         return capabilities(root)
     if name in ("draw-library", "draw-passes"):
         return draw_library(root, passes=name == "draw-passes")
-    if name == "imports":
-        return shader_imports(root)
-    if name == "prelude":
-        return prelude(root)
     if name == "scopes":
         targets = json.loads((root / SCOPES).read_text(encoding="utf-8"))["targets"]
         rows = [(key, ", ".join(value["reads"]), ", ".join(value["edits"]))
