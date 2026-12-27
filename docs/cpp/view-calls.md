@@ -24,7 +24,7 @@ The fields of `ShowOptions` control the heatmap or image.
 | `vmin` | `std::optional<double>` | `unset` | Fixed lower colormap bound (auto-range when unset) |
 | `vmax` | `std::optional<double>` | `unset` | Fixed upper colormap bound (auto-range when unset) |
 | `raw` | `bool` | `false` | Set `CALIPER_NET_SNAP_RAW` / `CALIPER_LIVE_SNAP_RAW` to draw the heatmap or image 1:1 at canvas origin `(0, 0)` with no window chrome (for byte-exact tests) |
-| `rate_hz` | `std::optional<double>` | `unset` | Per-view rate limit in Hz (`0.0` snapshots every call, default `60.0`) |
+| `rate_hz` | `std::optional<double>` | `unset` | Per-view rate limit in Hz (`0.0` snapshots every call, default in [Package Constants](caliper-cpp-api.md#package-constants)) |
 | `dims` | `std::vector<std::string>` | `empty` | Dimension names that match tensor rank (or rank minus 1 for images) |
 | `data_view_json` | `std::string` | `empty` | JSON default data view (`index`, `reduce`, `tile`, `budget`) |
 | `items` | `std::string` | `empty` | Item space name linked to axis 0 |

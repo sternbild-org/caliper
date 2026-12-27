@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tools.boundaries.native_source import strip_comments
 from tools.docs import check_api_reference as api
+from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table
 
 C = api.load_hook(Path(__file__).resolve().parents[3])
@@ -85,9 +86,13 @@ def wrappers(root: Path) -> Table:
     return Table(columns, rows, [SUGAR, *service_tables.sources], code=columns)
 
 
+def constexpr_values(header: str) -> dict[str, str]:
+    return dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
+
+
 def constants(header: str, prefixes: tuple[str, ...]) -> Table:
     rows = []
-    for name, value in re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M):
+    for name, value in constexpr_values(header).items():
         if name.startswith(prefixes):
             # Keep the size_t expression beside the number of elements it denotes.
             shift = re.fullmatch(r"size_t\((\d+)\)\s*<<\s*(\d+)", value)
@@ -114,6 +119,7 @@ def field_default(kind: str, initializer: str | None) -> str:
 
 def fields(header: str, first: str, last: str | None = None, *, defaults: bool = True) -> Table:
     """Read the leading fields of a struct or a contiguous group of option structs."""
+    initializers = constexpr_values(header)
     rows = []
     for match in re.finditer(r"^struct\s+(\w+)\s*\{(.*?)\}\s*;", header, re.M | re.S):
         owner, body = match.groups()
@@ -128,6 +134,10 @@ def fields(header: str, first: str, last: str | None = None, *, defaults: bool =
             if not field:
                 raise ValueError(f"{CPP}: unsupported {owner} field {declaration.strip()!r}")
             kind, name, initializer = field.groups()
+            if initializer in initializers:
+                # A field count has no byte unit or digit separators.
+                expr = re.sub(r"size_t\((\d+)\)", r"\1", initializers[initializer])
+                initializer = eval_cpp_expr(expr).partition(" (")[0].replace(",", "")
             row = (name, kind, field_default(kind, initializer)) if defaults else (name, kind)
             rows.append((owner, *row) if last else row)
         if owner == (last or first):

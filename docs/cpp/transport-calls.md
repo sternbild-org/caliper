@@ -32,17 +32,17 @@ Call `close()` to send queued data, BYE and the close frame in order. Call `abor
 
 After a connection ends, `last_close()` returns a `ConnectionEnd`. Before the first end it returns no value.
 
-<!-- BEGIN checked interfaces members ConnectionEnd -->
-| Field | Type | Content |
-|---|---|---|
-| `connection` | `uint64_t` | The connection number |
-| `requested` | `std::optional<CloseRequest>` | The `code` and `reason` of the first close that this session requested |
-| `code` | `uint16_t` | The [close code](../reference/wire-protocol.md#close-codes) of the peer, or 1006 without a close frame |
-| `reason` | `std::string` | The reason in that frame, or the [cause](../development/owners-and-ends.md#connections) of the end |
-| `initiated_here` | `bool` | This session started the close |
-| `sent` | `bool` | The socket took all output through the close frame. A peer sends no receipt |
-| `unsent_bytes` | `size_t` | The bytes that did not leave the queue |
-<!-- END checked interfaces members ConnectionEnd -->
+<!-- BEGIN checked interfaces fields ConnectionEnd -->
+| Field | Type | Default | Content |
+|---|---|---|---|
+| `connection` | `uint64_t` | `0` | The connection number |
+| `requested` | `std::optional<CloseRequest>` | `unset` | The `code` and `reason` of the first close that this session requested |
+| `code` | `uint16_t` | `0` | The [close code](../reference/wire-protocol.md#close-codes) of the peer, or 1006 without a close frame |
+| `reason` | `std::string` | `empty` | The reason in that frame, or the [cause](../development/owners-and-ends.md#connections) of the end |
+| `initiated_here` | `bool` | `false` | This session started the close |
+| `sent` | `bool` | `false` | The socket took all output through the close frame. A peer sends no receipt |
+| `unsent_bytes` | `size_t` | `0` | The bytes that did not leave the queue |
+<!-- END checked interfaces fields ConnectionEnd -->
 
 ## Local Shared Memory Calls
 
@@ -58,7 +58,7 @@ std::string Session::local_session_file() const;
 
 `open_local()` opens a POSIX shared-memory live session on macOS and Linux. It throws `std::runtime_error` on other platforms. `close_local()` closes the local segments and leaves any active WebSocket transport open. Use `local_attached()` to check the local heartbeat independently of network viewers. The Linux trainer uses this check in `--mode attach`.
 
-The fields of `LocalOptions` control the local session.
+The fields of `LocalOptions` control the local shared-memory session.
 
 <!-- BEGIN checked interfaces fields LocalOptions -->
 | Field | Type | Default | Purpose |
@@ -85,7 +85,7 @@ int Session::attached() const;
 
 `serve()` starts a loopback HTTP and WebSocket server on `127.0.0.1` that speaks Caliper Net wire protocol 3.2 at `/v3/stream`. `url()` returns `http://127.0.0.1:<port>/?token=<token>`, and `stream_url()` returns `ws://127.0.0.1:<port>/v3/stream?token=<token>`. Both return an empty string while the server does not listen. These links and `token()` give the [right to watch](stream-links.md#rights-of-a-link). `attached()` returns the sum of attached WebSocket viewers plus `1` if a local shared-memory viewer heartbeat is fresh.
 
-The fields of `ServeOptions` control the server. [Package Constants](caliper-cpp-api.md#package-constants) gives the default limits for connections and series.
+The fields of `ServeOptions` control the direct server.
 
 <!-- BEGIN checked interfaces fields ServeOptions -->
 | Field | Type | Default | Purpose |
@@ -96,8 +96,8 @@ The fields of `ServeOptions` control the server. [Package Constants](caliper-cpp
 | `session_id` | `std::string` | `empty` | Session identifier (auto-generated `clp-<pid>-<hex>` when empty) |
 | `control` | `bool` | `true` | Allow a client with the control token to change the run |
 | `programs` | `bool` | `true` | Advertise GPU derive program support in `WELCOME` |
-| `max_connections` | `int` | `kDefaultMaxConnections` | Limit at viewer admission. This option applies only when `serve()` creates the sender |
-| `series_retain` | `size_t` | `kSeriesNetworkRetain` | Retained float history per series (floor `4096`) |
+| `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
+| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)) |
 | `assets_dir` | `std::string` | `empty` | Optional folder of static Caliper Web files served over HTTP |
 | `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 | `control_token` | `std::string` | `empty` | Control token (random 32-char hex string when empty) |
@@ -117,7 +117,7 @@ bool Session::wait_connected(int timeout_ms = kDefaultWaitConnectedMs) const;
 
 `connected()` reports whether the upstream session handshake is active. `wait_connected()` polls every 10 ms until `connected()` becomes `true` or `timeout_ms` expires. `disconnect()` closes the upstream link while any local `serve()` listener or local shared-memory session stays open.
 
-The fields of `ConnectOptions` control the connection to the hub. [Package Constants](caliper-cpp-api.md#package-constants) gives the default limit for each series.
+The fields of `ConnectOptions` control the hub connection.
 
 <!-- BEGIN checked interfaces fields ConnectOptions -->
 | Field | Type | Default | Purpose |
@@ -127,6 +127,6 @@ The fields of `ConnectOptions` control the connection to the hub. [Package Const
 | `session_id` | `std::string` | `empty` | Proposed session ID (hub appends `-2`, `-3` on live collision) |
 | `control` | `bool` | `true` | Accept run controls forwarded by a hub started with `--allow-control` |
 | `programs` | `bool` | `true` | Advertise GPU derive program support to the hub |
-| `series_retain` | `size_t` | `kSeriesNetworkRetain` | Retained float history per series (floor `4096`) |
+| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)) |
 | `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 <!-- END checked interfaces fields ConnectOptions -->
