@@ -568,12 +568,12 @@ export class CaliperView extends HTMLElement {
       return;
     }
     this.deciding = false;
-    if (handle) {
-      this.useWasm(handle);
-      return;
-    }
-    this.parts.wasm.classList.remove('is-pending');
-    this.parts.wasm.hidden = true;
+    if (handle) this.useWasm(handle, kind);
+    else this.useElementViews(kind);
+  }
+
+  private useElementViews(kind: Kind): void {
+    this.releaseWasm();
     this.drawer = 'ts';
     // A scene is drawn only by the WebAssembly views on WebGPU (protocol 3.2 draft): the element's
     // own views do not draw scenes, so it subscribes to nothing and shows a notice in its place.
@@ -659,7 +659,7 @@ export class CaliperView extends HTMLElement {
     });
   }
 
-  private useWasm(handle: WasmHandle): void {
+  private useWasm(handle: WasmHandle, kind: Kind): void {
     this.wasm = handle;
     this.drawer = 'wasm';
     this.wasmTools(handle);
@@ -689,6 +689,9 @@ export class CaliperView extends HTMLElement {
         if (gen !== this.generation) return;
         requestAnimationFrame(() => finish());
       });
+    }, () => {
+      // A detached or replaced handle no longer owns this view.
+      if (this.wasm === handle) this.useElementViews(kind);
     });
     this.message('Waiting for data');
     this.status();
@@ -808,14 +811,9 @@ export class CaliperView extends HTMLElement {
     this.subs = this.names.map((n, i) => client.subscribe(n, i === 0 ? this.wanted ?? undefined : undefined));
   }
 
-  private detach(): void {
+  private releaseWasm(): void {
     this.wasmPeerDetach?.();
     this.wasmPeerDetach = null;
-    this.unlistenTimeline?.();
-    this.unlistenTimeline = null;
-    this.parts.scrub.hidden = true;
-    this.parts.reconnect.hidden = true;
-    this.parts.retry.hidden = true;
     if (this.wasm) {
       try {
         this.wasm.destroy();
@@ -831,6 +829,15 @@ export class CaliperView extends HTMLElement {
     this.parts.wasm.classList.remove('is-pending');
     this.parts.wasm.hidden = true;
     this.parts.overlay.hidden = false;
+  }
+
+  private detach(): void {
+    this.releaseWasm();
+    this.unlistenTimeline?.();
+    this.unlistenTimeline = null;
+    this.parts.scrub.hidden = true;
+    this.parts.reconnect.hidden = true;
+    this.parts.retry.hidden = true;
     if (this.client) for (const s of this.subs) this.client.unsubscribe(s);
     this.subs = [];
     this.unlisten?.();

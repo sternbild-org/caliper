@@ -163,6 +163,7 @@ def test_ordinary_trace_error_remains_valid_on_wire_and_in_status():
     {"params": {"prompt": "x", "max_nodes": True}}, {"params": {"prompt": "x", "max_targets": 5001}},
     {"params": {"prompt": "x", "max_edges": float("nan")}}, {"params": {"prompt": "\ud800"}},
     {"params": {"prompt": "é" * 2049}}, {"params": {"prompt": ""}}, {"params": {"prompt": "x\0"}},
+    {"params": {"prompt": "x", "show_more": True}},
 ])
 def test_request_refusal(change):
     metadata = {"version": 1, "method": "trace.run", "params": {"prompt": "x"}, **change}
@@ -193,21 +194,74 @@ def test_resource_stop_terminates_queue_and_cancels_actions():
         route.detach()
 
 
-def test_service_forwards_show_more_and_publishes_feature_examples(actual, monkeypatch):
+def _command_table_trace_defaults() -> tuple[str, float, float]:
+    import json
+    from pathlib import Path
+
+    table_path = Path(__file__).resolve().parents[3] / "src/core/commands/command_table.json"
+    table = json.loads(table_path.read_text(encoding="utf-8"))
+    matches = [
+        cmd
+        for cmd in table["commands"]
+        if cmd["name"].startswith("trace.")
+        and "node_threshold" in cmd["args"]["properties"]
+        and "edge_threshold" in cmd["args"]["properties"]
+    ]
+    assert len(matches) == 1
+    cmd = matches[0]
+    props = cmd["args"]["properties"]
+    return cmd["name"], float(props["node_threshold"]["default"]), float(props["edge_threshold"]["default"])
+
+
+def test_trace_without_thresholds_uses_command_table_defaults(actual, monkeypatch):
     published = {}
     monkeypatch.setattr("caliper.interp._publish._TENSORS", published)
-    seen = []
-    tracer = actual._resource("tracer")
-    orig_trace = tracer.trace
+    trace_cmd, expected_node, expected_edge = _command_table_trace_defaults()
+    controls, transport = _controls.Controls(), Transport()
+    route = controls.attach(transport)
+    register_service(actual, controls=controls)
+    try:
+        assert call(
+            route,
+            trace_cmd,
+            {"prompt": "AB", "max_targets": 8, "max_nodes": 64, "max_edges": 128},
+            1,
+        )["status"] == "queued"
+        assert actual.step(1) == 1
+        reply = transport.replies[-1]
+        assert reply.status == "ok", reply.error
+        assert reply.result["settings"]["node_threshold"] == expected_node
+        assert reply.result["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in reply.result["settings"]
 
-    def spy_trace(prompt, *, show_more=False, **kwargs):
-        seen.append((prompt, show_more))
-        return orig_trace(prompt, **kwargs)
+        status = call(route, "trace.status")["result"]
+        assert status["settings"]["node_threshold"] == expected_node
+        assert status["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in status["settings"]
 
-    monkeypatch.setattr(tracer, "trace", spy_trace)
-    response = actual._retrace({"prompt": "carrot", "show_more": True}, 1)
+        assert call(route, "trace.read", {"node_limit": 4, "edge_limit": 4}, 2)["status"] == "queued"
+        assert actual.step(2) == 1
+        read_result = transport.replies[-1].result
+        assert read_result["settings"]["node_threshold"] == expected_node
+        assert read_result["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in read_result["settings"]
+    finally:
+        unregister_service(actual, controls=controls)
+
+
+def test_service_rejects_show_more_and_publishes_feature_examples(actual, monkeypatch):
+    published = {}
+    monkeypatch.setattr("caliper.interp._publish._TENSORS", published)
+    _, expected_node, expected_edge = _command_table_trace_defaults()
+
+    bad = actual._retrace({"prompt": "carrot", "show_more": True}, 1)
+    assert bad is not None and bad[0] == "error"
+
+    response = actual._retrace({"prompt": "carrot"}, 2)
     assert response is not None and response[0] == "ok"
-    assert seen == [("carrot", True)]
+    assert response[1]["settings"]["node_threshold"] == expected_node
+    assert response[1]["settings"]["edge_threshold"] == expected_edge
+    assert "show_more" not in response[1]["settings"]
 
     layer, feature = 0, int(actual.index.counts[0].argmax())
     rows = actual.publish_feature_examples(layer, feature, limit=8)

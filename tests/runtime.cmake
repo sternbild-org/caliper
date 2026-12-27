@@ -15,8 +15,16 @@ caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/test_negotiation.cpp
     src/runtime/instrument_host/tests/test_watchdog.cpp
     src/runtime/instrument_host/tests/test_loader.cpp
+    tests/commands/test_schema_stamp.cpp
     tests/commands/test_blueprint_instrument.cpp tests/commands/test_instrument_acceptance.cpp
     LIBS caliper_host_lib caliper::sdk_testing caliper_test_run_marker)
+add_executable(caliper_stamp_writer tests/support/stamp_writer.cpp)
+target_link_libraries(caliper_stamp_writer PRIVATE caliper_host_lib caliper_test_run_marker)
+target_include_directories(caliper_instrument_host_tests PRIVATE tests)
+target_link_libraries(caliper_instrument_host_tests PRIVATE caliper_child_process)
+target_compile_definitions(caliper_instrument_host_tests PRIVATE
+    CALIPER_STAMP_WRITER="$<TARGET_FILE:caliper_stamp_writer>")
+add_dependencies(caliper_instrument_host_tests caliper_stamp_writer)
 if(WIN32)
     target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_win.cpp)
 else()
@@ -46,9 +54,17 @@ endif()
 
 caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
     LIBS caliper_tensor_bridge)
+caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
+    LIBS caliper_scene)
 caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
-    src/runtime/ui/tests/test_work_area.cpp tests/interface/test_ui_recovery.cpp
-    LIBS caliper_host_lib caliper::sdk_testing caliper::ui_stack caliper_test_run_marker)
+    src/runtime/ui/tests/test_work_area.cpp src/runtime/ui/tests/test_sternbild_fonts.cpp
+    src/runtime/ui/tests/test_window_bars.cpp tests/interface/test_ui_recovery.cpp
+    LIBS caliper_host_lib caliper::sdk_testing caliper_sternbild_ui nlohmann_json::nlohmann_json
+        caliper_test_run_marker)
+# The kerning checks need the desktop fonts. A separate output folder keeps
+# parallel builds of the app and layout tests from writing the same files.
+set_target_properties(caliper_layout_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/layout")
+sternbild_tokens_copy_assets(caliper_layout_tests FONTS_DIR "$<TARGET_FILE_DIR:caliper_layout_tests>/assets/fonts")
 caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
 
 # The piece command fixture checks the diagnostics of the real Luau
