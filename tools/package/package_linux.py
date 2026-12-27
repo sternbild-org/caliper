@@ -103,6 +103,8 @@ def stage_package(args: argparse.Namespace, stage: Path) -> None:
     for name in ("uv.lock", "requirements.lock"):
         shutil.copy2(AGENT_DIR / name, runtime / name)
     shutil.copy2(REPO_ROOT / "src" / "cli" / "demos.gen.json", runtime / "demos.json")
+    # Help links and navigation use paths relative to the source pages.
+    shutil.copytree(REPO_ROOT / "docs", runtime / "docs", symlinks=True)
     shutil.copytree(
         REPO_ROOT / "examples" / "mnist", runtime / "examples" / "mnist",
         ignore=shutil.ignore_patterns(".DS_Store", "__pycache__", "*.pyc", "build", "cmake-build-*"),
