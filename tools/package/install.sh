@@ -17,6 +17,9 @@ UV_SHA256="cfe454573412ff7380d15fc7dae5997ab53ffce72fce0a78e91ddbc84001acd2"
 UV_URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-aarch64-apple-darwin.tar.gz"
 PROFILE_BEGIN="# >>> caliper initialize >>>"
 PROFILE_END="# <<< caliper initialize <<<"
+# These app files identify a data folder even when its name is custom.
+APP_DATA_MARKERS="metrics.duckdb data.duckdb artifacts.duckdb widget-agent.json
+first-launch.json side-chat.json agent-permissions.json model-capabilities.json hub.json api.json"
 
 FROM_PATH=""
 PREFIX=""
@@ -644,17 +647,7 @@ is_identifiable_caliper_dir() {
       ;;
   esac
 
-  for _marker in \
-    "metrics.duckdb" \
-    "data.duckdb" \
-    "artifacts.duckdb" \
-    "widget-agent.json" \
-    "first-launch.json" \
-    "side-chat.json" \
-    "agent-permissions.json" \
-    "model-capabilities.json" \
-    "hub.json" \
-    "api.json" \
+  for _marker in $APP_DATA_MARKERS \
     "venv/pyvenv.cfg" \
     "workspace/workspace.duckdb" \
     "workspace/journal/commands.jsonl"
@@ -896,7 +889,7 @@ do_runtime_only() {
 }
 
 linux_package_usage() {
-  die 'usage: sh install.sh --prefix <dir> [--demos mnist]'
+  die 'usage: sh install.sh --prefix <dir> [--demos mnist] or --uninstall [--prefix <dir>] [--purge]'
 }
 
 # The extracted package has a positional interface. Check it before the
@@ -905,11 +898,20 @@ check_linux_package_args() {
   [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || die 'requires Linux aarch64'
   SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_ORIGIN")" && pwd -P)
   case "${1:-}" in
+    --uninstall|--purge)
+      # Only the installed entry can omit the prefix. An explicit empty
+      # argument must never select the installation that runs this script.
+      for arg in "$@"; do
+        [ -n "$arg" ] || linux_package_usage
+      done
+      return
+      ;;
     --runtime-only)
       shift
       ;;
     --prefix)
       [ "$#" -ge 2 ] && [ -n "$2" ] || linux_package_usage
+      case "${3:-}" in --uninstall|--purge) return ;; esac
       [ -x "$SCRIPT_DIR/bin/caliper" ] && [ -x "$SCRIPT_DIR/bin/caliper-mcp" ] ||
         die 'run install.sh from the extracted release'
       shift 2
@@ -921,9 +923,31 @@ check_linux_package_args() {
 }
 
 resolve_linux_layout() {
+  if [ "$UNINSTALL" -eq 1 ]; then
+    [ -z "$APP_DIR_ARG" ] || linux_package_usage
+    if [ -z "$PREFIX" ]; then
+      # Only the installed entry identifies its prefix without an argument.
+      [ "$(realpath -ms -- "$(dirname -- "$SCRIPT_ORIGIN")")" = "$SCRIPT_DIR" ] ||
+        die 'refusing a linked installation path'
+      case "$SCRIPT_DIR" in
+        */share/caliper) PREFIX=${SCRIPT_DIR%/share/caliper} ;;
+        *) linux_package_usage ;;
+      esac
+    fi
+    [ -n "${HOME:-}" ] && [ -n "$PREFIX" ] || linux_package_usage
+    XDG_APP_DATA=${XDG_DATA_HOME:-$HOME/.local/share}/caliper
+    APP_DATA_DIR=${CALIPER_DATA_DIR:-$XDG_APP_DATA}
+    linux_package_paths
+    return
+  fi
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
     # The app calls the installed copy in share/caliper.
     SOURCE_RUNTIME="$SCRIPT_DIR"
+    if [ -e "$SCRIPT_DIR/.install-files" ]; then
+      PREFIX=${SCRIPT_DIR%/share/caliper}
+      linux_package_paths
+      linux_before_install
+    fi
   else
     SOURCE_RUNTIME="$SCRIPT_DIR/share/caliper"
   fi
@@ -935,15 +959,139 @@ resolve_linux_layout() {
 }
 
 stage_linux_package() {
-  case "$PREFIX" in
-    /*) ;;
-    *) PREFIX="./$PREFIX" ;;
-  esac
-  mkdir -p -- "$PREFIX"
-  PREFIX=$(CDPATH= cd -- "$PREFIX" && pwd -P)
-  RUNTIME_DIR="$PREFIX/share/caliper"
+  linux_package_paths
   mkdir -p -- "$RUNTIME_DIR"
   CALIPER_EXE="$PREFIX/bin/caliper"
+  [ "$RUNTIME_DIR" != "$SOURCE_RUNTIME" ] || return 0
+  linux_before_install
+}
+
+linux_before_install() {
+  linux_inventory
+  # Subtract the previous install from the baseline. An upgrade still owns
+  # unchanged package files, but never takes ownership of a user's additions.
+  comm -z -23 "$TMP_DIR/current" "$PREVIOUS_INSTALL" > "$TMP_DIR/unmanaged"
+}
+
+linux_package_paths() {
+  _physical=$(realpath -m -- "$PREFIX")
+  PREFIX=$(realpath -ms -- "$PREFIX")
+  [ "$_physical" = "$PREFIX" ] ||
+    die 'refusing a linked prefix'
+  RUNTIME_DIR="$PREFIX/share/caliper"
+  RECEIPT="$RUNTIME_DIR/.install-files"
+  # The prefix can contain other applications. Never cross a link to reach
+  # the command, runtime or receipt, even if the destination looks valid.
+  [ "$PREFIX" != / ] && [ "$(realpath -m -- "$RUNTIME_DIR")" = "$RUNTIME_DIR" ] &&
+    [ ! -L "$PREFIX/bin" ] && [ ! -L "$RECEIPT" ] ||
+    die 'refusing an unsafe installation path'
+  trap cleanup EXIT
+  trap 'exit 1' INT TERM
+  _tmp_base=$(realpath -e -- "${TMPDIR:-/tmp}")
+  TMP_DIR=$(mktemp -d "$_tmp_base/caliper-install.XXXXXX")
+  LC_ALL=C
+  export LC_ALL
+  PREVIOUS_INSTALL=/dev/null
+  if [ -e "$RECEIPT" ]; then
+    [ -f "$RECEIPT" ] && grep -Fzxq "Caliper $(stat -c '%d:%i' -- "$PREFIX")" "$RECEIPT" ||
+      die 'invalid Caliper installation record'
+    PREVIOUS_INSTALL=$RECEIPT
+  fi
+}
+
+# The archive supplies variable sets of libraries and assets. uv also creates
+# files in place. Record changes in these trees without following links.
+# Device, inode and change time distinguish replacements and local edits.
+# Directory times change with their children. Only prune empty directories.
+linux_inventory() (
+  cd -- "$PREFIX"
+  set --
+  for item in bin/caliper bin/caliper-mcp bin/caliper-instrument-host bin/*.so bin/*.so.* \
+      bin/assets bin/instruments bin/web share/caliper/bin share/caliper/examples \
+      share/caliper/demos.json share/caliper/install.sh share/caliper/requirements.lock \
+      share/caliper/uv.lock share/caliper/wheels share/caliper/python share/caliper/venv; do
+    if [ -e "$item" ] || [ -L "$item" ]; then set -- "$@" "$item"; fi
+  done
+  : > "$TMP_DIR/current"
+  if [ "$#" -gt 0 ]; then
+    find "$@" \( -type d -printf 'D:%D:%i::%p\0' \) -o \
+      \( \( -type f -o -type l \) -printf 'F:%D:%i:%C@:%p\0' \) > "$TMP_DIR/entries"
+    sort -zu "$TMP_DIR/entries" > "$TMP_DIR/current"
+  fi
+)
+
+# The XDG folder can also hold the runtime and unrelated files. Select
+# individual app files even for a purge. A workspace link can lead outside it.
+linux_purge_list() (
+  cd -- "$APP_DATA_DIR"
+  for item in $APP_DATA_MARKERS agent-permissions.json.lock .caliper-data.lock; do
+    if [ ! -L "$item" ] && [ -f "$item" ]; then printf '%s\0' "$item"; fi
+  done
+  if [ ! -L workspace ] && [ -d workspace ]; then
+    # A blueprint can sit at the workspace root or in a component folder.
+    find workspace -maxdepth 2 -type f \( -name '*.blueprint.toml' \
+      -o -path workspace/workspace.duckdb -o -path workspace/journal/commands.jsonl \) -print0
+  fi
+)
+
+uninstall_linux_package() {
+  # Reject an unknown data override before removal of any package file.
+  if [ "$PURGE" -eq 1 ]; then
+    [ "$(realpath -m -- "$APP_DATA_DIR")" = "$(realpath -ms -- "$APP_DATA_DIR")" ] ||
+      die 'refusing a linked data folder'
+    APP_DATA_DIR=$(realpath -ms -- "$APP_DATA_DIR")
+    if [ -e "$APP_DATA_DIR" ]; then
+      [ -d "$APP_DATA_DIR" ] && is_identifiable_caliper_dir "$APP_DATA_DIR" ||
+        die 'cannot identify the Caliper data folder'
+      linux_purge_list > "$TMP_DIR/data"
+      # Generic settings names alone do not identify a custom data root.
+      if [ "$APP_DATA_DIR" != "$(realpath -ms -- "$XDG_APP_DATA")" ] &&
+         [ "$APP_DATA_DIR" != "$RUNTIME_DIR" ] && [ ! -s "$TMP_DIR/data" ]; then
+        die 'cannot identify Caliper files in the data folder'
+      fi
+      for item in settings.json imgui.ini; do
+        if [ ! -L "$APP_DATA_DIR/$item" ] && [ -f "$APP_DATA_DIR/$item" ]; then
+          printf '%s\0' "$item" >> "$TMP_DIR/data"
+        fi
+      done
+    fi
+  fi
+
+  if [ "$PREVIOUS_INSTALL" = /dev/null ]; then
+    # A second call can purge retained data after the package is gone.
+    [ "$PURGE" -eq 1 ] && [ -s "$TMP_DIR/data" ] &&
+      [ ! -e "$PREFIX/bin/caliper" ] && [ ! -e "$RUNTIME_DIR/install.sh" ] ||
+      die 'no Caliper installation record at this prefix'
+  else
+    linux_inventory
+    # Only the intersection with the live inventory supplies deletion paths.
+    # NUL separators preserve spaces, quotes and newlines in package names.
+    comm -z -12 "$TMP_DIR/current" "$RECEIPT" > "$TMP_DIR/owned"
+    sed -zn 's/^F:[^:]*:[^:]*:[^:]*://p' "$TMP_DIR/owned" > "$TMP_DIR/files"
+    sed -zn 's/^D:[^:]*:[^:]*:://p' "$TMP_DIR/owned" > "$TMP_DIR/dirs"
+    sort -zr "$TMP_DIR/dirs" > "$TMP_DIR/children-first"
+    (
+      cd -- "$PREFIX"
+      xargs -0r rm -- < "$TMP_DIR/files"
+      xargs -0r rmdir --ignore-fail-on-non-empty -- < "$TMP_DIR/children-first"
+    )
+    rm -- "$RECEIPT"
+    rmdir --ignore-fail-on-non-empty -- "$RUNTIME_DIR"
+  fi
+
+  if [ "$PURGE" -eq 1 ]; then
+    if [ -s "$TMP_DIR/data" ]; then
+      (cd -- "$APP_DATA_DIR" && xargs -0r rm -- < "$TMP_DIR/data")
+      if grep -zq '^workspace/' "$TMP_DIR/data" && [ ! -L "$APP_DATA_DIR/workspace" ]; then
+        rmdir -- "$APP_DATA_DIR/workspace/journal" "$APP_DATA_DIR/workspace" 2>/dev/null || true
+      fi
+      rmdir --ignore-fail-on-non-empty -- "$APP_DATA_DIR"
+    fi
+  elif [ -d "$APP_DATA_DIR" ]; then
+    log "kept user data in $APP_DATA_DIR"
+    log 'use --uninstall --purge with the same prefix to remove Caliper data'
+  fi
+  log 'uninstalled Caliper'
 }
 
 install_cuda_mnist() {
@@ -1008,6 +1156,12 @@ install_linux_files() {
 }
 
 report_linux_install() {
+  if [ -n "$TMP_DIR" ] && [ -f "$TMP_DIR/unmanaged" ]; then
+    linux_inventory
+    printf 'Caliper %s\0' "$(stat -c '%d:%i' -- "$PREFIX")" > "$TMP_DIR/installed"
+    comm -z -23 "$TMP_DIR/current" "$TMP_DIR/unmanaged" >> "$TMP_DIR/installed"
+    mv -T -- "$TMP_DIR/installed" "$RECEIPT"
+  fi
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
     printf 'Caliper Python configured at %s\n' "$RUNTIME_DIR/venv"
   else
@@ -1217,7 +1371,7 @@ main() {
     EXPOSE_COMMAND=install_linux_files
     REPORT_INSTALL=report_linux_install
     COMMAND_ONLY=linux_package_usage
-    REMOVE_PACKAGE=linux_package_usage
+    REMOVE_PACKAGE=uninstall_linux_package
   else
     trap cleanup EXIT INT TERM
     if [ "${1:-}" = "--linux-producer" ]; then
