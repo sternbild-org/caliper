@@ -1,10 +1,11 @@
 """Parse data and browser examples without running a page program."""
 
 import json
-import runpy
 import subprocess
 import tomllib
 from html.parser import HTMLParser
+
+from jsonschema import Draft202012Validator, ValidationError
 
 LANGUAGES = {"html", "js", "json", "luau", "sql", "toml", "wgsl"}
 
@@ -60,18 +61,26 @@ def invalid_constant(value):
     raise ValueError(f"{value} is not a JSON number")
 
 
+def check_schema(value, schema, kind):
+    try:
+        Draft202012Validator(schema).validate(value)
+    except ValidationError as error:
+        raise ValueError(f"{kind} {error.json_path}: {error.message}") from error
+
+
 def check_request(value, root):
-    """Use the sidecar's argument checker without loading the native Python package."""
+    """Read the command descriptors and widget scope without loading a client."""
     if not isinstance(value, dict):
         return
     commands = root / "src/core/commands"
     if value.keys() & {"gestures", "check_bad_data", "check_sizes"}:
         table = json.loads((commands / "command_table.json").read_text(encoding="utf-8"))
-        schema = next(c["args"] for c in table["commands"] if c["name"] == "blueprint.check")
-        validate_args = runpy.run_path(str(root / "sdk/python/caliper/agent/schema.py"))["validate"]
-        error = validate_args(value, schema, "blueprint.check")
-        if error:
-            raise ValueError(error)
+        for command in table["commands"]:
+            if command["name"] == "blueprint.check":
+                check_schema(value, command["args"], command["name"])
+                break
+        else:
+            raise ValueError("missing blueprint.check descriptor")
     if "mcpServers" in value and "_meta" in value:
         scopes = json.loads((commands / "inline_chat_scopes.json").read_text(encoding="utf-8"))
         try:
@@ -82,6 +91,24 @@ def check_request(value, root):
             raise ValueError(f"invalid widget scope: {error}") from error
         if unknown:
             raise ValueError(f"unknown commands for this widget: {sorted(unknown)}")
+
+
+def check_blueprint(value, root):
+    """Check a complete blueprint or the declarations shown in a table excerpt."""
+    path = root / "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    if "caliper_blueprint" in value:
+        check_schema(value, schema, path.name)
+    elif "name" in value and value.keys() & {"ui", "draw", "derive"}:
+        check_schema([value], {**schema["properties"]["piece"], "$defs": schema["$defs"]}, "piece")
+    elif isinstance(value.get("panel"), dict) and "annotation" in value["panel"]:
+        # [[panel.annotation]] alone omits the parent [[panel]].
+        annotations = schema["$defs"]["panel_scene"]["properties"]["annotation"]
+        check_schema(value["panel"]["annotation"], {**annotations, "$defs": schema["$defs"]}, "annotation")
+    elif value.keys() & schema["properties"].keys():
+        # The excerpt omits the version header. Keep all constraints on the tables.
+        version = schema["properties"]["caliper_blueprint"]["const"]
+        check_schema({"caliper_blueprint": version, **value}, schema, path.name)
 
 
 def parse(language, body, root, *, document=False):
@@ -96,9 +123,13 @@ def parse(language, body, root, *, document=False):
     elif language == "json":
         value = json.loads(body, parse_constant=invalid_constant)
         check_request(value, root)
+        if isinstance(value, dict) and "caliper_blueprint" in value:
+            check_blueprint(value, root)
         return value
     elif language == "toml":
-        return tomllib.loads(body)
+        value = tomllib.loads(body)
+        check_blueprint(value, root)
+        return value
     else:
         raise ValueError(f"no Docs parser for {language}")
 
@@ -120,7 +151,15 @@ def validate(fence, root):
     if fence.language in {"luau", "wgsl", "sql"}:
         # The native suites own the Luau, WGSL and DuckDB compilers.
         return False
-    if fence.state == "output" and fence.language == "json":
+    if fence.language == "toml":
+        value = tomllib.loads(fence.body)
+        if "program" in value and "caliper_blueprint" not in value:
+            # The enclosing blueprint supplies the piece pin and its bindings.
+            return fence.state == "fragment"
+        if "draw" in value and "name" not in value:
+            return fence.state == "fragment"  # Draw excerpts need the manifest's resources.
+        check_blueprint(value, root)
+    elif fence.state == "output" and fence.language == "json":
         # A transcript can show several independent replies, one per line.
         try:
             json.loads(fence.body, parse_constant=invalid_constant)

@@ -119,7 +119,8 @@ if(BUILD_TESTS)
     endif()
     caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
-        src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
+        src/core/stores/tests/test_data_store.cpp src/core/stores/tests/test_sql_example.cpp
+        LIBS caliper_stores caliper_test_run_marker)
 
     caliper_module_tests(machine_budget KEEP_MAC SOURCES tests/commands/test_machine_budget.cpp
         LIBS caliper_system)

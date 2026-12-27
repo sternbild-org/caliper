@@ -35,7 +35,7 @@ The store is the file `data.duckdb` in the app-data folder. DuckDB writes every 
 Build live-visualization tables as `TEMP` tables instead:
 
 ```sql
-CREATE OR REPLACE TEMP TABLE embed_points(label INT, pred INT, x REAL, y REAL, z REAL)
+--8<-- "tests/support/fixtures/embed_points.sql"
 ```
 
 A `TEMP` table lives in memory and disappears when Caliper App exits. As a result, nothing reaches the log. The service keeps one connection, so every later call from any thread sees a `TEMP` table that one call made. Use an ordinary table only for data that must outlive the session.

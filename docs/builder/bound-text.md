@@ -12,6 +12,7 @@ format = [ "," ] "d" | [ "," ] [ "." digits ] ( "f" | "e" | "g" | "%" ) | "s" | 
 digits = one to three decimal digits with a value from 0 to 20, or 1 to 20 for "si"
 ```
 
+<!-- fragment: Supply the blueprint, a layout entry, cursor and state values, and a pick from the world panel's terrain entity. -->
 ```toml
 [[panel]]
 id = "now"
