@@ -923,6 +923,16 @@ set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 
+# A host program can end with a live core. The test starts one and reads its exit code.
+add_executable(caliper_core_exit_host interface/core_exit_host.cpp)
+target_link_libraries(caliper_core_exit_host PRIVATE libcaliper caliper::sdk caliper_test_run_marker)
+set_target_properties(caliper_core_exit_host PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+caliper_module_tests(core_exit KEEP_MAC SOURCES interface/test_core_exit.cpp
+    LIBS caliper_child_process caliper_stores caliper_test_run_marker)
+target_compile_definitions(caliper_core_exit_tests PRIVATE
+    CALIPER_CORE_EXIT_HOST="$<TARGET_FILE:caliper_core_exit_host>")
+add_dependencies(caliper_core_exit_tests caliper_core_exit_host)
+
 # ---------------------------------------------------------------------------
 # caliper_live_tests — the live-streaming attach (src/runtime/live, sdk/c/include/caliper/
 # live.h): client segments + viewer-side attach driven in ONE process over an
