@@ -43,13 +43,15 @@ A library manifest requires `id`, `name` and `version` in `[instrument]` and `ab
 | `[compat]` | `min_host` | string | Minimum host version in strict semver format `x.y.z`. Omit this key for no minimum. |
 | `[services]` | `required` | array of strings | IDs of services that the instrument needs, for example `["caliper.ui.v1"]`. |
 | `[services]` | `optional` | array of strings | IDs of services that the instrument uses if present, for example `["caliper.log.v1"]`. |
+| `[compat]` | `torch` | string | Exact libtorch version for instruments that link libtorch, for example `"2.5.1"`. |
+| `[build]` | `sdk` | string | Version of Caliper SDK that built the instrument. |
+| `[build]` | `ui_stack` | string | [UI-stack hash](sdk-package.md#ui-stack-hash) for this build. |
+| `[data]` | `schema` | integer | Version of the stored data. The minimum value is 1. |
 <!-- END checked manifests library -->
 
 The string `[instrument].kind` defaults to `"library"`. The only other valid value is `"blueprint"` for an [instrument written as a blueprint](#blueprint-based-instruments).
 
-Only instruments that link libtorch use `[compat].torch`. This string gives the exact libtorch version for the build, for example `"2.5.1"`.
-
-The build writes two strings in `[build]`. The `sdk` key gives the Caliper SDK version. The `ui_stack` key gives the [UI-stack hash](sdk-package.md#ui-stack-hash) for the build. The hash covers the ImGui version and the commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog. It also covers `imconfig.h` and the UI stack definitions.
+The build writes both keys in `[build]`. The hash covers the ImGui version and the commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog. It also covers `imconfig.h` and the UI stack definitions.
 
 Notes:
 
