@@ -3,6 +3,7 @@
 #include "runtime/interface_engine/ui_draw_surface.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
+#include "runtime/interface_engine/ui_imgui_field_row.h"
 #include "runtime/interface_engine/ui_imgui_flow.h"
 #include "runtime/interface_engine/ui_imgui_plot.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
@@ -143,7 +144,6 @@ private:
     std::map<const ImDrawList*, std::vector<Span>> spans_;
     std::size_t bytes_ = 0;
 };
-
 
 class ImGuiUiBackend final : public UiBackend {
 public:
@@ -739,7 +739,7 @@ public:
 
     void before_item();
     UiCanvasRect open_canvas(std::string_view id, float w, float h, bool legacy);
-    void clear_last_field_item() { last_field_item_ = {}; }
+    void clear_last_field_item() { fields_.clear_item(); }
     void record_last_item(const char* kind, const std::string& label);
     void record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax);
     void draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width);
@@ -894,41 +894,6 @@ public:
         bool visible = false;
     };
 
-    struct FieldRowMetrics {
-        float total_w = 0.0f;
-        float label_w = 0.0f;
-        float label_gap = 0.0f;
-        float control_w = 0.0f;
-        float value_gap = 0.0f;
-        float value_w = 0.0f;
-        bool has_value = false;
-    };
-
-    struct LastFieldItemState {
-        bool valid = false;
-        bool active = false;
-        bool hovered = false;
-        bool hovered_allow_disabled = false;
-        bool deactivated_after_edit = false;
-    };
-
-    struct FieldRowState {
-        std::string label;
-        std::string value_text;
-        ImVec2 origin{0.0f, 0.0f};
-        float row_h = 0.0f;
-        FieldRowMetrics metrics{};
-    };
-
-    // `value_w` is the width of the longest value text, and none without a value column. A cut number reads as
-    // another number, thus a `number` shows complete or does not show. With fixed decimals, one of the two ends of a
-    // slider has the longest text. The width must not follow the present value, because a drag reads the value from
-    // the position in the track. A format with %g can give a longer text between the ends, and the row then cuts it.
-    FieldRowMetrics compute_field_row_metrics(float total_w, std::optional<float> value_w, bool number) const;
-    float consume_field_row_width() const;
-    void draw_field_label_column(ImVec2 origin, float label_w, float row_h, std::string_view vis_label);
-    void draw_field_value_column(ImVec2 origin, float value_w, float row_h, std::string_view value_text);
-
     const UiLookColors& look_;
     ImFont* table_font_ = nullptr;
     bool control_chrome_ = false;
@@ -956,8 +921,7 @@ public:
     };
 
     ImGuiFlow flow_;
-    std::vector<FieldRowState> field_row_stack_;
-    LastFieldItemState last_field_item_{};
+    ImGuiFieldRow fields_;
     std::vector<TableScope> table_stack_;
     int open_table_depth_ = 0;
 
