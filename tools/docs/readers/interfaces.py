@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tools.boundaries.native_source import strip_comments
 from tools.docs import check_api_reference as api
+from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table
 
 C = api.load_hook(Path(__file__).resolve().parents[3])
@@ -80,6 +81,7 @@ def field_default(kind: str, initializer: str | None) -> str:
 
 def fields(header: str, first: str, last: str | None = None) -> Table:
     """Read a single plain data struct or a contiguous group in the public header."""
+    constants = dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
     rows = []
     for match in re.finditer(r"^struct\s+(\w+)\s*\{(.*?)\}\s*;", header, re.M | re.S):
         owner, body = match.groups()
@@ -90,6 +92,10 @@ def fields(header: str, first: str, last: str | None = None) -> Table:
             if not field:
                 raise ValueError(f"{CPP}: unsupported {owner} field {declaration.strip()!r}")
             kind, name, initializer = field.groups()
+            if initializer in constants:
+                # A field count has no byte unit or digit separators.
+                expr = re.sub(r"size_t\((\d+)\)", r"\1", constants[initializer])
+                initializer = eval_cpp_expr(expr).partition(" (")[0].replace(",", "")
             row = (name, kind, field_default(kind, initializer))
             rows.append((owner, *row) if last else row)
         if owner == (last or first):
