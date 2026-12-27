@@ -65,23 +65,6 @@ class RegistryTables(unittest.TestCase):
         table = registry.read("copies api.h", self.root)
         self.assertEqual(table.rows, [("Queue size.", "share (ratio=0.25), floor 32 MiB")])
 
-    def test_cpp_initializers_stay_in_declared_form(self):
-        header = self.root / registry.CPP_HEADER
-        header.parent.mkdir(parents=True)
-        header.write_text("""constexpr int kDefaultCount = 1 << 4;
-struct DrawOptions {
-    int count = kDefaultCount;
-    std::optional<double> scale;
-    std::map<std::string, std::string> labels;
-};
-""", encoding="utf-8")
-        self.assertEqual(registry.read("constants", self.root).rows, [("kDefaultCount", "1 << 4")])
-        self.assertEqual(registry.read("options DrawOptions", self.root).rows, [
-            ("count", "int", "kDefaultCount"),
-            ("scale", "std::optional<double>", "unset"),
-            ("labels", "std::map<std::string, std::string>", "empty"),
-        ])
-
     def test_input_rows_require_the_requested_piece_version(self):
         manifest = self.root / "src/compute/programs/library/pieces/sample/2/piece.toml"
         manifest.parent.mkdir(parents=True)

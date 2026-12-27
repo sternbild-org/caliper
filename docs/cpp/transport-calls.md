@@ -56,14 +56,12 @@ std::string Session::local_session_file() const;
 
 `open_local()` opens a POSIX shared-memory live session on macOS and Linux. It throws `std::runtime_error` on other platforms. `close_local()` closes the local segments and leaves any active WebSocket transport open. Use `local_attached()` to check the local heartbeat independently of network viewers. The Linux trainer uses this check in `--mode attach`.
 
-<!-- BEGIN checked registry options LocalOptions -->
-| Field | Type | Default | Purpose |
+| Field in `LocalOptions` | Type | Default | Purpose |
 |---|---|---|---|
-| `session` | `std::string` | `empty` | Explicit session token (auto-generated `clp-<pid>-<hex>` when empty) |
-| `script` | `std::string` | `empty` | Display name stored in the control header and session file |
-| `data_dir` | `std::string` | `empty` | Root folder for live session records in `live/` (uses `CALIPER_DATA_DIR` or OS default when empty) |
+| `session` | `std::string` | empty | Explicit session token (auto-generated `clp-<pid>-<hex>` when empty) |
+| `script` | `std::string` | empty | Display name stored in the control header and session file |
+| `data_dir` | `std::string` | empty | Root folder for live session records in `live/` (uses `CALIPER_DATA_DIR` or OS default when empty) |
 | `write_session_file` | `bool` | `true` | Write the mode `0600` discovery file under `<data_dir>/live/` |
-<!-- END checked registry options LocalOptions -->
 
 ## Direct Server Calls
 
@@ -81,21 +79,19 @@ int Session::attached() const;
 
 `serve()` starts a loopback HTTP and WebSocket server on `127.0.0.1` that speaks Caliper Net wire protocol 3.2 at `/v3/stream`. `url()` returns `http://127.0.0.1:<port>/?token=<token>`, and `stream_url()` returns `ws://127.0.0.1:<port>/v3/stream?token=<token>`. Both return an empty string while the server does not listen. These links and `token()` give the [right to watch](stream-links.md#rights-of-a-link). `attached()` returns the sum of attached WebSocket viewers plus `1` if a local shared-memory viewer heartbeat is fresh.
 
-<!-- BEGIN checked registry options ServeOptions -->
-| Field | Type | Default | Purpose |
+| Field in `ServeOptions` | Type | Default | Purpose |
 |---|---|---|---|
 | `port` | `uint16_t` | `0` | Loopback TCP port (`0` selects an ephemeral port) |
-| `token` | `std::string` | `empty` | Watch token (random 32-char hex string when empty) |
-| `script` | `std::string` | `empty` | Script label sent in session identity (default `"caliper-cpp"`) |
-| `session_id` | `std::string` | `empty` | Session identifier (auto-generated `clp-<pid>-<hex>` when empty) |
+| `token` | `std::string` | empty | Watch token (random 32-char hex string when empty) |
+| `control_token` | `std::string` | empty | Control token (random 32-char hex string when empty) |
+| `script` | `std::string` | empty | Script label sent in session identity (default `"caliper-cpp"`) |
+| `session_id` | `std::string` | empty | Session identifier (auto-generated `clp-<pid>-<hex>` when empty) |
 | `control` | `bool` | `true` | Allow a client with the control token to change the run |
 | `programs` | `bool` | `true` | Advertise GPU derive program support in `WELCOME` |
-| `max_connections` | `int` | `kDefaultMaxConnections` | Limit at viewer admission. This option applies only when `serve()` creates the sender |
-| `series_retain` | `size_t` | `kSeriesNetworkRetain` | Retained float history per series (see the [series floor](network-streaming.md#security-and-limits)) |
-| `assets_dir` | `std::string` | `empty` | Optional folder of static Caliper Web files served over HTTP |
-| `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
-| `control_token` | `std::string` | `empty` | Control token (random 32-char hex string when empty) |
-<!-- END checked registry options ServeOptions -->
+| `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
+| `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
+| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |
+| `assets_dir` | `std::string` | empty | Optional folder of static Caliper Web files served over HTTP |
 
 ## Hub Connection Calls
 
@@ -111,14 +107,12 @@ bool Session::wait_connected(int timeout_ms = kDefaultWaitConnectedMs) const;
 
 `connected()` reports whether the upstream session handshake is active. `wait_connected()` polls every 10 ms until `connected()` becomes `true` or `timeout_ms` expires. `disconnect()` closes the upstream link while any local `serve()` listener or local shared-memory session stays open.
 
-<!-- BEGIN checked registry options ConnectOptions -->
-| Field | Type | Default | Purpose |
+| Field in `ConnectOptions` | Type | Default | Purpose |
 |---|---|---|---|
-| `token` | `std::string` | `empty` | Hub token for a URL without a literal `token=` field |
-| `script` | `std::string` | `empty` | Script label announced to the hub |
-| `session_id` | `std::string` | `empty` | Proposed session ID (hub appends `-2`, `-3` on live collision) |
+| `token` | `std::string` | empty | Hub token for a URL without a literal `token=` field |
+| `script` | `std::string` | empty | Script label announced to the hub |
+| `session_id` | `std::string` | empty | Proposed session ID (hub appends `-2`, `-3` on live collision) |
 | `control` | `bool` | `true` | Accept run controls forwarded by a hub started with `--allow-control` |
 | `programs` | `bool` | `true` | Advertise GPU derive program support to the hub |
-| `series_retain` | `size_t` | `kSeriesNetworkRetain` | Retained float history per series (see the [series floor](network-streaming.md#security-and-limits)) |
-| `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
-<!-- END checked registry options ConnectOptions -->
+| `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
+| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |

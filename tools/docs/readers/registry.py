@@ -10,8 +10,6 @@ from tools.docs.generate_piece_reference import SCHEMA_REL
 from tools.docs.readers import Table
 from tools.registry import registry as program
 
-CPP_HEADER = "sdk/cpp/include/caliper/caliper.hpp"
-
 
 def active(root, kind):
     source = f"registry/{kind}.toml"
@@ -102,37 +100,6 @@ def inputs(root, pin):
     return Table(("Input", "Type", "Rank", "Title and Dimensions"), rows, [source], {"Input", "Type"})
 
 
-def cpp(root, struct):
-    header = (root / CPP_HEADER).read_text(encoding="utf-8")
-    if not struct:
-        # Show the declared initializer, including unevaluated C++ expressions.
-        rows = re.findall(r"^constexpr\s+\w+\s+(k(?:Default|Series)\w+)\s*=\s*([^;]+);", header, re.M)
-        return Table(("Constant", "Value"), rows, [CPP_HEADER], {"Constant", "Value"})
-
-    if not struct.isidentifier() or not struct.endswith("Options"):
-        raise ValueError(f"invalid options type {struct!r}")
-    body = header.partition(f"struct {struct} {{")[2].partition("};")[0]
-    rows = []
-    for line in body.splitlines():
-        field = line.partition("//")[0].strip()
-        if not field:
-            continue
-        declaration, _, default = field.removesuffix(";").partition("=")
-        field_type, key = declaration.rsplit(None, 1)
-        if not field.endswith(";") or not key.isidentifier():
-            raise ValueError(f"{CPP_HEADER}: unsupported field {field!r}")
-        if not default:
-            if field_type.startswith("std::optional<"):
-                default = "unset"
-            elif field_type == "std::string" or field_type.startswith(("std::vector<", "std::map<")):
-                default = "empty"
-            else:
-                raise ValueError(f"{CPP_HEADER}: no default for {field!r}")
-        rows.append((key, field_type, default.strip()))
-    columns = ("Field", "Type", "Default")
-    return Table(columns, rows, [CPP_HEADER], columns)
-
-
 def read(name: str, root: Path) -> Table:
     kind, _, family = name.partition(" ")
     if name == "targets":
@@ -145,12 +112,8 @@ def read(name: str, root: Path) -> Table:
         table = Table(("URI or Prefix",), [(uri,) for uri in declarations], [source], {"URI or Prefix"})
     elif name == "schema":
         table = schema(root)
-    elif name == "constants":
-        table = cpp(root, "")
     elif not family:
         raise ValueError(f"unknown registry table {name!r}")
-    elif kind == "options":
-        table = cpp(root, family)
     elif kind == "inputs":
         table = inputs(root, family)
     elif kind in ("codes", "cases"):

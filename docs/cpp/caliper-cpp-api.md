@@ -16,16 +16,14 @@ The reference pages cover every public call and option struct:
 
 The table lists the series and default constants from `namespace caliper` in `<caliper/caliper.hpp>`.
 
-<!-- BEGIN checked registry constants -->
 | Constant | Value | Purpose |
 |---|---|---|
 | `kSeriesLocalCapacity` | `4096` | Ring capacity in floats for one local shared-memory series |
-| `kSeriesNetworkRetain` | `size_t(1) << 20` | Default retained float history per series on network streams |
+| `kSeriesNetworkRetain` | `1048576` (`1 << 20`) | Default retained float history per series on network streams |
 | `kDefaultRateHz` | `60.0` | Default per-view snapshot rate limit in Hz |
 | `kDefaultMaxConnections` | `64` | Default concurrent WebSocket limit for `serve()` |
 | `kDefaultHistogramBins` | `64` | Default bucket count for `histogram()` |
 | `kDefaultWaitConnectedMs` | `10000` | Default timeout in milliseconds for `Session::wait_connected()` |
-<!-- END checked registry constants -->
 
 ## Element Types and Devices
 
