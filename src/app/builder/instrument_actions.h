@@ -85,6 +85,7 @@ private:
     std::string source_, error_, open_copy_;
     bool published_ = false;
     bool custom_id_ = false;
+    bool enter_waits_ = false;   // Return came while the list loads; a changed name or ID clears it
     std::array<char, caliper_builder::blueprint::limits::kIdChars + 1> target_{};
     // A Unicode scalar uses at most four UTF-8 bytes.
     std::array<char, 4 * caliper_builder::blueprint::limits::kTitleChars + 1> title_{};
