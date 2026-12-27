@@ -1,5 +1,10 @@
-#include "runtime/interface_engine/ui_vm_internal.h"
+#include "runtime/interface_engine/ui_widgets_library.h"
+
+#include "runtime/interface_engine/ui_layout_scope.h"
 #include "runtime/interface_engine/ui_limits.h"
+#include "runtime/interface_engine/ui_luau_value.h"
+#include "runtime/interface_engine/ui_vm_args.h"
+#include "runtime/interface_engine/ui_vm_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,50 +16,20 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace caliper_ui {
+
 namespace {
 
-constexpr int kMaxLayoutDepth = 32;
-constexpr int kMaxTableDepth = 4;
-constexpr int kMaxTabBarDepth = 4;
 constexpr std::size_t kMaxHintBytes = 256;
-
-thread_local int g_layout_depth = 0;
-
-double check_finite_number(lua_State* state, int idx, const char* what) {
-    const double v = luaL_checknumber(state, idx);
-    if (!std::isfinite(v))
-        luaL_error(state, "%s must be a finite number", what);
-    return v;
-}
-
-double opt_finite_number(lua_State* state, int idx, double def, const char* what) {
-    if (lua_isnoneornil(state, idx))
-        return def;
-    const double v = luaL_checknumber(state, idx);
-    if (!std::isfinite(v))
-        luaL_error(state, "%s must be a finite number", what);
-    return v;
-}
 
 int clamp_to_int(double v) {
     constexpr double kMinInt = static_cast<double>(std::numeric_limits<int>::min());
     constexpr double kMaxInt = static_cast<double>(std::numeric_limits<int>::max());
     const double clamped = std::max(kMinInt, std::min(kMaxInt, std::round(v)));
     return static_cast<int>(clamped);
-}
-
-std::uint32_t double_to_color_u32(double d) {
-    constexpr double kExactIntLimit = 4503599627370496.0;  // 2^52
-    if (d <= -kExactIntLimit || d >= kExactIntLimit) {
-        const double wrapped = std::fmod(d, 4294967296.0);
-        return static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(wrapped))) & 0xffffffffull);
-    }
-    return static_cast<std::uint32_t>(
-        static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(d))) & 0xffffffffull);
 }
 
 void parse_area_opts(lua_State* state, int idx, UiAreaOptions& opts) {
@@ -279,43 +254,32 @@ struct LayoutScopeGuard {
     bool saved_plot_open;
     bool saved_scene_open;
     bool saved_canvas_explicit_scope;
-    int saved_table_depth;
-    int saved_tab_bar_depth;
-    int saved_tab_item_depth;
-    int saved_disabled_depth;
-    int saved_area_depth;
+    UiLayoutScope entry;
     EndFn end_fn;
 
     LayoutScopeGuard(UiVm::Impl* impl, EndFn fn)
         : self(impl),
-          saved_plot_open(impl->plot_open),
-          saved_scene_open(impl->scene_open),
-          saved_canvas_explicit_scope(impl->canvas_explicit_scope),
-          saved_table_depth(impl->table_depth),
-          saved_tab_bar_depth(impl->tab_bar_depth),
-          saved_tab_item_depth(impl->tab_item_depth),
-          saved_disabled_depth(impl->disabled_depth),
-          saved_area_depth(impl->area_depth),
+          saved_plot_open(impl->draw.plot_open()),
+          saved_scene_open(impl->draw.scene_open()),
+          saved_canvas_explicit_scope(impl->draw.explicit_canvas()),
+          entry(impl->layout),
           end_fn(std::move(fn)) {
-        ++g_layout_depth;
+        self->layout.enter();
     }
 
     ~LayoutScopeGuard() {
-        --g_layout_depth;
+        self->layout.leave();
         if (!self || !self->active_backend)
             return;
 
         // Only close the enclosing layout scope when inner immediate-mode scopes
         // remain balanced; on an uncaught mid-plot or mid-table fault, UiPanelHost
         // unwinds all open ImGui/ImPlot stacks in LIFO order via UiCheckpoint.
-        if (self->plot_open == saved_plot_open &&
-            self->scene_open == saved_scene_open &&
-            self->canvas_explicit_scope == saved_canvas_explicit_scope &&
-            self->table_depth == saved_table_depth &&
-            self->tab_bar_depth == saved_tab_bar_depth &&
-            self->tab_item_depth == saved_tab_item_depth &&
-            self->disabled_depth == saved_disabled_depth &&
-            self->area_depth == saved_area_depth) {
+        if (self->draw.plot_open() == saved_plot_open &&
+            self->draw.scene_open() == saved_scene_open &&
+            self->draw.explicit_canvas() == saved_canvas_explicit_scope &&
+            self->layout.controls_match(entry) &&
+            self->layout.area_depth() == entry.area_depth()) {
             end_fn();
         }
     }
@@ -333,8 +297,7 @@ int l_ui_row(lua_State* state) {
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     self->active_backend->row_begin();
     auto guard = make_layout_guard(self, [self]() { self->active_backend->row_end(); });
@@ -347,8 +310,8 @@ int l_ui_same_line(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double offset = opt_finite_number(state, 1, 0.0, "same_line offset");
-    const double spacing = opt_finite_number(state, 2, -1.0, "same_line spacing");
+    const double offset = opt_finite_number(state, 1, 0.0, "same_line offset", NanSource::Omit);
+    const double spacing = opt_finite_number(state, 2, -1.0, "same_line spacing", NanSource::Omit);
     self->active_backend->same_line(static_cast<float>(offset), static_cast<float>(spacing));
     return 0;
 }
@@ -358,8 +321,7 @@ int l_ui_column(lua_State* state) {
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     self->active_backend->column_begin();
     auto guard = make_layout_guard(self, [self]() { self->active_backend->column_end(); });
@@ -373,8 +335,7 @@ int l_ui_group(lua_State* state) {
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     self->active_backend->group_begin();
     auto guard = make_layout_guard(self, [self]() { self->active_backend->group_end(); });
@@ -387,7 +348,7 @@ int l_ui_field_row(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t llen = 0;
     const char* label = luaL_checklstring(state, 1, &llen);
 
@@ -404,8 +365,7 @@ int l_ui_field_row(lua_State* state) {
         luaL_checktype(state, 3, LUA_TFUNCTION);
     }
 
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     self->active_backend->field_row_begin(std::string_view(label, llen), value_opt);
     auto guard = make_layout_guard(self, [self]() { self->active_backend->field_row_end(); });
@@ -419,7 +379,7 @@ int l_ui_separator(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     self->active_backend->separator();
     return 0;
 }
@@ -436,9 +396,9 @@ int l_ui_dummy(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
-    const double w = check_finite_number(state, 1, "dummy width");
-    const double h = check_finite_number(state, 2, "dummy height");
+    self->guard.consume_widget(state);
+    const double w = check_finite_number(state, 1, "dummy width", NanSource::Omit);
+    const double h = check_finite_number(state, 2, "dummy height", NanSource::Omit);
     if (w < 0.0 || h < 0.0)
         luaL_error(state, "dummy dimensions must be non-negative");
     self->active_backend->dummy(static_cast<float>(w), static_cast<float>(h));
@@ -449,10 +409,9 @@ int l_ui_indent(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double w = check_finite_number(state, 1, "indent width");
+    const double w = check_finite_number(state, 1, "indent width", NanSource::Omit);
     luaL_checktype(state, 2, LUA_TFUNCTION);
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     const float wf = static_cast<float>(w);
     self->active_backend->indent_begin(wf);
@@ -468,17 +427,13 @@ int l_ui_disabled(lua_State* state) {
     self->before_ui_or_plot_call(state);
     luaL_checktype(state, 1, LUA_TBOOLEAN);
     luaL_checktype(state, 2, LUA_TFUNCTION);
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     const bool disabled = (lua_toboolean(state, 1) != 0);
     self->active_backend->disabled_begin(disabled);
-    ++self->disabled_depth;
+    self->layout.begin_disabled();
     auto guard = make_layout_guard(self, [self]() {
-        if (self->disabled_depth > 0) {
-            --self->disabled_depth;
-            self->active_backend->disabled_end();
-        }
+        self->layout.end_disabled(*self->active_backend);
     });
     lua_pushvalue(state, 2);
     lua_call(state, 0, 0);
@@ -498,8 +453,8 @@ int l_ui_set_cursor_pos(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double x = check_finite_number(state, 1, "set_cursor_pos x");
-    const double y = check_finite_number(state, 2, "set_cursor_pos y");
+    const double x = check_finite_number(state, 1, "set_cursor_pos x", NanSource::Omit);
+    const double y = check_finite_number(state, 2, "set_cursor_pos y", NanSource::Omit);
     self->active_backend->set_cursor_pos(static_cast<float>(x), static_cast<float>(y));
     return 0;
 }
@@ -508,7 +463,7 @@ int l_ui_set_next_width(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    const double w = check_finite_number(state, 1, "set_next_width");
+    const double w = check_finite_number(state, 1, "set_next_width", NanSource::Omit);
     self->active_backend->set_next_width(static_cast<float>(w));
     return 0;
 }
@@ -565,14 +520,13 @@ int l_ui_scroll(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
-    const double w = check_finite_number(state, 2, "scroll width");
-    const double h = check_finite_number(state, 3, "scroll height");
+    const double w = check_finite_number(state, 2, "scroll width", NanSource::Omit);
+    const double h = check_finite_number(state, 3, "scroll height", NanSource::Omit);
     luaL_checktype(state, 4, LUA_TFUNCTION);
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->layout.check_nesting(state);
 
     const bool vis = self->active_backend->scroll_begin(
         std::string_view(id, len),
@@ -590,21 +544,21 @@ int l_ui_scroll(lua_State* state) {
 int l_ui_area(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
-    if (self->canvas_reserved && self->canvas_explicit_scope)
+    if (self->draw.explicit_canvas())
         luaL_error(state, "ui.area cannot be called inside canvas.begin");
-    if (self->plot_open)
+    if (self->draw.plot_open())
         luaL_error(state, "ui.area cannot be called inside plot.begin");
-    if (self->scene_open)
+    if (self->draw.scene_open())
         luaL_error(state, "ui.area cannot be called inside scene.begin");
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
-    const double x = check_finite_number(state, 2, "area x");
-    const double y = check_finite_number(state, 3, "area y");
-    const double w = check_finite_number(state, 4, "area width");
-    const double h = check_finite_number(state, 5, "area height");
+    const double x = check_finite_number(state, 2, "area x", NanSource::Omit);
+    const double y = check_finite_number(state, 3, "area y", NanSource::Omit);
+    const double w = check_finite_number(state, 4, "area width", NanSource::Omit);
+    const double h = check_finite_number(state, 5, "area height", NanSource::Omit);
     if (w < 0.0 || h < 0.0)
         luaL_error(state, "area width and height must be non-negative");
 
@@ -624,10 +578,8 @@ int l_ui_area(lua_State* state) {
         luaL_error(state, "ui.area expects a callback function or options table as argument 6");
     }
 
-    self->check_guard(state, static_cast<std::uint64_t>(self->area_depth) + 1,
-                      self->limits.max_area_depth, self->area_depth_max_used, "ui.area nesting depth");
-    if (g_layout_depth >= kMaxLayoutDepth)
-        luaL_error(state, "UI layout nesting depth exceeds maximum (%d)", kMaxLayoutDepth);
+    self->guard.check_area_depth(state, static_cast<std::uint64_t>(self->layout.area_depth()) + 1);
+    self->layout.check_nesting(state);
 
     const bool vis = self->active_backend->area_begin(
         std::string_view(id, len),
@@ -636,28 +588,19 @@ int l_ui_area(lua_State* state) {
         static_cast<float>(std::clamp(w, 0.0, 1.0)),
         static_cast<float>(std::clamp(h, 0.0, 1.0)),
         opts);
-    ++self->area_depth;
-    const int entry_table_depth = self->table_depth;
-    const int entry_tab_bar_depth = self->tab_bar_depth;
-    const int entry_tab_item_depth = self->tab_item_depth;
-    const int entry_disabled_depth = self->disabled_depth;
+    self->layout.begin_area();
     auto guard = make_layout_guard(self, [self]() {
-        if (self->area_depth > 0)
-            --self->area_depth;
-        self->active_backend->area_end();
+        self->layout.end_area(*self->active_backend);
     });
     if (vis) {
         lua_pushvalue(state, fn_idx);
         lua_call(state, 0, 0);
         self->before_ui_or_plot_call(state);
-        if (self->plot_open)
+        if (self->draw.plot_open())
             luaL_error(state, "call plot.finish() before exiting ui.area");
-        if (self->scene_open)
+        if (self->draw.scene_open())
             luaL_error(state, "call scene.finish() before exiting ui.area");
-        if (self->table_depth != entry_table_depth ||
-            self->tab_bar_depth != entry_tab_bar_depth ||
-            self->tab_item_depth != entry_tab_item_depth ||
-            self->disabled_depth != entry_disabled_depth) {
+        if (!self->layout.controls_match(guard.entry)) {
             luaL_error(state, "unclosed table, tab, or disabled scope inside ui.area");
         }
     }
@@ -668,15 +611,14 @@ int l_ui_begin_table(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->scene_open)
+    if (self->draw.scene_open())
         luaL_error(state, "ui.begin_table cannot be called inside scene.begin");
-    self->consume_widget(state);
-    if (self->table_depth >= kMaxTableDepth)
-        luaL_error(state, "table nesting depth exceeds maximum (%d)", kMaxTableDepth);
+    self->guard.consume_widget(state);
+    self->layout.check_table(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
-    const double raw_cols = check_finite_number(state, 2, "table column count");
+    const double raw_cols = check_finite_number(state, 2, "table column count", NanSource::Omit);
     if (std::floor(raw_cols) != raw_cols ||
         raw_cols < 1.0 ||
         raw_cols > static_cast<double>(limits::kTableColumnsMax)) {
@@ -693,7 +635,7 @@ int l_ui_begin_table(lua_State* state) {
 
     const bool open = self->active_backend->begin_table(std::string_view(id, len), cols, opts);
     if (open)
-        ++self->table_depth;
+        self->layout.begin_table();
     lua_pushboolean(state, open ? 1 : 0);
     return 1;
 }
@@ -702,12 +644,12 @@ int l_ui_table_setup_column(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->table_depth <= 0)
+    if (!self->layout.table_open())
         luaL_error(state, "table_setup_column requires an open table");
 
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const double width = opt_finite_number(state, 2, 0.0, "table column width");
+    const double width = opt_finite_number(state, 2, 0.0, "table column width", NanSource::Omit);
     self->active_backend->table_setup_column(std::string_view(label, len), static_cast<float>(width));
     return 0;
 }
@@ -716,7 +658,7 @@ int l_ui_table_headers_row(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->table_depth <= 0)
+    if (!self->layout.table_open())
         luaL_error(state, "table_headers_row requires an open table");
 
     if (lua_isnoneornil(state, 1)) {
@@ -761,7 +703,7 @@ int l_ui_table_source_rows(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->table_depth <= 0)
+    if (!self->layout.table_open())
         luaL_error(state, "table_source_rows requires an open table");
 
     std::size_t slen = 0;
@@ -771,7 +713,7 @@ int l_ui_table_source_rows(lua_State* state) {
         return 0;
     const std::size_t rows = req.source.table_rows && req.source.table_rows->is_array()
         ? req.source.table_rows->size() : 0;
-    self->consume_guard(state, rows, self->limits.max_table_rows, self->table_rows_max_used, "table rows");
+    self->guard.consume_table_rows(state, rows);
     if (!lua_isnoneornil(state, 2)) {
         luaL_checktype(state, 2, LUA_TTABLE);
         lua_pushstring(state, "row_height");
@@ -806,7 +748,7 @@ int l_ui_table_next_row(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->table_depth <= 0)
+    if (!self->layout.table_open())
         luaL_error(state, "table_next_row requires an open table");
 
     self->active_backend->table_next_row();
@@ -817,7 +759,7 @@ int l_ui_table_next_column(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->table_depth <= 0)
+    if (!self->layout.table_open())
         luaL_error(state, "table_next_column requires an open table");
 
     const bool vis = self->active_backend->table_next_column();
@@ -829,10 +771,7 @@ int l_ui_end_table(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->table_depth > 0) {
-        --self->table_depth;
-        self->active_backend->end_table();
-    }
+    self->layout.end_table(*self->active_backend);
     return 0;
 }
 
@@ -840,7 +779,7 @@ int l_ui_tabs(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -848,7 +787,7 @@ int l_ui_tabs(lua_State* state) {
 
     std::optional<int> current_opt;
     if (!lua_isnoneornil(state, 3)) {
-        const double raw_cur = check_finite_number(state, 3, "tabs current index");
+        const double raw_cur = check_finite_number(state, 3, "tabs current index", NanSource::Omit);
         current_opt = clamp_to_int(raw_cur);
     }
 
@@ -863,15 +802,14 @@ int l_ui_begin_tab_bar(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
-    if (self->tab_bar_depth >= kMaxTabBarDepth)
-        luaL_error(state, "tab bar nesting depth exceeds maximum (%d)", kMaxTabBarDepth);
+    self->guard.consume_widget(state);
+    self->layout.check_tab_bar(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
     const bool open = self->active_backend->begin_tab_bar(std::string_view(id, len));
     if (open)
-        ++self->tab_bar_depth;
+        self->layout.begin_tab_bar();
     lua_pushboolean(state, open ? 1 : 0);
     return 1;
 }
@@ -880,17 +818,17 @@ int l_ui_begin_tab_item(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
-    if (self->tab_bar_depth <= 0)
+    self->guard.consume_widget(state);
+    if (!self->layout.tab_bar_open())
         luaL_error(state, "begin_tab_item requires an open tab bar");
-    if (self->tab_item_depth != 0)
+    if (self->layout.tab_item_open())
         luaL_error(state, "nested begin_tab_item is not allowed");
 
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const bool open = self->active_backend->begin_tab_item(std::string_view(label, len));
     if (open)
-        ++self->tab_item_depth;
+        self->layout.begin_tab_item();
     lua_pushboolean(state, open ? 1 : 0);
     return 1;
 }
@@ -899,10 +837,7 @@ int l_ui_end_tab_item(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    if (self->tab_item_depth > 0) {
-        --self->tab_item_depth;
-        self->active_backend->end_tab_item();
-    }
+    self->layout.end_tab_item(*self->active_backend);
     return 0;
 }
 
@@ -910,14 +845,7 @@ int l_ui_end_tab_bar(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    while (self->tab_item_depth > 0) {
-        --self->tab_item_depth;
-        self->active_backend->end_tab_item();
-    }
-    if (self->tab_bar_depth > 0) {
-        --self->tab_bar_depth;
-        self->active_backend->end_tab_bar();
-    }
+    self->layout.end_tab_bar(*self->active_backend);
     return 0;
 }
 
@@ -925,7 +853,7 @@ int l_ui_collapsing_header(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
@@ -956,7 +884,7 @@ int l_ui_text_impl(lua_State* state, bool muted, bool mono) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state, /*reserve_text=*/false);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* s = luaL_checklstring(state, 1, &len);
     // A long text without wrapping draws only its visible lines, as Dear ImGui does, thus it reserves
@@ -966,7 +894,7 @@ int l_ui_text_impl(lua_State* state, bool muted, bool mono) {
         self->active_backend->text(std::string_view(s, len), muted, mono);
     else
         self->active_backend->text_within(std::string_view(s, len), muted, mono,
-                                          static_cast<float>(check_finite_number(state, 2, "text width")));
+                                          static_cast<float>(check_finite_number(state, 2, "text width", NanSource::Omit)));
     return 0;
 }
 
@@ -978,7 +906,7 @@ int l_ui_button(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const double raw_w = luaL_optnumber(state, 2, 0.0);
@@ -994,7 +922,7 @@ int l_ui_small_button(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     const bool clicked = self->active_backend->small_button(std::string_view(label, len));
@@ -1006,7 +934,7 @@ int l_ui_checkbox(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     luaL_checktype(state, 2, LUA_TBOOLEAN);
@@ -1022,7 +950,7 @@ int l_ui_toggle(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     luaL_checktype(state, 2, LUA_TBOOLEAN);
@@ -1038,12 +966,12 @@ int l_ui_slider(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const double value = check_finite_number(state, 2, "slider value");
-    const double min_v = check_finite_number(state, 3, "slider min");
-    const double max_v = check_finite_number(state, 4, "slider max");
+    const double value = check_finite_number(state, 2, "slider value", NanSource::Omit);
+    const double min_v = check_finite_number(state, 3, "slider min", NanSource::Omit);
+    const double max_v = check_finite_number(state, 4, "slider max", NanSource::Omit);
 
     std::pair<double, bool> res;
     if (lua_isnoneornil(state, 5)) {
@@ -1062,12 +990,12 @@ int l_ui_slider_int(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const int value = clamp_to_int(check_finite_number(state, 2, "slider_int value"));
-    const int min_v = clamp_to_int(check_finite_number(state, 3, "slider_int min"));
-    const int max_v = clamp_to_int(check_finite_number(state, 4, "slider_int max"));
+    const int value = clamp_to_int(check_finite_number(state, 2, "slider_int value", NanSource::Omit));
+    const int min_v = clamp_to_int(check_finite_number(state, 3, "slider_int min", NanSource::Omit));
+    const int max_v = clamp_to_int(check_finite_number(state, 4, "slider_int max", NanSource::Omit));
 
     std::pair<int, bool> res;
     if (lua_isnoneornil(state, 5)) {
@@ -1086,13 +1014,13 @@ int l_ui_range(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const double lo = check_finite_number(state, 2, "range lo");
-    const double hi = check_finite_number(state, 3, "range hi");
-    const double min_v = check_finite_number(state, 4, "range min");
-    const double max_v = check_finite_number(state, 5, "range max");
+    const double lo = check_finite_number(state, 2, "range lo", NanSource::Omit);
+    const double hi = check_finite_number(state, 3, "range hi", NanSource::Omit);
+    const double min_v = check_finite_number(state, 4, "range min", NanSource::Omit);
+    const double max_v = check_finite_number(state, 5, "range max", NanSource::Omit);
 
     UiSliderOptions opts;
     if (!lua_isnoneornil(state, 6))
@@ -1110,7 +1038,7 @@ int l_ui_input_text(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t llen = 0;
     const char* label = luaL_checklstring(state, 1, &llen);
     std::size_t vlen = 0;
@@ -1139,10 +1067,10 @@ int l_ui_combo(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const int current = clamp_to_int(check_finite_number(state, 2, "combo current index"));
+    const int current = clamp_to_int(check_finite_number(state, 2, "combo current index", NanSource::Omit));
     const std::vector<std::string> items = read_string_array(state, 3, "combo items");
 
     const auto [next_idx, changed] =
@@ -1156,10 +1084,10 @@ int l_ui_segmented(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
-    const int current = clamp_to_int(check_finite_number(state, 2, "segmented current index"));
+    const int current = clamp_to_int(check_finite_number(state, 2, "segmented current index", NanSource::Omit));
     const std::vector<std::string> items = read_string_array(state, 3, "segmented items");
 
     const auto [next_idx, changed] =
@@ -1173,7 +1101,7 @@ int l_ui_selectable(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     std::size_t len = 0;
     const char* label = luaL_checklstring(state, 1, &len);
     luaL_checktype(state, 2, LUA_TBOOLEAN);
@@ -1197,7 +1125,7 @@ int l_ui_scan_progress(lua_State* state) {
         if (done == total) return 0;
         scan.units = caliper::LoadUnits{static_cast<int64_t>(done), static_cast<int64_t>(total)};
     }
-    self->pending_scan = std::move(scan);
+    self->request_scan(std::move(scan));
     return 0;
 }
 
@@ -1205,7 +1133,7 @@ int l_ui_progress_bar(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
     const double raw_frac = luaL_checknumber(state, 1);
     float frac = 0.0f;
     if (!std::isfinite(raw_frac))
@@ -1244,7 +1172,7 @@ int l_ui_image(lua_State* state) {
     UiVm::Impl* self = UiVm::Impl::from_state(state);
     self->require_frame(state);
     self->before_ui_or_plot_call(state);
-    self->consume_widget(state);
+    self->guard.consume_widget(state);
 
     std::size_t len = 0;
     const char* id = luaL_checklstring(state, 1, &len);
@@ -1310,8 +1238,8 @@ int l_ui_image(lua_State* state) {
             disp_h);
         if (inp.hover_pick.has_value() || inp.pick.has_value()) {
             self->ingest_mark_pick(UiSourceMarkPick{inp.hover_pick, inp.pick}, req.selectable);
-            if (const auto it = self->working_key_spaces.find(req.key_space);
-                it != self->working_key_spaces.end()) {
+            if (const auto it = self->picks.key_spaces().find(req.key_space);
+                it != self->picks.key_spaces().end()) {
                 if (inp.hover_pick.has_value() && it->second.hovered.has_value())
                     inp.hover_pick = it->second.hovered;
                 if (inp.pick.has_value() && req.selectable && it->second.selection.has_value())
@@ -1346,7 +1274,7 @@ int l_ui_image(lua_State* state) {
     if (inp.hover_pick.has_value() || inp.pick.has_value()) {
         self->ingest_mark_pick(UiSourceMarkPick{inp.hover_pick, inp.pick}, img.opts.selectable);
         const std::string sp = img.opts.key_space.empty() ? std::string("default") : img.opts.key_space;
-        if (const auto it = self->working_key_spaces.find(sp); it != self->working_key_spaces.end()) {
+        if (const auto it = self->picks.key_spaces().find(sp); it != self->picks.key_spaces().end()) {
             if (inp.hover_pick.has_value() && it->second.hovered.has_value())
                 inp.hover_pick = it->second.hovered;
             if (inp.pick.has_value() && img.opts.selectable && it->second.selection.has_value())

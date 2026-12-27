@@ -7,7 +7,7 @@
 // ticks and the labels) over them: everything in the box is in front of its
 // back faces and behind its front faces, so the order gives the depth without
 // a depth buffer. The native points view draws the same frame
-// (src/runtime/live/live_views_draw.cpp, box_frame).
+// (src/runtime/live/live_points_box.cpp, box_frame).
 
 import { TOKENS } from '../colors/palette.gen.js';
 import type { Mat4 } from './camera.js';

@@ -32,8 +32,9 @@ The module compiles the native app's view code unchanged, so the views in the br
 
 | Native files | In the module |
 |---|---|
-| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The host adapter supplies CPU views |
+| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp`, `live_point_pick.cpp`, `live_points_box.cpp`, `live_panel_gesture.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
+| `src/runtime/live/ui_scene_host.cpp` and the other files in `CALIPER_UI_SCENE_SOURCES` | The browser and the native app use the same scene host and viewport components. |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
 | `src/core/blueprint/toml_form.cpp` and the blueprint sources it needs | Compiled unchanged, with toml++: the reader of the library pieces' manifests, which the converter calls |
 | `src/runtime/live/live_unsupported.cpp` | Compiled: the stand-in for the shared-memory attach of `live_core.cpp` and `live_attach.cpp` |
@@ -46,9 +47,9 @@ The module compiles the native app's view code unchanged, so the views in the br
 | `src/compute/gfx/core.cpp`, `src/compute/gfx/webgpu_backend.cpp` | Compiled: the graphics layer's core (validation, the uniform arena, frames, serials and readback) and its WebGPU backend on the standard `webgpu.h` |
 | `metal_renderer_mac.mm`, `vulkan_renderer_win.cpp` | Not compiled. `src/runtime/renderer/webgpu_renderer.cpp` draws instead |
 | Dear ImGui, ImPlot, `imgui_impl_wgpu` | Compiled unchanged with ImPlot3D. The text editor is not compiled |
-| `src/runtime/blueprint_runtime/*.cpp` but `blueprint_session_source.cpp` and `blueprint_offscreen.cpp` | Compiled unchanged into `caliper_page_runtime`: the app's blueprint runtime, which draws the instrument page of `src/page_runtime.cpp` (feed `session`), with its layout, controls, transport, annotations and the mirror of the session (`blueprint_mirror.cpp`) |
+| `CALIPER_PAGE_SOURCES` in `src/runtime/view_sources.cmake` | Compiled unchanged into `caliper_page_runtime`: the app's blueprint runtime, which draws the instrument page of `src/page_runtime.cpp` (feed `session`), with its layout, controls, transport, annotations and the mirror of the session (`blueprint_mirror.cpp`) |
 | The builder sources that the runtime calls (`values.cpp`, `history.cpp`, `resolve_served.cpp`, `panel_snapshot.cpp`, `page_snapshot.cpp`, `piece_library.cpp` and others) | Compiled unchanged into the same static library, so that the linker takes only what the runtime reaches |
-| `blueprint_session_source.cpp`, `blueprint_offscreen.cpp` | Not compiled: the runtime's only uses of the builder session and of the workspace folder, and the Metal canvas. `src/page_runtime.cpp` gives the module's own workspace pieces, which the page's snapshots carry |
+| Native sources in `src/runtime/blueprint_runtime/CMakeLists.txt` outside `CALIPER_PAGE_SOURCES` | The module excludes the session source, native captures and offscreen checks. `src/page_runtime.cpp` gives the module's own workspace pieces, which the page's snapshots carry |
 
 The module has no GLFW: the renderer draws on the canvas's WebGPU surface, and `src/web_input.cpp` feeds ImGui from the canvas's own listeners.
 

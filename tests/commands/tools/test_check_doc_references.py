@@ -69,7 +69,7 @@ class CheckDocReferencesTest(unittest.TestCase):
         self.assertTrue(any("broken anchor `#wrong-anchor`" in p for p in problems), problems)
 
     def test_stale_repo_path_fails(self):
-        for name in ("src/host/deleted.cpp", ".clangd"):
+        for name in ("src/host/deleted.cpp", ".clangd", "sgconfig.yml"):
             self._write("docs/guide.md", f"# Guide\n\nChanged `{name}`.\n")
             problems = chk.check(self.root)
             self.assertTrue(any(f"stale path `{name}`" in p for p in problems), problems)
