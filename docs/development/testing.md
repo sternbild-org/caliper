@@ -564,13 +564,18 @@ The ctest entry `caliper_instrument_acceptance` (`tests/acceptance/instruments/d
 
 The driver waits for output lines, events and published state. It needs PyTorch, torchvision and the native sender `caliper._netio`. The tool `tools/package/build_netio.py` builds the sender in `sdk/python/caliper/`. The driver puts `sdk/python` on `PYTHONPATH`.
 
-The hidden app takes the input of the test through `CALIPER_TEST_UI` and the decisions on cards through `CALIPER_TEST_APPROVALS`. The app reads both only with `--hidden`. The blueprint page adds three steps to the grammar of `CALIPER_TEST_UI`:
+The hidden app takes the input of the test through `CALIPER_TEST_UI` and the decisions on cards through `CALIPER_TEST_APPROVALS`. The app reads both only with `--hidden`. The table lists the steps that the blueprint page adds to `CALIPER_TEST_UI`.
 
+<!-- BEGIN generated driver_grammar blueprint -->
 | Step | Meaning |
 |---|---|
-| `panel <id>` | Waits until the blueprint page draws the scene of the panel |
-| `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
-| `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
+| `panel <id>` | wait until the open blueprint's scene panel &lt;id&gt; draws its live scene |
+| `pick_panel <id> <fx> <fy>` | a pick at the fraction (fx, fy) of the scene panel's content (BlueprintPage::pick_scene), once the panel draws its live scene |
+| `held [<kind>]` | wait until a call of events.wait waits on the event ring (a long poll), with a kind one whose filter takes events of that kind |
+| `drag_panel <id> <fx0> <fy0> <fx1> <fy1> <frames> [left\|right\|middle] [stale]` | once the panel draws its scene, a drag with that button (left without one) across its content from (fx0, fy0) to (fx1, fy1), fractions of it, one move each frame for &lt;frames&gt; frames; each frame logs the time since the frame before and what the panel drew: "drag &lt;k&gt; ms &lt;time&gt; &lt;the probe of scene_probe&gt;". With `stale`, as a window that got no cursor moves before the press: the pointer was last seen at (fx1, fy1), and the press at (fx0, fy0) comes through the platform's callback (platform_button) |
+<!-- END generated driver_grammar blueprint -->
+
+For example, `pick_panel <id> 0.5 0.5` requests a pick at the center of the scene panel's content.
 
 The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
 
