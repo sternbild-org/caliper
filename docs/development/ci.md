@@ -39,6 +39,8 @@ GitHub applies the skip of a job to its whole chain of dependents, even if a job
 
 Each native scope check locates `sanitizer_expectations.py` under `tools/` in the event base and reads that revision. Thus a proposed checker cannot select its own jobs. The checker compares the base with the checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A failed Git comparison selects the native jobs. A missing base, a missing script or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change.
 
+A change of only documentation, `tools/docs/` and the tests of the docs tools skips the native jobs. The required check `docs` runs these files, and no native job runs them.
+
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
 The `identity` job runs `tools/registry/registry.py --check-retired` before the site and documentation builds. The base is the pull request base, the merge group base or the commit before the push. The check compares the count for each word under rename at that base and in the checkout. A higher count or a missing base commit fails the check. [Naming](code-conventions.md#naming) in Code Conventions gives the rule.
