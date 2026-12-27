@@ -635,7 +635,7 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     add_executable(caliper-viewer src/runtime/live/viewer_main.mm)
     set_source_files_properties(src/runtime/live/viewer_main.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk
+    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk caliper_signal_handler
         "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
@@ -643,7 +643,7 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
 
     if(BUILD_TESTS)
         caliper_module_tests(viewer_stop KEEP_MAC SOURCES src/runtime/live/tests/test_viewer_stop.mm
-            LIBS libcaliper caliper::sdk "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+            LIBS libcaliper caliper::sdk caliper_signal_handler "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
         set_source_files_properties(src/runtime/live/tests/test_viewer_stop.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         set_target_properties(caliper_viewer_stop_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     endif()
@@ -949,7 +949,7 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
 target_link_libraries(caliper PRIVATE caliper_shortcuts caliper_desktop_settings caliper_demo_workspace caliper_process_start
-    libcaliper caliper_api caliper_cli caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
+    libcaliper caliper_api caliper_cli caliper_signal_handler caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
 if(WIN32)
     target_sources(caliper PRIVATE src/app/api/platform/startup_win.cpp)
 else()
@@ -1262,7 +1262,7 @@ if(TARGET caliper_builder_session)
         if(TARGET caliper_net AND (APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)))
             add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp
                 src/runtime/live/stream_url.cpp)
-            target_link_libraries(caliper-attention-producer PRIVATE caliper_net)
+            target_link_libraries(caliper-attention-producer PRIVATE caliper_net caliper_signal_handler)
             target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)
