@@ -105,6 +105,44 @@ def fields(record, definitions):
     return Table(("Key", "Type", "Required"), rows, [SCHEMA_REL], {"Key", "Type"})
 
 
+def one_pass(root, definitions):
+    """Show required keys and the optional keys specific to a compute pass."""
+    source = "registry/limits.toml"
+    limits = tomllib.loads((root / source).read_text(encoding="utf-8"))["limit"]
+    record = definitions["program_one_pass"]
+    shared = definitions["program_instance"]["properties"]
+    table = fields(record, definitions)
+
+    def referenced(prop):
+        return definitions[prop["$ref"].removeprefix("#/$defs/")]
+
+    rows = []
+    for key, kind, required in table.rows:
+        if key in shared and key not in record["required"]:
+            continue
+        prop = record["properties"][key]
+        if key == "wgsl":
+            # JSON Schema counts characters. The wire protocol counts bytes.
+            size = limits["program_source_max"]["value"]
+            kind = (f"{prop['type'].capitalize()} ({prop['minLength']:,} to {prop['maxLength']:,} characters), "
+                    f"up to {size:,} bytes")
+        elif key == "inputs":
+            item = referenced(prop["items"])
+            pattern = item["properties"]["source"]["pattern"]
+            prefix = re.match(r"\^(\w+:)", pattern)
+            if not prefix:
+                raise ValueError(f"{SCHEMA_REL}: unsupported input source pattern {pattern}")
+            kind = field_type({**prop, "items": item}, definitions) + f", source = {prefix[1]}<name>"
+        elif key == "output":
+            output = referenced(prop)
+            choices = field_type(output["properties"]["kind"], definitions)
+            kind = f"{output['type'].capitalize()}, kind = {choices}"
+        elif key == "limits":
+            kind = field_type(referenced(prop), definitions)
+        rows.append((key, kind, required))
+    return Table(table.columns, rows, [SCHEMA_REL, source], table.code)
+
+
 def stock_piece(root, name, sources):
     """The component kit selects the newest UI manifest for the component name."""
     versions = []
@@ -141,8 +179,13 @@ def variants(record, field, options):
         yield key, rules[key], ", ".join(allowed)
 
 
-def controls(root, record, stock):
+def controls(root, record, view):
     sources = [SCHEMA_REL]
+    columns = ("Kind", "Targets")
+    if view != "control-bindings":
+        columns += ("Options",)
+    if view != "controls":
+        columns += ("Piece",)
     options = record["properties"]["options"]["properties"]
     rows = []
     for kind, rule, allowed in variants(record, "kind", options):
@@ -151,13 +194,12 @@ def controls(root, record, stock):
         if not match:
             raise ValueError(f"{SCHEMA_REL}: unsupported target pattern {pattern}")
         targets = (match[1] or match[2]).replace("|", ", ").replace(":.+", ":…")
-        row = (kind, targets, allowed)
-        if stock:
+        row = (kind, targets)
+        if "Options" in columns:
+            row += (allowed,)
+        if "Piece" in columns:
             row += (stock_piece(root, f"control_{kind}", sources),)
         rows.append(row)
-    columns = ("Kind", "Targets", "Options")
-    if stock:
-        columns += ("Piece",)
     return Table(columns, rows, sources, columns)
 
 
@@ -324,16 +366,26 @@ def history(root, schema):
     return Table(("Limit", "Value"), rows, [SCHEMA_REL, source])
 
 
-def draw_library(root):
+def draw_library(root, *, passes=False):
     sources = []
     rows = []
     for path in sorted((root / LIBRARY).glob("*/*/piece.toml")):
         sources.append(path.relative_to(root))
         piece = tomllib.loads(path.read_text(encoding="utf-8"))
-        if "draw" in piece:
-            rows.append((f"{piece['name']}@{piece['version']}", piece["description"]))
+        if "draw" not in piece:
+            continue
+        pin = f"{piece['name']}@{piece['version']}"
+        if passes:
+            derive = piece.get("derive", {}).get("passes", [])
+            draw = piece["draw"]
+            rows.append((pin, str(len(derive)), str(len(draw["passes"])), draw["camera"]))
+        else:
+            rows.append((pin, piece["description"]))
     if not rows:
         raise ValueError(f"{LIBRARY}: no draw manifests")
+    if passes:
+        columns = ("Piece", "Derive Passes", "Draw Passes", "Camera Mode")
+        return Table(columns, rows, sources, {"Piece", "Camera Mode"})
     return Table(("Piece", "Purpose"), rows, sources, {"Piece"})
 
 
@@ -388,8 +440,8 @@ def capabilities(root):
 def read(name: str, root: Path) -> Table:
     if name == "capabilities":
         return capabilities(root)
-    if name == "draw-library":
-        return draw_library(root)
+    if name in ("draw-library", "draw-passes"):
+        return draw_library(root, passes=name == "draw-passes")
     if name == "imports":
         return shader_imports(root)
     if name == "prelude":
@@ -419,6 +471,8 @@ def read(name: str, root: Path) -> Table:
         return places(definitions)
     if name == "history":
         return history(root, schema)
+    if name == "one-pass":
+        return one_pass(root, definitions)
     if name.startswith("fields "):
         definition = name.removeprefix("fields ")
         if definition not in definitions:
@@ -434,8 +488,8 @@ def read(name: str, root: Path) -> Table:
         options = definitions["entity_options"]["properties"]
         rows = [(kind, allowed) for kind, _, allowed in variants(definitions["entity"], "draw", options)]
         return Table(("Draw", "Options"), rows, [SCHEMA_REL], {"Draw", "Options"})
-    if name in ("controls", "stock-controls"):
-        return controls(root, definitions["control"], name == "stock-controls")
+    if name in ("controls", "stock-controls", "control-bindings"):
+        return controls(root, definitions["control"], name)
     if name == "taxonomies":
         return taxonomies(root, definitions)
     raise ValueError(f"unknown schema table {name!r}")

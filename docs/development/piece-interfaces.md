@@ -1226,24 +1226,32 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 
 ### Panel Primitives
 
-| `blueprint::Primitive` | Built-In Stock Piece | Primary v1 Interface Surface |
+Each frozen `blueprint::Primitive` uses a stock piece. Each piece in both tables has a `piece.toml` manifest and a `ui.luau` script.
+
+<!-- BEGIN checked schemas frozen -->
+| Frozen Panel Kind | Piece | Primary v1 Interface Surface |
 |---|---|---|
-| `series` | `panel_series@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.line`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
-| `heatmap` | `panel_heatmap@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip`, `theme.colormap` |
-| `points` | `panel_points@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.scatter`, `plot.scatter3d`, `canvas.begin`, `cmd.run` |
-| `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `ui.tooltip` |
-| `table` | `panel_table@1` (`piece.toml`, `ui.luau`) | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
-| `image` | `panel_image@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
-| `text` | `panel_text@2` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
-| `scene` | `panel_scene@2` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
+| `series` | `panel_series@1` | `plot.begin`, `plot.line`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
+| `heatmap` | `panel_heatmap@1` | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip`, `theme.colormap` |
+| `points` | `panel_points@1` | `plot.begin`, `plot.scatter`, `plot.scatter3d`, `canvas.begin`, `cmd.run` |
+| `histogram` | `panel_histogram@1` | `plot.begin`, `plot.bars`, `ui.tooltip` |
+| `table` | `panel_table@1` | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
+| `image` | `panel_image@1` | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
+| `text` | `panel_text@2` | `canvas.begin`, `canvas.text`, `canvas.text_size` |
+| `scene` | `panel_scene@2` | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
+<!-- END checked schemas frozen -->
 
 ### Control Kinds
 
-| `blueprint::ControlKind` | Built-In Stock Piece | State and Command Binding |
-|---|---|---|
-| `slider` | `control_slider@2` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
-| `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
-| `transport` | `control_transport@2` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
+Each `blueprint::ControlKind` has a stock piece and a set of targets. In a target, `…` stands for a name or an ID.
+
+<!-- BEGIN checked schemas control-bindings -->
+| Kind | Piece | Targets | State and Command Binding |
+|---|---|---|---|
+| `slider` | `control_slider@2` | `param:…, value, state:…` | The piece draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value. |
+| `button` | `control_button@1` | `action:…, run:pause` | The piece draws `ui.button`. A press triggers the selected target. |
+| `transport` | `control_transport@2` | `cursor` | The piece uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands. |
+<!-- END checked schemas control-bindings -->
 
 The six retired blueprint control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) stay available inside `primitive = "ui"` panels through `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono` ([Controls](../builder/controls.md#custom-widgets-in-ui-pieces)).
 
