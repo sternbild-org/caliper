@@ -169,7 +169,7 @@ WINDOWS_ONLY = {
     "src/app/platform/shortcuts_desktop.cpp": "src/app/platform/shortcuts_mac.cpp",
     "src/app/platform/tests/test_login_shell_env_other.cpp": "src/app/platform/tests/test_login_shell_env_mac.cpp",
     "src/app/shell/tests/platform/installed_handler_win.cpp": "src/app/shell/tests/platform/installed_handler_posix.cpp",
-    "sdk/cpp/src/platform/local_shm_win.cpp": "sdk/cpp/src/platform/local_shm_mac.cpp",
+    "sdk/cpp/src/platform/local_shm_win.cpp": "sdk/cpp/src/platform/local_shm_posix.cpp",
     "sdk/cpp/src/platform/producer_unsupported.cpp": "sdk/cpp/src/platform/producer_mac.cpp",
     "sdk/cpp/src/platform/run_link_win.cpp": "sdk/cpp/src/platform/run_link_posix.cpp",
     "sdk/cpp/tests/platform/test_embed_win.cpp": "sdk/cpp/tests/platform/test_embed_mac.cpp",

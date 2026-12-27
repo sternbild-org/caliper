@@ -1,6 +1,6 @@
 #pragma once
-// local_shm.h: pure C++17 Metal-free local shared-memory streaming client over
-// sdk/c/include/caliper/live.h (protocol v2). Links no GPU or Cocoa/Foundation frameworks.
+// local_shm.h: the local live session of the sender, over the common producer in
+// src/compute/live. It links no GPU or Cocoa/Foundation frameworks.
 #include "caliper/caliper.hpp"
 #include "tensor_ops.h"
 
