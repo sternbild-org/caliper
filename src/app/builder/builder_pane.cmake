@@ -133,6 +133,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_text_strip.cpp
         ${_pane_dir}/tests/test_builder_pane_draw.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
+        ${_pane_dir}/tests/test_builder_pane_update.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_text.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)

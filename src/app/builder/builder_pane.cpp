@@ -1,20 +1,41 @@
-// builder_pane.cpp: the builder pane's state and gestures (builder_pane.h).
-// The ImGui side is in builder_pane_draw.cpp.
-#include "runtime/interface_engine/luau_checks.h"
+// The frame thread applies pane gestures and sends each command reply to its owner.
 #include "app/builder/builder_pane.h"
 
+#include "app/builder/builder_controls.h"
+#include "app/builder/builder_fields.h"
+#include "app/builder/builder_graph.h"
+#include "app/builder/builder_graph_live.h"
+#include "app/builder/builder_graph_view.h"
+#include "app/builder/builder_items.h"
+#include "app/builder/builder_page_bar.h"
+#include "app/builder/builder_palette.h"
+#include "app/builder/builder_pane_internal.h"
+#include "app/builder/builder_piece_dialog_draw.h"
+#include "app/builder/builder_text_strip.h"
+#include "app/builder/node_editor_edit.h"
+#include "app/pages/page_capture.h"
+#include "core/blueprint/format.h"
+#include "core/catalog/catalog_entry.h"
+#include "core/session/blueprint_edit.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
+#include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/interface_engine/luau_checks.h"
+#include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/ui/control_press.h"
+#include "runtime/ui/sternbild_theme.h"
 
-#include <core/catalog/catalog_entry.h>
-#include <core/session/blueprint_edit.h>
-#include <core/blueprint/format.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <utility>
 
 namespace caliper_host {
 
@@ -27,11 +48,67 @@ using cb::Error;
 using nlohmann::json;
 using blueprint::Primitive;
 using builder_plan::invocation;
+using builder_controls::extent;
+using builder_controls::put;
+using builder_controls::rr;
+using builder_controls::sr;
+using builder_controls::v2;
 
 // ---- the pane ---------------------------------------------------------------------------
 
-// The constructor and the destructor are in builder_pane_draw.cpp, where
-// the ImGui side's state is a complete type.
+struct BuilderPane::Draw {
+    BuilderPaneView::Frame frame;
+    BuilderItems items;
+    BuilderFields fields;
+    BuilderGraphView graph;
+
+    const std::string& item(const std::string& name, const ImRect& r) {
+        return items.put(name, sr(r));
+    }
+};
+
+BuilderPane::BuilderPane(std::unique_ptr<BuilderPort> port, Options options)
+    : port_(std::move(port)), options_(std::move(options)), gesture_(options_.group_prefix) {
+    update();
+}
+
+BuilderPane::~BuilderPane() = default;
+
+const std::string& BuilderPane::selected_graph_node() const {
+    static const std::string kEmpty;
+    return draw_ ? draw_->graph.selection().node() : kEmpty;
+}
+
+void BuilderPane::set_graph_mode(bool on) {
+    if (!on) {
+        graph_mode_ = false;
+        if (draw_) draw_->graph.leave();
+        return;
+    }
+    if (!node_editor_enabled()) return;
+    graph_mode_ = true;
+    canvas_input_.enter_graph();
+    end_gesture();
+}
+
+void BuilderPane::piece_item(const std::string& name) {
+    draw_->item(name, ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
+}
+
+void BuilderPane::clear_item_rects() {
+    if (draw_) draw_->items.clear();
+}
+
+bool BuilderPane::item_rect(const std::string& name, BlueprintRect* out) const {
+    const auto* rect = draw_ ? draw_->items.find(name) : nullptr;
+    if (!rect) return false;
+    if (out) *out = *rect;
+    return true;
+}
+
+std::vector<std::string> BuilderPane::item_names() const {
+    return draw_ ? draw_->items.names() : std::vector<std::string>{};
+}
 
 void BuilderPane::set_build_mode(bool on) {
     build_ = on;
@@ -51,8 +128,6 @@ bool BuilderPane::node_editor_enabled() const {
 }
 
 bool BuilderPane::graph_mode() const { return node_editor_enabled() && graph_mode_; }
-
-// set_graph_mode() is in builder_pane_draw.cpp, where BuilderPane::Draw is complete.
 
 std::string BuilderPane::next_group() { return gesture_.next_group(); }
 
@@ -706,6 +781,560 @@ bool BuilderPane::drop_files(const std::vector<std::string>& paths) {
     import_ = port_->submit(std::move(inv));
     inputs_.set_error({});
     return true;
+}
+
+// Graph Edits
+
+BuilderGraph BuilderPane::graph_edits() const {
+    return {open_->blueprint, piece_list_.pieces(), *port_, sources(), selection_.panel()};
+}
+
+bool BuilderPane::run_graph_plan(GraphEdit edit, const std::string& merge) {
+    if (blocked()) return false;
+    auto& plan = edit.plan;
+    if (plan.refusal) return refuse(plan.refusal);
+    PanePlan pp = simulate(std::move(plan.commands));
+    pp.focus_panel = std::move(plan.focus_panel);
+    pp.focus_source = std::move(plan.focus_source);
+    const bool ok = run_plan(std::move(pp), merge);
+    if (auto* graph = graph_view(); ok && graph) {
+        if (!plan.select_node.empty()) graph->request_node(plan.select_node);
+        if (edit.view == GraphEdit::View::clear_selection) graph->request_clear();
+        if (edit.view == GraphEdit::View::reset) graph->reset_view();
+    }
+    return ok;
+}
+
+bool BuilderPane::graph_connect(const std::string& from_node, const std::string& from_port, const std::string& to_node,
+                                const std::string& to_port) {
+    if (blocked()) return false;
+    return run_graph_plan(graph_edits().connect(from_node, from_port, to_node, to_port));
+}
+
+bool BuilderPane::graph_disconnect(const GraphEdge& edge) {
+    if (blocked()) return false;
+    return run_graph_plan(graph_edits().disconnect(edge));
+}
+
+bool BuilderPane::graph_disconnect(const std::string& from_node, const std::string& from_port,
+                                   const std::string& to_node, const std::string& to_port) {
+    if (blocked()) return false;
+    auto edit = graph_edits().disconnect(from_node, from_port, to_node, to_port);
+    if (edit) return run_graph_plan(std::move(*edit));
+    return refuse(cb::Error(caliper_codes::kBuilderNoTarget, "No matching wire found to disconnect.", ""));
+}
+
+bool BuilderPane::graph_add_node(const NodeAddRequest& req) {
+    if (blocked()) return false;
+    return run_graph_plan(graph_edits().add_node(req));
+}
+
+bool BuilderPane::graph_delete_nodes(const std::vector<std::string>& node_keys) {
+    if (blocked()) return false;
+    return run_graph_plan(graph_edits().delete_nodes(node_keys));
+}
+
+bool BuilderPane::graph_delete_selection() {
+    if (blocked()) return false;
+    auto* graph = graph_view();
+    if (!graph) return false;
+    auto edit = graph_edits().delete_selection(graph->selection());
+    return edit && run_graph_plan(std::move(*edit));
+}
+
+bool BuilderPane::graph_commit_positions(const std::map<std::string, std::pair<double, double>>& positions) {
+    if (blocked()) return false;
+    NodeEditPlan plan = plan_commit_node_positions(open_->blueprint, positions);
+    if (plan.refusal) {
+        if (plan.refusal.code == caliper_codes::kBuilderNothing) {
+            inputs_.set_error({});
+            return true;
+        }
+        return refuse(plan.refusal);
+    }
+    const bool own = !in_gesture();
+    if (own) begin_gesture("graph.move");
+    const bool ok = run_graph_plan({std::move(plan)}, "pos");
+    if (own) end_gesture();
+    return ok;
+}
+
+bool BuilderPane::graph_auto_layout() {
+    if (blocked()) return false;
+    return run_graph_plan({plan_auto_layout(open_->blueprint), GraphEdit::View::reset});
+}
+
+bool BuilderPane::graph_set_live_state(const std::string& state_id, const nlohmann::json& value) {
+    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
+    return submit_input(GraphLiveCommand::state(state_id, value).command);
+}
+
+bool BuilderPane::graph_set_live_control(const std::string& control_id, const nlohmann::json& value) {
+    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
+    return submit_input(GraphLiveCommand::control(control_id, value).command);
+}
+
+bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
+    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
+    auto request = GraphLiveCommand::trigger(open_->blueprint, control_id, *port_);
+    if (request.refusal) return refuse(std::move(request.refusal));
+    return submit_input(std::move(request.command));
+}
+
+// Piece Commands
+
+bool BuilderPane::run_piece_command(const char* name, json args) {
+    if (blocked() || piece_commands_.pending()) return false;
+    caliper_builder::CommandInvocation command;
+    command.name = name;
+    command.args = std::move(args);
+    command.origin = inputs_.origin();
+    if (command.name == "piece.remove") command.group = next_group();
+    inputs_.record_sent(command);
+    inputs_.set_error({});
+    piece_commands_.submit(*port_, std::move(command));
+    if (!finish_piece_command()) return piece_commands_.pending();
+    update();
+    return true;
+}
+
+bool BuilderPane::show_piece_source(const json& pin) {
+    return run_piece_command("piece.show", pin);
+}
+
+bool BuilderPane::fork_piece(json pin, const std::string& name) {
+    pin["as"] = name;
+    return run_piece_command("piece.copy", std::move(pin));
+}
+
+bool BuilderPane::new_piece_version(const json& pin, json piece) {
+    piece["name"] = pin.at("name");
+    piece.erase("hash");
+    piece.erase("version");
+    return run_piece_command("piece.update", {{"piece", std::move(piece)}, {"base_version", pin.at("version")}});
+}
+
+bool BuilderPane::remove_piece(const json& pin) {
+    return run_piece_command("piece.remove", pin);
+}
+
+bool BuilderPane::finish_piece_command() {
+    auto reply = piece_commands_.finish();
+    if (!reply) return false;
+    if (!reply->ok) return refuse(std::move(reply->error));
+    if (piece_commands_.reading()) piece_dialog_.set_source(std::move(reply->result().at("piece")));
+    else piece_list_.invalidate();
+    return true;
+}
+
+void BuilderPane::draw_piece_actions() {
+    const auto item = [this](const std::string& name) { piece_item(name); };
+    const auto action = piece_dialog_draw::menu(piece_dialog_, item);
+    bool chosen = action.has_value();
+    if (action) {
+        piece_dialog_.choose(*action);
+        piece_commands_.clear_change();
+        if (piece_dialog_.action() == PieceAction::source || piece_dialog_.action() == PieceAction::version) {
+            show_piece_source(piece_dialog_.pin());
+            chosen = false;
+        } else if (piece_dialog_.action() == PieceAction::fork) {
+            piece_dialog_.propose_fork();
+        }
+    }
+    if (piece_commands_.take_source()) {
+        piece_dialog_.prepare_manifest();
+        chosen = true;
+    }
+    if (chosen) inputs_.set_error({});
+    const auto confirm = [this] {
+        const auto& pin = piece_dialog_.pin();
+        switch (piece_dialog_.action()) {
+            case PieceAction::fork: fork_piece(pin, piece_dialog_.fork_name().data()); break;
+            case PieceAction::remove: remove_piece(pin); break;
+            case PieceAction::version: new_piece_version(pin, piece_dialog_.source()); break;
+            case PieceAction::source: break;
+        }
+    };
+    if (piece_dialog_draw::draw(piece_dialog_, chosen, piece_commands_.pending(), item, confirm))
+        piece_dialog_draw::finish(piece_dialog_.action(), error(), piece_commands_.changed(), item);
+}
+
+// Pane Layout and Input
+
+BuilderPaneLayout BuilderPane::layout(const ImRect& area, float text_scale) const {
+    return view_.layout({sr(area), build_, text_open_}, text_scale);
+}
+
+void BuilderPane::set_chat(bool open, std::function<void(const BlueprintRect&)> draw) {
+    view_.set_chat(open, std::move(draw));
+}
+
+// ---- the page bar and the keys ------------------------------------------------------------
+
+float BuilderPane::compact_bar_width() {
+    return builder_page_bar::compact_width();
+}
+
+void BuilderPane::clear_page_bar_items() {
+    if (draw_) draw_->items.clear_bar();
+}
+
+void BuilderPane::page_bar(float max_width, bool in_popup) {
+    if (!draw_) draw_ = std::make_unique<Draw>();
+    update();
+    clear_page_bar_items();
+    const builder_page_bar::Input input{build_, layout_locked(), open_.has_value(), text_open_,
+                                        build_ && can_undo(), build_ && can_redo()};
+    builder_page_bar::draw(input, max_width, in_popup, draw_->items, [this](const std::string& name) {
+        if (name == "bar:build") set_build_mode(!build_);
+        else if (name == "bar:lock") set_layout_locked(!layout_locked());
+        else if (name == "bar:text") set_text_open(!text_open_);
+        else if (name == "bar:undo") undo();
+        else if (name == "bar:redo") redo();
+        else if (name == "bar:save") save();
+    });
+}
+
+std::optional<caliper_ui::StatusItem> BuilderPane::error_status_item() const {
+    return builder_page_bar::status(build_, error());
+}
+
+bool BuilderPane::keys(bool escape) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool typing = io.WantTextInput;
+    if (!build_) {
+        // The dashboard page: undo and redo, so a panel removed there comes back.
+        if (!typing && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) redo();
+        else if (!typing && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) undo();
+        return false;
+    }
+    if (!typing && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) redo();
+    else if (!typing && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) undo();
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) save();
+    if (!typing && !graph_mode() && !selection_.panel().empty() &&
+        (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)))
+        remove_focused();
+    if (!typing && graph_mode() &&
+        (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)))
+        graph_delete_selection();
+    if (!escape) return false;
+    if (canvas_input_.cancel()) return true;
+    if (editing()) {
+        set_editing(false);
+        return true;
+    }
+    if (!selection_.source().empty()) {
+        selection_.focus_source({});
+        return true;
+    }
+    return false;   // the page gives up a panel's focus, then goes Home
+}
+
+// ---- the canvas -----------------------------------------------------------------------------
+
+namespace {
+
+// The rectangle where a plan's panel lands: the layout of the blueprint it
+// makes, laid out on the canvas.
+bool landing_rect(const PanePlan& plan, const BlueprintRect& canvas, const BuilderPaneMetrics&, float scale, BlueprintRect* out) {
+    if (!plan.after || plan.placed.empty()) return false;
+    const auto root = cb::effective_layout(*plan.after);
+    if (!root) return false;
+    const BlueprintLayout l = compute_blueprint_layout(*root, *plan.after, canvas, BlueprintLayoutMetrics::for_text_scale(scale));
+    const BlueprintLayoutPanel* p = l.find(plan.placed);
+    if (!p) return false;
+    *out = p->rect;
+    return true;
+}
+
+std::string payload_label(const BuilderPane& pane, const DragPayload& d) {
+    switch (d.kind) {
+        case DragPayload::Kind::source: {
+            const PaneSource* r = pane.find_source(d.source);
+            return r ? r->name : d.source;
+        }
+        case DragPayload::Kind::column: {
+            const PaneSource* r = pane.find_source(d.source);
+            return (r ? r->name : d.source) + "." + d.column;
+        }
+        case DragPayload::Kind::primitive: return pane_primitive_noun(d.primitive);
+        case DragPayload::Kind::panel: return d.panel;
+        case DragPayload::Kind::none: break;
+    }
+    return {};
+}
+
+}  // namespace
+
+void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus,
+                       PageCapture* capture) {
+    if (focus && *focus != selection_.page_focus()) focus_panel(*focus);   // the page changed it
+    draw_body(area, runtime, look, capture);
+    if (focus) *focus = selection_.sync_page();
+}
+
+void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look,
+                            PageCapture* capture) {
+    if (!draw_) draw_ = std::make_unique<Draw>();
+    Draw& d = *draw_;
+    d.frame.begin(look);
+    d.items.clear_body();
+    update();
+    if (open_) drop_.refresh(open_->text);
+    if (open_) runtime.set_blueprint(open_->blueprint);
+    // An empty canvas says how to start in build mode (canvas_hint()).
+    runtime.set_empty_hint(canvas_hint());
+    if (!build_) {
+        PageCapture::Scope content(capture);
+        runtime.draw(area, look);
+        return;
+    }
+    const BuilderPaneLayout L = layout(area, look.text_scale);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (const auto& r : L.rules) dl->AddRectFilled(v2(r.x, r.y), v2(r.right(), r.bottom()), look.rule);
+    BlueprintRect canvas = L.canvas;
+    const bool graph_enabled = node_editor_enabled();
+    if (graph_enabled) {
+        const auto bar = d.graph.bar(L.canvas, look, graph_mode(), open_ ? &*open_ : nullptr,
+                                     piece_list_.pieces(), piece_list_.revision(), *port_, d.items);
+        if (bar.set_graph_mode) set_graph_mode(bar.next_graph_mode);
+        if (bar.reset_view) d.graph.reset_view();
+        if (bar.open_add_menu) d.graph.open_add(d.items);
+        if (bar.auto_layout) graph_auto_layout();
+        canvas = bar.body;
+    }
+    const float strip = blueprint_panel_strip_height(look, true, 1000.0f);
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 mouse = io.MousePos;
+
+    if (graph_mode()) {
+        canvas_input_.clear_claims();
+        d.item("canvas", rr(canvas));
+        PageCapture::Scope content(capture);
+        draw_graph(canvas);
+    } else {
+    // ---- the canvas: the runtime's own drawing; the page's controls over
+    // its panels claim their rectangles while it draws (claim_canvas()).
+    canvas_input_.clear_claims();
+    {
+        PageCapture::Scope content(capture);
+        runtime.draw(rr(canvas), look);
+    }
+    const BlueprintLayout& lay = runtime.layout();
+    for (const auto& p : lay.panels) {
+        if (caliper_ui::ControlPress::take(d.item("panel:" + p.id, rr(p.rect)))) focus_panel(p.id);
+        if (!p.tab) d.item("header:" + p.id, ImRect(v2(p.rect.x, p.rect.y), v2(p.rect.right(), p.rect.y + strip)));
+    }
+    for (const auto& s : lay.splits)
+        if (s.children == 2) d.item("divider:" + s.path, rr(s.divider));
+    d.item("canvas", rr(canvas));
+    // Focus follows a panel that went away.
+    if (!selection_.panel().empty() && !lay.find(selection_.panel())) {
+        if (!open_ || !open_->blueprint.find_panel(selection_.panel())) selection_.focus_panel({});
+    }
+
+    // ---- the canvas's input: focus, a strip's drag, a divider's drag.
+    const auto [grip, header] = canvas_input_.update(
+        lay, canvas, d.frame.metrics(), mouse.x, mouse.y, strip, look.text_scale, layout_locked(),
+        {[this](const std::string& id) { focus_panel(id); },
+         [this](const std::string& key) { begin_gesture(key); },
+         [this] { end_gesture(); },
+         [this](const std::string& path, double ratio) { set_ratio(path, ratio); },
+         [this](const std::string& id) { return (int)drop_slots(id).size(); },
+         [this](const DragPayload& payload, const DropHit& hit) { drop(payload, hit); }});
+
+    // ---- the canvas's overlays, above the panels: the strip under the
+    // pointer, the divider, where a drop lands.
+    ImGui::SetCursorScreenPos(v2(canvas.x, canvas.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, v2(0, 0));
+    if (ImGui::BeginChild("##builder.overlay", v2(std::max(1.0f, canvas.w), std::max(1.0f, canvas.h)), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                              ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings)) {
+        ImDrawList* ol = ImGui::GetWindowDrawList();
+        const float s = look.text_scale;
+        // The focused panel's frame.
+        if (const BlueprintLayoutPanel* fp = selection_.panel().empty() ? nullptr : lay.find(selection_.panel()))
+            ol->AddRect(v2(fp->rect.x, fp->rect.y), v2(fp->rect.right(), fp->rect.bottom()), look.accent, 0.0f, 0, 1.0f);
+        // A strip that can be dragged, under the pointer.
+        if (!header.empty() && dragging().kind == DragPayload::Kind::none && !canvas_input_.dividing()) {
+            if (const BlueprintLayoutPanel* hp = lay.find(header))
+                ol->AddRectFilled(v2(hp->rect.x, hp->rect.y + strip - 1.0f), v2(hp->rect.right(), hp->rect.y + strip),
+                                  look.secondary);
+        }
+        // The divider under the pointer or being dragged, with its ratio.
+        const BlueprintLayoutSplit* shown = grip;
+        if (canvas_input_.dividing())
+            for (const auto& x : lay.splits)
+                if (x.path == canvas_input_.divider()) shown = &x;
+        if (shown) {
+            // The divider, three pixels wide while it is held or under the
+            // pointer, and the ratio beside the pointer on the first child's
+            // side, clear of the strips.
+            const BlueprintRect g = shown->divider;
+            const float grow = 1.0f;
+            ol->AddRectFilled(v2(g.x - (shown->horizontal ? grow : 0.0f), g.y - (shown->horizontal ? 0.0f : grow)),
+                              v2(g.right() + (shown->horizontal ? grow : 0.0f), g.bottom() + (shown->horizontal ? 0.0f : grow)),
+                              look.accent);
+            if (canvas_input_.dividing()) {
+                char buf[16];
+                std::snprintf(buf, sizeof buf, "%.2f", canvas_input_.ratio());
+                const ImVec2 ts = extent(look.mono, look.mono_size, buf);
+                const float pad = std::round(5.0f * s);
+                const ImVec2 p = shown->horizontal ? v2(g.x - pad * 3.0f - ts.x, std::round(mouse.y - ts.y * 0.5f))
+                                                   : v2(std::round(mouse.x + pad * 3.0f), g.y - pad * 3.0f - ts.y);
+                const ImRect box(v2(p.x - pad, p.y - pad * 0.5f), v2(p.x + ts.x + pad, p.y + ts.y + pad * 0.5f));
+                ol->AddRectFilled(box.Min, box.Max, look.deep);
+                ol->AddRect(box.Min, box.Max, look.accent, 0.0f, 0, 1.0f);
+                put(ol, look.mono, look.mono_size, p, look.text, buf);
+                d.item("ratio", box);
+            }
+        }
+        // Where a drop lands.
+        if (dragging().kind != DragPayload::Kind::none && drop_hit().zone != DropZone::none) {
+            const bool source = dragging().kind == DragPayload::Kind::source || dragging().kind == DragPayload::Kind::column;
+            const PanePlan& plan = drop_.preview(drop_planner(), dragging(), drop_hit());
+            // A source over a panel: its slots as rows, the ones it fits in
+            // parchment, the hovered one outlined.
+            if (source && !drop_hit().panel.empty() && (drop_hit().zone == DropZone::slot || drop_hit().zone == DropZone::centre ||
+                                                   drop_hit().zone == DropZone::edge)) {
+                const BlueprintLayoutPanel* hp = lay.find(drop_hit().panel);
+                const std::vector<PaneSlot> slots = drop_slots(drop_hit().panel);
+                if (hp) {
+                    const std::vector<BlueprintRect> rows = drop_slot_rows(hp->rect, hp->tab ? 0.0f : strip, (int)slots.size(), d.frame.metrics());
+                    for (size_t i = 0; i < rows.size(); ++i) {
+                        DropHit sh = drop_hit();
+                        sh.zone = DropZone::slot;
+                        sh.slot = (int)i;
+                        const bool fits = !drop_.preview(drop_planner(), dragging(), sh).refusal;
+                        const bool on = drop_hit().zone == DropZone::slot && drop_hit().slot == (int)i;
+                        const ImRect r = rr(rows[i]);
+                        d.item("slot:" + std::string(slots[i].name), r);
+                        ol->AddRectFilled(r.Min, r.Max, on && fits ? look.plate_hover : look.deep);
+                        ol->AddRect(r.Min, r.Max, on ? (fits ? look.accent : look.secondary) : look.rule, 0.0f, 0, 1.0f);
+                        const float pad = std::round(10.0f * s);
+                        const float ty = r.Min.y + (r.GetHeight() - d.frame.mono_h()) * 0.5f;
+                        put(ol, look.mono, look.mono_size, v2(r.Min.x + pad, ty), fits ? look.text : look.faint, slots[i].name);
+                        if (slots[i].required) {
+                            const float w = extent(look.mono, look.mono_size, slots[i].name).x;
+                            put(ol, look.mono, look.mono_size, v2(r.Min.x + pad + w + 2.0f, ty), look.faint, "*");
+                        }
+                    }
+                }
+            }
+            BlueprintRect land;
+            if (drop_hit().zone == DropZone::slot) {
+                // The slot row is the target; nothing moves.
+            } else if (landing_rect(plan, canvas, d.frame.metrics(), look.text_scale, &land)) {
+                const ImRect r = rr(land);
+                if (!plan.refusal) ol->AddRectFilled(r.Min, r.Max, sternbild::with_alpha(look.accent, 34));
+                ol->AddRect(v2(r.Min.x + 1.0f, r.Min.y + 1.0f), v2(r.Max.x - 1.0f, r.Max.y - 1.0f),
+                            plan.refusal ? look.secondary : look.accent, 0.0f, 0, 2.0f);
+                d.item("landing", r);
+            } else if (drop_hit().zone == DropZone::empty) {
+                const ImRect r = rr(canvas);
+                ol->AddRect(v2(r.Min.x + 1.0f, r.Min.y + 1.0f), v2(r.Max.x - 1.0f, r.Max.y - 1.0f),
+                            plan.refusal ? look.secondary : look.accent, 0.0f, 0, 2.0f);
+                d.item("landing", r);
+            }
+            if (plan.refusal && !plan.refusal.message.empty() && drop_hit().zone != DropZone::slot)
+                ImGui::SetTooltip("%s", plan.refusal.message.c_str());
+            if (drop_hit().zone == DropZone::slot) {
+                const auto* slot = drop_.find(dragging(), drop_hit());
+                if (slot && slot->refusal) ImGui::SetTooltip("%s", slot->refusal.message.c_str());
+            }
+        }
+        // An empty canvas shows the runtime's own state, "No panels", with
+        // how to start under it (canvas_hint()).
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    }
+
+    // ---- the columns and the strip.
+    if (L.left) {
+        const BuilderPalette::Actions actions{
+            [this](std::optional<Primitive> p) -> const PanePlan& { return drop_.add(drop_planner(), p); },
+            [this](std::optional<Primitive> p) { if (p) add_primitive(*p); else add_selected(); },
+            [this](const std::string& key, const std::string& column) { select(key, column); },
+            [this](DragPayload payload, float x, float y) { canvas_input_.press(std::move(payload), x, y); },
+            [this](const std::string& text) { set_filter(text); },
+            [this](const std::string& key) { toggle_expanded(key); },
+            [this](bool all) { set_show_all_runs(all); },
+            [this](const json& pin) { piece_dialog_.select(pin); },
+            [this] { draw_piece_actions(); },
+            [this] { open_file_prompt(); },
+            [this](const std::string& key, float x, float w) { inspector_.widget_under(key, x, w); }};
+        const BuilderPalette palette{*this, inspector_.hooks(), piece_list_.pieces(), piece_commands_, canvas_input_,
+                                     d.frame.look(), d.frame.metrics(), d.items, d.fields, actions};
+        palette.draw_sources(L.sources, piece_list_.pending());
+        palette.draw_primitives(L.primitives);
+    }
+    if (L.right)
+        inspector_.draw(L.properties, *this, runtime, d.frame.look(), d.frame.metrics(), d.items, d.fields, blueprint_shapes_);
+    if (L.chat && view_.has_chat_draw()) {
+        d.item("chat", rr(L.chat_rect));
+        view_.draw_chat(L.chat_rect);
+    }
+    if (L.strip) {
+        const BuilderTextStrip strip_view{draft_, open_, d.frame.look(), d.frame.metrics(), d.items, d.fields};
+        strip_view.draw(L.strip_rect, {
+            [this](bool on) { set_editing(on); },
+            [this] { begin_gesture("text"); },
+            [this](const std::string& value) { set_draft(value); },
+            [this] { end_gesture(); },
+            [this]() -> const std::string& { return text(); },
+            [this] { draft_.follow(-1); }});
+    }
+
+    // ---- what is dragged, by the pointer.
+    if (dragging().kind != DragPayload::Kind::none) {
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        const std::string label = payload_label(*this, dragging());
+        const float s = look.text_scale, pad = std::round(6.0f * s);
+        const ImVec2 ts = extent(look.mono, look.mono_size, label);
+        const ImVec2 p(std::round(mouse.x + 14.0f * s), std::round(mouse.y + 10.0f * s));
+        fg->AddRectFilled(p, v2(p.x + ts.x + 2.0f * pad, p.y + ts.y + pad), look.plate);
+        fg->AddRect(p, v2(p.x + ts.x + 2.0f * pad, p.y + ts.y + pad), look.accent, 0.0f, 0, 1.0f);
+        put(fg, look.mono, look.mono_size, v2(p.x + pad, p.y + pad * 0.5f), look.text, label);
+    }
+}
+
+void BuilderPane::draw_graph(const BlueprintRect& rect) {
+    Draw& d = *draw_;
+    NodeEditorCallbacks cb;
+    cb.focus_panel = [this](const std::string& id) { focus_panel(id); };
+    cb.focus_source = [this](const std::string& key) { select(key); };
+    cb.clear_focus = [this]() { clear_focus(); };
+    cb.connect_pins = [this](const std::string& fn, const std::string& fp, const std::string& tn,
+                             const std::string& tp) { return graph_connect(fn, fp, tn, tp); };
+    cb.disconnect_edge = [this](const GraphEdge& edge) { return graph_disconnect(edge); };
+    cb.delete_nodes = [this](const std::vector<std::string>& keys) { return graph_delete_nodes(keys); };
+    cb.commit_positions = [this](const std::map<std::string, std::pair<double, double>>& pos) {
+        return graph_commit_positions(pos);
+    };
+    cb.add_node = [this](const NodeAddRequest& req) { return graph_add_node(req); };
+    cb.set_live_state = [this](const std::string& state_id, const nlohmann::json& value) {
+        return graph_set_live_state(state_id, value);
+    };
+    cb.set_live_control = [this](const std::string& control_id, const nlohmann::json& value) {
+        return graph_set_live_control(control_id, value);
+    };
+    cb.trigger_live_control = [this](const std::string& control_id) {
+        return graph_trigger_live_control(control_id);
+    };
+    for (const auto& r : sources()) {
+        if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty()) {
+            cb.catalog_ids.push_back(r.catalog);
+        }
+    }
+    d.graph.draw(rect, d.frame.look(), open_ ? &*open_ : nullptr, piece_list_.pieces(), piece_list_.revision(), selection_, cb, d.items);
+}
+
+BuilderGraphView* BuilderPane::graph_view() {
+    return draw_ ? &draw_->graph : nullptr;
 }
 
 }  // namespace caliper_host

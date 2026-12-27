@@ -466,7 +466,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Property Inspector | `builder_inspector` (done) | Prompt hooks | Frame | Owner First |
 | Text Strip | `builder_text_strip` (done) | None. The strip reports edits and scroll requests. | Frame | Owner First |
 | Pane View | `builder_pane_draw` (done) | Metrics, look, layout rule and chat callback | Frame | Owner First |
-| Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
+| Builder Pane | `builder_pane` (done) | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
 
 This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
 
