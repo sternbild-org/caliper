@@ -253,7 +253,6 @@ The settle check uses the component budget for a library panel or control.
 | `program.entry_stage` | `kProgramEntryStage` | Composer and reflection | an entry point of the wrong stage, or none |
 | `program.interface_mismatch` | `kProgramInterfaceMismatch` | Composer and reflection | stage interfaces, or a fragment's outputs and its target, disagree |
 | `program.over_web_limits` | `kProgramOverWebLimits` | Manifest check | over a default limit of WebGPU |
-| `program.workgroup_memory` | `kProgramWorkgroupMemory` | Composer and reflection | a compute entry uses var&lt;workgroup&gt; |
 | `program.resources_unavailable` | `kProgramResourcesUnavailable` | Host runtime | no capability "resources" |
 | `program.resource_too_large` | `kProgramResourceTooLarge` | Host runtime | a version over its bytes |
 | `program.draw_over_time` | `kProgramDrawOverTime` | Host runtime | over frame_ms for 30 frames in a row, or heavy or late frames of a workspace or inline piece |

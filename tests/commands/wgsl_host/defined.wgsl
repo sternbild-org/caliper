@@ -34,8 +34,8 @@ fn integers(@builtin(local_invocation_index) zero: u32) {
     out[22] = w.x + 10u * w.y;
     out[23] = u32(firstLeadingBit(-2 - z));
     out[24] = u32(-7 / (z + 2)) + 10u * u32(-7 % (z + 2));
-    out[25] = u32(dot(vec3<i32>(low, 3, -2), vec3<i32>(2, 5, 7)));
-    out[26] = insertBits(~zero, 0u, zero + 40u, 1u);
+    out[25] = dot(vec3<u32>(vec3<i32>(low, 3, -2)), vec3<u32>(vec3<i32>(2, 5, 7)));
+    out[26] = insertBits(~zero, 0u, zero + 31u, zero);
     out[27] = u32(extractBits(~z, zero + 40u, 1u)) + 2u * u32(extractBits(~z, 3u, zero));
 }
 
@@ -104,8 +104,26 @@ fn conversions(@builtin(local_invocation_index) zero: u32) {
     out[11] = u32(all(vec2<bool>(halves.xy)));
 }
 
-// WGSL lets an implementation assume that no NaN occurs. The CUDA form gives
-// the results of IEEE 754, and zero for a conversion.
+// The words that WGSL defines and that Metal gets wrong. The signed dot product
+// of Naga uses the signed arithmetic of Metal, where an overflow is undefined.
+// Apple's compiler gives 0 for an empty insertion at bit 32 of a known offset.
+// The packing functions of Metal round an exact half to the even number, and
+// WGSL rounds it up. `integers` and `packs` hold forms that Metal gets right.
+@compute @workgroup_size(1)
+fn wrong_on_metal(@builtin(local_invocation_index) zero: u32) {
+    let low = bitcast<i32>(zero | 0x80000000u);
+    out[0] = u32(abs(low));
+    out[1] = u32(dot(vec3<i32>(low, 3, -2), vec3<i32>(2, 5, 7)));
+    out[2] = insertBits(~zero, 0u, zero + 40u, 1u);
+    let half = vec4<f32>(-0.5, 0.5, 1.0, -1.0) + f32(zero);
+    out[3] = pack4x8snorm(half);
+    out[4] = pack2x16snorm(half.xy);
+}
+
+// WGSL leaves these words open. Its section Floating Point Conversion says: "If
+// X is a NaN, the result is an indeterminate value in T." An implementation may
+// also assume that no NaN occurs. The CUDA form gives the results of IEEE 754,
+// and zero for a conversion.
 @compute @workgroup_size(1)
 fn not_a_number(@builtin(local_invocation_index) zero: u32) {
     let nan = bitcast<f32>(0x7fc00000u + zero);
@@ -191,7 +209,7 @@ fn vectors(@builtin(local_invocation_index) zero: u32) {
 
 @compute @workgroup_size(1)
 fn packs(@builtin(local_invocation_index) zero: u32) {
-    let v = vec4<f32>(0.5, 2.0, -0.5, -2.0) + f32(zero);
+    let v = vec4<f32>(0.5, 2.0, -0.25, -2.0) + f32(zero);
     out[0] = pack4x8snorm(v);
     out[1] = pack4x8unorm(v);
     out[2] = pack2x16snorm(v.xw);
@@ -356,4 +374,15 @@ fn groups(ids: IDs) {
         out[at + count] = n;
         out[at + 2u * count] = slots[255u - ids.i].y + slots[ids.i - 1u].y;
     }
+}
+
+var<workgroup> mirrored: array<u32, 8>;
+
+// Each device of the suites has this workgroup size, thus Vulkan runs it too. An invocation adds
+// to a word that starts at zero in each workgroup and reads the word of another invocation.
+@compute @workgroup_size(8)
+fn mirror(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) i: u32) {
+    mirrored[i] += id.x + 1u;
+    workgroupBarrier();
+    out[id.x] = mirrored[7u - i];
 }
