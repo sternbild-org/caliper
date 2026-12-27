@@ -26,7 +26,7 @@ def release_gates(labels):
     return gates or {"Native release"}
 
 
-def test_rows(root, steps, sources):
+def ctest_rows(root, steps, sources):
     inventories = {}
     for profile in ("release", "linux", "sender"):
         path = Path("tools/ci") / f"ctest-{profile}.gen.json"
@@ -61,7 +61,7 @@ def read(name: str, root: Path) -> Table:
         rows = dict(presets(config, steps))
         column = "CMake Preset"
     elif name == "tests":
-        rows = test_rows(root, steps, sources)
+        rows = ctest_rows(root, steps, sources)
         column = "CTest Entry"
     else:
         raise ValueError(f"unknown reach table {name!r}")
