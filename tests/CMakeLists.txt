@@ -52,6 +52,11 @@ if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_posix.cpp)
+    # The host process that ends with a fault, for two cases.
+    add_executable(caliper_guard_child commands/platform/guard_child_posix.cpp)
+    target_link_libraries(caliper_guard_child PRIVATE caliper_jobs caliper_crash_guard)
+    add_dependencies(caliper_crash_guard_tests caliper_guard_child)
+    target_compile_definitions(caliper_crash_guard_tests PRIVATE CALIPER_GUARD_CHILD="$<TARGET_FILE:caliper_guard_child>")
 endif()
 caliper_instrument_fixture(caliper_crash_guard_tests throwing_instrument)
 if(TARGET rebuilt_throwing_instrument)
@@ -192,6 +197,22 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
     caliper_headless_test(caliper_blueprint_instrument_session_tests TESTS caliper_blueprint_instrument_session)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
+    # A second process holds a file lock while a headless session needs it (commands/platform/test_held_locks_posix.cpp).
+    add_executable(caliper_lock_holder support/builder/lock_holder.cpp)
+    target_link_libraries(caliper_lock_holder PRIVATE caliper_builder_commands caliper_host_lib caliper_workspace_files
+        tomlplusplus::tomlplusplus)
+    add_executable(caliper_held_locks_tests commands/platform/test_held_locks_posix.cpp)
+    target_include_directories(caliper_held_locks_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(caliper_held_locks_tests PRIVATE caliper_builder_test_main caliper_host_lib caliper_builder_session
+        caliper_ui_vm caliper_test_run_marker)
+    add_dependencies(caliper_held_locks_tests caliper_lock_holder)
+    target_compile_definitions(caliper_held_locks_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-held-locks"
+        CALIPER_LOCK_HOLDER_EXE="$<TARGET_FILE:caliper_lock_holder>")
+    add_test(NAME caliper_held_locks COMMAND caliper_held_locks_tests)
+    set_tests_properties(caliper_held_locks PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_held_locks")
+    caliper_headless_test(caliper_held_locks_tests TESTS caliper_held_locks)
 endif()
 
 # Desktop miniaudio playback engine tests (headless under CALIPER_AUDIO_BACKEND=null).
@@ -291,15 +312,24 @@ set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_S
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
-# The Linux stack test redirects the output of the process-wide signal handler.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/platform/test_thread_stacks_linux.cpp)
+# The Linux stack test redirects the output of the process-wide signal handler. The Mac test
+# samples a child, and the child program belongs to the builder tests.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (APPLE AND CALIPER_WITH_BUILDER))
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp)
+    if(APPLE)
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_mac.cpp)
+        add_dependencies(caliper_thread_stacks_tests caliper_acp_test_child)
+        target_compile_definitions(caliper_thread_stacks_tests PRIVATE
+            CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+    else()
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_linux.cpp)
+    endif()
     target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(caliper_thread_stacks_tests PRIVATE caliper_test_support caliper_test_run_marker)
     set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
     set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
-    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+    caliper_headless_test(caliper_thread_stacks_tests KEEP_MAC TESTS caliper_thread_stacks)
 endif()
 
 if(APPLE)

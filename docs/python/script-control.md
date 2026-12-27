@@ -94,7 +94,7 @@ def on_viewer_event(event):
 server.on_event(on_viewer_event)
 ```
 
-The server dispatches event callbacks on the `caliper.events` thread. Do not change model tensors in place from a callback. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
+The server dispatches event callbacks on the `caliper.events` thread, and a `caliper.items()` details function runs on the `caliper.details` thread. Do not change model tensors in place from either callback. When the server closes, it starts no new event callback and waits for the current event callback to end. At script exit, the package also stops new details calls and waits for the current details call. Neither wait has a time limit. A callback that never returns keeps the process alive until a stop of a managed run sends `SIGTERM` and `SIGKILL`. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
 
 ## Control Permissions
 

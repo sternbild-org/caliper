@@ -148,7 +148,7 @@ void CaliperApp::refresh_workspace_instruments() {
     const int sel = landing_.selected_index();
     const std::string selected = sel >= 0 && sel < loader_->count() ? loader_->at(sel).manifest.id : "";
     const std::string shown = blueprint_entry_;
-    if (loader_->rescan_workspace(&active_instrument_) < 0) return;
+    loader_->rescan_workspace(&active_instrument_);
 #if CALIPER_WITH_BUILDER
     save_prompt_.instruments.set_catalog(*loader_, active_demo_ ? &*active_demo_ : nullptr);
 #endif
