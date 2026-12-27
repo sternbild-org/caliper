@@ -8,6 +8,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -364,6 +365,34 @@ def modules(root: Path) -> Table:
     return Table(("Module", "Targets"), rows, sources, code={"Module", "Targets"})
 
 
+def shader_paths(root: Path) -> Table:
+    manifest = Path("src/gpu/shaders/manifest.json")
+    programs = json.loads((root / manifest).read_text(encoding="utf-8"))["programs"]
+    folders = dict.fromkeys((manifest.parent / file).parent for program in programs for file in program["sources"])
+    # The committed program index identifies the output folder.
+    index, = (root / manifest.parent).glob("*/programs.json")
+    output = index.relative_to(root)
+    rows = [(folder.as_posix() + "/",) for folder in folders]
+    rows.extend([(manifest.as_posix(),), (output.parent.as_posix() + "/",)])
+    return Table(("Path",), rows, [manifest, output], code={"Path"})
+
+
+def luau_pin(root: Path) -> Table:
+    source = packages.CMAKE_DEPS_REL
+    settings = {args[0]: args[1] for args in calls(root / source, "set") if len(args) >= 2}
+    archive, = (args for name, *args in calls(root / source, "caliper_declare_archive") if name == "luau")
+    url = packages._expand_cmake_vars(archive[archive.index("URL") + 1], settings)
+    digest = packages._expand_cmake_vars(archive[archive.index("URL_HASH") + 1], settings)
+    project = urlsplit(url).path.split("/archive/")[0].lstrip("/")
+    tag = packages._extract_url_pin(url)
+    if not tag or not digest.startswith("SHA256="):
+        raise ValueError(f"{source}: expected a Luau archive tag and SHA-256")
+    flags = [f"{key}={value}" for key, value in settings.items() if key.startswith("LUAU_")]
+    rows = [("Upstream Project", project), ("Version and Git Tag", tag),
+            ("Tarball SHA-256", digest.removeprefix("SHA256=")), ("Build Flags", ", ".join(flags))]
+    return Table(("Property", "Pinned Value"), rows, [source], code={"Pinned Value"})
+
+
 def web_bundles(root: Path) -> Table:
     js = Path("sdk/js/build.mjs")
     package = "tools/package/build_web.py"
@@ -478,6 +507,10 @@ def read(name: str, root: Path) -> Table:
         return abi_toolchains(root)
     if name == "renderer build selection":
         return renderer_selection(root)
+    if name == "shader paths":
+        return shader_paths(root)
+    if name == "luau pin":
+        return luau_pin(root)
     if name == "process entry points":
         return process_entries(root)
     if name == "python extensions":
