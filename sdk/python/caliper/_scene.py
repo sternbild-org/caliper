@@ -40,7 +40,7 @@ A clear applies at once to what the producer keeps.
 ``data_view=``, ``items=``, ``blend=`` and the instance arrays of a mesh are not
 supported and raise NotImplementedError.
 
-Thread safety: ``_lock`` guards the ``SCENES`` mapping. Each ``SceneState``
+Thread safety: ``_scene_state._lock`` guards the ``SCENES`` mapping. Each ``SceneState``
 holds its own ``lock``, which guards its sequence counter, retained state,
 and admission sets. A scene call runs all tensor work outside ``st.lock``.
 It then holds ``st.lock`` to assign its sequence number, update retained
@@ -52,256 +52,62 @@ around ``st.lock``.
 """
 from __future__ import annotations
 
-from . import _device
-
 import math
-import threading
 import time
-import warnings
-from dataclasses import dataclass, field
-from typing import Any
 
-from . import _programs, _wire
-from ._colors_gen import CATEGORICAL_PALETTE, LIVE_COLORMAPS
-from ._convert import _keep, _upload, check_range, cmap_index
+from . import _device, _programs, _wire
+from ._colors_gen import CATEGORICAL_PALETTE
+from ._scene_checks import (
+    _CMAPS as _CMAPS,
+    _array,
+    _check_color_image,
+    _check_colors,
+    _check_holds,
+    _check_ids,
+    _check_labels,
+    _check_name,
+    _check_opacity,
+    _check_path,
+    _check_range_args,
+    _check_rows,
+    _check_side,
+    _check_static,
+    _check_static_rate,
+    _check_view_camera,
+    _check_width,
+    _flat,
+    _float_dtypes,
+    _no,
+    _not_built,
+    _one_colour,
+    _real,
+    _rows,
+    _torch,
+)
+from ._scene_compose import _compose
+from ._scene_limits import _check_resource_limits, _frame_bytes
+from ._scene_records import Batch, Classes, Clear, Transform, _Spec
+from ._scene_routes import _ensure_routes, _scene_routes, _watching, attach_ring as attach_ring
+from ._scene_snapshot import _snapshot
+from ._scene_state import (
+    SCENES,
+    DEFAULT_RATE_HZ as DEFAULT_RATE_HZ,
+    SceneState,
+    _interval,
+    _live,
+    _state_for,
+    forget,
+)
 
 __all__ = ["scene", "Scene", "SceneState", "Batch", "Transform", "Classes", "Clear", "SCENES",
            "forget"]
 
 KIND_SCENE = int(_wire.Kind.SCENE)
-_CMAPS = dict(LIVE_COLORMAPS)
-DEFAULT_RATE_HZ = 60.0
 PART_ORDER = {p: i for i, p in enumerate(_wire.PARTS)}
 IMAGE_FORMS = {b"\x89PNG\r\n\x1a\n": _wire.FORMAT_PNG, b"\xff\xd8\xff": _wire.FORMAT_JPEG}
 # The 16 colours that categorical points draw with (caliper_scene::kPalette):
 # a class id without a colour of its own takes colour id mod 16.
 PALETTE = CATEGORICAL_PALETTE
-
-
-def _not_built(call: str, what: str) -> NotImplementedError:
-    """The error of an argument of the scene API that Caliper does not support."""
-    return NotImplementedError(f"{call} is not supported ({what})")
-
-
-SCENES: dict[str, "SceneState"] = {}     # name -> SceneState; _lock guards this mapping, and
-                                         # each SceneState.lock guards its retained state
-_lock = threading.Lock()
-_warned = False
-_TORCH = None
-
-
-def _torch():
-    global _TORCH
-    if _TORCH is None:
-        import torch
-        _TORCH = torch
-    return _TORCH
-
-
-# ---------------------------------------------------------------------------
-# what a call hands to the network
-# ---------------------------------------------------------------------------
-@dataclass(eq=False)
-class Batch:
-    """One SCENE_UPDATE: a snapshot of one primitive of one entity, or a
-    camera (no arrays). ``tensors`` holds the wire arrays in host memory
-    (pinned for a device source, written by queued copies, which end with
-    ``events``); ``stats`` the device-computed pieces of the stats array
-    ([values (2,) or None, bounds (2 * D,) or None, D], or [range (2,), None, 0]
-    for a depth image, or None); ``cast`` the numpy dtypes some arrays take on
-    the host once copied. The network thread reads them once ``ready()`` and
-    fills ``arrays``."""
-    scene: str
-    path: str
-    part: str
-    seq: int
-    stamp_ns: int
-    static: bool
-    params: dict
-    tensors: dict
-    stats: list | None
-    axes: list | None = None
-    events: tuple = ()
-    nbytes: int = 0
-    cast: dict = field(default_factory=dict)
-    arrays: dict | None = None            # name -> numpy, once finished (network thread)
-    refused: bool = False                 # finished and found invalid: never sent
-    step: int | None = None               # the run's step at the call (the step of a piece form's RESOURCE)
-    packed: Any = None                    # the piece form's resources, packed once (caliper._scene_pieces)
-    by_pass: bool = False                 # the output of a program, which a pass gives (NetRing.sending)
-
-    def ready(self) -> bool:
-        return all(e.query() for e in self.events)
-
-
-@dataclass(eq=False)
-class Transform:
-    """One entity transform: ``matrix`` is the 4 x 4 matrix stored
-    column-major, (16,) f32 in host memory (pinned and written by a queued
-    copy, which ends with ``events``, when it was composed on a device);
-    ``values`` the numpy copy once finished."""
-    scene: str
-    path: str
-    seq: int
-    stamp_ns: int
-    static: bool
-    matrix: Any
-    events: tuple = ()
-    values: Any = None
-
-    def ready(self) -> bool:
-        return all(e.query() for e in self.events)
-
-
-@dataclass(eq=False)
-class Classes:
-    """A scene's class table: ``classes`` are {id, label, color}, ascending."""
-    scene: str
-    seq: int
-    stamp_ns: int
-    static: bool
-    classes: list
-
-    def ready(self) -> bool:
-        return True
-
-
-@dataclass(eq=False)
-class Clear:
-    """A clear of entity ``path``, its subtree too with ``recursive``."""
-    scene: str
-    seq: int
-    stamp_ns: int
-    path: str
-    recursive: bool
-    static: bool
-
-    def ready(self) -> bool:
-        return True
-
-    def reaches(self, path: str) -> bool:
-        if path == self.path:
-            return True
-        return self.recursive and (self.path == "" or path.startswith(self.path + "/"))
-
-    def removes(self, path: str, static: bool) -> bool:
-        """Whether this clear removes a part at ``path``: static parts only when
-        the clear is static too."""
-        return self.reaches(path) and (self.static or not static)
-
-
-# ---------------------------------------------------------------------------
-# the scene
-# ---------------------------------------------------------------------------
-class SceneState:
-    """Everything the producer holds of one scene."""
-
-    def __init__(self, name: str, space: str, up: str, units: str, rate, view_camera=None):
-        self.lock = threading.Lock()
-        self.name = name
-        self.space = space
-        self.dims = 3 if space == _wire.SPACE_3D else 2
-        self.up = up
-        self.units = units
-        self.rate = rate
-        self.view_camera = view_camera
-        self.interval = _interval(rate if rate is not None else DEFAULT_RATE_HZ)
-        self.version = 0                  # grows when up, units, rate or view_camera change
-        self.seq = 0                      # the scene's message counter
-        self.static: dict = {}            # (path, part) -> Batch, the retained static batches
-        self.cameras: dict = {}           # path -> Batch of the camera part, retained
-        self.transforms: dict = {}        # path -> Transform, retained
-        self.classes: Classes | None = None
-        self.kinds: dict = {}             # path -> the parts it holds (a camera excludes primitives)
-        self.last: dict = {}              # (path, part) -> (perf_counter, step) of its last snapshot
-        self.batches: set = set()         # (path, part) logged so far
-        self.entities: set = set()        # paths logged so far
-        self.counters: dict = {}
-
-    def info(self) -> dict:
-        out = {"space": self.space, "up": self.up, "units": self.units}
-        if self.view_camera is not None:
-            out["view_camera"] = self.view_camera
-        return out
-
-    def count(self, key: str) -> None:
-        self.counters[key] = self.counters.get(key, 0) + 1
-
-    def next_seq(self) -> int:
-        self.seq += 1
-        return self.seq
-
-    def under_camera(self, path: str) -> bool:
-        """Whether a proper ancestor of ``path`` holds a camera: its children
-        live in the camera's 2-D pixel space."""
-        if not self.cameras or not path:
-            return False
-        segs = path.split("/")
-        return any("/".join(segs[:k]) in self.cameras for k in range(1, len(segs)))
-
-    def dims_at(self, path: str) -> int:
-        return 2 if self.dims == 2 or self.under_camera(path) else 3
-
-
-def _interval(rate) -> float:
-    if isinstance(rate, bool) or not isinstance(rate, (int, float)):
-        raise TypeError(f"rate must be a number of snapshots per second or None, got {rate!r}")
-    rate = float(rate)
-    if not rate >= 0 or math.isinf(rate):
-        raise ValueError(f"rate must be a finite number >= 0, got {rate!r}")
-    return 1.0 / rate if rate > 0 else 0.0
-
-
-def _check_name(name) -> None:
-    if not isinstance(name, str) or not name or "##" in name or \
-            len(name.encode("utf-8")) > _wire.NAME_MAX:
-        raise ValueError(f"invalid scene name {name!r} (1 to {_wire.NAME_MAX} bytes, no '##')")
-
-
-def _real(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
-
-
-def _check_view_camera(vc, space: str):
-    """The starting camera of a scene, as scenes.md defines it: an orbit dict
-    of target, distance, azimuth and elevation (degrees), or the entity path
-    of a camera. Returns the value as VIEWS carries it."""
-    if isinstance(vc, str):
-        if space != _wire.SPACE_3D:
-            raise ValueError("a 2-D scene takes no view_camera: its fit frames it whole")
-        if vc == "" or not _wire.entity_path_ok(vc):
-            raise ValueError(f"view_camera {vc!r} is not the entity path of a camera")
-        return vc
-    if not isinstance(vc, dict):
-        raise TypeError(f"view_camera must be a dict or an entity path, got {type(vc).__name__}")
-    if space != _wire.SPACE_3D:
-        raise ValueError("a 2-D scene takes no view_camera: its fit frames it whole")
-    out = {}
-    for key, v in vc.items():
-        if key not in _wire.VIEW_CAMERA_KEYS:
-            raise ValueError(f"unknown view_camera key {key!r}; the keys are "
-                             f"{list(_wire.VIEW_CAMERA_KEYS)}")
-        if key == "target":
-            try:
-                vals = list(v)
-            except TypeError:
-                raise TypeError(f"view_camera target must be 3 numbers, got {v!r}") from None
-            if len(vals) != 3 or not all(_real(x) for x in vals):
-                raise TypeError(f"view_camera target must be 3 numbers, got {v!r}")
-            if not all(math.isfinite(x) for x in vals):
-                raise ValueError(f"view_camera target must be finite, got {v!r}")
-            out[key] = [float(x) for x in vals]
-            continue
-        if not _real(v):
-            raise TypeError(f"view_camera {key} must be a number, got {v!r}")
-        if not math.isfinite(v):
-            raise ValueError(f"view_camera {key} must be finite, got {v!r}")
-        if key == "distance" and not v > 0:
-            raise ValueError(f"view_camera distance must be above 0, got {v!r}")
-        if key == "elevation" and not -89 <= v <= 89:
-            raise ValueError(f"view_camera elevation is from -89 to 89 degrees, got {v!r}")
-        out[key] = float(v)
-    return out
 
 
 def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", rate=None,
@@ -324,335 +130,12 @@ def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", 
     vc = None if view_camera is None else _check_view_camera(view_camera, space)
     import caliper
     routes = caliper._routes or caliper._auto_routes()
-    with _lock:
-        st = SCENES.get(name)
-        if st is None:
-            st = SCENES[name] = SceneState(name, space, up, units, rate, vc)
-        else:
-            if st.space != space:
-                raise ValueError(f"scene {name!r} is {st.space}; a scene keeps its space")
-            new_vc = st.view_camera if view_camera is None else vc
-            with st.lock:
-                if (st.up, st.units, st.rate, st.view_camera) != (up, units, rate, new_vc):
-                    st.up, st.units, st.rate, st.view_camera = up, units, rate, new_vc
-                    st.interval = _interval(rate if rate is not None else DEFAULT_RATE_HZ)
-                    st.version += 1
+    st = _state_for(name, space, up, units, rate, vc)
     for sr in _scene_routes(routes):
         sr.ensure(st)
     return Scene(st)
 
 
-def forget(name: str) -> None:
-    """caliper.remove(name): drop the scene and what it retains. A later call
-    on its Scene object makes it again, empty, as a view call makes its view."""
-    with _lock:
-        st = SCENES.pop(name, None)
-    if st is not None:
-        with st.lock:
-            st.static, st.last, st.batches, st.entities = {}, {}, set(), set()
-            st.cameras, st.transforms, st.classes, st.kinds = {}, {}, None, {}
-
-
-def attach_ring(ring) -> None:
-    """A network route opened: list every scene made so far in its VIEWS."""
-    from ._net_scene import route_of
-    sr = route_of(ring)
-    for st in list(SCENES.values()):
-        sr.ensure(st)
-
-
-# ---------------------------------------------------------------------------
-# routes
-# ---------------------------------------------------------------------------
-_route_cache: tuple = ((), (), False)     # (routes tuple, scene routes, other routes open)
-_CALIPER = None
-
-
-def _caliper():
-    global _CALIPER
-    import caliper
-    _CALIPER = caliper
-    return caliper
-
-
-def _scene_routes(routes) -> tuple:
-    """The SceneRoutes of the open network routes (cached per routes tuple),
-    warning once when only other routes are open."""
-    global _route_cache, _warned
-    cached = _route_cache
-    if cached[0] is routes:
-        srs, others = cached[1], cached[2]
-    else:
-        from ._net_scene import route_of
-        srs, others = [], False
-        from ._net_ring import NetRing
-        for r in routes:
-            ring = getattr(r, "ring", None)
-            if isinstance(ring, NetRing):        # caliper.serve() or caliper.connect()
-                srs.append(route_of(ring))
-            else:
-                others = True
-        srs = tuple(srs)
-        _route_cache = (routes, srs, others)
-    if others and not srs and not _warned:
-        _warned = True
-        warnings.warn("caliper: scenes reach only caliper.serve() viewers (the notebook widget, "
-                      "the browser page and a hub); the shared-memory session "
-                      "and the in-process window do not show them", RuntimeWarning,
-                      stacklevel=4)
-    return srs
-
-
-def _live(st: SceneState) -> None:
-    """A call on a scene that caliper.remove dropped makes it again."""
-    if SCENES.get(st.name) is not st:
-        with _lock:
-            if SCENES.setdefault(st.name, st) is not st:
-                raise ValueError(f"scene {st.name!r} was removed and made again; log to the "
-                                 "Scene object that caliper.scene returns now")
-
-
-def _ensure_routes(st: SceneState) -> tuple:
-    caliper = _CALIPER or _caliper()
-    routes = _scene_routes(caliper._routes or caliper._auto_routes())
-    for sr in routes:
-        sr.ensure(st)
-    return routes
-
-
-def _watching(st: SceneState, *, auto: bool = True) -> list:
-    if auto:
-        routes = _ensure_routes(st)
-    else:
-        caliper = _CALIPER or _caliper()
-        routes = _scene_routes(caliper._routes)
-    return [sr for sr in routes if sr.watched(st.name)]
-
-
-# ---------------------------------------------------------------------------
-# argument checks (host metadata only)
-# ---------------------------------------------------------------------------
-_FLOATS = None
-
-
-def _float_dtypes():
-    global _FLOATS
-    if _FLOATS is None:
-        torch = _torch()
-        _FLOATS = (torch.float32, torch.float16, torch.bfloat16, torch.float64)
-    return _FLOATS
-
-
-def _array(x, what: str, kind: str):
-    """A tensor from ``x`` without touching a device's data: a tensor
-    (detached), a numpy array or a nested sequence (host data). ``kind`` is
-    "float", "int", "color" or "any": what the array must hold."""
-    torch = _TORCH or _torch()
-    if isinstance(x, torch.Tensor):
-        t = x.detach() if x.requires_grad else x
-    else:
-        import numpy as np
-        if isinstance(x, np.ndarray):
-            t = torch.from_numpy(x) if x.dtype != np.float64 or kind != "float" else \
-                torch.from_numpy(x.astype(np.float32))
-        elif isinstance(x, (list, tuple)):
-            try:
-                t = torch.as_tensor(x, dtype=torch.float32 if kind == "float" else
-                                    torch.int32 if kind == "int" else None, device=_device.HOST)
-                if kind == "color" and not t.dtype.is_floating_point:
-                    if t.numel() and (int(t.min()) < 0 or int(t.max()) > 255):
-                        raise ValueError("integer colour components are 0 to 255")
-                    t = t.to(torch.uint8)
-                elif kind == "color":
-                    t = t.to(torch.float32)
-            except (TypeError, ValueError, RuntimeError) as e:
-                raise TypeError(f"{what} must be a tensor, a numpy array or a sequence of "
-                                f"numbers: {e}") from None
-        else:
-            raise TypeError(f"{what} must be a tensor, a numpy array or a sequence of numbers, "
-                            f"got {type(x).__name__}")
-    if kind == "float":
-        if t.dtype not in _float_dtypes():
-            raise ValueError(f"{what} must hold floats, got {t.dtype}")
-    elif kind == "int" and (t.dtype.is_floating_point or t.dtype.is_complex or
-                            t.dtype == torch.bool):
-        raise ValueError(f"{what} must hold integers, got {t.dtype}")
-    if not _device.of(t.device).host and not _device.queues_copies(t.device):
-        t = t.to(_device.HOST)                      # no event marks the end of a queued copy
-    return t
-
-
-def _check_path(path) -> None:
-    if not isinstance(path, str):
-        raise TypeError(f"the entity path must be a str, got {type(path).__name__}")
-    if not _wire.entity_path_ok(path):
-        raise ValueError(f"invalid entity path {path!r}: 0 to {_wire.PATH_SEGMENTS_MAX} segments "
-                         f"of [A-Za-z0-9_.-]{{1,63}} joined by '/', at most {_wire.PATH_MAX} "
-                         "bytes, no '.' or '..'")
-
-
-def _check_holds(st: SceneState, path: str, part: str) -> None:
-    """What an entity can hold: a camera excludes primitives, the root holds no
-    camera, a camera is never under another, and in a 3-D scene an image sits
-    under a camera."""
-    with st.lock:
-        held = frozenset(st.kinds.get(path, ()))
-        under_cam = st.under_camera(path)
-    if part == _wire.PART_CAMERA:
-        if path == "":
-            raise ValueError("the root holds no camera: give the camera an entity path")
-        if any(p != _wire.PART_CAMERA for p in held):
-            raise ValueError(f"{path!r} holds primitives; an entity that holds a camera holds no "
-                             "primitive, so put the camera beside them")
-        if under_cam:
-            raise ValueError(f"{path!r} lies under a camera, in its 2-D pixel space; a camera "
-                             "cannot be placed there")
-        return
-    if _wire.PART_CAMERA in held:
-        raise ValueError(f"{path!r} holds a camera; an entity that holds a camera holds no "
-                         "primitive: log to a child, which lives in the camera's pixel space")
-    if part == _wire.PART_IMAGE and st.dims == 3 and not under_cam:
-        raise ValueError(f"an image in a 3-D scene sits under a camera, its place coming from the "
-                         f"intrinsics; log a camera at a parent of {path!r} first")
-
-
-def _check_rows(st: SceneState, path: str, x, what: str, limit: int, kind: str = "float"):
-    """A required (N, D) array, D the dims of the entity's space."""
-    d = st.dims_at(path)
-    t = _array(x, what, kind)
-    if t.ndim != 2 or t.shape[1] != d:
-        where = "under a camera" if d == 2 and st.dims == 3 else f"in a {st.space} scene"
-        raise ValueError(f"{what} must be (N, {d}) {where}, got {tuple(t.shape)}")
-    if t.shape[0] > limit:
-        raise ValueError(f"{t.shape[0]} {what}, more than {limit} in a batch")
-    return t
-
-
-def _one_colour(c):
-    """One colour for every item: a tuple or list of 3 or 4 integers from 0
-    to 255 or floats from 0 to 1, as [r, g, b, a] of 0..255."""
-    if len(c) not in (3, 4) or not all(isinstance(x, (int, float)) and not isinstance(x, bool)
-                                       for x in c):
-        raise ValueError(f"one colour is 3 or 4 numbers, got {c!r}")
-    if all(isinstance(x, int) for x in c):
-        if not all(0 <= x <= 255 for x in c):
-            raise ValueError(f"colour components are 0 to 255, got {c!r}")
-        out = [int(x) for x in c]
-    else:
-        if not all(math.isfinite(x) and 0.0 <= x <= 1.0 for x in c):
-            raise ValueError(f"float colour components are 0 to 1, got {c!r}")
-        out = [int(float(x) * 255 + 0.5) for x in c]
-    return out + [255] if len(out) == 3 else out
-
-
-def _flat(colors) -> bool:
-    """One colour for all: a flat tuple or list of numbers."""
-    return isinstance(colors, (tuple, list)) and len(colors) > 0 and \
-        not isinstance(colors[0], (tuple, list))
-
-
-def _rows(x) -> int:
-    return x.shape[0] if hasattr(x, "shape") and len(x.shape) else len(x)
-
-
-def _check_colors(colors, values, rows_ok, what_rows):
-    """(colour key, colors tensor, values tensor). ``rows_ok(n)`` says whether
-    an array of n rows fits."""
-    if colors is not None and values is not None:
-        raise ValueError("colors and values together: an item's colour comes from one of them")
-    torch = _TORCH or _torch()
-    if colors is not None and _flat(colors):
-        return _one_colour(colors), None, None
-    ct = vt = None
-    if colors is not None:
-        ct = _array(colors, "colors", "color")
-        if ct.ndim != 2 or ct.shape[1] not in (3, 4) or not rows_ok(ct.shape[0]):
-            raise ValueError(f"colors must be ({what_rows}, 3) or ({what_rows}, 4), got "
-                             f"{tuple(ct.shape)}")
-        if ct.dtype != torch.uint8 and ct.dtype not in _float_dtypes():
-            raise ValueError(f"colors must be uint8 or floats in [0, 1], got {ct.dtype}")
-    if values is not None:
-        vt = _array(values, "values", "float")
-        if vt.ndim != 1 or not rows_ok(vt.shape[0]):
-            raise ValueError(f"values must be ({what_rows},), got {tuple(vt.shape)}")
-    return None, ct, vt
-
-
-def _check_range_args(cmap, vmin, vmax):
-    cm = _CMAPS.get(cmap) if cmap.__class__ is str else None
-    if cm is None:
-        cm = cmap_index(cmap)
-    if vmin is not None or vmax is not None:
-        for v in (vmin, vmax):
-            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
-                raise TypeError(f"vmin/vmax must be numbers or None, got {v!r}")
-        check_range(vmin, vmax)
-    return cm
-
-
-def _check_static_rate(static, rate):
-    if not isinstance(static, bool):
-        raise TypeError(f"static must be True or False, got {static!r}")
-    return None if rate is None else _interval(rate)
-
-
-def _check_static(static) -> None:
-    if not isinstance(static, bool):
-        raise TypeError(f"static must be True or False, got {static!r}")
-
-
-def _check_width(width) -> float:
-    if isinstance(width, bool) or not isinstance(width, (int, float)) or \
-            not (math.isfinite(width) and width > 0):
-        raise ValueError(f"width must be a number above 0 (pixels), got {width!r}")
-    return float(width)
-
-
-def _check_labels(labels, n: int):
-    """One label for all items (a str) or one per item (a list of n str), at
-    most MAX_LABELS of NAME_MAX bytes each. Returns the wire list."""
-    if isinstance(labels, str):
-        out = [labels]
-    elif isinstance(labels, (list, tuple)) and all(isinstance(x, str) for x in labels):
-        out = list(labels)
-        if len(out) != n:
-            raise ValueError(f"{len(out)} labels for {n} items: give one label (a str) for all "
-                             "or one per item")
-    else:
-        raise TypeError(f"labels must be a str or a list of str, got {type(labels).__name__}")
-    if len(out) > _wire.MAX_LABELS:
-        raise ValueError(f"{len(out)} labels, more than {_wire.MAX_LABELS} in a batch")
-    for x in out:
-        if len(x.encode("utf-8")) > _wire.NAME_MAX:
-            raise ValueError(f"a label is at most {_wire.NAME_MAX} bytes, got {x!r}")
-    return out
-
-
-def _check_opacity(opacity) -> float:
-    if isinstance(opacity, bool) or not isinstance(opacity, (int, float)) or \
-            not (math.isfinite(opacity) and 0 <= opacity <= 1):
-        raise ValueError(f"opacity is a number from 0 to 1, got {opacity!r}")
-    return float(opacity)
-
-
-def _check_side(t, what: str, rank_ok) -> None:
-    if not rank_ok(t):
-        raise ValueError(f"{what} has the shape {tuple(t.shape)}")
-    if t.shape[0] > _wire.MAX_IMAGE_SIDE or t.shape[1] > _wire.MAX_IMAGE_SIDE:
-        raise ValueError(f"{what} is at most {_wire.MAX_IMAGE_SIDE} pixels on a side, got "
-                         f"{tuple(t.shape)}")
-
-
-def _no(**kw) -> None:
-    """Arguments of the scene API that Caliper does not support: refused when given."""
-    for name, (value, default, what) in kw.items():
-        if value is not default and value != default:
-            raise _not_built(f"{name}=", what)
-
-
-# ---------------------------------------------------------------------------
-# the scene object
-# ---------------------------------------------------------------------------
 class Scene:
     """A scene of entities, drawn in one 3-D or 2-D space, returned by [`scene`][caliper.scene].
 
@@ -1251,7 +734,7 @@ class Scene:
         _check_path(path)
         iv = _check_static_rate(static, rate)
         _check_holds(st, path, _wire.PART_IMAGE)
-        torch = _TORCH or _torch()
+        torch = _torch()
         t = _array(depth, "depth", "any")
         u16 = t.dtype == torch.uint16
         if not u16 and t.dtype not in _float_dtypes():
@@ -1301,7 +784,7 @@ class Scene:
         _check_path(path)
         iv = _check_static_rate(static, rate)
         _check_holds(st, path, _wire.PART_IMAGE)
-        torch = _TORCH or _torch()
+        torch = _torch()
         t = _array(class_ids, "class_ids", "any")
         if t.dtype.is_floating_point or t.dtype.is_complex or t.dtype == torch.bool:
             raise ValueError(f"class_ids must hold integers, got {t.dtype}")
@@ -1395,11 +878,7 @@ class Scene:
         _live(st)
         _ensure_routes(st)
         with st.lock:
-            _admit(st, path, _wire.PART_CAMERA)
-            b = Batch(st.name, path, _wire.PART_CAMERA, st.next_seq(), time.monotonic_ns(), static,
-                      params, {}, None)
-            b.arrays = {}
-            st.cameras[path] = b
+            b = st.retain_camera(path, static, params)
             for sr in _watching(st, auto=False):
                 sr.queue(b)
             st.count("cameras")
@@ -1450,11 +929,7 @@ class Scene:
         _live(st)
         _ensure_routes(st)
         with st.lock:
-            if path not in st.entities and len(st.entities) >= _wire.MAX_ENTITIES:
-                raise ValueError(f"scene {st.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
-            st.entities.add(path)
-            tr = Transform(st.name, path, st.next_seq(), time.monotonic_ns(), static, m, events)
-            st.transforms[path] = tr
+            tr = st.retain_transform(path, static, m, events)
             for sr in _watching(st, auto=False):
                 sr.queue(tr)
             st.count("transforms")
@@ -1510,8 +985,7 @@ class Scene:
         _live(st)
         _ensure_routes(st)
         with st.lock:
-            k = Classes(st.name, st.next_seq(), time.monotonic_ns(), static, out)
-            st.classes = k
+            k = st.retain_classes(static, out)
             for sr in _watching(st, auto=False):
                 sr.queue(k)
             st.count("classes")
@@ -1546,285 +1020,11 @@ class Scene:
         _ensure_routes(st)
         with st.lock:
             c = Clear(st.name, st.next_seq(), time.monotonic_ns(), path, recursive, static)
-            _apply_clear(st, c)
+            st.apply_clear(c)
             for sr in _watching(st, auto=False):
                 sr.queue(c)
             st.count("clears")
         return True
-
-
-def _check_ids(ids, n: int, what: str):
-    t = _array(ids, "class_ids", "int")
-    if t.ndim != 1 or t.shape[0] != n:
-        raise ValueError(f"class_ids must be ({what},), got {tuple(t.shape)}")
-    return t
-
-
-def _check_color_image(x, what: str, gray: bool):
-    """A colour image (H, W, 3 or 4), or (H, W) when ``gray``: u8, or floats
-    in [0, 1]."""
-    torch = _TORCH or _torch()
-    t = _array(x, what, "any")
-    if t.dtype != torch.uint8 and t.dtype not in _float_dtypes():
-        raise ValueError(f"{what} must be uint8 or floats in [0, 1], got {t.dtype}")
-    _check_side(t, what, lambda u: (u.ndim == 3 and u.shape[2] in (3, 4)) or
-                (gray and u.ndim == 2))
-    return t
-
-
-def _apply_clear(st: SceneState, c: Clear) -> None:
-    """A clear removes what the producer keeps of the entities it reaches:
-    stamped parts always, static ones only when the clear is static."""
-    for key in [k for k, b in st.static.items() if c.removes(k[0], True)]:
-        del st.static[key]
-    for path in [p for p, b in st.cameras.items() if c.removes(p, b.static)]:
-        del st.cameras[path]
-    for path in [p for p, t in st.transforms.items() if c.removes(p, t.static)]:
-        del st.transforms[path]
-    for path in [p for p in st.kinds if c.reaches(p)]:
-        parts = st.kinds[path]
-        keep = {part for part in parts if (path, part) in st.static or
-                (part == _wire.PART_CAMERA and path in st.cameras)}
-        if keep:
-            st.kinds[path] = keep
-        else:
-            del st.kinds[path]
-    for key in [k for k in st.batches if c.reaches(k[0]) and k not in st.static and
-                not (k[1] == _wire.PART_CAMERA and k[0] in st.cameras)]:
-        st.batches.discard(key)
-
-
-def _admit(st: SceneState, path: str, part: str) -> None:
-    """Count a new entity part against the scene's limits."""
-    key = (path, part)
-    if key not in st.batches:
-        if path not in st.entities and len(st.entities) >= _wire.MAX_ENTITIES:
-            raise ValueError(f"scene {st.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
-        if len(st.batches) >= _wire.MAX_BATCHES:
-            raise ValueError(f"scene {st.name!r} holds {_wire.MAX_BATCHES} batches, its limit")
-        st.entities.add(path)
-        st.batches.add(key)
-    st.kinds.setdefault(path, set()).add(part)
-
-
-def _together(a, b):
-    """Two arrays on one device for a calculation. An array in host memory goes to the device of the
-    other array."""
-    device = b.device if _device.of(a.device).host else a.device
-    return tuple(t if t.device == device else _upload(t, device) for t in (a, b))
-
-
-def _to_host(arrays: dict):
-    """Queue a copy of each array into host memory, pinned for a device source. Returns the copies and
-    one event for each device, which marks the end of its copies."""
-    torch = _TORCH or _torch()
-    host: dict = {}
-    devices: dict = {}
-    for name, t in arrays.items():
-        queued = not _device.of(t.device).host
-        out = torch.empty(t.shape, dtype=t.dtype, device=_device.HOST, pin_memory=queued)
-        host[name] = out.copy_(t, non_blocking=queued)
-        if queued:
-            devices[t.device] = None
-    return host, tuple(_device.mark(d) for d in devices)
-
-
-def _compose(d: int, translation, rotation, scale, matrix):
-    """The column-major 4 x 4 matrix of an entity transform as (16,) f32, on
-    the host for numbers and arrays, on the device for a tensor (a pinned
-    copy). Returns the matrix and the events that mark the end of its copy."""
-    torch = _TORCH or _torch()
-    given = [x for x in (translation, rotation, scale, matrix) if isinstance(x, torch.Tensor)]
-    host = torch.device(_device.HOST)
-    target = next((x.device for x in given if _device.queues_copies(x.device)), host)
-    for x in given:
-        _keep(x)
-
-    def place(t):
-        if t.device == target:
-            return t
-        return t.to(host) if target == host else _upload(t, target)
-
-    def vec(x, what, sizes):
-        if isinstance(x, torch.Tensor):
-            t = (x.detach() if x.requires_grad else x)
-            if t.dtype not in _float_dtypes() and (t.dtype.is_complex or t.dtype == torch.bool):
-                raise ValueError(f"{what} must hold numbers, got {t.dtype}")
-            t = t.to(torch.float32)
-        else:
-            if _real(x):
-                x = [x]
-            try:
-                t = torch.as_tensor(x, dtype=torch.float32, device=host)
-            except (TypeError, ValueError, RuntimeError) as e:
-                raise TypeError(f"{what} must be numbers, an array or a tensor: {e}") from None
-        if t.ndim > 1:
-            t = t.reshape(-1) if t.numel() in sizes and t.ndim == 2 and 1 in t.shape else t
-        if t.ndim != 1 or t.shape[0] not in sizes:
-            raise ValueError(f"{what} must be {' or '.join(map(str, sizes))} numbers, got shape "
-                             f"{tuple(t.shape)}")
-        return place(t)
-
-    if matrix is not None:
-        if isinstance(matrix, torch.Tensor):
-            m = matrix.detach() if matrix.requires_grad else matrix
-            m = place(m.to(torch.float32))
-        else:
-            try:
-                m = torch.as_tensor(matrix, dtype=torch.float32, device=host)
-            except (TypeError, ValueError, RuntimeError) as e:
-                raise TypeError(f"matrix must be a (4, 4) array or tensor: {e}") from None
-        if tuple(m.shape) != (4, 4):
-            raise ValueError(f"matrix must be (4, 4), got {tuple(m.shape)}")
-        out = m.t().reshape(16)
-    else:
-        out = torch.eye(4, dtype=torch.float32, device=target)
-        if d == 3:
-            t = vec(translation, "translation", (3,)) if translation is not None else None
-            q = vec(rotation, "rotation", (4,)) if rotation is not None else None
-            s = vec(scale, "scale", (1, 3)) if scale is not None else None
-        else:
-            t = vec(translation, "translation", (2,)) if translation is not None else None
-            q = vec(rotation, "rotation", (1,)) if rotation is not None else None
-            s = vec(scale, "scale", (1, 2)) if scale is not None else None
-        r = torch.eye(3, dtype=torch.float32, device=target)
-        if q is not None and d == 3:
-            q = q / torch.linalg.vector_norm(q).clamp_min(1e-30)
-            x, y, z, w = q[0], q[1], q[2], q[3]
-            r = torch.stack([
-                torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)]),
-                torch.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)]),
-                torch.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)])])
-        elif q is not None:
-            c, sn = torch.cos(q[0]), torch.sin(q[0])
-            zero, one = torch.zeros_like(c), torch.ones_like(c)
-            r = torch.stack([torch.stack([c, -sn, zero]), torch.stack([sn, c, zero]),
-                             torch.stack([zero, zero, one])])
-        if s is not None:
-            sv = s.expand(d) if s.shape[0] == 1 else s
-            if d == 2:
-                sv = torch.cat([sv, torch.ones(1, dtype=torch.float32, device=target)])
-            r = r * sv.reshape(1, 3)
-        out[:3, :3] = r
-        if t is not None:
-            out[:d, 3] = t
-        out = out.t().reshape(16)
-    copies, events = _to_host({"matrix": out})
-    return copies["matrix"], events
-
-
-@dataclass(eq=False)
-class _Spec:
-    """A checked primitive call: what the snapshot needs, all host metadata.
-    ``positions`` is the first array of the part (``first`` names it on the
-    wire); ``extra`` the part's other arrays."""
-    part: str
-    positions: Any
-    colors: Any
-    values: Any
-    cmap: int
-    vmin: Any
-    vmax: Any
-    params: dict
-    extra: dict = field(default_factory=dict)
-    first: str = "positions"
-    per_item: bool = False                # lines: colours per strip or per edge
-    half_sizes: Any = None                # boxes
-    corners: Any = None                   # 2-D boxes given as corners
-    encoded: bytes | None = None          # an encoded image
-    depth: bool = False
-    segmentation: bool = False
-
-
-# ---------------------------------------------------------------------------
-# the call: limits, rate, snapshot
-# ---------------------------------------------------------------------------
-def _frame_bytes(spec: _Spec) -> int:
-    """The bytes of the batch's arrays on the wire, from their shapes, after
-    the default data view's budget."""
-    if spec.encoded is not None:
-        return len(spec.encoded)
-    out = 0
-    if spec.positions is not None:
-        n, d = spec.positions.shape
-        rows = n
-        if spec.part == _wire.PART_POINTS:
-            rows = min(n, _wire.DEFAULT_MAX_POINTS)
-        elif spec.part == _wire.PART_LINES and spec.params["mode"] == _wire.LINES_SEGMENTS:
-            rows = 2 * min(n // 2, _wire.SCENE_DEFAULT_MAX_ITEMS)
-        out += rows * d * 4
-    else:
-        rows = (spec.corners.shape[0] if spec.corners is not None else 0)
-        out += rows * 16
-    for t in (spec.colors, spec.values):
-        if t is not None:
-            out += (t.shape[0] if spec.per_item else rows) * 4       # RGBA u8 or f32
-    if spec.half_sizes is not None:
-        out += spec.half_sizes.numel() * 4
-    for name, t in spec.extra.items():
-        if isinstance(t, (list, tuple)):
-            out += len(t) * 4
-        elif name in ("radii", "class_ids"):
-            out += rows * 4
-        elif name in ("pixels", "texture"):
-            torch = _TORCH or _torch()
-            h, w = t.shape[0], t.shape[1]
-            if t.ndim == 3:
-                bps = 4
-            elif spec.depth:
-                bps = 2 if t.dtype == torch.uint16 else 4
-            elif spec.segmentation:
-                bps = 1 if t.dtype == torch.uint8 else 2
-            else:
-                bps = 1
-            out += h * w * bps
-        else:
-            out += t.numel() * 4
-    return out
-
-
-def _check_resource_limits(spec: _Spec) -> None:
-    """Refuse a batch whose piece form would need a single RESOURCE above its protocol limit."""
-    if spec.encoded is not None:
-        return
-    buf_max = _wire.RESOURCE_VERSION_MAX_BYTES
-    tex_max = _wire.RESOURCE_TEXTURE_VERSION_MAX_BYTES
-    buf = tex = 0
-    if spec.part == _wire.PART_POINTS:
-        rows = min(spec.positions.shape[0], _wire.DEFAULT_MAX_POINTS)
-        buf = rows * 32
-    elif spec.part == _wire.PART_LINES:
-        v, d = spec.positions.shape
-        mode = spec.params["mode"]
-        if mode == _wire.LINES_SEGMENTS:
-            segs = min(v // 2, _wire.SCENE_DEFAULT_MAX_ITEMS)
-            buf = max(segs * 32, 2 * segs * d * 4)
-        elif mode == _wire.LINES_STRIPS:
-            buf = max(max(0, v - 1) * 32, v * d * 4)
-        else:
-            e = spec.extra["indices"].shape[0]
-            buf = max(e * 32, v * d * 4)
-    elif spec.part == _wire.PART_ARROWS:
-        buf = spec.positions.shape[0] * 32
-    elif spec.part == _wire.PART_BOXES:
-        rows = spec.corners.shape[0] if spec.corners is not None else spec.positions.shape[0]
-        buf = rows * 64
-    elif spec.part == _wire.PART_MESH:
-        v = spec.positions.shape[0]
-        faces = spec.extra["indices"].shape[0] * 12 if "indices" in spec.extra else v * 4
-        buf = max(v * 32, faces)
-        if "texture" in spec.extra:
-            t = spec.extra["texture"]
-            tex = t.shape[0] * t.shape[1] * 4
-    elif spec.part == _wire.PART_IMAGE:
-        px = spec.extra["pixels"]
-        tex = px.shape[0] * px.shape[1] * 4
-    if buf > buf_max:
-        raise ValueError(f"this batch needs a {buf}-byte buffer resource, more than the "
-                         f"{buf_max >> 20} MiB resource version limit")
-    if tex > tex_max:
-        raise ValueError(f"this batch needs a {tex}-byte texture resource, more than the "
-                         f"{tex_max >> 20} MiB texture resource version limit")
 
 
 def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
@@ -1837,18 +1037,13 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
     key = (path, spec.part)
     _ensure_routes(st)
     with st.lock:
-        _admit(st, path, spec.part)
+        st.admit(path, spec.part)
         if not static:
             if not _watching(st, auto=False):
                 st.count("unwatched")
                 return False
-            now, step = time.perf_counter(), _run_step()
-            last, last_step = st.last.get(key, (-math.inf, None))
-            # The step that ends in a hold takes one snapshot at any rate, as the views do (NetRing.open_pass).
-            if now - last < (st.interval if iv is None else iv) and not (_holds_next() and step != last_step):
-                st.count("rate_limited")
+            if not st.take_interval(key, iv, time.perf_counter(), _run_step()):
                 return False
-            st.last[key] = (now, step)
     b = _snapshot(st, path, spec, static)
     b.step = _run_step()
     _ensure_routes(st)
@@ -1856,10 +1051,7 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
         b.seq = st.next_seq()
         b.by_pass = _programs._OUTPUT_DRAINING   # a call of the script follows its own rate instead
         if static:
-            st.entities.add(path)
-            st.batches.add(key)
-            st.kinds.setdefault(path, set()).add(spec.part)
-            st.static[key] = b
+            st.retain_batch(b)
         for sr in _watching(st, auto=False):
             sr.queue(b)
         st.count("taken")
@@ -1869,159 +1061,3 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
 def _run_step():
     from ._net_ring import _run_step as run_step
     return run_step()
-
-
-def _holds_next() -> bool:
-    from ._net_ring import _run_controls
-    return _run_controls().holds_next()
-
-
-def _stride(count: int, size: int, device):
-    from ._dataview import _stride as stride
-    return stride(count, size, device)
-
-
-def _rgba(t, torch, image: bool = False):
-    """Colours (N, 3 or 4) or a colour image (H, W, 3 or 4) as RGBA u8, on its
-    device: floats in [0, 1] scaled, a missing alpha 255. A grey image (H, W)
-    stays as it is."""
-    f32, u8 = torch.float32, torch.uint8
-    if t.dtype != u8:
-        t = (t.to(f32).clamp(0.0, 1.0) * 255.0 + 0.5).to(u8)
-    if t.shape[-1] == 3 and t.ndim == (3 if image else 2):
-        pad = torch.full(tuple(t.shape[:-1]) + (1,), 255, dtype=u8, device=t.device)
-        t = torch.cat([t, pad], -1)
-    return t
-
-
-def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
-    """Build the batch on the arrays' devices and queue its copies into host
-    memory. Never waits for a device."""
-    torch = _TORCH or _torch()
-    f32, i32, u8 = torch.float32, torch.int32, torch.uint8
-    params = dict(spec.params)
-    arrays: dict = {}
-    cast: dict = {}
-    axes = None
-    stats = None
-    if spec.encoded is not None:                     # host bytes: no device work
-        import numpy as np
-        b = Batch(st.name, path, spec.part, 0, time.monotonic_ns(), static, params,
-                  {}, None, nbytes=len(spec.encoded))
-        b.arrays = {"pixels": np.frombuffer(spec.encoded, np.uint8)}
-        return b
-    pos = spec.positions
-    for t in (pos, spec.colors, spec.values, spec.half_sizes, spec.corners, *spec.extra.values()):
-        _keep(t)
-    sample = None                       # the default budget's stride: (count, size, per segment)
-    if pos is not None:
-        n = pos.shape[0]
-        if spec.part == _wire.PART_POINTS and n > _wire.DEFAULT_MAX_POINTS:
-            sample = (n, _wire.DEFAULT_MAX_POINTS, False)
-            axes = [{"dim": "point", "start": 0, "step": 1, "count": n, "size": sample[1]}]
-        elif spec.part == _wire.PART_LINES and params["mode"] == _wire.LINES_SEGMENTS and \
-                n // 2 > _wire.SCENE_DEFAULT_MAX_ITEMS:
-            sample = (n // 2, _wire.SCENE_DEFAULT_MAX_ITEMS, True)
-            axes = [{"dim": "segment", "start": 0, "step": 1, "count": n // 2,
-                     "size": sample[1]}]
-
-    def rows(t):
-        """The rows of ``t`` the budget keeps, gathered on t's own device."""
-        if sample is None:
-            return t
-        idx = _stride(sample[0], sample[1], t.device)
-        if sample[2]:                   # both vertices of each kept segment
-            idx = (idx[:, None] * 2 + torch.arange(2, device=t.device)).reshape(-1)
-        return t.index_select(0, idx)
-
-    def flt(t):
-        return t if t.dtype == f32 else t.to(f32)
-
-    def intg(t):
-        if isinstance(t, (list, tuple)):
-            return torch.tensor(t, dtype=i32, device=_device.HOST)
-        return t if t.dtype == i32 else t.to(i32)
-
-    bounds_src = []
-    if spec.part == _wire.PART_BOXES:
-        if spec.corners is not None:                 # 2-D corners to centres and half sizes
-            c4 = flt(spec.corners)
-            lo = torch.minimum(c4[:, :2], c4[:, 2:])
-            hi = torch.maximum(c4[:, :2], c4[:, 2:])
-            centers, half = (lo + hi) * 0.5, (hi - lo) * 0.5
-        else:
-            centers, half = flt(spec.positions), flt(spec.half_sizes)
-        arrays["centers"], arrays["half_sizes"] = centers, half
-        centers, half = _together(centers, half)
-        reach = half.abs()
-        if "rotations" in spec.extra:               # a rotated box: its bounding sphere
-            reach = torch.linalg.vector_norm(half, dim=1, keepdim=True).expand_as(half)
-        bounds_src = [centers - reach, centers + reach]
-    elif pos is not None:
-        arrays[spec.first] = rows(flt(pos))
-        bounds_src = [arrays[spec.first]]
-    if spec.colors is not None:
-        c = _rgba(spec.colors, torch)
-        arrays["colors"] = c if spec.per_item else rows(c)
-    vals = None
-    if spec.values is not None:
-        vals = flt(spec.values)
-        vals = vals if spec.per_item else rows(vals)
-        arrays["values"] = vals
-    if spec.values is not None or spec.depth:
-        params["colormap"] = spec.cmap
-        params["flags"] = (_wire.SNAP_AUTO_VMIN if spec.vmin is None else 0) | \
-                          (_wire.SNAP_AUTO_VMAX if spec.vmax is None else 0)
-        params["vmin"] = 0.0 if spec.vmin is None else float(spec.vmin)
-        params["vmax"] = 1.0 if spec.vmax is None else float(spec.vmax)
-    for name, t in spec.extra.items():
-        if name in ("radii", "rotations"):
-            arrays[name] = rows(flt(t)) if name == "radii" else flt(t)
-        elif name == "vectors":
-            arrays[name] = flt(t)
-            origins, vectors = _together(arrays["origins"], arrays[name])
-            bounds_src = [origins, origins + vectors]
-        elif name in ("normals", "uvs"):
-            arrays[name] = flt(t)
-        elif name == "class_ids":
-            arrays[name] = rows(intg(t))
-        elif name in ("strip_lengths", "indices"):
-            arrays[name] = intg(t)
-        elif name == "texture":
-            arrays[name] = _rgba(t, torch, image=True)
-        elif name == "pixels":
-            if spec.depth:
-                arrays[name] = t if t.dtype == torch.uint16 else flt(t)
-            elif spec.segmentation:
-                if t.dtype == u8:
-                    arrays[name] = t
-                else:                                # u16 on the wire, cast on the host once copied
-                    arrays[name] = t.to(torch.int64).clamp(0, _wire.MAX_CLASS_ID).to(i32)
-                    cast[name] = "<u2"
-            else:
-                arrays[name] = _rgba(t, torch, image=True)
-    # The stats: value range and per-axis bounds, on the arrays' devices.
-    bounds = vrange = None
-    if bounds_src and bounds_src[0].shape[0]:
-        allp = torch.cat(bounds_src, 0) if len(bounds_src) > 1 else bounds_src[0]
-        bounds = torch.stack([allp.amin(0), allp.amax(0)], 1).reshape(-1)
-    if vals is not None and vals.shape[0]:
-        vrange = torch.stack(torch.aminmax(vals))
-    if spec.depth:                                   # the depths in scene units, zeros and
-        v = arrays["pixels"].to(f32) * params["scale"]          # non-finite values left out
-        ok = torch.isfinite(v) & (v != 0)
-        inf = torch.full((), math.inf, dtype=f32, device=v.device)   # a fill: no copy from the host
-        vrange = torch.stack([torch.where(ok, v, inf).amin(), torch.where(ok, v, -inf).amax()])
-        stats = [None, None, 0]
-    elif spec.part in (_wire.PART_IMAGE,):
-        stats = None
-    else:
-        stats = [None, None, st.dims_at(path)]
-    nbytes = sum(t.numel() * t.element_size() for t in arrays.values())
-    host, events = _to_host({k: t for k, t in (*arrays.items(), ("_bounds", bounds), ("_vrange", vrange))
-                             if t is not None})
-    if stats is not None:
-        stats[0], stats[1] = host.get("_vrange"), host.get("_bounds")
-    return Batch(st.name, path, spec.part, 0, time.monotonic_ns(), static, params,
-                 {k: v for k, v in host.items() if not k.startswith("_")}, stats, axes, events,
-                 nbytes, cast)

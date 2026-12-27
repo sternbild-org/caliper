@@ -5544,13 +5544,13 @@ class = "wait"
 copies = []
 
 [limit.py_programs_linger_s]
-summary = "Seconds that installed GPU programs stay active after the last viewer disconnects."
-source = "Matches `docs/reference/wire-protocol-3-2.md` and `docs/agents/gpu-programs.md` so a viewer reload keeps active programs."
+summary = "Seconds before Caliper Py removes GPU programs without a program viewer or ends interventions without a controller."
+source = "The interval lets a viewer or controller reconnect after a reload. Its duration is an estimate."
 status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/_net_programs.py", pattern = '^LINGER_S = (?P<value>[0-9.]+)\b' },
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^PY_PROGRAMS_LINGER_S = (?P<value>[0-9.]+)\b' },
 ]
 
 [limit.py_programs_idle_poll_s]
@@ -6476,7 +6476,7 @@ class = "tuning"
 value = 60.0
 copies = [
     { file = "sdk/python/caliper/_ring.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
-    { file = "sdk/python/caliper/_scene.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
+    { file = "sdk/python/caliper/_scene_state.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/python/caliper/_inproc.py", pattern = '^_FRAME_INTERVAL = 1\.0 / 60\.0$' },
     { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr double kDefaultRateHz = (?P<value>[0-9.]+);$' },
 ]

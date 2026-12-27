@@ -496,6 +496,8 @@ The status list has no item for a program that the script refuses with `limit`. 
 
 A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and keeps the latest PROGRAM_STATE without `request_id` for a viewer that attaches later. The script removes every program when no viewer with `programs` stayed connected for 5 seconds, and the app sends each program again after it attaches.
 
+Caliper Py uses the same interval for [interventions](run-control-messages.md#interventions). For interventions, the script checks for a connection that can control the run.
+
 ### Snapshot Cadence
 
 The script runs the programs, the snapshots of the subscribed views and the chunks of the watched series at the passes of one cadence, which keeps their overhead inside a share of the training time: 2 % while a viewer subscribes, 4 % for programs alone. To a peer with `programs`, a SNAPSHOT taken at a pass may carry the key `cadence`, an object with these members:

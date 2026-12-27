@@ -1052,6 +1052,25 @@ if(BUILD_TESTS)
     include(src/core/cmake/CaliperOfflineTests.cmake)
     caliper_offline_tests()
     add_subdirectory(tests)
+    if(TARGET caliper_pages_tests)
+        target_sources(caliper_pages_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+        if(APPLE)
+            target_sources(caliper_pages_tests PRIVATE
+                src/app/pages/tests/platform/test_session_rows_mac.cpp)
+        endif()
+    endif()
+    # Only the Mac and Linux display builds supply the network source in libcaliper.
+    if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
+        if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
+            # The hidden app and the scripted input driver exercise the frame thread together.
+            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
+        endif()
+        if(TARGET caliper_embed_tests)
+            target_sources(caliper_embed_tests PRIVATE
+                tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
+        endif()
+    endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
     # copy of examples/hello_world against it, using only find_package(caliper-sdk),
@@ -1164,6 +1183,10 @@ if(BUILD_TESTS)
             "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
+        add_test(NAME caliper_intervention_limit COMMAND "${Python3_EXECUTABLE}"
+            -m unittest tests.commands.tools.test_intervention_limit
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(caliper_intervention_limit PROPERTIES LABELS "boundary" TIMEOUT 0)
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # The native jobs can test the host services without Torch or a Python extension.
         add_test(NAME caliper_python_host_services COMMAND "${Python3_EXECUTABLE}"
