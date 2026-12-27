@@ -1,8 +1,9 @@
 #!/bin/sh
-# Caliper installer for Apple Silicon macOS and the Linux aarch64 producer.
+# Caliper installer for Apple Silicon macOS and Linux aarch64.
 # Usage:
 #   curl -fsSL https://github.com/sternbild-org/caliper/releases/latest/download/install.sh | sh
 #   sh install.sh [options]
+#   sh install.sh --prefix <dir> [--demos mnist]  (extracted Linux package)
 #   sh tools/package/install.sh --linux-producer --prefix <dir> [--demos mnist]
 set -eu
 
@@ -34,6 +35,7 @@ PURGE=0
 SHOW_HELP=0
 SCRIPT_ORIGIN="$0"
 SELF_APP_BUNDLE=""
+ERROR_PREFIX="error: "
 
 TMP_DIR=""
 STAGED_APP_DEST=""
@@ -79,7 +81,7 @@ EOF
 }
 
 die() {
-  printf 'caliper install: error: %s\n' "$1" >&2
+  printf 'caliper install: %s%s\n' "$ERROR_PREFIX" "$1" >&2
   exit 1
 }
 
@@ -136,8 +138,6 @@ cleanup() {
     rm -rf "$UV_CACHE_TO_CLEAN"
   fi
 }
-
-trap cleanup EXIT INT TERM
 
 parse_args() {
   while [ "$#" -gt 0 ]; do
@@ -801,7 +801,6 @@ do_uninstall() {
 }
 
 setup_private_runtime() {
-  _src_bundle="$1"
   mkdir -p "$RUNTIME_DIR/bin" "$RUNTIME_DIR/python"
   ensure_uv
 
@@ -824,7 +823,7 @@ setup_private_runtime() {
     "$UV_EXE" venv --python 3.12 "$RUNTIME_DIR/venv"
   fi
 
-  _py_res_dir="$_src_bundle/Contents/Resources/python"
+  _py_res_dir="$RUNTIME_BUNDLE/Contents/Resources/python"
   _req_lock="$_py_res_dir/requirements.lock"
   _wheel_path=""
   for _candidate in "$_py_res_dir"/caliper-*.whl; do
@@ -872,10 +871,7 @@ do_cli_only() {
   mkdir -p "$BIN_DIR"
   ln -sfn "$_cli_target" "$CLI_LINK"
 
-  if [ "$MODIFY_PATH" -eq 1 ]; then
-    update_profile_block
-  fi
-
+  configure_mac_path
   log "installed CLI symlink at $CLI_LINK"
 }
 
@@ -895,22 +891,128 @@ do_runtime_only() {
   [ -d "$_rt_src_bundle" ] || die "Caliper.app bundle not found: $_rt_src_bundle"
   [ -f "$_rt_src_bundle/Contents/Info.plist" ] || die "Caliper.app is missing Contents/Info.plist: $_rt_src_bundle"
 
-  setup_private_runtime "$_rt_src_bundle"
+  RUNTIME_BUNDLE="$_rt_src_bundle"
+  CALIPER_EXE="$RUNTIME_BUNDLE/Contents/MacOS/caliper"
+}
 
-  if [ -n "$FEATURES" ]; then
-    run_features "$_rt_src_bundle/Contents/MacOS/caliper"
+linux_package_usage() {
+  die 'usage: sh install.sh --prefix <dir> [--demos mnist]'
+}
+
+# The extracted package has a positional interface. Check it before the
+# common parser accepts other spellings or combinations of the same options.
+check_linux_package_args() {
+  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || die 'requires Linux aarch64'
+  SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_ORIGIN")" && pwd -P)
+  case "${1:-}" in
+    --runtime-only)
+      shift
+      ;;
+    --prefix)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || linux_package_usage
+      [ -x "$SCRIPT_DIR/bin/caliper" ] && [ -x "$SCRIPT_DIR/bin/caliper-mcp" ] ||
+        die 'run install.sh from the extracted release'
+      shift 2
+      ;;
+    *) linux_package_usage ;;
+  esac
+  [ "$#" -eq 0 ] || { [ "$#" -eq 2 ] && [ "$1" = --demos ] && [ "$2" = mnist ]; } ||
+    linux_package_usage
+}
+
+resolve_linux_layout() {
+  if [ "$RUNTIME_ONLY" -eq 1 ]; then
+    # The app calls the installed copy in share/caliper.
+    SOURCE_RUNTIME="$SCRIPT_DIR"
+  else
+    SOURCE_RUNTIME="$SCRIPT_DIR/share/caliper"
+  fi
+  [ -x "$SOURCE_RUNTIME/bin/uv" ] || die "bundled uv is missing from $SOURCE_RUNTIME/bin"
+  set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
+  [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
+  wheel="$1"
+  RUNTIME_DIR="$SOURCE_RUNTIME"
+}
+
+stage_linux_package() {
+  case "$PREFIX" in
+    /*) ;;
+    *) PREFIX="./$PREFIX" ;;
+  esac
+  mkdir -p -- "$PREFIX"
+  PREFIX=$(CDPATH= cd -- "$PREFIX" && pwd -P)
+  RUNTIME_DIR="$PREFIX/share/caliper"
+  mkdir -p -- "$RUNTIME_DIR"
+  CALIPER_EXE="$PREFIX/bin/caliper"
+}
+
+install_cuda_mnist() {
+  # The examples extra requires Torch 2.15 or later. The aarch64 wheel pair
+  # must share the CUDA 13.2 ABI because torchvision loads native operators.
+  "$1" pip install --python "$2" --compile-bytecode --link-mode copy \
+    --index-url https://download.pytorch.org/whl/cu132 \
+    'torch==2.15.0+cu132' 'torchvision==0.29.1+cu132'
+}
+
+# For an offline install, use UV_OFFLINE with a local UV_FIND_LINKS wheelhouse
+# or a prepared UV_CACHE_DIR, and UV_PYTHON_DOWNLOADS=never with Python 3.12.
+setup_runtime() {
+  UV_PYTHON_INSTALL_DIR="$RUNTIME_DIR/python"
+  export UV_PYTHON_INSTALL_DIR
+  if [ -z "${UV_CACHE_DIR:-}" ]; then
+    UV_NO_CACHE=1
+    export UV_NO_CACHE
+  fi
+  if [ -z "${UV_MANAGED_PYTHON:-}" ] && [ -z "${UV_NO_MANAGED_PYTHON:-}" ] &&
+     [ "${UV_PYTHON_DOWNLOADS:-}" != never ]; then
+    UV_MANAGED_PYTHON=1
+    export UV_MANAGED_PYTHON
   fi
 
-  if [ -n "$DEMOS" ]; then
-    run_demos "$_rt_src_bundle/Contents/MacOS/caliper"
+  uv="$SOURCE_RUNTIME/bin/uv"
+  python="$RUNTIME_DIR/venv/bin/python"
+  if [ ! -x "$python" ]; then
+    # The native extensions in the packaged wheel carry the cp312 tag.
+    "$uv" venv --python 3.12 "$RUNTIME_DIR/venv"
   fi
 
-  if [ -n "$UV_CACHE_TO_CLEAN" ] && [ -d "$UV_CACHE_TO_CLEAN" ]; then
-    rm -rf "$UV_CACHE_TO_CLEAN"
-    UV_CACHE_TO_CLEAN=""
+  if [ "${CALIPER_INSTALL_SKIP_LOCK:-0}" = 1 ]; then
+    set --
+  else
+    "$uv" pip install --python "$python" --compile-bytecode --link-mode copy \
+      --require-hashes -r "$SOURCE_RUNTIME/requirements.lock"
+    set -- --no-deps
   fi
 
-  log "configured private runtime at $RUNTIME_DIR"
+  if [ "$DEMOS" = mnist ]; then
+    # The package supplies the example. Only its CUDA dependencies are missing.
+    install_cuda_mnist "$uv" "$python"
+    DEMOS=""
+  fi
+  "$uv" pip install --python "$python" --compile-bytecode --link-mode copy \
+    --reinstall-package caliper "$@" "$wheel"
+}
+
+install_linux_files() {
+  [ "$RUNTIME_DIR" != "$SOURCE_RUNTIME" ] || return 0
+  mkdir -p -- "$PREFIX/bin" "$RUNTIME_DIR/wheels"
+  cp -a --remove-destination -- "$SOURCE_RUNTIME/bin" "$SOURCE_RUNTIME/examples" \
+    "$SOURCE_RUNTIME/demos.json" "$SOURCE_RUNTIME/install.sh" \
+    "$SOURCE_RUNTIME/requirements.lock" "$SOURCE_RUNTIME/uv.lock" "$RUNTIME_DIR/"
+  installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
+  cp --remove-destination -- "$wheel" "$installed_wheel"
+  for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
+    [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
+  done
+  cp -a --remove-destination -- "$SCRIPT_DIR/bin/." "$PREFIX/bin/"
+}
+
+report_linux_install() {
+  if [ "$RUNTIME_ONLY" -eq 1 ]; then
+    printf 'Caliper Python configured at %s\n' "$RUNTIME_DIR/venv"
+  else
+    printf 'Caliper installed at %s\n' "$CALIPER_EXE"
+  fi
 }
 
 install_linux_producer() {
@@ -967,17 +1069,13 @@ install_linux_wheel() (
   fi
 
   log "installing CUDA MNIST dependencies"
-  # The examples extra requires Torch 2.15 or later. The aarch64 wheel pair
-  # must share the CUDA 13.2 ABI because torchvision loads native operators.
-  "$UV_EXE" pip install --python "$_lp_python" --compile-bytecode --link-mode copy \
-    --index-url https://download.pytorch.org/whl/cu132 \
-    'torch==2.15.0+cu132' 'torchvision==0.29.1+cu132'
+  install_cuda_mnist "$UV_EXE" "$_lp_python"
   log "installing Caliper Py"
   "$UV_EXE" pip install --python "$_lp_python" --compile-bytecode --link-mode copy \
     --reinstall-package caliper "$1"
 )
 
-do_install() {
+install_app_bundle() {
   stage_app_bundle
 
   mkdir -p "$APP_DIR"
@@ -991,44 +1089,30 @@ do_install() {
   mkdir -p "$BIN_DIR"
   ln -sfn "$CLI_TARGET" "$CLI_LINK"
 
-  setup_private_runtime "$APP_BUNDLE"
+  RUNTIME_BUNDLE="$APP_BUNDLE"
+  CALIPER_EXE="$CLI_LINK"
+}
 
+configure_mac_path() {
   if [ "$MODIFY_PATH" -eq 1 ]; then
     update_profile_block
   fi
+}
 
-  if [ -n "$FEATURES" ]; then
-    run_features "$CLI_LINK"
-  fi
-
-  if [ -n "$DEMOS" ]; then
-    run_demos "$CLI_LINK"
-  fi
-
+report_mac_install() {
   if [ -n "$UV_CACHE_TO_CLEAN" ] && [ -d "$UV_CACHE_TO_CLEAN" ]; then
     rm -rf "$UV_CACHE_TO_CLEAN"
     UV_CACHE_TO_CLEAN=""
   fi
 
-  log "installed Caliper.app to $APP_BUNDLE"
-  log "installed CLI symlink at $CLI_LINK"
+  if [ "$RUNTIME_ONLY" -eq 0 ]; then
+    log "installed Caliper.app to $APP_BUNDLE"
+    log "installed CLI symlink at $CLI_LINK"
+  fi
   log "configured private runtime at $RUNTIME_DIR"
 }
 
-main() {
-  if [ "${1:-}" = "--linux-producer" ]; then
-    shift
-    install_linux_producer "$@"
-    return
-  fi
-
-  parse_args "$@"
-
-  if [ "$SHOW_HELP" -eq 1 ]; then
-    usage
-    exit 0
-  fi
-
+resolve_mac_layout() {
   OS_NAME="$(uname -s)"
   ARCH_NAME="$(uname -m)"
   if [ "$OS_NAME" != "Darwin" ] || [ "$ARCH_NAME" != "arm64" ]; then
@@ -1083,12 +1167,84 @@ main() {
   _tmp_base="${_tmp_base%/}"
   TMP_DIR="$(mktemp -d "${_tmp_base}/caliper-install.XXXXXX")"
 
-  if [ "$UNINSTALL" -eq 1 ]; then
-    do_uninstall
-  elif [ "$CLI_ONLY" -eq 1 ]; then
-    do_cli_only
-  elif [ "$RUNTIME_ONLY" -eq 1 ]; then
+  if [ "$RUNTIME_ONLY" -eq 1 ]; then
     do_runtime_only
+  fi
+}
+
+# The archive links its root entry to share/caliper/install.sh. The app
+# runs the installed copy directly. With sh -s, the shell supplies its own
+# name and the package paths are relative to the current directory.
+is_linux_package() {
+  case "$SCRIPT_ORIGIN" in
+    install_linux_package.sh|*/install_linux_package.sh) return 0 ;;
+    */*) _dir=${SCRIPT_ORIGIN%/*} ;;
+    *) _dir=. ;;
+  esac
+  _entry="$SCRIPT_ORIGIN"
+  if [ ! -f "$_entry" ]; then
+    _entry="$_dir/install.sh"
+  fi
+  [ "$_entry" -ef "$_dir/share/caliper/install.sh" ] ||
+    [ "$_entry" -ef "$_dir/../../share/caliper/install.sh" ]
+}
+
+do_install() {
+  if [ "$RUNTIME_ONLY" -eq 0 ]; then
+    "$STAGE_RELEASE"
+  fi
+  "$SETUP_RUNTIME"
+  if [ "$RUNTIME_ONLY" -eq 0 ]; then
+    "$EXPOSE_COMMAND"
+  fi
+
+  if [ -n "$FEATURES" ]; then
+    run_features "$CALIPER_EXE"
+  fi
+  if [ -n "$DEMOS" ]; then
+    run_demos "$CALIPER_EXE"
+  fi
+  "$REPORT_INSTALL"
+}
+
+main() {
+  if is_linux_package; then
+    ERROR_PREFIX=""
+    check_linux_package_args "$@"
+    RESOLVE_LAYOUT=resolve_linux_layout
+    STAGE_RELEASE=stage_linux_package
+    SETUP_RUNTIME=setup_runtime
+    EXPOSE_COMMAND=install_linux_files
+    REPORT_INSTALL=report_linux_install
+    COMMAND_ONLY=linux_package_usage
+    REMOVE_PACKAGE=linux_package_usage
+  else
+    trap cleanup EXIT INT TERM
+    if [ "${1:-}" = "--linux-producer" ]; then
+      shift
+      install_linux_producer "$@"
+      return
+    fi
+    RESOLVE_LAYOUT=resolve_mac_layout
+    STAGE_RELEASE=install_app_bundle
+    SETUP_RUNTIME=setup_private_runtime
+    EXPOSE_COMMAND=configure_mac_path
+    REPORT_INSTALL=report_mac_install
+    COMMAND_ONLY=do_cli_only
+    REMOVE_PACKAGE=do_uninstall
+  fi
+
+  parse_args "$@"
+  if [ "$SHOW_HELP" -eq 1 ]; then
+    usage
+    exit 0
+  fi
+  "$RESOLVE_LAYOUT"
+
+  if [ "$UNINSTALL" -eq 1 ]; then
+    "$REMOVE_PACKAGE"
+  elif [ "$CLI_ONLY" -eq 1 ]; then
+    "$COMMAND_ONLY"
   else
     do_install
   fi
