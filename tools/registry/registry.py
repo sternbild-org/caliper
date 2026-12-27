@@ -64,6 +64,7 @@ if __package__:
         ENV_PYTHON_REL,
         ENV_TS_REL,
         env_cpp_const_name,
+        render_env_cmake,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -74,6 +75,7 @@ else:
         ENV_PYTHON_REL,
         ENV_TS_REL,
         env_cpp_const_name,
+        render_env_cmake,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -195,7 +197,7 @@ VERSIONS_END_MARKER = "<!-- END generated versions -->"
 ENV_DOC_REL = "docs/reference/folders-and-environment.md"
 ENV_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "false_positives", "entries"})
 ENV_ENTRY_KEYS: frozenset[str] = frozenset(
-    {"type", "default", "area", "config", "summary", "source", "status", "replaced_by", "copies"}
+    {"type", "default", "area", "config", "bindings", "summary", "source", "status", "replaced_by", "copies"}
 )
 ENV_TYPES: frozenset[str] = frozenset({"bool", "int", "float", "string", "path", "path_list"})
 ENV_AREAS: tuple[str, ...] = ("host", "renderer", "examples", "test", "python", "memory")
@@ -897,6 +899,10 @@ def validate_env(data: dict[str, Any]) -> None:
         if not isinstance(area, str) or area not in ENV_AREAS:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
+
+        bindings = entry.get("bindings", [])
+        if not isinstance(bindings, list) or any(item != "cmake" for item in bindings):
+            raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
 
         if "config" in entry:
             config = entry["config"]
@@ -3103,6 +3109,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
+            FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),
         ),
         block_targets=_make_env_block_targets(),
         check_copies=check_env,

@@ -425,10 +425,13 @@ def render_registries_index(
         if not generated_page_cell:
             generated_page_cell = "None (verified in place)"
 
-        if code_rels:
-            code_target_sentences.append(
-                f"From `{source_rel}`, `tools/registry/registry.py` generates {_format_code_list(code_rels)}."
-            )
+        # Keep the product bindings together and list build tools separately.
+        tools = [rel for rel in code_rels if rel.startswith(("cmake/", "tools/"))]
+        for paths in ([rel for rel in code_rels if rel not in tools], tools):
+            if paths:
+                code_target_sentences.append(
+                    f"From `{source_rel}`, `tools/registry/registry.py` generates {_format_code_list(paths)}."
+                )
 
         toml_rows.append(
             f"| {_md_cell(title)} | {_github_link(source_rel)} | {_md_cell(summary)} | "
