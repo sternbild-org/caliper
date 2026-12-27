@@ -137,16 +137,18 @@ A changed program parameter goes to the script in the message `PROGRAM` with the
 
 ## Reference Errors
 
+<!-- BEGIN checked registry cases src/core/blueprint/validate_references.cpp -->
 | Code | Meaning |
 |---|---|
 | `blueprint.bad_reference` | No input key or two of them, an unknown key, a nested reference, or a `default` of the wrong type |
-| `blueprint.reference_not_allowed` | A reference at a key that takes only a literal |
-| `blueprint.unknown_control` | The control id is not a control of the blueprint |
-| `blueprint.unknown_state` | The state id is not a state variable of the blueprint and not `cursor` |
-| `blueprint.unknown_panel` | The panel of a selection is not a panel of the blueprint |
-| `blueprint.unknown_field` | The field does not exist for that control kind, state type or pick |
-| `blueprint.reference_type` | The type of the value does not fit the place |
 | `blueprint.reference_cycle` | The options of a control read, directly or through state, the value that the control writes |
-| `blueprint.reference_in_history` | A `window` reads a source whose own steps read a reference |
+| `blueprint.reference_not_allowed` | A reference at a key that takes only a literal |
+| `blueprint.reference_type` | The type of the value does not fit the place |
+| `blueprint.unknown_control` | The control id is not a control of the blueprint |
+| `blueprint.unknown_field` | The field does not exist for that control kind, state type or pick |
+| `blueprint.unknown_state` | The state id is not a state variable of the blueprint and not `cursor` |
+<!-- END checked registry cases src/core/blueprint/validate_references.cpp -->
+
+A selection that names a panel outside the blueprint gives `blueprint.unknown_panel`. A `window` that reads a source whose steps use a reference gives `blueprint.reference_in_history`.
 
 A cycle through a control whose bounds read its own value is `blueprint.reference_cycle`, and its message names each item on the cycle. A pick writes state only on a person's input or a command, never during evaluation.

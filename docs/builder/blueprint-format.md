@@ -201,45 +201,104 @@ The commands `control.create`, `control.patch` and `control.remove` edit the ope
 
 ## Validator Codes
 
-Controls, scenes and programs use these validator codes:
+The parser reports `blueprint.unknown_control_kind` for a control outside the [supported kinds](controls.md#control-kinds).
+The validator then checks the target, options and binding of each control.
+For example, a scene slot requires `live:<name>`. A control and a panel cannot share an ID.
+Each layout leaf must name a panel or a control.
 
-| Code | Stage | Cause |
-|---|---|---|
-| `blueprint.unknown_control_kind` | Parse | A `kind` that is not `slider`, `button`, or `transport` |
-| `blueprint.control_mismatch` | Validate | A target that the kind cannot take, or an option of another kind |
-| `blueprint.bad_binding` | Validate | A `bind` that does not match the target forms, or a scene slot that is not `live:<name>` |
-| `blueprint.duplicate_id` | Validate | A control id that is also a panel id |
-| `blueprint.unknown_panel` | Validate | A layout leaf that names no panel and no control |
-| `blueprint.out_of_range` | Validate | A slider with `min` not below `max`, a `step` not above 0, or `log` with `min` not above 0 |
-| `blueprint.too_many` | Validate | More than 64 controls, more than 64 patterns or more than 16 programs |
+A slider requires `min` below `max` and a positive `step`. A logarithmic slider also requires a positive `min`.
+The blueprint can have at most 64 controls, 64 patterns and 16 programs.
+
+The registry lists these codes for the general validator.
+It retains `blueprint.unsupported_control`, but Caliper lowers each supported control kind to a stock UI piece.
+
+<!-- BEGIN generated registry codes blueprint src/core/blueprint/validate.cpp -->
+| Code | Cause |
+|---|---|
+| `blueprint.bad_binding` | A panel, entity, or control bind string breaks required syntax or target rules. |
+| `blueprint.bad_id` | A blueprint identifier breaks `[a-z][a-z0-9_-]{0,63}` or naming rules. |
+| `blueprint.bad_transform` | A source transform step declares contradictory, incomplete, or invalid transform parameters. |
+| `blueprint.bad_value` | A blueprint field holds an invalid keyword, malformed string, non-UTF-8 text, or disallowed value. |
+| `blueprint.cycle` | Derived blueprint sources form a circular `from` dependency graph. |
+| `blueprint.duplicate_id` | Two blueprint items share an ID in a namespace that requires unique identifiers. |
+| `blueprint.duplicate_placement` | The blueprint layout places the same panel or control more than once. |
+| `blueprint.internal` | The blueprint parser, patcher, or validator catches an unexpected internal exception. |
+| `blueprint.missing_key` | A blueprint table, transform, annotation, or piece pin omits a required key. |
+| `blueprint.missing_slot` | A panel or scene entity omits a required data slot. |
+| `blueprint.not_portable` | A catalog source lacks a wire form and runs in Caliper App, not in Caliper Web. |
+| `blueprint.out_of_range` | A numeric value in the blueprint falls outside minimum, maximum, or safe-integer bounds. |
+| `blueprint.slot_mismatch` | A source in a panel or entity slot has an incompatible data kind or tensor shape. |
+| `blueprint.source_form` | A blueprint source declares none or more than one of `catalog`, `sql`, and `from`. |
+| `blueprint.too_many` | The blueprint exceeds a count limit for values, panels, sources, controls, programs, or items. |
+| `blueprint.unknown_column` | A panel slot names a column absent from the bound tabular source. |
+| `blueprint.unknown_option` | A panel, control, entity, or annotation declares an option key unsupported by that kind. |
+| `blueprint.unknown_panel` | A layout leaf, reference, or target names a panel ID absent from the blueprint. |
+| `blueprint.unknown_slot` | A panel or entity declares a slot absent from that primitive or entity kind. |
+| `blueprint.unknown_source` | A derived source, panel, entity, or control names a source ID absent from the blueprint. |
+| `blueprint.unplaced_panel` | The explicit layout tree omits a declared panel or control, so Caliper App does not draw it. |
+| `blueprint.unresolved_source` | The catalog or live stream lacks metadata for the source, so the validator skips shape checks. |
+| `blueprint.unsupported_control` | The control kind matches the schema, but this build of Caliper App does not draw it. |
+| `blueprint.unsupported_version` | The blueprint declares a `caliper_blueprint` format version that this reader does not support. |
+| `blueprint.unused_source` | No panel or derived source references the declared blueprint source. |
+<!-- END generated registry codes blueprint src/core/blueprint/validate.cpp -->
 
 ## Interactive Codes
 
-Interactive keys add these codes. The pages named above state when each one applies.
+The checks below cover controls, layout, references, history and operators.
+Two controls that write one state variable cause a warning. The other examples describe errors.
+[State and References](state-and-references.md#reference-errors) gives the reference rules.
 
-| Code | Severity | Cause |
-|---|---|---|
-| `blueprint.bad_reference`, `blueprint.reference_not_allowed`, `blueprint.unknown_control`, `blueprint.unknown_state`, `blueprint.unknown_panel`, `blueprint.unknown_field`, `blueprint.reference_type`, `blueprint.reference_cycle`, `blueprint.reference_in_history` | Error | A binding reference that is wrong ([State and References](state-and-references.md#reference-errors)) |
-| `blueprint.history_not_allowed`, `blueprint.no_history` | Error | `history` on a source that is not a live tensor, and a `window` over a source that keeps no steps |
-| `blueprint.operator_shape` | Error | An operator input of another rank, or a column past the last |
-| `blueprint.bad_format` | Error | A bound text that does not parse |
-| `program.params_mismatch` | Error | A `Params` struct whose fields differ from the names |
-| `blueprint.state_writers` | Warning | Two controls write one state variable |
-| `blueprint.not_built` | Error | A key that is part of the format but not built: annotations on heatmaps and images, `legend` set to `true` or `false` outside a series panel, and `scale_bar` outside a scene |
+<!-- BEGIN checked registry cases blueprint src/core/blueprint/validate_*.cpp -->
+| Code | Example |
+|---|---|
+| `blueprint.bad_layout` | A layout mixes two exclusive keys. |
+| `blueprint.bad_reference` | A reference names two inputs. |
+| `blueprint.control_mismatch` | A control has a target or an option for another kind. |
+| `blueprint.history_not_allowed` | A source that is not a live tensor declares `history`. |
+| `blueprint.no_history` | A `window` reads a source that keeps no steps. |
+| `blueprint.not_built` | A heatmap or image has annotations. A panel other than a series panel sets `legend` to a Boolean. A non-scene panel sets `scale_bar`. |
+| `blueprint.operator_shape` | An operator receives an input of the wrong rank or a column past the last one. |
+| `blueprint.reference_cycle` | The bounds of a control depend on its own value. |
+| `blueprint.reference_in_history` | A `window` reads a source whose steps use a reference. |
+| `blueprint.reference_not_allowed` | A reference replaces a literal ID. |
+| `blueprint.reference_type` | A slice index refers to text. |
+| `blueprint.state_writers` | Two controls write one state variable. |
+| `blueprint.unknown_control` | A reference names a control outside the blueprint. |
+| `blueprint.unknown_field` | A reference reads a field that the pick lacks. |
+| `blueprint.unknown_state` | A reference names an absent state variable. |
+<!-- END checked registry cases blueprint src/core/blueprint/validate_*.cpp -->
+
+A selection that names an absent panel gives `blueprint.unknown_panel`.
+A syntax error in bound text gives `blueprint.bad_format`.
+If the fields of `struct Params` differ from the declared parameters, the program gives `program.params_mismatch`.
 
 ## Piece Codes
 
-The keys of pieces add these codes to the validator.
+A program must use either a piece pin or the one-pass form. A mix gives `program.form_mixed`.
+An inline piece with a draw half requires a `panel`. An absent key gives `blueprint.missing_key`.
+An unknown panel gives `blueprint.unknown_panel`. A panel of the wrong kind gives `program.bad_target`.
 
+A pin hash requires `sha256:` and 64 lowercase hexadecimal digits. Each parameter name must be a WGSL name.
+A violation of either rule gives `blueprint.bad_value`. More than 16 parameters give `blueprint.too_many`.
+Two inline pieces with the same name and version give `blueprint.duplicate_id`.
+
+Use `live:<tensor>` or `program:<id>/<resource>` for a binding.
+The program must exist in the blueprint and cannot read its own resource.
+[Pieces](../agents/pieces.md#refusals) also lists the program codes for passes, resources and shaders.
+
+<!-- BEGIN generated registry codes piece src/compute/programs/pieces.h -->
 | Code | Cause |
 |---|---|
-| `program.form_mixed` | A program with a `piece` pin that also holds a key of the one-pass form |
-| `blueprint.missing_key` | A program that pins an inline piece with a draw half and names no `panel` |
-| `blueprint.bad_value` | A pin hash that is not `sha256:` and 64 lowercase hex digits, or a name of a parameter that is not a WGSL name |
-| `blueprint.too_many` | A program with more than 16 `params` |
-| `blueprint.duplicate_id` | Two inline pieces with the same name and version |
-| `piece.bad_name`, `piece.bad_manifest`, `piece.unknown_import` | An inline piece that breaks the rules of its name, its manifest or its imports |
-| `piece.bad_binding`, `piece.cycle` | A binding that is not `live:<tensor>` or `program:<id>/<resource>`, names a program that the blueprint lacks, or names a resource of its own program |
-| `blueprint.unknown_panel`, `program.bad_target` | A `panel` that is no panel of the blueprint, and a `panel` that is not a scene panel |
-
-The code `blueprint.unsupported_control` is no longer given, because Caliper lowers all three active control kinds (`slider`, `button`, and `transport`) to stock UI pieces.
+| `piece.bad_binding` | A piece input is unbound, unknown, or incompatible with the tensor dtype, rank, or layout. |
+| `piece.bad_manifest` | A `piece.toml` manifest breaks key, range, count, half-presence, or identifier rules. |
+| `piece.bad_name` | A piece name breaks `[a-z][a-z0-9_]{0,31}` or sets a version outside `1..1000000`. |
+| `piece.bad_path` | A piece file path leaves the piece folder, follows a symlink, exceeds size caps, or uses bad characters. |
+| `piece.cycle` | Piece dependencies or program buffer-input links form a cycle. |
+| `piece.exists` | The workspace already stores a piece with that name and version. |
+| `piece.hash_mismatch` | The pinned SHA-256 hash disagrees with the resolved piece manifest and WGSL files. |
+| `piece.in_use` | Caliper App refuses piece removal because the open blueprint, a saved instrument, or undo history needs that version. |
+| `piece.missing` | A blueprint program pins a piece name and version absent from the library and workspace. |
+| `piece.not_found` | No library, workspace, or inline piece matches the requested name, version, or file. |
+| `piece.read_only` | Only workspace versions permit removal with `piece.remove`. |
+| `piece.unknown_import` | A piece imports an unknown library module or calls an item absent from that module. |
+<!-- END generated registry codes piece src/compute/programs/pieces.h -->
