@@ -1560,6 +1560,27 @@ TEST_CASE("ui_vector: unwind after the caller popped the clip leaves the clip st
     env.end_window();
 }
 
+TEST_CASE("ui_vector: a refused move_to is an error, drawing goes on after it, and finish clears the live hit") {
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    ptr.screen_pos = ImVec2(50.0f, 50.0f);
+    surface.begin(nullptr, ImVec2(0, 0), ImVec2(800, 600), ImVec2(10, 20), ptr);
+
+    surface.begin_path();
+    REQUIRE(surface.move_to(5.0f, 5.0f));
+    REQUIRE(surface.line_to(10.0f, 10.0f));
+    REQUIRE(surface.line_to(15.0f, 5.0f));
+    CHECK_FALSE(surface.move_to(std::numeric_limits<float>::quiet_NaN(), 0.0f));
+    CHECK(surface.has_error());
+
+    caliper_ui::FillOptions rec_opts;
+    rec_opts.id = "recovered";
+    rec_opts.anti_aliased = false;
+    CHECK(surface.rect_filled(0.0f, 0.0f, 100.0f, 100.0f, IM_COL32(80, 220, 120, 255), rec_opts));
+    CHECK(surface.finish() == "recovered");
+    CHECK(surface.live_hit_id().empty());
+}
+
 TEST_CASE("ui_vector: transform overflow, extreme arcs/beziers, and begin sanitization") {
     HeadlessVectorImGui env(true);
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
