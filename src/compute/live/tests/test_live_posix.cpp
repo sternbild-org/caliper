@@ -30,14 +30,14 @@ int producer(const char* root, const char* token) {
     if (!transfer(STDOUT_FILENO, &reply, true)) return 1;
     while (transfer(STDIN_FILENO, &command, false)) {
         if (command == 'f' || command == 'c') {
-            const pid_t worker = fork_producer(command);
+            const pid_t worker = fork_producer(command, [&] {
+                // Keep the inherited descriptors open until the test releases us.
+                if (!transfer(STDOUT_FILENO, &reply, true)) _exit(1);
+                transfer(STDIN_FILENO, &command, false);
+                if (kForkKeepsDevice) client.reset();
+                transfer(STDOUT_FILENO, &reply, true);   // a crash in the close gives no reply
+            });
             if (worker < 0) return 1;
-            if (worker > 0) _exit(0);
-            // Keep the inherited descriptors open until the test releases us.
-            if (!transfer(STDOUT_FILENO, &reply, true)) _exit(1);
-            transfer(STDIN_FILENO, &command, false);
-            if (kForkKeepsDevice) client.reset();
-            transfer(STDOUT_FILENO, &reply, true);   // a crash in the close gives no reply
             _exit(0);
         }
         if (command == 'q') return caliper_live_client_attached(client.get()) ? 1 : 0;

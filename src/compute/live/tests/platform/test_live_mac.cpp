@@ -28,7 +28,12 @@ namespace live_test {
 const bool kForkKeepsDevice = false;
 
 bool prepare_producer() { return true; }
-pid_t fork_producer(char) { return fork(); }
+pid_t fork_producer(char, const std::function<void()>& work) {
+    const pid_t pid = fork();
+    if (pid) return pid;
+    work();
+    _exit(0);
+}
 
 bool segments_have_no_name() {
     const auto names = segment_names;

@@ -3,6 +3,8 @@
 #include "compute/live/stream_slot.h"
 #include "compute/live/tests/live_fixture.h"
 #include "../../../../../tests/support/platform/thread_state_linux.h"
+#include <pthread.h>
+#include <sched.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 // Only the thread that sets a fault can consume it. Other clients also reserve pages.
@@ -27,10 +29,26 @@ bool prepare_producer() {
     return prctl(PR_SET_NAME, "train ) ( test", 0, 0, 0) == 0;
 }
 
-pid_t fork_producer(char command) {
-    // 'c' makes a child without the fork handlers, so it keeps the
-    // producer's open file descriptions and their locks.
-    return command == 'f' ? fork() : (pid_t)syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0);
+pid_t fork_producer(char command, const std::function<void()>& work) {
+    const auto child = [](void* run) -> int {
+        (*static_cast<const std::function<void()>*>(run))();
+        _exit(0);
+    };
+    void* run = const_cast<std::function<void()>*>(&work);
+    if (command == 'f') {
+        const pid_t pid = fork();
+        return pid ? pid : child(run);
+    }
+    // 'c' makes a child without the fork handlers, so it keeps the producer's open file
+    // descriptions and their locks. ThreadSanitizer knows clone() of the C library, but no raw
+    // system call. After such a call it compares the child with the threads of the producer,
+    // which the child does not have.
+    pthread_attr_t usual;
+    size_t size = 0;
+    if (pthread_attr_init(&usual) != 0 || pthread_attr_getstacksize(&usual, &size) != 0) return -1;
+    pthread_attr_destroy(&usual);
+    const std::unique_ptr<char[]> stack(new char[size]);   // the child has its own copy
+    return clone(child, stack.get() + size, SIGCHLD, run);
 }
 
 bool segments_have_no_name() {
