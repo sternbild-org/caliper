@@ -141,8 +141,13 @@ def variants(record, field, options):
         yield key, rules[key], ", ".join(allowed)
 
 
-def controls(root, record, stock):
+def controls(root, record, view):
     sources = [SCHEMA_REL]
+    columns = ("Kind", "Targets")
+    if view != "control-bindings":
+        columns += ("Options",)
+    if view != "controls":
+        columns += ("Piece",)
     options = record["properties"]["options"]["properties"]
     rows = []
     for kind, rule, allowed in variants(record, "kind", options):
@@ -151,13 +156,12 @@ def controls(root, record, stock):
         if not match:
             raise ValueError(f"{SCHEMA_REL}: unsupported target pattern {pattern}")
         targets = (match[1] or match[2]).replace("|", ", ").replace(":.+", ":…")
-        row = (kind, targets, allowed)
-        if stock:
+        row = (kind, targets)
+        if "Options" in columns:
+            row += (allowed,)
+        if "Piece" in columns:
             row += (stock_piece(root, f"control_{kind}", sources),)
         rows.append(row)
-    columns = ("Kind", "Targets", "Options")
-    if stock:
-        columns += ("Piece",)
     return Table(columns, rows, sources, columns)
 
 
@@ -434,8 +438,8 @@ def read(name: str, root: Path) -> Table:
         options = definitions["entity_options"]["properties"]
         rows = [(kind, allowed) for kind, _, allowed in variants(definitions["entity"], "draw", options)]
         return Table(("Draw", "Options"), rows, [SCHEMA_REL], {"Draw", "Options"})
-    if name in ("controls", "stock-controls"):
-        return controls(root, definitions["control"], name == "stock-controls")
+    if name in ("controls", "stock-controls", "control-bindings"):
+        return controls(root, definitions["control"], name)
     if name == "taxonomies":
         return taxonomies(root, definitions)
     raise ValueError(f"unknown schema table {name!r}")
