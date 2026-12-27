@@ -93,10 +93,10 @@ def constexpr_values(header: str) -> dict[str, str]:
 def constants(header: str, prefixes: tuple[str, ...]) -> Table:
     rows = []
     for name, value in constexpr_values(header).items():
-        if name.startswith(prefixes):
-            # Keep the size_t expression beside the number of elements it denotes.
+        if name.startswith(prefixes or ("kSeries", "kDefault")):
+            # The package table preserves the expression. Prefix selections also show the count.
             shift = re.fullmatch(r"size_t\((\d+)\)\s*<<\s*(\d+)", value)
-            if shift:
+            if shift and prefixes:
                 value = f"{int(shift[1]) << int(shift[2])} ({value})"
             rows.append((name, value))
     if not rows:
@@ -117,31 +117,35 @@ def field_default(kind: str, initializer: str | None) -> str:
     raise ValueError(f"unknown default for {kind}")
 
 
-def fields(header: str, first: str, last: str | None = None, *, defaults: bool = True) -> Table:
-    """Read the leading fields of a struct or a contiguous group of option structs."""
-    initializers = constexpr_values(header)
+def fields(header: str, first: str, last: str | None = None, *, members=False) -> Table:
+    """Read the data declarations before inline methods, or a group of plain structs."""
+    values = constexpr_values(header)
     rows = []
     for match in re.finditer(r"^struct\s+(\w+)\s*\{(.*?)\}\s*;", header, re.M | re.S):
         owner, body = match.groups()
         if not rows and owner != first:
             continue
-        if not defaults:
-            # Data members precede the inline methods, whose bodies are not declarations.
-            body = re.split(r"^\s*(?:static\s+)?\S+\s+\w+\s*\(", body, maxsplit=1, flags=re.M)[0]
+        if members and "{" in body:
+            # The first method body follows the last data declaration.
+            body = body.partition("{")[0].rpartition(";")[0]
         for declaration in body.strip().removesuffix(";").split(";"):
-            field = re.fullmatch(r"((?:const\s+)?[\w:]+(?:<[^;{}]+>)?\*?)\s+(\w+)(?:\s*=\s*(.+))?",
-                                 declaration.strip())
+            field = re.fullmatch(
+                r"((?:const )?[\w:]+(?:<[^;{}]+>)?\*?)\s+(\w+)(?:\s*=\s*(.+))?", declaration.strip()
+            )
             if not field:
                 raise ValueError(f"{CPP}: unsupported {owner} field {declaration.strip()!r}")
             kind, name, initializer = field.groups()
-            if initializer in initializers:
+            if members:
+                rows.append((name, kind))
+                continue
+            if initializer in values:
                 # A field count has no byte unit or digit separators.
-                expr = re.sub(r"size_t\((\d+)\)", r"\1", initializers[initializer])
+                expr = re.sub(r"size_t\((\d+)\)", r"\1", values[initializer])
                 initializer = eval_cpp_expr(expr).partition(" (")[0].replace(",", "")
-            row = (name, kind, field_default(kind, initializer)) if defaults else (name, kind)
+            row = (name, kind, field_default(kind, initializer))
             rows.append((owner, *row) if last else row)
         if owner == (last or first):
-            columns = ("Field", "Type", "Default") if defaults else ("Field", "Type")
+            columns = ("Member", "Type") if members else ("Field", "Type", "Default")
             if last:
                 columns = ("Struct", *columns)
             return Table(columns, rows, [CPP], code=columns)
@@ -246,10 +250,10 @@ def read(name: str, root: Path) -> Table:
             return services(root, catalog=kind == "catalog")
         case ["wrappers"]:
             return wrappers(root)
-        case ["constants", first, *others]:
-            return constants(header(), (first, *others))
+        case ["constants", *prefixes]:
+            return constants(header(), tuple(prefixes))
         case ["fields" | "members" as kind, owner]:
-            return fields(header(), owner, defaults=kind == "fields")
+            return fields(header(), owner, members=kind == "members")
         case ["group", first, last]:
             return fields(header(), first, last)
         case ["methods", owner]:

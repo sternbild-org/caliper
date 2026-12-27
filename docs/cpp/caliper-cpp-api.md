@@ -16,16 +16,16 @@ The reference pages cover every public call and option struct:
 
 The table lists the series and default constants from `namespace caliper` in `<caliper/caliper.hpp>`.
 
-<!-- BEGIN checked interfaces constants kSeries kDefault -->
+<!-- BEGIN checked interfaces constants -->
 | Constant | Value | Purpose |
 |---|---|---|
 | `kSeriesLocalCapacity` | `4096` | Ring capacity in floats for one local shared-memory series |
-| `kSeriesNetworkRetain` | `1048576 (size_t(1) << 20)` | Default retained float history per series on network streams |
+| `kSeriesNetworkRetain` | `size_t(1) << 20` | Default retained float history per series on network streams |
 | `kDefaultRateHz` | `60.0` | Default per-view snapshot rate limit in Hz |
 | `kDefaultMaxConnections` | `64` | Default concurrent WebSocket limit for `serve()` |
 | `kDefaultHistogramBins` | `64` | Default bucket count for `histogram()` |
 | `kDefaultWaitConnectedMs` | `10000` | Default timeout in milliseconds for `Session::wait_connected()` |
-<!-- END checked interfaces constants kSeries kDefault -->
+<!-- END checked interfaces constants -->
 
 ## Element Types and Devices
 
@@ -58,7 +58,7 @@ struct Device {
 `caliper::TensorView` describes any host or GPU tensor without a copy:
 
 <!-- BEGIN checked interfaces members TensorView -->
-| Field | Type | Purpose |
+| Member | Type | Purpose |
 |---|---|---|
 | `data` | `const void*` | Host pointer for CPU tensors |
 | `native_handle` | `void*` | Native device handle such as `id<MTLBuffer>` or CUDA pointer |
