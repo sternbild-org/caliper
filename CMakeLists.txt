@@ -1161,6 +1161,11 @@ if(BUILD_TESTS)
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)
+        # The native jobs can test the host services without Torch or a Python extension.
+        add_test(NAME caliper_python_host_services COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/sdk/python/tests/_platform/test_host_services.py")
+        set_tests_properties(caliper_python_host_services PROPERTIES LABELS "sdk" TIMEOUT 0
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
     else()
         message(STATUS "Python 3 not found: caliper_host_names_no_instrument is not registered")
     endif()
