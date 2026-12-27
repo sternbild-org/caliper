@@ -97,6 +97,13 @@ uint32_t read_stamp_schema(const fs::path& stamp) {
     }
 }
 
+bool accepts_schema(InstrumentEntry& entry, uint32_t stored) {
+    if (entry.manifest.data_schema >= stored) return true;
+    entry.status = InstrumentStatus::Refused;
+    entry.status_text = data_schema_reason(stored, entry.manifest.data_schema);
+    return false;
+}
+
 } // namespace
 
 std::mutex& stamp_mutex() {
@@ -104,42 +111,52 @@ std::mutex& stamp_mutex() {
     return m;
 }
 
-uint32_t read_data_schema_stamp(const std::string& data_dir) {
+uint32_t read_data_schema_stamp(const std::string& data_dir, std::string* error) {
+    if (error) error->clear();
     const fs::path dir(data_dir);
     std::error_code ec;
-    if (!fs::is_directory(dir, ec)) return 0;
+    if (!fs::exists(dir, ec) && !ec) return 0;
     StampLock lock(dir, StampLock::Mode::Shared);
+    if (!lock.locked()) {
+        if (error) *error = "could not lock the data schema in " + data_dir;
+        return 0;
+    }
     return read_stamp_schema(dir / kDataStampName);
 }
 
-bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema) {
+bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema, uint32_t* recorded) {
     if (schema == 0) return true;
     // The stamp never goes down, thus a recorded schema needs no exclusive lock.
-    if (read_data_schema_stamp(data_dir) >= schema) return true;
+    if (const uint32_t stored = read_data_schema_stamp(data_dir); stored >= schema) {
+        if (recorded) *recorded = stored;
+        return true;
+    }
     const fs::path dir(data_dir);
     const fs::path stamp = dir / kDataStampName;
-    // Two processes (or threads) raising the stamp at once would each read
-    // the old value and the later rename would win, possibly with the lower
-    // schema. Each write goes through a temporary file of its own (process id
-    // and a counter), and the stamp is read back after the rename in case the
-    // lock is not honoured, as on some network file systems.
+    // Hold the same lock from comparison through replacement. Otherwise
+    // a second process can replace a higher stamp with a lower one.
     std::error_code ec;
     fs::create_directories(dir, ec);
+    if (ec) return false;
     StampLock lock(dir, StampLock::Mode::Exclusive);
+    if (!lock.locked()) return false;
+    const auto stored = read_stamp_schema(stamp);
+    if (stored >= schema) {
+        if (recorded) *recorded = stored;
+        return true;
+    }
     const std::string body =
         "# Written by the Caliper host. The highest data schema that has\n"
         "# opened this folder; an instrument with a lower schema is refused.\n"
         "schema = " + std::to_string(schema) + "\n";
     static std::atomic<unsigned> counter{0};
-    for (int attempt = 0; attempt < 8; attempt++) {
-        if (read_stamp_schema(stamp) >= schema) return true;
-        const fs::path tmp =
-            dir / (std::string(kDataStampName) + "." +
-                   std::to_string(caliper::platform::process_id()) + "." +
-                   std::to_string(counter.fetch_add(1)) + ".tmp");
-        if (!write_and_replace_stamp(tmp, stamp, body)) return false;
-    }
-    return read_stamp_schema(stamp) >= schema;
+    const fs::path tmp =
+        dir / (std::string(kDataStampName) + "." +
+               std::to_string(caliper::platform::process_id()) + "." +
+               std::to_string(counter.fetch_add(1)) + ".tmp");
+    if (!write_and_replace_stamp(tmp, stamp, body)) return false;
+    if (recorded) *recorded = schema;
+    return true;
 }
 
 std::vector<std::string> split_instrument_path(const std::string& value) {
@@ -634,8 +651,9 @@ int InstrumentLoader::add_manifest(const fs::path& path, int rank, bool in_subfo
     const std::string stem =
         fname.substr(0, fname.size() - std::string(kManifestSuffix).size());
     entry.dylib_path = find_binary(path.parent_path(), stem);
+    std::string stamp_error;
     const uint32_t stored = entry.manifest.data_schema
-                                ? read_data_schema_stamp(entry.data_dir)
+                                ? read_data_schema_stamp(entry.data_dir, &stamp_error)
                                 : 0;
     if (entry.dylib_path.empty()) {
         entry.status = InstrumentStatus::Failed;
@@ -647,6 +665,9 @@ int InstrumentLoader::add_manifest(const fs::path& path, int rank, bool in_subfo
             entry.refusal_code = caliper_codes::kAppInstrumentProcessService;
             entry.status_text = entry.refusal_code + ": " + n.reason;
         }
+    } else if (!stamp_error.empty()) {
+        entry.status = InstrumentStatus::Failed;
+        entry.status_text = std::move(stamp_error);
     } else {
         entry.status = InstrumentStatus::Ready;
     }
@@ -727,12 +748,10 @@ bool InstrumentLoader::open_and_check(InstrumentEntry& a) {
     // instrument, or another process using the same data folder): checked again
     // before the library is opened.
     if (a.manifest.data_schema != 0) {
-        const uint32_t stored = read_data_schema_stamp(a.data_dir);
-        if (a.manifest.data_schema < stored) {
-            a.status = InstrumentStatus::Refused;
-            a.status_text = data_schema_reason(stored, a.manifest.data_schema);
-            return false;
-        }
+        std::string error;
+        const uint32_t stored = read_data_schema_stamp(a.data_dir, &error);
+        if (!error.empty()) return fail(std::move(error));
+        if (!accepts_schema(a, stored)) return false;
     }
 
     if (!a.handle) {
@@ -839,14 +858,18 @@ bool InstrumentLoader::launch(int idx, CaliperHost host_proto) {
         return false;
     };
 
-    std::error_code ec;
-    fs::create_directories(a.data_dir, ec);
-    // The stamp is raised before any instrument code can touch the folder: the
-    // instrument migrates its data in initialize(), so data that a failed
-    // initialize() left half-migrated is still marked.
-    if (!raise_data_schema_stamp(a.data_dir, a.manifest.data_schema))
-        return fail("could not record the data schema in " +
-                    (fs::path(a.data_dir) / kDataStampName).string());
+    if (a.manifest.data_schema) {
+        // Another host can migrate the data during the descriptor checks.
+        // Record our schema before initialize() can start a migration of its own.
+        uint32_t recorded;
+        if (!raise_data_schema_stamp(a.data_dir, a.manifest.data_schema, &recorded))
+            return fail("could not record the data schema in " +
+                        (fs::path(a.data_dir) / kDataStampName).string());
+        if (!accepts_schema(a, recorded)) return false;
+    } else {
+        std::error_code ec;
+        fs::create_directories(a.data_dir, ec);
+    }
     a.host = host_proto;
     a.host.instrument_data_dir = a.data_dir.c_str();
 

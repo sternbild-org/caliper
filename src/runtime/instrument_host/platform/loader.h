@@ -15,9 +15,9 @@ std::string lib_error();
 std::mutex& stamp_mutex();
 
 // The lock on the stamp of a data folder, held until destruction: stamp_mutex(),
-// then <data_dir>/.caliper-data.lock. Only Windows locks a shared reader,
-// because an open stamp can stop its replacement there. On macOS and Linux a
-// shared lock holds nothing, because a rename publishes the whole stamp.
+// then <data_dir>/.caliper-data.lock. On macOS and Linux a shared reader only
+// opens the lock file and locks nothing, because a rename publishes the whole
+// stamp. On Windows it takes both, because an open stamp can stop its replacement.
 // The OS drops the file lock when the process ends, so a crash never leaves
 // the folder locked. The lock file stays in the folder: removing it while
 // another process waits on it would let a third one take a second lock.
@@ -27,6 +27,8 @@ public:
 
     StampLock(const std::filesystem::path& dir, Mode mode);
     ~StampLock();
+    // False when the lock file cannot be used.
+    bool locked() const;
     StampLock(const StampLock&) = delete;
     StampLock& operator=(const StampLock&) = delete;
 

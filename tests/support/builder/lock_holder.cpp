@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     }
     if (lock == "stamp") {
         const caliper_host::StampLock held(argv[2], caliper_host::StampLock::Mode::Exclusive);
-        return hold();
+        return held.locked() ? hold() : 1;
     }
     return 64;
 }

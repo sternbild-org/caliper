@@ -640,6 +640,13 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+
+    if(BUILD_TESTS)
+        caliper_module_tests(viewer_stop KEEP_MAC SOURCES src/runtime/live/tests/test_viewer_stop.mm
+            LIBS libcaliper caliper::sdk "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+        set_source_files_properties(src/runtime/live/tests/test_viewer_stop.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        set_target_properties(caliper_viewer_stop_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    endif()
 endif()
 
 # ============================================================================
