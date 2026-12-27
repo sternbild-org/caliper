@@ -305,16 +305,19 @@ The import plugin supports ESLint through version 9.
 The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
 It counts each directive once, even when a condition spans lines or names more than one platform.
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
+The check reads the Python files of the same folders.
+No build step selects a Python file, thus Python reads the OS name in a platform package.
+A platform package is a folder with the name `platform`, `_platform` or `platforms`, or with a name that ends in `_platform`.
+A read of the OS name in any other Python file is a finding, in a test and in a tool too.
+In both languages the check does not read code that a string holds, such as the script of a child process.
 
 Every include and import must pass, and those checks have no exceptions.
-The platform check rejects a condition that the base does not have. No condition remains, and the last item of [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) removes the comparison with the base.
-It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
-The path is not part of the count, thus a move, a split or a removal passes with no other edit.
-The message names each new condition and the files that gained a use.
-The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
-`--list` shows the files that still hold conditions.
+The platform check has no exceptions and no base commit.
+It rejects each OS or GPU condition in a native source outside the platform folders, the device adapter folders and the graphics backend files.
+It rejects each read of the OS name in Python outside a platform package.
+The message names the file and the condition.
 
-The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. As in the platform check, a move or a split passes. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
+The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. The path is not part of the count, thus a move or a split passes with no other edit. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
 
 ## Documentation Checks
 
