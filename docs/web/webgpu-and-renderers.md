@@ -54,17 +54,19 @@ The graphics layer reuses released power-of-two GPU buffers across snapshots and
 
 ## Package Bundles and Builds
 
-Caliper JS ships two sets of browser files under `sdk/python/caliper/_web/` (and `web/docs-embed/` for documentation replays):
+Caliper JS supplies browser files in `sdk/python/caliper/_web/` and a replay bundle in `web/docs-embed/` for the documentation.
 
+<!-- BEGIN checked build web bundles -->
 | File | Source | Purpose |
 |---|---|---|
 | `caliper-view.js` | `sdk/js/index.ts` | Registers `<caliper-view>` and `<caliper-controls>`, and exports `connect`, `parseRecording`, and `ReplaySource`. |
 | `caliper-widget.js` | `sdk/js/widget.ts` | `anywidget` module for `caliper.widget()`. |
 | `caliper-controls-widget.js` | `sdk/js/controls-widget.ts` | `anywidget` module for `caliper.controls()`. |
-| `index.html` | `web/src/page/` | Viewer page with inline fonts and a script that imports `caliper-view.js`. |
-| `blueprint.html` | `web/src/blueprint/` | Instrument page host served by Caliper App at `/v0/blueprint`. It requires the WebAssembly module and WebGPU. |
 | `web/docs-embed/caliper-replay.js` | `sdk/js/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
-| `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
+| `caliper-views-loader.js, caliper-views.js, caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
+<!-- END checked build web bundles -->
+
+The build script `web/build.mjs` also assembles two HTML pages. The viewer `index.html` uses `web/src/page/`, inline fonts and a script that imports `caliper-view.js`. Caliper App serves `blueprint.html` from `web/src/blueprint/` at `/v0/blueprint`. This instrument page requires the WebAssembly module and WebGPU.
 
 In a source checkout, rebuild the TypeScript bundles with `tools/package/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:
 

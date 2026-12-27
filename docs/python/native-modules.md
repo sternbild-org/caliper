@@ -23,12 +23,16 @@ Each native extension isolates one runtime subsystem behind a narrow nanobind bo
 
 ## Extension Overview
 
+<!-- BEGIN checked build python extensions -->
 | Module | Source File | Primary Role | Load Trigger |
 |---|---|---|---|
 | `caliper._native` | `sdk/python/src/_native.mm` | In-process `libcaliper` core, window, offscreen canvas, and Metal rendering | `caliper.window()`, `caliper.offscreen()`, or native constants |
 | `caliper._live` | `sdk/python/src/_live.cpp` | POSIX shared-memory live session client, DLPack slots, and discovery | First view call (default) or `caliper.session()` |
 | `caliper._netio` | `sdk/python/src/_netio.cpp` | GIL-free WebSocket server and hub client for the Caliper Net wire protocol | `caliper.serve()` or `caliper.connect()` |
-| `caliper._producer` | `sdk/python/src/_producer.cpp` (Linux), `sdk/python/src/_producer.mm` (macOS) | Headless WGSL compute for programs, pieces, and operators | First GPU program or piece sent to a watched run |
+| `caliper._producer` | `sdk/python/src/_producer.mm, sdk/python/src/_producer.cpp` | Headless WGSL compute for programs, pieces, and operators | First GPU program or piece sent to a watched run |
+<!-- END checked build python extensions -->
+
+The `_producer` module uses the Objective-C++ source on macOS and the C++ source on Linux.
 
 ## Caliper C++ View Part Core
 

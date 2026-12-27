@@ -364,6 +364,68 @@ def modules(root: Path) -> Table:
     return Table(("Module", "Targets"), rows, sources, code={"Module", "Targets"})
 
 
+def web_bundles(root: Path) -> Table:
+    js = Path("sdk/js/build.mjs")
+    package = "tools/package/build_web.py"
+    replay = "docs-theme/hooks/replay_assets.py"
+    wasm = "tools/package/wasm_views.py"
+
+    def literal(source, name):
+        tree = ast.parse((root / source).read_text(encoding="utf-8"), filename=source)
+        value, = (node.value for node in tree.body if isinstance(node, ast.Assign)
+                  for target in node.targets if isinstance(target, ast.Name) and target.id == name)
+        return ast.literal_eval(value)
+
+    # The esbuild entry point map is a literal object of quoted string pairs.
+    mapping, = re.findall(r"^\s*entryPoints:\s*(\{[^{}]*\})", (root / js).read_text(encoding="utf-8"), re.M)
+    entries = ast.literal_eval(mapping)
+    files = [file for file in literal(package, "REQUIRED") if file.endswith(".js")]
+    files.extend(file for file, _ in literal(replay, "STATIC_ASSETS") if file.endswith(".js"))
+    rows = [(file, (js.parent / entries[Path(file).stem]).as_posix()) for file in files]
+    folder, = (path for path in literal(wasm, "INPUTS") if path.startswith("web/"))
+    rows.append((", ".join(literal(wasm, "FILES")), folder + "/"))
+    columns = ("File", "Source")
+    return Table(columns, rows, [js, package, replay, wasm], code=columns)
+
+
+def python_extensions(root: Path) -> Table:
+    native = Path("src/runtime/embed/python.cmake")
+    python = Path("sdk/python/CMakeLists.txt")
+    netio = python.parent / "netio/module.cmake"
+    with (root / packages.PYPROJECT_REL).open("rb") as source:
+        wheel = tomllib.load(source)["tool"]["scikit-build"]
+    package, = wheel["wheel"]["packages"]
+    variables = {"CMAKE_CURRENT_LIST_DIR": netio.parent.as_posix()}
+    for name, value in calls(root / netio, "set"):
+        variables[name] = packages._expand_cmake_vars(value, variables)
+    modules = {}
+    for source in (native, python, netio):
+        for name, _, file in calls(root / source, "nanobind_add_module"):
+            path = Path(packages._expand_cmake_vars(file, variables))
+            if source == python:
+                path = python.parent / path
+            relative = (root / path).resolve().relative_to(root.resolve())
+            modules.setdefault(name, []).append(relative.as_posix())
+    rows = [(Path(package).name + "." + target, ", ".join(modules[target]))
+            for target in wheel["build"]["targets"] if target in modules]
+    columns = ("Module", "Source File")
+    return Table(columns, rows, [packages.PYPROJECT_REL, native, python, netio], code=columns)
+
+
+def process_entries(root: Path) -> Table:
+    cmake = "CMakeLists.txt"
+    host = "src/runtime/instrument_process/services.cmake"
+    mcp = "src/agent/mcp/CMakeLists.txt"
+    app, = (name for name, *files in calls(root / cmake, "add_executable") if "src/app/main.cpp" in files)
+    rows = [(app,)]
+    for source in (host, mcp):
+        rows.extend((name,) for name, *_ in calls(root / source, "add_executable"))
+    with (root / packages.PYPROJECT_REL).open("rb") as source:
+        scripts = tomllib.load(source)["project"]["scripts"]
+    rows.extend((name,) for name, entry in scripts.items() if entry.startswith("caliper.agent."))
+    return Table(("Process",), rows, [cmake, host, mcp, packages.PYPROJECT_REL], code={"Process"})
+
+
 def write_command(root: Path, program: str) -> tuple[str, ast.Module]:
     source = (root / program).read_text(encoding="utf-8")
     tree = ast.parse(source, filename=program)
@@ -416,6 +478,12 @@ def read(name: str, root: Path) -> Table:
         return abi_toolchains(root)
     if name == "renderer build selection":
         return renderer_selection(root)
+    if name == "process entry points":
+        return process_entries(root)
+    if name == "python extensions":
+        return python_extensions(root)
+    if name == "web bundles":
+        return web_bundles(root)
     if name == "generators":
         return generators(root)
     if name in ("options", "embed options"):
