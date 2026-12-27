@@ -54,6 +54,7 @@ Ask in chat hands the request, target, conversation so far, and preview diff to 
 
 **Prompt without an agent.** When a part that the agent needs is missing, a tag in the prompt row names the cause. The app checks the causes in the order of this table and shows the first one. Correct the cause, then press Esc and open the prompt again. The app then looks for the parts again.
 
+<!-- by hand: the inline surface holds the tags as literals, and no source declares a tag with its cause and its correction -->
 | Tag | Cause | Correction |
 |---|---|---|
 | NO PROVIDER | The settings hold no usable provider. [App Settings](#app-settings) lists the cases | Click **Setup** and complete the provider settings |
