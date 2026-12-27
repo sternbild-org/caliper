@@ -36,7 +36,7 @@ A runtime provider implements both `CatalogProvider` (`list()`, `describe()`, `s
 
 Three host providers live in `src/runtime/catalog_providers/` and register through `register_catalog_providers()` in `src/runtime/catalog_providers/catalog_providers.cpp`:
 
-<!-- by hand: The includes in src/runtime/catalog_providers/catalog_providers.h name headers without a declaration of the implementation files. -->
+<!-- by hand: The add_library() call in src/runtime/catalog_providers/CMakeLists.txt lists the implementations. The includes in catalog_providers.h name the headers. -->
 | Provider File | Class | Default Limit | Source Backend and Concurrency Rule |
 |---|---|---|---|
 | `src/runtime/catalog_providers/live_catalog.cpp` | `LiveCatalog` | 64 MiB per view | Copies the newest live snapshots on the frame thread during `update()` |

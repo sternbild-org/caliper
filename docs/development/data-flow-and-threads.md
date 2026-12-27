@@ -46,7 +46,7 @@ flowchart TB
 
 Caliper separates host UI rendering, agent work, model computation, and untrusted file loaders into distinct OS processes. Process isolation keeps the app free of model weights, tokenizers, sparse dictionaries, and Python interpreter locks.
 
-<!-- by hand: CMakeLists.txt, src/runtime/instrument_process/services.cmake and src/agent/mcp/CMakeLists.txt set process names in add_executable() calls. -->
+<!-- by hand: CMakeLists.txt, src/runtime/instrument_process/services.cmake and src/agent/mcp/CMakeLists.txt set native names in add_executable() calls. pyproject.toml declares caliper-agent. -->
 | Process | Launcher or Owner | Transport | State Held |
 |---|---|---|---|
 | `caliper` | User or Caliper CLI starts Caliper App | Window UI, Caliper API on `127.0.0.1`, wire protocol hub | Window, renderer, DuckDB stores, session, live view caches |

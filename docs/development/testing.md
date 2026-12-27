@@ -116,7 +116,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 
 The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk/instrument/tests/`. The release preset selects the build directory for the full run.
 
-<!-- by hand: tests/CMakeLists.txt constructs test names in a loop and the Playwright configurations pass testDir to a function. -->
+<!-- by hand: tests/CMakeLists.txt constructs test names in a loop. sdk/js/playwright.config.ts and web/playwright.config.ts pass testDir to defineConfig(). -->
 | Suite | Location | Command | Notes |
 |---|---|---|---|
 | Native CTest suites | `cmake-build-release/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
@@ -582,7 +582,7 @@ The driver waits for output lines, events and published state. It needs PyTorch,
 
 The hidden app takes the input of the test through `CALIPER_TEST_UI` and the decisions on cards through `CALIPER_TEST_APPROVALS`. The app reads both only with `--hidden`. The table lists the steps that the blueprint page adds to `CALIPER_TEST_UI`.
 
-<!-- by hand: The comment above set_blueprint_hooks() in src/runtime/live/live_ui_driver.h lists the steps. -->
+<!-- by hand: The step names and arguments come from the blueprint comment at line 35 of src/runtime/live/live_ui_driver.h. -->
 | Step | Meaning |
 |---|---|
 | `panel <id>` | wait until the open blueprint's scene panel &lt;id&gt; draws its live scene |
@@ -616,7 +616,7 @@ The entry has the labels `gpu_programs` and `acceptance`. It needs NumPy, the na
 
 Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces.md#refusals) lists has a case at the level of the runtime that gives it.
 
-<!-- by hand: src/core/CMakeLists.txt constructs module test names and tests/runtime.cmake registers graphics tests. -->
+<!-- by hand: src/core/CMakeLists.txt constructs module test names. CMakeLists.txt, tests/CMakeLists.txt and tests/runtime.cmake register the graphics tests. -->
 | Level | Entry | Coverage |
 |---|---|---|
 | Builder | `builder_programs, builder_blueprint, builder_commands, builder_session, builder_mcp, caliper_piece_commands_tests` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `tests/commands/test_piece_commands.cpp`) |
