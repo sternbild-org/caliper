@@ -836,19 +836,25 @@ TEST_CASE("press driver: each kind of open work of the app holds the step") {
     }
     SUBCASE("the command script") {
         const auto script = ws / "script.jsonl";
-        std::ofstream(script) << R"({"name":"blueprint.get","args":{}})" << "\n";
+        // The capture stays in the queue until the test answers it. Thus the script is open work when it sends the
+        // command before the queue work of the first frame, and also when it sends the command after that work.
+        std::ofstream(script) << R"({"name":"capture.frame","args":{}})" << "\n";
         AppSession::Options options;
         options.workspace = std::filesystem::canonical(ws).string();
         options.script = script.string();
         options.results = (ws / "results.jsonl").string();
         AppSession::Hooks hooks;
         hooks.run_job = [](const std::string&, std::function<void()> work) { work(); return std::string(); };
+        hooks.request_capture = [](auto) {};
         test.app.start(options, std::move(hooks));
         test.app.ensure_open();
         test.app.frame();
         test.app.session()->queue().wait_for_work();
         holds(caliper_host::open_work(test.app, tray, nullptr, nullptr, {}), "a queued command, the command script");
-        while (test.app.script_running()) test.app.frame();
+        while (test.app.script_running()) {
+            test.app.frame();
+            test.app.capture_failed("The test has no renderer.");
+        }
     }
     SUBCASE("the layout of the blueprint page") {
         PageSession fixture(ws);
