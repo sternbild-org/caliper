@@ -1,4 +1,5 @@
 #include "runtime/catalog_providers/live_catalog.h"
+#include "core/events_gen.h"
 
 #include "protocol/base/load_log.h"
 #include "core/session/retained_evaluation.h"
@@ -1448,8 +1449,8 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
     caliper_builder::Event e;
     e.kind = caliper_builder::EventKind::cursor;
     e.origin = "script";
-    e.fields = {{"change", "clamped"},      {"step", after.step},       {"first", after.first},
-                {"latest", after.latest},   {"playing", after.playing}, {"speed", after.speed}};
+    e.fields = {{caliper_builder::event_field::kChange, "clamped"},      {caliper_builder::event_field::kStep, after.step},       {caliper_builder::event_field::kFirst, after.first},
+                {caliper_builder::event_field::kLatest, after.latest},   {caliper_builder::event_field::kPlaying, after.playing}, {caliper_builder::event_field::kSpeed, after.speed}};
     options_.events->push(std::move(e));
     return notes;
 }
