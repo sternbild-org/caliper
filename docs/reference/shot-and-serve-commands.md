@@ -150,7 +150,7 @@ The **hub file** tells producers on the same machine where the hub is. It is `hu
 | `stream_url` | `ws://127.0.0.1:<port>/v3/stream`, without the token |
 | `url` | The viewer link with the control token |
 
-If the write of the hub file fails, the hub prints a warning on standard error and continues. Without the file, `caliper.connect()` does not find the hub. The effect depends on the token:
+If the write of the hub file fails, the hub prints a warning on standard error and continues. When no file exists at the path, the error of `caliper.connect()` names both causes: no hub runs, or the hub runs and could not write the file. The effect of the failure depends on the token:
 
 - **With `--token-file`:** give each producer the address and the token of your file. The warning is `caliper: cannot write <hub file>; producers must be given the hub's address`.
 - **Without `--token-file`:** no producer can connect and no viewer can control a script, because no file has the control token. The warning is `caliper: cannot write <hub file>. No producer can connect without the hub file. Start the hub with --token-file <file>.`

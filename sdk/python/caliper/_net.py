@@ -2660,8 +2660,10 @@ def hub_stream_url(url: str | None = None) -> str:
             with open(path, encoding="utf-8") as f:
                 info = json.load(f)
         except FileNotFoundError:
-            raise RuntimeError(f"caliper.connect(): no hub runs (no hub file {path}); start one with "
-                               "`caliper serve`, or pass its URL") from None
+            raise RuntimeError(f"caliper.connect(): no file exists at the path of the hub file, {path}. No hub runs, or "
+                               "the hub runs and could not write the file. If no hub runs, start one with `caliper serve`. "
+                               "If the hub runs, pass its URL with the token from your --token-file. If it has no "
+                               "--token-file, start it again with --token-file <file>.") from None
         except (OSError, ValueError) as e:
             raise RuntimeError(f"caliper.connect(): cannot read the hub file {path}: {e}") from None
         token, port = info.get("token"), info.get("port")
