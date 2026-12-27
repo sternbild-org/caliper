@@ -32,13 +32,24 @@ The producer keeps one current selection for each item space. On a select event 
 
 ### Item Details
 
-The script may provide details for an item space: a few fields of each item, from a static table or from a function it registered. For each new selection, the producer looks up the details of its first 32 items and sends them in SELECTION as `details`:
+The script can supply details for an item space from a static table or a function. For each new selection, the producer looks up the first items and sends their data in SELECTION as `details`.
 
+<!-- by hand: No schema declares the fields and allowed value types of SELECTION details. -->
 | Key | Type | Meaning |
 |---|---|---|
-| `fields` | array of strings | The field names, at most 16, each 1 to 63 bytes |
-| `items` | array of integers | The item ids, at most 32 |
-| `values` | array of arrays | One row per item, with one value per field: a number, a string of at most 256 bytes, a boolean or null |
+| `fields` | array of strings | The field names, each 1 to 63 bytes |
+| `items` | array of integers | The item ids |
+| `values` | array of arrays | One row per item with one value per field. A value can be a number, a string, a boolean or null. |
+
+The limits below apply to each `details` object.
+
+<!-- BEGIN generated messages details -->
+| Quantity | Maximum |
+|---|---|
+| Items in a selection's details | 32 |
+| Fields in a selection's details | 16 |
+| Bytes of a string in the details | 256 |
+<!-- END generated messages details -->
 
 The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. In Caliper JS, the view that sent a nonempty selection shows the details table if it receives details and has both `link` and `details`. It never sends code or names of fields to compute.
 
@@ -46,12 +57,13 @@ The function runs neither on the training thread nor on the network thread, and 
 
 SELECTION has no section. The [message types](wire-protocol.md#message-types) table gives its type id, and the header follows the [frame layout](wire-frames.md#frame-layout). Keys marked optional may be absent.
 
+<!-- by hand: No schema declares the SELECTION keys, their types and when each is required. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `space` | string | The [item space](#item-spaces), 1 to 63 bytes |
 | `items` | array of integers | The selected item ids, ascending and without repeats, at most 32,768. Empty when nothing is selected |
 | `truncated` | boolean, optional | True when the selection was cut to its first 32,768 items. Default false |
-| `view` | string, optional | The view in which a viewer made the selection. Absent when the script set it |
+| `view` | string, optional | The name of the view in which a viewer made the selection, at most 63 bytes. Absent when the script set it. |
 | `details` | object, optional | The fields of the script for the first selected items, as [Item Details](#item-details) describes |
 | `details_error` | string, optional | Why `details` is missing although the script provides details for the space, at most 1,024 bytes |
 
