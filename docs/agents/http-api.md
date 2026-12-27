@@ -559,10 +559,5 @@ curl -X POST -H "Authorization: Bearer $AGENT_TOKEN" -H "Content-Type: applicati
 In Python:
 
 ```python
-import json, os, pathlib, urllib.request
-
-api = json.loads((pathlib.Path.home() / "Library/Application Support/Caliper/api.json").read_text())
-token = os.environ["CALIPER_API_TOKEN"]   # yours, from the start line; api["token"] would be reviewed as mcp
-req = urllib.request.Request(api["url"] + "/instruments", headers={"Authorization": "Bearer " + token})
-print(json.load(urllib.request.urlopen(req)))
+--8<-- "examples/python/list_instruments.py:script"
 ```

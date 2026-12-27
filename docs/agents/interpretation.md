@@ -28,6 +28,7 @@ A feature query names either a node row in the current graph or a layer and a fe
 
 A custom script can register `InterpretationService` before it starts its control loop. Pass `"tiny-lm"` for the built-in test backend, or pass a TransformerLens model name such as `"gpt2-small"` with a dictionary:
 
+<!-- fragment: Supply the checkpoint loop that accepts requests for this service. -->
 ```python
 from caliper.interp import LiveFeatureIndex, Tracer, load_backend
 from caliper.interp._service import register_service, unregister_service
