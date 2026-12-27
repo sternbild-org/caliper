@@ -19,6 +19,9 @@
 //! generator turns into C++. A parse or validation error is printed with its source location
 //! and the exit status is 1. The output is a function of the input and the pinned Naga only.
 
+#[path = "../../caliper-wgsl/src/pack.rs"]
+mod pack;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -240,6 +243,9 @@ fn main() -> ExitCode {
         return fail("override declarations are not supported: Naga's MSL writer cannot declare them");
     }
     naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
+    if let Some(packed) = pack::with_formulas(&module) {
+        module = packed;
+    }
     let info: ModuleInfo = match validator.validate(&module) {
         Ok(i) => i,
         Err(e) => {

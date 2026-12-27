@@ -1,5 +1,6 @@
 // Translate each compute entry through the public C interface. This process
-// owns each module, writes its text and binding sizes, and fails on any error.
+// owns each module, writes its text and binding sizes, and fails on any error
+// but one: an entry whose SPIR-V the library refuses gets no .spv file.
 #include <caliper/wgsl.h>
 #include <fstream>
 #include <iostream>
@@ -38,6 +39,9 @@ int main(int argc, char** argv) {
         file.write(reinterpret_cast<char*>(text.data), text.size);
         file.close();
         if (!file) return 1;
+        caliper_wgsl_buffer spirv{};
+        if (caliper_wgsl_translate_spirv(single, entry.name, CALIPER_WGSL_STAGE_COMPUTE, &spirv, nullptr) == CALIPER_WGSL_OK)
+            std::ofstream(name + ".spv", std::ios::binary).write(reinterpret_cast<char*>(spirv.data), spirv.size);
         std::cout << name;
         for (auto n : entry.workgroup_size) std::cout << ' ' << n;
         for (size_t j = 0; j < caliper_wgsl_module_binding_count(single); ++j) {
@@ -49,6 +53,7 @@ int main(int argc, char** argv) {
         }
         std::cout << '\n';
         caliper_wgsl_buffer_free(&text);
+        caliper_wgsl_buffer_free(&spirv);
         caliper_wgsl_module_destroy(single);
     }
     caliper_wgsl_module_destroy(module);

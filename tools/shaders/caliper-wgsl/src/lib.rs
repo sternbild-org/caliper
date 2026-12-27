@@ -7,6 +7,7 @@
 //! an unwind must never cross the C boundary. The header is the reference for each function.
 
 mod cuda;
+mod pack;
 
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -185,9 +186,20 @@ pub struct Module {
     module: naga::Module,
     source: Box<str>, // Naga spans refer to byte offsets in this text.
     info: ModuleInfo,
+    packed: Option<(naga::Module, ModuleInfo)>, // With the formulas of pack.rs, when it packs.
     options: Options,
     resources: Vec<Resource>,
     entries: Vec<Entry>,
+}
+
+impl Module {
+    // What the MSL and SPIR-V writers get.
+    fn for_naga(&self) -> (&naga::Module, &ModuleInfo) {
+        match &self.packed {
+            Some((module, info)) => (module, info),
+            None => (&self.module, &self.info),
+        }
+    }
 }
 
 // The bounds checks of a translation (include/caliper/wgsl.h, caliper_wgsl_bounds_checks).
@@ -400,6 +412,14 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
     }
     naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
     let info = validator.validate(&module).map_err(validation)?;
+    let packed = match pack::with_formulas(&module) {
+        Some(module) => {
+            let refused = |e: Box<naga::WithSpan<_>>| Failure::new(STATUS_INTERNAL, format!("packing formulas: {e}"));
+            let info = validator.validate(&module).map_err(refused)?;
+            Some((module, info))
+        }
+        None => None,
+    };
     let mut layouter = Layouter::default();
     layouter
         .update(module.to_ctx())
@@ -518,7 +538,7 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         }
         e.workgroup_memory = u32::try_from(bytes).unwrap_or(u32::MAX);
     }
-    Ok(Module { module, source: text.into(), info, options, resources, entries })
+    Ok(Module { module, source: text.into(), info, packed, options, resources, entries })
 }
 
 fn find_entry(m: &Module, name: *const c_char, stage: i32) -> Result<(ShaderStage, String), Failure> {
@@ -568,7 +588,8 @@ fn msl_of(m: &Module, name: *const c_char, stage: i32) -> Result<Vec<u8>, Failur
         ..Default::default()
     };
     let pipeline = msl::PipelineOptions { entry_point: Some((stage, name.clone())), ..Default::default() };
-    let (text, tinfo) = msl::write_string(&m.module, &m.info, &options, &pipeline)
+    let (module, info) = m.for_naga();
+    let (text, tinfo) = msl::write_string(module, info, &options, &pipeline)
         .map_err(|e| Failure::new(STATUS_TRANSLATION, format!("MSL: {e}")))?;
     match tinfo.entry_point_names.first() {
         Some(Ok(n)) if *n == name => {}
@@ -640,7 +661,8 @@ fn spirv_of(m: &Module, name: *const c_char, stage: i32) -> Result<Vec<u8>, Fail
         ..Default::default()
     };
     let pipeline = spv::PipelineOptions { shader_stage: stage, entry_point: name };
-    let words = spv::write_vec(&m.module, &m.info, &options, Some(&pipeline))
+    let (module, info) = m.for_naga();
+    let words = spv::write_vec(module, info, &options, Some(&pipeline))
         .map_err(|e| Failure::new(STATUS_TRANSLATION, format!("SPIR-V: {e}")))?;
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
@@ -1117,6 +1139,44 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) { b[id.x] = a[id.x]; }
         };
         assert!(has_array_length(&words(&m)));
         assert!(!has_array_length(&words(&module_of(OUT_OF_ORDER, BOUNDS_UNCHECKED_BUFFERS))));
+    }
+
+    #[test]
+    fn the_naga_writers_get_the_packing_formulas() {
+        // A packing function in each kind of block, with a constant argument, in a function that
+        // the entry calls and beside a function with the name of a formula.
+        let source = "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+fn packed_4x8snorm(v: vec4<f32>) -> u32 { return pack4x8snorm(v) + pack4x8snorm(v.wzyx); }
+fn both(v: vec4<f32>) -> u32 { return packed_4x8snorm(v) ^ pack2x16snorm(v.xy * 0.5); }
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    let v = vec4<f32>(id.xyzx) / 8.0;
+    out[0] = both(v) + pack4x8unorm(vec4<f32>(0.5, 0.0, 1.0, 0.25));
+    if (pack2x16unorm(v.xy) > 3u) { out[1] = pack4x8unorm(v); } else { out[1] = both(v.yxzw); }
+    switch (id.y) { case 0u: { out[2] = pack2x16snorm(v.zw); } default: { out[2] = pack2x16unorm(v.zw); } }
+    var i = 0u;
+    loop {
+        { out[i] += pack4x8snorm(v * f32(i)); }
+        continuing { i += 1u + pack2x16unorm(v.xz) / 4294967295u; break if pack4x8unorm(v) + i > 9u; }
+    }
+}
+";
+        let m = module_of(source, BOUNDS_CHECKED);
+        let text = msl_text(&m);
+        assert!(text.contains("metal::floor(metal::float4(0.5) + (127.0 * metal::clamp("), "{text}");
+        assert!(!text.contains("pack_float_to"), "{text}");
+        let name = CString::new("run").unwrap();
+        let bytes = spirv_of(&m, name.as_ptr(), 2).unwrap_or_else(|f| panic!("{}", f.message));
+        let words: Vec<u32> = bytes.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let mut at = 5; // after the header, one instruction at a time
+        while at < words.len() {
+            // OpExtInst (12) with PackSnorm4x8 (54), PackUnorm4x8, PackSnorm2x16 or PackUnorm2x16 (57).
+            assert!(words[at] & 0xffff != 12 || !(54..=57).contains(&words[at + 4]), "word {at}");
+            at += (words[at] >> 16) as usize;
+        }
+        // The CUDA writer has the formulas in its prelude, and most modules pack nothing.
+        assert!(cuda::write(&m, "run").is_ok());
+        assert!(module_of(OUT_OF_ORDER, BOUNDS_CHECKED).packed.is_none());
     }
 
     #[test]

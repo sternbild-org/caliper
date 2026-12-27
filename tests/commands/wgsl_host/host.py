@@ -193,7 +193,7 @@ def agrees(want, got):
     return pack(want) == got
 
 
-def run_cases(run, cases):
+def run_cases(place, run, cases):
     wrong = []
     for name, case in cases.items():
         before = [words(buffer) for buffer in case["before"]]
@@ -202,10 +202,10 @@ def run_cases(run, cases):
             want = case["after"].get(str(j), before[j])
             for k, (x, y) in enumerate(zip(want, struct.iter_unpack("4s", after), strict=True)):
                 if not agrees(x, y[0]):
-                    wrong.append(f"{name}: word {k} of buffer {j} is {y[0][::-1].hex()} and not {x}")
+                    wrong.append(f"{name}: word {k} of buffer {j} is {y[0][::-1].hex()} on {place} and not {x}")
     if wrong:
         raise ValueError("\n".join(wrong))
-    print(f"{len(cases)} cases with the defined results")
+    print(f"{len(cases)} cases with the defined results on {place}")
 
 
 if __name__ == "__main__":
@@ -218,5 +218,5 @@ if __name__ == "__main__":
     print(f"Read the text of {len(entries)} programs", flush=True)
     compile_host(entries)
     index = {name: (i, threads) for i, (name, threads, *_) in enumerate(entries)}
-    run_cases(lambda name, data, grid: execute("checked", *index[name], data, grid), expected["cases"])
+    run_cases("the processor", lambda name, data, grid: execute("checked", *index[name], data, grid), expected["cases"])
     run_set(entries, expected["controls"])
