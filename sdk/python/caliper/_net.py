@@ -586,7 +586,7 @@ class Link:
     with the seconds until a rate-limited frame is due (None: nothing pending). ``wake`` is set when something new
     may be sendable. Network thread only."""
     caps: frozenset = frozenset()            # 3.1: "controls", "selection" if the peer announced them
-    may_control = False                      # 3.1: a CONTROL from it is accepted
+    may_control = False                      # 3.1: the right to control, which ControlsPort.allow can refuse
     scenes = None                            # 3.2 draft: its scene subscriptions (caliper._net_scene)
 
     def __init__(self, producer: "_Producer", peer: str = ""):
@@ -1252,8 +1252,9 @@ class _Producer:
             busy = len(ring.pending) > 0
         self._send_replay_failures()
         for p in ready:
-            self.transport.publish(p.view, Slot(0, p.stage.data, p.stage.stats, p.stage.aux,
-                                                p.event), _NetMeta(p))
+            with ring.sending(p.by_pass):
+                self.transport.publish(p.view, Slot(0, p.stage.data, p.stage.stats, p.stage.aux,
+                                                    p.event), _NetMeta(p))
         scenes = ring.__dict__.get("scenes")                        # 3.2 draft
         if scenes is not None and scenes.pump():
             busy = True
@@ -1304,16 +1305,17 @@ class _Producer:
                 if not item.ready():
                     busy = True
                     break
-                h = self.history(st)
-                c_stamps = None
-                if item.stamps:
-                    c_stamps = h._np.empty((item.n, 2), dtype=h._np.int64)
-                    at = 0
-                    for cnt, step, wall in item.stamps:
-                        c_stamps[at:at + cnt, 0] = step
-                        c_stamps[at:at + cnt, 1] = wall
-                        at += cnt
-                h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
+                with self.ring.sending(item.by_pass):
+                    h = self.history(st)
+                    c_stamps = None
+                    if item.stamps:
+                        c_stamps = h._np.empty((item.n, 2), dtype=h._np.int64)
+                        at = 0
+                        for cnt, step, wall in item.stamps:
+                            c_stamps[at:at + cnt, 0] = step
+                            c_stamps[at:at + cnt, 1] = wall
+                            at += cnt
+                    h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
             q.popleft()
             got = True
         if floats:
@@ -2120,14 +2122,12 @@ class NetServer:
 
         while True:
             ending = self._ending.is_set()
-            t0 = time.thread_time()
             try:
                 busy = p.pump_once()
             except Exception:
                 self.counters["pump_errors"] += 1
                 _log.debug("pump failed", exc_info=True)
                 busy = False
-            self.ring.publish_s += time.thread_time() - t0   # the sender's share of the cadence
             if ending and self._handed_over(busy):
                 try:
                     await self._listener.shutdown()
@@ -2651,7 +2651,7 @@ def hub_file() -> str:
 
 def hub_stream_url(url: str | None = None) -> str:
     """The hub's stream URL with its token: ``url`` (a ws:// stream URL, or the
-    http:// viewer link the hub prints), else $CALIPER_HUB_URL, else the hub file."""
+    http:// link of the hub file), else $CALIPER_HUB_URL, else the hub file."""
     from urllib.parse import parse_qs, urlsplit
     src = url or os.environ.get(CALIPER_HUB_URL)
     if not src:

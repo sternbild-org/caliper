@@ -62,7 +62,7 @@ struct AcceptedEvaluations {
 
 struct EvaluationHistory {
     bool can_claim = false;
-    std::map<std::int64_t, TensorData> raw;
+    KeptValues<TensorData> raw;
     std::optional<AcceptedEvaluations> accepted;
     TensorData selected;
 };

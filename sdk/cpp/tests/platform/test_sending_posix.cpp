@@ -28,6 +28,73 @@ struct ScriptThread {
     }
 };
 
+// A hub that forwards the controls of its viewers, on its own thread.
+struct ControlHub {
+    caliper_net::Hub hub;
+    std::string url;
+    std::thread thread;
+    ControlHub() : hub(options()) {
+        std::string error;
+        REQUIRE_MESSAGE(hub.listen(&error), error);
+        url = "ws://127.0.0.1:" + std::to_string(hub.port()) + CALIPER_NET_PATH + "?" + CALIPER_NET_TOKEN_PARAM + "=" +
+              options().token;
+        thread = std::thread([this] { hub.run(); });
+    }
+    ~ControlHub() {
+        hub.stop();
+        if (thread.joinable()) thread.join();
+    }
+    static caliper_net::HubOptions options() {
+        caliper_net::HubOptions options;
+        options.port = 0;
+        options.token = "token-of-a-control-hub";
+        options.allow_control = true;
+        return options;
+    }
+};
+
+void attach_through_hub(caliper_test::TestViewer& viewer, const ControlHub& hub, const Run& session) {
+    REQUIRE(viewer.connect(hub.url));
+    REQUIRE(viewer.wait_for<wire::Sessions>(nullptr, [](const wire::Sessions& listed) { return !listed.list.empty(); }));
+    wire::Attach attach;
+    attach.session = session.session_id();
+    REQUIRE(viewer.send(attach));
+    REQUIRE(viewer.wait_for<wire::Controls>(nullptr));
+}
+
+// The error code of the reply to "set x to value", or "ok".
+std::string set_x(caliper_test::TestViewer& viewer, uint32_t request_id, double value) {
+    wire::Control control;
+    control.request_id = request_id;
+    control.op = CALIPER_NET_OP_SET;
+    control.name = "x";
+    control.value = Json(value);
+    REQUIRE(viewer.send(control));
+    wire::ControlReply reply;
+    REQUIRE(viewer.wait_for<wire::ControlReply>(
+        &reply, [&](const wire::ControlReply& r) { return r.request_id == request_id; }));
+    return reply.status == CALIPER_NET_STATUS_OK ? reply.status : reply.error.find("code")->as_string();
+}
+
+// The error code for a GPU program with a wrong checksum: "forbidden" comes before the check of the program.
+std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
+    wire::Program program;
+    program.request_id = request_id;
+    program.op = CALIPER_NET_PROGRAM_SET;
+    program.id = "p";
+    const std::string declaration =
+        R"({"inputs":[{"var":"w","source":"live:w"}],"output":{"kind":"pixels","width":8,"height":8}})";
+    std::string parse_error;
+    REQUIRE(Json::parse(declaration.data(), declaration.size(), &program.declaration, &parse_error));
+    program.wgsl = "@compute @workgroup_size(1) fn main() {}";
+    program.sha256 = std::string(64, '0');
+    REQUIRE(viewer.send(program));
+    wire::Error error;
+    REQUIRE(viewer.wait_for<wire::Error>(
+        &error, [&](const wire::Error& e) { return e.request_id == std::optional<uint32_t>(request_id); }));
+    return error.code;
+}
+
 }  // namespace
 
 bool network_viewer_starts_training();
@@ -685,6 +752,113 @@ TEST_CASE("run controls: the public link of serve() only watches, and its contro
     CHECK(welcome.control == std::optional<bool>(true));
     CHECK(set_x(controller).status == CALIPER_NET_STATUS_OK);
     CHECK(x.value() == doctest::Approx(2.0));
+}
+
+TEST_CASE("run controls: the control option of connect() decides on the controls that a hub forwards") {
+    bool allowed = false;
+    SUBCASE("allowed") { allowed = true; }
+    SUBCASE("refused") {}
+    caliper::ConnectOptions options;
+    options.control = allowed;
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    session.connect(hub.url, options);
+    caliper_test::TestViewer viewer;
+    attach_through_hub(viewer, hub, session);
+    const std::string answer = allowed ? CALIPER_NET_STATUS_OK : CALIPER_NET_ERR_FORBIDDEN;
+    const std::string program_answer = allowed ? CALIPER_NET_ERR_BAD_REQUEST : CALIPER_NET_ERR_FORBIDDEN;
+    CHECK(set_x(viewer, 1, 2.0) == answer);
+    CHECK(x.value() == doctest::Approx(allowed ? 2.0 : 1.0));
+    CHECK(set_program(viewer, 2) == program_answer);
+}
+
+TEST_CASE("run controls: a new control setting counts for the connections that are open") {
+    bool first = false;
+    SUBCASE("a grant") {}
+    SUBCASE("a refusal") { first = true; }
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ConnectOptions upstream;
+    upstream.control = first;
+    session.connect(hub.url, upstream);
+    caliper::ServeOptions serve;
+    serve.port = 0;
+    serve.control = first;
+    session.serve(serve);
+    caliper_test::TestViewer through_hub, controller, watcher;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    REQUIRE(watcher.connect(session.stream_url()));
+
+    const auto check = [&](uint32_t request_id, bool allowed) {
+        const std::string expected = allowed ? CALIPER_NET_STATUS_OK : CALIPER_NET_ERR_FORBIDDEN;
+        const double before = x.value();
+        CHECK(set_x(through_hub, request_id, before + 1.0) == expected);
+        CHECK(set_x(controller, request_id, before + 2.0) == expected);
+        CHECK(x.value() == doctest::Approx(allowed ? before + 2.0 : before));
+        const std::string program_answer = allowed ? CALIPER_NET_ERR_BAD_REQUEST : CALIPER_NET_ERR_FORBIDDEN;
+        CHECK(set_program(through_hub, request_id + 1) == program_answer);
+        CHECK(set_x(watcher, request_id, 9.0) == CALIPER_NET_ERR_FORBIDDEN);   // the watch token never controls
+    };
+    check(1, first);
+    serve.control = !first;
+    session.serve(serve);
+    check(3, !first);
+}
+
+TEST_CASE("run controls: a call without the control option keeps the setting of the session") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ServeOptions serve;
+    caliper::ConnectOptions upstream;
+    SUBCASE("serve() refuses control, then connect()") {
+        serve.control = false;
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    SUBCASE("connect() refuses control, then serve()") {
+        upstream.control = false;
+        session.connect(hub.url, upstream);
+        session.serve(serve);
+    }
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    CHECK(set_x(through_hub, 1, 2.0) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(set_program(through_hub, 2) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(set_x(controller, 1, 3.0) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(x.value() == doctest::Approx(1.0));
+}
+
+TEST_CASE("run controls: a call without the programs option keeps the setting of the session") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ServeOptions serve;
+    caliper::ConnectOptions upstream;
+    SUBCASE("serve() refuses programs, then connect()") {
+        serve.programs = false;
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    SUBCASE("connect() refuses programs, then serve()") {
+        upstream.programs = false;
+        session.connect(hub.url, upstream);
+        session.serve(serve);
+    }
+    SUBCASE("enable_programs() refuses programs, then both calls") {
+        session.enable_programs(false);
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    CHECK(set_program(through_hub, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+    CHECK(set_program(controller, 1) == CALIPER_NET_ERR_UNSUPPORTED);
 }
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {

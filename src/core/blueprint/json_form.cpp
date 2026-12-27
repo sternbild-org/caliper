@@ -1987,33 +1987,6 @@ json params_json(const Params& params) {
     return j;
 }
 
-json transform_json(const Transform& t) {
-    json j = json::object();
-    j["op"] = to_string(t.op);
-    if (!t.axis.empty()) {
-        if (t.axis_list || t.axis.size() != 1) {
-            j["axis"] = t.axis;
-        } else {
-            j["axis"] = t.axis[0];
-        }
-    }
-    if (t.index) j["index"] = *t.index;
-    if (t.start) j["start"] = *t.start;
-    if (t.stop) j["stop"] = *t.stop;
-    if (t.step) j["step"] = *t.step;
-    if (t.fn) j["fn"] = *t.fn;
-    if (t.keepdims) j["keepdims"] = *t.keepdims;
-    if (t.mode) j["mode"] = *t.mode;
-    if (t.steps) j["steps"] = *t.steps;
-    if (t.max_cells) j["max_cells"] = *t.max_cells;
-    if (t.pool) j["pool"] = *t.pool;
-    if (!t.columns.empty()) j["columns"] = t.columns;
-    if (t.max_points) j["max_points"] = *t.max_points;
-    for (const auto& [key, ref] : t.references) j[key] = reference_json(ref);
-    if (!t.x.is_null()) j["x"] = t.x;
-    return j;
-}
-
 json options_json(const Options& o) {
     json j = json::object();
     auto pair = [](const std::array<double, 2>& r) { return json::array({r[0], r[1]}); };
@@ -2076,6 +2049,33 @@ json control_options_json(const ControlOptions& o) {
 
 }  // namespace
 
+json to_json(const Transform& t) {
+    json j = json::object();
+    j["op"] = to_string(t.op);
+    if (!t.axis.empty()) {
+        if (t.axis_list || t.axis.size() != 1) {
+            j["axis"] = t.axis;
+        } else {
+            j["axis"] = t.axis[0];
+        }
+    }
+    if (t.index) j["index"] = *t.index;
+    if (t.start) j["start"] = *t.start;
+    if (t.stop) j["stop"] = *t.stop;
+    if (t.step) j["step"] = *t.step;
+    if (t.fn) j["fn"] = *t.fn;
+    if (t.keepdims) j["keepdims"] = *t.keepdims;
+    if (t.mode) j["mode"] = *t.mode;
+    if (t.steps) j["steps"] = *t.steps;
+    if (t.max_cells) j["max_cells"] = *t.max_cells;
+    if (t.pool) j["pool"] = *t.pool;
+    if (!t.columns.empty()) j["columns"] = t.columns;
+    if (t.max_points) j["max_points"] = *t.max_points;
+    for (const auto& [key, ref] : t.references) j[key] = reference_json(ref);
+    if (!t.x.is_null()) j["x"] = t.x;
+    return j;
+}
+
 json to_json(const Source& s) {
     json j = json::object();
     j["id"] = s.id;
@@ -2085,7 +2085,7 @@ json to_json(const Source& s) {
     if (s.history) j["history"] = *s.history;
     if (!s.transforms.empty()) {
         json list = json::array();
-        for (const Transform& t : s.transforms) list.push_back(transform_json(t));
+        for (const Transform& t : s.transforms) list.push_back(to_json(t));
         j["transform"] = std::move(list);
     }
     if (!s.x.is_null()) j["x"] = s.x;

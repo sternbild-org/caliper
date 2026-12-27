@@ -8,8 +8,10 @@
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/demo_open.h"
+#include "app/builder/open_work.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
+#include "../../../../tests/support/attached_run.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/pages/instrument_page.h"
 #include "runtime/live/live_attach.h"
@@ -54,6 +56,7 @@ bool LandingScreen::item_rect(const std::string&, float[4]) const {
 }
 
 using namespace caliper_host;
+using caliper_test::AttachedRun;
 
 namespace {
 
@@ -196,15 +199,6 @@ void write_instrument(const std::filesystem::path& ws, const std::string& id, co
     std::ofstream(folder / (id + ".blueprint.toml"))
         << "caliper_blueprint = 4\n[instrument]\ntitle = '" << title << "'\n";
 }
-
-struct AttachedRun final : caliper_builder::RunControl {
-    caliper_builder::RunState st;
-    AttachedRun() { st.attached = true; }
-    caliper_builder::RunState state() override { return st; }
-    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-    caliper_builder::Error run_action(const std::string&) override { return {}; }
-    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-};
 
 void write_live_panel(const std::filesystem::path& ws, const std::string& id) {
     write_instrument(ws, "board", "Board");
@@ -634,7 +628,7 @@ TEST_CASE("press driver: Home fires once on an enabled draw without pointer inpu
         caliper_live::UiDriver live("press page:home");
         live.feed();
         ui.frame(fixture.app, [&] { if (fixture.page.draw(fixture.app, "headless", nullptr).home) ++homes; });
-        live.finish_draw(nullptr, nullptr);
+        live.finish_draw(nullptr, nullptr, "landing", {});
         live.feed();
         REQUIRE_MESSAGE(live.error().empty(), live.error());
         CHECK(live.done());
@@ -642,12 +636,12 @@ TEST_CASE("press driver: Home fires once on an enabled draw without pointer inpu
         CHECK(ui.ctx->InputEventsNextEventId == first);
         return;
     }
-    SUBCASE("An absent control keeps the step pending") {
+    SUBCASE("One draw without the control does not end the step") {
         draw(false, false);
         CHECK_FALSE(driver.done());
         CHECK(homes == 0);
     }
-    SUBCASE("A disabled control keeps the step pending until it becomes enabled") {
+    SUBCASE("The control becomes enabled in the draw after a disabled one") {
         draw(true, false);
         CHECK_FALSE(driver.done());
         CHECK(homes == 0);
@@ -661,6 +655,362 @@ TEST_CASE("press driver: Home fires once on an enabled draw without pointer inpu
     CHECK(ui.ctx->InputEventsQueue.empty());
     draw(true, true);
     CHECK(homes == 1);
+}
+
+// A page of three buttons, in the hands of both script drivers.
+struct PressPage {
+    HeadlessPageUi ui;
+    AppSession app;
+    BlueprintPage page;
+    BlueprintUiDriver driver;
+    caliper_live::UiDriver live;
+    std::vector<caliper_ui::OpenWork> work;
+
+    explicit PressPage(const std::string& script) : driver(script, ""), live(script) {}
+    void draw(const std::function<void()>& controls) {
+        driver.feed(page);
+        driver.begin_draw("landing", app);
+        ui.frame([&] { window(controls); });
+        driver.set_open_work(work);
+        driver.finish_draw(page, app, {});
+        driver.feed(page);
+    }
+    void draw_live(const std::function<void()>& controls) {
+        live.feed();
+        ui.frame([&] { window(controls); });
+        live.finish_draw(nullptr, nullptr, "landing", work);
+        live.feed();
+    }
+    static void window(const std::function<void()>& controls) {
+        ImGui::SetNextWindowSize(ImVec2(300, 200));
+        ImGui::Begin("Controls");
+        controls();
+        ImGui::End();
+    }
+};
+bool named_button(const char* name) { return caliper_ui::pressed(name, ImGui::Button(name)); }
+
+TEST_CASE("press driver: a page at rest without the control ends the step") {
+    PressPage test("press b;page landing");
+    std::function<void()> controls;
+    std::string why;
+    SUBCASE("absent") {
+        controls = [] { named_button("a"), named_button("c"); };
+        why = "press b: the landing page has no such control, and the app has no open work. It has a, c";
+    }
+    SUBCASE("absent from a page without controls") {
+        controls = [] {};
+        why = "press b: the landing page has no such control, and the app has no open work. It has no named control";
+    }
+    SUBCASE("disabled") {
+        controls = [] {
+            ImGui::BeginDisabled();
+            named_button("b");
+            ImGui::EndDisabled();
+        };
+        why = "press b: the control is disabled, and the app has no open work";
+    }
+    SUBCASE("disabled by its owner") {
+        controls = [] { caliper_ui::pressed("b", ImGui::Button("b"), false); };
+        why = "press b: the control is disabled, and the app has no open work";
+    }
+    SUBCASE("below the visible area") {
+        controls = [] {
+            ImGui::Dummy(ImVec2(10, 900));
+            named_button("b");
+        };
+        why = "press b: the control is outside the visible area, and the app has no open work";
+    }
+    SUBCASE("behind a dialog") {
+        controls = [] {
+            named_button("b");
+            if (!ImGui::IsPopupOpen("Question")) ImGui::OpenPopup("Question");
+            if (ImGui::BeginPopupModal("Question")) {
+                named_button("yes");
+                ImGui::EndPopup();
+            }
+        };
+        why = "press b: the control is behind another window, and the app has no open work";
+    }
+    test.ui.frame([&] { test.window(controls); });   // the dialog opens here, before the step
+    while (!test.driver.done()) test.draw(controls);
+    CHECK(test.driver.error() == why);
+    while (!test.live.done()) test.draw_live(controls);
+    CHECK(test.live.error() == why);
+}
+
+TEST_CASE("press driver: open work holds the step until the app brings the control") {
+    PressPage test("press b");
+    const auto without = [] { named_button("a"); };
+    int pressed = 0;
+    const auto with = [&] { named_button("a"), pressed += named_button("b"); };
+    const auto log = [&] { return test.driver.take_log(); };
+    using Log = std::vector<std::string>;
+
+    test.work = {{"a command job"}};
+    test.draw(without);
+    CHECK(log() == Log{"press b: waits for a command job"});
+    test.draw(without);
+    test.draw(without);
+    CHECK(log().empty());   // the log names the work once, not in each draw
+    test.work = {{"a command job"}, {"a page change"}};
+    test.draw(without);
+    CHECK(log() == Log{"press b: waits for a command job, a page change"});
+    REQUIRE_FALSE(test.driver.done());
+
+    test.work.clear();
+    SUBCASE("the control comes with the draw after the work") {
+        test.draw(without);   // the owner of the work publishes its result in the next frame
+        REQUIRE_FALSE(test.driver.done());
+        test.draw(with);
+        CHECK(pressed == 1);
+        CHECK(log() == Log{"pressed b"});
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("each change of the page starts a new comparison") {
+        test.draw(without);
+        test.draw([] { named_button("c"); });
+        REQUIRE_FALSE(test.driver.done());
+        test.draw([] { named_button("c"); });
+        CHECK(test.driver.error() ==
+              "press b: the landing page has no such control, and the app has no open work. It has c");
+    }
+    CHECK(test.driver.done());
+}
+
+TEST_CASE("press driver: each kind of open work of the app holds the step") {
+    using caliper_host::AppWork;
+    const std::filesystem::path ws = blueprint_test::fresh_dir("open-work");
+    write_live_panel(ws, "curves");
+    PressPage test("press b");
+    JobsTray tray;
+    const auto without = [] { named_button("a"); };
+    const auto holds = [&](const std::vector<caliper_ui::OpenWork>& work, const std::string& name) {
+        test.work = work;
+        for (int i = 0; i < 3; ++i) {
+            test.draw(without);
+            CHECK_FALSE(test.driver.done());
+        }
+        const auto log = test.driver.take_log();
+        REQUIRE(log.size() == 1);
+        CHECK(log[0] == "press b: waits for " + name);
+    };
+    SUBCASE("a job, which also opens the tray") {
+        JobSystem::JobView job;
+        job.label = "instrument.build";
+        job.running = true;
+        tray.begin_frame({job}, 0);
+        holds(caliper_host::open_work(test.app, tray, nullptr, nullptr, {}),
+              "the job instrument.build, the layout of the page");
+        tray.begin_frame({}, 0);
+    }
+    SUBCASE("the open of the workspace") {
+        AppSession::Options options;
+        options.workspace = std::filesystem::canonical(ws).string();
+        AppSession::Hooks hooks;
+        std::function<void()> open;
+        hooks.run_job = [&](const auto&, auto work) { open = std::move(work); return std::string(); };
+        test.app.start(options, std::move(hooks));
+        test.app.ensure_open();
+        holds(caliper_host::open_work(test.app, tray, nullptr, nullptr, {}), "the open of the workspace");
+        open();
+        test.app.frame();
+    }
+    SUBCASE("the commands of the session") {
+        PageSession fixture(ws);
+        const auto work = [&] { return caliper_host::open_work(fixture.app, tray, nullptr, nullptr, {}); };
+        fixture.scan([&] { holds(work(), "a command job"); });
+        caliper_builder::CommandInvocation read;
+        read.name = "blueprint.get";
+        auto result = fixture.app.session()->queue().submit(std::move(read));
+        holds(work(), "a queued command");
+        fixture.answer(result);
+        CHECK(work().empty());
+    }
+    SUBCASE("the command script") {
+        const auto script = ws / "script.jsonl";
+        // The capture stays in the queue until the test answers it. Thus the script is open work when it sends the
+        // command before the queue work of the first frame, and also when it sends the command after that work.
+        std::ofstream(script) << R"({"name":"capture.frame","args":{}})" << "\n";
+        AppSession::Options options;
+        options.workspace = std::filesystem::canonical(ws).string();
+        options.script = script.string();
+        options.results = (ws / "results.jsonl").string();
+        AppSession::Hooks hooks;
+        hooks.run_job = [](const std::string&, std::function<void()> work) { work(); return std::string(); };
+        hooks.request_capture = [](auto) {};
+        test.app.start(options, std::move(hooks));
+        test.app.ensure_open();
+        test.app.frame();
+        test.app.session()->queue().wait_for_work();
+        holds(caliper_host::open_work(test.app, tray, nullptr, nullptr, {}), "a queued command, the command script");
+        while (test.app.script_running()) {
+            test.app.frame();
+            test.app.capture_failed("The test has no renderer.");
+        }
+    }
+    SUBCASE("the layout of the blueprint page") {
+        PageSession fixture(ws);
+        fixture.open("board");
+        REQUIRE(fixture.page.request_open(fixture.app, "board"));
+        test.ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        holds(caliper_host::open_work(fixture.app, tray, &fixture.page, nullptr, {}),
+              "a queued command, the layout of the page");
+        fixture.frames_until([&] { return fixture.page.request_answered(nullptr); });
+    }
+    SUBCASE("the work that the app itself holds") {
+        const std::pair<bool AppWork::*, const char*> kinds[] = {
+            {&AppWork::page_change, "a page change"},
+            {&AppWork::instrument_open, "the open of an instrument"},
+            {&AppWork::project_open, "the open of a project"},
+            {&AppWork::stream_open, "the open of a stream"},
+            {&AppWork::run_start, "the start of a run"},
+            {&AppWork::run_stop, "the stop of a run"},
+            {&AppWork::recent_projects, "the list of recent projects"},
+            {&AppWork::settings_request, "a request of the agent settings"},
+            {&AppWork::setup_action, "a setup action"},
+            {&AppWork::demo_python, "the check of the Python of a demo"},
+        };
+        for (const auto& [fact, name] : kinds) {
+            CAPTURE(name);
+            AppWork app;
+            app.*fact = true;
+            holds(caliper_host::open_work(test.app, tray, nullptr, nullptr, app), name);
+        }
+    }
+    // The step ends as soon as the work ends and a draw repeats the page.
+    test.work = caliper_host::open_work(test.app, tray, nullptr, nullptr, {});
+    CHECK(test.work.empty());
+    test.draw(without);
+    CHECK_FALSE(test.driver.done());
+    test.draw(without);
+    CHECK(test.driver.error() ==
+          "press b: the landing page has no such control, and the app has no open work. It has a");
+}
+
+TEST_CASE("press driver: a cover holds only a control that the page draws") {
+    PressPage test("press b");
+    test.work = {{"the page cover", true}};
+    SUBCASE("drawn") {
+        const auto covered = [] { caliper_ui::ControlPress::take("b", false); };
+        for (int i = 0; i < 3; ++i) {
+            test.draw(covered);
+            REQUIRE_FALSE(test.driver.done());
+        }
+        CHECK(test.driver.take_log() == std::vector<std::string>{"press b: waits for the page cover"});
+        test.work.clear();
+        test.draw([] { caliper_ui::ControlPress::take("b"); });
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("absent") {
+        while (!test.driver.done()) test.draw([] { named_button("a"); });
+        CHECK(test.driver.error() ==
+              "press b: the landing page has no such control, and the app has no open work. It has a");
+    }
+    CHECK(test.driver.done());
+}
+
+TEST_CASE("press driver: a press that closes a text field takes the next draw") {
+    PressPage test("press field;type 1;press b");
+    int pressed = 0;
+    const auto controls = [&] {
+        caliper_ui::ControlPress::item("field", "##field", [&](auto id) {
+            char text[16] = "loss";
+            return ImGui::InputText(id, text, sizeof text);
+        });
+        pressed += named_button("b");
+    };
+    while (!test.driver.done()) test.draw(controls);
+    CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    CHECK(pressed == 1);
+    const auto log = test.driver.take_log();
+    CHECK(std::count(log.begin(), log.end(), "press b: waits for the input of the script") == 1);
+}
+
+TEST_CASE("press driver: a panel holds the step until two of its frames have the same controls") {
+    using caliper_ui::ControlPress;
+    PressPage test("press ui:pad:Clear");
+    // The panel as its worker sees it: a display frame that can start a draw, and the frame that the worker publishes.
+    const auto start = [] {
+        named_button("a");
+        ControlPress::panel_draws("pad", true);
+        return ControlPress::panel_request("pad");
+    };
+    const auto publish = [&](const ControlPress::Controls& controls) {
+        test.draw([&] {
+            auto draw = start();
+            draw.controls = controls;
+            ControlPress::acknowledge(std::move(draw));
+        });
+    };
+    const ControlPress::Controls one{{"ui:pad:Draw", ""}}, other{{"ui:pad:Erase", ""}};
+    const std::string absent = "press ui:pad:Clear: the landing page has no such control, and the app has no open work. "
+                               "It has a, ui:pad:Draw";
+    for (int i = 0; i < 3; ++i) {
+        test.draw(start);   // the worker is busy with an earlier frame
+        REQUIRE_FALSE(test.driver.done());
+    }
+    CHECK(test.driver.take_log() == std::vector<std::string>{"press ui:pad:Clear: waits for the panel pad"});
+    SUBCASE("The frames of the panel agree") {
+        for (const auto& controls : {one, other, one}) publish(controls);
+        CHECK_FALSE(test.driver.done());
+        publish(one);
+        CHECK_FALSE(test.driver.done());   // the app page must also repeat its draw
+        test.draw(start);
+        CHECK(test.driver.error() == absent);
+    }
+    SUBCASE("A frame from the time before the end of the other work does not count") {
+        publish(one);
+        ControlPress::PanelDraw early;
+        test.work = {{"a command job"}};
+        test.draw([&] { early = start(); });
+        test.work.clear();
+        early.controls = one;
+        test.draw([&] { start(), ControlPress::acknowledge(std::move(early)); });
+        publish(one);
+        test.draw(start);
+        CHECK_FALSE(test.driver.done());
+        publish(one);
+        test.draw(start);
+        CHECK(test.driver.error() == absent);
+    }
+    SUBCASE("The panel brings the control late") {
+        publish(one);
+        publish(one);
+        test.draw([&] {
+            auto draw = start();
+            draw.taken = true;
+            ControlPress::acknowledge(std::move(draw));
+        });
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("The page cover holds each control of a panel") {
+        publish(one);
+        publish(one);
+        test.work = {{"the page cover", true}};
+        for (int i = 0; i < 3; ++i) {
+            test.draw([] { named_button("a"); });
+            CHECK_FALSE(test.driver.done());
+        }
+        test.work.clear();
+        test.draw([&] {
+            auto draw = start();
+            draw.taken = true;
+            ControlPress::acknowledge(std::move(draw));
+        });
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("The panel goes out of the visible area") {
+        while (!test.driver.done()) test.draw([] { ControlPress::panel_draws("pad", false); });
+        CHECK(test.driver.error() ==
+              "press ui:pad:Clear: the control is outside the visible area, and the app has no open work");
+    }
+    SUBCASE("The page has no such panel") {
+        while (!test.driver.done()) test.draw([] { named_button("a"); });
+        CHECK(test.driver.error() ==
+              "press ui:pad:Clear: the landing page has no such control, and the app has no open work. It has a");
+    }
+    CHECK(test.driver.done());
 }
 
 TEST_CASE("run control: one named control of the page bar starts the first run and a new run") {
@@ -859,76 +1209,6 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
     CHECK(status->title == "Run Failed");
     CHECK(status->detail == "The script ended with exit code 1. The output is in runs/mnist-1/output.log.");
     CHECK(load.run_failed());
-}
-
-TEST_CASE("run status: a loading card states the step of the run bar") {
-    // The data of steps 56 to 64 arrived after the last control report (#445).
-    AttachedRun run;
-    run.st.state = "running";
-    run.st.step = 55;
-    caliper_builder::RunReadout readout;
-    readout.state = "running";
-    readout.step = 64;
-    const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
-    std::optional<caliper_builder::RunReadout> published;
-    const auto detail = [&] {
-        LoadingRun frame(&run, {}, {}, readout);
-        frame.show_step_of(published);
-        CHECK(LoadingRun::readout()->step == LoadingRun::step());
-        ProjectLoading load;
-        return load.report(waiting, {/*session=*/true}).detail;
-    };
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
-    // More data came before the frame was published.
-    published = readout;
-    published->step = 65;
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
-    published.reset();
-    run.st.state = "stepping";
-    run.st.steps_left = 15;
-    CHECK(detail() == "Waiting for step 70, now at step 64");
-}
-
-TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") {
-    using namespace std::chrono_literals;
-    StepRate rate;
-    // 0 stands for no value, because each rate of a run that steps is larger.
-    const auto at = [&](std::chrono::milliseconds time, std::optional<std::int64_t> step, bool stepping = true) {
-        return rate.update(stepping, step, StepRate::Clock::time_point(time)).value_or(0.0);
-    };
-    CHECK(at(0ms, 100) == 0.0);
-    CHECK(at(50ms, 102) == doctest::Approx(40.0));
-    CHECK(at(1s, 102) == doctest::Approx(40.0));   // a frame without a new step
-    // The time of a pause is no part of the rate, and the step at the pause is no arrival after it.
-    CHECK(at(2s, 103, false) == 0.0);
-    CHECK(at(60s, 103) == 0.0);
-    CHECK(at(61s, 104) == 0.0);
-    CHECK(at(62s, 106) == doctest::Approx(2.0));
-    // Another run starts again, and so does a new attachment.
-    CHECK(at(63s, 1) == 0.0);
-    CHECK(at(64s, 6) == doctest::Approx(5.0));
-    CHECK(at(65s, std::nullopt, false) == 0.0);
-    CHECK(at(66s, 7) == 0.0);
-    // A run that changes its rate shows the new one after the old arrivals are gone.
-    for (int i = 1; i <= 40; ++i) at(66s + i * 100ms, 7 + i);
-    CHECK(at(66s + 41 * 100ms, 48) == doctest::Approx(10.0));
-}
-
-TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    AttachedRun run;
-    run.st.state = "running";   // the last state that the script sent
-    const caliper_live::Attachment attachment;
-    {
-        LoadingRun frame(&run, attachment, true, false);
-        CHECK(LoadingRun::phase() == caliper::RunPhase::live);
-    }
-    LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    // The browser page reads the same end from the readout of the snapshot.
-    const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
-    LoadingRun page(&run, {}, {}, published);
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    CHECK(LoadingRun::failure().empty());
 }
 
 TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {

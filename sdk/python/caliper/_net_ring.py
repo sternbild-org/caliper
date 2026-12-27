@@ -19,7 +19,9 @@ QUEUES device work:
   tick at the session's rate (60 Hz): the first call after the tick is due
   opens it, every due subscription group and watched series called in the same
   step joins it, and ONE event recorded when it closes covers all of their
-  copies, which go to the network thread in one batch. A tick closes as soon as
+  copies, which go to the network thread in one batch. (Two calls can run on two
+  CUDA streams, and a CUDA event commits nothing. Thus each CUDA snapshot and each
+  CUDA chunk has its own event on the stream of its copy.) A tick closes as soon as
   every due group that was called in the last second has its snapshot (right
   after the step's last view call, so the last step of a run is not held back),
   when a group already served in it is called again (the next step began), at
@@ -225,6 +227,7 @@ class Pending:
     stamp_steps: tuple | None = None            # (run step or None, wall ns) of the call
     cadence: dict | None = None                 # the shared cadence at its pass (3.2 draft)
     retain: bool = True
+    by_pass: bool = False                       # a pass took it: its sender time is a cost of the pass
 
     def ready(self) -> bool:
         return self.event is None or self.event.query()
@@ -240,6 +243,7 @@ class Chunk:
     shared_event: bool = False
     stamps: list = field(default_factory=list)   # (count, step, wall_ns) per tap call
     first: int = 0                             # first append index in this chunk
+    by_pass: bool = False                      # as Pending.by_pass
 
     def ready(self) -> bool:
         return self.event is None or self.event.query()
@@ -317,7 +321,7 @@ class NetRing:
         self.cadence: dict = {}                 # the shared cadence for the snapshots' status
         self.registered = False                 # caliper._programs gates this ring
         self.float_wake_t = -math.inf           # the last wake for a float series value
-        self.publish_s = 0.0                    # the sender thread's CPU seconds so far (it adds)
+        self.publish_s = 0.0                    # the sender thread's CPU seconds for the passes (it adds)
         self.held_t = math.inf                  # when a view the passes leave out is overdue (_hold_t)
         self.held: ViewState | None = None      # the view whose call due() let through the gate
         # Rule G2 (caliper._send_final_reads): (view, source) -> the step of the last caliper.update
@@ -330,6 +334,22 @@ class NetRing:
 
     def _is_immediate(self) -> bool:
         return getattr(self._immediate, "depth", 0) > 0
+
+    def _by_pass(self) -> bool:
+        """Whether this call does the work of a pass, which an immediate publication never does."""
+        return self.gate_open and not self._is_immediate()
+
+    @contextmanager
+    def sending(self, by_pass: bool):
+        """The sender thread works on one item. Its CPU time is a cost of the pass only when a pass
+        gave the item (``by_pass``), as QVM charges the overhead to the origin that causes it
+        (Arnold, Vechev and Yahav, OOPSLA 2008, section 4)."""
+        t0 = time.thread_time() if by_pass else 0.0
+        try:
+            yield
+        finally:
+            if by_pass:
+                self.publish_s += time.thread_time() - t0
 
     @contextmanager
     def immediate_publish(self, step=None, *, retain: bool = True):
@@ -822,11 +842,13 @@ class NetRing:
             stage.stats[:red.stats_count].copy_(red.stats[:red.stats_count], non_blocking=nb)
         stage.busy = True
         v.seq += 1
+        # The current stream can be another one when the tick closes, so its event is recorded here.
+        event = _device.mark(data.device) if source.capabilities.stream_ordered else None
         return Pending(g, v.name, v.id, v.seq, stamp, stage, red, v.kind,
-                       v.source_epoch(g.resolved.get("source")), None,
+                       v.source_epoch(g.resolved.get("source")), event,
                        source.capabilities.object_buffer, steps,
                        self.cadence if self.gate_open and self.cadence else None,
-                       retain=getattr(self._immediate, "retain", True))
+                       retain=getattr(self._immediate, "retain", True), by_pass=self._by_pass())
 
     def append(self, name, sp, now, interval) -> bool:
         return False                         # series come through tap()
@@ -990,7 +1012,7 @@ class NetRing:
         shared_event = _device.uses_buffer(dev)
         self.counters["series_chunks"] += 1
         with self.lock:
-            c = Chunk(buf, n, time.monotonic_ns(), event, shared_event, stamps, s.queued)
+            c = Chunk(buf, n, time.monotonic_ns(), event, shared_event, stamps, s.queued, self._by_pass())
             s.queued += n
         if tick is not None:
             tick.chunks.append((s, c))

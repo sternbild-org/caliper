@@ -43,7 +43,12 @@ endfunction()
 
 # The app and the shot command share the signal handler and its frame request.
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
-    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
+    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths caliper_signal_handler)
+if(WIN32)
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_win.cpp)
+else()
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_posix.cpp)
+endif()
 
 # The instrument startup test restores a UI checkpoint after a fault.
 caliper_module_tests(crash_guard KEEP_MAC SOURCES commands/test_crash_guard.cpp
@@ -981,13 +986,6 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
 target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-# The proxy fixture exercises the child protocol with a real Arrow stream.
-if(TARGET caliper_process_services)
-    target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
-    target_link_libraries(caliper_embed_tests PRIVATE caliper_process_services arrow_static)
-    target_include_directories(caliper_embed_tests PRIVATE
-        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
-endif()
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -1011,6 +1009,21 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+# The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
+# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+if(TARGET caliper_process_services)
+    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp interface/platform/stderr_posix.cpp)
+    target_link_libraries(caliper_instrument_process_tests PRIVATE
+        caliper_builder_test_main caliper_process_services arrow_static caliper_test_run_marker)
+    target_include_directories(caliper_instrument_process_tests PRIVATE
+        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
+    set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK gpu ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+endif()
 
 # A host program can end with a live core. The test starts one and reads its exit code.
 add_executable(caliper_core_exit_host interface/core_exit_host.cpp)
@@ -1102,6 +1115,11 @@ set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 S
 endif()
 endif()  # APPLE (live tests)
 
+# The hosted core needs a renderer object even for CPU data with no draw.
+if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
+    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
+endif()
+
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
 # as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
@@ -1126,6 +1144,15 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The release job runs CTest before it builds the Python extensions. This
+# preflight needs neither the extensions nor the device fixtures in conftest.
+if(APPLE AND _acceptance_python)
+    add_test(NAME caliper_headless_native_py COMMAND "${_acceptance_python}" -m pytest --noconftest -q -p no:cacheprovider
+        "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_headless_native.py")
+    set_tests_properties(caliper_headless_native_py PROPERTIES LABELS "embed" TIMEOUT 0
+        ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
 endif()
 
 # The tests of Caliper Py with the hidden app of this build: a script serves a scene, and the app draws it and
@@ -1239,6 +1266,12 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
         --work "${CMAKE_CURRENT_BINARY_DIR}/chart-history-work" --ctest)
     set_tests_properties(caliper_chart_history_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
+
+    add_test(NAME caliper_automatic_launch_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_SOURCE_DIR}/tests/interface/automatic_launch.py"
+        "$<TARGET_FILE:caliper>" "$<TARGET_FILE:caliper-mcp>")
+    set_tests_properties(caliper_automatic_launch_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
     add_test(NAME caliper_demo_run_again_acceptance COMMAND "${_acceptance_python}"
