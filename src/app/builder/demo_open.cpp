@@ -145,6 +145,11 @@ bool shipped_run_script_unchanged(const BuiltInDemo& demo, const std::string& wo
     return !verified_script_digest(demo, workspace).empty();
 }
 
+bool is_shipped_run(const BuiltInDemo& demo, const std::string& workspace, const std::string& script,
+                    const std::vector<std::string>& args) {
+    return script == demo.run_script && args == demo.run_args && shipped_run_script_unchanged(demo, workspace);
+}
+
 DemoRunProof demo_run_proof(const BuiltInDemo& demo, const std::string& workspace) {
     if (!demo.demo_dir.empty() || demo.run_script.empty()) return {};
     return {demo.run_script, verified_script_digest(demo, workspace), demo.run_args};

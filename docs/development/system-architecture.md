@@ -176,6 +176,10 @@ The tests in `compute/programs` use the manifest verdict. The engine tests check
 
 The runtime builds the instrument loader, renderer, UI and instrument process without app sources. It also supplies the Python embed extension. The app owns desktop preferences, background activation and demo publication.
 
+The `src/runtime/live/` module handles a press on a scene. Its headless target `caliper_live_camera_tests` links the scene model. The scene tests need no code from `src/runtime/live/`.
+
+The UI module groups fonts, window bars and dock layout in `caliper_layout_tests`. The interface engine keeps the Luau and panel host cases in `caliper_ui_tests`.
+
 The CPU conversions and lookup tables in `caliper_colormaps` serve both the shader tests and the tensor bridge. The GPU suites need no renderer.
 
 The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.
@@ -185,6 +189,8 @@ The tracked source folders match the [Layers](#layers) table. [Layout Checks](ci
 Caliper App copies the help pages from `docs/` with their relative paths and links intact.
 
 The entry point in `src/app/main.cpp` starts `CaliperApp`. The [source files](module-map.md#caliper-app-and-public-interfaces) in `src/app/application/` group methods by area. CMake compiles each file separately, but the methods still share the fields of `CaliperApp`. The frame thread still applies deferred actions and releases page resources after the draw.
+
+The start screen fixture supplies the same clock and page code to two executables. `caliper_pages_tests` owns the page cases. `caliper_demo_workspace_tests` exercises the demo commands and the shell.
 
 Most properties do not hold. The table states the state of each property.
 

@@ -7,7 +7,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
 | Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender and the CPU build. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
-| Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS ([Sanitizer Workflow](#sanitizer-workflow)). |
+| Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
 | `Browser views` | `.github/workflows/web.yml` | Each pull request and merge group with a change outside docs and the site, pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
@@ -61,7 +61,7 @@ The first layout check reports each missing or extra layer folder under `src/`. 
 
 ## Merge Run Workflows
 
-[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A pull request, a merge group and a push to `main` start the same jobs of Build and Sanitizers. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
+[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A pull request, a merge group and a push to `main` start the same jobs of Build. A merge group and a push to `main` start each job of Sanitizers, and a pull request starts its Linux jobs only. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
 
 [Time Limits](#time-limits) gives the rule for the time limits of jobs and steps.
 
@@ -147,11 +147,17 @@ The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-t
 
 ## Sanitizer Workflow
 
-The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs `scope` and the two Linux jobs. The two shards of the `asan-all` job run AddressSanitizer and UndefinedBehaviorSanitizer on macOS. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A pull request runs `scope` and the two Linux jobs, and a draft does the same. The Mac shards run in the merge group, on a push to `main` and on a manual request. The two shards of the `asan-all` job run AddressSanitizer and UndefinedBehaviorSanitizer on macOS. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
+
+Since December 26, 2026, a pull request starts no Mac shard. Before that date, each change ran the five Mac shards two times: for its pull request and for its merge group. All pull requests share the hosted Mac runners. The merge group runs the shards on the combined revision, thus each change still passes them before it reaches `main`. A finding of a Mac shard now shows first in the merge queue, and the removal of that entry starts the entries behind it again. Thus a change of threads, locks, object lifetimes or memory ownership runs the matching Mac suite locally before its pull request opens.
 
 The `linux-asan` and `linux-tsan` jobs run on `ubuntu-24.04-arm`. They use Clang and the `release-notorch` preset. The first job runs AddressSanitizer and UndefinedBehaviorSanitizer. The second runs ThreadSanitizer. Both use the same `linux-dependencies` action as the Linux job in Build. Both jobs build `caliper_headless_tests` and run the CTest entries with the `headless` label. Each binary must report at least one doctest case. The Mac suppression file does not apply to Linux.
 
+The headless selection runs the camera press cases in `caliper_live_camera_tests` and the scene model cases in `caliper_scene_tests`. The font and window bar cases run in `caliper_layout_tests`, which also has the `module` label.
+
 The Linux jobs use the system allocator because sanitizer runtimes must observe the lifetime of each allocation. The Python test environment includes the `interp` extra with the CPU build of PyTorch for the model scripts. The native binaries do not link LibTorch. The agent unit tests use the in-memory store. The separate `linux` job checks the system keyring with a private D-Bus session and GNOME daemon.
+
+The `landing` label selects `caliper_pages_tests` and `caliper_demo_workspace_tests`. Both headless suites hold the GPU lock because the start screen queries the device.
 
 The Mac jobs set `CALIPER_SANITIZER_PLATFORM_ONLY=ON`. CMake excludes portable test binaries from the default build and marks their CTest entries with `linux_sanitizer`. The Mac jobs skip this label in both the CPU and GPU steps. They retain platform services, Metal and suites with cases for both systems.
 
@@ -159,7 +165,7 @@ Mac shards divide the suites of each sanitizer to shorten the run. In one job, T
 
 The shards are the matrix entries of the jobs `asan-all` and `tsan-all`. The shards of one job build the same objects and read the same archives. A failed shard does not stop the other shards, thus one run reports the findings of each.
 
-The required checks `asan` and `tsan` run no suite. The `asan` job reads the joint result of the `asan-all` shards and the result of `linux-asan`. The `tsan` job reads the joint result of the `tsan-all` shards and the result of `linux-tsan`. A required check passes if each of these jobs passes. It also passes if the scope job excludes the change and each of these jobs skips. A canceled run gives no result.
+The required checks `asan` and `tsan` run no suite. The `asan` job reads the joint result of the `asan-all` shards and the result of `linux-asan`. The `tsan` job reads the joint result of the `tsan-all` shards and the result of `linux-tsan`. A required check passes if each of these jobs passes. On a pull request, it passes if the Linux job passes and the Mac shards skip. On each other event, a skipped Mac shard of a native change fails the check. The check also passes if the scope job excludes the change and each of these jobs skips. A canceled run gives no result.
 
 `tools/sanitizers/sanitize.sh` selects suites by label. It uses one worker per CPU unless `CMAKE_BUILD_PARALLEL_LEVEL` specifies a lower limit.
 
