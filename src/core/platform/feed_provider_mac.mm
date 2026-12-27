@@ -18,6 +18,7 @@
 #include <cstring>
 #include <new>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // The macOS telemetry provider (feed spec §4 / T2). Every signal here was probed
@@ -100,6 +101,7 @@ struct Provider {
     void shutdown();
 
     FeedStore*        store = nullptr;
+    FeedReadResult    on_read;
     std::thread       th;
     std::atomic<bool> stop{false};
 
@@ -263,9 +265,17 @@ bool sample_power(float* out) {
     return true;
 }
 
-void warn_once(bool* latch, const char* channel) {
-    if (*latch) return;
-    *latch = true;
+void publish(const char* channel, int64_t t_ns, float value) {
+    auto& g_prov = provider();
+    const uint64_t seq = g_prov.store->push(channel, t_ns, value);
+    if (g_prov.on_read) g_prov.on_read(channel, seq);
+}
+
+void read_failed(bool* warned, const char* channel) {
+    auto& g_prov = provider();
+    if (g_prov.on_read) g_prov.on_read(channel, 0);
+    if (*warned) return;
+    *warned = true;
     std::fprintf(stderr, "[feed] %s: sensor read failed; channel goes stale "
                          "(no samples) until it recovers\n", channel);
 }
@@ -280,32 +290,32 @@ void sample_loop() {
         @autoreleasepool {
             float v;
             if (g_prov.has_cpu) {
-                if (sample_cpu(&v)) g_prov.store->push("sys.cpu.util", t, v);
-                else warn_once(&g_prov.warned_cpu, "sys.cpu.util");
+                if (sample_cpu(&v)) publish("sys.cpu.util", t, v);
+                else read_failed(&g_prov.warned_cpu, "sys.cpu.util");
             }
             if (g_prov.has_mem) {
-                if (sample_mem(&v)) g_prov.store->push("sys.mem.used", t, v);
-                else warn_once(&g_prov.warned_mem, "sys.mem.used");
+                if (sample_mem(&v)) publish("sys.mem.used", t, v);
+                else read_failed(&g_prov.warned_mem, "sys.mem.used");
             }
             // thermal state never fails (public API)
-            g_prov.store->push("sys.thermal.state", t, (float)thermal_state());
+            publish("sys.thermal.state", t, (float)thermal_state());
             if (g_prov.has_gpu) {
-                if (sample_gpu(&v)) g_prov.store->push("sys.gpu.util", t, v);
-                else warn_once(&g_prov.warned_gpu, "sys.gpu.util");
+                if (sample_gpu(&v)) publish("sys.gpu.util", t, v);
+                else read_failed(&g_prov.warned_gpu, "sys.gpu.util");
             }
             if (g_prov.has_fan) {
                 if (smc_read_flt(g_prov.smc_conn, "F0Ac", &v))
-                    g_prov.store->push("sys.fan.rpm", t, v);
-                else warn_once(&g_prov.warned_fan, "sys.fan.rpm");
+                    publish("sys.fan.rpm", t, v);
+                else read_failed(&g_prov.warned_fan, "sys.fan.rpm");
             }
             if (g_prov.has_temp) {
                 if (smc_read_flt(g_prov.smc_conn, "TB0T", &v))
-                    g_prov.store->push("sys.temp.battery", t, v);
-                else warn_once(&g_prov.warned_temp, "sys.temp.battery");
+                    publish("sys.temp.battery", t, v);
+                else read_failed(&g_prov.warned_temp, "sys.temp.battery");
             }
             if (g_prov.has_power) {
-                if (sample_power(&v)) g_prov.store->push("sys.power.battery", t, v);
-                else warn_once(&g_prov.warned_power, "sys.power.battery");
+                if (sample_power(&v)) publish("sys.power.battery", t, v);
+                else read_failed(&g_prov.warned_power, "sys.power.battery");
             }
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
@@ -317,10 +327,11 @@ void sample_loop() {
 
 }  // namespace
 
-void feed_provider_start(FeedStore& store) {
+void feed_provider_start(FeedStore& store, FeedReadResult on_read) {
     auto& g_prov = provider();
     if (g_prov.th.joinable()) return;   // already live
     g_prov.store = &store;
+    g_prov.on_read = std::move(on_read);
     g_prov.stop.store(false, std::memory_order_relaxed);
 
     // --- probe availability + prime baselines (all sudo-free) ---
@@ -414,6 +425,7 @@ void Provider::shutdown() {
     if (!th.joinable()) return;
     stop.store(true, std::memory_order_relaxed);
     th.join();
+    on_read = nullptr;
 
     // Release sensor handles so the next start re-opens cleanly (embed cycling).
     if (smc_conn)    { IOServiceClose(smc_conn);    smc_conn = 0; }
