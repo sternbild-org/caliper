@@ -41,7 +41,7 @@ from websockets.exceptions import ConnectionClosed  # noqa: E402
 MPS = torch.backends.mps.is_available()
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The sender tests use this import to select the native cases.
     NATIVE = True
 except ImportError:
     NATIVE = False

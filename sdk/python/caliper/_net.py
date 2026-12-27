@@ -2423,7 +2423,7 @@ def _make_server(port: int, control: bool = True) -> NetServer:
     global _said_python_sender
     if os.environ.get(CALIPER_NETIO, "1") != "0":
         try:
-            from . import _netio  # noqa: F401
+            from . import _netio  # noqa: F401  This import tells _make_server whether it can use NativeServer.
         except ImportError:
             pass
         else:
@@ -2687,7 +2687,7 @@ def connect(url: str | None = None):
     import caliper
     ws_url = hub_stream_url(url)
     try:
-        from . import _netio  # noqa: F401
+        from . import _netio  # noqa: F401  connect() checks for the native sender before it opens a stream.
     except ImportError:
         raise RuntimeError("caliper.connect() needs the native sender (caliper._netio); build it "
                            "with `python tools/package/build_netio.py`") from None

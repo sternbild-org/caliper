@@ -18,9 +18,10 @@ sys.path.insert(0, str(HERE / "registry"))
 import registry_binding
 
 import registry
-from test_registry_codes import CodesRegistryTest  # noqa: F401
-from test_registry_env_binding import EnvBindingTest  # noqa: F401
-from test_registry_examples import ExamplesRegistryTest  # noqa: F401
+from test_registry_codes import CodesRegistryTest  # noqa: F401  unittest discovers the code tests here.
+from test_registry_env_binding import EnvBindingTest  # noqa: F401  unittest discovers the environment tests here.
+from test_registry_examples import ExamplesRegistryTest  # noqa: F401  unittest discovers the example tests here.
+# unittest discovers both test classes here.
 from test_registry_offerings import NamesInterfacesRegistryTest, OfferingsRegistryTest  # noqa: F401
 
 class DeviceRegistryTest(unittest.TestCase):
