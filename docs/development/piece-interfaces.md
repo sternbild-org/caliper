@@ -404,6 +404,7 @@ Inside `fn`, `ui.avail_size()` reports the inner area dimensions after padding, 
 
 An area can hold widgets, a `canvas`, a `plot`, or a GPU `scene`, thus a `scene` or `plot` can sit over a `canvas`. Because every child window draws above the base panel, two stacked surfaces both sit inside `ui.area` blocks with explicit `order` values. The runtime rejects `ui.area` inside an open `canvas.begin`, `plot.begin`, or `scene.begin` scope with `program.ui_error`. The runtime also rejects unclosed `canvas`, `plot`, `scene`, table, or tab scopes on exit and caps area depth at `32` levels (`piece_ui_area_depth_max`). Each area pushes its own text region, thus layout checks verify text overlap inside each region without false alerts across layers.
 
+<!-- BEGIN checked ui_luau area -->
 | Option | Type | Default | Behavior |
 |---|---|---|---|
 | `order` | `number?` | `0` | Sets sibling draw order and pointer hit priority (higher values sit in front) |
@@ -412,6 +413,7 @@ An area can hold widgets, a `canvas`, a `plot`, or a GPU `scene`, thus a `scene`
 | `padding` | `number?` | `0` | Applies uniform inner padding to the child window in logical pixels |
 | `scroll` | `boolean?` | `false` | Enables scrollbars and wheel scroll inside the area when `true` |
 | `interactive` | `boolean?` | `true` | Passes pointer and keyboard input through to lower areas when `false` |
+<!-- END checked ui_luau area -->
 
 ```luau
 --!strict
@@ -802,61 +804,68 @@ The embedded `.d.luau` declarations define exact field names and types for every
 
 `CanvasInput` also provides `pressed`, `dragging`, `buttons_pressed`, `origin_x`, `origin_y`, and `hit`, and `ImageInput` omits those six fields. On the left mouse button, `pressed` is `true` on the button-down frame, while `clicked` is `true` only on release without drag. `origin_x` and `origin_y` record the press position inside the canvas box, and `dragging` is `true` during an active left-button drag. `hit` holds the topmost hit ID from the previous frame of that canvas, or `nil` when no shape matched.
 
+<!-- BEGIN generated ui_luau types -->
 | Type Name | Fields |
 |---|---|
-| `UiContext` | `width: number`, `height: number`, `dt: number`, `frame: number`, `step: number?`, `viewer_only: boolean`, `can_evaluate: boolean`, `app_evaluates: boolean`, `run_state: string?`, `run: string?`, `props: { [string]: any }?` |
-| `SliderOpts` | `logarithmic: boolean?`, `format: string?` |
-| `InputTextOpts` | `hint: string?`, `max_length: number?`, `enter_only: boolean?` |
-| `TableOpts` | `borders: boolean?`, `row_bg: boolean?`, `resizable: boolean?`, `scroll_y: boolean?`, `width: number?`, `height: number?`, `fixed_fit: boolean?`, `booktabs: boolean?`, `row_height: number?` |
-| `AreaOpts` | `order: number?`, `bg: number?`, `border: boolean?`, `padding: number?`, `scroll: boolean?`, `interactive: boolean?` |
-| `PlotOpts` | `width: number?`, `height: number?`, `x_label: string?`, `y_label: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `x_log: boolean?`, `y_log: boolean?`, `legend: boolean?`, `panel_style: boolean?`, `no_inputs: boolean?`, `auto_fit_x: boolean?`, `auto_fit_y: boolean?`, `log_ticks_x: boolean?`, `log_ticks_y: boolean?`, `log_x_min: number?`, `log_x_max: number?`, `log_y_min: number?`, `log_y_max: number?` |
-| `PlotSpec` | `color: number?`, `line_weight: number?`, `fill_color: number?`, `fill_alpha: number?`, `marker: string?`, `marker_size: number?`, `bar_size: number?`, `horizontal: boolean?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `HeatmapOpts` | `colormap: string?`, `scale_min: number?`, `scale_max: number?`, `min: number?`, `max: number?`, `label_format: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `col_major: boolean?`, `selectable: boolean?`, `key_space: string?`, `auto_highlight: boolean?` |
-| `PlotDragOpts` | `color: number?`, `thickness: number?`, `size: number?`, `no_fit: boolean?`, `no_inputs: boolean?`, `delayed: boolean?` |
-| `PlotLimits` | `x_min: number`, `x_max: number`, `y_min: number`, `y_max: number` |
-| `CoordSpace` | `"pixels" \| "plot" \| "world"` |
-| `MarkKey` | `number \| string` |
-| `CanvasMarkOpts` | `key: PickKey?`, `key_space: string?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `DragOpts` | `button: ("left" \| "right")?`, `space: CoordSpace?`, `z: number?`, `axis: ("x" \| "y")?`, `path: { { number } }?`, `min_x: number?`, `max_x: number?`, `min_y: number?`, `max_y: number?`, `snap_x: number?`, `snap_y: number?`, `snap_values: { number }?`, `radius: number?` |
-| `DragState` | `active: boolean`, `started: boolean`, `changed: boolean`, `released: boolean`, `cancelled: boolean`, `hovered: boolean`, `dx: number`, `dy: number`, `t: number?` |
-| `GestureMark` | `key: MarkKey`, `x: number`, `y: number`, `z: number?`, `key_space: string?` |
-| `BrushOpts` | `space: CoordSpace?`, `z: number?`, `key_space: string?`, `draw: boolean?`, `clear_on_click: boolean?`, `marks: { GestureMark }?` |
-| `LassoOpts` | `space: CoordSpace?`, `z: number?`, `key_space: string?`, `draw: boolean?`, `clear_on_click: boolean?`, `marks: { GestureMark }?` |
-| `RegionBounds` | `x0: number`, `y0: number`, `x1: number`, `y1: number` |
-| `RegionGestureState` | `active: boolean`, `started: boolean`, `changed: boolean`, `released: boolean`, `cancelled: boolean`, `cleared: boolean`, `has_selection: boolean`, `x0: number`, `y0: number`, `x1: number`, `y1: number`, `plot_bounds: RegionBounds?`, `points: { { number } }?` |
-| `ImageOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `border: boolean?`, `selectable: boolean?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?` |
-| `FillOpts` | `rule: string?`, `id: string?`, `hit_padding: number?`, `screen_space: boolean?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `StrokeOpts` | `join: string?`, `cap: string?`, `miter_limit: number?`, `screen_space: boolean?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `CanvasTextOpts` | `mono: boolean?`, `size: number?`, `align_x: number?`, `align_y: number?`, `id: string?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `CanvasLocalPointer` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `origin_x: number`, `origin_y: number`, `drag_x: number`, `drag_y: number`, `down: boolean`, `pressed: boolean`, `dragging: boolean`, `released: boolean`, `clicked: boolean`, `double_clicked: boolean` |
-| `SceneOpts` | `camera: string?`, `interactive: boolean?`, `y_down: boolean?`, `center_x: number?`, `center_y: number?`, `half_height: number?`, `lock_view: boolean?`, `target: { number }?`, `distance: number?`, `azimuth: number?`, `elevation: number?`, `up: string?`, `axes: boolean?`, `labels: boolean?`, `scale_bar: boolean?`, `program: string?`, `panel: string?`, `live_scene: string?`, `key_space: string?`, `delegate: boolean?` |
-| `ScenePointsOpts` | `xs: { number }?`, `ys: { number }?`, `zs: { number }?`, `colors: { number }?`, `color: number?`, `radii: { number }?`, `size: number?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `z: ColumnRef?`, `color_col: ColumnRef?`, `size_col: ColumnRef?`, `colormap: string?`, `vmin: number?`, `vmax: number?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `SceneLinesOpts` | `xs: { number }?`, `ys: { number }?`, `zs: { number }?`, `colors: { number }?`, `color: number?`, `width: number?`, `strip: boolean?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `z: ColumnRef?`, `color_col: ColumnRef?`, `colormap: string?`, `vmin: number?`, `vmax: number?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `SeriesData` | `x: { number }`, `y: { number }` |
-| `TensorData` | `shape: { number }`, `dtype: string`, `values: { number }`, `truncated: boolean?`, `generation: number?`, `steps: { number }?` |
-| `TableData` | `columns: { string }`, `rows: { { any } }`, `total_rows: number`, `truncated: boolean?` |
-| `ResourceData` | `step: number`, `count: number`, `stride: number`, `width: number`, `height: number`, `fields: { string }`, `values: { any }`, `truncated: boolean?` |
+| `UiContext` | `{ width: number, height: number, dt: number, frame: number, step: number?, viewer_only: boolean, can_evaluate: boolean, app_evaluates: boolean, run_state: string?, run: string?, props: { [string]: any }? }` |
+| `SeriesData` | `{ x: { number }, y: { number } }` |
+| `TensorData` | `{ shape: { number }, dtype: string, values: { number }, truncated: boolean?, generation: number?, steps: { number }? }` |
+| `TableData` | `{ columns: { string }, rows: { { any } }, total_rows: number, truncated: boolean? }` |
+| `ResourceData` | `{ step: number, count: number, stride: number, width: number, height: number, fields: { string }, values: { any }, truncated: boolean? }` |
 | `PickKey` | `number \| string` |
 | `PickKeyList` | `{ number } \| { string } \| { PickKey }` |
-| `PickData` | `key: PickKey?`, `keys: { PickKey }?`, `panel: string?`, `version: number`, `entity: string?`, `space: string?`, `index: number?`, `row_id: number?`, `row: number?`, `column: number?`, `x: number?`, `y: number?`, `z: number?`, `value: number?`, `step: number?`, `annotation: string?`, `program: string?`, `item: number?`, `fields: { [string]: number }?` |
-| `PickTarget` | `PickKey` or `{ clear: boolean?, key: PickKey?, keys: PickKeyList?, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, fields: { [string]: number }? }` |
-| `CursorInfo` | `step: number`, `first: number`, `latest: number`, `live: boolean`, `playing: boolean`, `speed: number`, `has_history: boolean`, `steps: { number }` |
-| `CursorSetOpts` | `step: number?`, `live: boolean?`, `playing: boolean?`, `speed: number?` |
+| `ColumnRef` | `string \| number` |
+| `PickData` | `{ key: PickKey?, keys: { PickKey }?, panel: string?, version: number, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, program: string?, item: number?, fields: { [string]: number }? }` |
+| `PickTarget` | `number \| string \| { read clear: boolean?, read key: PickKey?, read keys: PickKeyList?, read entity: string?, read space: string?, read index: number?, read row_id: number?, read row: number?, read column: number?, read x: number?, read y: number?, read z: number?, read value: number?, read step: number?, read annotation: string?, read fields: { [string]: number }? }` |
+| `SliderOpts` | `{ logarithmic: boolean?, format: string? }` |
+| `InputTextOpts` | `{ hint: string?, max_length: number?, enter_only: boolean? }` |
+| `TableOpts` | `{ borders: boolean?, row_bg: boolean?, resizable: boolean?, scroll_y: boolean?, fixed_fit: boolean?, booktabs: boolean?, width: number?, height: number?, row_height: number? }` |
+| `TableHeaderSwatch` | `{ col: number, color: number, right: boolean? }` |
+| `TableSourceRowsOpts` | `{ numeric: { boolean }?, row_height: number? }` |
+| `AreaOpts` | `{ order: number?, bg: number?, border: boolean?, padding: number?, scroll: boolean?, interactive: boolean? }` |
+| `PlotOpts` | `{ width: number?, height: number?, x_label: string?, y_label: string?, x_min: number?, x_max: number?, y_min: number?, y_max: number?, x_log: boolean?, y_log: boolean?, legend: boolean?, panel_style: boolean?, no_inputs: boolean?, auto_fit_x: boolean?, auto_fit_y: boolean?, log_ticks_x: boolean?, log_ticks_y: boolean?, log_x_min: number?, log_x_max: number?, log_y_min: number?, log_y_max: number? }` |
+| `PlotScatterSourceOpts` | `{ x: ColumnRef?, y: ColumnRef?, color_col: ColumnRef?, size_col: ColumnRef?, color: number?, size: number? }` |
+| `MarkKey` | `number \| string` |
+| `PlotScatter3DOpts` | `PlotScatterSourceOpts & { z: ColumnRef?, width: number?, height: number?, x_label: string?, y_label: string?, z_label: string?, fit: boolean? }` |
+| `PlotSpec` | `{ read color: number?, read line_weight: number?, read fill_color: number?, read fill_alpha: number?, read marker: string?, read marker_size: number?, read bar_size: number?, read horizontal: boolean?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `CanvasRect` | `{ x: number, y: number, w: number, h: number }` |
+| `MouseButtons` | `{ left: boolean, right: boolean, middle: boolean }` |
+| `ModKeys` | `{ ctrl: boolean, shift: boolean, alt: boolean, super: boolean }` |
+| `CoordSpace` | `"pixels" \| "plot" \| "world"` |
+| `FillOpts` | `{ read rule: string?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read screen_space: boolean?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `StrokeOpts` | `{ read join: string?, read cap: string?, read miter_limit: number?, read screen_space: boolean?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `CanvasTextOpts` | `{ read mono: boolean?, read size: number?, read align_x: number?, read align_y: number?, read id: string?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `CanvasMarkOpts` | `{ read key: PickKey?, read key_space: string?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `DragOpts` | `{ button: ("left" \| "right")?, space: CoordSpace?, z: number?, axis: ("x" \| "y")?, path: { { number } }?, min_x: number?, max_x: number?, min_y: number?, max_y: number?, snap_x: number?, snap_y: number?, snap_values: { number }?, radius: number? }` |
+| `DragState` | `{ active: boolean, started: boolean, changed: boolean, released: boolean, cancelled: boolean, hovered: boolean, dx: number, dy: number, t: number? }` |
+| `GestureMark` | `{ key: MarkKey, x: number, y: number, z: number?, key_space: string? }` |
+| `BrushOpts` | `{ space: CoordSpace?, z: number?, key_space: string?, draw: boolean?, clear_on_click: boolean?, marks: { GestureMark }? }` |
+| `LassoOpts` | `{ space: CoordSpace?, z: number?, key_space: string?, draw: boolean?, clear_on_click: boolean?, marks: { GestureMark }? }` |
+| `RegionBounds` | `{ x0: number, y0: number, x1: number, y1: number }` |
+| `RegionGestureState` | `{ active: boolean, started: boolean, changed: boolean, released: boolean, cancelled: boolean, cleared: boolean, has_selection: boolean, x0: number, y0: number, x1: number, y1: number, plot_bounds: RegionBounds?, points: { { number } }? }` |
+| `CanvasLocalPointer` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, origin_x: number, origin_y: number, drag_x: number, drag_y: number, down: boolean, pressed: boolean, dragging: boolean, released: boolean, clicked: boolean, double_clicked: boolean }` |
+| `CanvasInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, origin_x: number, origin_y: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, pressed: boolean, dragging: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_pressed: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, hit: string? }` |
+| `ImageInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, tex_x: number?, tex_y: number?, index: number?, space: string?, pick: PickData?, hover_pick: PickData? }` |
+| `ImageOpts` | `{ read width: number?, read height: number?, read colormap: string?, read min: number?, read max: number?, read border: boolean?, read selectable: boolean?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean? }` |
+| `HeatmapOpts` | `{ read colormap: string?, read scale_min: number?, read scale_max: number?, read min: number?, read max: number?, read label_format: string?, read x_min: number?, read x_max: number?, read y_min: number?, read y_max: number?, read col_major: boolean?, read selectable: boolean?, read key_space: string?, read auto_highlight: boolean? }` |
+| `PlotDragOpts` | `{ color: number?, thickness: number?, size: number?, no_fit: boolean?, no_inputs: boolean?, delayed: boolean? }` |
+| `PlotLimits` | `{ x_min: number, x_max: number, y_min: number, y_max: number }` |
+| `CursorInfo` | `{ step: number, first: number, latest: number, live: boolean, playing: boolean, speed: number, has_history: boolean, steps: { number } }` |
+| `CursorSetOpts` | `{ step: number?, live: boolean?, playing: boolean?, speed: number? }` |
 | `AnimCurve` | `"smooth" \| "out_cubic" \| "linear"` |
-| `AnimOpts` | `duration: number?`, `curve: AnimCurve?`, `from: number?`, `epsilon: number?` |
-| `CanvasRect` | `x: number`, `y: number`, `w: number`, `h: number` |
-| `MouseButtons` | `left: boolean`, `right: boolean`, `middle: boolean` |
-| `ModKeys` | `ctrl: boolean`, `shift: boolean`, `alt: boolean`, `super: boolean` |
-| `CanvasInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `origin_x: number`, `origin_y: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `pressed: boolean`, `dragging: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_pressed: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `hit: string?` |
-| `ImageInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `tex_x: number?`, `tex_y: number?`, `index: number?`, `space: string?`, `pick: PickData?`, `hover_pick: PickData?` |
-| `SceneInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `pick: PickData?`, `hover_pick: PickData?` |
-| `AxisOpts` | `max_ticks: number?`, `label: string?`, `tick_len: number?`, `color: number?`, `text_color: number?`, `show_line: boolean?`, `empty: boolean?`, `truncated: boolean?`, `side: string?`, `max_label_width: number?` |
-| `ColorbarOpts` | `orientation: string?`, `steps: number?`, `max_ticks: number?`, `label: string?`, `empty: boolean?`, `has_nan: boolean?`, `truncated: boolean?`, `show_labels: boolean?` |
-| `LegendItem` | `key: string?`, `label: string`, `color: number?`, `value: string?`, `active: boolean?`, `muted: boolean?` |
-| `LegendOpts` | `orientation: string?`, `max_items: number?`, `max_height: number?`, `active_key: string?`, `empty_text: string?`, `swatch_size: number?`, `on_click_only: boolean?` |
-| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" \| "vertical")?`, `min_bar_width: number?` |
-| `TensorViewOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `colorbar: boolean?`, `show_caption: boolean?`, `title: string?`, `border: boolean?`, `truncated: boolean?`, `max_cells: number?` |
-| `TensorViewState` | `hovered: boolean`, `clicked: boolean`, `row: number?`, `col: number?`, `value: number?`, `is_nan_cell: boolean`, `min: number?`, `max: number?`, `width: number`, `height: number`, `nan_count: number`, `empty: boolean`, `constant: boolean`, `truncated: boolean` |
+| `AnimOpts` | `{ duration: number?, curve: AnimCurve?, from: number?, epsilon: number? }` |
+| `SceneOpts` | `{ key_space: string?, camera: string?, interactive: boolean?, y_down: boolean?, center_x: number?, center_y: number?, half_height: number?, lock_view: boolean?, target: { number }?, distance: number?, azimuth: number?, elevation: number?, up: string?, axes: boolean?, labels: boolean?, scale_bar: boolean?, program: string?, panel: string?, live_scene: string?, delegate: boolean? }` |
+| `ScenePointsOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read radii: { number }?, read size: number?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read size_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `SceneLinesOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read width: number?, read strip: boolean?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `SceneInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, pick: PickData?, hover_pick: PickData? }` |
+| `AxisOpts` | `{ read max_ticks: number?, read label: string?, read tick_len: number?, read color: number?, read text_color: number?, read show_line: boolean?, read empty: boolean?, read truncated: boolean?, read side: string?, read max_label_width: number? }` |
+| `ColorbarOpts` | `{ read orientation: string?, read steps: number?, read max_ticks: number?, read label: string?, read empty: boolean?, read has_nan: boolean?, read truncated: boolean?, read show_labels: boolean? }` |
+| `LegendItem` | `{ read key: string?, read label: string, read color: number?, read value: string?, read active: boolean?, read muted: boolean? }` |
+| `LegendOpts` | `{ read orientation: string?, read max_items: number?, read max_height: number?, read active_key: string?, read empty_text: string?, read swatch_size: number?, read on_click_only: boolean? }` |
+| `ClassBarsOpts` | `{ read orientation: ("horizontal" \| "vertical")?, read labels: { read [number]: string }?, read true_class: number?, read pred_class: number?, read index_base: number?, read retained: boolean?, read max_bars: number?, read min_bar_width: number?, read is_logits: boolean?, read title: string?, read empty_text: string?, read truncated: boolean?, read show_values: boolean? }` |
+| `TensorViewOpts` | `{ read width: number?, read height: number?, read colormap: string?, read min: number?, read max: number?, read colorbar: boolean?, read show_caption: boolean?, read title: string?, read border: boolean?, read truncated: boolean?, read max_cells: number? }` |
+| `TensorViewState` | `{ read hovered: boolean, read clicked: boolean, read row: number?, read col: number?, read value: number?, read is_nan_cell: boolean, read min: number?, read max: number?, read width: number, read height: number, read nan_count: number, read empty: boolean, read constant: boolean, read truncated: boolean }` |
+<!-- END generated ui_luau types -->
 
 In `FillOpts`, `rule` accepts `"nonzero"` (default) or `"evenodd"`. `id` sets an optional hit ID, and `hit_padding` adds a non-negative screen-pixel expansion for hit tests (default `0.0`). `screen_space` keeps circle and ellipse radii in surface pixels when `true` in `"plot"` or `"world"` space. `space` overrides the active `CoordSpace`, and `z` sets the default `"world"` depth (default `0.0`).
 
