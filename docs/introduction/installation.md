@@ -85,6 +85,16 @@ To start another run without installation, use the private interpreter in the Sp
   -I -m caliper.examples.mnist --mode app --device cuda
 ```
 
+## Linux Desktop Features and Demos
+
+Use `--features` and `--demos` with the installer from the extracted Linux desktop package. Each option accepts a list of names with commas between them. For example, this command installs the built-in MNIST demo and its Python dependencies.
+
+```sh
+sh install.sh --prefix "$HOME/.local" --features examples --demos mnist
+```
+
+The package includes the MNIST files. The installer sets up the CUDA dependencies once when both options request them. It passes other feature names to `caliper setup` and external demo IDs to `caliper demo install`. The installed copy of the script also accepts these lists with `--runtime-only`.
+
 ## Feature Setup
 
 The base install stays small and adds optional Python stacks on demand into the private environment. Install features from Caliper CLI or open Caliper App Settings with **⌘,**. Choose **Command Line & Python** in the bundled app or **Python Features** without the installer. Select **Install**.
