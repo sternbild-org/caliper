@@ -1,34 +1,23 @@
 # Caliper Net 3.2
 
-This page specifies the built parts of Caliper Net wire protocol version 3.2. Producers, the hub and viewers build scenes: the capability `scenes`, the live view kind `scene`, the messages SCENE_UPDATE with every part, SCENE_TRANSFORMS, SCENE_CLEAR and SCENE_CLASSES, the VIEWS key `scene` with its starting camera, and the default data view of a scene. The codecs build the whole draft besides: timelines and stamps, the dtype `u16`, text logs, bar charts, split updates and the messages of recordings, which no producer or server sends, except the stamps of snapshots and series from `caliper.serve()`, C++ `Session`, and the hub ([Timelines, text logs, bar charts and recordings](#timelines-text-logs-bar-charts-and-recordings)). Everything else follows [Caliper Net](wire-protocol.md), whose frame layout, decode order, terms, and rules apply unchanged.
+Caliper Net 3.2 extends [Caliper Net](wire-protocol.md) with scenes, GPU programs, interventions, resources, audio and timelines. The [control extensions](#control-extensions) include text parameters, interpretation, `session_ends`, finished runs and full occlusion. The codecs also support `u16`, split updates, [text logs, bar charts and recordings](#timelines-text-logs-bar-charts-and-recordings). The frame layout, decode order and rules of 3.1 still apply.
 
-!!! note "Status"
-    A draft. The minor version 2, the capabilities, the kinds 6 to 9, the message types `0x0070` to `0x0074`, `0x0078` to `0x007B` and `0x0080` to `0x0082`, the dtype 6 and the error codes are proposals that the owners of the protocol have not confirmed, so they may still be renumbered. They are one line each in a separate block at the end of `sdk/c/include/caliper/live_net.h` and of each codec. Senders keep writing minor 1 in their frames until 3.2 is confirmed; a peer decides by a capability, never by the minor version. Every 3.1 message keeps its meaning and its encoding.
+!!! note "Protocol Version"
+    Live senders write minor version 1. Peers select extensions by capability, and each 3.1 message keeps its meaning and encoding. The draft reserves minor version 2, kinds 6 through 9, dtype 6, capabilities and recording error codes. The message types `0x0070` through `0x0074`, `0x0078` through `0x007B` and `0x0080` through `0x0082` also remain provisional.
 
-## Implementation Status
+The header `sdk/c/include/caliper/live_net.h` declares most extensions in its 3.2 block. It declares `CALIPER_NET_CAP_SESSION_ENDS`, `CALIPER_NET_RUN_FINISHED` and `CALIPER_NET_PARAM_TEXT_MAX` earlier. The Python and TypeScript codecs share some enumerations across versions.
 
-| Piece | Built |
-|---|---|
-| Capability | `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `eval_full_occlude`, and `audio` |
-| Kind | `scene` (6), with the VIEWS key `scene` and its `view_camera`, and `audio` (9), with `sample_rate` and frames-first float32 PCM |
-| Messages | SCENE_UPDATE with the parts `points`, `lines` (segments, strips and index-pair edges), `arrows`, `boxes`, `mesh`, `image` (color, depth, segmentation and encoded) and `camera`. Also SCENE_TRANSFORMS, SCENE_CLEAR, SCENE_CLASSES, the section `stamp` of each, and `stamps` of SCENE_TRANSFORMS |
-| Dtype | `u16` (6) |
-| Data view | The default scene data view, resolved |
-| Codecs | Python `sdk/python/caliper/_wire.py` (`_wire_frame.py`, `_wire_messages.py`, `_wire_dataview.py`, `_wire_controls.py`, `_wire_scenes.py`, `_wire_programs.py`, `_wire_recordings.py`), C++ `src/protocol/net/wire.h` and `src/protocol/net/wire.cpp` (`wire_controls.cpp`, `wire_scene.cpp`, `wire_programs.cpp`, `wire_timelines.cpp`), and TypeScript `sdk/js/protocol/codec.ts` (`frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts`, `timelines.ts`), verified against `tests/support/fixtures/wire_v3/v3_2` |
-| Producer | `caliper.scene` in Caliper Py on `caliper.serve()`, for both the Python and native senders ([Scene Calls](../python/scene-calls.md)) |
-| Hub | Forwards the scene messages to the viewers that announced `scenes` and keeps a scene's state for a late viewer ([Hub Forwarding](#hub-forwarding)) |
-| GPU programs | The capabilities `programs` and `interventions`, PROGRAM and PROGRAM_STATE, CONTROL op `intervene`, and CONTROLS key `interventions` in all three codecs. Caliper Py on both senders, the hub, and Caliper App send and forward them ([GPU Programs and Interventions](#gpu-programs-and-interventions)) |
-| Programmable graphics | The capability `resources`, RESOURCE, and the instance form of PROGRAM in all three codecs. The hub forwards and retains them for late viewers. Caliper App announces `resources`, sends instances, and keeps resource versions ([Programmable Graphics](#programmable-graphics)) |
-| Text parameters | The capability `text_params` and parameter type `text` up to `CALIPER_NET_PARAM_TEXT_MAX` (4,096 UTF-8 bytes without NUL) across all three codecs (`sdk/js/protocol/param-text.ts`, `src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`) |
-| Interpretation RPC | The capability `interpretation`, `CONTROL` op `interpret`, and `CONTROL_REPLY` with `queued` and deferred `ok` (`result` up to 262,144 bytes) or `error` across all three codecs, `RunConnection`, `Hub`, and `InterpretationService` |
-| Colormaps | All 16 live wire colormaps (`0` to `15`), generated from `tools/colors/shared_colors.json` |
-| Viewers | Caliper App, Caliper Viewer, and Caliper JS announce `scenes` and draw every part except encoded images with one scene view. They also apply SCENE_TRANSFORMS and SCENE_CLASSES. The TypeScript client announces `scenes` and hands scenes from `<caliper-view>` and the browser page to the WebAssembly views |
+## Codecs
 
-Both senders of `caliper.serve()`, C++ `Session`, the hub, and Caliper App support timelines for snapshots and series ([Timelines](#timelines-text-logs-bar-charts-and-recordings)). To a peer that announces `timelines`, each sender declares `step` and `time`. Each sender stamps every SNAPSHOT and every SERIES value with the run step and wall time at the call. The hub announces `timelines`, forwards `VIEWS.timelines`, and retains and forwards SERIES stamps to viewers with `timelines`. Caliper App announces `timelines` and keeps each snapshot and series value at its stamped step. Text logs, bar charts in Caliper Py and viewers, split updates, and server recordings exist only in the codecs. Non-default scene data views and scene events are not built. [Versioning](#versioning) states how a receiver handles each case.
+Caliper Py exposes the codec through `sdk/python/caliper/_wire.py`. It loads the wire modules and the helpers `_interpret_protocol.py` and `_intervention_protocol.py`. The C++ declarations are in `src/protocol/net/wire.h`, and Caliper JS uses `sdk/js/protocol/codec.ts`. The [golden frames](#golden-frames) give the same inputs to all three codecs.
 
 ## Capability
 
-A viewer announces `scenes` in HELLO when it draws scenes, and a producer and a hub announce it in WELCOME when they send them. A producer lists a view of kind 6 in VIEWS, and sends the scene messages, only to a peer that announced `scenes`; a SUBSCRIBE to a scene from another peer is answered with `unknown_view`. A hub announces `scenes` to the producers that connect to it. The key `static` of the scene messages comes with `scenes` alone, since a scene's state needs it while no timeline is built.
+A viewer announces `scenes` in HELLO. A producer or hub that sends scenes announces it in WELCOME. A hub also announces it to upstream producers. A producer lists kind 6 in VIEWS and sends scene messages only to peers that announce `scenes`. Other peers receive `unknown_view` in reply to SUBSCRIBE for a scene.
+
+The `scenes` capability alone permits the `static` key because a scene needs static items even without a timeline. A scene accepts only the default data view and has no scene events.
+
+Both senders of `caliper.serve()` publish [scenes from Caliper Py](../python/scene-calls.md). Caliper C++ provides `Session::scene()`. Caliper App, Caliper Viewer and the WebAssembly views announce `scenes`, `scene_pieces` and `resources`. They apply SCENE_TRANSFORMS and SCENE_CLASSES. In Caliper JS, `SocketClient` announces `scenes` for scene structure, and `<caliper-view>` delegates scene display to WebAssembly.
 
 ## Scene Kind
 
@@ -93,6 +82,8 @@ Every scene message has the keys `sub`, `view`, `seq` and `stamp_ns`, and may ca
 ### Stamp
 
 A **stamp** is T signed 64-bit integers, one per timeline in the order of their ids, from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`) of them; the value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the section `stamp`, i64 (T,), written after every other section; SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), one stamp per entity transform. A message with `static` true carries neither. The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
+
+The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that announce `timelines`. Caliper App and Caliper Viewer use the stamped steps. The runner also announces `timelines`, and `RunConnection` reads the step from the snapshot stamp.
 
 ### scene_update
 
@@ -382,11 +373,11 @@ A session in SESSIONS may carry `recording`, `{"id", "seekable", "complete"}`. A
 
 ## GPU Programs and Interventions
 
-An agent writes a GPU program in WGSL over a live tensor of a training script, and the script runs it on the GPU every few steps. The program's outputs come back as SCENE_UPDATE and SNAPSHOT messages that exist already. Two capabilities guard the additions:
+Caliper C++ `Session` provides `enable_programs()` and `enable_interventions()`. An agent writes a GPU program in WGSL over a live tensor, and the script runs it at the selected cadence. SCENE_UPDATE and SNAPSHOT carry the outputs. Two capabilities control these operations.
 
 | Capability | Adds |
 |---|---|
-| `programs` | PROGRAM and PROGRAM_STATE, and the SNAPSHOT key `cadence` |
+| `programs` | PROGRAM and PROGRAM_STATE. The C++ and Python codecs also support the SNAPSHOT key `cadence`. |
 | `interventions` | The CONTROLS key `interventions` and the CONTROL op `intervene` ([Run control messages](run-control-messages.md#interventions)) |
 
 Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer that connected before that call does not get them. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
@@ -405,8 +396,15 @@ PROGRAM installs, replaces or removes a program. The `params` operation updates 
 | `declaration` | object | `set` only: the program declaration without `wgsl` |
 | `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
 | `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
+| `params` | object | The `params` operation requires 1 to 16 WGSL field names with finite numeric values. It carries no `declaration` and no sections. |
 
-The codecs check the parts of the declaration that size a buffer in the script, in this order: `output` with `kind` (`geometry`, `pixels` or `tensor`) and, for a tensor, `shape`; for geometry, `part` (`points` or `lines`), `max_count` (1 to 1,000,000), `arrays` (unique names of `positions`, `colors`, `values` and `radii`, with `positions`) and an optional `entity` path; for pixels, `width` and `height` (1 to 2,048) and an optional `format` (`rgba8unorm`); then `inputs` (at most 8 objects `{var, source}`, `source` 1 to 255 bytes), `limits` (`time_ms` above 0 and at most 50, `memory_mb` 1 to 512, `every` 1 to 10,000), `workgroups` (three integers from 1 to 65,535) and `entry`. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
+The codecs check `output` first. Its `kind` is `geometry`, `pixels` or `tensor`. A tensor output has only `kind` and `shape`. The shape has 1 to 4 positive integers with a product of at most 1,000,000.
+
+Geometry requires `part` (`points` or `lines`), `max_count` (1 to 1,000,000) and `arrays`. The array names are unique and include `positions`. Other permitted names are `colors`, `values` and `radii`. The `entity` path is optional. A pixel output requires `width` and `height` (1 to 2,048) and permits `format` (`rgba8unorm`).
+
+Next, the codecs check optional `inputs`, `limits` and `workgroups`. Up to 8 inputs have the form `{var, source}`, with 1 to 255 bytes in `source`. The limits are `time_ms` (above 0 through 50), `memory_mb` (1 to 512) and `every` (1 to 10,000). The three integers in `workgroups` range from 1 to 65,535.
+
+The last checks cover optional `entry`, `params` and `builtin`. The declaration uses the same parameter format as the `params` operation. The name in `builtin` has 1 to 32 bytes. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
 
 ### `program_state`
 
@@ -419,7 +417,11 @@ PROGRAM_STATE carries no section. The script sends one after each PROGRAM, with 
 | `step_ms` | number, optional | The base step time in milliseconds |
 | `programs` | array of objects | At most 16 status items with unique ids, in the order of installation |
 
-A status item has the keys of the status item of `program.status` without `host`: `id`, `kind` (`geometry`, `pixels`, `tensor`, `operator` or `piece`) and `state` (`waiting`, `review`, `compiled`, `running`, `refused` or `stopped`) are necessary. `every` and `every_min` (1 to 10,000), `last_pass_ms`, `median_pass_ms`, `last_cost_ms`, `step_ms`, `overhead_share` and `passes_per_s` (numbers of at least 0), `last_step`, `runs`, `failed_passes`, `memory_bytes` and `memory_limit_bytes` (integers from 0 to 2^53 − 1), `error`, `warning` and `last_failure` (each `{code, message, line, column}`) and `sha256` (empty or 64 hex digits) are optional and null when unknown. A script that cannot load the producer runtime answers with a refused item of code `program.unavailable`.
+A status item has the fields of `program.status` except `host`. It requires `id`, `kind` and `state`. The kinds are `geometry`, `pixels`, `tensor`, `operator` and `piece`. The states are `waiting`, `review`, `compiled`, `running`, `refused` and `stopped`.
+
+Optional fields can be null when unknown. The range of `every` and `every_min` is 1 to 10,000. The values of `last_pass_ms`, `median_pass_ms`, `last_cost_ms`, `step_ms`, `overhead_share` and `passes_per_s` are nonnegative numbers. The counters `last_step`, `runs`, `failed_passes`, `memory_bytes` and `memory_limit_bytes` are integers from 0 to 2^53 − 1. The string `sha256` is empty or has 64 hex digits.
+
+Each optional diagnostic object (`error`, `warning` or `last_failure`) requires `code` and `message`. The unsigned 32-bit fields `line` and `column` can be absent or null. If the script cannot load the producer runtime, it returns a refused item with code `program.unavailable`.
 
 `failed_passes` counts the GPU passes that the driver ends with an error. `last_failure` keeps the newest GPU diagnostic after `error` clears. Its optional `occurrence` increases for each failure that affects this program, including a device loss during another program's pass. The app can report a failure when recovery occurs between status updates.
 
@@ -476,6 +478,8 @@ A reader that does not know the key ignores it.
 
 An agent declares a whole graphic as a piece: a manifest and WGSL files with a derive half, which runs in the training script, and a draw half, which runs in the viewer. A program of an instrument is an instance of a piece. The capability `resources` adds the instance form of PROGRAM and the message RESOURCE, which carries the arrays that the derive half publishes. Caliper Py announces `resources` only beside `programs`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A viewer that draws pieces announces it in HELLO, and a hub announces it to producers and to viewers.
 
+Caliper Py and Caliper C++ `Session` publish RESOURCE versions. Caliper App sends instances and receives resource versions. The WebAssembly views also receive these versions.
+
 ### Instance Form of `program`
 
 A PROGRAM `set` that holds the key `piece` installs an instance of a piece. It has no `declaration`, `scene` or `sha256` and no section `wgsl`. A viewer sends it only to a producer that announced `resources`, else the producer or the hub answers with ERROR `unsupported`.
@@ -491,7 +495,9 @@ A PROGRAM `set` that holds the key `piece` installs an instance of a piece. It h
 
 The sections are UTF-8 text of dtype u8 and shape (B,), with the imports resolved. `common` holds the lib modules and `common.wgsl`, 1 to 589,824 bytes. `derive` and `draw` hold the halves, 1 to 65,536 bytes each. An instance carries `derive` or `draw` or both, and each receiver composes the prelude and the generated header itself.
 
-The producer also sends this form to each viewer that announced `resources`, so that a viewer gets each draw half from the same place as its resources. It sends each installed instance with `request_id` 0 and all three sections when the viewer attaches and after each install, because the pin's hash covers `derive.wgsl` and a viewer can check the hash only with that text. It sends PROGRAM `remove` with `request_id` 0 after a removal. A viewer does not answer these messages. PROGRAM_STATE gives an instance the status kind `piece`.
+The producer sends the instance to each viewer that announces `resources`. It uses `request_id` 0 when the viewer attaches and after each installation. Caliper Py sends each nonempty section of `common`, `derive` and `draw`. The pin hash covers `derive.wgsl`, thus the viewer needs that source to check the hash when the piece has a derive half. After removal, the producer sends PROGRAM `remove` with `request_id` 0. The viewer sends no reply.
+
+PROGRAM_STATE gives an instance the status kind `piece`.
 
 ### `resource`
 
@@ -536,7 +542,9 @@ A sender sends the parts of one version in order. Between two parts of a version
 
 ### Resource Flow
 
-A producer keeps at most one unsent RESOURCE for each resource of each program and connection, and a newer version replaces it, as with snapshots. A viewer that falls behind thus gets the newest version of each resource and loses the older ones. The script sends the frames of a pass in chunks of at most 8 MiB and 64 KiB. It sends the first chunk with the pass, and the other chunks at the next steps, each while the viewer's queue stays within that bound. A viewer takes no other pass until the chunks of a pass went. A hub forwards RESOURCE to each attached viewer that announced `resources`, with the same rule for each viewer, and it never sends one to another viewer. It forwards the parts of a version in parts only when the version is whole. It sends them to a viewer in order, one at a time, with at most one version in one frame between two parts, and a newer version of the same resource waits until they went. It forwards a viewer's PROGRAM to the producer as before, with its permission rules, and answers an instance with ERROR `unsupported` when the producer did not announce `resources`. It forwards a producer's PROGRAM to each attached viewer that announced `resources`. For a viewer that attaches later, the hub keeps each program's last draw half and the newest version of each of its resources, and sends them to that viewer after its WELCOME. A PROGRAM `remove`, or the draw half of another piece, drops what the hub keeps of the program. The same piece relayed again keeps its resources, thus a static resource, which the script publishes once, stays. The kept versions count toward the hub's budget of retained bytes, and a version over the budget is forwarded but not kept.
+A producer keeps at most one unsent RESOURCE for each resource of each program and connection, and a newer version replaces it, as with snapshots. A viewer that falls behind thus gets the newest version of each resource and loses the older ones. The script sends the frames of a pass in chunks of at most 8 MiB and 64 KiB. It sends the first chunk with the pass, and the other chunks at the next steps, each while the viewer's queue stays within that bound. A viewer takes no other pass until the chunks of a pass went. A hub forwards RESOURCE to each attached viewer that announced `resources`, with the same rule for each viewer, and it never sends one to another viewer. It forwards the parts of a version in parts only when the version is whole. It sends them to a viewer in order, one at a time, with at most one version in one frame between two parts, and a newer version of the same resource waits until they went. It forwards a viewer's PROGRAM to the producer as before, with its permission rules, and answers an instance with ERROR `unsupported` when the producer did not announce `resources`. It forwards a producer's PROGRAM to each attached viewer that announced `resources`.
+
+The hub keeps the last draw half of each program and the newest version of each resource. When a viewer attaches, the hub offers the view list, then the retained draw halves and their resources. This order applies to an explicit ATTACH and to automatic attachment to a single run. A PROGRAM `remove`, or the draw half of another piece, drops what the hub keeps of the program. The same piece relayed again keeps its resources, thus a static resource, which the script publishes once, stays. The kept versions count toward the hub's budget of retained bytes, and a version over the budget is forwarded but not kept.
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -556,6 +564,8 @@ A producer keeps at most one unsent RESOURCE for each resource of each program a
 ## Control Extensions
 
 The capabilities below extend `CONTROLS`, `CONTROL`, and `CONTROL_REPLY`. They use the existing message type IDs in `sdk/c/include/caliper/live_net.h`.
+
+The C++, Python and TypeScript codecs support `interpret` requests and replies. The C++ and Python codecs also support `run.eval`, its binary CONTROL section `input` and `eval_full_occlude`. In Caliper Py, `WatchEvalService` serves evaluation requests on a watched model.
 
 - **`text_params` (`CALIPER_NET_CAP_TEXT_PARAMS`):** Adds parameter type `text` (`CALIPER_NET_PARAM_TEXT`). Free-text parameter values hold valid UTF-8 without NUL characters and at most `CALIPER_NET_PARAM_TEXT_MAX` (4,096) bytes. Codecs enforce the same rules on both outbound and inbound `set` frames (`src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`, and `sdk/js/protocol/param-text.ts`).
 - **`interpretation` (`CALIPER_NET_CAP_INTERPRETATION`):** Adds `CONTROL` op `interpret` (`CALIPER_NET_OP_INTERPRET`). Both peers must announce `interpretation`. Requests carry `interpretation = {"version": 1, "method": ..., "params": ...}`. The producer queues work for a step boundary, replies `queued` at once, and later sends one deferred `CONTROL_REPLY` with the original `request_id` and status `ok` (with a structured `result` object) or `error`.
@@ -642,7 +652,17 @@ The Caliper Net wire protocol supports 16 shared colormaps (`0` through `15`), g
 
 ## Golden Frames
 
-`tests/support/fixtures/wire_v3/v3_2` holds the frames of a 3.2 sender, with minor 2 in their header, which `gen_v3_2.py` writes for `generate.py`: HELLO and WELCOME with `scenes`, VIEWS with scenes and a starting camera, VIEWS with a scene whose keys are null (which mean the same as absent keys, so the scene takes the defaults), the resolved default scene data view, SCENE_UPDATE of each part and form, with and without stamps, the five pieces of a split update, SCENE_TRANSFORMS with one stamp, a stamp each and none, SCENE_CLEAR with and without `reset`, SCENE_CLASSES, VIEWS with timelines and recorded data views, SESSIONS with a recording, SNAPSHOT with a stamp, static, empty, of a bar chart, and of an audio clip (`audio_snapshot`), SERIES with a stamp per value (the draft's example frame), one stamp and decimated, CONTROLS with a stamp, TEXT, every recording message and CURSOR op, PROGRAM `set` of each output and `remove`, PROGRAM `set` of an instance of a piece with both halves and as a draw half alone, PROGRAM_STATE as an answer and on its own and of an instance, RESOURCE of a buffer, a struct buffer, a texture and an empty counted buffer, a texture of each other format (`resource_texture_r8`, `resource_texture_r32` and `resource_texture_wide`, an `r8unorm` texture 8,192 texels wide), a buffer of narrow elements (`resource_narrow_u8` and `resource_narrow_u16`), the three parts of a version in parts (`resource_split_0` to `_2`), and three parts that are valid frames but that a receiver drops or refuses in a sequence (`resource_split_orphan`, `resource_split_short` and `resource_split_differs`), a points update in the piece form (`scene_update_points_piece`) with the RESOURCE of its scene program (`resource_scene_points`), CONTROL `intervene` of each form, its CONTROL_REPLY, and CONTROLS with `interventions`. Each implementation decodes every frame to what its `.json` says and encodes it back to the same bytes, except `scene_update_points_future`, which carries a section no part has. `v3_2/invalid` holds frames every implementation refuses; its `expect.json` gives, for each, the reason and close code of a frame that is not well formed or the ERROR code of an invalid message.
+The script `gen_v3_2.py` writes frames for `generate.py` in `tests/support/fixtures/wire_v3/v3_2`. Their headers carry minor version 2. HELLO and WELCOME announce `scenes`. VIEWS shows a starting camera, null keys that select scene defaults, timelines and recorded data views. Other examples include the default scene data view and a SESSIONS entry for a recording.
+
+SCENE_UPDATE covers each part and image form, stamps, split updates and piece bundles with their RESOURCE frames. The line fixtures include single-vertex strips (`scene_update_lines_singletons`) and unused vertices (`scene_update_lines_unused`). The points example pairs `scene_update_points_piece` with `resource_scene_points`. SCENE_TRANSFORMS shows a single stamp, a stamp per transform and no stamp. Other fixtures cover SCENE_CLEAR with and without `reset`, and SCENE_CLASSES.
+
+SNAPSHOT examples include stamped, static and empty frames, a bar chart and an audio clip (`audio_snapshot`). SERIES shows one stamp per value, one for all and a decimated series. The fixtures also cover CONTROLS with a stamp, TEXT, each recording message and each CURSOR operation.
+
+PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_operator`, `program_params`, `program_params_operator` and removal. Piece examples include both halves, the draw half alone and `program_remove_piece`. PROGRAM_STATE examples include replies, independent reports, piece instances and `program_state_operator`. The control fixtures cover each form of `intervene`, its CONTROL_REPLY and CONTROLS with `interventions`.
+
+RESOURCE examples include buffers, structures, an empty counted buffer and textures. The files `resource_texture_r8`, `resource_texture_r32` and `resource_texture_wide` cover other formats and an 8,192-texel row. The files `resource_narrow_u8` and `resource_narrow_u16` show narrow elements. The frames `resource_split_0` through `resource_split_2` carry one version. The frames `resource_split_orphan`, `resource_split_short` and `resource_split_differs` are valid alone but fail the sequence rules.
+
+Each codec decodes each frame to the values in its `.json` file and encodes it back to the same bytes. The exception is `scene_update_points_future`, which carries an unknown section. The file `v3_2/invalid/expect.json` gives the reason and close code for each malformed frame and the ERROR code for each invalid message.
 
 This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four vertices, colored by their values through viridis on the fixed range −4 to 2.
 
