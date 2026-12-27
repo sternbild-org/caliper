@@ -332,6 +332,11 @@ On a cache miss, the queue supplies the verified Python files to `main` for the 
 The installer verifies the checksum on every run, even when the cache supplies the files.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
+The check first resolves each include to the file of the tree that it names.
+An include directory of a target can complete a path, thus the text alone does not name the folder.
+A bare name and a path from an include directory meet the same rules as a path from `src/`.
+A name with more than one file meets the rule of each file.
+A bare name in angle brackets is a system header, and an include with no file in the tree keeps its text.
 The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
 When a layer permits only that interface, the check rejects headers outside the CMake property `PUBLIC_HEADER`.
 Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
