@@ -164,10 +164,12 @@ else:
     )
 
 if __package__:
-    from . import registry_command_bindings, registry_command_docs, registry_commands, registry_devices, registry_events
+    from . import registry_command_bindings, registry_command_docs, registry_command_keys
+    from . import registry_commands, registry_devices, registry_events
 else:
     import registry_command_bindings
     import registry_command_docs
+    import registry_command_keys
     import registry_commands
     import registry_devices
     import registry_events
@@ -3204,6 +3206,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         full_targets=(
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
+            FullTarget(rel="src/core/command_keys.gen.h", render=registry_command_keys.render),
             FullTarget(rel=registry_commands.FORMER_NAMES_HEADER_REL,
                        render=registry_commands.render_former_names_header),
             FullTarget(rel=registry_commands.CALLERS_HEADER_REL, render=registry_commands.render_callers_header),
